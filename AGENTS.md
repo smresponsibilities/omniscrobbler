@@ -106,6 +106,16 @@ rungs 1–6 of the ladder failed.
   video/reading) differ enough that a direct port would be wrong in ways that are easy to miss.
   Relevant tickets name the specific reference file to read; reading further in `_ref/` on your
   own initiative when a pattern is unclear is encouraged.
+- **Check the reference is actually there before relying on it, and fetch what is missing.**
+  A ticket's `Reference:` line names a file; confirm it exists in `_ref/` before writing the test
+  that depends on it — clones can be shallow, a path can have moved, this file was written without
+  re-checking every path against a live checkout. If it is missing, or the ticket needs a pattern
+  neither `_ref/pano-scrobbler` nor `_ref/web-scrobbler` covers (a specific backend's OAuth quirk,
+  a third site's connector shape), fetch the real thing before guessing: `git clone --depth 1` the
+  relevant repo into `_ref/` (it is git-ignored, so this never touches a commit), or pull the
+  specific API doc page. Do this before writing the test, not after the implementation turns out
+  wrong. Only fall back to the docs already written in this repo (ARCHITECTURE.md section 3a for
+  backend specifics) when nothing better is reachable.
 - **Respect the contracts.** Types in `src/types.ts` are the contract between layers. Changing
   one is a ticket of its own, never a side effect.
 - **Every non-trivial change leaves one runnable check** — a `vitest` test that fails if the

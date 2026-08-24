@@ -198,8 +198,10 @@ shape of, not code to copy.
 - **Goal:** The management view for every origin the popup's toggle (CS-011) has ever granted,
   plus one-click enable for the curated connectors from CS-029/CS-030.
 - **Files:** `src/entrypoints/options/App.svelte`, `src/entrypoints/options/Sites.svelte`
-- **Do:** Two lists sharing the same underlying `registerSite`/`unregisterSite` and
-  `permissions.request`/`remove` calls from CS-006 and CS-011: (1) curated connectors — one row
+- **Do:** Two lists sharing the same underlying `registerSite`/`unregisterSite` from CS-006 plus
+  `permissions.request`/`remove` (the same primitives CS-011's popup toggle also calls
+  independently — no code dependency between the two, just the same shared functions): (1) curated
+  connectors — one row
   per entry in `src/connectors/index.ts` (excluding the two generic ones) with an enable toggle
   and its origin pattern shown; (2) other granted sites — read via
   `browser.permissions.getAll()` intersected with `browser.scripting.getRegisteredContentScripts()`
@@ -248,7 +250,7 @@ shape of, not code to copy.
   Plus helpers `connectedBackends()` and `backendsFor(kind)`. No adapter implementations in this
   ticket; each backend module is a `throw new Error('not implemented')` stub until its own ticket
   lands. `app.config.ts` exports a `clients` object with one entry per
-  backend (`trakt`, `anilist`, `simkl`, `mal`, `neodb`) holding the values from
+  backend (`trakt`, `anilist`, `simkl`, `mal`) holding the values from
   ARCHITECTURE.md section 3a — `clientId`, and `clientSecret` only where that backend's flow
   requires it (Trakt). These are placeholder strings (`'REPLACE_ME'`) until whoever ships a build
   registers a real application with each service; leave a comment at the top of the file linking

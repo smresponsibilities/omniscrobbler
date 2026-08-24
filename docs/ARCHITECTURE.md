@@ -349,12 +349,13 @@ RESEARCH.md documents a dozen separate projects that exist only because historie
 `manifest.json` declares no `content_scripts` and no `host_permissions` at all. Its `permissions`
 array holds exactly `storage`, `alarms`, `scripting`, and `identity` (for the AniList, Simkl, MAL,
 and NeoDB OAuth flows) — none of these four grant access to any page's content by themselves. All
-site access is `optional_host_permissions` containing every curated connector's origin pattern
-(so the browser's install-time UI can list them) plus the wildcard needed for the runtime
-`permissions.request` calls described in section 4 to succeed for arbitrary origins. A freshly
-installed extension holds zero *granted* host permissions; granting happens one origin at a time,
-only through the flows in section 4. Anything broader — a static `content_scripts` entry, a
-default-granted host permission, `<all_urls>` — is a bug, not a shortcut.
+site access is `optional_host_permissions: ['*://*/*']` — a single wildcard entry. Chrome allows
+`permissions.request` to grant any origin that is a *subset* of a declared optional pattern, so
+this one wildcard is sufficient for every runtime request in section 4, curated connector or
+arbitrary site alike; there is no separate manifest entry per curated site to keep in sync. A
+freshly installed extension holds zero *granted* host permissions; granting happens one origin at
+a time, only through the flows in section 4. Anything broader — a static `content_scripts` entry,
+a default-granted host permission, an actually-granted `<all_urls>` — is a bug, not a shortcut.
 
 ## 11. Failure model
 
