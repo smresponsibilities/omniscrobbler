@@ -108,12 +108,83 @@ export interface Backend {
   id: string;                 // 'trakt', 'anilist', ...
   supports: MediaKind[];
   isConnected(): Promise<boolean>;
-  connect(): Promise<void>;   // OAuth, stores tokens in storage
+  connect(): Promise<void>;   // auth flow is backend-specific, see section 3a; stores tokens in storage
   disconnect(): Promise<void>;
   search(query: string, kind: MediaKind): Promise<ResolvedMedia[]>;
   scrobble(event: ScrobbleEvent): Promise<void>;  // throws on failure; must be idempotent
 }
 ```
+
+`scrobble()` is a single call per `ScrobbleEvent` — one completed movie, episode, or chapter — not
+a streaming start/pause/stop session. The tracker already made the "this was consumed" decision
+before the event reaches a backend, so every adapter's job is to translate one finished event into
+whatever call(s) its service needs to record that, in one round trip.
+
+## 3a. Backend API specifics (verified, do not re-derive)
+
+Every backend needs a registered application. Client IDs are not secret and ship in
+`app.config.ts` per AGENTS.md section 2. Where a service's own docs require a client secret for a
+flow this project cannot avoid, that secret is exposed the same way every open-source client of
+that service exposes it (Kodi, Plex, and the Trakt/Simkl CLIs listed in RESEARCH.md all ship
+theirs in source) — it is not a real secret for a public client, and the ticket for that backend
+says so explicitly rather than pretending otherwise.
+
+| Backend | Auth flow | Needs a client secret in the extension? | Scrobble call |
+|---|---|---|---|
+| Trakt | Device code (`POST https://api.trakt.tv/oauth/device/code`, poll `POST /oauth/device/token`) | Yes — `/oauth/device/token` requires it | `POST /scrobble/stop` once, `progress: 100` |
+| AniList | Implicit grant (`GET https://anilist.co/api/v2/oauth/authorize?response_type=token`) via `identity.launchWebAuthFlow` | No — implicit grant has no token endpoint | `SaveMediaListEntry` GraphQL mutation |
+| Simkl | Public PKCE (`code_challenge_method=S256`) | No | `POST /sync/history` (this is the history-add endpoint, not `/scrobble/*` — see note below) |
+| MyAnimeList | Authorization Code with PKCE, **`code_challenge_method=plain`** (MAL supports no other method) | No, for an app registered as "native app" | `PATCH /anime/{id}/my_list_status` or `/manga/{id}/my_list_status` with `num_watched_episodes` / `num_chapters_read` |
+| Kitsu | Resource Owner Password Credentials — the user types their Kitsu email and password into the extension's own connect screen, once | No | `PATCH /edge/library-entries/{id}` (JSON:API) with `progress` |
+| NeoDB | Authorization Code, `redirect_uri=urn:ietf:wg:oauth:2.0:oob` (Mastodon-derived API; user pastes the shown code back into the extension) | Instance-dependent — treat as public, do not require one | `POST /api/me/shelf/mark` per RESEARCH.md item |
+
+Detail per backend:
+
+- **Trakt.** Headers on every call: `Content-Type: application/json`, `trakt-api-version: 2`,
+  `trakt-api-key: <client_id>`, and once connected `Authorization: Bearer <access_token>`. Device
+  flow: `POST /oauth/device/code` with `{client_id}` returns `{device_code, user_code,
+  verification_url, expires_in, interval}`; show `user_code` and `verification_url` to the user;
+  poll `POST /oauth/device/token` with `{code: device_code, client_id, client_secret}` at
+  `interval` seconds until it returns tokens or the code expires (~10 minutes). Refresh with
+  `POST /oauth/token` grant_type `refresh_token`. Movie body:
+  `{progress: 100, movie: {ids: {imdb | tmdb | trakt}}}`; episode body:
+  `{progress: 100, episode: {ids: {tvdb | trakt}}}`. Movie and show search:
+  `GET /search/movie` or `/search/show` with `?query=`.
+- **AniList.** Single GraphQL endpoint `POST https://graphql.anilist.co` for everything, search
+  included (`Page(perPage) { media(search: $q, type: ANIME|MANGA) { id title { romaji english }
+  synonyms seasonYear episodes chapters } }`). Auth header `Authorization: Bearer <token>`. Access
+  tokens are valid for 1 year and AniList issues **no refresh token** — `connect()` must re-run the
+  full implicit flow when a call returns 401, there is no silent refresh path for this backend.
+  AniList access tokens grant full account access; there are no scopes to request.
+- **Simkl.** Query params `client_id`, `app-name`, `app-version` are required on every request in
+  addition to the `Authorization: Bearer` header. `/sync/history` accepts arrays of `movies` and
+  `shows` (shows nest `seasons[].episodes[]`), each entry taking any of `imdb`/`tmdb`/`tvdb`/
+  `mal`/`anidb`/`anilist`/`kitsu`/`simkl` ids. There is a true `/scrobble/start`/`/pause`/`/stop`
+  trio for real-time players, but since this project's tracker already decided the event is
+  complete, `/sync/history` (a direct "record this watch event" call) is the correct single-shot
+  endpoint — do not build a start/stop session for it.
+- **MyAnimeList.** PKCE `code_verifier` is 43–128 characters; because only `plain` is supported,
+  `code_challenge` **equals** `code_verifier` verbatim (there is no SHA-256 step — do not add one).
+  Token endpoint `POST https://myanimelist.net/v1/oauth2/token`. List update:
+  `PATCH https://api.myanimelist.net/v2/anime/{id}/my_list_status` with
+  `num_watched_episodes=<n>`, or the manga equivalent with `num_chapters_read=<n>`. Search:
+  `GET /v2/anime?q=` or `/v2/manga?q=`.
+- **Kitsu.** `POST https://kitsu.io/api/oauth/token` with
+  `{grant_type: 'password', username, password}`. This is the one backend with no OAuth consent
+  screen — the credentials go straight from the extension's own connect form to Kitsu's official
+  token endpoint over HTTPS and are discarded immediately after; only the returned
+  `access_token`/`refresh_token` pair is stored, never the password. Progress update:
+  `PATCH /edge/library-entries/{id}` JSON:API body
+  `{data: {type: 'libraryEntries', id, attributes: {progress: n}}}`. Search:
+  `GET /edge/anime?filter[text]=` or `/edge/manga?filter[text]=`.
+- **NeoDB.** Federated — the user supplies their instance URL (default `https://neodb.social`).
+  App registration is a one-time `POST /api/v1/apps` (Mastodon-shaped) done lazily on first
+  connect per instance, cached by instance URL. Authorize with `redirect_uri:
+  'urn:ietf:wg:oauth:2.0:oob'`; the instance shows the user a code to paste back into the
+  extension, exchanged at `POST /oauth/token`. Marking an item consumed:
+  `POST /api/me/shelf/mark` with `{item_id, shelf_type, status}` — the exact `item_id` must come
+  from that instance's own search first (`GET /api/catalog/search?query=`), since NeoDB ids are
+  instance-local.
 
 ## 4. Connectors
 
@@ -129,6 +200,32 @@ A connector is the only site-specific code in the project, and there are exactly
    (`/chapter-(\d+(?:\.\d+)?)/`, `/ch(?:apter)?[._-]?(\d+)/i`, `/\/(\d+)(?:\/|$)/`).
 3. **Site connectors** — a small module that overrides only the fields the generic connector
    gets wrong for that site. Prefer three lines of selector overrides over a whole new reader.
+
+**Injection is permission-gated per origin, never static.** AGENTS.md section 2 forbids default
+`<all_urls>` access, which means the manifest declares **no** `content_scripts` entry at all — not
+even for the curated sites in CS-029/CS-030. Every origin, curated or generic, is injected the
+same dynamic way:
+
+1. The user grants one origin — from the popup's "track this site" toggle (CS-011) for an
+   arbitrary site, or from the options page's connector list (CS-012) for a curated one — via
+   `browser.permissions.request({origins: [originPattern]})`.
+2. On grant, the background registers a persistent dynamic content script for that origin with
+   `browser.scripting.registerContentScripts([{id: originPattern, matches: [originPattern], js:
+   ['content-script.js'], runAt: 'document_idle'}])`. This persists across browser restarts —
+   registration happens once at grant time, not on every page load.
+3. The **same** `content-script.js` bundle runs everywhere it is registered. At runtime it picks
+   the first site connector whose `matches` fits `location.href`; if none matches, it falls back to
+   the generic connector, choosing between the two generic connectors by page shape: if the page
+   has a `<video>` element at least 60 seconds long, use generic-video; otherwise, if the page has
+   a scrollable content column of substantial text or sequential images, use generic-reading;
+   otherwise the connector host reads nothing and sends no heartbeat.
+4. Revoking (options page, "stop tracking this site") calls
+   `browser.scripting.unregisterContentScripts({ids: [originPattern]})` then
+   `browser.permissions.remove`.
+
+This means a curated connector (CS-029/CS-030) and "generic video connector on some other site the
+user turned on manually" go through the identical grant-and-register path — a site connector is
+purely a better `read()` implementation selected at runtime, never a different permission model.
 
 Selector rules, learned from every project in RESEARCH.md that fights DOM churn:
 
@@ -163,8 +260,11 @@ Both:
 
 - A session is abandoned if no heartbeat arrives for 5 minutes; its progress is kept so a resumed
   session continues rather than restarts.
-- The session lives in `browser.storage.session` (or `local` on Firefox), never in a service
-  worker variable, because MV3 workers are killed at will.
+- The session lives in `browser.storage.local` under the `session` key (not the `storage.session`
+  API — that area is trusted-context-only by default, needs an extra `setAccessLevel` call, and
+  buys nothing here since this state is never read by a content script), never in a service worker
+  variable, because MV3 workers are killed at will. Persisting to `local` also means a paused show
+  survives a full browser restart, which is a feature, not a side effect.
 
 ## 6. Idempotency
 
@@ -187,9 +287,13 @@ Ordered pipeline, first hit wins:
 3. **Cleanup rules** — an ordered list of regex replacements (strip `1080p`, `S02E05`, `- Watch
    Online`, site names, bracketed groups, trailing separators) that produces a search query.
    Ships with sane defaults and is user-editable, the way Pano Scrobbler does it.
-4. **Search** — the connected backend's own search endpoint for that `MediaKind` (AniList GraphQL
-   for anime/manga, Trakt search for movies/shows). Reusing the backend's search is one less
-   dependency and guarantees the returned ID is the one that backend accepts.
+4. **Search** — a connected backend's own search endpoint for that `MediaKind`. Reusing the
+   backend's search is one less dependency and guarantees the returned ID is the one that backend
+   accepts. More than one connected backend can support the same `MediaKind` (AniList and MAL both
+   support anime and manga; Trakt and Simkl both support movies and shows) — resolution always
+   queries the registry order in `src/backends/index.ts` and uses the **first connected** backend
+   for that kind, never all of them and never a user-configurable choice. This is a single fixed
+   priority list, deterministic and one line to implement, not a setting.
 5. **Score** — Dice coefficient on bigrams between the cleaned query and each candidate title,
    including candidate synonyms and alternative romanizations, with a bonus when the year or
    episode count matches. Take the best score as `confidence`.
@@ -214,7 +318,10 @@ returned by step 4, never a source of IDs on its own, and the model's answer is 
 - Retry with exponential backoff — 1, 2, 4, 8, 16, 32 minutes — capped at 6 attempts, after which
   the event goes to `status: 'failed'` and stays visible in the history UI with a manual retry.
   Never silently drop.
-- HTTP 429 respects `Retry-After`. Auth failures (401/403) mark the backend disconnected and
+- HTTP 429 respects `Retry-After`, which per RFC 7231 is either an integer seconds count or an
+  HTTP-date — parse both (`Number(header)` first, fall back to
+  `new Date(header).getTime() - Date.now()`) — and use whichever value is larger than the current
+  backoff step, never smaller. Auth failures (401/403) mark the backend disconnected and
   surface a badge rather than burning retries.
 
 ## 9. Storage layout
@@ -239,9 +346,15 @@ RESEARCH.md documents a dozen separate projects that exist only because historie
 
 ## 10. Permissions
 
-`manifest.json` requests only `storage`, `alarms`, and `identity` (for OAuth flows). All site
-access is `optional_host_permissions`, requested at the moment the user enables a connector.
-Anything broader is a bug.
+`manifest.json` declares no `content_scripts` and no `host_permissions` at all. Its `permissions`
+array holds exactly `storage`, `alarms`, `scripting`, and `identity` (for the AniList, Simkl, MAL,
+and NeoDB OAuth flows) — none of these four grant access to any page's content by themselves. All
+site access is `optional_host_permissions` containing every curated connector's origin pattern
+(so the browser's install-time UI can list them) plus the wildcard needed for the runtime
+`permissions.request` calls described in section 4 to succeed for arbitrary origins. A freshly
+installed extension holds zero *granted* host permissions; granting happens one origin at a time,
+only through the flows in section 4. Anything broader — a static `content_scripts` entry, a
+default-granted host permission, `<all_urls>` — is a bug, not a shortcut.
 
 ## 11. Failure model
 

@@ -21,10 +21,15 @@ ticket names, in full.
 - **Files:** `package.json`, `wxt.config.ts`, `tsconfig.json`, `src/entrypoints/background.ts`,
   `src/entrypoints/popup/`, `.gitignore`
 - **Do:** `pnpm dlx wxt@latest init` with the svelte-ts template, then delete every demo file,
-  counter, and asset it generates. Set the extension name, description, and version `0.0.1`.
-  Manifest permissions: `storage`, `alarms`. No host permissions at all yet.
+  counter, and asset it generates. Set the extension name, description, and version `0.0.1`. In
+  `wxt.config.ts`'s `manifest` block: `permissions: ['storage', 'alarms', 'scripting',
+  'identity']`, `optional_host_permissions: ['*://*/*']`, and no `host_permissions` key and no
+  `content_scripts` entry at all — injection is entirely dynamic, per ARCHITECTURE.md section 4.
+  There is no `src/entrypoints/content.ts` static entrypoint in this ticket; CS-006 creates the
+  content-script *bundle* but it is registered at runtime, not declared in the manifest.
 - **Acceptance:** `pnpm build` emits a loadable MV3 bundle in `.output/chrome-mv3`; loading it
-  unpacked in Chrome shows an empty popup and no console errors.
+  unpacked in Chrome shows an empty popup and no console errors; the extension's details page in
+  `chrome://extensions` shows zero granted site access.
 
 ### CS-002 — Shared types
 - [ ] **Depends on:** CS-001 · **Est:** 10
@@ -66,17 +71,41 @@ ticket names, in full.
 
 ## Phase 1 — Detection
 
-### CS-006 — Connector host content script
-- [ ] **Depends on:** CS-002 · **Est:** 20
-- **Goal:** The content-script side that runs one connector and heartbeats to the background.
-- **Files:** `src/entrypoints/content.ts`, `src/connectors/index.ts`
-- **Do:** Pick the first registered connector whose `matches` fits `location.href`, else the
-  generic one. Call `read()` every 10 seconds and on `visibilitychange`. Send each non-null
-  `MediaState` via `browser.runtime.sendMessage`. Stop the interval when the document is hidden
-  for more than 5 minutes. Swallow and log connector exceptions — a broken connector must never
-  break the page.
-- **Acceptance:** On a page with a playing `<video>`, the background receives a heartbeat every
-  10 seconds; throwing from `read()` logs once and does not stop later heartbeats.
+### CS-006 — Connector host content script and dynamic registration
+- [ ] **Depends on:** CS-002 · **Est:** 25
+- **Goal:** The content-script side that runs one connector and heartbeats to the background, and
+  the background-side machinery that puts it on a page at all. There is no manifest
+  `content_scripts` entry (CS-001) — every injection is runtime-registered, per ARCHITECTURE.md
+  section 4.
+- **Files:** `src/entrypoints/scrobbler.content.ts`, `src/connectors/index.ts`,
+  `src/core/site-registration.ts`, `src/entrypoints/background.ts` (extend)
+- **Do:**
+  1. `src/entrypoints/scrobbler.content.ts`: `export default defineContentScript({registration:
+     'runtime', main(ctx) { ... }})`. WXT builds this to `content-scripts/scrobbler.js` and does
+     **not** auto-inject it — nothing runs until something calls
+     `browser.scripting.registerContentScripts` (persistent) or `executeScript` (one-shot)
+     referencing that path.
+  2. Inside `main()`: pick the first connector in `src/connectors/index.ts` whose `matches` fits
+     `location.href`; if none matches, pick generic-video if the page has a `<video>` at least 60
+     seconds long, else generic-reading if the page has a scrollable main-content column, else do
+     nothing. Call `read()` every 10 seconds and on `visibilitychange`. Send each non-null
+     `MediaState` via `browser.runtime.sendMessage`. Stop the interval when the document is hidden
+     for more than 5 minutes.
+  3. `src/core/site-registration.ts`: `registerSite(originPattern)` calls
+     `browser.scripting.registerContentScripts([{id: originPattern, matches: [originPattern], js:
+     ['content-scripts/scrobbler.js'], runAt: 'document_idle'}])`; `unregisterSite(originPattern)`
+     calls `unregisterContentScripts({ids: [originPattern]})`. These are the functions CS-011 and
+     CS-012 call after `permissions.request`/`remove` — this ticket does not build that UI, only
+     the two functions and the content script they point at.
+  4. On extension startup, call `browser.scripting.getRegisteredContentScripts()` and log a count
+     — this is how CS-012's "last successful read" timestamp knows a site is still registered
+     after a browser restart.
+  5. Wrap the connector's `read()` call in try/catch inside `main()`; a thrown exception logs once
+     and does not stop later heartbeats — a broken connector must never break the page.
+- **Acceptance:** After `registerSite('*://example.com/*')`, a page on that origin with a playing
+  `<video>` sends the background a heartbeat every 10 seconds; a page on an unregistered origin
+  gets no content script at all; throwing from `read()` logs once and does not stop later
+  heartbeats.
 
 ### CS-007 — Generic video connector
 - [ ] **Depends on:** CS-006 · **Est:** 25
@@ -125,24 +154,40 @@ ticket names, in full.
 
 ## Phase 2 — Local product
 
-### CS-011 — Popup: now playing and recent
-- [ ] **Depends on:** CS-010 · **Est:** 25
-- **Goal:** Show the user that the extension is working.
+### CS-011 — Popup: now playing, recent, and "track this site"
+- [ ] **Depends on:** CS-010, CS-006 · **Est:** 30
+- **Goal:** Show the user that the extension is working, and give the primary, most-discoverable
+  entry point for turning it on anywhere.
 - **Files:** `src/entrypoints/popup/App.svelte`, `src/entrypoints/popup/index.html`
 - **Do:** Current session with a progress bar, then the last 10 history entries. Live-update via
-  `browser.storage.onChanged`. No settings here — those live in options.
+  `browser.storage.onChanged`. Above that, read `location.origin` of the active tab
+  (`browser.tabs.query({active: true, currentWindow: true})`) and show one toggle: "Track this
+  site" — off if that origin has no registered content script, on if it does. Toggling on calls
+  `browser.permissions.request({origins: [originPattern]})` then, only if granted,
+  `registerSite(originPattern)` from CS-006; toggling off calls `unregisterSite` then
+  `permissions.remove`. `originPattern` is `${url.protocol}//${url.hostname}/*`. No other settings
+  here — those live in options.
 - **Acceptance:** Popup reflects a playing video within one heartbeat and shows history when
-  nothing is playing.
+  nothing is playing; toggling "track this site" on a fresh origin, reloading that tab, and
+  playing a video produces a heartbeat with no other step; toggling off stops heartbeats from that
+  origin immediately.
 
-### CS-012 — Options page: connectors and permissions
-- [ ] **Depends on:** CS-010 · **Est:** 25
-- **Goal:** Per-site opt-in, which is the mechanism behind the "no broad host permissions" rule.
-- **Files:** `src/entrypoints/options/App.svelte`, `src/core/permissions.ts`
-- **Do:** List registered connectors with an enable toggle. Enabling calls
-  `browser.permissions.request` for that connector's `matches`; disabling calls `remove`. Show a
-  per-connector "last successful read" timestamp so breakage is visible to the user.
-- **Acceptance:** A freshly installed extension holds zero host permissions; enabling one
-  connector grants exactly that origin; disabling revokes it.
+### CS-012 — Options page: connectors and granted sites
+- [ ] **Depends on:** CS-010, CS-006 · **Est:** 28
+- **Goal:** The management view for every origin the popup's toggle (CS-011) has ever granted,
+  plus one-click enable for the curated connectors from CS-029/CS-030.
+- **Files:** `src/entrypoints/options/App.svelte`, `src/entrypoints/options/Sites.svelte`
+- **Do:** Two lists sharing the same underlying `registerSite`/`unregisterSite` and
+  `permissions.request`/`remove` calls from CS-006 and CS-011: (1) curated connectors — one row
+  per entry in `src/connectors/index.ts` (excluding the two generic ones) with an enable toggle
+  and its origin pattern shown; (2) other granted sites — read via
+  `browser.permissions.getAll()` intersected with `browser.scripting.getRegisteredContentScripts()`
+  so an origin only appears once, with a revoke button. Show a per-origin "last successful read"
+  timestamp (from the connector's own storage write, not from this page) so breakage is visible.
+- **Acceptance:** A freshly installed extension holds zero granted host permissions and both lists
+  are empty; enabling a curated connector here and toggling "track this site" on some other origin
+  from the popup both show up correctly in their respective list; revoking either one stops that
+  origin's heartbeats and disappears from the list.
 
 ### CS-013 — History view with search and delete
 - [ ] **Depends on:** CS-011 · **Est:** 25
@@ -173,13 +218,25 @@ ticket names, in full.
 
 ## Phase 3 — First backends
 
-### CS-016 — Backend registry and interface
-- [ ] **Depends on:** CS-002 · **Est:** 12
-- **Goal:** One list of adapters and one shape they all satisfy.
-- **Files:** `src/backends/index.ts`
-- **Do:** Static registry plus helpers `connectedBackends()` and `backendsFor(kind)`. No adapter
-  implementations in this ticket.
-- **Acceptance:** Types compile; `backendsFor('manga')` filters by `supports`.
+### CS-016 — Backend registry, interface, and app config
+- [ ] **Depends on:** CS-002 · **Est:** 15
+- **Goal:** One list of adapters, one shape they all satisfy, one place their client IDs live.
+- **Files:** `src/backends/index.ts`, `app.config.ts`
+- **Do:** Static registry, in this fixed order — `[trakt, simkl, anilist, mal, kitsu, neodb,
+  webhook]` — which is also the search-priority order ARCHITECTURE.md section 7 step 4 depends on.
+  Plus helpers `connectedBackends()` and `backendsFor(kind)`. No adapter implementations in this
+  ticket; each backend module is a `throw new Error('not implemented')` stub until its own ticket
+  lands. `app.config.ts` exports a `clients` object with one entry per
+  backend (`trakt`, `anilist`, `simkl`, `mal`, `neodb`) holding the values from
+  ARCHITECTURE.md section 3a — `clientId`, and `clientSecret` only where that backend's flow
+  requires it (Trakt). These are placeholder strings (`'REPLACE_ME'`) until whoever ships a build
+  registers a real application with each service; leave a comment at the top of the file linking
+  to ARCHITECTURE.md section 3a and to each service's app-registration page. Kitsu and NeoDB need
+  no entry here (Kitsu has no app registration step; NeoDB registers itself per instance at
+  runtime, see CS-036).
+- **Acceptance:** Types compile; `backendsFor('manga')` filters by `supports`; `app.config.ts` has
+  exactly one placeholder entry per backend that needs one, each with a comment naming where to
+  get the real value.
 
 ### CS-017 — Durable queue with backoff
 - [ ] **Depends on:** CS-003, CS-016 · **Est:** 30
@@ -204,10 +261,23 @@ ticket names, in full.
 - [ ] **Depends on:** CS-017 · **Est:** 35
 - **Goal:** First real destination, for movies and shows.
 - **Files:** `src/backends/trakt.ts`, `src/backends/trakt.test.ts`
-- **Do:** Device code flow — the user gets a code and a URL, so no redirect host is needed, which
-  is why Trakt is first. Store tokens under `backends:trakt`. Implement `search` and `scrobble`
-  using Trakt's scrobble endpoints, sending progress 100 at scrobble time. Refresh the token once
-  on 401 before declaring the backend disconnected.
+- **Do:** Exact flow and payloads are in ARCHITECTURE.md section 3a — implement precisely, do not
+  re-derive from Trakt's docs.
+  1. `connect()`: `POST https://api.trakt.tv/oauth/device/code` with `{client_id}` from
+     `app.config.ts`. Show `user_code` and `verification_url` in the popup. Poll
+     `POST /oauth/device/token` with `{code: device_code, client_id, client_secret}` every
+     `interval` seconds until success or `expires_in` elapses (~10 minutes); surface expiry as a
+     retryable error, not a crash.
+  2. Every request carries `Content-Type: application/json`, `trakt-api-version: 2`,
+     `trakt-api-key: <client_id>`, and `Authorization: Bearer <access_token>` once connected.
+  3. `search(query, 'movie' | 'show')`: `GET /search/movie` or `/search/show?query=<query>`, map
+     the top results into `ResolvedMedia`.
+  4. `scrobble(event)`: one call, `POST /scrobble/stop` with
+     `{progress: 100, movie: {ids: {imdb|tmdb|trakt: ...}}}` for movies, or
+     `{progress: 100, episode: {ids: {tvdb|trakt: ...}}}` for episodes. Never call
+     `/scrobble/start` or `/scrobble/pause` — the tracker already decided this event is complete.
+  5. On 401, refresh once via `POST /oauth/token` with `grant_type: 'refresh_token'`; on a second
+     401 mark the backend disconnected per the queue's rules in section 8.
 - **Acceptance:** Tests against recorded fixture responses cover happy path, expired token
   refresh, and a 429 with `Retry-After`. Manual: one episode appears in a real Trakt history.
 
@@ -215,11 +285,26 @@ ticket names, in full.
 - [ ] **Depends on:** CS-017 · **Est:** 35
 - **Goal:** Anime and manga destination.
 - **Files:** `src/backends/anilist.ts`, `src/backends/anilist.test.ts`
-- **Do:** OAuth via `browser.identity.launchWebAuthFlow`. GraphQL `SaveMediaListEntry` for
-  progress, `Page(media:)` search for resolution. Batch when several episodes are pending for one
-  title so the rate limit is respected.
-- **Acceptance:** Fixture tests cover search, progress update, and rate-limit handling. Manual:
-  one episode raises the progress of a real AniList entry exactly once.
+- **Do:** AniList has no confidential-client flow and no refresh token — do not implement a code
+  exchange or a refresh path, both would be dead code. Exact shapes are in ARCHITECTURE.md
+  section 3a.
+  1. `connect()`: `browser.identity.launchWebAuthFlow` against
+     `https://anilist.co/api/v2/oauth/authorize?client_id=<id>&response_type=token`. The
+     redirect URL's fragment (`#access_token=...&expires_in=...`) carries the token directly —
+     there is no token endpoint to call. Store the token and compute an expiry timestamp from
+     `expires_in` (about 1 year).
+  2. Every call is `POST https://graphql.anilist.co` with `{query, variables}` and
+     `Authorization: Bearer <token>`.
+  3. `search`: the `Page(perPage: 10) { media(search: $q, type: ANIME|MANGA) { id title { romaji
+     english } synonyms seasonYear episodes chapters } }` query.
+  4. `scrobble(event)`: `SaveMediaListEntry(mediaId, progress)` mutation. If several pending
+     events resolve to the same `mediaId` in one drain cycle, send only the highest progress —
+     never issue two mutations for the same title in one drain.
+  5. On 401, there is nothing to refresh: mark the backend disconnected immediately and prompt
+     reconnect, per ARCHITECTURE.md section 11.
+- **Acceptance:** Fixture tests cover search, progress update, the "only the highest of several
+  pending progresses is sent" collapse, and the no-refresh 401 path. Manual: one episode raises
+  the progress of a real AniList entry exactly once.
 
 ### CS-021 — Account UI
 - [ ] **Depends on:** CS-019, CS-020 · **Est:** 18
@@ -259,8 +344,9 @@ ticket names, in full.
 - **Goal:** Assemble cache, alias, cleanup, search, score, decide.
 - **Files:** `src/core/resolver/index.ts`, `src/core/resolver/index.test.ts`
 - **Do:** The ordered pipeline in ARCHITECTURE.md section 7, first hit wins. Search delegates to
-  the connected backend for that `MediaKind`. Below confidence 0.85 the event is stored as
-  `needs-confirmation` and never sent.
+  the first connected backend supporting that `MediaKind`, in `src/backends/index.ts` registry
+  order — never all connected backends, never a user setting. Below confidence 0.85 the event is
+  stored as `needs-confirmation` and never sent.
 - **Acceptance:** A cached title performs zero network calls; a low-confidence title produces no
   delivery and one confirmation record.
 
@@ -316,13 +402,18 @@ ticket names, in full.
   entirely for that site.
 - **Acceptance:** Saved fixtures parse correctly for each site; each connector is under ~40 lines.
 
-### CS-030 — Two aggregator connectors
+### CS-030 — Site connectors: AsuraScans, Toonily
 - [ ] **Depends on:** CS-029 · **Est:** 20
-- **Goal:** Prove the connector pattern generalises to sites with hostile markup.
-- **Files:** two more modules under `src/connectors/`
-- **Do:** Pick two aggregator readers with common templates. Document in CONTRIBUTING what made
-  them hard, since that becomes the contributor guide for connectors.
-- **Acceptance:** Both parse from fixtures; the connector-authoring notes exist in CONTRIBUTING.
+- **Goal:** Prove the connector pattern generalises to sites with hostile, ad-heavy markup —
+  these two, plus MangaDex/Webtoons/Bato.to from CS-029, match the site list already named in
+  RESEARCH.md Part 7's recommended MVP.
+- **Files:** `src/connectors/asurascans.ts`, `src/connectors/toonily.ts`, fixtures
+- **Do:** Same override-only approach as CS-029. If either site's markup changes between the time
+  this ticket is written and executed (expected — RESEARCH.md documents this constantly), capture
+  a fresh fixture from the live site first and note the drift in the connector's one-line comment.
+  Document in CONTRIBUTING what made them hard, since that becomes the contributor guide.
+- **Acceptance:** Both parse from fixtures; each connector under ~40 lines; the connector-authoring
+  notes exist in CONTRIBUTING.
 
 ### CS-031 — Manga progress via AniList
 - [ ] **Depends on:** CS-028, CS-020 · **Est:** 15
@@ -346,31 +437,78 @@ ticket names, in full.
 - **Acceptance:** A local test server receives a well-formed payload; a 500 response drives the
   normal backoff path.
 
-### CS-033 — Simkl adapter
+### CS-033 — Simkl adapter (public PKCE)
 - [ ] **Depends on:** CS-017 · **Est:** 25
 - **Goal:** Second movie and show destination.
 - **Files:** `src/backends/simkl.ts`, tests
-- **Acceptance:** Fixture-tested search and history add; connects and disconnects from the
-  accounts UI.
+- **Do:** Exact flow in ARCHITECTURE.md section 3a.
+  1. `connect()`: standard Authorization Code with PKCE, `code_challenge_method=S256`, via
+     `browser.identity.launchWebAuthFlow`. No client secret — Simkl explicitly supports public
+     clients this way.
+  2. Every request carries `Authorization: Bearer <token>` plus query params `client_id`,
+     `app-name`, `app-version`.
+  3. `search`: Simkl's search endpoint by title and `MediaKind`.
+  4. `scrobble(event)`: `POST /sync/history` — **not** `/scrobble/*`, which is for a live
+     start/pause/stop session this project does not run. Movies:
+     `{movies: [{ids: {...}, watched_at: <ISO timestamp>}]}`. Episodes:
+     `{shows: [{ids: {...}, seasons: [{number, episodes: [{number}]}]}]}`.
+- **Acceptance:** Fixture-tested search and `/sync/history` add; connects and disconnects from the
+  accounts UI; a test asserts `/scrobble/start` is never called.
 
-### CS-034 — MyAnimeList adapter (PKCE)
+### CS-034 — MyAnimeList adapter (PKCE, plain method)
 - [ ] **Depends on:** CS-017 · **Est:** 30
 - **Goal:** The most-requested anime and manga destination after AniList.
 - **Files:** `src/backends/mal.ts`, tests
-- **Do:** OAuth with PKCE — note that MyAnimeList requires the `plain` code challenge method.
-- **Acceptance:** Fixture-tested auth exchange and progress update; a token refresh path exists.
+- **Do:** Exact flow in ARCHITECTURE.md section 3a.
+  1. `connect()`: Authorization Code with PKCE. **`code_challenge_method` must be `plain`** —
+     MyAnimeList supports no other method, so `code_challenge` is the `code_verifier` string
+     unchanged, with no SHA-256 step. Generate `code_verifier` as 43–128 random URL-safe
+     characters. Token endpoint `POST https://myanimelist.net/v1/oauth2/token`. A native-app
+     registration needs no client secret; if `app.config.ts` has one for MAL, do not send it.
+  2. `scrobble(event)`: `PATCH https://api.myanimelist.net/v2/anime/{id}/my_list_status` with
+     `num_watched_episodes=<n>`, or `/v2/manga/{id}/my_list_status` with `num_chapters_read=<n>`.
+     Never lower a value already higher than the local one, same rule as CS-031.
+  3. `search`: `GET /v2/anime?q=` or `/v2/manga?q=`.
+  4. Refresh on 401 via the standard `refresh_token` grant before disconnecting.
+- **Acceptance:** Fixture-tested auth exchange (asserting `code_challenge === code_verifier`) and
+  progress update; a token refresh path exists; a test asserts no `client_secret` field is ever
+  sent from a native-app config.
 
-### CS-035 — Kitsu adapter
-- [ ] **Depends on:** CS-017 · **Est:** 22
-- **Files:** `src/backends/kitsu.ts`, tests
-- **Acceptance:** Fixture-tested search and library-entry progress update.
-
-### CS-036 — NeoDB adapter
+### CS-035 — Kitsu adapter (password grant)
 - [ ] **Depends on:** CS-017 · **Est:** 25
+- **Goal:** Third anime and manga destination.
+- **Files:** `src/backends/kitsu.ts`, tests, `src/entrypoints/options/KitsuConnect.svelte`
+- **Do:** Kitsu has no OAuth consent screen for third-party clients; this is the one backend where
+  the user's own email and password are typed into the extension's own connect form, exactly as
+  documented in ARCHITECTURE.md section 3a.
+  1. UI: a small form (email, password, submit) in the options page, not the popup. Label it
+     clearly as sending credentials directly to `kitsu.io`, never anywhere else.
+  2. `connect(email, password)`: `POST https://kitsu.io/api/oauth/token` with
+     `{grant_type: 'password', username: email, password}`. On success store only
+     `access_token`/`refresh_token`/`expires_in`; overwrite the local `password` variable
+     immediately after the call and never write it to storage or logs.
+  3. `scrobble(event)`: `PATCH /edge/library-entries/{id}` JSON:API body
+     `{data: {type: 'libraryEntries', id, attributes: {progress: n}}}`.
+  4. `search`: `GET /edge/anime?filter[text]=` or `/edge/manga?filter[text]=`.
+- **Acceptance:** Fixture-tested search and library-entry progress update; a test asserts the
+  password never appears in any object written to `browser.storage` or passed to a logger.
+
+### CS-036 — NeoDB adapter (federated, OOB code)
+- [ ] **Depends on:** CS-017 · **Est:** 28
 - **Goal:** A fully open, federated destination covering every media kind at once.
-- **Files:** `src/backends/neodb.ts`, tests
-- **Do:** Instance URL is user-supplied, since NeoDB is federated. Map all five `MediaKind`s.
-- **Acceptance:** Fixture-tested mark creation against a configured instance URL.
+- **Files:** `src/backends/neodb.ts`, tests, instance-URL field in the accounts UI
+- **Do:** Exact flow in ARCHITECTURE.md section 3a.
+  1. `connect(instanceUrl)`: default `https://neodb.social`, user-editable. Lazily register the
+     app once per instance with `POST {instance}/api/v1/apps`, cache the returned `client_id`/
+     `client_secret` under `backends:neodb:{instance}`. Authorize with
+     `redirect_uri=urn:ietf:wg:oauth:2.0:oob`; the instance displays a code; the user pastes it
+     into the extension's connect form; exchange it at `POST {instance}/oauth/token`.
+  2. `search`: `GET {instance}/api/catalog/search?query=` — NeoDB item ids are instance-local, so
+     always resolve against the connected instance, never cache an id across instances.
+  3. `scrobble(event)`: `POST {instance}/api/me/shelf/mark` with `{item_id, shelf_type: 'complete',
+     status}`, mapping all five `MediaKind`s to NeoDB's category types.
+- **Acceptance:** Fixture-tested app registration, OOB code exchange, and mark creation against a
+  configured instance URL; a test asserts an id from one instance is never sent to another.
 
 ### CS-037 — Fan-out correctness pass
 - [ ] **Depends on:** CS-032 to CS-036 · **Est:** 20
