@@ -11,6 +11,13 @@ the ~1000/day Ox Alpha budget described in [../AGENTS.md](../AGENTS.md).
 Before starting any ticket: read [ARCHITECTURE.md](ARCHITECTURE.md), then read every file the
 ticket names, in full.
 
+**This is test-driven development.** For every ticket below except the plain-type/config ones
+(CS-002, CS-005), write the test file(s) named in `Files` first, from the `Acceptance` bullets,
+confirm they fail for the right reason against a stub, then implement to green — the full rule is
+in [../AGENTS.md](../AGENTS.md) section 4. Where a ticket names a `Reference:` line, read that file
+in `_ref/` before writing its test — it is the proven pattern this ticket's test should follow the
+shape of, not code to copy.
+
 ---
 
 ## Phase 0 — Foundation
@@ -102,6 +109,11 @@ ticket names, in full.
      after a browser restart.
   5. Wrap the connector's `read()` call in try/catch inside `main()`; a thrown exception logs once
      and does not stop later heartbeats — a broken connector must never break the page.
+- **Reference:** `_ref/web-scrobbler/tests/mocks/webextension-polyfill.ts` for how to stub
+  `browser.runtime.sendMessage`/`browser.scripting.*` in a `vitest` test without a real browser —
+  this ticket's tests need the same kind of stub. `_ref/web-scrobbler/src/core/content/starter.ts`
+  for how that project decides which connector definition applies to the current page, the same
+  decision this ticket's step 2 makes between a site connector and the two generic ones.
 - **Acceptance:** After `registerSite('*://example.com/*')`, a page on that origin with a playing
   `<video>` sends the background a heartbeat every 10 seconds; a page on an unregistered origin
   gets no content script at all; throwing from `read()` logs once and does not stop later
@@ -116,6 +128,9 @@ ticket names, in full.
   `paused`. Title from, in order: JSON-LD (`@type` of `Movie`, `TVEpisode`, `VideoObject`),
   `og:title`, then `document.title`. Extract `season`/`episode` from JSON-LD fields when present.
   Return `null` when there is no video, when `duration` is not finite, or when `duration < 60`.
+- **Reference:** `_ref/web-scrobbler/src/connectors/soundcloud.ts` for the fallback-selector-array
+  shape (`const trackSelector = ['.primary', '[class*=fallback]']`) — same idea, applied here to
+  finding the video element and its title instead of a track name.
 - **Acceptance:** Fixture tests cover a JSON-LD episode page, an Open Graph movie page, a bare
   `<video>` page, and a live stream with `duration: Infinity` (must return `null`).
 
@@ -127,6 +142,12 @@ ticket names, in full.
   duration, one scrobble per session, title or episode change starts a new session, 5-minute
   abandonment, backwards seeking does not un-scrobble. Session state persists via the storage
   wrapper, never in a module-level variable.
+- **Reference:** `_ref/web-scrobbler/tests/background/song.test.ts` for the shape of a
+  table-driven test over a stream of player-state objects — same technique this ticket's test
+  needs, applied to `ScrobbleEvent` instead of a song object. `_ref/pano-scrobbler/composeApp/src/
+  commonMain/kotlin/com/arn/scrobble/db/PendingScrobble.kt` for how a mature scrobbler models a
+  not-yet-sent event, for comparison against this project's own `ScrobbleEvent` shape (do not
+  adopt its fields, just note where the concerns overlap).
 - **Acceptance:** Table-driven tests feed scripted heartbeat arrays and assert the exact
   `ScrobbleEvent` output for: normal completion, seek-to-end, pause and resume across the
   abandonment window, mid-session episode change, and a 45-second clip (no event).
@@ -246,6 +267,11 @@ ticket names, in full.
   every connected backend supporting its `kind`, recording per-backend outcomes in `delivered`.
   Backoff 1, 2, 4, 8, 16, 32 minutes, capped at 6 attempts, then `status: 'failed'` and kept.
   Honour `Retry-After` on 429; on 401 or 403 mark the backend disconnected instead of retrying.
+- **Reference:** `_ref/pano-scrobbler/composeApp/src/commonMain/kotlin/com/arn/scrobble/db/
+  PendingScrobblesDao.kt` and `.../work/PendingScrobblesWork.android.kt` — a mature scrobbler's
+  offline queue and its periodic-retry worker, the same problem this ticket solves. Read for the
+  shape of the retry decision, not the Android `WorkManager` machinery, which has no TypeScript
+  equivalent here (`browser.alarms`, wired up in CS-018, is this project's version of it).
 - **Acceptance:** Simulated-failure tests assert the backoff schedule, that a backend which
   already returned `ok` is never re-sent, and that a failed event is retained rather than dropped.
 
@@ -326,6 +352,12 @@ ticket names, in full.
 - **Do:** Ordered regex replacement list with sane defaults: strip resolutions, release tags,
   `SxxEyy` markers, "watch online" phrasing, site names, bracketed groups, trailing separators.
   Rules are plain data so the user can edit them later.
+- **Reference:** `_ref/pano-scrobbler/composeApp/src/commonMain/kotlin/com/arn/scrobble/db/
+  RegexEdit.kt` (the data shape of one rule) and `.../edits/EditScrobbleUtils.kt` (applying an
+  ordered list of them) — the feature this ticket ports from Pano's music-title cleanup to video
+  and reading titles. `_ref/web-scrobbler/tests/background/regex-edits.test.ts` for the test
+  shape: a table of `{input, rule(s), expected}` fixtures, which is exactly this ticket's
+  acceptance test structure.
 - **Acceptance:** A fixture table of at least 30 real messy titles collected from the sites named
   in RESEARCH.md maps to the expected clean queries.
 

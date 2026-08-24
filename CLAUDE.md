@@ -17,3 +17,8 @@ Session defaults, restated so they are impossible to miss:
   normal English, never in caveman style.
 - One ticket per session from [docs/TICKETS.md](docs/TICKETS.md). Out-of-scope findings are
   appended as new tickets, never fixed inline.
+- **Test-driven, always.** Turn a ticket's `Acceptance` bullets into `vitest` tests before writing
+  the code they test; confirm the tests fail first, then implement to green. See AGENTS.md
+  section 4 for the full rule and the one-line exception (trivial/type-only tickets).
+- Read `_ref/web-scrobbler` and `_ref/pano-scrobbler` for pattern before writing a connector or
+  test — never copy from them, never import from them.

@@ -82,11 +82,36 @@ rungs 1–6 of the ladder failed.
   of TICKETS.md as a new `CS-xxx` entry — you do not fix it inline.
 - **Read before writing.** Read every file the ticket touches, plus the type definitions it
   depends on, before the first edit. Laziness shortens the solution, never the reading.
+- **This project is test-driven. Tests come first, always, for every ticket with non-trivial
+  logic.** A ticket's `Acceptance` bullets are the spec — turn each one into a `vitest` test
+  before writing the implementation it tests. Concretely, per ticket:
+  1. Read the ticket's `Acceptance` line(s) and its `Files` list.
+  2. Write the `*.test.ts` file(s) first, against a stub or not-yet-existing export. Run
+     `pnpm test` and confirm it fails for the *expected* reason (missing export, wrong output) —
+     a test that passes before the code exists is testing nothing.
+  3. Write the minimum implementation that turns those tests green, per the ponytail ladder in
+     section 0.
+  4. Run `pnpm test` again. All green, including every earlier ticket's tests, is part of
+     `Definition of done` below — a change that breaks an earlier ticket's test is not done.
+  Trivial one-liners and pure type/config files (CS-002, CS-005) are the only exception, and only
+  because there is no behaviour in them to specify with a test.
+- **Take reference, do not port.** `_ref/web-scrobbler` (cloned from
+  github.com/web-scrobbler/web-scrobbler) and `_ref/pano-scrobbler` (see RESEARCH.md Part 1) are
+  local, git-ignored, read-only clones of the two projects this one is modeled on. Read them for
+  *pattern* before writing a connector, a test, or the tracker/queue logic — `_ref/web-scrobbler/
+  src/connectors/*.ts` is the live example of the fallback-selector-array pattern ARCHITECTURE.md
+  section 4 already specifies, and `_ref/web-scrobbler/tests/background/*.test.ts` is the example
+  of testing that logic without a real browser or a real page. Never copy code from either
+  verbatim and never `import` from `_ref/` — the APIs, types, and content type (music vs.
+  video/reading) differ enough that a direct port would be wrong in ways that are easy to miss.
+  Relevant tickets name the specific reference file to read; reading further in `_ref/` on your
+  own initiative when a pattern is unclear is encouraged.
 - **Respect the contracts.** Types in `src/types.ts` are the contract between layers. Changing
   one is a ticket of its own, never a side effect.
 - **Every non-trivial change leaves one runnable check** — a `vitest` test that fails if the
   logic breaks. No fixtures, no mocks-of-mocks, no per-function suites. Trivial one-liners need
-  no test.
+  no test. This is the same test from the test-first rule above, restated as the exit bar: the
+  test survives the ticket, it is not scaffolding you delete afterward.
 - **Deliberate shortcuts get a marker comment**: `// ponytail: <the ceiling>, <upgrade path>`.
   Example: `// ponytail: linear scan over queue, index by mediaId if queue exceeds ~5k events`.
 - **Definition of done** = ticket acceptance criteria met, `pnpm lint && pnpm test && pnpm build`
@@ -126,5 +151,6 @@ docs/ARCHITECTURE.md   layers, data contracts, scrobble rules, failure model
 docs/PLAN.md           phases, exit criteria, sequencing
 docs/TICKETS.md        the executable backlog — CS-001 onward
 src/                   extension source (created in CS-001)
-_ref/                  local reference clones and raw research output (git-ignored)
+_ref/                  local reference clones (git-ignored) — pano-scrobbler, web-scrobbler
+                        — and raw research output; read for pattern, never imported
 ```
