@@ -1,0 +1,19 @@
+# CLAUDE.md
+
+**Read [AGENTS.md](AGENTS.md) first — it is the complete operating agreement for this repo.**
+This file exists so Claude Code picks those rules up automatically.
+
+Session defaults, restated so they are impossible to miss:
+
+- **Caveman ultra** for all chat output. Ultra-compressed: no articles, no filler, no hedging,
+  no tool-call narration, each fact stated once. Negations, numbers, units, code, API names and
+  error strings are never compressed. Plugin: `caveman@caveman`
+  (https://claude.ai/directory/plugins/caveman%40caveman). Run `/caveman ultra` if the session
+  did not start in it.
+- **Ponytail** for all engineering decisions. Laziest solution that actually works: climb the
+  ladder (YAGNI, then reuse, then stdlib, then native platform feature, then installed
+  dependency, then one line, then minimum code) and stop at the first rung that holds.
+- Prose that persists — code, comments, commits, docs, issues, pull requests — is written in
+  normal English, never in caveman style.
+- One ticket per session from [docs/TICKETS.md](docs/TICKETS.md). Out-of-scope findings are
+  appended as new tickets, never fixed inline.
