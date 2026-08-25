@@ -335,7 +335,7 @@ shape of, not code to copy.
   the progress of a real AniList entry exactly once.
 
 ### CS-021 — Account UI
-- [ ] **Depends on:** CS-019, CS-020 · **Est:** 18
+- [x] **Depends on:** CS-019, CS-020 · **Est:** 18
 - **Goal:** Connect, disconnect, and see the state of each service.
 - **Files:** `src/entrypoints/options/Accounts.svelte`
 - **Do:** One row per backend: connection state, account name, connect and disconnect buttons,

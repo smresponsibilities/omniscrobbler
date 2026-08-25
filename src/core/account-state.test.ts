@@ -1,0 +1,103 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { store } = vi.hoisted(() => ({
+  store: new Map<string, unknown>(),
+}));
+
+vi.mock('wxt/browser', () => ({
+  browser: {
+    storage: {
+      local: {
+        async get(key: string) {
+          return store.has(key) ? { [key]: store.get(key) } : {};
+        },
+        async set(entries: Record<string, unknown>) {
+          for (const [key, value] of Object.entries(entries)) {
+            store.set(key, value);
+          }
+        },
+        async remove(key: string) {
+          store.delete(key);
+        },
+      },
+    },
+  },
+}));
+
+import { accountRows } from './account-state';
+import type { Backend, ScrobbleEvent } from '../types';
+
+function backend(id: string, connected: boolean): Backend {
+  return {
+    id,
+    supports: ['movie', 'show', 'anime', 'manga', 'novel'],
+    isConnected: () => Promise.resolve(connected),
+    connect: () => Promise.resolve(),
+    disconnect: () => Promise.resolve(),
+    search: () => Promise.resolve([]),
+    scrobble: () => Promise.resolve(),
+  };
+}
+
+function evt(
+  id: number,
+  delivered: Record<string, 'ok' | 'failed'>,
+  error?: string,
+): ScrobbleEvent {
+  return {
+    id: `e${id}`,
+    state: {
+      connectorId: 'x',
+      kind: 'movie',
+      url: '',
+      rawTitle: 'T',
+      progress: 1,
+      paused: false,
+      capturedAt: id,
+    },
+    status: 'queued',
+    attempts: 1,
+    delivered,
+    lastError: error,
+    createdAt: id * 1000,
+  };
+}
+
+beforeEach(() => store.clear());
+
+describe('accountRows', () => {
+  it('marks unconnected backends and finds no delivery time', async () => {
+    const rows = await accountRows([backend('trakt', false)], []);
+    expect(rows).toEqual([
+      {
+        id: 'trakt',
+        connected: false,
+        accountName: undefined,
+        lastDeliveryAt: undefined,
+        lastError: undefined,
+      },
+    ]);
+  });
+
+  it('derives the last successful delivery per backend from history', async () => {
+    const history = [
+      evt(1, { trakt: 'ok' }),
+      evt(2, { trakt: 'failed' }, '500 boom'),
+      evt(3, { trakt: 'ok', anilist: 'failed' }, '401 dead'),
+    ];
+    const rows = await accountRows([backend('trakt', true), backend('anilist', true)], history);
+    const trakt = rows.find((r) => r.id === 'trakt')!;
+    expect(trakt.connected).toBe(true);
+    expect(trakt.lastDeliveryAt).toBe(3000); // ok at evt-3 despite the later failed attempt
+    // anilist only ever failed: no lastDelivery, but the error is surfaced.
+    const anilist = rows.find((r) => r.id === 'anilist')!;
+    expect(anilist.lastDeliveryAt).toBeUndefined();
+    expect(anilist.lastError).toBe('401 dead');
+  });
+
+  it('reads the stored account name when the adapter saved one', async () => {
+    store.set('backends:trakt', { accessToken: 'x', accountName: 'sarah' });
+    const rows = await accountRows([backend('trakt', true)], []);
+    expect(rows[0].accountName).toBe('sarah');
+  });
+});
