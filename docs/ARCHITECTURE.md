@@ -333,6 +333,7 @@ returned by step 4, never a source of IDs on its own, and the model's answer is 
 | `settings` | global settings, cleanup rules, thresholds |
 | `connectors` | per-connector enable/disable state |
 | `backends:<id>` | tokens, account name, connection status |
+| `session` | current tracker session state, if any (section 5) |
 | `queue` | `ScrobbleEvent[]` awaiting delivery |
 | `history` | delivered events, newest first, capped at 5000 |
 | `resolve:<key>` | resolver cache entries |
