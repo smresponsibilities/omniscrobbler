@@ -262,7 +262,7 @@ shape of, not code to copy.
   get the real value.
 
 ### CS-017 — Durable queue with backoff
-- [ ] **Depends on:** CS-003, CS-016 · **Est:** 30
+- [x] **Depends on:** CS-003, CS-016 · **Est:** 30
 - **Goal:** Never lose a scrobble. The one unforgivable bug lives here.
 - **Files:** `src/core/queue.ts`, `src/core/queue.test.ts`
 - **Do:** `enqueue(event)` appends before any network call. `drain()` sends each `queued` event to

@@ -27,6 +27,8 @@ export interface ScrobbleEvent {
   resolved?: ResolvedMedia;
   status: 'pending' | 'needs-confirmation' | 'queued' | 'sent' | 'failed';
   attempts: number;
+  /** earliest wall-clock time the next delivery attempt is allowed (backoff / Retry-After) */
+  nextAttemptAt?: number;
   lastError?: string;
   createdAt: number;
   /** per-backend delivery state, so a partial failure never re-sends to a backend that took it */
