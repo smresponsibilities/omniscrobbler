@@ -194,7 +194,7 @@ shape of, not code to copy.
   origin immediately.
 
 ### CS-012 — Options page: connectors and granted sites
-- [ ] **Depends on:** CS-010, CS-006 · **Est:** 28
+- [x] **Depends on:** CS-010, CS-006 · **Est:** 28
 - **Goal:** The management view for every origin the popup's toggle (CS-011) has ever granted,
   plus one-click enable for the curated connectors from CS-029/CS-030.
 - **Files:** `src/entrypoints/options/App.svelte`, `src/entrypoints/options/Sites.svelte`

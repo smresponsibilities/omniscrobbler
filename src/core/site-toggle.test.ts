@@ -1,15 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { registered, granted, registerCalls, unregisterCalls } = vi.hoisted(() => ({
+const { registered, granted, registerCalls, unregisterCalls, store } = vi.hoisted(() => ({
   registered: new Set<string>(),
   granted: new Set<string>(),
   registerCalls: [] as string[],
   unregisterCalls: [] as string[],
+  store: new Map<string, unknown>(),
 }));
 
 vi.mock('wxt/browser', () => ({
   browser: {
+    storage: {
+      local: {
+        async get(key: string | null) {
+          if (key === null) return Object.fromEntries(store);
+          return store.has(key) ? { [key]: store.get(key) } : {};
+        },
+      },
+    },
     permissions: {
+      async getAll() {
+        return { origins: [...granted] };
+      },
       async request(req: { origins?: string[] }) {
         let ok = true;
         for (const origin of req.origins ?? []) {
@@ -45,13 +57,14 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
-import { disableSite, enableSite, originPattern } from './site-toggle';
+import { disableSite, enableSite, listGrantedSites, originPattern } from './site-toggle';
 
 beforeEach(() => {
   registered.clear();
   granted.clear();
   registerCalls.length = 0;
   unregisterCalls.length = 0;
+  store.clear();
 });
 
 describe('originPattern', () => {
@@ -82,6 +95,25 @@ describe('enableSite', () => {
   it('reports failure without registering', async () => {
     const pattern = 'https://denied.example/*';
     expect(await enableSite(pattern)).toBe(false);
+  });
+});
+
+describe('listGrantedSites', () => {
+  it('intersects granted permissions with registrations so an origin appears once', async () => {
+    await enableSite('https://example.com/*');
+    // A permission granted without a registration (or vice versa) must not show up.
+    granted.add('https://orphan-permission.com/*');
+    registered.add('https://orphan-registration.com/*');
+    const sites = await listGrantedSites();
+    expect(sites.map((site) => site.pattern)).toEqual(['https://example.com/*']);
+  });
+
+  it('attaches the connector-written last-read timestamp when one exists', async () => {
+    const pattern = 'https://example.com/*';
+    await enableSite(pattern);
+    store.set(`lastRead:${pattern}`, 42_000);
+    const [site] = await listGrantedSites();
+    expect(site.lastRead).toBe(42_000);
   });
 });
 

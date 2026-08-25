@@ -1,5 +1,7 @@
 import { browser } from 'wxt/browser';
 import { pickConnector, type DocumentLike } from '../connectors';
+import { originPattern } from '../core/site-toggle';
+import { markLastRead } from '../core/last-read';
 import type { Connector, MediaState } from '../types';
 
 const TICK_MS = 10_000;
@@ -45,7 +47,9 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
       reportError(error);
       return;
     }
-    if (state !== null) deps.send(state);
+    if (state !== null) {
+      deps.send(state);
+    }
   }
 
   const timer = setInterval(tick, TICK_MS);
@@ -74,6 +78,8 @@ export default defineContentScript({
       send: (state) => {
         // Fire-and-forget heartbeat; an absent or restarting worker must not throw here.
         void browser.runtime.sendMessage({ type: 'heartbeat', state }).catch(() => {});
+        // Written by this page itself so the options page sees breakage without asking it.
+        void markLastRead(originPattern(location.href), Date.now()).catch(() => {});
       },
       isHidden: () => document.visibilityState === 'hidden',
       onVisibilityChange: (handler) => {
