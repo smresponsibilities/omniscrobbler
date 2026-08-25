@@ -278,7 +278,7 @@ shape of, not code to copy.
   already returned `ok` is never re-sent, and that a failed event is retained rather than dropped.
 
 ### CS-018 — Drain scheduling
-- [ ] **Depends on:** CS-017 · **Est:** 12
+- [x] **Depends on:** CS-017 · **Est:** 12
 - **Goal:** Drain the queue even though the service worker sleeps.
 - **Files:** `src/entrypoints/background.ts`
 - **Do:** `browser.alarms` every 5 minutes, plus the `online` event, plus a "sync now" message
