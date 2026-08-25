@@ -23,7 +23,7 @@ shape of, not code to copy.
 ## Phase 0 — Foundation
 
 ### CS-001 — Scaffold the extension project
-- [ ] **Depends on:** nothing · **Est:** 15
+- [x] **Depends on:** nothing · **Est:** 15
 - **Goal:** A WXT + TypeScript + Svelte 5 extension that builds and loads, and nothing more.
 - **Files:** `package.json`, `wxt.config.ts`, `tsconfig.json`, `src/entrypoints/background.ts`,
   `src/entrypoints/popup/`, `.gitignore`
