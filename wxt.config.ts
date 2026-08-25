@@ -8,7 +8,7 @@ export default defineConfig({
   manifest: {
     name: 'Content Scrobbler',
     // description and version are inherited from package.json so there is one source of truth.
-    permissions: ['storage', 'alarms', 'scripting', 'identity'],
+    permissions: ['storage', 'alarms', 'scripting', 'identity', 'tabs'],
     optional_host_permissions: ['*://*/*'],
   },
 });

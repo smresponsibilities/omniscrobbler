@@ -176,7 +176,7 @@ shape of, not code to copy.
 ## Phase 2 — Local product
 
 ### CS-011 — Popup: now playing, recent, and "track this site"
-- [ ] **Depends on:** CS-010, CS-006 · **Est:** 30
+- [x] **Depends on:** CS-010, CS-006 · **Est:** 30
 - **Goal:** Show the user that the extension is working, and give the primary, most-discoverable
   entry point for turning it on anywhere.
 - **Files:** `src/entrypoints/popup/App.svelte`, `src/entrypoints/popup/index.html`
