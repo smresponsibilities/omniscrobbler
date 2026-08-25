@@ -79,7 +79,7 @@ shape of, not code to copy.
 ## Phase 1 — Detection
 
 ### CS-006 — Connector host content script and dynamic registration
-- [ ] **Depends on:** CS-002 · **Est:** 25
+- [x] **Depends on:** CS-002 · **Est:** 25
 - **Goal:** The content-script side that runs one connector and heartbeats to the background, and
   the background-side machinery that puts it on a page at all. There is no manifest
   `content_scripts` entry (CS-001) — every injection is runtime-registered, per ARCHITECTURE.md
