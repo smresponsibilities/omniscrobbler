@@ -162,7 +162,7 @@ shape of, not code to copy.
   day yields a different id; the test covers the UTC midnight boundary explicitly.
 
 ### CS-010 — Background message handling and event store
-- [ ] **Depends on:** CS-008, CS-009 · **Est:** 20
+- [x] **Depends on:** CS-008, CS-009 · **Est:** 20
 - **Goal:** Wire the service worker: receive heartbeats, run the tracker, persist events.
 - **Files:** `src/entrypoints/background.ts`
 - **Do:** Register the message listener at the top level of the worker so it survives restarts.

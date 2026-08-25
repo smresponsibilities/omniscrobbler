@@ -73,7 +73,7 @@ export default defineContentScript({
       connector,
       send: (state) => {
         // Fire-and-forget heartbeat; an absent or restarting worker must not throw here.
-        void browser.runtime.sendMessage(state).catch(() => {});
+        void browser.runtime.sendMessage({ type: 'heartbeat', state }).catch(() => {});
       },
       isHidden: () => document.visibilityState === 'hidden',
       onVisibilityChange: (handler) => {
