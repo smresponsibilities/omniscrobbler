@@ -222,7 +222,7 @@ shape of, not code to copy.
   in a valid, empty state.
 
 ### CS-014 — Export and import
-- [ ] **Depends on:** CS-013 · **Est:** 20
+- [x] **Depends on:** CS-013 · **Est:** 20
 - **Goal:** History portability, the pain point RESEARCH.md documents a dozen projects solving.
 - **Files:** `src/core/backup.ts`, `src/core/backup.test.ts`, options page button
 - **Do:** Export the whole store as one JSON file with a `version` field. Import validates the

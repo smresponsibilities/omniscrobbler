@@ -5,6 +5,7 @@ import { enableSite, disableSite, trackedSites } from '../../core/site-toggle';
 import type { Connector } from '../../types';
 import Sites from './Sites.svelte';
 import History from './History.svelte';
+import { exportStore, importStore, type BackupFile } from '../../core/backup';
 
 // The two generic fallbacks are not opt-in sites; only curated site connectors list here.
 const curated: Connector[] = connectors.filter(
@@ -24,6 +25,28 @@ async function refresh() {
 }
 
 onMount(refresh);
+
+async function downloadBackup() {
+  const backup = await exportStore();
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }),
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `content-scrobbler-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+async function uploadBackup(file: File) {
+  const backup = JSON.parse(await file.text()) as BackupFile;
+  try {
+    await importStore(backup);
+    await refresh();
+  } catch (error) {
+    alert(`Import failed: ${(error as Error).message}`);
+  }
+}
 </script>
 
 <main>
@@ -62,6 +85,28 @@ onMount(refresh);
     {/if}
   </section>
 
+  <section>
+    <h2>Backup</h2>
+    <p class="meta">
+      Export or restore your entire local history. Import merges by entry id and never overwrites
+      newer local data.
+    </p>
+    <button onclick={downloadBackup}>Export…</button>
+    <label class="file">
+      <input
+        type="file"
+        accept="application/json,.json"
+        style="display:none"
+        onchange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          if (file) void uploadBackup(file);
+          event.currentTarget.value = '';
+        }}
+      />
+      Import…
+    </label>
+  </section>
+
   <Sites />
   <History />
 </main>
@@ -96,5 +141,10 @@ li {
 .meta {
   color: #888;
   font-size: 0.8rem;
+}
+.file {
+  display: inline-block;
+  cursor: pointer;
+  margin-left: 0.5rem;
 }
 </style>
