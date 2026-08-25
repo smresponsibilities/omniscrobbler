@@ -7,9 +7,7 @@ export default defineConfig({
   // Placeholder icons from the WXT template; replaced by real artwork in CS-041.
   manifest: {
     name: 'Content Scrobbler',
-    description:
-      'Automatically logs what you watch and read, and syncs it to the tracking services you already use.',
-    version: '0.0.1',
+    // description and version are inherited from package.json so there is one source of truth.
     permissions: ['storage', 'alarms', 'scripting', 'identity'],
     optional_host_permissions: ['*://*/*'],
   },
