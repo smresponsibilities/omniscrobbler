@@ -1,0 +1,65 @@
+# Content Scrobbler
+
+A browser extension that automatically notes what you watch and read, keeps that history on
+your own machine, and optionally syncs it to the tracking services you already use.
+
+**Privacy, in one line: your history never leaves your browser unless you personally connect
+a tracking service. There is no telemetry, no analytics, and no account requirement — every
+feature works with zero accounts connected.**
+
+## What it does
+
+- Notes video playback (movies, series, anime) on streaming sites you opt into, one origin at
+  a time.
+- Notes reading progress (manga, manhwa, webtoons, web novels) on reader sites you opt into.
+- Turns both into a local history you can browse, search, correct, export, and import.
+- Optionally sends completed items to Trakt, AniList, Simkl, MyAnimeList, Kitsu, NeoDB, or any
+  generic webhook endpoint (which covers self-hosted trackers such as Yamtrack, Watcharr, and
+  MediaTracker).
+
+## What it does not do
+
+- It does not play, stream, or download content. It only reads what a page already shows.
+- It does not watch pages you have not granted it access to. Site access is granted one origin
+  at a time and revoked whenever you want; a fresh install holds no site permissions at all.
+- It has no recommendations, no social features, and no accounts of its own.
+- It collects nothing. The only network calls it ever makes are direct requests from your
+  browser to a tracking service you connected yourself.
+
+## Status
+
+Early development. Progress and the full backlog live in [docs/TICKETS.md](docs/TICKETS.md);
+the design decisions are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the
+research behind the project in [RESEARCH.md](RESEARCH.md).
+
+## Install from source
+
+Prerequisites: Node.js 20 or newer and pnpm 10 (`corepack enable` is the easiest way to get
+the version pinned in `package.json`).
+
+```sh
+git clone <your fork of this repository>
+cd content-scrobbler
+pnpm install
+pnpm build
+```
+
+Then load the built extension:
+
+1. Open the extensions page in any Chromium browser (`chrome://extensions`).
+2. Enable Developer mode.
+3. Click "Load unpacked" and select the generated `.output/chrome-mv3` directory.
+
+For development with reload-on-save, run `pnpm dev` instead of `pnpm build`. A Firefox build
+(`pnpm build:firefox`) is planned for Phase 7.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Work is organized as tickets in
+[docs/TICKETS.md](docs/TICKETS.md), changes are test-first, and every pull request runs lint,
+tests, and a build in CI.
+
+## License
+
+[GPL-3.0](LICENSE), matching the license family of Pano Scrobbler, the project whose approach
+this one builds on.

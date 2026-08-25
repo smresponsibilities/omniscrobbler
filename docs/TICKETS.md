@@ -65,7 +65,7 @@ shape of, not code to copy.
 - **Acceptance:** CI passes green on a pull request against an untouched `main`.
 
 ### CS-005 — License, README skeleton, contributing note
-- [ ] **Depends on:** CS-001 · **Est:** 8
+- [x] **Depends on:** CS-001 · **Est:** 8
 - **Goal:** Make the repository legible to the first outside visitor.
 - **Files:** `LICENSE`, `README.md`, `CONTRIBUTING.md`
 - **Do:** GPL-3.0 (matching the Pano Scrobbler lineage the project is inspired by). README states
