@@ -14,6 +14,9 @@ importers:
       '@wxt-dev/module-svelte':
         specifier: ^2.0.4
         version: 2.0.5(svelte@5.56.10)(vite@8.2.2(@types/node@26.3.0)(jiti@2.7.0))(wxt@0.21.4(eslint@9.39.4(jiti@2.7.0))(rolldown@1.2.5)(typescript@5.9.3)(vite@8.2.2(@types/node@26.3.0)(jiti@2.7.0))(web-ext@10.6.0(jiti@2.7.0)))
+      linkedom:
+        specifier: 0.18.13
+        version: 0.18.13
       oxlint:
         specifier: ^1.80.0
         version: 1.80.0

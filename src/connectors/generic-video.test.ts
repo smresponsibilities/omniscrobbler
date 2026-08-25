@@ -1,0 +1,120 @@
+// Fixture-based tests for the generic video connector, per CS-007's acceptance list.
+// Fixtures pin the markup (metadata extraction); player state that HTML cannot express
+// (duration, currentTime, rendered size) is assigned onto parsed elements the way a
+// browser would report it.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parseHTML } from 'linkedom';
+import { readVideoState, type DocumentLike, type VideoElementLike } from './generic-video';
+
+interface Rect {
+  width: number;
+  height: number;
+}
+
+function loadFixture(name: string): {
+  doc: DocumentLike;
+  videos: VideoElementLike[];
+} {
+  const html = readFileSync(join(process.cwd(), 'test/fixtures', name), 'utf8');
+  const { document } = parseHTML(html);
+  const videos = Array.from(document.querySelectorAll('video')) as unknown as VideoElementLike[];
+  const doc: DocumentLike = {
+    get title() {
+      return document.querySelector('title')?.textContent ?? '';
+    },
+    querySelector: ((selectors: string) =>
+      document.querySelector(selectors)) as DocumentLike['querySelector'],
+    querySelectorAll: ((selectors: string) =>
+      document.querySelectorAll(selectors)) as unknown as DocumentLike['querySelectorAll'],
+  };
+  return { doc, videos };
+}
+
+function playing(
+  video: VideoElementLike | undefined,
+  state: { duration: number; currentTime?: number; paused?: boolean; rect?: Rect },
+): void {
+  if (!video) throw new Error('fixture does not contain the expected video');
+  video.duration = state.duration;
+  video.currentTime = state.currentTime ?? 0;
+  video.paused = state.paused ?? false;
+  const rect = state.rect ?? { width: 1280, height: 720 };
+  video.getBoundingClientRect = () => rect;
+}
+
+describe('generic-video fixtures', () => {
+  it('reads a JSON-LD episode page: title, kind, season and episode', () => {
+    const { doc, videos } = loadFixture('episode-jsonld.html');
+    playing(videos[0], { duration: 2400, currentTime: 600 });
+    expect(readVideoState(doc, 'https://stream.example/s3e12', 100)).toMatchObject({
+      connectorId: 'generic-video',
+      kind: 'show',
+      rawTitle: 'The One Where It Ends',
+      season: 3,
+      episode: 12,
+      position: 600,
+      duration: 2400,
+      progress: 0.25,
+      paused: false,
+      capturedAt: 100,
+    });
+  });
+
+  it('prefers JSON-LD over the og:title decoy on the episode page', () => {
+    const { doc, videos } = loadFixture('episode-jsonld.html');
+    playing(videos[0], { duration: 2400 });
+    // rawTitle asserted above; this guards the og:title decoy explicitly
+    const state = readVideoState(doc, '', 0);
+    expect(state?.rawTitle).not.toBe('StreamHub Player');
+  });
+
+  it('reads an Open Graph movie page and ignores non-media JSON-LD', () => {
+    const { doc, videos } = loadFixture('movie-og.html');
+    playing(videos[0], { duration: 7200, currentTime: 3600 });
+    expect(readVideoState(doc, 'https://vault.example/movie', 0)).toMatchObject({
+      kind: 'movie',
+      rawTitle: 'Some Space Movie',
+      progress: 0.5,
+    });
+  });
+
+  it('falls back to document.title on a bare video page', () => {
+    const { doc, videos } = loadFixture('bare-video.html');
+    playing(videos[0], { duration: 300, currentTime: 300 });
+    expect(readVideoState(doc, '', 0)).toMatchObject({
+      kind: 'movie',
+      rawTitle: 'Bare Page',
+      paused: false,
+    });
+  });
+
+  it('returns null for a live stream with infinite duration', () => {
+    const { doc, videos } = loadFixture('live-stream.html');
+    playing(videos[0], { duration: Number.POSITIVE_INFINITY, currentTime: 4510 });
+    expect(readVideoState(doc, '', 0)).toBeNull();
+  });
+
+  it('survives malformed JSON-LD and falls back to Open Graph', () => {
+    const { doc, videos } = loadFixture('broken-jsonld.html');
+    playing(videos[0], { duration: 900 });
+    expect(readVideoState(doc, '', 0)?.rawTitle).toBe('Still Watchable');
+  });
+
+  it('picks the larger of two players by rendered area', () => {
+    const { doc, videos } = loadFixture('two-videos.html');
+    const [promo, feature] = videos;
+    playing(promo, {
+      duration: 1800,
+      currentTime: 10,
+      rect: { width: 320, height: 180 },
+    });
+    playing(feature, {
+      duration: 1800,
+      currentTime: 20,
+      rect: { width: 1920, height: 1080 },
+    });
+    expect(readVideoState(doc, '', 0)?.position).toBe(20);
+  });
+});

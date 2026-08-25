@@ -120,7 +120,7 @@ shape of, not code to copy.
   heartbeats.
 
 ### CS-007 — Generic video connector
-- [ ] **Depends on:** CS-006 · **Est:** 25
+- [x] **Depends on:** CS-006 · **Est:** 25
 - **Goal:** Detect video playback on any site with an HTML5 player.
 - **Files:** `src/connectors/generic-video.ts`, `src/connectors/generic-video.test.ts`,
   `test/fixtures/*.html`

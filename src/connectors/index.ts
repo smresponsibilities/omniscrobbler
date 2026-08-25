@@ -1,18 +1,12 @@
-import type { Connector, MediaState } from '../types';
+import type { Connector } from '../types';
+import { genericVideo, type DocumentLike } from './generic-video';
 
-/** The slice of the DOM the connector host and generic connectors need to read a page. */
-export interface VideoElementLike {
-  duration?: number;
-  currentTime?: number;
-  paused?: boolean;
-  getBoundingClientRect(): { width: number; height: number };
-}
-
-export interface DocumentLike {
-  title: string;
-  querySelector(selectors: string): { getAttribute(name: string): string | null } | null;
-  querySelectorAll(selectors: string): ArrayLike<VideoElementLike>;
-}
+export {
+  genericVideo,
+  readVideoState,
+  type DocumentLike,
+  type VideoElementLike,
+} from './generic-video';
 
 /**
  * Match one browser match pattern (`*://example.com/*`) against a URL. Supports the subset
@@ -22,7 +16,7 @@ export interface DocumentLike {
 export function matchPattern(pattern: string, href: string): boolean {
   const parsed = /^(\*|https?|wss?):\/\/(\*|(?:\*\.)?[^*/]+)\/(.*)$/.exec(pattern);
   if (!parsed) return false;
-  const [, scheme, host, rawPath] = parsed;
+  const [, scheme = '', host = '', rawPath = ''] = parsed;
   const schemeRe = scheme === '*' ? 'https?' : scheme;
   let hostRe: string;
   if (host === '*') {
@@ -60,57 +54,6 @@ export function looksReadable(doc: DocumentLike): boolean {
 function countSelectors(doc: DocumentLike, selectors: string): number {
   return Array.from(doc.querySelectorAll(selectors)).length;
 }
-
-/**
- * Generic video fallback: read the largest visible player on the page. Title comes from
- * Open Graph metadata, then document.title.
- */
-// ponytail: minimal reader so CS-006's heartbeat acceptance works end to end; JSON-LD
-// titles, season/episode extraction and fixture tests arrive with CS-007.
-export function readVideoState(doc: DocumentLike, url: string, now: number): MediaState | null {
-  const visible = Array.from(doc.querySelectorAll('video')).filter((v) => {
-    const rect = v.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
-  });
-  if (visible.length === 0) return null;
-  visible.sort((a, b) => rectArea(b) - rectArea(a));
-  const video = visible[0];
-  const { duration, currentTime } = video;
-  if (
-    typeof duration !== 'number' ||
-    !Number.isFinite(duration) ||
-    duration < 60 ||
-    typeof currentTime !== 'number'
-  ) {
-    return null;
-  }
-  const ogTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute('content') ?? null;
-  return {
-    connectorId: 'generic-video',
-    kind: 'movie',
-    url,
-    rawTitle: ogTitle ?? doc.title,
-    position: currentTime,
-    duration,
-    progress: duration > 0 ? currentTime / duration : 0,
-    paused: video.paused ?? true,
-    capturedAt: now,
-  };
-}
-
-function rectArea(el: { getBoundingClientRect(): { width: number; height: number } }): number {
-  const rect = el.getBoundingClientRect();
-  return rect.width * rect.height;
-}
-
-export const genericVideo: Connector = {
-  id: 'generic-video',
-  kind: 'movie',
-  matches: [],
-  read() {
-    return readVideoState(document as unknown as DocumentLike, location.href, Date.now());
-  },
-};
 
 // ponytail: placeholder until CS-027 implements scroll-depth tracking; it never reports now.
 export const genericReading: Connector = {
