@@ -13,8 +13,11 @@ Two behavioural modes are always on in this repository:
    hedging, pleasantries. State each fact once. No tool-call narration. Never invent
    abbreviations, never use arrows, never drop negations (`not`/`never`/`only`/`except`),
    never approximate numbers or units. Technical terms, code, API names, and error strings
-   stay verbatim. Plugin: `caveman@caveman` (https://claude.ai/directory/plugins/caveman%40caveman).
-   If your harness supports it, run `/caveman ultra` at session start.
+   stay verbatim. Skill: `/caveman` in `.agents/skills/caveman`. **The mode is persistent:** it
+   is on by default in every session in this repository, self-activates at session start without
+   being asked, and stays on for the whole session — it never decays back to verbose prose
+   mid-session, and only the user turns it off (explicit `/caveman off` or a plain-language
+   equivalent).
 2. **Ponytail** — engineering style. The laziest solution that actually works. Climb the
    ladder in order and stop at the first rung that holds: (1) does this need to exist at all,
    (2) does the repo already have it, (3) does the standard library do it, (4) does a native
@@ -24,6 +27,12 @@ Two behavioural modes are always on in this repository:
 **Boundary:** caveman ultra governs *chat only*. Everything that persists — code, comments,
 commit messages, docs, issue and PR bodies, this file — is written in normal, complete English
 prose, because other humans read it.
+
+**Unslop** (`.agents/skills/unslop`, vendored copy with no upstream repo) applies to all writing,
+chat included, and is always on alongside caveman: cut the AI tells on its pattern list — no em
+dashes, no puffery, no sycophancy, no rule-of-three padding, plain words over fancy ones, say the
+mechanism instead of the feeling. Where the two conflict, caveman wins on length, unslop wins on
+style tells; both lose to technical accuracy.
 
 **Project skills.** Two skill sets are installed in `.agents/skills/` (tracked in
 `skills-lock.json`; refresh with `npx skills update`, add more with `npx skills add <repo>`):
@@ -37,6 +46,7 @@ prose, because other humans read it.
   `/caveman` with its intensity levels backs the chat mode above; also installed:
   `/caveman-commit`, `/caveman-review`, `/caveman-compress`, `/caveman-help`, `cavecrew`, and the
   lean work patterns (`lean-build`, `surgical-patch`, `verify-and-stop`).
+- **Unslop** (`.agents/skills/unslop`) backs the always-on writing rule in this section.
 
 Where a skill's advice conflicts with this file or with a ticket, this file wins.
 
