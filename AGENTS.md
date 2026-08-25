@@ -25,6 +25,21 @@ Two behavioural modes are always on in this repository:
 commit messages, docs, issue and PR bodies, this file — is written in normal, complete English
 prose, because other humans read it.
 
+**Project skills.** Two skill sets are installed in `.agents/skills/` (tracked in
+`skills-lock.json`; refresh with `npx skills update`, add more with `npx skills add <repo>`):
+
+- **Matt Pocock's engineering skills** ([mattpocock/skills](https://github.com/mattpocock/skills)):
+  `/tdd`, `/code-review`, `/diagnosing-bugs`, `/grill-with-docs`, `/to-spec`, `codebase-design`,
+  `writing-for-agents`, and the rest of the set. Load one when the current task matches its
+  trigger — most relevant here are `/tdd` for the test-first rule in section 4 and
+  `/diagnosing-bugs` when a connector or backend misbehaves.
+- **The Caveman skill set** ([JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman)):
+  `/caveman` with its intensity levels backs the chat mode above; also installed:
+  `/caveman-commit`, `/caveman-review`, `/caveman-compress`, `/caveman-help`, `cavecrew`, and the
+  lean work patterns (`lean-build`, `surgical-patch`, `verify-and-stop`).
+
+Where a skill's advice conflicts with this file or with a ticket, this file wins.
+
 ## 1. What this project is
 
 An open-source MV3 browser extension that **automatically notes what you watch and read**

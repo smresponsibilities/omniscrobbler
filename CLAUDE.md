@@ -17,6 +17,10 @@ Session defaults, restated so they are impossible to miss:
   normal English, never in caveman style.
 - One ticket per session from [docs/TICKETS.md](docs/TICKETS.md). Out-of-scope findings are
   appended as new tickets, never fixed inline.
+- Project skills live in `.agents/skills/` (see AGENTS.md section 0): Matt Pocock's engineering
+  set (`/tdd`, `/code-review`, `/diagnosing-bugs`, ...) and the Caveman set (`/caveman`,
+  `/caveman-commit`, ...). Load one when the task matches its trigger; on any conflict,
+  AGENTS.md wins over skill instructions.
 - **Test-driven, always.** Turn a ticket's `Acceptance` bullets into `vitest` tests before writing
   the code they test; confirm the tests fail first, then implement to green. See AGENTS.md
   section 4 for the full rule and the one-line exception (trivial/type-only tickets).
