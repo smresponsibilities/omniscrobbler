@@ -17,6 +17,9 @@ vi.mock('wxt/browser', () => ({
             store.set(key, value);
           }
         },
+        async remove(key: string) {
+          store.delete(key);
+        },
       },
     },
   },
@@ -73,5 +76,11 @@ describe('storage wrapper', () => {
     const second = update('queue', (current) => [...(current ?? []), event('b')]);
     await Promise.all([first, second]);
     expect(await get('queue')).toEqual([event('a'), event('b')]);
+  });
+
+  it('clears the key when update applies null', async () => {
+    await set('history', [event('a')]);
+    await update('history', () => null);
+    expect(await get('history')).toBeUndefined();
   });
 });

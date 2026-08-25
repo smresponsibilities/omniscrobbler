@@ -57,6 +57,26 @@ export interface Connector {
   read(): MediaState | null;
 }
 
+/**
+ * Current playback session of the tracker (storage key `session`, ARCHITECTURE.md
+ * section 5). Persisted so an MV3 worker restart or a paused show survives anything.
+ */
+export interface TrackerSession {
+  connectorId: string;
+  kind: MediaKind;
+  url: string;
+  rawTitle: string;
+  season?: number;
+  episode?: number;
+  chapter?: number;
+  /** highest progress seen; backwards seeks never lower it */
+  bestProgress: number;
+  startedAt: number;
+  lastSeenAt: number;
+  /** one scrobble per session, ever */
+  scrobbled: boolean;
+}
+
 export interface Backend {
   id: string; // 'trakt', 'anilist', ...
   supports: MediaKind[];

@@ -1,0 +1,117 @@
+import { update } from './storage';
+import type { MediaState, ScrobbleEvent, TrackerSession } from '../types';
+
+const SCROBBLE_THRESHOLD = 0.8;
+/** "the player reaches the end": progress within a rounding step of 1. */
+const END_EPSILON = 0.999;
+const MIN_DURATION_SECONDS = 60;
+
+/**
+ * Turn one heartbeat into at most one scrobble decision, per ARCHITECTURE.md section 5.
+ * The session lives in storage under `session`, never in a module variable, so an MV3
+ * worker restart resumes instead of restarting.
+ *
+ * Note: the five-minute abandonment rule needs no state transition here. Abandonment
+ * keeps accumulated progress ("a resumed session continues rather than restarts"), which
+ * is exactly what this code does for every gap; only a title or episode change ends a
+ * session.
+ */
+export function trackHeartbeat(state: MediaState): Promise<ScrobbleEvent | null> {
+  let event: ScrobbleEvent | null = null;
+  return update('session', (current) => {
+    const next = step(current ?? undefined, state);
+    event = next.event;
+    return next.session;
+  }).then(() => event);
+}
+
+/**
+ * Pure transition so every rule is table-testable without storage. Returns the session to
+ * persist (null clears it) and the event, if any, to record.
+ */
+function step(
+  previous: TrackerSession | undefined,
+  state: MediaState,
+): { session: TrackerSession | null; event: ScrobbleEvent | null } {
+  const durationValid =
+    typeof state.duration === 'number' &&
+    Number.isFinite(state.duration) &&
+    state.duration >= MIN_DURATION_SECONDS;
+  // Trailers, live streams and previews never open or disturb a session.
+  if (!durationValid) return { session: previous ?? null, event: null };
+
+  const continuing = previous !== undefined && sameIdentity(previous, state);
+  // A session opens only on active playback; a paused or idle beat also closes out a
+  // title change instead of opening the new identity half-watched.
+  if (!continuing && (state.paused || state.progress <= 0)) {
+    return { session: null, event: null };
+  }
+
+  const prior: TrackerSession = previous && continuing ? previous : freshSession(state);
+  const session: TrackerSession = {
+    ...prior,
+    connectorId: state.connectorId,
+    kind: state.kind,
+    url: state.url,
+    bestProgress: Math.max(prior.bestProgress, state.progress),
+    lastSeenAt: state.capturedAt,
+  };
+
+  if (session.scrobbled) return { session, event: null };
+  if (session.bestProgress >= SCROBBLE_THRESHOLD || state.progress >= END_EPSILON) {
+    session.scrobbled = true;
+    return { session, event: makeEvent(session, state) };
+  }
+  return { session, event: null };
+}
+
+function sameIdentity(session: TrackerSession, state: MediaState): boolean {
+  return (
+    session.rawTitle === state.rawTitle &&
+    (session.season ?? null) === (state.season ?? null) &&
+    (session.episode ?? null) === (state.episode ?? null) &&
+    (session.chapter ?? null) === (state.chapter ?? null)
+  );
+}
+
+function freshSession(state: MediaState): TrackerSession {
+  return {
+    connectorId: state.connectorId,
+    kind: state.kind,
+    url: state.url,
+    rawTitle: state.rawTitle,
+    ...(state.season !== undefined ? { season: state.season } : {}),
+    ...(state.episode !== undefined ? { episode: state.episode } : {}),
+    ...(state.chapter !== undefined ? { chapter: state.chapter } : {}),
+    bestProgress: state.progress,
+    startedAt: state.capturedAt,
+    lastSeenAt: state.capturedAt,
+    scrobbled: false,
+  };
+}
+
+function makeEvent(session: TrackerSession, state: MediaState): ScrobbleEvent {
+  const createdAt = state.capturedAt;
+  return {
+    id: makeEventId(session, createdAt),
+    state,
+    status: 'pending',
+    attempts: 0,
+    delivered: {},
+    createdAt,
+  };
+}
+
+// ponytail: plain deterministic join so tests can pin the exact string; replaced by the
+// crypto.subtle digest in CS-009 without changing call sites.
+function makeEventId(session: TrackerSession, createdAt: number): string {
+  const dayBucket = new Date(createdAt).toISOString().slice(0, 10);
+  return [
+    session.kind,
+    session.rawTitle,
+    session.season ?? '',
+    session.episode ?? '',
+    session.chapter ?? '',
+    dayBucket,
+  ].join('|');
+}

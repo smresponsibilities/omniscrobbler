@@ -135,7 +135,7 @@ shape of, not code to copy.
   `<video>` page, and a live stream with `duration: Infinity` (must return `null`).
 
 ### CS-008 — Tracker: sessions and thresholds
-- [ ] **Depends on:** CS-003, CS-007 · **Est:** 30
+- [x] **Depends on:** CS-003, CS-007 · **Est:** 30
 - **Goal:** Turn a heartbeat stream into scrobble decisions. This is the core of the product.
 - **Files:** `src/core/tracker.ts`, `src/core/tracker.test.ts`
 - **Do:** Implement every rule in ARCHITECTURE.md section 5: 80% threshold, 60-second minimum
