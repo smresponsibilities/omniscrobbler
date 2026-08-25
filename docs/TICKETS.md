@@ -286,7 +286,7 @@ shape of, not code to copy.
 - **Acceptance:** Queued events deliver after a simulated worker restart with no user interaction.
 
 ### CS-019 — Trakt adapter (device code flow)
-- [ ] **Depends on:** CS-017 · **Est:** 35
+- [x] **Depends on:** CS-017 · **Est:** 35
 - **Goal:** First real destination, for movies and shows.
 - **Files:** `src/backends/trakt.ts`, `src/backends/trakt.test.ts`
 - **Do:** Exact flow and payloads are in ARCHITECTURE.md section 3a — implement precisely, do not
