@@ -2,7 +2,7 @@
   "name": "content-scrobbler",
   "description": "Automatically logs what you watch and read, and syncs it to the tracking services you already use.",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.1.0",
   "packageManager": "pnpm@10.6.5",
   "type": "module",
   "scripts": {

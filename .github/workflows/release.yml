@@ -1,0 +1,31 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+      # The tag must never ship an untested or unformatted tree.
+      - run: pnpm build
+      - name: Zip the Chrome MV3 bundle
+        working-directory: .output
+        run: zip -r "../content-scrobbler-${{ github.ref_name }}.zip" chrome-mv3
+      - name: Attach the zip to the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: content-scrobbler-*.zip

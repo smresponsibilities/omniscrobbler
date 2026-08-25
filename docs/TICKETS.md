@@ -231,7 +231,7 @@ shape of, not code to copy.
   twice changes nothing the second time.
 
 ### CS-015 — Release v0.1 "local mode"
-- [ ] **Depends on:** CS-011 to CS-014 · **Est:** 12
+- [x] **Depends on:** CS-011 to CS-014 · **Est:** 12
 - **Goal:** A tagged, installable build with no accounts anywhere.
 - **Files:** `.github/workflows/release.yml`, `CHANGELOG.md`
 - **Do:** Tag-triggered workflow that builds and attaches the zip to a GitHub release.
