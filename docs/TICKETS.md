@@ -364,7 +364,7 @@ shape of, not code to copy.
   in RESEARCH.md maps to the expected clean queries.
 
 ### CS-023 — Similarity scoring
-- [ ] **Depends on:** CS-022 · **Est:** 18
+- [x] **Depends on:** CS-022 · **Est:** 18
 - **Goal:** Pick the right candidate and know how sure we are.
 - **Files:** `src/core/resolver/score.ts`, `src/core/resolver/score.test.ts`
 - **Do:** Dice coefficient over bigrams, evaluated against each candidate's title **and** its
