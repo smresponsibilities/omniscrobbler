@@ -4,6 +4,7 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-svelte'],
+  // Placeholder icons from the WXT template; replaced by real artwork in CS-041.
   manifest: {
     name: 'Content Scrobbler',
     description:

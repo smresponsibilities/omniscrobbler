@@ -1,4 +1,4 @@
 {
   "extends": "./.wxt/tsconfig.json",
-  "exclude": ["../**/node_modules", "../.output", "_ref"]
+  "exclude": ["node_modules/**", ".output/**", "_ref/**"]
 }

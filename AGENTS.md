@@ -160,7 +160,11 @@ RESEARCH.md            landscape research, ~480 projects, competitive gap analys
 docs/ARCHITECTURE.md   layers, data contracts, scrobble rules, failure model
 docs/PLAN.md           phases, exit criteria, sequencing
 docs/TICKETS.md        the executable backlog — CS-001 onward
-src/                   extension source (created in CS-001)
+src/                   extension source (entrypoints, core, connectors, backends)
+public/                static assets copied into every build (icons)
+package.json           scripts and dependencies (pnpm)
+wxt.config.ts          WXT configuration and the base manifest block
+tsconfig.json          TypeScript project references, extends .wxt/tsconfig.json
 _ref/                  local reference clones (git-ignored) — pano-scrobbler, web-scrobbler
                         — and raw research output; read for pattern, never imported
 ```
