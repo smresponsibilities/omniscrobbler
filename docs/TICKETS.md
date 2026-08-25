@@ -348,7 +348,7 @@ shape of, not code to copy.
 ## Phase 4 — Resolution
 
 ### CS-022 — Title cleanup rules
-- [ ] **Depends on:** CS-002 · **Est:** 20
+- [x] **Depends on:** CS-002 · **Est:** 20
 - **Goal:** Turn a page title into a searchable query.
 - **Files:** `src/core/resolver/clean.ts`, `src/core/resolver/clean.test.ts`
 - **Do:** Ordered regex replacement list with sane defaults: strip resolutions, release tags,
