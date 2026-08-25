@@ -213,7 +213,7 @@ shape of, not code to copy.
   origin's heartbeats and disappears from the list.
 
 ### CS-013 — History view with search and delete
-- [ ] **Depends on:** CS-011 · **Est:** 25
+- [x] **Depends on:** CS-011 · **Est:** 25
 - **Goal:** The log is only useful if the user can read and correct it.
 - **Files:** `src/entrypoints/options/History.svelte`
 - **Do:** Paginated list, substring filter by title, delete one entry, delete all. Deleting is

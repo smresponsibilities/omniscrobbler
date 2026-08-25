@@ -4,6 +4,7 @@ import { connectors } from '../../connectors';
 import { enableSite, disableSite, trackedSites } from '../../core/site-toggle';
 import type { Connector } from '../../types';
 import Sites from './Sites.svelte';
+import History from './History.svelte';
 
 // The two generic fallbacks are not opt-in sites; only curated site connectors list here.
 const curated: Connector[] = connectors.filter(
@@ -62,6 +63,7 @@ onMount(refresh);
   </section>
 
   <Sites />
+  <History />
 </main>
 
 <style>
