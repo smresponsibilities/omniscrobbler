@@ -153,7 +153,7 @@ shape of, not code to copy.
   abandonment window, mid-session episode change, and a 45-second clip (no event).
 
 ### CS-009 — Idempotency keys
-- [ ] **Depends on:** CS-008 · **Est:** 10
+- [x] **Depends on:** CS-008 · **Est:** 10
 - **Goal:** Make duplicate delivery impossible by construction.
 - **Files:** `src/core/id.ts`, `src/core/id.test.ts`
 - **Do:** Stable hash over `kind | canonicalTitle | season | episode | chapter | UTC day bucket`
