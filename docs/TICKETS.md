@@ -242,7 +242,7 @@ shape of, not code to copy.
 ## Phase 3 — First backends
 
 ### CS-016 — Backend registry, interface, and app config
-- [ ] **Depends on:** CS-002 · **Est:** 15
+- [x] **Depends on:** CS-002 · **Est:** 15
 - **Goal:** One list of adapters, one shape they all satisfy, one place their client IDs live.
 - **Files:** `src/backends/index.ts`, `app.config.ts`
 - **Do:** Static registry, in this fixed order — `[trakt, simkl, anilist, mal, kitsu, neodb,
