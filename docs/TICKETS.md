@@ -57,7 +57,7 @@ shape of, not code to copy.
   land. `// ponytail:` comment records the whole-array rewrite ceiling.
 
 ### CS-004 — Lint, format, test, CI
-- [ ] **Depends on:** CS-001 · **Est:** 10
+- [x] **Depends on:** CS-001 · **Est:** 10
 - **Goal:** The checks that gate every later ticket.
 - **Files:** `package.json` scripts, `.oxlintrc.json`, `.prettierrc`, `.github/workflows/ci.yml`
 - **Do:** Scripts `lint`, `test`, `build`, `dev`. CI runs `pnpm install --frozen-lockfile`, then
