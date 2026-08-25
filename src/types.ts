@@ -1,0 +1,68 @@
+export type MediaKind = 'movie' | 'show' | 'anime' | 'manga' | 'novel';
+
+/** What the page currently shows. Emitted by a connector, ~every 10 s. */
+export interface MediaState {
+  connectorId: string; // 'generic-video', 'netflix', 'mangadex', ...
+  kind: MediaKind;
+  url: string;
+  rawTitle: string; // exactly what the page said, never cleaned here
+  season?: number;
+  episode?: number;
+  chapter?: number; // reading: may be fractional, e.g. 12.5
+  volume?: number;
+  year?: number;
+  /** video: seconds. reading: undefined. */
+  position?: number;
+  duration?: number;
+  /** 0..1. video: position/duration. reading: scroll depth or page/pages. */
+  progress: number;
+  paused: boolean;
+  capturedAt: number; // Date.now()
+}
+
+/** A decision that something was consumed. Produced by the tracker. */
+export interface ScrobbleEvent {
+  id: string; // idempotency key, see section 6
+  state: MediaState;
+  resolved?: ResolvedMedia;
+  status: 'pending' | 'needs-confirmation' | 'queued' | 'sent' | 'failed';
+  attempts: number;
+  lastError?: string;
+  createdAt: number;
+  /** per-backend delivery state, so a partial failure never re-sends to a backend that took it */
+  delivered: Record<string, 'ok' | 'failed' | undefined>;
+}
+
+/** Canonical identity of the title, after resolution. */
+export interface ResolvedMedia {
+  kind: MediaKind;
+  title: string; // cleaned, canonical
+  year?: number;
+  ids: Partial<
+    Record<
+      'tmdb' | 'imdb' | 'trakt' | 'simkl' | 'anilist' | 'mal' | 'kitsu' | 'mangadex' | 'neodb',
+      string | number
+    >
+  >;
+  confidence: number; // 0..1
+  source: 'cache' | 'alias' | 'search' | 'user' | 'llm';
+}
+
+export interface Connector {
+  id: string;
+  kind: MediaKind;
+  /** match patterns for the sites this connector claims */
+  matches: string[];
+  /** called on an interval by the content-script host; return null when nothing is playing */
+  read(): MediaState | null;
+}
+
+export interface Backend {
+  id: string; // 'trakt', 'anilist', ...
+  supports: MediaKind[];
+  isConnected(): Promise<boolean>;
+  connect(): Promise<void>; // auth flow is backend-specific, see section 3a; stores tokens in storage
+  disconnect(): Promise<void>;
+  search(query: string, kind: MediaKind): Promise<ResolvedMedia[]>;
+  scrobble(event: ScrobbleEvent): Promise<void>; // throws on failure; must be idempotent
+}

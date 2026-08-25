@@ -39,7 +39,7 @@ shape of, not code to copy.
   `chrome://extensions` shows zero granted site access.
 
 ### CS-002 — Shared types
-- [ ] **Depends on:** CS-001 · **Est:** 10
+- [x] **Depends on:** CS-001 · **Est:** 10
 - **Goal:** The contracts every other ticket depends on.
 - **Files:** `src/types.ts`
 - **Do:** Transcribe `MediaKind`, `MediaState`, `ScrobbleEvent`, `ResolvedMedia`, `Connector`,
