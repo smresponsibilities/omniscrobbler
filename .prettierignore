@@ -1,10 +1,8 @@
 node_modules
 .output
 .wxt
-dist
 _ref
 pnpm-lock.yaml
-package-lock.json
 
 # Prose and vendored files: prettier formats code only. Hand-wrapped markdown gets mangled
 # (prettier breaks list-item continuation lines), and .agents/ must stay byte-identical to
