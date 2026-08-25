@@ -310,7 +310,7 @@ shape of, not code to copy.
   refresh, and a 429 with `Retry-After`. Manual: one episode appears in a real Trakt history.
 
 ### CS-020 — AniList adapter
-- [ ] **Depends on:** CS-017 · **Est:** 35
+- [x] **Depends on:** CS-017 · **Est:** 35
 - **Goal:** Anime and manga destination.
 - **Files:** `src/backends/anilist.ts`, `src/backends/anilist.test.ts`
 - **Do:** AniList has no confidential-client flow and no refresh token — do not implement a code

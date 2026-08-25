@@ -1,0 +1,228 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { store } = vi.hoisted(() => ({
+  store: new Map<string, unknown>(),
+}));
+
+vi.mock('wxt/browser', () => ({
+  browser: {
+    storage: {
+      local: {
+        async get(key: string) {
+          return store.has(key) ? { [key]: store.get(key) } : {};
+        },
+        async set(entries: Record<string, unknown>) {
+          for (const [key, value] of Object.entries(entries)) {
+            store.set(key, value);
+          }
+        },
+        async remove(key: string) {
+          store.delete(key);
+        },
+      },
+    },
+    identity: {
+      getRedirectURL: () => 'https://ext-id.chromiumapp.org/',
+    },
+  },
+}));
+
+import { createAnilist, resetDedupeWindowForTests } from './anilist';
+import type { ScrobbleEvent } from '../types';
+
+const FIXTURES = {
+  searchAnime: {
+    data: {
+      Page: {
+        media: [
+          {
+            id: 21,
+            title: { romaji: 'One Piece', english: 'One Piece', synonyms: ['OP'] },
+            seasonYear: 1999,
+            episodes: 1000,
+            chapters: null,
+          },
+        ],
+      },
+    },
+  },
+  saveEntry: { data: { SaveMediaListEntry: { id: 987, progress: 12 } } },
+};
+
+function jsonResponse(status: number, body: unknown, headers: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+}
+
+function makeDeps(responses: Array<Response | Error>, redirectUrl?: string) {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  let step = 0;
+  const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit) => {
+    calls.push({ url: String(url), init: init ?? {} });
+    const next = responses[step];
+    step += 1;
+    if (next instanceof Error) throw next;
+    if (!next) throw new Error('fixture exhausted');
+    return next;
+  });
+  const launchWebAuthFlow = vi.fn(
+    async () =>
+      redirectUrl ?? 'https://ext-id.chromiumapp.org/#access_token=tok_1&expires_in=31536000',
+  );
+  const nowImpl = () => 1_700_000_000_000;
+  return { calls, fetchImpl, launchWebAuthFlowImpl: launchWebAuthFlow, nowImpl };
+}
+
+function event(mediaId: number, progress: number): ScrobbleEvent {
+  return {
+    id: `evt-${mediaId}-${progress}`,
+    state: {
+      connectorId: 'generic-video',
+      kind: 'anime',
+      url: 'https://example.com',
+      rawTitle: 'whatever',
+      progress: 1,
+      paused: false,
+      capturedAt: 1,
+      episode: progress,
+    },
+    status: 'queued',
+    attempts: 0,
+    delivered: {},
+    createdAt: 1,
+    resolved: {
+      kind: 'anime',
+      title: 'One Piece',
+      ids: { anilist: mediaId },
+      confidence: 1,
+      source: 'cache',
+    },
+  };
+}
+
+beforeEach(() => {
+  store.clear();
+  resetDedupeWindowForTests();
+});
+
+describe('connect', () => {
+  it('reads the token straight from the redirect fragment and computes expiry', async () => {
+    const deps = makeDeps(
+      [],
+      'https://ext-id.chromiumapp.org/#access_token=tok_abc&expires_in=31536000',
+    );
+    const anilist = createAnilist({ ...deps });
+    await anilist.connect();
+    expect(deps.launchWebAuthFlowImpl).toHaveBeenCalledTimes(1);
+    const authorizeUrl = JSON.stringify(deps.launchWebAuthFlowImpl.mock.calls[0][0]);
+    expect(authorizeUrl).toContain('response_type=token');
+    expect(store.get('backends:anilist')).toEqual({
+      accessToken: 'tok_abc',
+      expiresAt: deps.nowImpl() + 31536000 * 1000,
+    });
+    await expect(anilist.isConnected()).resolves.toBe(true);
+    // No code exchange, no refresh endpoint: the auth flow was the only call.
+    expect(deps.calls).toHaveLength(0);
+  });
+
+  it('reports not connected without stored tokens', async () => {
+    const anilist = createAnilist({ ...makeDeps([]) });
+    await expect(anilist.isConnected()).resolves.toBe(false);
+  });
+});
+
+describe('search', () => {
+  it('queries Page(media) with the right type and maps titles/ids', async () => {
+    const deps = makeDeps([jsonResponse(200, FIXTURES.searchAnime)]);
+    const anilist = createAnilist({ ...deps });
+    const results = await anilist.search('one piece', 'anime');
+    expect(results[0]).toMatchObject({
+      kind: 'anime',
+      title: 'One Piece',
+      year: 1999,
+      ids: { anilist: 21 },
+    });
+    const call = deps.calls[0];
+    expect(call.url).toBe('https://graphql.anilist.co');
+    const body = JSON.parse(String(call.init.body));
+    expect(body.query).toContain('Page(perPage: 10)');
+    expect(body.variables).toMatchObject({ search: 'one piece', type: 'ANIME' });
+  });
+
+  it('maps manga searches to type MANGA and carries chapter counts', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, {
+        data: {
+          Page: {
+            media: [
+              {
+                id: 300,
+                title: { romaji: 'Some Manga', english: null, synonyms: [] },
+                seasonYear: null,
+                episodes: null,
+                chapters: 120,
+              },
+            ],
+          },
+        },
+      }),
+    ]);
+    const anilist = createAnilist({ ...deps });
+    const results = await anilist.search('some manga', 'manga');
+    const body = JSON.parse(String(deps.calls[0].init.body));
+    expect(body.variables.type).toBe('MANGA');
+    expect(results[0].kind).toBe('manga');
+  });
+});
+
+describe('scrobble', () => {
+  async function connected(deps: ReturnType<typeof makeDeps>) {
+    store.set('backends:anilist', { accessToken: 'tok_1' });
+    return createAnilist({ ...deps });
+  }
+
+  it('sends SaveMediaListEntry with mediaId and progress', async () => {
+    const deps = makeDeps([jsonResponse(200, FIXTURES.saveEntry)]);
+    const anilist = await connected(deps);
+    await anilist.scrobble(event(21, 12));
+    expect(deps.calls).toHaveLength(1);
+    const body = JSON.parse(String(deps.calls[0].init.body));
+    expect(body.query).toContain('SaveMediaListEntry');
+    expect(body.variables).toMatchObject({ mediaId: 21, progress: 12 });
+    const headers = deps.calls[0].init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer tok_1');
+  });
+
+  it('collapses repeated equal-or-lower progress for the same title in one window', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, FIXTURES.saveEntry),
+      jsonResponse(200, FIXTURES.saveEntry),
+    ]);
+    const anilist = await connected(deps);
+    await anilist.scrobble(event(21, 12));
+    // Same title, lower progress, moments later: suppressed.
+    await anilist.scrobble(event(21, 10));
+    expect(deps.calls).toHaveLength(1);
+  });
+
+  it('still sends when a different title is involved', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, FIXTURES.saveEntry),
+      jsonResponse(200, FIXTURES.saveEntry),
+    ]);
+    const anilist = await connected(deps);
+    await anilist.scrobble(event(21, 12));
+    await anilist.scrobble(event(22, 5));
+    expect(deps.calls).toHaveLength(2);
+  });
+
+  it('clears credentials immediately on 401 — there is no refresh path', async () => {
+    store.set('backends:anilist', { accessToken: 'expired' });
+    const deps = makeDeps([jsonResponse(401, {})]);
+    const anilist = createAnilist({ ...deps });
+    await expect(anilist.scrobble(event(21, 12))).rejects.toMatchObject({ status: 401 });
+    expect(store.has('backends:anilist')).toBe(false);
+  });
+});
