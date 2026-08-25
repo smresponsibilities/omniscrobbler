@@ -47,7 +47,7 @@ shape of, not code to copy.
 - **Acceptance:** `pnpm exec tsc --noEmit` passes; no runtime code is emitted from this file.
 
 ### CS-003 — Typed storage wrapper
-- [ ] **Depends on:** CS-002 · **Est:** 15
+- [x] **Depends on:** CS-002 · **Est:** 15
 - **Goal:** One place that knows the storage key layout, so no other module builds key strings.
 - **Files:** `src/core/storage.ts`, `src/core/storage.test.ts`
 - **Do:** Export `get<K>(key)`, `set<K>(key, value)`, `update<K>(key, fn)` over
