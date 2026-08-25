@@ -374,7 +374,7 @@ shape of, not code to copy.
   romanization case and a same-title-different-year case.
 
 ### CS-024 — Resolver pipeline
-- [ ] **Depends on:** CS-022, CS-023, CS-019, CS-020 · **Est:** 30
+- [x] **Depends on:** CS-022, CS-023, CS-019, CS-020 · **Est:** 30
 - **Goal:** Assemble cache, alias, cleanup, search, score, decide.
 - **Files:** `src/core/resolver/index.ts`, `src/core/resolver/index.test.ts`
 - **Do:** The ordered pipeline in ARCHITECTURE.md section 7, first hit wins. Search delegates to
