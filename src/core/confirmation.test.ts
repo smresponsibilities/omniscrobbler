@@ -1,0 +1,128 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { store } = vi.hoisted(() => ({
+  store: new Map<string, unknown>(),
+}));
+
+vi.mock('wxt/browser', () => ({
+  browser: {
+    storage: {
+      local: {
+        async get(key: string) {
+          return store.has(key) ? { [key]: store.get(key) } : {};
+        },
+        async set(entries: Record<string, unknown>) {
+          for (const [key, value] of Object.entries(entries)) {
+            store.set(key, value);
+          }
+        },
+        async remove(key: string) {
+          store.delete(key);
+        },
+      },
+    },
+  },
+}));
+
+import { confirmChoice, discardAsNotMedia, listPending } from './confirmation';
+import { resolveEvent } from './resolver/index';
+import type { Backend, ScrobbleEvent } from '../types';
+
+function event(id: string, rawTitle = id): ScrobbleEvent {
+  return {
+    id,
+    state: {
+      connectorId: 'generic-video',
+      kind: 'anime',
+      url: '',
+      rawTitle,
+      progress: 1,
+      paused: false,
+      capturedAt: 1,
+    },
+    status: 'needs-confirmation',
+    attempts: 0,
+    delivered: {},
+    createdAt: 1,
+  };
+}
+
+beforeEach(() => store.clear());
+
+describe('listPending', () => {
+  it('returns only needs-confirmation events', async () => {
+    store.set('history', [{ ...event('a'), status: 'queued' }, event('b'), event('c')]);
+    expect((await listPending()).map((e) => e.id)).toEqual(['b', 'c']);
+  });
+});
+
+describe('confirmChoice', () => {
+  it('writes an alias, queues the event, and updates history', async () => {
+    const e = event('x');
+    store.set('history', [e]);
+    const choice = {
+      kind: 'anime',
+      title: 'Real Title',
+      ids: { anilist: 21 },
+      confidence: 1,
+      source: 'search' as const,
+    };
+    await confirmChoice(e, choice);
+    expect(store.get('alias:x')).toMatchObject({ title: 'Real Title', source: 'user' });
+    expect((store.get('queue') as ScrobbleEvent[])[0].id).toBe('x');
+    expect((store.get('history') as ScrobbleEvent[])[0].status).toBe('queued');
+  });
+
+  it('makes the next occurrence of the same title resolve without prompting', async () => {
+    const e = event('y');
+    store.set('history', [e]);
+    await confirmChoice(e, {
+      kind: 'anime',
+      title: 'Known Anime',
+      ids: { anilist: 5 },
+      confidence: 1,
+      source: 'search' as const,
+    });
+    const backend = fakeBackend();
+    const result = await resolveEvent(event('y'), { candidates: [backend] });
+    expect(result.resolved?.title).toBe('Known Anime');
+    expect(result.needsConfirmation).toBe(false);
+    expect(backend.searches).toHaveLength(0);
+  });
+
+  function fakeBackend(): Backend & { searches: string[] } {
+    return {
+      id: 'anilist',
+      supports: ['anime'],
+      isConnected: () => Promise.resolve(true),
+      connect: () => Promise.resolve(),
+      disconnect: () => Promise.resolve(),
+      search: async () => [],
+      scrobble: () => Promise.resolve(),
+      searches: [],
+    };
+  }
+});
+
+describe('discardAsNotMedia', () => {
+  it('removes the pending event and remembers the decision for the title', async () => {
+    const e = event('z', 'Some Junk');
+    store.set('history', [e]);
+    await discardAsNotMedia(e);
+    expect(await listPending()).toHaveLength(0);
+    // Next occurrence of the same raw title never reaches search or confirmation.
+    const backend: Backend = {
+      id: 'anilist',
+      supports: ['anime'],
+      isConnected: () => Promise.resolve(true),
+      connect: () => Promise.resolve(),
+      disconnect: () => Promise.resolve(),
+      search: async () => [],
+      scrobble: () => Promise.resolve(),
+    };
+    const result = await resolveEvent(event('w', 'Some Junk'), { candidates: [backend] });
+    expect(result.resolved).toBeUndefined();
+    expect(result.needsConfirmation).toBe(false);
+    expect(result.notMedia).toBe(true);
+  });
+});

@@ -385,7 +385,7 @@ shape of, not code to copy.
   delivery and one confirmation record.
 
 ### CS-025 — Confirmation UI
-- [ ] **Depends on:** CS-024, CS-011 · **Est:** 25
+- [x] **Depends on:** CS-024, CS-011 · **Est:** 25
 - **Goal:** Ask the user once, then never again.
 - **Files:** `src/entrypoints/popup/Confirm.svelte`
 - **Do:** Show pending low-confidence events with the top candidates and their posters. Choosing

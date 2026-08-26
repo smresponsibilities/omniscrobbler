@@ -2,6 +2,7 @@
 import { browser } from 'wxt/browser';
 import { onMount } from 'svelte';
 import { get } from '../../core/storage';
+import Confirm from './Confirm.svelte';
 import { disableSite, enableSite, originPattern, trackedSites } from '../../core/site-toggle';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 
@@ -82,6 +83,7 @@ function percent(progress: number): string {
       </ul>
     {/if}
   </section>
+  <Confirm />
 </main>
 
 <style>

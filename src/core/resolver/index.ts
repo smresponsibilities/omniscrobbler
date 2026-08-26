@@ -14,6 +14,8 @@ export interface ResolveResult {
   resolved?: ResolvedMedia;
   /** true when the event was stored as needs-confirmation instead */
   needsConfirmation: boolean;
+  /** true when the user previously discarded this raw title as "not media" */
+  notMedia?: boolean;
 }
 
 /**
@@ -29,6 +31,11 @@ export async function resolveEvent(
   const cacheKey = `resolve:${event.state.connectorId}:${normalize(event.state.rawTitle)}`;
   const cached = await get(cacheKey);
   if (cached) return { resolved: cached, needsConfirmation: false };
+
+  // A title the user once discarded as "not media" never searches and never asks again.
+  if (await get(`not-media:${normalize(event.state.rawTitle)}`)) {
+    return { needsConfirmation: false, notMedia: true };
+  }
 
   const alias = await get(`alias:${normalize(event.state.rawTitle)}`);
   if (alias) {
