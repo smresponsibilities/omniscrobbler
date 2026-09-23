@@ -1,5 +1,12 @@
 import type { Connector } from '../types';
 import { genericVideo, type DocumentLike } from './generic-video';
+import {
+  genericReading,
+  parseChapter,
+  readReadingState,
+  type ChapterInfo,
+  type DocumentLike as ReadingDocumentLike,
+} from './generic-reading';
 
 export {
   genericVideo,
@@ -7,6 +14,14 @@ export {
   type DocumentLike,
   type VideoElementLike,
 } from './generic-video';
+
+export {
+  genericReading,
+  parseChapter,
+  readReadingState,
+  type ChapterInfo,
+  type DocumentLike as ReadingDocumentLike,
+} from './generic-reading';
 
 /**
  * Match one browser match pattern (`*://example.com/*`) against a URL. Supports the subset
@@ -56,12 +71,7 @@ function countSelectors(doc: DocumentLike, selectors: string): number {
 }
 
 // ponytail: placeholder until CS-027 implements scroll-depth tracking; it never reports now.
-export const genericReading: Connector = {
-  id: 'generic-reading',
-  kind: 'novel',
-  matches: [],
-  read: () => null,
-};
+// (Replaced by the imported genericReading above, which reads the page.)
 
 /** Site connectors claim specific origins; tickets CS-029 onward append here. */
 export const connectors: Connector[] = [];

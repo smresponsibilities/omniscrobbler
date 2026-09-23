@@ -186,8 +186,9 @@ describe('generic connectors', () => {
     expect(typeof genericVideo.read).toBe('function');
   });
 
-  it('generic-reading reports nothing until CS-027 lands', () => {
+  it('generic-reading declares itself and claims nothing statically', () => {
     expect(genericReading.id).toBe('generic-reading');
-    expect(genericReading.read()).toBeNull();
+    expect(genericReading.matches).toEqual([]);
+    expect(typeof genericReading.read).toBe('function');
   });
 });

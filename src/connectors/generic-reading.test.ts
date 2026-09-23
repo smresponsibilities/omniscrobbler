@@ -1,0 +1,119 @@
+// Fixture-based tests for the generic reading connector, per CS-027's acceptance list.
+// Fixtures pin the markup (chapter detection in URL/heading); scroll depth is assigned
+// onto parsed elements the way a browser would report it.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parseHTML } from 'linkedom';
+import {
+  parseChapter,
+  readReadingState,
+  type DocumentLike,
+} from './generic-reading';
+
+function loadFixture(name: string): {
+  doc: DocumentLike;
+} {
+  const html = readFileSync(join(process.cwd(), 'test/fixtures', name), 'utf8');
+  const { document } = parseHTML(html);
+  const doc: DocumentLike = {
+    get title() {
+      return document.querySelector('title')?.textContent ?? '';
+    },
+    querySelector: ((selectors: string) =>
+      document.querySelector(selectors)) as DocumentLike['querySelector'],
+    querySelectorAll: ((selectors: string) =>
+      document.querySelectorAll(selectors)) as unknown as DocumentLike['querySelectorAll'],
+  };
+  return { doc };
+}
+
+describe('generic-reading chapter parsing', () => {
+  it.each([
+    ['Chapter 1: Beginning', 1],
+    ['chapter 2: The Journey', 2],
+    ['Ch. 3.5: Halfway There', 3.5],
+    ['Vol. 2 Ch. 12: The Fight', 12],
+    ['#456: The End', 456],
+    ['/manga/series/789/chapter/', 789],
+    ['Episode 10: Finale', 10],
+    ['ep 11.5: Special', 11.5],
+  ])('extracts chapter %i from "%s"', (text, expected) => {
+    expect(parseChapter(text)).toEqual({ chapter: expected });
+  });
+});
+
+it('returns null for text without chapter pattern', () => {
+  expect(parseChapter('Just a regular title')).toBeNull();
+  expect(parseChapter('Chapter 0: Zero')).toBeNull(); // chapter must be > 0
+  expect(parseChapter('')).toBeNull();
+});
+
+describe('generic-reading fixtures', () => {
+  it('reads chapter from URL path', () => {
+    const { doc } = loadFixture('webtoon-chapter.html');
+    const state = readReadingState(
+      doc,
+      'https://mangadex.org/chapter/178/',
+      1000,
+      0.9,
+    );
+    expect(state).toMatchObject({
+      connectorId: 'generic-reading',
+      kind: 'novel',
+      rawTitle: 'Tower of Sky',
+      chapter: 178,
+      progress: 0.9,
+      paused: false,
+      capturedAt: 1000,
+    });
+  });
+
+  it('reads chapter from URL when title lacks chapter info', () => {
+    const { doc } = loadFixture('paginated-reader.html');
+    // URL has chapter that parses; og:title lacks chapter, so rawTitle is just "The Great Novel"
+    const state = readReadingState(
+      doc,
+      'https://reader.example.com/chapter/12.5',
+      2000,
+      0.95,
+    );
+    expect(state).toMatchObject({
+      connectorId: 'generic-reading',
+      kind: 'novel',
+      rawTitle: 'The Great Novel',
+      chapter: 12.5,
+      progress: 0.95,
+      paused: false,
+      capturedAt: 2000,
+    });
+  });
+
+  it('reads og:title as rawTitle, chapter from URL', () => {
+    const { doc } = loadFixture('text-novel.html');
+    const state = readReadingState(
+      doc,
+      'https://novel.example.com/book/1/chapter-24.5-the-revelation',
+      3000,
+      0.8,
+    );
+    expect(state).toMatchObject({
+      connectorId: 'generic-reading',
+      kind: 'novel',
+      rawTitle: 'The Quiet Kingdom - Chapter 89',
+      chapter: 24.5,
+      progress: 0.8,
+      paused: false,
+      capturedAt: 3000,
+    });
+  });
+
+  it('returns null when no title can be found', () => {
+    const doc: DocumentLike = {
+      title: '',
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    };
+    expect(readReadingState(doc, 'https://empty.example.com/', 0, 0.5)).toBeNull();
+  });
+});
