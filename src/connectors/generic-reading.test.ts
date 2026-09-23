@@ -5,11 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseHTML } from 'linkedom';
-import {
-  parseChapter,
-  readReadingState,
-  type DocumentLike,
-} from './generic-reading';
+import { parseChapter, readReadingState, type DocumentLike } from './generic-reading';
 
 function loadFixture(name: string): {
   doc: DocumentLike;
@@ -52,12 +48,7 @@ it('returns null for text without chapter pattern', () => {
 describe('generic-reading fixtures', () => {
   it('reads chapter from URL path', () => {
     const { doc } = loadFixture('webtoon-chapter.html');
-    const state = readReadingState(
-      doc,
-      'https://mangadex.org/chapter/178/',
-      1000,
-      0.9,
-    );
+    const state = readReadingState(doc, 'https://mangadex.org/chapter/178/', 1000, 0.9);
     expect(state).toMatchObject({
       connectorId: 'generic-reading',
       kind: 'novel',
@@ -72,12 +63,7 @@ describe('generic-reading fixtures', () => {
   it('reads chapter from URL when title lacks chapter info', () => {
     const { doc } = loadFixture('paginated-reader.html');
     // URL has chapter that parses; og:title lacks chapter, so rawTitle is just "The Great Novel"
-    const state = readReadingState(
-      doc,
-      'https://reader.example.com/chapter/12.5',
-      2000,
-      0.95,
-    );
+    const state = readReadingState(doc, 'https://reader.example.com/chapter/12.5', 2000, 0.95);
     expect(state).toMatchObject({
       connectorId: 'generic-reading',
       kind: 'novel',

@@ -69,11 +69,6 @@ export const genericReading: Connector = {
   kind: 'novel',
   matches: [],
   read() {
-    return readReadingState(
-      document as unknown as DocumentLike,
-      location.href,
-      Date.now(),
-      0,
-    );
+    return readReadingState(document as unknown as DocumentLike, location.href, Date.now(), 0);
   },
 };

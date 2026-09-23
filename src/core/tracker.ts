@@ -10,7 +10,6 @@ const MIN_DURATION_SECONDS = 60;
  * Turn one heartbeat into at most one scrobble decision, per ARCHITECTURE.md section 5.
  * The session lives in storage under `session`, never in a module variable, so an MV3
  * worker restart resumes instead of restarting.
- *
  * Note: the five-minute abandonment rule needs no state transition here. Abandonment
  * keeps accumulated progress ("a resumed session continues rather than restarts"), which
  * is exactly what this code does for every gap; only a title or episode change ends a
@@ -33,12 +32,18 @@ function step(
   previous: TrackerSession | undefined,
   state: MediaState,
 ): { session: TrackerSession | null; event: ScrobbleEvent | null } {
-  const durationValid =
-    typeof state.duration === 'number' &&
-    Number.isFinite(state.duration) &&
-    state.duration >= MIN_DURATION_SECONDS;
-  // Trailers, live streams and previews never open or disturb a session.
-  if (!durationValid) return { session: previous ?? null, event: null };
+  // Video content must have a valid finite duration >= 60s; reading has no
+  // duration field (progress is scroll depth 0..1).
+  const isReading = state.kind === 'novel' || state.kind === 'manga';
+
+  if (!isReading) {
+    const durationValid =
+      typeof state.duration === 'number' &&
+      Number.isFinite(state.duration) &&
+      state.duration >= MIN_DURATION_SECONDS;
+    // Trailers, live streams and previews never open or disturb a session.
+    if (!durationValid) return { session: previous ?? null, event: null };
+  }
 
   const continuing = previous !== undefined && sameIdentity(previous, state);
   // A session opens only on active playback; a paused or idle beat also closes out a
@@ -48,16 +53,30 @@ function step(
   }
 
   const prior: TrackerSession = previous && continuing ? previous : freshSession(state);
+
+  // Detect chapter change before we overwrite session.chapter with the new value
+  const chapterChanged =
+    isReading &&
+    state.chapter !== undefined &&
+    prior.chapter !== undefined &&
+    prior.chapter !== state.chapter;
+
   const session: TrackerSession = {
     ...prior,
     connectorId: state.connectorId,
     kind: state.kind,
     url: state.url,
+    ...(state.chapter !== undefined ? { chapter: state.chapter } : {}),
     bestProgress: Math.max(prior.bestProgress, state.progress),
     lastSeenAt: state.capturedAt,
   };
 
   if (session.scrobbled) return { session, event: null };
+
+  if (isReading) {
+    return shouldScrobbleForReading(session, state, chapterChanged);
+  }
+
   if (session.bestProgress >= SCROBBLE_THRESHOLD || state.progress >= END_EPSILON) {
     session.scrobbled = true;
     return { session, event: makeEvent(session, state) };
@@ -65,12 +84,44 @@ function step(
   return { session, event: null };
 }
 
+/** Reading: scrobble on chapter change for same title, OR on dwell >= 30s AND progress >= 0.9. */
+function shouldScrobbleForReading(
+  session: TrackerSession,
+  state: MediaState,
+  chapterChanged: boolean,
+): { session: TrackerSession; event: ScrobbleEvent | null } {
+  // Also scrobble on reaching end of a chapter.
+  const reachedEnd = state.progress >= END_EPSILON;
+
+  if (chapterChanged) {
+    session.scrobbled = true;
+    return { session, event: makeEvent(session, state) };
+  }
+
+  const dwell = state.capturedAt - session.startedAt;
+  if (dwell >= 30_000 && state.progress >= 0.9) {
+    session.scrobbled = true;
+    return { session, event: makeEvent(session, state) };
+  }
+
+  if (reachedEnd) {
+    session.scrobbled = true;
+    return { session, event: makeEvent(session, state) };
+  }
+
+  return { session, event: null };
+}
+
 function sameIdentity(session: TrackerSession, state: MediaState): boolean {
+  if (session.rawTitle !== state.rawTitle) return false;
+  // For reading content (novel/manga), chapter changes are part of the same
+  // reading session — the chapter change itself triggers the scrobble.
+  if (state.kind === 'novel' || state.kind === 'manga') {
+    return true;
+  }
   return (
-    session.rawTitle === state.rawTitle &&
     (session.season ?? null) === (state.season ?? null) &&
-    (session.episode ?? null) === (state.episode ?? null) &&
-    (session.chapter ?? null) === (state.chapter ?? null)
+    (session.episode ?? null) === (state.episode ?? null)
   );
 }
 

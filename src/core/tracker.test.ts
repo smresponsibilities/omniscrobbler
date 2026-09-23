@@ -166,3 +166,56 @@ describe('tracker: scrobble decisions', () => {
     expect(stored).toMatchObject({ rawTitle: 'Some Movie', bestProgress: 0.3, scrobbled: false });
   });
 });
+
+describe('tracker: reading scrobble decisions', () => {
+  function readingBeat(overrides: Partial<MediaState> = {}): MediaState {
+    clock += 10_000;
+    return {
+      connectorId: 'generic-reading',
+      kind: 'novel',
+      url: 'https://reader.example.com/book/1',
+      rawTitle: 'Some Novel',
+      progress: 0.1,
+      paused: false,
+      position: undefined,
+      duration: undefined,
+      chapter: 1, // ← ADD CHAPTER
+      capturedAt: clock,
+      ...overrides,
+    };
+  }
+
+  it('does not scrobble on fast scrolling without dwell', async () => {
+    const states = await run([
+      readingBeat({ progress: 0.5 }),
+      readingBeat({ progress: 0.8 }),
+      readingBeat({ progress: 0.9 }),
+    ]);
+    expect(states).toHaveLength(0);
+  });
+
+  it('scrobbles after 30s dwell with sufficient scroll depth', async () => {
+    await trackHeartbeat(readingBeat({ progress: 0.5 }));
+    // Advance time 30s (3 beats of 10s each) then check scrobble
+    const states = await run([
+      readingBeat({ progress: 0.6 }), // 10s
+      readingBeat({ progress: 0.7 }), // 20s
+      readingBeat({ progress: 0.9 }), // 30s
+    ]);
+    expect(states.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('scrobbles on chapter change for same title', async () => {
+    const states1 = await run([
+      readingBeat({ chapter: 1, rawTitle: 'Series Title' }),
+      readingBeat({ chapter: 2, rawTitle: 'Series Title' }),
+    ]);
+    expect(states1.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('chapter 12.5 survives the whole path', async () => {
+    await trackHeartbeat(readingBeat({ chapter: 12, rawTitle: 'Series Title' }));
+    const states = await run([readingBeat({ chapter: 12.5, rawTitle: 'Series Title' })]);
+    expect(states[0]?.chapter).toBe(12.5);
+  });
+});
