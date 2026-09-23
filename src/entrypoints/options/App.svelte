@@ -6,6 +6,7 @@ import type { Connector } from '../../types';
 import Sites from './Sites.svelte';
 import History from './History.svelte';
 import Accounts from './Accounts.svelte';
+import Rules from './Rules.svelte';
 import { exportStore, importStore, type BackupFile } from '../../core/backup';
 
 // The two generic fallbacks are not opt-in sites; only curated site connectors list here.
@@ -111,6 +112,7 @@ async function uploadBackup(file: File) {
   <Sites />
   <History />
   <Accounts />
+  <Rules />
 </main>
 
 <style>

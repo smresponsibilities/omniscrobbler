@@ -1,6 +1,7 @@
 import { get, set, update } from '../storage';
 import { cleanTitle } from './clean';
 import { bestScore } from './score';
+import { effectiveRules } from '../rules-editor';
 import type { Backend, ResolvedMedia, ScrobbleEvent } from '../../types';
 
 /** Below this the event is held for one-tap confirmation instead of delivered (section 7). */
@@ -43,7 +44,7 @@ export async function resolveEvent(
     return { resolved: alias, needsConfirmation: false };
   }
 
-  const query = cleanTitle(event.state.rawTitle);
+  const query = cleanTitle(event.state.rawTitle, await effectiveRules());
   const searchers: Array<{ backend: Backend; results: () => Promise<ResolvedMedia[]> }> = [];
   for (const candidate of deps.candidates) {
     if (!candidate.supports.includes(event.state.kind)) continue;
