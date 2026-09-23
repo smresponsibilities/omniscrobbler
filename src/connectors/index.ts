@@ -7,6 +7,9 @@ import {
   type ChapterInfo,
   type DocumentLike as ReadingDocumentLike,
 } from './generic-reading';
+import { mangadex } from './mangadex';
+import { webtoons } from './webtoons';
+import { batoto } from './batoto';
 
 export {
   genericVideo,
@@ -74,7 +77,7 @@ function countSelectors(doc: DocumentLike, selectors: string): number {
 // (Replaced by the imported genericReading above, which reads the page.)
 
 /** Site connectors claim specific origins; tickets CS-029 onward append here. */
-export const connectors: Connector[] = [];
+export const connectors: Connector[] = [mangadex, webtoons, batoto];
 
 /**
  * Ordered page claim, per ARCHITECTURE.md section 4: first matching site connector wins,
