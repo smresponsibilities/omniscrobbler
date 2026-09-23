@@ -395,7 +395,7 @@ shape of, not code to copy.
   resolve from the alias with no prompt.
 
 ### CS-026 — Cleanup rule editor
-- [ ] **Depends on:** CS-022, CS-012 · **Est:** 20
+- [x] **Depends on:** CS-022, CS-012 · **Est:** 20
 - **Goal:** Let power users fix their own edge cases, the way Pano Scrobbler does.
 - **Files:** `src/entrypoints/options/Rules.svelte`
 - **Do:** List, add, reorder, delete rules, with a live preview against a sample title. Invalid
@@ -408,7 +408,7 @@ shape of, not code to copy.
 ## Phase 5 — Reading
 
 ### CS-027 — Generic reading connector
-- [ ] **Depends on:** CS-006 · **Est:** 30
+- [x] **Depends on:** CS-006 · **Est:** 30
 - **Goal:** Chapter detection on any reader site, without a per-site module.
 - **Files:** `src/connectors/generic-reading.ts`, plus tests and HTML fixtures
 - **Do:** Identify the main content column by largest text or image block, track scroll depth
@@ -418,7 +418,7 @@ shape of, not code to copy.
   chapter all yield the correct title and chapter number.
 
 ### CS-028 — Reading scrobble rule
-- [ ] **Depends on:** CS-027, CS-008 · **Est:** 20
+- [x] **Depends on:** CS-027, CS-008 · **Est:** 20
 - **Goal:** Decide when a chapter counts as read.
 - **Files:** `src/core/tracker.ts` (extend), tests
 - **Do:** Scrobble at dwell of at least 30 seconds **and** scroll depth of at least 0.9, or on
