@@ -17,6 +17,41 @@ feature works with zero accounts connected.**
   generic webhook endpoint (which covers self-hosted trackers such as Yamtrack, Watcharr, and
   MediaTracker).
 
+## Webhook payload
+
+The generic webhook backend POSTs the queued `ScrobbleEvent` as JSON, including its `id` so the
+receiver can deduplicate repeated deliveries:
+
+```json
+{
+  "id": "evt-123",
+  "state": {
+    "connectorId": "generic-video",
+    "kind": "movie",
+    "url": "https://example.com",
+    "rawTitle": "Some Movie",
+    "progress": 1,
+    "paused": false,
+    "capturedAt": 1700000000000
+  },
+  "resolved": {
+    "kind": "movie",
+    "title": "Some Movie",
+    "ids": {
+      "tmdb": 123
+    },
+    "confidence": 1,
+    "source": "cache"
+  },
+  "status": "queued",
+  "attempts": 0,
+  "delivered": {}
+}
+```
+
+Send the event ID (`id`) to the webhook as the idempotency key. The backend accepts optional
+headers configured per endpoint.
+
 ## What it does not do
 
 - It does not play, stream, or download content. It only reads what a page already shows.
