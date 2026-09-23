@@ -1,13 +1,12 @@
 import { browser } from 'wxt/browser';
 import { appConfig } from '../../app.config';
-import { get, set } from '../core/storage';
+import { get, set, update } from '../core/storage';
 import { HttpError } from '../core/queue';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
 const GRAPHQL = 'https://graphql.anilist.co';
 const TOKEN_KEY = 'backends:anilist';
-/** Window in which a repeated equal-or-lower progress for the same title is suppressed. */
-const DEDUPE_MS = 60_000;
+const PROGRESS_KEY = 'backends:anilist:progress';
 
 interface AnilistTokens {
   accessToken: string;
@@ -20,18 +19,21 @@ interface AnilistDeps {
   nowImpl: () => number;
 }
 
-// mediaId → highest progress sent in the current drain window (section CS-020 step 4).
-const recentSends = new Map<number, { progress: number; at: number }>();
+// Persistent storage for highest progress sent per mediaId (survives service worker restarts).
+type ProgressMap = Record<number, number>;
 
-export function resetDedupeWindowForTests(): void {
-  recentSends.clear();
+async function highestSent(mediaId: number): Promise<number> {
+  const store = await get<ProgressMap>(PROGRESS_KEY);
+  return store?.[mediaId] ?? 0;
 }
 
-/**
- * Build the AniList backend. Per ARCHITECTURE.md section 3a there is deliberately no code
- * exchange and no refresh path — implicit-grant tokens arrive in the redirect fragment and
- * a dead token means reconnect, nothing else.
- */
+async function recordSent(mediaId: number, progress: number): Promise<void> {
+  await update(PROGRESS_KEY, (current) => ({
+    ...current,
+    [mediaId]: Math.max(current?.[mediaId] ?? 0, progress),
+  }));
+}
+
 export function createAnilist(deps: Partial<AnilistDeps> = {}) {
   const doFetch = deps.fetchImpl ?? fetch;
   const launchFlow =
@@ -155,11 +157,10 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
         event.state.episode ?? event.state.chapter ?? event.state.progress * 100,
       );
 
-      const recent = recentSends.get(mediaId);
-      if (recent && recent.at + DEDUPE_MS > now() && progress <= recent.progress) {
-        return; // duplicate of a mutation already sent this drain cycle
+      const current = await highestSent(mediaId);
+      if (current >= progress) {
+        return; // never lower a remote progress value that is already higher than the local one
       }
-      recentSends.set(mediaId, { progress, at: now() });
 
       await graphql(
         `
@@ -172,6 +173,7 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
         `,
         { mediaId, progress },
       );
+      await recordSent(mediaId, progress);
     },
   };
 }

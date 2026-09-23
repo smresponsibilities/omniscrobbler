@@ -27,7 +27,7 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
-import { createAnilist, resetDedupeWindowForTests } from './anilist';
+import { createAnilist } from './anilist';
 import type { ScrobbleEvent } from '../types';
 
 const FIXTURES = {
@@ -102,9 +102,35 @@ function event(mediaId: number, progress: number): ScrobbleEvent {
   };
 }
 
+function mangaEvent(mediaId: number, chapter: number): ScrobbleEvent {
+  return {
+    id: `evt-manga-${mediaId}-${chapter}`,
+    state: {
+      connectorId: 'generic-reading',
+      kind: 'manga',
+      url: 'https://example.com/chapter/' + chapter,
+      rawTitle: 'Manga Title Chapter ' + chapter,
+      progress: 1,
+      paused: false,
+      capturedAt: 1,
+      chapter: chapter,
+    },
+    status: 'queued',
+    attempts: 0,
+    delivered: {},
+    createdAt: 1,
+    resolved: {
+      kind: 'manga',
+      title: 'Manga Title',
+      ids: { anilist: mediaId },
+      confidence: 1,
+      source: 'cache',
+    },
+  };
+}
+
 beforeEach(() => {
   store.clear();
-  resetDedupeWindowForTests();
 });
 
 describe('connect', () => {
@@ -224,5 +250,39 @@ describe('scrobble', () => {
     const anilist = createAnilist({ ...deps });
     await expect(anilist.scrobble(event(21, 12))).rejects.toMatchObject({ status: 401 });
     expect(store.has('backends:anilist')).toBe(false);
+  });
+
+  it('CS-031: reading chapter 5 raises AniList progress to 5', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, { data: { SaveMediaListEntry: { id: 987, progress: 5 } } }),
+    ]);
+    const anilist = await connected(deps);
+    await anilist.scrobble(mangaEvent(300, 5));
+    const body = JSON.parse(String(deps.calls[0].init.body));
+    expect(body.variables).toMatchObject({ mediaId: 300, progress: 5 });
+  });
+
+  it('CS-031: re-reading chapter 3 after chapter 5 does not lower progress', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, { data: { SaveMediaListEntry: { id: 987, progress: 5 } } }),
+    ]);
+    const anilist = await connected(deps);
+    await anilist.scrobble(mangaEvent(300, 5));
+    // Re-reading chapter 3: should be suppressed, no second API call.
+    await anilist.scrobble(mangaEvent(300, 3));
+    expect(deps.calls).toHaveLength(1);
+  });
+
+  it('CS-031: suppression survives a service worker restart', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, { data: { SaveMediaListEntry: { id: 987, progress: 5 } } }),
+    ]);
+    const anilist = await connected(deps);
+    await anilist.scrobble(mangaEvent(300, 5));
+
+    // A new backend instance represents a restarted service worker.
+    const restarted = createAnilist({ ...deps });
+    await restarted.scrobble(mangaEvent(300, 3));
+    expect(deps.calls).toHaveLength(1);
   });
 });
