@@ -545,7 +545,7 @@ shape of, not code to copy.
   configured instance URL; a test asserts an id from one instance is never sent to another.
 
 ### CS-037 — Fan-out correctness pass
-- [ ] **Depends on:** CS-032 to CS-036 · **Est:** 20
+- [x] **Depends on:** CS-032 to CS-036 · **Est:** 20
 - **Goal:** Prove one event reaching six backends behaves under partial failure.
 - **Files:** `src/core/queue.test.ts` (extend)
 - **Do:** Simulate: backend A succeeds, B returns 429, C returns 401, D times out. Assert that A
@@ -574,7 +574,7 @@ shape of, not code to copy.
   same manual smoke test as Chrome.
 
 ### CS-040 — Connector authoring guide
-- [ ] **Depends on:** CS-030 · **Est:** 18
+- [x] **Depends on:** CS-030 · **Est:** 18
 - **Goal:** Let contributors add sites without reading the core.
 - **Files:** `docs/CONNECTORS.md`, template file
 - **Do:** Explain the `Connector` interface, the selector priority order, the fixture-based test

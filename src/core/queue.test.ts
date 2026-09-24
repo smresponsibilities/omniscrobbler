@@ -213,4 +213,82 @@ describe('drain', () => {
     expect((await queuedEvents()).map((q) => q.id)).toEqual([e.id]);
     expect(await queue()).toHaveLength(1);
   });
+
+  it('CS-037 fan-out: partial failure — each backend gets its own outcome, no duplicates', async () => {
+    const e = event({ id: 'fanout-1' });
+    await enqueue(e);
+
+    const disconnects: string[] = [];
+    const attempted: string[] = [];
+
+    // A: succeeds immediately
+    const a = backend(
+      'a',
+      ['movie'],
+      ok(() => attempted.push('a')),
+    );
+    // B: returns 429 with Retry-After
+    const b = backend(
+      'b',
+      ['movie'],
+      async () => {
+        attempted.push('b');
+        throw new HttpError(429, 'slow down', 90);
+      },
+      disconnects,
+    );
+    // C: returns 401 — credentials dead, disconnects
+    const c = backend(
+      'c',
+      ['movie'],
+      async () => {
+        attempted.push('c');
+        throw new HttpError(401, 'unauthorized');
+      },
+      disconnects,
+    );
+    // D: times out (generic error, not HttpError)
+    const d = backend('d', ['movie'], async () => {
+      attempted.push('d');
+      throw new Error('timeout');
+    });
+
+    // First drain at clock: all four backends attempted
+    await drain([a, b, c, d], clock);
+
+    expect(attempted).toEqual(['a', 'b', 'c', 'd']);
+
+    const [stored] = await queue();
+    expect(stored.delivered.a).toBe('ok');
+    // B (429): not marked 'failed' — just scheduled for retry via nextAttemptAt
+    expect(stored.delivered.b).toBeUndefined();
+    expect(stored.nextAttemptAt).toBe(clock + 90_000);
+    // C (401): marked 'failed' and disconnected
+    expect(stored.delivered.c).toBe('failed');
+    expect(disconnects).toEqual(['c']);
+    // D (timeout): not marked 'ok' or 'failed'; attempts incremented, queued for retry
+    expect(stored.delivered.d).toBeUndefined();
+    expect(stored.attempts).toBe(1);
+
+    // No duplicate in the queue — still exactly one entry for this event
+    expect(await queue()).toHaveLength(1);
+
+    // Drain again at the same clock: event not due yet (nextAttemptAt from 429),
+    // so nothing is attempted.
+    attempted.length = 0;
+    await drain([a, b, c, d], clock);
+    expect(attempted).toEqual([]);
+    expect(stored.delivered.a).toBe('ok');
+    expect(stored.delivered.c).toBe('failed');
+
+    // Advance past B's Retry-At and drain again: B and D both retry now.
+    attempted.length = 0;
+    await drain([a, b, c, d], clock + 90_000 + 1);
+    expect(attempted).toContain('b');
+    expect(attempted).toContain('d');
+    // A still not re-sent (already 'ok')
+    expect(attempted).not.toContain('a');
+    // C still disconnected, not re-sent
+    expect(attempted).not.toContain('c');
+  });
 });

@@ -89,11 +89,13 @@ export async function drain(
           anyFailure = true;
         } else if (http?.status === 429) {
           // Only this backend is limited; it keeps its slot and waits out Retry-After.
+          // Use continue — never break — so the remaining backends still get their
+          // independent outcomes in this drain pass (fan-out correctness, CS-037).
           event.lastError = `429 ${http.message}`.trim();
           event.nextAttemptAt = now + Math.max(1, http.retryAfter ?? backoffMinutes(1)) * 1000;
           scheduledBy429 = true;
           anyFailure = true;
-          break;
+          continue;
         } else {
           event.lastError = error instanceof Error ? error.message : String(error);
           anyFailure = true;
