@@ -472,7 +472,7 @@ shape of, not code to copy.
   normal backoff path.
 
 ### CS-033 — Simkl adapter (public PKCE)
-- [ ] **Depends on:** CS-017 · **Est:** 25
+- [x] **Depends on:** CS-017 · **Est:** 25
 - **Goal:** Second movie and show destination.
 - **Files:** `src/backends/simkl.ts`, tests
 - **Do:** Exact flow in ARCHITECTURE.md section 3a.

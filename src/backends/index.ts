@@ -1,4 +1,5 @@
 import type { Backend, MediaKind } from '../types';
+import { createSimkl } from './simkl';
 
 /**
  * A backend module is `throw new Error('not implemented')` until its own ticket lands;
@@ -22,7 +23,7 @@ function stub(id: string, supports: MediaKind[]): Backend {
 }
 
 const trakt: Backend = stub('trakt', ['movie', 'show']);
-const simkl: Backend = stub('simkl', ['movie', 'show', 'anime']);
+const simkl: Backend = createSimkl({});
 const anilist: Backend = stub('anilist', ['anime', 'manga']);
 const mal: Backend = stub('mal', ['anime', 'manga']);
 const kitsu: Backend = stub('kitsu', ['anime', 'manga']);

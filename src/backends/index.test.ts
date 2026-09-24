@@ -31,9 +31,9 @@ describe('registry', () => {
     ]);
   });
 
-  it('stub adapters throw "not implemented" until their own tickets land', () => {
-    for (const backend of registry) {
-      expect(backend.isConnected()).rejects.toThrow(/not implemented/i);
+  it('stub adapters throw "not implemented" until their own tickets land', async () => {
+    for (const backend of registry.filter((b) => b.id !== 'simkl')) {
+      await expect(backend.isConnected()).rejects.toThrow(/not implemented/i);
       expect(() => backend.search('x', 'movie')).toThrow(/not implemented/i);
     }
   });
