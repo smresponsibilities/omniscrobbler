@@ -9,6 +9,8 @@ import { pickConnector, connectors } from './index';
 import { readMangaDexState } from './mangadex';
 import { readWebtoonsState } from './webtoons';
 import { readBatotoState } from './batoto';
+import { readAsuraScansState } from './asurascans';
+import { readToonilyState } from './toonily';
 import { asurascans } from './asurascans';
 import { toonily } from './toonily';
 
@@ -71,6 +73,30 @@ describe('site connector pickConnector', () => {
       connectors,
     );
     expect(picked?.id).toBe('toonily');
+  });
+
+  it('reads chapter from URL and overrides kind to manga', () => {
+    const { doc } = loadFixture('asurascans-chapter.html');
+    const state = readAsuraScansState(doc, 'https://asurascans.com/chapter/15/', 1000);
+    expect(state).toMatchObject({
+      connectorId: 'asurascans',
+      kind: 'manga',
+      rawTitle: 'Tower of Sky - Chapter 15',
+      chapter: 15,
+      paused: false,
+    });
+  });
+
+  it('reads chapter from URL and overrides kind to manga', () => {
+    const { doc } = loadFixture('toonily-chapter.html');
+    const state = readToonilyState(doc, 'https://toonily.com/tower-of-sky/chapter-15', 1000);
+    expect(state).toMatchObject({
+      connectorId: 'toonily',
+      kind: 'manga',
+      rawTitle: 'Tower of Sky - Chapter 15',
+      chapter: 15,
+      paused: false,
+    });
   });
 });
 
