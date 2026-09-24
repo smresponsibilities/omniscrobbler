@@ -428,7 +428,7 @@ shape of, not code to copy.
   reading to the end (one event), and chapter 12.5 arriving intact.
 
 ### CS-029 — Site connectors: MangaDex, Webtoons, Bato.to
-- [ ] **Depends on:** CS-027 · **Est:** 30
+- [x] **Depends on:** CS-027 · **Est:** 30
 - **Goal:** Fix what the generic reading connector gets wrong on three high-traffic sites.
 - **Files:** `src/connectors/mangadex.ts`, `webtoons.ts`, `batoto.ts`, fixtures
 - **Do:** Override only the fields the generic connector gets wrong — ideally a few selectors
@@ -437,7 +437,7 @@ shape of, not code to copy.
 - **Acceptance:** Saved fixtures parse correctly for each site; each connector is under ~40 lines.
 
 ### CS-030 — Site connectors: AsuraScans, Toonily
-- [ ] **Depends on:** CS-029 · **Est:** 20
+- [x] **Depends on:** CS-029 · **Est:** 20
 - **Goal:** Prove the connector pattern generalises to sites with hostile, ad-heavy markup —
   these two, plus MangaDex/Webtoons/Bato.to from CS-029, match the site list already named in
   RESEARCH.md Part 7's recommended MVP.
@@ -450,7 +450,7 @@ shape of, not code to copy.
   notes exist in CONTRIBUTING.
 
 ### CS-031 — Manga progress via AniList
-- [ ] **Depends on:** CS-028, CS-020 · **Est:** 15
+- [x] **Depends on:** CS-028, CS-020 · **Est:** 15
 - **Goal:** Reading events reach a real backend.
 - **Files:** `src/backends/anilist.ts` (extend)
 - **Do:** Map chapter progress onto `SaveMediaListEntry` for `MANGA`. Never lower a remote
