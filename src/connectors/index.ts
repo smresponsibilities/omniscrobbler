@@ -10,6 +10,8 @@ import {
 import { mangadex } from './mangadex';
 import { webtoons } from './webtoons';
 import { batoto } from './batoto';
+import { asurascans } from './asurascans';
+import { toonily } from './toonily';
 
 export {
   genericVideo,
@@ -77,7 +79,7 @@ function countSelectors(doc: DocumentLike, selectors: string): number {
 // (Replaced by the imported genericReading above, which reads the page.)
 
 /** Site connectors claim specific origins; tickets CS-029 onward append here. */
-export const connectors: Connector[] = [mangadex, webtoons, batoto];
+export const connectors: Connector[] = [mangadex, webtoons, batoto, asurascans, toonily];
 
 /**
  * Ordered page claim, per ARCHITECTURE.md section 4: first matching site connector wins,

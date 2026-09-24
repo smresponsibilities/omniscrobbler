@@ -9,6 +9,8 @@ import { pickConnector, connectors } from './index';
 import { readMangaDexState } from './mangadex';
 import { readWebtoonsState } from './webtoons';
 import { readBatotoState } from './batoto';
+import { asurascans } from './asurascans';
+import { toonily } from './toonily';
 
 function loadFixture(name: string) {
   const html = readFileSync(join(process.cwd(), 'test/fixtures', name), 'utf8');
@@ -52,6 +54,24 @@ describe('site connector pickConnector', () => {
     );
     expect(picked?.id).toBe('batoto');
   });
+
+  it('matches asurascans URLs', () => {
+    const picked = pickConnector(
+      'https://asurascans.com/chapter/15/',
+      loadFixture('asurascans-chapter.html').doc,
+      connectors,
+    );
+    expect(picked?.id).toBe('asurascans');
+  });
+
+  it('matches toonily URLs', () => {
+    const picked = pickConnector(
+      'https://toonily.com/tower-of-sky/chapter-15',
+      loadFixture('toonily-chapter.html').doc,
+      connectors,
+    );
+    expect(picked?.id).toBe('toonily');
+  });
 });
 
 describe('mangadex connector', () => {
@@ -65,6 +85,12 @@ describe('mangadex connector', () => {
       chapter: 12.5,
       paused: false,
     });
+  });
+
+  it('captures chapterId from URL to skip resolution', () => {
+    const { doc } = loadFixture('mangadex-chapter.html');
+    const state = readMangaDexState(doc, 'https://mangadex.org/chapter/12.5/', 1000);
+    expect((state as Record<string, unknown>).chapterId).toBe(12.5);
   });
 });
 
