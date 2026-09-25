@@ -673,3 +673,11 @@ files, do, acceptance.
 - **Do:** Research how popular manga WordPress themes (like Madara by MangaBooth) expose series IDs and chapter numbers in the DOM (e.g., global JS objects like wp_manga, chapter_id, or specific meta tags). Write unified connectors that parse metadata from these templates rather than specific domains. Apply these connectors to a dynamic, community-maintained list of URLs to handle domain hopping.
 - **Reference:** _ref/pano-scrobbler/ (for generic chapter regexes) and open-source manga scraper repos (like Tachiyomi/Mihon extensions) to see how they dynamically resolve IDs for Madara/MangaStream templates.
 - **Acceptance:** The Madara connector successfully parses series title and chapter number from at least 5 different manga sites running the Madara theme without hardcoding their domains.
+
+### CS-051 — Dynamic connectors for pirated movies/series CMS platforms
+- [ ] **Depends on:** CS-045 · **Est:** 30
+- **Goal:** Support hundreds of frequently changing movie/series streaming domains by targeting their underlying CMS templates (e.g., DooPlay, PsyPlay).
+- **Files:** src/connectors/dooplay.ts, src/connectors/psyplay.ts, src/core/cms-templates.ts
+- **Do:** Research how popular streaming WordPress themes (like DooPlay and PsyPlay) dynamically expose movie/show IDs (like TMDb/IMDb IDs), titles, season, and episode numbers in the DOM (e.g., global JS objects, standard JSON-LD, or data-attributes on the player). Write unified connectors that parse this metadata from the template structure rather than hardcoded domains. Apply these to a dynamic list of URLs to handle domain hopping.
+- **Reference:** _ref/web-scrobbler/src/connectors/ for template abstraction patterns, and open-source scraper repositories (like Cloudstream extensions) to see how they resolve IDs for DooPlay/PsyPlay.
+- **Acceptance:** The DooPlay connector successfully parses the series title, season, and episode number (or movie title) from at least 5 different streaming sites running the DooPlay theme without hardcoding their domains.
