@@ -633,3 +633,43 @@ shape of, not code to copy.
 
 Append new tickets here as they are found. Keep the same shape: depends on, estimate, goal,
 files, do, acceptance.
+
+### CS-046 — Site connectors: Popular movie and streaming sites
+- [ ] **Depends on:** CS-007 · **Est:** 35
+- **Goal:** Add specific connectors for high-traffic movie and anime streaming sites (e.g., Netflix, Crunchyroll, Amazon Prime).
+- **Files:** `src/connectors/netflix.ts`, `src/connectors/crunchyroll.ts`, fixtures
+- **Do:** Override the generic video connector for popular streaming services where custom DOM scraping is needed to get the exact title, episode number, or season.
+- **Reference:** `_ref/web-scrobbler/src/connectors/netflix.ts`, `_ref/web-scrobbler/src/connectors/youtube.ts`, `_ref/web-scrobbler/src/connectors/primevideo.ts` for DOM scraping patterns on complex SPAs. Target sites include: Netflix, Prime Video, Disney+, Max, Tubi, Pluto TV, and Plex.
+- **Acceptance:** Saved fixtures parse correctly for each site; each connector is under ~40 lines.
+
+### CS-047 — Code security and performance audit
+- [ ] **Depends on:** CS-037 · **Est:** 25
+- **Goal:** Conduct a comprehensive audit of the codebase for security vulnerabilities, memory leaks, and performance bottlenecks.
+- **Files:** `docs/AUDIT.md`, `src/`
+- **Do:** Review extension permissions, storage handling, and background script lifecycle. Ensure no PII or sensitive data is leaked or mishandled. Fix identified issues.
+- **Reference:** `_ref/web-scrobbler/.github/workflows/codeql-analysis.yml`, `_ref/web-scrobbler/src/core/storage/` for MV3 storage patterns, `_ref/pano-scrobbler/composeApp/src/commonMain/kotlin/com/arn/scrobble/db/` for local-only boundary models.
+- **Acceptance:** `docs/AUDIT.md` is populated with findings; any critical or high-severity issues are fixed; tests pass.
+
+### CS-048 — Prioritize connectors and sources by popularity
+- [ ] **Depends on:** CS-045 · **Est:** 40
+- **Goal:** Implement a mechanism to track and sort all supported media sources by their popularity.
+- **Files:** `src/core/popularity.ts`, `src/connectors/index.ts`
+- **Do:** Gather popularity metrics for all sources and order the connectors logically. Allow the community or user to see the top popular movie/manga sources and enable them.
+- **Reference:** `_ref/web-scrobbler/src/connectors/index.ts` (registry ordering), `_ref/pano-scrobbler/composeApp/src/commonMain/kotlin/com/arn/scrobble/ui/screens/settings/` for UI presentation of toggles. Target popular manga sites for prioritization include: MANGA Plus, VIZ Media, BookWalker, Mangamo, and MangaDex.
+- **Acceptance:** The extension can sort supported sources by popularity; popular sources are prioritized.
+
+### CS-049 — Dynamic connectors for top 50 streaming and unofficial domains
+- [ ] **Depends on:** CS-045 · **Est:** 35
+- **Goal:** Support dynamic domains for the top 50 video streaming sites, including community-driven or frequently changing "piracy" domains.
+- **Files:** `src/connectors/dynamic.ts`, `src/core/player-templates.ts`
+- **Do:** Research and implement template-based detection for standard web players (e.g., JWPlayer, Vidcloud) and standard SEO metadata (JSON-LD, OpenGraph) used by top unofficial movie sites. Allow the connector to run on a community-maintained list of domains rather than hardcoding them, similar to MALSync's approach. Optionally support resolving standard IMDb/TMDB IDs if exposed in the DOM.
+- **Reference:** `_ref/web-scrobbler/src/connectors/` (to see how they handle generic HTML5 vs specific templates) and research on dynamic domain indexers for top unofficial sites.
+- **Acceptance:** The extension successfully scrobbles from at least 5 different top unofficial sites using a unified player-template connector without hardcoding their current active domains in the extension core.
+
+### CS-050 — Dynamic connectors for pirated manga/webtoon CMS platforms
+- [ ] **Depends on:** CS-045 · **Est:** 30
+- **Goal:** Support hundreds of frequently changing manga/webtoon domains by targeting their underlying CMS templates (e.g., Madara, MangaStream, Genkan).
+- **Files:** src/connectors/madara.ts, src/connectors/mangastream.ts, src/core/cms-templates.ts
+- **Do:** Research how popular manga WordPress themes (like Madara by MangaBooth) expose series IDs and chapter numbers in the DOM (e.g., global JS objects like wp_manga, chapter_id, or specific meta tags). Write unified connectors that parse metadata from these templates rather than specific domains. Apply these connectors to a dynamic, community-maintained list of URLs to handle domain hopping.
+- **Reference:** _ref/pano-scrobbler/ (for generic chapter regexes) and open-source manga scraper repos (like Tachiyomi/Mihon extensions) to see how they dynamically resolve IDs for Madara/MangaStream templates.
+- **Acceptance:** The Madara connector successfully parses series title and chapter number from at least 5 different manga sites running the Madara theme without hardcoding their domains.
