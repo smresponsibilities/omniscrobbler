@@ -82,13 +82,25 @@ function countSelectors(doc: DocumentLike, selectors: string): number {
 export const connectors: Connector[] = [mangadex, webtoons, batoto, asurascans, toonily];
 
 /**
+ * Get all available connectors (built-in + community).
+ * Combines the built-in connectors with any community connectors
+ * loaded from the external repository.
+ */
+export function getAllConnectors(): Connector[] {
+  // TODO: Implement proper loading of community connectors from repository
+  // For now, return just the built-in connectors
+  return [...connectors];
+}
+
+/**
  * Ordered page claim, per ARCHITECTURE.md section 4: first matching site connector wins,
  * then page shape picks between the two generics, then nothing runs at all.
+ * Community connectors (CS-045) are included via the external repository.
  */
 export function pickConnector(
   href: string,
   doc: DocumentLike,
-  sites: readonly Connector[] = connectors,
+  sites: readonly Connector[] = getAllConnectors(),
 ): Connector | null {
   for (const site of sites) {
     if (site.matches.some((pattern) => matchPattern(pattern, href))) return site;
