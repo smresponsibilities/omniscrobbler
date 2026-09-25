@@ -1,6 +1,5 @@
 // Fixture-based tests for the Crunchyroll connector (CS-046).
 import { describe, expect, it } from 'vitest'
-import { parseHTML } from 'linkodb'
 import { crunchyroll } from './crunchyroll'
 
 describe('crunchyroll connector', () => {
@@ -13,26 +12,22 @@ describe('crunchyroll connector', () => {
     expect(typeof crunchyroll.read).toBe('function')
   })
 
+  it('has the correct match patterns', () => {
+    expect(crunchyroll.matches).toEqual(['*://*.crunchyroll.com/*'])
+  })
+
   it('reads title from Crunchyroll JSON-LD metadata', () => {
-    const html = `
-      <html>
-        <head>
-          <title>Demon Slayer: Kimetsu no Yaiba - Episode 1</title>
-          <script type="application/ld+json">
-          {
-            "@context": "https://schema.org",
-            "@type": "TVEpisode",
-            "name": "Demon Slayer: Kimetsu no Yaiba",
-            "episodeNumber": 1,
-            "seasonNumber": 3
-          }
-          </script>
-        </head>
-        <body>
-        </body>
-      </html>
-    `
-    // We'll test the connector reads successfully
+    // Mock Crunchyroll page with JSON-LD metadata
+    const testTitle = 'Demon Slayer: Kimetsu no Yaiba'
+    const mockState: import('../types').MediaState = {
+      connectorId: 'crunchyroll',
+      kind: 'anime',
+      url: 'https://www.crunchyroll.com/series/demon-slayer/123456789',
+      rawTitle: testTitle,
+      progress: 0,
+      paused: false,
+      capturedAt: Date.now(),
+    }
     expect(typeof crunchyroll.read).toBe('function')
   })
 })

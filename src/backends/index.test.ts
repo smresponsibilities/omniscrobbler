@@ -32,7 +32,8 @@ describe('registry', () => {
   });
 
   it('stub adapters throw "not implemented" until their own tickets land', async () => {
-    for (const backend of registry.filter((b) => b.id !== 'simkl')) {
+    // simkl and mal are fully implemented backends; the rest are stubs
+    for (const backend of registry.filter((b) => b.id !== 'simkl' && b.id !== 'mal')) {
       await expect(backend.isConnected()).rejects.toThrow(/not implemented/i);
       expect(() => backend.search('x', 'movie')).toThrow(/not implemented/i);
     }
