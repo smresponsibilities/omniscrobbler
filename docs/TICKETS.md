@@ -557,7 +557,7 @@ shape of, not code to copy.
 ## Phase 7 — Polish and release
 
 ### CS-038 — Stats dashboard
-- [ ] **Depends on:** CS-013 · **Est:** 30
+- [x] **Depends on:** CS-013 · **Est:** 30
 - **Goal:** The Pano Scrobbler charts idea, using local history only.
 - **Files:** `src/entrypoints/options/Stats.svelte`
 - **Do:** Per-week and per-month counts, top titles, calendar heatmap. Plain SVG rendered from the
@@ -583,7 +583,7 @@ shape of, not code to copy.
   plus the template.
 
 ### CS-041 — Store listings and privacy policy
-- [ ] **Depends on:** CS-039 · **Est:** 22
+- [x] **Depends on:** CS-039 · **Est:** 22
 - **Goal:** Submission-ready assets for the Chrome Web Store and AMO.
 - **Files:** `store/`, `PRIVACY.md`
 - **Do:** Icons, screenshots, descriptions, and a privacy policy that states plainly that no data

@@ -39,7 +39,6 @@ pnpm build     # wxt build
 ## Adding a site connector
 
 Connectors are small by design — most are a handful of selector overrides over the generic
-connectors described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) section 4. A dedicated
-authoring guide and template arrive with ticket CS-040; until then, ARCHITECTURE.md section 4
-plus an existing connector under `src/connectors/` (once ticket CS-006 creates the first one)
-are the reference to follow.
+connectors described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) section 4.
+The dedicated authoring guide and template live in [docs/CONNECTORS.md](docs/CONNECTORS.md)
+(cs-040). Follow that guide to add a new connector.

@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import {
+  weeklyCounts,
+  monthlyCounts,
+  topTitles,
+  dailyCounts,
+  type WeekCount,
+  type MonthCount,
+  type TitleCount,
+  type DayCount,
+} from './stats';
+
+function event(title: string, createdAt: number): import('../../types').ScrobbleEvent {
+  return {
+    id: `evt-${createdAt}`,
+    state: {
+      connectorId: 'generic-video',
+      kind: 'movie',
+      url: 'https://example.com',
+      rawTitle: title,
+      progress: 1,
+      paused: false,
+      capturedAt: createdAt,
+    },
+    status: 'sent',
+    attempts: 1,
+    delivered: {},
+    createdAt,
+  };
+}
+
+// Helper to get timestamps relative to now
+const now = Date.now();
+const dayMs = 86400 * 1000;
+const weekMs = dayMs * 7;
+
+describe('weeklyCounts', () => {
+  it('groups events by week and returns counts', () => {
+    // Create events in the last 4 weeks (this week, 1 week ago, 2 weeks ago, 3 weeks ago)
+    const events = [
+      event('Movie A', now),                    // this week
+      event('Movie B', now - weekMs),           // 1 week ago
+      event('Movie C', now - weekMs * 2),       // 2 weeks ago
+      event('Movie D', now - weekMs * 3),       // 3 weeks ago
+    ];
+
+    const result = weeklyCounts(events, 4);
+    expect(result).toHaveLength(4);
+    // Oldest first: 3 weeks ago, 2 weeks ago, 1 week ago, this week
+    expect(result[0].count).toBe(1); // 3 weeks ago
+    expect(result[1].count).toBe(1); // 2 weeks ago
+    expect(result[2].count).toBe(1); // 1 week ago
+    expect(result[3].count).toBe(1); // this week
+  });
+});
+
+describe('monthlyCounts', () => {
+  it('groups events by month', () => {
+    const monthMs = dayMs * 30;
+    const events = [
+      event('Movie A', now),
+      event('Movie B', now - monthMs),
+    ];
+
+    const result = monthlyCounts(events, 2);
+    expect(result).toHaveLength(2);
+    // Oldest first: last month, this month
+    expect(result[0].count).toBe(1);
+    expect(result[1].count).toBe(1);
+  });
+});
+
+describe('topTitles', () => {
+  it('returns top titles sorted by count', () => {
+    const base = Date.UTC(2024, 0, 1, 12, 0, 0);
+    const events = [
+      event('Movie A', base),
+      event('Movie A', base + 1000),
+      event('Movie B', base + 2000),
+    ];
+
+    const result = topTitles(events, 5);
+    expect(result).toHaveLength(2);
+    expect(result[0].title).toBe('Movie A');
+    expect(result[0].count).toBe(2);
+    expect(result[1].title).toBe('Movie B');
+    expect(result[1].count).toBe(1);
+  });
+});
+
+describe('dailyCounts', () => {
+  it('groups events by day with color', () => {
+    const events = [
+      event('Movie A', now),
+      event('Movie B', now - dayMs),
+      event('Movie C', now - dayMs * 2),
+    ];
+
+    const result = dailyCounts(events, 3);
+    expect(result).toHaveLength(3);
+    // Oldest first: 2 days ago, 1 day ago, today
+    expect(result[0].count).toBe(1);
+    expect(result[0].fill).toBe('#ffeda0'); // count=1
+    expect(result[1].count).toBe(1);
+    expect(result[1].fill).toBe('#ffeda0');
+    expect(result[2].count).toBe(1);
+    expect(result[2].fill).toBe('#ffeda0');
+  });
+});
