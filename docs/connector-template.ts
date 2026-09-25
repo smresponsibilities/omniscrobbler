@@ -8,7 +8,7 @@ const matches: string[] = [
   // 'https://reader.example.com/*',
 ];
 
-export const my-connector: Connector = {
+export const myConnector: Connector = {
   id: 'my-connector',
   kind: 'manga', // or 'movie', 'show', 'anime', 'novel'
   matches,
