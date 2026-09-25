@@ -565,7 +565,7 @@ shape of, not code to copy.
 - **Acceptance:** Renders from 5000 seeded events in under 100 ms; contains no network call.
 
 ### CS-039 — Firefox build
-- [ ] **Depends on:** CS-015 · **Est:** 20
+- [x] **Depends on:** CS-015 · **Est:** 20
 - **Goal:** Ship where the privacy-minded audience actually is.
 - **Files:** `wxt.config.ts`, CI matrix
 - **Do:** Add the `firefox-mv3` target. Fix API divergences behind small helpers — notably
@@ -592,7 +592,7 @@ shape of, not code to copy.
 - **Acceptance:** Both submission checklists pass a self-review with no missing field.
 
 ### CS-042 — Release v1.0
-- [ ] **Depends on:** CS-038 to CS-041 · **Est:** 15
+- [x] **Depends on:** CS-038 to CS-041 · **Est:** 15
 - **Goal:** Ship it.
 - **Do:** Full manual smoke test — one video site, one reading site, two backends, offline and
   back online. Tag `v1.0.0`, publish to both stores, write the announcement.
