@@ -1,25 +1,19 @@
 import type { Connector } from '../types';
 import { genericVideo, type DocumentLike } from './generic-video';
-import {
-  genericReading,
-  parseChapter,
-  readReadingState,
-  type ChapterInfo,
-  type DocumentLike as ReadingDocumentLike,
-} from './generic-reading';
+import { genericReading } from './generic-reading';
 import { mangadex } from './mangadex';
 import { webtoons } from './webtoons';
 import { batoto } from './batoto';
 import { asurascans } from './asurascans';
-import { toonily } from './toonily'
-import { netflix } from './netflix'
-import { crunchyroll } from './crunchyroll'
-import { amazonPrime } from './amazon-prime'
-import { disneyPlus } from './disney-plus'
-import { max } from './max'
-import { tubi } from './tubi'
-import { plutoTV } from './pluto-tv'
-import { plex } from './plex'
+import { toonily } from './toonily';
+import { netflix } from './netflix';
+import { crunchyroll } from './crunchyroll';
+import { amazonPrime } from './amazon-prime';
+import { disneyPlus } from './disney-plus';
+import { max } from './max';
+import { tubi } from './tubi';
+import { plutoTV } from './pluto-tv';
+import { plex } from './plex';
 
 export {
   genericVideo,

@@ -1,6 +1,10 @@
-import type { Connector, MediaState } from '../types'
-import { parseChapterFromText, extractChapterFromUrl, type CmsTemplateConfig } from '../core/cms-templates'
-import { readReadingState, type DocumentLike } from './generic-reading'
+import type { Connector, MediaState } from '../types';
+import {
+  parseChapterFromText,
+  extractChapterFromUrl,
+  type CmsTemplateConfig,
+} from '../core/cms-templates';
+import { readReadingState, type DocumentLike } from './generic-reading';
 
 /**
  * The Madara theme is a popular manga theme used by many sites
@@ -18,23 +22,24 @@ export const madara: Connector = {
 
   async read(): Promise<MediaState | null> {
     // Try to extract from global JS object first (wp_manga)
-    const wpManga = (window as any)?.wp_manga
+    const wpManga = (window as any)?.wp_manga;
     if (wpManga) {
       // wp_manga may contain the current story/chapter info
-      const story = wpManga?.hooks?.hooks?.['wp_manga_curent_story']
-      const chapter = wpManga?.hooks?.hooks?.['wp_manga_curent_chapter']
+      const story = wpManga?.hooks?.hooks?.['wp_manga_curent_story'];
+      const chapter = wpManga?.hooks?.hooks?.['wp_manga_curent_chapter'];
 
       if (story) {
-        const title = typeof story === 'string' ? story : story.name || story.title || 'Unknown Title'
-        let chapterNumber: number | undefined
+        const title =
+          typeof story === 'string' ? story : story.name || story.title || 'Unknown Title';
+        let chapterNumber: number | undefined;
 
         if (chapter !== undefined) {
-          chapterNumber = parseChapterFromText(String(chapter))
+          chapterNumber = parseChapterFromText(String(chapter));
         }
 
         if (chapterNumber === undefined) {
           // Fallback: try to extract from URL
-          chapterNumber = extractChapterFromUrl(window.location.href)
+          chapterNumber = extractChapterFromUrl(window.location.href);
         }
 
         return {
@@ -46,36 +51,36 @@ export const madara: Connector = {
           progress: 0,
           paused: false,
           capturedAt: Date.now(),
-        }
+        };
       }
     }
 
     // Fallback: use DOM parsing with the generic reading state
-    const doc = document as unknown as DocumentLike
-    const state = readReadingState(doc, window.location.href, Date.now(), 0)
+    const doc = document as unknown as DocumentLike;
+    const state = readReadingState(doc, window.location.href, Date.now(), 0);
 
-    if (!state) return null
+    if (!state) return null;
 
     // Override kind to manga and add chapter info if available
-    state.kind = 'manga'
+    state.kind = 'manga';
 
     // Try to extract chapter from the URL
-    const chapterFromUrl = extractChapterFromUrl(window.location.href)
+    const chapterFromUrl = extractChapterFromUrl(window.location.href);
     if (chapterFromUrl !== undefined) {
-      state.chapter = chapterFromUrl
+      state.chapter = chapterFromUrl;
     }
 
     // Also try to parse from title/heading if present
-    const titleMatch = state.rawTitle?.match(/ch(?:apter)?\s*(\d+(?:\.\d+)?)/i)
+    const titleMatch = state.rawTitle?.match(/ch(?:apter)?\s*(\d+(?:\.\d+)?)/i);
     if (titleMatch) {
       if (state.chapter === undefined) {
-        state.chapter = parseInt(titleMatch[1])
+        state.chapter = parseInt(titleMatch[1]);
       }
     }
 
-    return state
+    return state;
   },
-}
+};
 
 /**
  * Madara connector with template-based configuration.
@@ -88,30 +93,26 @@ export function madaraWithTemplate(config: CmsTemplateConfig): Connector {
     matches: config.matches,
 
     read() {
-      const doc = document as unknown as DocumentLike
+      const doc = document as unknown as DocumentLike;
 
       // Try global wp_manga object first
-      const wpManga = (window as any)?.wp_manga
+      const wpManga = (window as any)?.wp_manga;
       if (wpManga && wpManga.hooks) {
-        const story =
-          wpManga.hooks?.hooks?.['wp_manga_curent_story'] ||
-          wpManga?.curent_story
+        const story = wpManga.hooks?.hooks?.['wp_manga_curent_story'] || wpManga?.curent_story;
         const chapter =
-          wpManga.hooks?.hooks?.['wp_manga_curent_chapter'] ||
-          wpManga?.curent_chapter
+          wpManga.hooks?.hooks?.['wp_manga_curent_chapter'] || wpManga?.curent_chapter;
 
         if (story) {
-          const title =
-            typeof story === 'string' ? story : story.name || story.title || 'Unknown'
+          const title = typeof story === 'string' ? story : story.name || story.title || 'Unknown';
 
-          let chapterNumber: number | undefined
+          let chapterNumber: number | undefined;
 
           if (chapter !== undefined) {
-            chapterNumber = parseChapterFromText(String(chapter))
+            chapterNumber = parseChapterFromText(String(chapter));
           }
 
           if (chapterNumber === undefined) {
-            chapterNumber = extractChapterFromUrl(window.location.href)
+            chapterNumber = extractChapterFromUrl(window.location.href);
           }
 
           return {
@@ -123,26 +124,26 @@ export function madaraWithTemplate(config: CmsTemplateConfig): Connector {
             progress: 0,
             paused: false,
             capturedAt: Date.now(),
-          }
+          };
         }
       }
 
       // Fallback: use readReadingState for generic parsing
-      const state = readReadingState(doc, window.location.href, Date.now(), 0)
+      const state = readReadingState(doc, window.location.href, Date.now(), 0);
 
-      if (!state) return null
+      if (!state) return null;
 
-      state.kind = 'manga'
+      state.kind = 'manga';
 
       // Try to extract chapter from title
-      const titleMatch = state.rawTitle?.match(/ch(?:apter)?\s*(\d+(?:\.\d+)?)/i)
+      const titleMatch = state.rawTitle?.match(/ch(?:apter)?\s*(\d+(?:\.\d+)?)/i);
       if (titleMatch) {
         if (state.chapter === undefined) {
-          state.chapter = parseInt(titleMatch[1])
+          state.chapter = parseInt(titleMatch[1]);
         }
       }
 
-      return state
+      return state;
     },
-  }
+  };
 }

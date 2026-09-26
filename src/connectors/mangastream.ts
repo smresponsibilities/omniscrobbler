@@ -1,6 +1,6 @@
-import type { Connector, MediaState } from '../types'
-import { readReadingState, type DocumentLike } from './generic-reading'
-import { parseChapterFromText, extractChapterFromUrl } from '../core/cms-templates'
+import type { Connector, MediaState } from '../types';
+import { readReadingState, type DocumentLike } from './generic-reading';
+import { extractChapterFromUrl } from '../core/cms-templates';
 
 /**
  * The MangaStream theme (also known as "MangaStream" or "MangaReader" clones)
@@ -18,31 +18,31 @@ export const mangastream: Connector = {
 
   async read(): Promise<MediaState | null> {
     // Fallback: use DOM parsing with generic reading state
-    const doc = document as unknown as DocumentLike
-    const state = readReadingState(doc, window.location.href, Date.now(), 0)
+    const doc = document as unknown as DocumentLike;
+    const state = readReadingState(doc, window.location.href, Date.now(), 0);
 
-    if (!state) return null
+    if (!state) return null;
 
     // Override kind to manga
-    state.kind = 'manga'
+    state.kind = 'manga';
 
     // Try to extract chapter from URL
-    const chapterFromUrl = extractChapterFromUrl(window.location.href)
+    const chapterFromUrl = extractChapterFromUrl(window.location.href);
     if (chapterFromUrl !== undefined) {
-      state.chapter = chapterFromUrl
+      state.chapter = chapterFromUrl;
     }
 
     // Also try to parse from the title/heading
-    const titleMatch = state.rawTitle?.match(/ch(?:apter)?\s*(\d+(?:\.\d+)?)/i)
+    const titleMatch = state.rawTitle?.match(/ch(?:apter)?\s*(\d+(?:\.\d+)?)/i);
     if (titleMatch) {
       if (state.chapter === undefined) {
-        state.chapter = parseInt(titleMatch[1])
+        state.chapter = parseInt(titleMatch[1]);
       }
     }
 
-    return state
+    return state;
   },
-}
+};
 
 /**
  * Read MangaStream state from a document-like object.
@@ -51,26 +51,26 @@ export const mangastream: Connector = {
 export function readMangaStreamState(
   doc: DocumentLike,
   url: string,
-  now: number
+  now: number,
 ): MediaState | null {
-  const state = readReadingState(doc, url, now, 0)
-  if (!state) return null
+  const state = readReadingState(doc, url, now, 0);
+  if (!state) return null;
 
-  state.kind = 'manga'
+  state.kind = 'manga';
 
   // Try to extract chapter from URL
-  const chapterFromUrl = extractChapterFromUrl(url)
+  const chapterFromUrl = extractChapterFromUrl(url);
   if (chapterFromUrl !== undefined) {
-    state.chapter = chapterFromUrl
+    state.chapter = chapterFromUrl;
   }
 
   // Also try to parse from the title/heading
-  const titleMatch = state.rawTitle?.match(/ch(?:apter)?\s*(\d+(?:\.\d+)?)/i)
+  const titleMatch = state.rawTitle?.match(/ch(?:apter)?\s*(\d+(?:\.\d+)?)/i);
   if (titleMatch) {
     if (state.chapter === undefined) {
-      state.chapter = parseInt(titleMatch[1])
+      state.chapter = parseInt(titleMatch[1]);
     }
   }
 
-  return state
+  return state;
 }

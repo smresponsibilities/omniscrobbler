@@ -19,10 +19,10 @@ export interface ChapterInfo {
 
 /** Ordered chapter regexes. First match wins. */
 const CHAPTER_PATTERNS: RegExp[] = [
-  /\bch(?:apter)?[\s.\-]*(\d+(?:\.\d+)?)/i,
+  /\bch(?:apter)?[\s.-]*(\d+(?:\.\d+)?)/i,
   /\bc(\d+(?:\.\d+)?)/i,
-  /\b(?:episode|ep)[\s.\-]*(\d+(?:\.\d+)?)/i,
-  /(?:^|[\/\-_#])(\d+(?:\.\d+)?)/,
+  /\b(?:episode|ep)[\s.-]*(\d+(?:\.\d+)?)/i,
+  /(?:^|[/\-_#])(\d+(?:\.\d+)?)/,
 ];
 
 export function parseChapter(text: string): ChapterInfo | null {
@@ -48,9 +48,6 @@ export function readReadingState(
   if (!rawTitle) return null;
 
   const chapter = parseChapter(url) ?? parseChapter(rawTitle);
-  const title = chapter
-    ? rawTitle.replace(/[\s\-_:]*#?\s*ch(?:apter)?[\s.\-]*\d+(?:\.\d+)?$/i, '').trim()
-    : rawTitle;
 
   return {
     connectorId: 'generic-reading',

@@ -463,7 +463,7 @@ shape of, not code to copy.
 ## Phase 6 — Backend breadth
 
 ### CS-032 — Generic webhook adapter
-- [ ] **Depends on:** CS-016 · **Est:** 15
+- [x] **Depends on:** CS-016 · **Est:** 15
 - **Goal:** Support every self-hosted tracker without writing an adapter per tracker.
 - **Files:** `src/backends/webhook.ts`, tests
 - **Do:** User supplies a URL and optional headers. POST the `ScrobbleEvent` as JSON, including
@@ -490,7 +490,7 @@ shape of, not code to copy.
   accounts UI; a test asserts `/scrobble/start` is never called.
 
 ### CS-034 — MyAnimeList adapter (PKCE, plain method)
-- [ ] **Depends on:** CS-017 · **Est:** 30
+- [x] **Depends on:** CS-017 · **Est:** 30
 - **Goal:** The most-requested anime and manga destination after AniList.
 - **Files:** `src/backends/mal.ts`, tests
 - **Do:** Exact flow in ARCHITECTURE.md section 3a.
@@ -509,7 +509,7 @@ shape of, not code to copy.
   sent from a native-app config.
 
 ### CS-035 — Kitsu adapter (password grant)
-- [ ] **Depends on:** CS-017 · **Est:** 25
+- [x] **Depends on:** CS-017 · **Est:** 25
 - **Goal:** Third anime and manga destination.
 - **Files:** `src/backends/kitsu.ts`, tests, `src/entrypoints/options/KitsuConnect.svelte`
 - **Do:** Kitsu has no OAuth consent screen for third-party clients; this is the one backend where
@@ -528,7 +528,7 @@ shape of, not code to copy.
   password never appears in any object written to `browser.storage` or passed to a logger.
 
 ### CS-036 — NeoDB adapter (federated, OOB code)
-- [ ] **Depends on:** CS-017 · **Est:** 28
+- [x] **Depends on:** CS-017 · **Est:** 28
 - **Goal:** A fully open, federated destination covering every media kind at once.
 - **Files:** `src/backends/neodb.ts`, tests, instance-URL field in the accounts UI
 - **Do:** Exact flow in ARCHITECTURE.md section 3a.
@@ -649,14 +649,6 @@ files, do, acceptance.
 - **Do:** Review extension permissions, storage handling, and background script lifecycle. Ensure no PII or sensitive data is leaked or mishandled. Fix identified issues.
 - **Reference:** `_ref/web-scrobbler/.github/workflows/codeql-analysis.yml`, `_ref/web-scrobbler/src/core/storage/` for MV3 storage patterns, `_ref/pano-scrobbler/composeApp/src/commonMain/kotlin/com/arn/scrobble/db/` for local-only boundary models.
 - **Acceptance:** `docs/AUDIT.md` is populated with findings; any critical or high-severity issues are fixed; tests pass.
-
-### CS-048 — Prioritize connectors and sources by popularity
-- [ ] **Depends on:** CS-045 · **Est:** 40
-- **Goal:** Implement a mechanism to track and sort all supported media sources by their popularity.
-- **Files:** `src/core/popularity.ts`, `src/connectors/index.ts`
-- **Do:** Gather popularity metrics for all sources and order the connectors logically. Allow the community or user to see the top popular movie/manga sources and enable them.
-- **Reference:** `_ref/web-scrobbler/src/connectors/index.ts` (registry ordering), `_ref/pano-scrobbler/composeApp/src/commonMain/kotlin/com/arn/scrobble/ui/screens/settings/` for UI presentation of toggles. Target popular manga sites for prioritization include: MANGA Plus, VIZ Media, BookWalker, Mangamo, and MangaDex.
-- **Acceptance:** The extension can sort supported sources by popularity; popular sources are prioritized.
 
 ### CS-049 — Dynamic connectors for top 50 streaming and unofficial domains
 - [ ] **Depends on:** CS-045 · **Est:** 35

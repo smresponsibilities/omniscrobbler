@@ -1,5 +1,5 @@
-import type { Connector, MediaState } from '../types'
-import { readVideoState, type DocumentLike } from './generic-video'
+import type { Connector, MediaState } from '../types';
+import { readVideoState, type DocumentLike } from './generic-video';
 
 /**
  * The DooPlay theme is a popular WordPress theme for streaming sites
@@ -19,35 +19,33 @@ export const dooplay: Connector = {
 
   async read(): Promise<MediaState | null> {
     // Try global JS objects first
-    const dooMedia = (window as any)?.doo_media
-    const dooPlayer = (window as any)?.doo_player
-    const dooDoclub = (window as any)?.doo_doclub
+    const dooMedia = (window as any)?.doo_media;
+    const dooPlayer = (window as any)?.doo_player;
+    const dooDoclub = (window as any)?.doo_doclub;
 
     // Check for movie/series data in doo_media
     if (dooMedia) {
-      const title = dooMedia.title || dooMedia.name || dooMedia.movie_title
-      const type = dooMedia.type || dooMedia.post_type || 'movie'
+      const title = dooMedia.title || dooMedia.name || dooMedia.movie_title;
+      const type = dooMedia.type || dooMedia.post_type || 'movie';
 
       if (title) {
         // Extract season/episode if present
-        let season: number | undefined
-        let episode: number | undefined
+        let season: number | undefined;
+        let episode: number | undefined;
 
         if (dooMedia.season_number) {
-          season = Number(dooMedia.season_number)
+          season = Number(dooMedia.season_number);
         }
         if (dooMedia.episode_number) {
-          episode = Number(dooMedia.episode_number)
+          episode = Number(dooMedia.episode_number);
         }
 
         // If no explicit season/episode, try to parse from title
         if (season === undefined && episode === undefined) {
-          const seMatch = String(title).match(
-            /[sS](\d+)\s*[eE](\d+)/
-          )
+          const seMatch = String(title).match(/[sS](\d+)\s*[eE](\d+)/);
           if (seMatch) {
-            season = Number(seMatch[1])
-            episode = Number(seMatch[2])
+            season = Number(seMatch[1]);
+            episode = Number(seMatch[2]);
           }
         }
 
@@ -61,13 +59,13 @@ export const dooplay: Connector = {
           progress: 0,
           paused: false,
           capturedAt: Date.now(),
-        }
+        };
       }
     }
 
     // Check for player info in doo_player
     if (dooPlayer) {
-      const title = dooPlayer.title || dooPlayer.movie_title
+      const title = dooPlayer.title || dooPlayer.movie_title;
       if (title) {
         return {
           connectorId: 'dooplay',
@@ -77,13 +75,13 @@ export const dooplay: Connector = {
           progress: 0,
           paused: false,
           capturedAt: Date.now(),
-        }
+        };
       }
     }
 
     // Check doo_doclub (for document/library style content)
     if (dooDoclub) {
-      const title = dooDoclub.title || dooDoclub.name
+      const title = dooDoclub.title || dooDoclub.name;
       if (title) {
         return {
           connectorId: 'dooplay',
@@ -93,62 +91,55 @@ export const dooplay: Connector = {
           progress: 0,
           paused: false,
           capturedAt: Date.now(),
-        }
+        };
       }
     }
 
     // Fallback: use DOM parsing with generic video state
-    const doc = document as unknown as DocumentLike
-    const state = readVideoState(doc, window.location.href, Date.now())
+    const doc = document as unknown as DocumentLike;
+    const state = readVideoState(doc, window.location.href, Date.now());
 
-    if (!state) return null
+    if (!state) return null;
 
     // Override connectorId
-    state.connectorId = 'dooplay'
+    state.connectorId = 'dooplay';
 
     // Try to extract additional info from DooPlay-specific elements
-    const movieEl = doc.querySelector('.data-movie, [data-movie-id]')
+    const movieEl = doc.querySelector('.data-movie, [data-movie-id]');
     if (movieEl) {
-      const title = movieEl.getAttribute('data-movie-title') ||
-        movieEl.getAttribute('data-title')
+      const title = movieEl.getAttribute('data-movie-title') || movieEl.getAttribute('data-title');
       if (title) {
-        state.rawTitle = title
+        state.rawTitle = title;
       }
     }
 
-    return state
+    return state;
   },
-}
+};
 
 /**
  * Read DooPlay state from a document-like object.
  * Used for testing and for sites where the global JS objects are available.
  */
-export function readDooPlayState(
-  doc: DocumentLike,
-  url: string,
-  now: number
-): MediaState | null {
+export function readDooPlayState(doc: DocumentLike, url: string, now: number): MediaState | null {
   // First try to extract metadata from JSON-LD or page title
-  const jsonLdScript = doc.querySelector('script[type="application/ld+json"]')
-  const ogTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute?.('content') ?? null
-  const title = ogTitle ?? doc.title ?? ''
+  const jsonLdScript = doc.querySelector('script[type="application/ld+json"]');
+  const ogTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute?.('content') ?? null;
+  const title = ogTitle ?? doc.title ?? '';
 
-  if (!title) return null
+  if (!title) return null;
 
   // Determine kind from JSON-LD if available
-  let kind: 'movie' | 'show' = 'movie'
+  let kind: 'movie' | 'show' = 'movie';
   if (jsonLdScript) {
     try {
-      const json = JSON.parse(jsonLdScript.textContent ?? '')
-      const entity = Array.isArray(json) ? json[0] : json
+      const json = JSON.parse(jsonLdScript.textContent ?? '');
+      const entity = Array.isArray(json) ? json[0] : json;
       if (entity && entity['@type']) {
-        const type = Array.isArray(entity['@type'])
-          ? entity['@type'].join(',')
-          : entity['@type']
+        const type = Array.isArray(entity['@type']) ? entity['@type'].join(',') : entity['@type'];
 
         if (type.includes('TVSeries') || type.includes('TVEpisode')) {
-          kind = 'show'
+          kind = 'show';
         }
       }
     } catch {
@@ -157,7 +148,7 @@ export function readDooPlayState(
   }
 
   // Try to extract from generic video state as fallback (for sites with video players)
-  const videoState = readVideoState(doc, url, now)
+  const videoState = readVideoState(doc, url, now);
   const state = videoState ?? {
     connectorId: 'dooplay',
     kind,
@@ -166,19 +157,19 @@ export function readDooPlayState(
     progress: 0,
     paused: false,
     capturedAt: now,
-  }
+  };
 
-  state.connectorId = 'dooplay'
+  state.connectorId = 'dooplay';
 
   // Try to extract from data attributes
-  const movieEl = doc.querySelector('.data-movie, [data-movie-id]')
+  const movieEl = doc.querySelector('.data-movie, [data-movie-id]');
   if (movieEl) {
-    const dataTitle = movieEl.getAttribute('data-movie-title') ||
-      movieEl.getAttribute('data-title')
+    const dataTitle =
+      movieEl.getAttribute('data-movie-title') || movieEl.getAttribute('data-title');
     if (dataTitle) {
-      state.rawTitle = dataTitle
+      state.rawTitle = dataTitle;
     }
   }
 
-  return state
+  return state;
 }

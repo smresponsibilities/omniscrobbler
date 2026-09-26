@@ -17,7 +17,9 @@ vi.mock('wxt/browser', () => ({
         async set(entries: Record<string, unknown>) {
           for (const [k, v] of Object.entries(entries)) storageStore.set(k, v);
         },
-        async remove(key: string) { storageStore.delete(key); },
+        async remove(key: string) {
+          storageStore.delete(key);
+        },
       },
     },
   },
@@ -25,7 +27,9 @@ vi.mock('wxt/browser', () => ({
 
 vi.mock('../core/storage', () => ({
   get: vi.fn(async (key: string) => storageStore.get(key) ?? undefined),
-  set: vi.fn(async (key: string, value: unknown) => { storageStore.set(key, value); }),
+  set: vi.fn(async (key: string, value: unknown) => {
+    storageStore.set(key, value);
+  }),
   update: vi.fn(async (key: string, fn: (c: unknown) => unknown) => {
     storageStore.set(key, fn(storageStore.get(key) ?? undefined));
   }),
@@ -33,24 +37,58 @@ vi.mock('../core/storage', () => ({
 
 vi.mock('../core/queue', () => ({
   HttpError: class HttpError extends Error {
-    constructor(public status: number, message: string, public retryAfter?: number) { super(message); }
+    constructor(
+      public status: number,
+      message: string,
+      public retryAfter?: number,
+    ) {
+      super(message);
+    }
   },
 }));
 
 import { createMal } from './mal';
 import type { ScrobbleEvent } from '../types';
 
-function makeEvent(kind: 'anime' | 'manga', mediaId: number, progress: number, episode?: number, chapter?: number): ScrobbleEvent {
+function makeEvent(
+  kind: 'anime' | 'manga',
+  mediaId: number,
+  progress: number,
+  episode?: number,
+  chapter?: number,
+): ScrobbleEvent {
   return {
     id: `evt-${kind}-${mediaId}`,
-    state: { connectorId: 'generic', kind, url: 'https://example.com', rawTitle: 'Test', progress, paused: false, capturedAt: Date.now(), ...(episode !== undefined ? { episode } : {}), ...(chapter !== undefined ? { chapter } : {}) },
-    status: 'queued', attempts: 0, delivered: {}, createdAt: Date.now(),
-    resolved: { kind, title: 'Test Title', ids: { mal: mediaId }, confidence: 1, source: 'cache' as const },
+    state: {
+      connectorId: 'generic',
+      kind,
+      url: 'https://example.com',
+      rawTitle: 'Test',
+      progress,
+      paused: false,
+      capturedAt: Date.now(),
+      ...(episode !== undefined ? { episode } : {}),
+      ...(chapter !== undefined ? { chapter } : {}),
+    },
+    status: 'queued',
+    attempts: 0,
+    delivered: {},
+    createdAt: Date.now(),
+    resolved: {
+      kind,
+      title: 'Test Title',
+      ids: { mal: mediaId },
+      confidence: 1,
+      source: 'cache' as const,
+    },
   };
 }
 
 function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
 }
 
 function makeDeps(responses: Array<Response | Error>) {
@@ -58,17 +96,36 @@ function makeDeps(responses: Array<Response | Error>) {
   let step = 0;
   const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit) => {
     calls.push({ url: String(url), init: init ?? {} });
-    const next = responses[step]; step += 1;
-    if (next instanceof Error) throw next; return next;
+    const next = responses[step];
+    step += 1;
+    if (next instanceof Error) throw next;
+    return next;
   });
-  return { calls, fetchImpl, launchWebAuthFlowImpl: vi.fn(async () => 'https://ext-id.chromiumapp.org/?code=auth_code_1&state=state_1'), nowImpl: () => 1_700_000_000_000 };
+  return {
+    calls,
+    fetchImpl,
+    launchWebAuthFlowImpl: vi.fn(
+      async () => 'https://ext-id.chromiumapp.org/?code=auth_code_1&state=state_1',
+    ),
+    nowImpl: () => 1_700_000_000_000,
+  };
 }
 
-beforeEach(() => { storageStore.clear(); });
+beforeEach(() => {
+  storageStore.clear();
+});
 
 describe('mal backend', () => {
-  it('creates a backend with correct keys', () => { const mal = createMal({}); expect(mal.id).toBe('mal'); expect(mal.supports).toContain('anime'); expect(mal.supports).toContain('manga'); });
-  it('is not connected until tokens are stored', async () => { const mal = createMal({}); expect(await mal.isConnected()).toBe(false); });
+  it('creates a backend with correct keys', () => {
+    const mal = createMal({});
+    expect(mal.id).toBe('mal');
+    expect(mal.supports).toContain('anime');
+    expect(mal.supports).toContain('manga');
+  });
+  it('is not connected until tokens are stored', async () => {
+    const mal = createMal({});
+    expect(await mal.isConnected()).toBe(false);
+  });
 
   describe('connect', () => {
     it('uses plain PKCE (code_challenge_method=plain, code_challenge=code_verifier)', async () => {
@@ -77,7 +134,9 @@ describe('mal backend', () => {
       await mal.connect();
       const authUrl = deps.launchWebAuthFlowImpl.mock.calls[0][0].url;
       expect(authUrl).toContain('code_challenge_method=plain');
-      expect(new URL(authUrl).searchParams.get('code_challenge')?.length).toBeGreaterThanOrEqual(43);
+      expect(new URL(authUrl).searchParams.get('code_challenge')?.length).toBeGreaterThanOrEqual(
+        43,
+      );
     });
     it('stores tokens after PKCE exchange', async () => {
       const deps = makeDeps([jsonResponse(200, { access_token: 'at_1', expires_in: 31536000 })]);
@@ -117,7 +176,9 @@ describe('mal backend', () => {
       const deps = makeDeps([jsonResponse(401, {})]);
       const mal = createMal({ ...deps });
       storageStore.set('backends:mal', { accessToken: 'stale', expiresAt: Date.now() - 1000 });
-      await expect(mal.scrobble(makeEvent('anime', 42, 75, 12))).rejects.toMatchObject({ status: 401 });
+      await expect(mal.scrobble(makeEvent('anime', 42, 75, 12))).rejects.toMatchObject({
+        status: 401,
+      });
     });
   });
 });

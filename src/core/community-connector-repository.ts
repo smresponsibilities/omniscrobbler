@@ -1,5 +1,3 @@
-import type { Connector, MediaState } from '../types';
-
 /** The shape of a community connector definition (JSON). */
 export interface CommunityConnectorDefinition {
   /** Unique identifier for the connector. */
@@ -34,7 +32,7 @@ export interface CommunityConnectorRepository {
  */
 export function createCommunityConnectorRepository(
   initialUrl: string,
-  enabled: boolean = true
+  enabled: boolean = true,
 ): CommunityConnectorRepository {
   return {
     url: initialUrl,
@@ -49,22 +47,26 @@ export function createCommunityConnectorRepository(
  */
 export async function fetchConnectorDefinition(
   repository: CommunityConnectorRepository,
-  connectorId: string
+  _connectorId: string,
 ): Promise<CommunityConnectorDefinition> {
   if (!repository.enabled) {
     throw new Error(
-      `Community connector repository is not enabled. Please enable the community connector repository in the settings.`
+      `Community connector repository is not enabled. Please enable the community connector repository in the settings.`,
     );
   }
 
   const response = await fetch(repository.url);
   if (!response.ok) {
-    throw new Error(`Failed to fetch connector definition from ${repository.url}: ${response.status}`);
+    throw new Error(
+      `Failed to fetch connector definition from ${repository.url}: ${response.status}`,
+    );
   }
 
   const data = await response.json();
   if (!Array.isArray(data)) {
-    throw new Error(`Expected an array of connector definitions from ${repository.url}, got ${typeof data}`);
+    throw new Error(
+      `Expected an array of connector definitions from ${repository.url}, got ${typeof data}`,
+    );
   }
 
   // The repository may contain a mix of metadata and individual connector definitions.
@@ -72,16 +74,16 @@ export async function fetchConnectorDefinition(
   // If the format differs, adjust accordingly.
   if (data.length <= 1) {
     throw new Error(
-      `Could not find any connector definitions in the repository at ${repository.url}.`
+      `Could not find any connector definitions in the repository at ${repository.url}.`,
     );
   }
 
   // Filter out metadata and keep only connector definitions
-  const connectors = data.slice(1).filter((item) => typeof item === 'object' && item.id !== undefined);
+  const connectors = data
+    .slice(1)
+    .filter((item) => typeof item === 'object' && item.id !== undefined);
   if (connectors.length === 0) {
-    throw new Error(
-      `No connector definitions found in the repository at ${repository.url}.`
-    );
+    throw new Error(`No connector definitions found in the repository at ${repository.url}.`);
   }
 
   return connectors[0]; // Assume the first item is the first connector definition
@@ -90,7 +92,9 @@ export async function fetchConnectorDefinition(
 /**
  * Get all cached connector definitions.
  */
-export function getConnectors(repository: CommunityConnectorRepository): CommunityConnectorDefinition[] {
+export function getConnectors(
+  repository: CommunityConnectorRepository,
+): CommunityConnectorDefinition[] {
   return repository.connectors;
 }
 
@@ -100,7 +104,7 @@ export function getConnectors(repository: CommunityConnectorRepository): Communi
  */
 export function addConnectorDefinition(
   repository: CommunityConnectorRepository,
-  definition: CommunityConnectorDefinition
+  definition: CommunityConnectorDefinition,
 ): void {
   repository.connectors.push(definition);
 }
@@ -110,7 +114,7 @@ export function addConnectorDefinition(
  */
 export function removeConnectorDefinition(
   repository: CommunityConnectorRepository,
-  connectorId: string
+  connectorId: string,
 ): boolean {
   const index = repository.connectors.findIndex((c) => c.id === connectorId);
   if (index === -1) {
@@ -132,9 +136,9 @@ export function clearConnectors(repository: CommunityConnectorRepository): void 
  * In production, this would verify a cryptographic signature against a public key.
  */
 export function verifySignature(
-  repository: CommunityConnectorRepository,
-  connectorId: string,
-  signature: string
+  _repository: CommunityConnectorRepository,
+  _connectorId: string,
+  _signature: string,
 ): boolean {
   // Placeholder: in a real implementation, verify the signature against the public key
   // stored in the extension's secure store.

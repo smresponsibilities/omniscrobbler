@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  weeklyCounts,
-  monthlyCounts,
-  topTitles,
-  dailyCounts,
-  type WeekCount,
-  type MonthCount,
-  type TitleCount,
-  type DayCount,
-} from './stats';
+import { weeklyCounts, monthlyCounts, topTitles, dailyCounts } from './stats';
 
 function event(title: string, createdAt: number): import('../../types').ScrobbleEvent {
   return {
@@ -38,10 +29,10 @@ describe('weeklyCounts', () => {
   it('groups events by week and returns counts', () => {
     // Create events in the last 4 weeks (this week, 1 week ago, 2 weeks ago, 3 weeks ago)
     const events = [
-      event('Movie A', now),                    // this week
-      event('Movie B', now - weekMs),           // 1 week ago
-      event('Movie C', now - weekMs * 2),       // 2 weeks ago
-      event('Movie D', now - weekMs * 3),       // 3 weeks ago
+      event('Movie A', now), // this week
+      event('Movie B', now - weekMs), // 1 week ago
+      event('Movie C', now - weekMs * 2), // 2 weeks ago
+      event('Movie D', now - weekMs * 3), // 3 weeks ago
     ];
 
     const result = weeklyCounts(events, 4);
@@ -57,10 +48,7 @@ describe('weeklyCounts', () => {
 describe('monthlyCounts', () => {
   it('groups events by month', () => {
     const monthMs = dayMs * 30;
-    const events = [
-      event('Movie A', now),
-      event('Movie B', now - monthMs),
-    ];
+    const events = [event('Movie A', now), event('Movie B', now - monthMs)];
 
     const result = monthlyCounts(events, 2);
     expect(result).toHaveLength(2);

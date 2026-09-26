@@ -4,6 +4,8 @@ import { get } from '../../core/storage';
 import { accountRows, type AccountRow } from '../../core/account-state';
 import { registry } from '../../backends';
 import type { ScrobbleEvent } from '../../types';
+import KitsuConnect from './KitsuConnect.svelte';
+import NeoDBConnect from './NeoDBConnect.svelte';
 
 let rows = $state<AccountRow[]>([]);
 let busy = $state<string | null>(null);
@@ -74,10 +76,18 @@ onMount(refresh);
             <button disabled={busy === entry.id} onclick={() => disconnect(entry.id)}>
               Disconnect
             </button>
+          {:else if entry.id === 'kitsu'}
+            <div class="kitsu-container">
+              <KitsuConnect onsuccess={refresh} />
+            </div>
+          {:else if entry.id === 'neodb'}
+            <div class="neodb-container">
+              <NeoDBConnect onsuccess={refresh} />
+            </div>
           {:else}
             <button
               disabled={busy === entry.id}
-              hidden={!['trakt', 'anilist'].includes(entry.id)}
+              hidden={!['trakt', 'anilist', 'simkl', 'mal'].includes(entry.id)}
               onclick={() => connect(entry.id)}
             >
               Connect

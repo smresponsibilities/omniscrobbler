@@ -1,5 +1,4 @@
-import type { Connector, MediaState } from '../types';
-import { readReadingState, type DocumentLike } from './generic-reading';
+import type { Connector } from '../types';
 
 /** Match patterns for the sites this connector claims */
 const matches: string[] = [

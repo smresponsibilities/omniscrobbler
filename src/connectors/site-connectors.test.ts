@@ -11,8 +11,6 @@ import { readWebtoonsState } from './webtoons';
 import { readBatotoState } from './batoto';
 import { readAsuraScansState } from './asurascans';
 import { readToonilyState } from './toonily';
-import { asurascans } from './asurascans';
-import { toonily } from './toonily';
 
 function loadFixture(name: string) {
   const html = readFileSync(join(process.cwd(), 'test/fixtures', name), 'utf8');

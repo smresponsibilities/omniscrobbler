@@ -1,34 +1,13 @@
 import type { Backend, MediaKind } from '../types';
-import { createSimkl } from './simkl';
+import { trakt } from './trakt';
+import { simkl } from './simkl';
+import { anilist } from './anilist';
+import { mal } from './mal';
+import { kitsu } from './kitsu';
+import { neodb } from './neodb';
+import { createWebhook } from './webhook';
 
-/**
- * A backend module is `throw new Error('not implemented')` until its own ticket lands;
- * the registry shape and order are the contract everything else builds on. The order is
- * also the search-priority order of ARCHITECTURE.md section 7 step 4 — do not reorder.
- */
-function notImplemented(what: string): never {
-  throw new Error(`not implemented: ${what}`);
-}
-
-function stub(id: string, supports: MediaKind[]): Backend {
-  return {
-    id,
-    supports,
-    isConnected: () => Promise.reject(new Error('not implemented')),
-    connect: () => Promise.reject(new Error('not implemented')),
-    disconnect: () => Promise.reject(new Error('not implemented')),
-    search: () => notImplemented('search'),
-    scrobble: () => notImplemented('scrobble'),
-  };
-}
-
-const trakt: Backend = stub('trakt', ['movie', 'show']);
-const simkl: Backend = createSimkl({});
-const anilist: Backend = stub('anilist', ['anime', 'manga']);
-const mal: Backend = stub('mal', ['anime', 'manga']);
-const kitsu: Backend = stub('kitsu', ['anime', 'manga']);
-const neodb: Backend = stub('neodb', ['movie', 'show', 'anime', 'manga', 'novel']);
-const webhook: Backend = stub('webhook', ['movie', 'show', 'anime', 'manga', 'novel']);
+const webhook: Backend = createWebhook();
 
 export const registry: readonly Backend[] = [trakt, simkl, anilist, mal, kitsu, neodb, webhook];
 
