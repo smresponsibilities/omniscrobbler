@@ -643,6 +643,30 @@ shape of, not code to copy.
 - **Reference:** `_ref/pano-scrobbler/` (chapter regex patterns)
 - **Acceptance:** Fixtures pass; docs updated; no unmarked shortcuts.
 
+### CS-054 — General book site connector template (Goodreads, BookBub)
+- [ ] **Depends on:** CS-002 · **Est:** 20
+- **Goal:** Provide a template-based connector for general book tracking sites, similar to CMS templates (madara/dooplay) but targeting book metadata (title, author, ISBN, page/position).
+- **Files:** `src/connectors/book-template.ts`, `src/core/book-templates.ts`, fixtures
+- **Do:** Define `BookTemplateConfig` interface; implement connector that reads `document.title`, OpenGraph (`og:book`), JSON-LD (`Book` schema), and author/title meta tags; allow community domain list; add `// ponytail:` markers for any shortcuts.
+- **Reference:** `_ref/pano-scrobbler/composeApp/src/commonMain/kotlin/com/arn/scrobble/charts/` (book stats patterns), `docs/ARCHITECTURE.md` section 4 (selector priority).
+- **Acceptance:** Template parses correctly from 2+ fixture HTML files; `docs/CONNECTORS.md` updated with book template section; no unmarked shortcuts.
+
+### CS-055 — Web novel connector (Royal Road, similar platforms)
+- [ ] **Depends on:** CS-054 · **Est:** 25
+- **Goal:** Track web novel reading progress from common CMS templates (Royal Road, similar novel platforms) using chapter number extraction from URL/path and scroll-depth progress.
+- **Files:** `src/connectors/royal-road.ts`, fixtures, `docs/CONNECTORS.md`
+- **Do:** Implement connector matching `*://*.royalroad.com/*` and similar patterns; parse `chapter` from URL segments; use `readReadingState` for scroll depth; add `// ponytail:` markers; add fixtures.
+- **Reference:** `_ref/pano-scrobbler/` (reading progress patterns), `docs/ARCHITECTURE.md` section 5 (reading rules), `src/connectors/generic-reading.ts`.
+- **Acceptance:** Fixture parses correctly; connector handles chapter progress; test passes.
+
+### CS-056 — Fanfiction/book connector (Archive of Our Own)
+- [ ] **Depends on:** CS-054 · **Est:** 20
+- **Goal:** Track fanfiction/book reading from AO3-style pages using work/chapter metadata from page title, meta tags, and standard HTML structure.
+- **Files:** `src/connectors/ao3.ts`, fixtures, `docs/CONNECTORS.md`
+- **Do:** Define `matches` patterns; extract title/author/chapter from DOM; implement `read()`; add fixtures; document in `docs/CONNECTORS.md`.
+- **Reference:** `docs/ARCHITECTURE.md` section 4 (selector priority: JSON-LD → OG → visible text).
+- **Acceptance:** Fixture parses correctly; connector returns `MediaState` with `kind: 'novel'`; test passes.
+
 ---
 
 ## Discovered later
