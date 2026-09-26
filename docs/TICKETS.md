@@ -621,11 +621,27 @@ shape of, not code to copy.
 - **Acceptance:** Royal Road and Archive of Our Own chapters track correctly from fixtures.
 
 ### CS-045 — Community connector repository
-- [ ] **Depends on:** CS-040 · **Est:** 30
+- [x] **Depends on:** CS-040 · **Est:** 30
 - **Goal:** Ship connectors without shipping an extension update.
 - **Do:** Signed JSON connector definitions fetched from a repository the user opts into. Data
   only — no remote code execution, which the store policies forbid anyway.
 - **Acceptance:** A connector added to the repository works after a refresh, with no new build.
+
+### CS-052 — Enhanced browser video connector for movie/video sites
+- [ ] **Depends on:** CS-046 · **Est:** 25
+- **Goal:** Improve the generic video connector's movie detection accuracy for complex SPAs (Netflix, Prime Video, Disney+, Max, Tubi, Pluto TV, Plex) using JSON-LD, OpenGraph, and data-attribute patterns.
+- **Files:** `src/connectors/generic-video.ts`, fixtures in `src/connectors/fixtures/`
+- **Do:** Add fixture-based tests; extend selectors; add ponytail markers.
+- **Reference:** `_ref/web-scrobbler/src/connectors/`
+- **Acceptance:** `pnpm test` passes; handles 3+ SPA sites; no unmarked shortcuts.
+
+### CS-053 — Enhanced manga/webtoon CMS template connectors
+- [ ] **Depends on:** CS-050 · **Est:** 25
+- **Goal:** Extend Madara/MangaStream connectors with Genkan and MangaBooth variants; improve fractional chapter parsing.
+- **Files:** `src/connectors/madara.ts`, `src/connectors/mangastream.ts`, `src/core/cms-templates.ts`
+- **Do:** Add Genkan template; document patterns; add fixtures; fix any remaining `parseInt`.
+- **Reference:** `_ref/pano-scrobbler/` (chapter regex patterns)
+- **Acceptance:** Fixtures pass; docs updated; no unmarked shortcuts.
 
 ---
 
@@ -635,7 +651,7 @@ Append new tickets here as they are found. Keep the same shape: depends on, esti
 files, do, acceptance.
 
 ### CS-046 — Site connectors: Popular movie and streaming sites
-- [ ] **Depends on:** CS-007 · **Est:** 35
+- [x] **Depends on:** CS-007 · **Est:** 35
 - **Goal:** Add specific connectors for high-traffic movie and anime streaming sites (e.g., Netflix, Crunchyroll, Amazon Prime).
 - **Files:** `src/connectors/netflix.ts`, `src/connectors/crunchyroll.ts`, fixtures
 - **Do:** Override the generic video connector for popular streaming services where custom DOM scraping is needed to get the exact title, episode number, or season.
@@ -643,7 +659,7 @@ files, do, acceptance.
 - **Acceptance:** Saved fixtures parse correctly for each site; each connector is under ~40 lines.
 
 ### CS-047 — Code security and performance audit
-- [ ] **Depends on:** CS-037 · **Est:** 25
+- [x] **Depends on:** CS-037 · **Est:** 25
 - **Goal:** Conduct a comprehensive audit of the codebase for security vulnerabilities, memory leaks, and performance bottlenecks.
 - **Files:** `docs/AUDIT.md`, `src/`
 - **Do:** Review extension permissions, storage handling, and background script lifecycle. Ensure no PII or sensitive data is leaked or mishandled. Fix identified issues.
@@ -651,7 +667,7 @@ files, do, acceptance.
 - **Acceptance:** `docs/AUDIT.md` is populated with findings; any critical or high-severity issues are fixed; tests pass.
 
 ### CS-049 — Dynamic connectors for top 50 streaming and unofficial domains
-- [ ] **Depends on:** CS-045 · **Est:** 35
+- [x] **Depends on:** CS-045 · **Est:** 35
 - **Goal:** Support dynamic domains for the top 50 video streaming sites, including community-driven or frequently changing "piracy" domains.
 - **Files:** `src/connectors/dynamic.ts`, `src/core/player-templates.ts`
 - **Do:** Research and implement template-based detection for standard web players (e.g., JWPlayer, Vidcloud) and standard SEO metadata (JSON-LD, OpenGraph) used by top unofficial movie sites. Allow the connector to run on a community-maintained list of domains rather than hardcoding them, similar to MALSync's approach. Optionally support resolving standard IMDb/TMDB IDs if exposed in the DOM.
@@ -659,7 +675,7 @@ files, do, acceptance.
 - **Acceptance:** The extension successfully scrobbles from at least 5 different top unofficial sites using a unified player-template connector without hardcoding their current active domains in the extension core.
 
 ### CS-050 — Dynamic connectors for pirated manga/webtoon CMS platforms
-- [ ] **Depends on:** CS-045 · **Est:** 30
+- [x] **Depends on:** CS-045 · **Est:** 30
 - **Goal:** Support hundreds of frequently changing manga/webtoon domains by targeting their underlying CMS templates (e.g., Madara, MangaStream, Genkan).
 - **Files:** src/connectors/madara.ts, src/connectors/mangastream.ts, src/core/cms-templates.ts
 - **Do:** Research how popular manga WordPress themes (like Madara by MangaBooth) expose series IDs and chapter numbers in the DOM (e.g., global JS objects like wp_manga, chapter_id, or specific meta tags). Write unified connectors that parse metadata from these templates rather than specific domains. Apply these connectors to a dynamic, community-maintained list of URLs to handle domain hopping.
@@ -667,7 +683,7 @@ files, do, acceptance.
 - **Acceptance:** The Madara connector successfully parses series title and chapter number from at least 5 different manga sites running the Madara theme without hardcoding their domains.
 
 ### CS-051 — Dynamic connectors for pirated movies/series CMS platforms
-- [ ] **Depends on:** CS-045 · **Est:** 30
+- [x] **Depends on:** CS-045 · **Est:** 30
 - **Goal:** Support hundreds of frequently changing movie/series streaming domains by targeting their underlying CMS templates (e.g., DooPlay, PsyPlay).
 - **Files:** src/connectors/dooplay.ts, src/connectors/psyplay.ts, src/core/cms-templates.ts
 - **Do:** Research how popular streaming WordPress themes (like DooPlay and PsyPlay) dynamically expose movie/show IDs (like TMDb/IMDb IDs), titles, season, and episode numbers in the DOM (e.g., global JS objects, standard JSON-LD, or data-attributes on the player). Write unified connectors that parse this metadata from the template structure rather than hardcoded domains. Apply these to a dynamic list of URLs to handle domain hopping.

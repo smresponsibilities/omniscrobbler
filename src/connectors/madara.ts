@@ -22,6 +22,7 @@ export const madara: Connector = {
 
   async read(): Promise<MediaState | null> {
     // Try to extract from global JS object first (wp_manga)
+    // ponytail: `window as any` avoids full declarations for CMS globals
     const wpManga = (window as any)?.wp_manga;
     if (wpManga) {
       // wp_manga may contain the current story/chapter info
@@ -139,7 +140,8 @@ export function madaraWithTemplate(config: CmsTemplateConfig): Connector {
       const titleMatch = state.rawTitle?.match(/ch(?:apter)?\s*(\d+(?:\.\d+)?)/i);
       if (titleMatch) {
         if (state.chapter === undefined) {
-          state.chapter = parseInt(titleMatch[1]);
+          // ponytail: parseFloat for fractional chapters (e.g., 12.5); parseInt would drop .5
+          state.chapter = parseFloat(titleMatch[1]);
         }
       }
 

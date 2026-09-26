@@ -18,6 +18,7 @@ export const psyplay: Connector = {
 
   async read(): Promise<MediaState | null> {
     // Try global JS objects first
+    // ponytail: `window as any` avoids full CMS global type declarations
     const psyMedia = (window as any)?.psy_media;
     const psyPlayer = (window as any)?.psy_player;
     const psyData = (window as any)?.psy_data;

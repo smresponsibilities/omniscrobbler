@@ -36,7 +36,8 @@ export const mangastream: Connector = {
     const titleMatch = state.rawTitle?.match(/ch(?:apter)?\s*(\d+(?:\.\d+)?)/i);
     if (titleMatch) {
       if (state.chapter === undefined) {
-        state.chapter = parseInt(titleMatch[1]);
+        // ponytail: parseFloat preserves fractional chapters (e.g. 12.5)
+        state.chapter = parseFloat(titleMatch[1]);
       }
     }
 
@@ -68,7 +69,8 @@ export function readMangaStreamState(
   const titleMatch = state.rawTitle?.match(/ch(?:apter)?\s*(\d+(?:\.\d+)?)/i);
   if (titleMatch) {
     if (state.chapter === undefined) {
-      state.chapter = parseInt(titleMatch[1]);
+      // ponytail: parseFloat for fractional chapters
+      state.chapter = parseFloat(titleMatch[1]);
     }
   }
 

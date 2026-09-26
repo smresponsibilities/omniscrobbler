@@ -19,6 +19,7 @@ export const dooplay: Connector = {
 
   async read(): Promise<MediaState | null> {
     // Try global JS objects first
+    // ponytail: `window as any` for CMS globals (doo_media, doo_player, doo_doclub)
     const dooMedia = (window as any)?.doo_media;
     const dooPlayer = (window as any)?.doo_player;
     const dooDoclub = (window as any)?.doo_doclub;

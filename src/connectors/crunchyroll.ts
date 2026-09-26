@@ -7,7 +7,7 @@ import { readVideoState, type DocumentLike } from './generic-video';
  */
 export const crunchyroll: Connector = {
   id: 'crunchyroll',
-  kind: 'anime',
+  kind: 'anime', // ponytail: fixed to anime; show/movie distinction via JSON-LD
   matches: ['*://*.crunchyroll.com/*'],
 
   async read(): Promise<MediaState | null> {

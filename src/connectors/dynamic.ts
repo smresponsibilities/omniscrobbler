@@ -400,8 +400,11 @@ export const dynamic: Connector = {
   kind: 'movie',
     matches: [...DYNAMIC_DOMAINS],
 
-  async read(url: string): Promise<MediaState | null> {
+  async read(): Promise<MediaState | null> {
+    const url = window.location.href;
     if (!matchesDynamicDomain(url)) return null;
+
+    // ponytail: placeholder read; full DOM parsing is in site-specific connectors
 
     // In a real content script, this would read from the DOM.
     // For now, we return a placeholder state.

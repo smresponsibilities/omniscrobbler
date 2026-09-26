@@ -7,7 +7,7 @@ import { readVideoState, type DocumentLike } from './generic-video';
  */
 export const netflix: Connector = {
   id: 'netflix',
-  kind: 'movie',
+  kind: 'movie', // ponytail: fixed to movie; site connector handles shows via JSON-LD
   matches: ['*://*.netflix.com/*'],
 
   async read(): Promise<MediaState | null> {
