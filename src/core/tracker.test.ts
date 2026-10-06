@@ -25,6 +25,7 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
+import { scrobbleEventId } from './id';
 import { trackHeartbeat } from './tracker';
 
 let clock = 0;
@@ -76,18 +77,19 @@ describe('tracker: scrobble decisions', () => {
     expect(states[0]).toMatchObject({ progress: 0.85 });
   });
 
-  it('pins the full ScrobbleEvent shape and deterministic id', async () => {
-    const events: Array<Awaited<ReturnType<typeof trackHeartbeat>>> = [];
+  it('pins the full ScrobbleEvent shape and the CS-009 idempotency digest', async () => {
     await trackHeartbeat(beat({ progress: 0.2 }));
-    events.push(await trackHeartbeat(beat({ progress: 0.9 })));
-    expect(events[0]).toMatchObject({
-      // ponytail id format until CS-009 swaps in the crypto.subtle hash
-      id: 'movie|Some Movie||||1970-01-01',
-      status: 'pending',
-      attempts: 0,
-      delivered: {},
-    });
-    expect(events[0]?.createdAt).toBeGreaterThan(0);
+    const event = await trackHeartbeat(beat({ progress: 0.9 }));
+    expect(event).toMatchObject({ status: 'pending', attempts: 0, delivered: {} });
+    expect(event?.createdAt).toBeGreaterThan(0);
+    // The id is the SHA-256 digest from `src/core/id.ts`, not a plain join of the fields: the
+    // equivalent digest computed here from the same identity is what the tracker must stamp.
+    const expected = await scrobbleEventId(
+      { kind: 'movie', title: 'Some Movie' },
+      event?.createdAt ?? 0,
+    );
+    expect(event?.id).toBe(expected);
+    expect(event?.id).not.toContain('Some Movie');
   });
 
   it('scrobbles when the player reaches the end', async () => {

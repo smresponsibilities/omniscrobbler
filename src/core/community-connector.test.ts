@@ -71,8 +71,8 @@ describe('createCommunityConnectors', () => {
   it('should create connectors for each definition', () => {
     const connectors = createCommunityConnectors(definitions);
     expect(connectors).toHaveLength(2);
-    expect(connectors[0].id).toBe('connector-1');
-    expect(connectors[1].id).toBe('connector-2');
+    expect(connectors[0]?.id).toBe('connector-1');
+    expect(connectors[1]?.id).toBe('connector-2');
   });
 
   it('should return empty array when definitions is empty', () => {

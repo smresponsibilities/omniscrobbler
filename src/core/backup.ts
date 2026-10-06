@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import type { ScrobbleEvent } from '../types';
 
 /** Envelope version. Bump when the storage layout itself changes, per ARCHITECTURE.md section 9. */
 export const BACKUP_VERSION = 1;
@@ -16,6 +17,60 @@ export async function exportStore(): Promise<BackupFile> {
     exportedAt: Date.now(),
     store: await browser.storage.local.get(null),
   };
+}
+
+/** One CSV column per field a spreadsheet user would want. */
+const CSV_COLUMNS = [
+  'id',
+  'kind',
+  'title',
+  'creator',
+  'season',
+  'episode',
+  'chapter',
+  'progress',
+  'status',
+  'resolved_title',
+  'resolved_ids',
+  'created_at',
+] as const;
+
+/** RFC 4180 quoting: wrap when the value contains a delimiter, quote, or newline. */
+function csvCell(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  const text = String(value);
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/**
+ * The local log as CSV, for the spreadsheet and script users a JSON envelope does not serve
+ * (Pano Scrobbler's CSV/JSONL export, CS-071). The event id is the first column so a re-export
+ * can be de-duplicated on it.
+ */
+export function toCsv(events: readonly ScrobbleEvent[]): string {
+  const rows = events.map((event) =>
+    [
+      event.id,
+      event.state.kind,
+      event.state.rawTitle,
+      event.state.creator,
+      event.state.season,
+      event.state.episode,
+      event.state.chapter,
+      event.state.progress,
+      event.status,
+      event.resolved?.title,
+      event.resolved
+        ? Object.entries(event.resolved.ids)
+            .map(([k, v]) => `${k}:${v}`)
+            .join(' ')
+        : '',
+      new Date(event.createdAt).toISOString(),
+    ]
+      .map(csvCell)
+      .join(','),
+  );
+  return [CSV_COLUMNS.join(','), ...rows].join('\n');
 }
 
 /**

@@ -79,10 +79,12 @@ type Call = { url: string; init: RequestInit };
 function makeDeps(responses: Array<Response | Error>) {
   const calls: Call[] = [];
   let step = 0;
-  const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit) => {
+  const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit): Promise<Response> => {
     calls.push({ url: String(url), init: init ?? {} });
     const next = responses[step];
     step += 1;
+    // Running out of canned responses is a test bug, not a transport failure.
+    if (next === undefined) throw new Error('ran out of canned responses');
     if (next instanceof Error) throw next;
     return next;
   });
@@ -90,6 +92,13 @@ function makeDeps(responses: Array<Response | Error>) {
   const sleepImpl = vi.fn(async () => {});
   const nowImpl = () => 1_700_000_000_000;
   return { calls, fetchImpl, sleepImpl, nowImpl };
+}
+
+/** The nth recorded call. A missing one is a test bug, so it throws instead of reading undefined. */
+function callAt(calls: Call[], index: number): Call {
+  const call = calls[index];
+  if (!call) throw new Error(`expected a recorded call at index ${index}`);
+  return call;
 }
 
 function event(kind: 'movie' | 'show'): ScrobbleEvent {
@@ -165,7 +174,7 @@ describe('connect (device code flow)', () => {
     ]);
     const trakt = createTrakt({ ...deps });
     await trakt.connect();
-    const [code] = deps.calls;
+    const code = callAt(deps.calls, 0);
     expect(code.init.method).toBe('POST');
     expect(JSON.parse(String(code.init.body))).toEqual({ client_id: 'REPLACE_ME' });
   });
@@ -182,7 +191,7 @@ describe('search', () => {
       year: 2010,
       ids: { trakt: 100, tmdb: 200, imdb: 'tt0000001' },
     });
-    expect(deps.calls[0].url).toBe('https://api.trakt.tv/search/movie?query=some%20movie');
+    expect(callAt(deps.calls, 0).url).toBe('https://api.trakt.tv/search/movie?query=some%20movie');
   });
 
   it('routes shows to /search/show', async () => {
@@ -190,7 +199,7 @@ describe('search', () => {
     const trakt = createTrakt({ ...deps });
     const results = await trakt.search('series x', 'show');
     expect(results[0]).toMatchObject({ kind: 'show', title: 'Series X', year: 2020 });
-    expect(deps.calls[0].url).toBe('https://api.trakt.tv/search/show?query=series%20x');
+    expect(callAt(deps.calls, 0).url).toBe('https://api.trakt.tv/search/show?query=series%20x');
   });
 });
 
@@ -205,7 +214,7 @@ describe('scrobble', () => {
     const trakt = createTrakt({ ...deps });
     await trakt.scrobble(event('movie'));
     expect(deps.calls).toHaveLength(1);
-    const call = deps.calls[0];
+    const call = callAt(deps.calls, 0);
     expect(call.url).toBe('https://api.trakt.tv/scrobble/stop');
     const body = JSON.parse(String(call.init.body));
     expect(body.progress).toBe(100);
@@ -235,7 +244,7 @@ describe('scrobble', () => {
     const deps = makeDeps([jsonResponse(201, {})]);
     const trakt = createTrakt({ ...deps });
     await trakt.scrobble(e);
-    const body = JSON.parse(String(deps.calls[0].init.body));
+    const body = JSON.parse(String(callAt(deps.calls, 0).init.body));
     expect(body.movie).toBeUndefined();
     expect(body.episode.ids).toEqual({ tvdb: 555, trakt: 300 });
   });
@@ -253,8 +262,8 @@ describe('scrobble', () => {
     ]);
     const trakt = createTrakt({ ...deps });
     await trakt.scrobble(event('movie'));
-    expect(deps.calls[1].url).toBe('https://api.trakt.tv/oauth/token');
-    expect(JSON.parse(String(deps.calls[1].init.body))).toEqual({
+    expect(callAt(deps.calls, 1).url).toBe('https://api.trakt.tv/oauth/token');
+    expect(JSON.parse(String(callAt(deps.calls, 1).init.body))).toEqual({
       refresh_token: 'rt_old',
       client_id: 'REPLACE_ME',
       client_secret: 'REPLACE_ME',

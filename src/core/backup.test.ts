@@ -26,7 +26,30 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
-import { exportStore, importStore } from './backup';
+import { exportStore, importStore, toCsv } from './backup';
+import type { ScrobbleEvent } from '../types';
+
+function event(overrides: Partial<ScrobbleEvent> = {}): ScrobbleEvent {
+  return {
+    id: 'abc',
+    state: {
+      connectorId: 'generic-video',
+      kind: 'show',
+      url: 'https://example.com/watch',
+      rawTitle: 'A Show',
+      season: 1,
+      episode: 2,
+      progress: 0.9,
+      paused: false,
+      capturedAt: 0,
+    },
+    status: 'sent',
+    attempts: 1,
+    delivered: {},
+    createdAt: 1_700_000_000_000,
+    ...overrides,
+  };
+}
 
 function seed() {
   store.set('history', [
@@ -44,8 +67,43 @@ describe('exportStore', () => {
     const backup = await exportStore();
     expect(backup.version).toBe(1);
     expect(typeof backup.exportedAt).toBe('number');
-    expect((backup.store['history'] as unknown[]).map((e) => e.id)).toEqual(['a', 'b']);
+    expect((backup.store['history'] as Array<{ id: string }>).map((e) => e.id)).toEqual(['a', 'b']);
     expect(backup.store['settings']).toEqual({ theme: 'dark' });
+  });
+});
+
+describe('toCsv', () => {
+  it('writes a header and one row per event', () => {
+    const csv = toCsv([event()]);
+    const [header, row] = csv.split('\n');
+    expect(header).toBe(
+      'id,kind,title,creator,season,episode,chapter,progress,status,resolved_title,resolved_ids,created_at',
+    );
+    expect(row).toBe('abc,show,A Show,,1,2,,0.9,sent,,,2023-11-14T22:13:20.000Z');
+  });
+
+  it('quotes titles that contain commas or quotes', () => {
+    const csv = toCsv([event({ state: { ...event().state, rawTitle: 'Hello, "World"' } })]);
+    expect(csv.split('\n')[1]).toContain('"Hello, ""World"""');
+  });
+
+  it('includes the resolved title and ids when the event was resolved', () => {
+    const csv = toCsv([
+      event({
+        resolved: {
+          kind: 'show',
+          title: 'A Show (2020)',
+          ids: { trakt: 42, tvdb: 7 },
+          confidence: 0.9,
+          source: 'search',
+        },
+      }),
+    ]);
+    expect(csv).toContain(',sent,A Show (2020),trakt:42 tvdb:7,');
+  });
+
+  it('is just the header for an empty log', () => {
+    expect(toCsv([]).split('\n')).toHaveLength(1);
   });
 });
 

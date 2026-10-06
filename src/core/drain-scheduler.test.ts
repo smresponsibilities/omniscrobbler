@@ -23,7 +23,7 @@ function backend(id: string): Backend {
 describe('drainWhenOnlineOrAlarm', () => {
   it('hands only connected backends to the queue drain', async () => {
     const candidates = [backend('trakt'), backend('anilist')];
-    const drainedWith: Backend[][] = [];
+    const drainedWith: Array<readonly Backend[]> = [];
     await drainWhenOnlineOrAlarm({
       listConnected: () => Promise.resolve(candidates),
       drainQueue: (list) => {

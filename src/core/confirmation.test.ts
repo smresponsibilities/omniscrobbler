@@ -26,7 +26,7 @@ vi.mock('wxt/browser', () => ({
 
 import { confirmChoice, discardAsNotMedia, listPending } from './confirmation';
 import { resolveEvent } from './resolver/index';
-import type { Backend, ScrobbleEvent } from '../types';
+import type { Backend, ResolvedMedia, ScrobbleEvent } from '../types';
 
 function event(id: string, rawTitle = id): ScrobbleEvent {
   return {
@@ -60,17 +60,18 @@ describe('confirmChoice', () => {
   it('writes an alias, queues the event, and updates history', async () => {
     const e = event('x');
     store.set('history', [e]);
-    const choice = {
+    // Annotated so `kind` stays MediaKind instead of widening to string.
+    const choice: ResolvedMedia = {
       kind: 'anime',
       title: 'Real Title',
       ids: { anilist: 21 },
       confidence: 1,
-      source: 'search' as const,
+      source: 'search',
     };
     await confirmChoice(e, choice);
     expect(store.get('alias:x')).toMatchObject({ title: 'Real Title', source: 'user' });
-    expect((store.get('queue') as ScrobbleEvent[])[0].id).toBe('x');
-    expect((store.get('history') as ScrobbleEvent[])[0].status).toBe('queued');
+    expect((store.get('queue') as ScrobbleEvent[])[0]?.id).toBe('x');
+    expect((store.get('history') as ScrobbleEvent[])[0]?.status).toBe('queued');
   });
 
   it('makes the next occurrence of the same title resolve without prompting', async () => {

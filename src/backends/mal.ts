@@ -2,17 +2,20 @@ import { browser } from 'wxt/browser';
 import { appConfig } from '../../app.config';
 import { get, set, update } from '../core/storage';
 import { HttpError } from '../core/queue';
+import { generateCodeVerifier, randomState } from '../core/pkce';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
 const BASE = 'https://myanimelist.net';
 const TOKEN_KEY = 'backends:mal';
 const PROGRESS_KEY = 'backends:mal:progress';
 
-interface MalTokens {
+// A type alias rather than an interface: only object literal type aliases get the implicit
+// index signature that `browser.storage.local`'s JSON payload type requires.
+type MalTokens = {
   accessToken: string;
   refreshToken?: string;
   expiresAt?: number;
-}
+};
 
 interface MalDeps {
   launchWebAuthFlowImpl: (options: { url: string; interactive: boolean }) => Promise<string>;
@@ -21,39 +24,9 @@ interface MalDeps {
   generateState?: () => string;
 }
 
-/** Minimal PKCE helpers that run in a service-worker context. */
-function base64url(bytes: Uint8Array): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-  const b = bytes;
-  const n = b.length;
-  let out = '';
-  for (let i = 0; i < n; i += 3) {
-    if (i + 2 < n) {
-      out += chars[b[i] >>> 2];
-      out += chars[((b[i] & 0x03) << 4) | (b[i + 1] >>> 4)];
-      out += chars[((b[i + 1] & 0x0f) << 2) | (b[i + 2] >>> 6)];
-      out += chars[b[i + 2] & 0x3f];
-    } else if (i + 1 < n) {
-      out += chars[b[i] >>> 2];
-      out += chars[((b[i] & 0x03) << 4) | (b[i + 1] >>> 4)];
-      out += chars[(b[i + 1] & 0x0f) << 2];
-    } else {
-      out += chars[b[i] >>> 2];
-      out += chars[(b[i] & 0x03) << 4];
-    }
-  }
-  return out;
-}
-
-async function generateCodeVerifier(): Promise<string> {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return base64url(bytes);
-}
-
 /** Persisted progress per media ID — never sends a lower value than what MAL already has. */
 async function highestSent(mediaId: number): Promise<number> {
-  const store = await get<Record<number, number>>(PROGRESS_KEY);
+  const store = await get(PROGRESS_KEY);
   return store?.[mediaId] ?? 0;
 }
 
@@ -90,9 +63,9 @@ export function createMal(deps: Partial<MalDeps> = {}) {
 
     async connect(): Promise<void> {
       const redirectUri = browser.identity.getRedirectURL();
-      const verifier = await generateCodeVerifier();
+      const verifier = generateCodeVerifier();
       // MyAnimeList uses plain PKCE: code_challenge === code_verifier (no SHA-256)
-      const state = deps.generateState?.() ?? crypto.randomUUID();
+      const state = deps.generateState?.() ?? randomState();
 
       const authorizeUrl =
         `https://myanimelist.net/oauth/authorize` +
@@ -104,6 +77,8 @@ export function createMal(deps: Partial<MalDeps> = {}) {
         `&state=${encodeURIComponent(state)}`;
 
       const finalUrl = await launchFlow({ url: authorizeUrl, interactive: true });
+      // launchWebAuthFlow resolves with undefined when the user closes the window.
+      if (!finalUrl) throw new Error('Authorization was cancelled before it completed.');
       const url = new URL(finalUrl);
       const code = url.searchParams.get('code');
       const returnedState = url.searchParams.get('state');

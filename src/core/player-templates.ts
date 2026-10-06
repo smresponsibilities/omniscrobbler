@@ -64,7 +64,7 @@ export function extractPlayerTitle(html: string, template: PlayerTemplate): stri
     'i',
   );
   const match = html.match(regex);
-  return match ? match[1].trim() : null;
+  return match?.[1] ? match[1].trim() : null;
 }
 
 export default PLAYER_TEMPLATES;

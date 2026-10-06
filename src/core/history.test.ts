@@ -25,7 +25,14 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
-import { clearHistory, deleteHistoryEntry, filterHistory } from './history';
+import {
+  HISTORY_LIMIT,
+  appendHistory,
+  clearHistory,
+  deleteHistoryEntry,
+  filterHistory,
+  newestFirst,
+} from './history';
 
 let nextId = 0;
 
@@ -59,6 +66,26 @@ describe('filterHistory', () => {
   });
 });
 
+describe('newestFirst', () => {
+  it('orders by createdAt descending without touching the input', () => {
+    const older = event('Older');
+    const newer = event('Newer');
+    const input = [older, newer];
+    expect(newestFirst(input)).toEqual([newer, older]);
+    expect(input).toEqual([older, newer]);
+  });
+
+  it('caps the result at the limit', () => {
+    const events = [event('A'), event('B'), event('C')];
+    expect(newestFirst(events, 2)).toEqual([events[2], events[1]]);
+  });
+
+  it('handles an empty history and a zero limit', () => {
+    expect(newestFirst([])).toEqual([]);
+    expect(newestFirst([event('A')], 0)).toEqual([]);
+  });
+});
+
 describe('deleteHistoryEntry', () => {
   it('removes exactly the entry with that id and keeps the rest', async () => {
     const a = event('A');
@@ -78,6 +105,29 @@ describe('deleteHistoryEntry', () => {
 
   it('is safe to call when history does not exist yet', async () => {
     await expect(deleteHistoryEntry('nope')).resolves.toBeUndefined();
+  });
+});
+
+describe('appendHistory', () => {
+  it('appends in order and creates the key when it is missing', async () => {
+    const a = event('A');
+    const b = event('B');
+    await appendHistory(a);
+    await appendHistory(b);
+    expect(store.get('history')).toEqual([a, b]);
+  });
+
+  it('drops the oldest entries once the store is at its cap', async () => {
+    // A full store plus one: the new event is kept and the head is dropped, so the log
+    // stays bounded without ever losing the scrobble that was just recorded.
+    const full = Array.from({ length: HISTORY_LIMIT }, (_, index) => event(`Old ${index}`));
+    store.set('history', full);
+    const newest = event('Newest');
+    await appendHistory(newest);
+    const stored = store.get('history') as ScrobbleEvent[];
+    expect(stored).toHaveLength(HISTORY_LIMIT);
+    expect(stored[stored.length - 1]).toEqual(newest);
+    expect(stored[0]).toEqual(full[1]);
   });
 });
 

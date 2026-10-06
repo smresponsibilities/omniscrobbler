@@ -52,9 +52,19 @@ describe('backendsFor', () => {
 });
 
 describe('connectedBackends', () => {
-  const stubLike = registry[0];
+  // A complete stub rather than a spread of a registry entry: spreading widens the optional
+  // members of Backend, which is exactly the shape mismatch this test would then assert on.
+  const stub: Backend = {
+    id: 'stub',
+    supports: ['movie'],
+    isConnected: () => Promise.resolve(false),
+    connect: () => Promise.resolve(),
+    disconnect: () => Promise.resolve(),
+    search: () => Promise.resolve([]),
+    scrobble: () => Promise.resolve(),
+  };
   const fake = (id: string, ok: boolean): Backend => ({
-    ...stubLike,
+    ...stub,
     id,
     isConnected: () => Promise.resolve(ok),
   });
@@ -70,7 +80,7 @@ describe('connectedBackends', () => {
 
   it('treats a throwing probe as not connected instead of failing the scan', async () => {
     const broken: Backend = {
-      ...stubLike,
+      ...stub,
       id: 'broken',
       isConnected: () => Promise.reject(new Error('boom')),
     };

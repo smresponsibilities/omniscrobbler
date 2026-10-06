@@ -79,13 +79,24 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
+type RecordedCall = { url: string; init: RequestInit };
+
+/** The nth recorded call; a missing one is a test bug, so it throws instead of reading undefined. */
+function callAt(calls: RecordedCall[], index: number): RecordedCall {
+  const call = calls[index];
+  if (!call) throw new Error(`expected a recorded call at index ${index}`);
+  return call;
+}
+
 function makeDeps(responses: Array<Response | Error>) {
-  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const calls: RecordedCall[] = [];
   let step = 0;
-  const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit) => {
+  const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit): Promise<Response> => {
     calls.push({ url: String(url), init: init ?? {} });
     const next = responses[step];
     step += 1;
+    // Running out of canned responses is a test bug, not a transport failure.
+    if (next === undefined) throw new Error('ran out of canned responses');
     if (next instanceof Error) throw next;
     return next;
   });
@@ -109,9 +120,9 @@ describe('kitsu backend', () => {
       ]);
       const kitsu = createKitsu({ ...deps });
       const results = await kitsu.search('test', 'anime');
-      expect(deps.calls[0].url).toContain('filter%5Btext%5D=test');
-      expect(results[0].title).toBe('Test Anime');
-      expect(results[0].ids.kitsu).toBe('123');
+      expect(deps.calls[0]?.url).toContain('filter%5Btext%5D=test');
+      expect(results[0]?.title).toBe('Test Anime');
+      expect(results[0]?.ids.kitsu).toBe('123');
     });
   });
 
@@ -121,7 +132,7 @@ describe('kitsu backend', () => {
       const kitsu = createKitsu({ ...deps });
       storageStore.set('backends:kitsu', { accessToken: 'at_1', expiresAt: Date.now() + 86400000 });
       await kitsu.scrobble(makeEvent('anime', '42', 75, 12));
-      const call = deps.calls[0];
+      const call = callAt(deps.calls, 0);
       expect(call.url).toContain('/edge/library-entries/42');
       expect(call.init.method).toBe('PATCH');
       expect(JSON.parse(String(call.init.body)).data.attributes.progress).toBe(12);

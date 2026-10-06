@@ -1,18 +1,20 @@
 import { browser } from 'wxt/browser';
 import { appConfig } from '../../app.config';
 import { get, set } from '../core/storage';
-import { HttpError } from '../core/queue';
+import { HttpError, parseRetryAfter } from '../core/queue';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
 const BASE = 'https://api.trakt.tv';
 const TOKEN_KEY = 'backends:trakt';
 
-interface TraktTokens {
+// A type alias rather than an interface: `browser.storage.local` stores JSON objects, and
+// only type aliases of object literals get the implicit index signature that accepts one.
+type TraktTokens = {
   accessToken: string;
   refreshToken?: string;
   /** wall-clock ms when the access token expires */
   expiresAt?: number;
-}
+};
 
 interface DeviceCodeResponse {
   device_code: string;
@@ -23,9 +25,20 @@ interface DeviceCodeResponse {
 }
 
 interface TraktDeps {
-  fetchImpl: typeof fetch;
+  // Narrower than `typeof fetch`: this code only ever calls it with a URL and an init, and the
+  // `Request` overload of the global signature makes every test double unassignable to it.
+  fetchImpl: (url: string | URL, init?: RequestInit) => Promise<Response>;
   sleepImpl: (ms: number) => Promise<void>;
   nowImpl: () => number;
+}
+
+/** Flatten any HeadersInit into a plain record, so a request has exactly one header shape. */
+function toHeaderRecord(init?: HeadersInit): Record<string, string> {
+  const out: Record<string, string> = {};
+  new Headers(init).forEach((value, key) => {
+    out[key] = value;
+  });
+  return out;
 }
 
 function baseHeaders(): Record<string, string> {
@@ -63,7 +76,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     init: RequestInit,
     tokensValue?: TraktTokens,
   ): Promise<Response> {
-    const headers: Record<string, string> = { ...baseHeaders(), ...init.headers };
+    const headers: Record<string, string> = { ...baseHeaders(), ...toHeaderRecord(init.headers) };
     const auth = tokensValue?.accessToken;
     if (auth) headers.Authorization = `Bearer ${auth}`;
     return doFetch(`${BASE}${path}`, { ...init, headers });
@@ -109,12 +122,8 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
       throw new HttpError(401, 'unauthorized after refresh');
     }
     if (response.status === 429) {
-      const retryAfter = Number(response.headers.get('Retry-After') ?? NaN);
-      throw new HttpError(
-        429,
-        'rate limited',
-        Number.isFinite(retryAfter) ? retryAfter : undefined,
-      );
+      const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
+      throw new HttpError(429, 'rate limited', retryAfter);
     }
     return response;
   }
@@ -220,7 +229,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
 function pickIds(ids: ResolvedMedia['ids'], order: string[]): Record<string, string | number> {
   const picked: Record<string, string | number> = {};
   for (const key of order) {
-    const value = ids[key];
+    const value = (ids as Record<string, string | number | undefined>)[key];
     if (value !== undefined) picked[key] = value;
   }
   return picked;

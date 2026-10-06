@@ -1,4 +1,6 @@
 {
   "extends": "./.wxt/tsconfig.json",
-  "exclude": ["node_modules/**", ".output/**", "_ref/**"]
+  // docs/ holds prose and the connector template that is copied into src/ by hand; neither is
+  // part of the compiled project, and the template's relative imports only resolve once copied.
+  "exclude": ["node_modules/**", ".output/**", "_ref/**", "docs/**"]
 }

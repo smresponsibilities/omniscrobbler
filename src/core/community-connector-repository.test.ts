@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   createCommunityConnectorRepository,
-  CommunityConnectorDefinition,
   addConnectorDefinition,
   removeConnectorDefinition,
   clearConnectors,
@@ -9,6 +8,7 @@ import {
   verifySignature,
   getConnectors,
 } from './community-connector-repository';
+import type { CommunityConnectorDefinition } from './community-connector-repository';
 
 describe('Community Connector Repository', () => {
   const mockUrl = 'https://example.com/connectors.json';
@@ -39,7 +39,7 @@ describe('Community Connector Repository', () => {
       };
       addConnectorDefinition(repo, definition);
       expect(repo.connectors).toHaveLength(1);
-      expect(repo.connectors[0].id).toBe('test-connector');
+      expect(repo.connectors[0]?.id).toBe('test-connector');
     });
   });
 

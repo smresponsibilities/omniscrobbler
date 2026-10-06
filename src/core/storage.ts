@@ -10,28 +10,49 @@ const chains = new Map<string, Promise<unknown>>();
  * Value type for each storage key in ARCHITECTURE.md section 9. Only queue, history,
  * resolve and alias have real contracts today (src/types.ts); settings, connectors and
  * backends:<id> tighten to their own shapes when the tickets that own them land.
+ *
+ * The progress maps under `backends:<id>:progress` are typed explicitly because they are
+ * keyed by numeric media id rather than by a storage key.
  */
 export type StorageValue<K> = K extends 'settings'
   ? Record<string, unknown>
   : K extends 'connectors'
     ? Record<string, boolean>
-    : K extends `backends:${string}`
-      ? Record<string, unknown>
-      : K extends 'session'
-        ? TrackerSession
-        : K extends 'queue'
-          ? ScrobbleEvent[]
-          : K extends 'history'
+    : K extends `backends:${string}:progress`
+      ? Record<number, number>
+      : K extends `backends:${string}`
+        ? Record<string, unknown>
+        : K extends 'session'
+          ? TrackerSession
+          : K extends 'queue'
             ? ScrobbleEvent[]
-            : K extends `resolve:${string}`
-              ? ResolvedMedia
-              : K extends `alias:${string}`
+            : K extends 'history'
+              ? ScrobbleEvent[]
+              : K extends `resolve:${string}`
                 ? ResolvedMedia
-                : never;
+                : K extends `alias:${string}`
+                  ? ResolvedMedia
+                  : // Keys built at runtime (an instance URL, a normalized title) cannot be typed
+                    // more precisely than this; the caller narrows what it reads back.
+                    unknown;
 
 export async function get<K extends string>(key: K): Promise<StorageValue<K> | undefined> {
   const result = await browser.storage.local.get(key);
   return result[key] as StorageValue<K> | undefined;
+}
+
+/**
+ * Subscribe to changes in local storage. Returns the unsubscribe, and the caller must call it
+ * when its view unmounts: the options page swaps whole tabs in and out, so a listener left
+ * behind keeps re-reading storage for a component that is no longer rendered. The storage area
+ * check lives here because every caller wanted the same one.
+ */
+export function onLocalChange(handler: () => void): () => void {
+  const listener = (_changes: Record<string, unknown>, area: string): void => {
+    if (area === 'local') handler();
+  };
+  browser.storage.onChanged.addListener(listener);
+  return () => browser.storage.onChanged.removeListener(listener);
 }
 
 export async function set<K extends string>(key: K, value: StorageValue<K>): Promise<void> {

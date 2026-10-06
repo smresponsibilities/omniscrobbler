@@ -25,6 +25,25 @@ export function backoffMinutes(attempt: number): number {
 const MAX_ATTEMPTS = 6;
 const MINUTE_MS = 60_000;
 
+/**
+ * RFC 7231 `Retry-After`: either an integer number of seconds or an HTTP-date. Returns seconds
+ * to wait, floored at zero for a date already in the past, or undefined when the header is
+ * missing or unparseable — callers then fall back to the regular ladder.
+ */
+export function parseRetryAfter(
+  header: string | null,
+  now: number = Date.now(),
+): number | undefined {
+  if (header === null) return undefined;
+  const trimmed = header.trim();
+  if (trimmed === '') return undefined;
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) return seconds >= 0 ? Math.floor(seconds) : undefined;
+  const at = Date.parse(trimmed);
+  if (Number.isNaN(at)) return undefined;
+  return Math.max(0, Math.ceil((at - now) / 1000));
+}
+
 /** Append the event to the persistent queue. Storage write first; delivery happens later. */
 export async function enqueue(event: ScrobbleEvent): Promise<void> {
   await update('queue', (current) => [...(current ?? []), event]);
@@ -33,6 +52,31 @@ export async function enqueue(event: ScrobbleEvent): Promise<void> {
 /** Read-only view for UI ("N pending") and tests. */
 export async function queuedEvents(): Promise<ScrobbleEvent[]> {
   return (await get('queue')) ?? [];
+}
+
+export interface QueueSummary {
+  /** waiting for delivery or a retry */
+  pending: number;
+  /** out of attempts; kept forever, visible so the user can act on it */
+  failed: number;
+  /** earliest scheduled retry, undefined when nothing is waiting on a clock */
+  nextAttemptAt?: number;
+}
+
+/**
+ * One-line queue health for the popup: the user must be able to see that local history is
+ * safe and whether delivery is stuck, without opening the options page.
+ */
+export function queueSummary(events: readonly ScrobbleEvent[]): QueueSummary {
+  const pending = events.filter((event) => event.status === 'queued');
+  const due = pending
+    .map((event) => event.nextAttemptAt)
+    .filter((at): at is number => at !== undefined);
+  return {
+    pending: pending.length,
+    failed: events.filter((event) => event.status === 'failed').length,
+    nextAttemptAt: due.length > 0 ? Math.min(...due) : undefined,
+  };
 }
 
 /**
@@ -88,11 +132,14 @@ export async function drain(
           }
           anyFailure = true;
         } else if (http?.status === 429) {
-          // Only this backend is limited; it keeps its slot and waits out Retry-After.
-          // Use continue — never break — so the remaining backends still get their
-          // independent outcomes in this drain pass (fan-out correctness, CS-037).
+          // Only this backend is limited; it keeps its slot and waits out Retry-After, but
+          // never for less than the regular ladder would have waited (section 8). Use continue
+          // — never break — so the remaining backends still get their independent outcomes in
+          // this drain pass (fan-out correctness, CS-037).
+          const stepSeconds = backoffMinutes(event.attempts + 1) * 60;
+          const waitSeconds = Math.max(stepSeconds, http.retryAfter ?? 0);
           event.lastError = `429 ${http.message}`.trim();
-          event.nextAttemptAt = now + Math.max(1, http.retryAfter ?? backoffMinutes(1)) * 1000;
+          event.nextAttemptAt = now + waitSeconds * 1000;
           scheduledBy429 = true;
           anyFailure = true;
           continue;
@@ -107,6 +154,7 @@ export async function drain(
 
     if (allDelivered && supporting.length > 0) {
       changed = true; // fully delivered: drop from queue, history keeps its copy
+      await markHistory(original.id, { status: 'sent', delivered: event.delivered });
       continue;
     }
 
@@ -115,6 +163,7 @@ export async function drain(
       if (!scheduledBy429) {
         if (event.attempts >= MAX_ATTEMPTS) {
           event.status = 'failed';
+          await markHistory(original.id, { status: 'failed', lastError: event.lastError });
         } else {
           event.nextAttemptAt = now + backoffMinutes(event.attempts) * MINUTE_MS;
         }
@@ -129,4 +178,22 @@ export async function drain(
   if (changed) {
     await set('queue', remaining);
   }
+}
+
+/**
+ * Keep the local log's copy of an event in step with its delivery state, so the history view
+ * shows "Sent" or "Failed" instead of "Queued" forever after the queue has finished with it
+ * (section 9: history holds the delivered events).
+ */
+async function markHistory(
+  id: string,
+  patch: Partial<Pick<ScrobbleEvent, 'status' | 'delivered' | 'lastError'>>,
+): Promise<void> {
+  const history = (await get('history')) ?? [];
+  // Read first so a queue event with no history copy (an imported or seeded one) does not
+  // write the whole array back unchanged and wake every listener on the options page.
+  if (!history.some((entry) => entry.id === id)) return;
+  await update('history', (current) =>
+    (current ?? []).map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)),
+  );
 }

@@ -91,24 +91,44 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
+type Call = { url: string; init: RequestInit };
+
 function makeDeps(responses: Array<Response | Error>) {
-  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const calls: Call[] = [];
   let step = 0;
-  const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit) => {
+  const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit): Promise<Response> => {
     calls.push({ url: String(url), init: init ?? {} });
     const next = responses[step];
     step += 1;
+    // Running out of canned responses is a test bug, not a transport failure.
+    if (next === undefined) throw new Error('ran out of canned responses');
     if (next instanceof Error) throw next;
     return next;
   });
+  const launchWebAuthFlowImpl = vi.fn(
+    async (_options: { url: string; interactive: boolean }) =>
+      'https://ext-id.chromiumapp.org/?code=auth_code_1&state=state_1',
+  );
   return {
     calls,
     fetchImpl,
-    launchWebAuthFlowImpl: vi.fn(
-      async () => 'https://ext-id.chromiumapp.org/?code=auth_code_1&state=state_1',
-    ),
+    launchWebAuthFlowImpl,
     nowImpl: () => 1_700_000_000_000,
   };
+}
+
+/** The nth recorded call. A missing one is a test bug, so it throws instead of reading undefined. */
+function callAt(calls: Call[], index: number): Call {
+  const call = calls[index];
+  if (!call) throw new Error(`expected a recorded call at index ${index}`);
+  return call;
+}
+
+/** The URL the auth flow was asked to open. Missing means the flow never launched. */
+function launchedUrl(launch: { mock: { calls: Array<Array<{ url: string }>> } }): string {
+  const first = launch.mock.calls[0]?.[0];
+  if (!first) throw new Error('expected launchWebAuthFlow to have been called');
+  return first.url;
 }
 
 beforeEach(() => {
@@ -132,7 +152,7 @@ describe('mal backend', () => {
       const deps = makeDeps([jsonResponse(200, { access_token: 'at_1', expires_in: 31536000 })]);
       const mal = createMal({ ...deps, generateState: () => 'state_1' });
       await mal.connect();
-      const authUrl = deps.launchWebAuthFlowImpl.mock.calls[0][0].url;
+      const authUrl = launchedUrl(deps.launchWebAuthFlowImpl);
       expect(authUrl).toContain('code_challenge_method=plain');
       expect(new URL(authUrl).searchParams.get('code_challenge')?.length).toBeGreaterThanOrEqual(
         43,
@@ -152,7 +172,7 @@ describe('mal backend', () => {
       const mal = createMal({ ...deps });
       storageStore.set('backends:mal', { accessToken: 'at_1', expiresAt: Date.now() + 86400000 });
       await mal.scrobble(makeEvent('anime', 42, 75, 12));
-      const call = deps.calls[0];
+      const call = callAt(deps.calls, 0);
       expect(call.url).toContain('/v2/anime/42/my_list_status');
       expect(call.init.method).toBe('PATCH');
       expect(JSON.parse(String(call.init.body)).num_watched_episodes).toBe(12);
@@ -162,7 +182,7 @@ describe('mal backend', () => {
       const mal = createMal({ ...deps });
       storageStore.set('backends:mal', { accessToken: 'at_1', expiresAt: Date.now() + 86400000 });
       await mal.scrobble(makeEvent('manga', 42, 50, undefined, 5));
-      expect(deps.calls[0].url).toContain('/v2/manga/42/my_list_status');
+      expect(callAt(deps.calls, 0).url).toContain('/v2/manga/42/my_list_status');
     });
     it('does not send lower progress than already recorded', async () => {
       const deps = makeDeps([]);

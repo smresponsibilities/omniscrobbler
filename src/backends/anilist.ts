@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { appConfig } from '../../app.config';
 import { get, set, update } from '../core/storage';
-import { HttpError } from '../core/queue';
+import { HttpError, parseRetryAfter } from '../core/queue';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
 const GRAPHQL = 'https://graphql.anilist.co';
@@ -15,15 +15,14 @@ interface AnilistTokens {
 
 interface AnilistDeps {
   launchWebAuthFlowImpl: (options: { url: string; interactive: boolean }) => Promise<string>;
-  fetchImpl: typeof fetch;
+  fetchImpl: (url: string | URL, init?: RequestInit) => Promise<Response>;
   nowImpl: () => number;
 }
 
 // Persistent storage for highest progress sent per mediaId (survives service worker restarts).
-type ProgressMap = Record<number, number>;
-
+// The key is typed in `src/core/storage.ts`, so the value comes back keyed by media id.
 async function highestSent(mediaId: number): Promise<number> {
-  const store = await get<ProgressMap>(PROGRESS_KEY);
+  const store = await get(PROGRESS_KEY);
   return store?.[mediaId] ?? 0;
 }
 
@@ -60,16 +59,12 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
       throw new HttpError(401, 'token expired or revoked');
     }
     if (response.status === 429) {
-      const retryAfter = Number(response.headers.get('Retry-After') ?? NaN);
-      throw new HttpError(
-        429,
-        'rate limited',
-        Number.isFinite(retryAfter) ? retryAfter : undefined,
-      );
+      const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
+      throw new HttpError(429, 'rate limited', retryAfter);
     }
     if (!response.ok) throw new HttpError(response.status, `request failed: ${response.status}`);
     const body = (await response.json()) as { data: T; errors?: Array<{ message: string }> };
-    if (body.errors?.length) throw new HttpError(400, body.errors[0].message);
+    if (body.errors?.length) throw new HttpError(400, body.errors[0]?.message ?? 'GraphQL error');
     return body.data;
   }
 
@@ -90,6 +85,8 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
         `&response_type=token&redirect_uri=${encodeURIComponent(redirectUri)}`;
       // The token arrives in the fragment of the final redirect URL; no endpoint to call.
       const finalUrl = await launchFlow({ url: authorizeUrl, interactive: true });
+      // launchWebAuthFlow resolves with undefined when the user closes the window.
+      if (!finalUrl) throw new Error('Authorization was cancelled before it completed.');
       const fragment = new URL(finalUrl).hash.replace(/^#/, '');
       const params = new URLSearchParams(fragment);
       const accessToken = params.get('access_token');
@@ -138,14 +135,22 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
         `,
         { search: query, type },
       );
-      return data.Page.media.map((media) => ({
-        kind,
-        title: media.title.english ?? media.title.romaji,
-        year: media.seasonYear ?? undefined,
-        ids: { anilist: media.id },
-        confidence: 0.8,
-        source: 'search' as const,
-      }));
+      return data.Page.media.flatMap((media) => {
+        const title = media.title.english ?? media.title.romaji;
+        // A candidate with no title at all can never be matched, and offering it as an empty
+        // string would let the scorer pick it; skipping is the honest answer.
+        if (!title) return [];
+        return [
+          {
+            kind,
+            title,
+            year: media.seasonYear ?? undefined,
+            ids: { anilist: media.id },
+            confidence: 0.8,
+            source: 'search' as const,
+          },
+        ];
+      });
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {

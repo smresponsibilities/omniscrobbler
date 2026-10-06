@@ -16,13 +16,18 @@ export interface NeoDBApp {
 }
 
 export function createNeoDB(
-  deps: { fetchImpl?: typeof fetch; openTab?: (url: string) => Promise<void> } = {},
+  deps: {
+    fetchImpl?: (url: string | URL, init?: RequestInit) => Promise<Response>;
+    openTab?: (url: string) => Promise<void>;
+  } = {},
 ) {
   const doFetch = deps.fetchImpl ?? fetch;
 
   async function getApp(instanceUrl: string): Promise<NeoDBApp> {
+    // The key contains the instance URL, so no narrowing key pattern can type it: the caller
+    // asserts the shape of what it wrote there.
     const key = `backends:neodb:app:${instanceUrl}`;
-    const cached = await get<NeoDBApp>(key);
+    const cached = (await get(key)) as NeoDBApp | undefined;
     if (cached) return cached;
 
     const response = await doFetch(`${instanceUrl}/api/v1/apps`, {

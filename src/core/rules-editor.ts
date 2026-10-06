@@ -1,4 +1,4 @@
-import { defaultRules, type CleanRule } from './resolver/clean';
+import { cleanTitle, defaultRules, type CleanRule } from './resolver/clean';
 import { get } from './storage';
 
 /** Serialized form of a rule as it crosses storage and the editor UI. */
@@ -45,6 +45,28 @@ export function parseRule(input: RuleInput): ParseResult {
   } catch {
     return { error: `Invalid regex: /${input.source}/${input.flags ?? ''}` };
   }
+}
+
+export interface RulePreview {
+  /** the sample after the whole chain plus the draft has run */
+  text: string;
+  error?: string;
+}
+
+/**
+ * Live preview for the rule editor: run the same `cleanTitle` the resolver runs, with the
+ * draft appended, so what the user sees is exactly what the next scrobble will get. An
+ * invalid draft compiles to an error and the preview falls back to the stored chain.
+ */
+export function previewRules(
+  sample: string,
+  rules: readonly CleanRule[],
+  draft: RuleInput,
+): RulePreview {
+  const parsed = parseRule(draft);
+  if (!draft.source) return { text: cleanTitle(sample, [...rules]) };
+  if (!parsed.rule) return { text: cleanTitle(sample, [...rules]), error: parsed.error };
+  return { text: cleanTitle(sample, [...rules, parsed.rule]) };
 }
 
 async function readSettings(): Promise<Settings> {

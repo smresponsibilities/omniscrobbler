@@ -12,7 +12,14 @@ export interface KitsuTokens {
   expiresAt: number;
 }
 
-export function createKitsu(deps: { fetchImpl?: typeof fetch; nowImpl?: () => number } = {}) {
+export function createKitsu(
+  deps: {
+    // Narrower than `typeof fetch`: the global signature has a `Request` overload that makes
+    // every test double unassignable.
+    fetchImpl?: (url: string | URL, init?: RequestInit) => Promise<Response>;
+    nowImpl?: () => number;
+  } = {},
+) {
   const doFetch = deps.fetchImpl ?? fetch;
   const now = deps.nowImpl ?? Date.now;
 

@@ -25,7 +25,15 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
-import { HttpError, backoffMinutes, drain, enqueue, queuedEvents } from './queue';
+import {
+  HttpError,
+  backoffMinutes,
+  drain,
+  enqueue,
+  parseRetryAfter,
+  queueSummary,
+  queuedEvents,
+} from './queue';
 
 let clock = 1_700_000_000_000;
 
@@ -70,10 +78,22 @@ function backend(
   };
 }
 
-const ok = (impl: (e: ScrobbleEvent) => Promise<void> = () => Promise.resolve()) => impl;
+/** A backend that always succeeds; the callback's return value is irrelevant. */
+const ok =
+  (impl: (e: ScrobbleEvent) => unknown = () => undefined) =>
+  async (e: ScrobbleEvent): Promise<void> => {
+    impl(e);
+  };
 
 async function queue(): Promise<ScrobbleEvent[]> {
   return (store.get('queue') as ScrobbleEvent[] | undefined) ?? [];
+}
+
+/** The single event these tests expect in storage; a missing one should fail loudly. */
+async function firstQueued(): Promise<ScrobbleEvent> {
+  const [only] = await queue();
+  if (!only) throw new Error('expected an event in the queue');
+  return only;
 }
 
 beforeEach(() => store.clear());
@@ -127,7 +147,7 @@ describe('drain', () => {
       throw new Error('down');
     });
     await drain([trakt, flaky], clock);
-    const [stored] = await queue();
+    const stored = await firstQueued();
     expect(stored.delivered.trakt).toBe('ok');
     expect(stored.status).toBe('queued');
     // Later rounds, even after webhook recovers, never re-send to trakt.
@@ -145,18 +165,18 @@ describe('drain', () => {
       throw new Error('network down');
     });
     await drain([failing], clock);
-    expect((await queue())[0].attempts).toBe(1);
-    expect((await queue())[0].nextAttemptAt).toBe(clock + 1 * 60_000);
+    expect((await firstQueued()).attempts).toBe(1);
+    expect((await firstQueued()).nextAttemptAt).toBe(clock + 1 * 60_000);
 
     // Too early: nothing happens.
     await drain([failing], clock + 30_000);
-    expect((await queue())[0].attempts).toBe(1);
+    expect((await firstQueued()).attempts).toBe(1);
 
     // Each later round runs exactly when the previous backoff expires.
     for (let attempt = 2; attempt <= 6; attempt++) {
-      const due = (await queue())[0].nextAttemptAt as number;
+      const due = (await firstQueued()).nextAttemptAt as number;
       await drain([failing], due);
-      const stored = (await queue())[0];
+      const stored = await firstQueued();
       expect(stored.attempts).toBe(attempt);
       if (attempt < 6) {
         expect(stored.nextAttemptAt).toBe(due + Math.pow(2, attempt - 1) * 60_000);
@@ -165,7 +185,7 @@ describe('drain', () => {
         expect(stored.status).toBe('failed');
       }
     }
-    expect((await queue())[0].status).toBe('failed');
+    expect((await firstQueued()).status).toBe('failed');
     expect(await queue()).toHaveLength(1);
   });
 
@@ -176,9 +196,48 @@ describe('drain', () => {
       throw new HttpError(429, 'slow down', 90);
     });
     await drain([limited], clock);
-    const stored = (await queue())[0];
-    expect(stored.nextAttemptAt - clock).toBe(90_000);
+    const stored = await firstQueued();
+    expect(stored.nextAttemptAt).toBe(clock + 90_000);
     expect(backoffMinutes(3)).toBe(4); // ladder itself unchanged for non-429 paths
+  });
+
+  it('waits out the regular backoff step when Retry-After is shorter than it', async () => {
+    await enqueue(event({ id: 'r2' }));
+    const limited = backend('trakt', ['movie'], async () => {
+      throw new HttpError(429, 'slow down', 5);
+    });
+    await drain([limited], clock);
+    // A server may ask for five seconds; the ladder floor for the first retry is one minute,
+    // and the queue never retries faster than the ladder allows.
+    expect((await firstQueued()).nextAttemptAt).toBe(clock + 60_000);
+  });
+
+  it('marks the history copy as sent once every backend has taken the event', async () => {
+    const e = event({ id: 'sent-1' });
+    store.set('history', [e]);
+    await enqueue(e);
+    await drain([backend('trakt', ['movie'], ok())], clock);
+    const [stored] = store.get('history') as ScrobbleEvent[];
+    expect(stored?.status).toBe('sent');
+    expect(stored?.delivered.trakt).toBe('ok');
+    expect(await queue()).toHaveLength(0);
+  });
+
+  it('leaves the history copy queued while any backend is still behind', async () => {
+    const e = event({ id: 'partial-1' });
+    store.set('history', [e]);
+    await enqueue(e);
+    await drain(
+      [
+        backend('trakt', ['movie'], ok()),
+        backend('webhook', ['movie'], async () => {
+          throw new Error('down');
+        }),
+      ],
+      clock,
+    );
+    const [stored] = store.get('history') as ScrobbleEvent[];
+    expect(stored?.status).toBe('queued');
   });
 
   it('marks a backend disconnected on 401/403 and stops sending it events', async () => {
@@ -258,7 +317,7 @@ describe('drain', () => {
 
     expect(attempted).toEqual(['a', 'b', 'c', 'd']);
 
-    const [stored] = await queue();
+    const stored = await firstQueued();
     expect(stored.delivered.a).toBe('ok');
     // B (429): not marked 'failed' — just scheduled for retry via nextAttemptAt
     expect(stored.delivered.b).toBeUndefined();
@@ -290,5 +349,59 @@ describe('drain', () => {
     expect(attempted).not.toContain('a');
     // C still disconnected, not re-sent
     expect(attempted).not.toContain('c');
+  });
+});
+
+describe('parseRetryAfter', () => {
+  it('reads an integer seconds count', () => {
+    expect(parseRetryAfter('120', 0)).toBe(120);
+    expect(parseRetryAfter('0', 0)).toBe(0);
+  });
+
+  it('reads an HTTP-date into seconds from now, per RFC 7231', () => {
+    const now = 1_700_000_000_000;
+    const header = new Date(now + 90_000).toUTCString();
+    expect(parseRetryAfter(header, now)).toBe(90);
+  });
+
+  it('treats a date already in the past as zero, not as a negative wait', () => {
+    const now = 1_700_000_000_000;
+    expect(parseRetryAfter(new Date(now - 10_000).toUTCString(), now)).toBe(0);
+  });
+
+  it('returns undefined for a missing or unparseable header', () => {
+    expect(parseRetryAfter(null, 0)).toBeUndefined();
+    expect(parseRetryAfter('', 0)).toBeUndefined();
+    expect(parseRetryAfter('soon-ish', 0)).toBeUndefined();
+    expect(parseRetryAfter('-5', 0)).toBeUndefined();
+  });
+});
+
+describe('queueSummary', () => {
+  it('counts queued and failed events separately', () => {
+    const summary = queueSummary([
+      event(),
+      event(),
+      event({ status: 'failed' }),
+      event({ status: 'sent' }),
+    ]);
+    expect(summary.pending).toBe(2);
+    expect(summary.failed).toBe(1);
+  });
+
+  it('reports the earliest time the next attempt is allowed', () => {
+    const summary = queueSummary([event({ nextAttemptAt: 5000 }), event({ nextAttemptAt: 2000 })]);
+    expect(summary.nextAttemptAt).toBe(2000);
+  });
+
+  it('leaves nextAttemptAt undefined when nothing is waiting on a clock', () => {
+    expect(queueSummary([event()]).nextAttemptAt).toBeUndefined();
+    expect(queueSummary([event({ status: 'failed', nextAttemptAt: 5000 })]).nextAttemptAt).toBe(
+      undefined,
+    );
+  });
+
+  it('is all zeroes for an empty queue', () => {
+    expect(queueSummary([])).toEqual({ pending: 0, failed: 0, nextAttemptAt: undefined });
   });
 });

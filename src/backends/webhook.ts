@@ -13,6 +13,8 @@ export function createWebhook(): Backend {
   return {
     id: 'webhook',
     supports: ['movie', 'show', 'anime', 'manga', 'novel'],
+    // Posts the event as JSON, ids or not, so it is a valid destination with no resolution step.
+    needsResolution: false,
 
     async isConnected(): Promise<boolean> {
       const cfg = await getConfig();

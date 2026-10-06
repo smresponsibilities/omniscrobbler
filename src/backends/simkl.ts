@@ -2,6 +2,7 @@ import { browser } from 'wxt/browser';
 import { appConfig } from '../../app.config';
 import { get, set } from '../core/storage';
 import { HttpError } from '../core/queue';
+import { codeChallengeS256, generateCodeVerifier, randomState } from '../core/pkce';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
 const BASE = 'https://api.simkl.com';
@@ -16,31 +17,9 @@ interface SimklTokens {
 
 interface SimklDeps {
   launchWebAuthFlowImpl: (options: { url: string; interactive: boolean }) => Promise<string>;
-  fetchImpl: typeof fetch;
+  fetchImpl: (url: string | URL, init?: RequestInit) => Promise<Response>;
   nowImpl: () => number;
   generateState?: () => string;
-}
-
-/** Minimal PKCE helpers that run in a service-worker context. */
-function base64url(bytes: Uint8Array): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-  let out = '';
-  for (let i = 0; i < bytes.length; i++) {
-    out += chars[bytes[i] & 0x3f];
-  }
-  return out;
-}
-
-async function generateCodeVerifier(): Promise<string> {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return base64url(bytes);
-}
-
-async function sha256(plain: string): Promise<string> {
-  const data = new TextEncoder().encode(plain);
-  const hash = await crypto.subtle.digest('SHA-256', data);
-  return base64url(new Uint8Array(hash));
 }
 
 function simklParams(): URLSearchParams {
@@ -90,9 +69,9 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
 
     async connect(): Promise<void> {
       const redirectUri = browser.identity.getRedirectURL();
-      const verifier = await generateCodeVerifier();
-      const challenge = await sha256(verifier);
-      const state = deps.generateState?.() ?? crypto.randomUUID();
+      const verifier = generateCodeVerifier();
+      const challenge = await codeChallengeS256(verifier);
+      const state = deps.generateState?.() ?? randomState();
 
       const authorizeUrl =
         `https://simkl.com/oauth/authorize` +
@@ -104,6 +83,8 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
         `&state=${encodeURIComponent(state)}`;
 
       const finalUrl = await launchFlow({ url: authorizeUrl, interactive: true });
+      // launchWebAuthFlow resolves with undefined when the user closes the window.
+      if (!finalUrl) throw new Error('Authorization was cancelled before it completed.');
       const url = new URL(finalUrl);
       const code = url.searchParams.get('code');
       const returnedState = url.searchParams.get('state');

@@ -67,13 +67,24 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
+type RecordedCall = { url: string; init: RequestInit };
+
+/** The nth recorded call; a missing one is a test bug, so it throws instead of reading undefined. */
+function callAt(calls: RecordedCall[], index: number): RecordedCall {
+  const call = calls[index];
+  if (!call) throw new Error(`expected a recorded call at index ${index}`);
+  return call;
+}
+
 function makeDeps(responses: Array<Response | Error>) {
-  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const calls: RecordedCall[] = [];
   let step = 0;
-  const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit) => {
+  const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit): Promise<Response> => {
     calls.push({ url: String(url), init: init ?? {} });
     const next = responses[step];
     step += 1;
+    // Running out of canned responses is a test bug, not a transport failure.
+    if (next === undefined) throw new Error('ran out of canned responses');
     if (next instanceof Error) throw next;
     return next;
   });
@@ -100,8 +111,8 @@ describe('neodb backend', () => {
       });
 
       const results = await neodb.search('test', 'movie');
-      expect(deps.calls[0].url).toContain('https://custom.neodb/api/catalog/search');
-      expect(results[0].ids.neodb).toBe('https://custom.neodb|123');
+      expect(deps.calls[0]?.url).toContain('https://custom.neodb/api/catalog/search');
+      expect(results[0]?.ids.neodb).toBe('https://custom.neodb|123');
     });
   });
 
@@ -115,7 +126,7 @@ describe('neodb backend', () => {
       });
 
       await neodb.scrobble(makeEvent('https://custom.neodb|123'));
-      const call = deps.calls[0];
+      const call = callAt(deps.calls, 0);
       expect(call.url).toBe('https://custom.neodb/api/me/shelf/mark');
       expect(call.init.method).toBe('POST');
       expect(JSON.parse(String(call.init.body)).item_id).toBe('123');

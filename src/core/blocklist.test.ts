@@ -1,0 +1,111 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MediaState } from '../types';
+
+const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
+
+vi.mock('wxt/browser', () => ({
+  browser: {
+    storage: {
+      local: {
+        async get(key: string) {
+          return store.has(key) ? { [key]: store.get(key) } : {};
+        },
+        async set(entries: Record<string, unknown>) {
+          for (const [key, value] of Object.entries(entries)) store.set(key, value);
+        },
+        async remove(key: string) {
+          store.delete(key);
+        },
+      },
+    },
+  },
+}));
+
+import {
+  EMPTY_BLOCKLIST,
+  blocklist,
+  formatList,
+  isBlocked,
+  parseList,
+  siteBlocked,
+  titleBlocked,
+} from './blocklist';
+
+function state(overrides: Partial<MediaState> = {}): MediaState {
+  return {
+    connectorId: 'generic-video',
+    kind: 'movie',
+    url: 'https://www.example.com/watch/1',
+    rawTitle: 'A Movie',
+    progress: 0.5,
+    paused: false,
+    capturedAt: 1,
+    ...overrides,
+  };
+}
+
+const LIST = { titles: ['Trailer', 'the office'], sites: ['*://*.youtube.com/*', 'twitch.tv'] };
+
+beforeEach(() => store.clear());
+
+describe('titleBlocked', () => {
+  it('matches a substring case-insensitively', () => {
+    expect(titleBlocked('Official Trailer', LIST)).toBe(true);
+    expect(titleBlocked('THE OFFICE - S01E01', LIST)).toBe(true);
+    expect(titleBlocked('A Quiet Movie', LIST)).toBe(false);
+  });
+
+  it('blocks nothing when the list is empty', () => {
+    expect(titleBlocked('Anything', EMPTY_BLOCKLIST)).toBe(false);
+  });
+});
+
+describe('siteBlocked', () => {
+  it('matches a match-pattern entry by its host', () => {
+    expect(siteBlocked('https://m.youtube.com/watch?v=1', LIST)).toBe(true);
+    expect(siteBlocked('https://youtube.com/watch?v=1', LIST)).toBe(true);
+  });
+
+  it('matches a bare hostname including its subdomains', () => {
+    expect(siteBlocked('https://twitch.tv/x', LIST)).toBe(true);
+    expect(siteBlocked('https://www.twitch.tv/x', LIST)).toBe(true);
+  });
+
+  it('never matches an unrelated host that merely ends with the same letters', () => {
+    expect(siteBlocked('https://nottwitch.tv/x', LIST)).toBe(false);
+    expect(siteBlocked('https://youtube.com.evil.net/x', LIST)).toBe(false);
+  });
+
+  it('returns false for an unparseable url instead of throwing', () => {
+    expect(siteBlocked('not a url', LIST)).toBe(false);
+  });
+});
+
+describe('isBlocked', () => {
+  it('blocks on either list', () => {
+    expect(isBlocked(state({ rawTitle: 'Trailer' }), LIST)).toBe(true);
+    expect(isBlocked(state({ url: 'https://www.twitch.tv/streamer' }), LIST)).toBe(true);
+    expect(isBlocked(state(), LIST)).toBe(false);
+  });
+});
+
+describe('blocklist', () => {
+  it('reads the stored lists', async () => {
+    store.set('settings', { blocklist: { titles: ['Trailer'], sites: ['twitch.tv'] } });
+    expect(await blocklist()).toEqual({ titles: ['Trailer'], sites: ['twitch.tv'] });
+  });
+
+  it('is empty when nothing is configured, or when the config is malformed', async () => {
+    expect(await blocklist()).toEqual(EMPTY_BLOCKLIST);
+    store.set('settings', { blocklist: { titles: 'Trailer', sites: [1, '  '] } });
+    expect(await blocklist()).toEqual({ titles: [], sites: [] });
+  });
+});
+
+describe('parseList / formatList', () => {
+  it('round-trips a text area without blank lines', () => {
+    expect(parseList('Trailer\n\n  the office \n')).toEqual(['Trailer', 'the office']);
+    expect(formatList(['Trailer', 'the office'])).toBe('Trailer\nthe office');
+    expect(parseList(formatList([]))).toEqual([]);
+  });
+});

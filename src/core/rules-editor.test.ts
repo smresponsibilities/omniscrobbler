@@ -26,11 +26,13 @@ vi.mock('wxt/browser', () => ({
 
 import {
   parseRule,
+  previewRules,
   saveRule,
   deleteRule,
   moveRule,
   effectiveRules,
   userRules,
+  type RuleInput,
 } from './rules-editor';
 import { cleanTitle, defaultRules, type CleanRule } from './resolver/clean';
 import { resolveEvent } from './resolver/index';
@@ -38,11 +40,12 @@ import type { Backend } from '../types';
 
 beforeEach(() => store.clear());
 
-const VALID: CleanRule = {
+// saveRule takes the serialized RuleInput shape: a regex source and flags, not a RegExp.
+const VALID: RuleInput = {
   name: 'strip-suffix',
-  pattern: /\s*-\s*now streaming$/i,
+  source: '\\s*-\\s*now streaming$',
+  flags: 'i',
   replacement: '',
-  enabled: true,
 };
 
 describe('parseRule', () => {
@@ -68,7 +71,7 @@ describe('user rule persistence', () => {
 
   it('saves valid rules and preserves order across moves', async () => {
     await saveRule(VALID);
-    await saveRule({ ...VALID, name: 'second', pattern: /xyz/ });
+    await saveRule({ ...VALID, name: 'second', source: 'xyz' });
     await moveRule('second', -1);
     expect((await userRules()).map((rule) => rule.name)).toEqual(['second', 'strip-suffix']);
     await deleteRule('strip-suffix');
@@ -126,5 +129,58 @@ describe('integration with the resolver', () => {
         createdAt: 1,
       };
     }
+  });
+});
+
+describe('previewRules', () => {
+  const chain: CleanRule[] = [
+    { name: 'strip-tags', pattern: /\[1080p\]/gi, replacement: '', enabled: true },
+  ];
+
+  it('previews the stored chain alone when the draft has no pattern yet', () => {
+    expect(previewRules('Show [1080p]', chain, { name: '', source: '' })).toEqual({
+      text: 'Show',
+      error: undefined,
+    });
+  });
+
+  it('applies the draft on top of the chain, the way the resolver would', () => {
+    const preview = previewRules('Show [1080p] - watch online', chain, {
+      name: 'online',
+      source: '\\s*-\\s*watch online$',
+      replacement: '',
+    });
+    expect(preview.error).toBeUndefined();
+    expect(preview.text).toBe('Show');
+  });
+
+  it('reports an invalid regex and still previews the chain', () => {
+    const preview = previewRules('Show [1080p]', chain, {
+      name: 'broken',
+      source: '([unclosed',
+    });
+    expect(preview.error).toMatch(/Invalid regex/);
+    expect(preview.text).toBe('Show');
+  });
+
+  it('skips disabled rules in the chain', () => {
+    const preview = previewRules(
+      '[1080p] Show',
+      [{ name: 'off', pattern: /\[1080p\]\s*/gi, replacement: '', enabled: false }],
+      { name: '', source: '' },
+    );
+    expect(preview.text).toBe('[1080p] Show');
+  });
+
+  it('keeps the raw sample rather than previewing an empty string', () => {
+    const preview = previewRules(
+      'Keep me',
+      [{ name: 'wipe', pattern: /.*/g, replacement: '', enabled: true }],
+      {
+        name: '',
+        source: '',
+      },
+    );
+    expect(preview.text).toBe('Keep me');
   });
 });

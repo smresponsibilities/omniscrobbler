@@ -78,7 +78,10 @@ describe('rule data shape', () => {
     const disabled = defaultRules.map((rule) => ({ ...rule, enabled: false }));
     expect(cleanTitle(raw, disabled)).toBe('Some Movie 1080p');
     expect(
-      cleanTitle(raw, [...defaultRules, { ...defaultRules[0], pattern: /1080p/, replacement: '' }]),
+      cleanTitle(raw, [
+        ...defaultRules,
+        { ...defaultRules[0]!, pattern: /1080p/, replacement: '' },
+      ]),
     ).toBe('Some Movie');
   });
 });

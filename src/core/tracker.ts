@@ -1,4 +1,5 @@
 import { update } from './storage';
+import { scrobbleEventId } from './id';
 import type { MediaState, ScrobbleEvent, TrackerSession } from '../types';
 
 const SCROBBLE_THRESHOLD = 0.8;
@@ -15,13 +16,33 @@ const MIN_DURATION_SECONDS = 60;
  * is exactly what this code does for every gap; only a title or episode change ends a
  * session.
  */
-export function trackHeartbeat(state: MediaState): Promise<ScrobbleEvent | null> {
-  let event: ScrobbleEvent | null = null;
-  return update('session', (current) => {
+export async function trackHeartbeat(state: MediaState): Promise<ScrobbleEvent | null> {
+  // Held in an object because the storage callback runs later: a plain `let` would be narrowed by
+  // the compiler to its initial value, and TypeScript cannot see the assignment inside the closure.
+  const produced: { event: ScrobbleEvent | null } = { event: null };
+  await update('session', (current) => {
     const next = step(current ?? undefined, state);
-    event = next.event;
+    produced.event = next.event;
     return next.session;
-  }).then(() => event);
+  });
+
+  const event = produced.event;
+  if (!event) return null;
+  // CS-009: the id is the digest over the captured identity, so the same completed watch
+  // collapses to one event for the rest of the UTC day and a retry is a no-op downstream.
+  // Stamped here, after the storage write, because `crypto.subtle.digest` is async and `step`
+  // is pure and synchronous.
+  event.id = await scrobbleEventId(
+    {
+      kind: event.state.kind,
+      title: event.state.rawTitle,
+      season: event.state.season,
+      episode: event.state.episode,
+      chapter: event.state.chapter,
+    },
+    event.createdAt,
+  );
+  return event;
 }
 
 /**
@@ -144,25 +165,12 @@ function freshSession(state: MediaState): TrackerSession {
 function makeEvent(session: TrackerSession, state: MediaState): ScrobbleEvent {
   const createdAt = state.capturedAt;
   return {
-    id: makeEventId(session, createdAt),
+    // Filled in by `trackHeartbeat` from the CS-009 digest; `step` is pure and cannot await it.
+    id: '',
     state,
     status: 'pending',
     attempts: 0,
     delivered: {},
     createdAt,
   };
-}
-
-// ponytail: plain deterministic join so tests can pin the exact string; replaced by the
-// crypto.subtle digest in CS-009 without changing call sites.
-function makeEventId(session: TrackerSession, createdAt: number): string {
-  const dayBucket = new Date(createdAt).toISOString().slice(0, 10);
-  return [
-    session.kind,
-    session.rawTitle,
-    session.season ?? '',
-    session.episode ?? '',
-    session.chapter ?? '',
-    dayBucket,
-  ].join('|');
 }

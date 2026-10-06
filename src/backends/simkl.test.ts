@@ -37,22 +37,33 @@ function jsonResponse(status: number, body: unknown, headers: Record<string, str
   });
 }
 
+type Call = { url: string; init: RequestInit };
+
 function makeDeps(responses: Array<Response | Error>, redirectUrl?: string) {
-  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const calls: Call[] = [];
   let step = 0;
-  const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit) => {
+  const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit): Promise<Response> => {
     calls.push({ url: String(url), init: init ?? {} });
     const next = responses[step];
     step += 1;
+    // Running out of canned responses is a test bug, not a transport failure.
+    if (next === undefined) throw new Error('ran out of canned responses');
     if (next instanceof Error) throw next;
-    if (!next) throw new Error('fixture exhausted');
     return next;
   });
   const launchWebAuthFlowImpl = vi.fn(
-    async () => redirectUrl ?? 'https://ext-id.chromiumapp.org/?code=auth_code_1&state=state_1',
+    async (_options: { url: string; interactive: boolean }) =>
+      redirectUrl ?? 'https://ext-id.chromiumapp.org/?code=auth_code_1&state=state_1',
   );
   const nowImpl = () => 1_700_000_000_000;
   return { calls, fetchImpl, launchWebAuthFlowImpl, nowImpl, generateState: () => 'state_1' };
+}
+
+/** The nth recorded call. A missing one is a test bug, so it throws instead of reading undefined. */
+function callAt(calls: Call[], index: number): Call {
+  const call = calls[index];
+  if (!call) throw new Error(`expected a recorded call at index ${index}`);
+  return call;
 }
 
 function event(kind: 'movie' | 'show'): ScrobbleEvent {
@@ -119,8 +130,8 @@ describe('simkl backend', () => {
       const simkl = createSimkl({ ...deps });
       const results = await simkl.search('Some Movie', 'movie');
       expect(results).toHaveLength(1);
-      expect(results[0].title).toBe('Some Movie');
-      expect(results[0].ids).toMatchObject({ tmdb: 200 });
+      expect(results[0]?.title).toBe('Some Movie');
+      expect(results[0]?.ids).toMatchObject({ tmdb: 200 });
     });
 
     it('returns show results with id types', async () => {
@@ -130,7 +141,7 @@ describe('simkl backend', () => {
       const simkl = createSimkl({ ...deps });
       const results = await simkl.search('Series X', 'show');
       expect(results).toHaveLength(1);
-      expect(results[0].ids).toMatchObject({ tvdb: 555 });
+      expect(results[0]?.ids).toMatchObject({ tvdb: 555 });
     });
 
     it('does not return anime when searching for movie', async () => {
@@ -152,8 +163,8 @@ describe('simkl backend', () => {
       store.set('backends:simkl', { accessToken: 'at_1' });
       await simkl.scrobble(event('movie'));
       expect(deps.calls).toHaveLength(1);
-      expect(new URL(deps.calls[0].url).pathname).toBe('/sync/history');
-      const body = JSON.parse(String(deps.calls[0].init.body));
+      expect(new URL(callAt(deps.calls, 0).url).pathname).toBe('/sync/history');
+      const body = JSON.parse(String(callAt(deps.calls, 0).init.body));
       expect(body.movies).toBeDefined();
       expect(body.movies[0].watched_at).toBe(new Date(1_700_000_000_000).toISOString());
     });
@@ -166,7 +177,7 @@ describe('simkl backend', () => {
       e.state.season = 1;
       e.state.episode = 2;
       await simkl.scrobble(e);
-      const body = JSON.parse(String(deps.calls[0].init.body));
+      const body = JSON.parse(String(callAt(deps.calls, 0).init.body));
       expect(body.shows).toBeDefined();
       expect(body.shows[0].seasons[0].episodes[0].number).toBe(2);
     });
@@ -176,7 +187,7 @@ describe('simkl backend', () => {
       const simkl = createSimkl({ ...deps });
       store.set('backends:simkl', { accessToken: 'at_1' });
       await simkl.scrobble(event('movie'));
-      const url = new URL(deps.calls[0].url);
+      const url = new URL(callAt(deps.calls, 0).url);
       expect(url.searchParams.get('client_id')).toBe('REPLACE_ME');
       expect(url.searchParams.get('app-name')).toBe('content-scrobbler');
       expect(url.searchParams.get('app-version')).toBe('1.0');

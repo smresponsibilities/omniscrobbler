@@ -56,23 +56,42 @@ function jsonResponse(status: number, body: unknown, headers: Record<string, str
   });
 }
 
+type Call = { url: string; init: RequestInit };
+
 function makeDeps(responses: Array<Response | Error>, redirectUrl?: string) {
-  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const calls: Call[] = [];
   let step = 0;
-  const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit) => {
+  const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit): Promise<Response> => {
     calls.push({ url: String(url), init: init ?? {} });
     const next = responses[step];
     step += 1;
+    // Running out of canned responses is a test bug, not a transport failure.
+    if (next === undefined) throw new Error('ran out of canned responses');
     if (next instanceof Error) throw next;
-    if (!next) throw new Error('fixture exhausted');
     return next;
   });
   const launchWebAuthFlow = vi.fn(
-    async () =>
+    async (_options: { url: string; interactive: boolean }) =>
       redirectUrl ?? 'https://ext-id.chromiumapp.org/#access_token=tok_1&expires_in=31536000',
   );
   const nowImpl = () => 1_700_000_000_000;
   return { calls, fetchImpl, launchWebAuthFlowImpl: launchWebAuthFlow, nowImpl };
+}
+
+/** The nth recorded call. A missing one is a test bug, so it throws instead of reading undefined. */
+function callAt(calls: Call[], index: number): Call {
+  const call = calls[index];
+  if (!call) throw new Error(`expected a recorded call at index ${index}`);
+  return call;
+}
+
+/** The options the auth flow was asked to open. Missing means the flow never launched. */
+function launchedOptions(launch: {
+  mock: { calls: Array<Array<{ url: string; interactive: boolean }>> };
+}): { url: string; interactive: boolean } {
+  const first = launch.mock.calls[0]?.[0];
+  if (!first) throw new Error('expected launchWebAuthFlow to have been called');
+  return first;
 }
 
 function event(mediaId: number, progress: number): ScrobbleEvent {
@@ -142,7 +161,7 @@ describe('connect', () => {
     const anilist = createAnilist({ ...deps });
     await anilist.connect();
     expect(deps.launchWebAuthFlowImpl).toHaveBeenCalledTimes(1);
-    const authorizeUrl = JSON.stringify(deps.launchWebAuthFlowImpl.mock.calls[0][0]);
+    const authorizeUrl = JSON.stringify(launchedOptions(deps.launchWebAuthFlowImpl));
     expect(authorizeUrl).toContain('response_type=token');
     expect(store.get('backends:anilist')).toEqual({
       accessToken: 'tok_abc',
@@ -170,7 +189,7 @@ describe('search', () => {
       year: 1999,
       ids: { anilist: 21 },
     });
-    const call = deps.calls[0];
+    const call = callAt(deps.calls, 0);
     expect(call.url).toBe('https://graphql.anilist.co');
     const body = JSON.parse(String(call.init.body));
     expect(body.query).toContain('Page(perPage: 10)');
@@ -197,9 +216,9 @@ describe('search', () => {
     ]);
     const anilist = createAnilist({ ...deps });
     const results = await anilist.search('some manga', 'manga');
-    const body = JSON.parse(String(deps.calls[0].init.body));
+    const body = JSON.parse(String(callAt(deps.calls, 0).init.body));
     expect(body.variables.type).toBe('MANGA');
-    expect(results[0].kind).toBe('manga');
+    expect(results[0]?.kind).toBe('manga');
   });
 });
 
@@ -214,10 +233,10 @@ describe('scrobble', () => {
     const anilist = await connected(deps);
     await anilist.scrobble(event(21, 12));
     expect(deps.calls).toHaveLength(1);
-    const body = JSON.parse(String(deps.calls[0].init.body));
+    const body = JSON.parse(String(callAt(deps.calls, 0).init.body));
     expect(body.query).toContain('SaveMediaListEntry');
     expect(body.variables).toMatchObject({ mediaId: 21, progress: 12 });
-    const headers = deps.calls[0].init.headers as Record<string, string>;
+    const headers = callAt(deps.calls, 0).init.headers as Record<string, string>;
     expect(headers.Authorization).toBe('Bearer tok_1');
   });
 
@@ -258,7 +277,7 @@ describe('scrobble', () => {
     ]);
     const anilist = await connected(deps);
     await anilist.scrobble(mangaEvent(300, 5));
-    const body = JSON.parse(String(deps.calls[0].init.body));
+    const body = JSON.parse(String(callAt(deps.calls, 0).init.body));
     expect(body.variables).toMatchObject({ mediaId: 300, progress: 5 });
   });
 

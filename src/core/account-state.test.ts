@@ -98,6 +98,6 @@ describe('accountRows', () => {
   it('reads the stored account name when the adapter saved one', async () => {
     store.set('backends:trakt', { accessToken: 'x', accountName: 'sarah' });
     const rows = await accountRows([backend('trakt', true)], []);
-    expect(rows[0].accountName).toBe('sarah');
+    expect(rows[0]?.accountName).toBe('sarah');
   });
 });

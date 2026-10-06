@@ -1,0 +1,118 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ResolvedMedia } from '../../types';
+
+const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
+
+vi.mock('wxt/browser', () => ({
+  browser: {
+    storage: {
+      local: {
+        async get(key: string) {
+          return store.has(key) ? { [key]: store.get(key) } : {};
+        },
+        async set(entries: Record<string, unknown>) {
+          for (const [key, value] of Object.entries(entries)) store.set(key, value);
+        },
+        async remove(key: string) {
+          store.delete(key);
+        },
+      },
+    },
+  },
+}));
+
+import { LLM_CONFIDENCE_CAP, rankCandidate } from './llm';
+
+const ON = {
+  enabled: true,
+  baseUrl: 'https://openrouter.ai/api/v1',
+  apiKey: 'sk-user-key',
+  model: 'stealth/ox-alpha',
+};
+
+const CANDIDATES: ResolvedMedia[] = [
+  { kind: 'anime', title: 'One Piece', ids: { anilist: 21 }, confidence: 0.3, source: 'search' },
+  { kind: 'anime', title: 'Two Piece', ids: { anilist: 22 }, confidence: 0.2, source: 'search' },
+];
+
+/** A fetch double that records the calls it received. */
+function fakeFetch(reply: { status?: number; content?: string } | Error = {}): {
+  fetch: typeof fetch;
+  bodies: string[];
+} {
+  const bodies: string[] = [];
+  const fetchImpl = (async (_url: string, init?: RequestInit) => {
+    if (reply instanceof Error) throw reply;
+    bodies.push(String(init?.body ?? ''));
+    return {
+      ok: (reply.status ?? 200) < 400,
+      status: reply.status ?? 200,
+      async json() {
+        return { choices: [{ message: { content: reply.content ?? '' } }] };
+      },
+    } as unknown as Response;
+  }) as unknown as typeof fetch;
+  return { fetch: fetchImpl, bodies };
+}
+
+beforeEach(() => store.clear());
+
+describe('rankCandidate', () => {
+  it('makes no request at all when the feature is off', async () => {
+    const { fetch, bodies } = fakeFetch({ content: '{"index":0}' });
+    expect(await rankCandidate('One Piece', CANDIDATES, { fetch })).toBeUndefined();
+    expect(bodies).toEqual([]);
+
+    store.set('settings', { llm: { ...ON, enabled: false } });
+    expect(await rankCandidate('One Piece', CANDIDATES, { fetch })).toBeUndefined();
+    expect(bodies).toEqual([]);
+  });
+
+  it('sends only the cleaned title and the candidate titles, never a URL', async () => {
+    const { fetch, bodies } = fakeFetch({ content: '{"index":0}' });
+    await rankCandidate('One Piece EP 12', CANDIDATES, { config: ON, fetch });
+    const body = bodies[0] ?? '';
+    expect(body).toContain('One Piece EP 12');
+    expect(body).toContain('Two Piece');
+    expect(body).not.toContain('http');
+    expect(body).not.toContain('onnectorId');
+  });
+
+  it('returns the picked candidate capped below the auto-resolve bar', async () => {
+    const { fetch } = fakeFetch({ content: 'The best match is: {"index":1}' });
+    const picked = await rankCandidate('Two Piece', CANDIDATES, { config: ON, fetch });
+    expect(picked?.title).toBe('Two Piece');
+    expect(picked?.ids.anilist).toBe(22);
+    expect(picked?.confidence).toBe(LLM_CONFIDENCE_CAP);
+    expect(picked?.source).toBe('llm');
+    expect(LLM_CONFIDENCE_CAP).toBeLessThan(0.85);
+  });
+
+  it('always returns one of the candidates already found, never an invented one', async () => {
+    const { fetch } = fakeFetch({ content: '{"index":0, "title": "A Show That Does Not Exist"}' });
+    const picked = await rankCandidate('One Piece', CANDIDATES, { config: ON, fetch });
+    expect(CANDIDATES.map((c) => c.title)).toContain(picked?.title);
+  });
+
+  it('falls back to nothing when the answer is unusable', async () => {
+    const cases: Array<{ status?: number; content?: string } | Error> = [
+      { content: 'I do not know.' },
+      { content: '{"index": 7}' },
+      { content: '{"index": -3}' },
+      { content: '' },
+      { status: 500, content: '{"index":0}' },
+      { status: 429 },
+      new Error('network down'),
+    ];
+    for (const reply of cases) {
+      const { fetch } = fakeFetch(reply);
+      expect(await rankCandidate('One Piece', CANDIDATES, { config: ON, fetch })).toBeUndefined();
+    }
+  });
+
+  it('does not call out when there are no candidates to rank', async () => {
+    const { fetch, bodies } = fakeFetch({ content: '{"index":0}' });
+    expect(await rankCandidate('One Piece', [], { config: ON, fetch })).toBeUndefined();
+    expect(bodies).toEqual([]);
+  });
+});

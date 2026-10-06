@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScrobbleEvent } from '../types';
 
-const { store } = vi.hoisted(() => ({
+const { store, localChangeListeners } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
+  localChangeListeners: new Set<(changes: Record<string, unknown>, area: string) => void>(),
 }));
 
 vi.mock('wxt/browser', () => ({
@@ -21,11 +22,24 @@ vi.mock('wxt/browser', () => ({
           store.delete(key);
         },
       },
+      onChanged: {
+        addListener: (listener: (changes: Record<string, unknown>, area: string) => void) => {
+          localChangeListeners.add(listener);
+        },
+        removeListener: (listener: (changes: Record<string, unknown>, area: string) => void) => {
+          localChangeListeners.delete(listener);
+        },
+      },
     },
   },
 }));
 
-import { get, set, update } from './storage';
+import { get, set, update, onLocalChange } from './storage';
+
+/** Deliver one storage change to every live listener, the way the browser would. */
+function emitChange(area: string): void {
+  for (const listener of localChangeListeners) listener({}, area);
+}
 
 function event(id: string): ScrobbleEvent {
   return {
@@ -48,6 +62,7 @@ function event(id: string): ScrobbleEvent {
 
 beforeEach(() => {
   store.clear();
+  localChangeListeners.clear();
 });
 
 describe('storage wrapper', () => {
@@ -82,5 +97,49 @@ describe('storage wrapper', () => {
     await set('history', [event('a')]);
     await update('history', () => null);
     expect(await get('history')).toBeUndefined();
+  });
+});
+
+describe('onLocalChange', () => {
+  it('runs the handler for a local change and not for another storage area', () => {
+    const seen: string[] = [];
+    const stop = onLocalChange(() => seen.push('changed'));
+
+    emitChange('sync');
+    expect(seen).toEqual([]);
+
+    emitChange('local');
+    expect(seen).toEqual(['changed']);
+    stop();
+  });
+
+  it('runs every live subscriber once per change', () => {
+    const first: string[] = [];
+    const second: string[] = [];
+    const stopFirst = onLocalChange(() => first.push('a'));
+    const stopSecond = onLocalChange(() => second.push('b'));
+
+    emitChange('local');
+    expect(first).toEqual(['a']);
+    expect(second).toEqual(['b']);
+
+    stopFirst();
+    stopSecond();
+  });
+
+  it('calls nothing after unsubscribe, and leaves other subscribers alone', () => {
+    const first: string[] = [];
+    const second: string[] = [];
+    const stopFirst = onLocalChange(() => first.push('a'));
+    const stopSecond = onLocalChange(() => second.push('b'));
+
+    stopFirst();
+    emitChange('local');
+    expect(first).toEqual([]);
+    expect(second).toEqual(['b']);
+
+    // The leak this exists to prevent: an unmounted view must not keep a listener behind.
+    stopSecond();
+    expect(localChangeListeners.size).toBe(0);
   });
 });

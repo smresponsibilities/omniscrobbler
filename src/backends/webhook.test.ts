@@ -57,6 +57,13 @@ function makeEvent(id: string): ScrobbleEvent {
 
 let server: Awaited<ReturnType<typeof startServer>> | undefined;
 
+/** The first request the test server recorded. Missing means the backend never sent one. */
+function firstRequest(): { body: unknown; headers: Record<string, string> } {
+  const req = server?.requests[0];
+  if (!req) throw new Error('expected the webhook server to have received a request');
+  return req;
+}
+
 beforeEach(async () => {
   store.clear();
   server = await startServer();
@@ -110,7 +117,7 @@ describe('webhook backend', () => {
     const webhook = createWebhook();
     await webhook.scrobble(makeEvent('evt-1'));
     expect(server!.requests).toHaveLength(1);
-    const req = server!.requests[0];
+    const req = firstRequest();
     expect(req.headers['content-type']).toBe('application/json');
     expect(req.body).toMatchObject({ id: 'evt-1', state: { kind: 'movie' } });
   });
@@ -122,7 +129,7 @@ describe('webhook backend', () => {
     });
     const webhook = createWebhook();
     await webhook.scrobble(makeEvent('evt-2'));
-    const req = server!.requests[0];
+    const req = firstRequest();
     expect(req.headers['x-custom']).toBe('abc');
     expect(req.headers.authorization).toBe('Bearer tok');
   });

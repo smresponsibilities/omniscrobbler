@@ -11,6 +11,8 @@ export interface MediaState {
   chapter?: number; // reading: may be fractional, e.g. 12.5
   volume?: number;
   year?: number;
+  /** Reading: the author or byline the page names, when it names one (books, AO3). */
+  creator?: string;
   /** video: seconds. reading: undefined. */
   position?: number;
   duration?: number;
@@ -42,7 +44,18 @@ export interface ResolvedMedia {
   year?: number;
   ids: Partial<
     Record<
-      'tmdb' | 'imdb' | 'trakt' | 'simkl' | 'anilist' | 'mal' | 'kitsu' | 'mangadex' | 'neodb',
+      // 'tvdb' is here because Trakt episode scrobbles and Simkl history entries both accept
+      // one (ARCHITECTURE.md section 3a), and the dynamic connector can read it from JSON-LD.
+      | 'tmdb'
+      | 'imdb'
+      | 'tvdb'
+      | 'trakt'
+      | 'simkl'
+      | 'anilist'
+      | 'mal'
+      | 'kitsu'
+      | 'mangadex'
+      | 'neodb',
       string | number
     >
   >;
@@ -82,6 +95,13 @@ export interface TrackerSession {
 export interface Backend {
   id: string; // 'trakt', 'anilist', ...
   supports: MediaKind[];
+  /**
+   * False for a destination that takes the event as it stands and needs no service ids — the
+   * generic webhook. Every other adapter needs a resolved title, so the resolver only asks them
+   * to search, and an event with no resolver is stored locally instead of being held for
+   * confirmation the user could never answer.
+   */
+  needsResolution?: boolean;
   isConnected(): Promise<boolean>;
   connect(): Promise<void>; // auth flow is backend-specific, see section 3a; stores tokens in storage
   disconnect(): Promise<void>;

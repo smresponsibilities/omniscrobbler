@@ -113,7 +113,7 @@ describe('listGrantedSites', () => {
     await enableSite(pattern);
     store.set(`lastRead:${pattern}`, 42_000);
     const [site] = await listGrantedSites();
-    expect(site.lastRead).toBe(42_000);
+    expect(site?.lastRead).toBe(42_000);
   });
 });
 
