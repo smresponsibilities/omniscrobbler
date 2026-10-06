@@ -11,6 +11,36 @@ import { readWebtoonsState } from './webtoons';
 import { readBatotoState } from './batoto';
 import { readAsuraScansState } from './asurascans';
 import { readToonilyState } from './toonily';
+import type { DocumentLike } from './generic-reading';
+import type { MediaState } from '../types';
+
+/**
+ * Every field `MediaState` declares (`src/types.ts`). A connector may attach nothing else to what
+ * it returns: an undeclared property only survives through a cast, reaches the tracker as an
+ * untyped extra, and has no reader to justify it.
+ */
+const MEDIA_STATE_KEYS = [
+  'connectorId',
+  'kind',
+  'url',
+  'rawTitle',
+  'season',
+  'episode',
+  'chapter',
+  'volume',
+  'year',
+  'position',
+  'duration',
+  'progress',
+  'paused',
+  'capturedAt',
+] as const satisfies readonly (keyof MediaState)[];
+
+/** The properties a state carries that `MediaState` does not declare. Empty, or it is a cast. */
+function undeclaredKeys(state: MediaState | null): string[] {
+  const declared = new Set<string>(MEDIA_STATE_KEYS);
+  return Object.keys(state ?? {}).filter((key) => !declared.has(key));
+}
 
 function loadFixture(name: string) {
   const html = readFileSync(join(process.cwd(), 'test/fixtures', name), 'utf8');
@@ -111,10 +141,24 @@ describe('mangadex connector', () => {
     });
   });
 
-  it('captures chapterId from URL to skip resolution', () => {
-    const { doc } = loadFixture('mangadex-chapter.html');
-    const state = readMangaDexState(doc, 'https://mangadex.org/chapter/12.5/', 1000);
-    expect((state as Record<string, unknown>).chapterId).toBe(12.5);
+  describe('reading connectors attach nothing beyond MediaState', () => {
+    it('mangadex adds no undeclared properties', () => {
+      const { doc } = loadFixture('mangadex-chapter.html');
+      const state = readMangaDexState(doc, 'https://mangadex.org/chapter/12.5/', 1000);
+      expect(undeclaredKeys(state)).toEqual([]);
+    });
+
+    it('asurascans adds no undeclared properties', () => {
+      const { doc } = loadFixture('asurascans-chapter.html');
+      const state = readAsuraScansState(doc, 'https://asurascans.com/chapter/15/', 1000);
+      expect(undeclaredKeys(state)).toEqual([]);
+    });
+
+    it('toonily adds no undeclared properties', () => {
+      const { doc } = loadFixture('toonily-chapter.html');
+      const state = readToonilyState(doc, 'https://toonily.com/tower-of-sky/chapter-15', 1000);
+      expect(undeclaredKeys(state)).toEqual([]);
+    });
   });
 });
 

@@ -16,7 +16,9 @@ export interface VideoElementLike {
 
 export interface DocumentLike {
   title: string;
-  querySelector(selectors: string): { getAttribute(name: string): string | null } | null;
+  querySelector(
+    selectors: string,
+  ): { getAttribute(name: string): string | null; textContent?: string | null } | null;
   querySelectorAll(selectors: string): ArrayLike<VideoElementLike>;
 }
 
@@ -27,7 +29,9 @@ interface JsonLdEntity {
   name?: unknown;
   '@type'?: unknown;
   episodeNumber?: unknown;
+  seasonNumber?: unknown;
   partOfSeason?: { seasonNumber?: unknown };
+  partOfSeries?: { name?: unknown };
 }
 
 function findJsonLdEntity(doc: DocumentLike): JsonLdEntity | null {
@@ -72,10 +76,15 @@ function toCount(value: unknown): number | undefined {
   return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
+function getVideoDataAttr(video: VideoElementLike, name: string): string | undefined {
+  const val = video.getAttribute?.(`data-${name}`);
+  return typeof val === 'string' && val.length > 0 ? val : undefined;
+}
+
 /**
  * Generic video fallback: read the largest visible player on the page. Title sources, in
  * order per ARCHITECTURE.md section 4: JSON-LD (`Movie`, `TVEpisode`, `VideoObject`),
- * Open Graph `og:title`, then `document.title`. Returns null when there is no visible
+ * Open Graph `og:title` + video meta, then `document.title`. Returns null when there is no visible
  * video, the duration is not finite, or it is shorter than 60 seconds.
  */
 export function readVideoState(doc: DocumentLike, url: string, now: number): MediaState | null {
@@ -98,16 +107,65 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
   }
 
   const ogTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute?.('content') ?? null;
+  const ogSeries =
+    doc.querySelector('meta[property="og:video:series"]')?.getAttribute?.('content') ?? null;
+  const ogSeason = toCount(
+    doc.querySelector('meta[property="og:video:season"]')?.getAttribute?.('content'),
+  );
+  const ogEpisode = toCount(
+    doc.querySelector('meta[property="og:video:episode"]')?.getAttribute?.('content'),
+  );
+  const ogTag =
+    doc.querySelector('meta[property="og:video:tag"]')?.getAttribute?.('content') ?? null;
+
   const entity = findJsonLdEntity(doc);
-  const episode = toCount(entity?.episodeNumber);
-  const season = toCount(entity?.partOfSeason?.seasonNumber);
+  const jsonLdEpisode = toCount(entity?.episodeNumber);
+  const jsonLdSeason = toCount(entity?.seasonNumber ?? entity?.partOfSeason?.seasonNumber);
+
+  // Video element data-* attributes as a last resort
+  const videoTitle = getVideoDataAttr(video, 'title');
+  const videoSeason = toCount(getVideoDataAttr(video, 'season'));
+  const videoEpisode = toCount(getVideoDataAttr(video, 'episode'));
+  const videoType = getVideoDataAttr(video, 'type');
+
+  // Determine kind: JSON-LD type first, then og:video:tag, then data-type, then default to movie
+  let kind: MediaState['kind'] = 'movie';
+  if (
+    entity?.['@type'] === 'TVEpisode' ||
+    ogTag === 'episode' ||
+    ogTag === 'series' ||
+    videoType === 'episode'
+  ) {
+    kind = 'show';
+  }
+
+  // Build title: prefer JSON-LD name, then OG video series + episode, then OG title, then video data-title, then document.title
+  let rawTitle = '';
+  if (typeof entity?.name === 'string') {
+    rawTitle = entity.name;
+  } else if (ogSeries && ogEpisode !== undefined) {
+    rawTitle = `${ogSeries} - Episode ${ogEpisode}`;
+  } else if (ogSeries && ogSeason !== undefined) {
+    rawTitle = `${ogSeries} - Season ${ogSeason}`;
+  } else if (ogSeries) {
+    rawTitle = ogSeries;
+  } else if (ogTitle) {
+    rawTitle = ogTitle;
+  } else if (videoTitle) {
+    rawTitle = videoTitle;
+  } else {
+    rawTitle = doc.title;
+  }
+
+  // Season/episode: JSON-LD first, then OG video meta, then video data attributes
+  const season = jsonLdSeason ?? ogSeason ?? videoSeason;
+  const episode = jsonLdEpisode ?? ogEpisode ?? videoEpisode;
 
   return {
     connectorId: 'generic-video',
-    // A TVEpisode page describes a show episode; everything else reads as a movie.
-    kind: entity?.['@type'] === 'TVEpisode' ? 'show' : 'movie',
+    kind,
     url,
-    rawTitle: typeof entity?.name === 'string' ? entity.name : (ogTitle ?? doc.title),
+    rawTitle,
     ...(season !== undefined ? { season } : {}),
     ...(episode !== undefined ? { episode } : {}),
     position: currentTime,

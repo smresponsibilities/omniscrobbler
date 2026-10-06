@@ -1,5 +1,6 @@
 import type { Connector, MediaState } from '../types';
 import { readVideoState, type DocumentLike } from './generic-video';
+import { cmsGlobal, pageGlobals, type CmsMedia } from './cms-globals';
 
 /**
  * The PsyPlay theme is a WordPress theme for streaming sites
@@ -11,17 +12,32 @@ import { readVideoState, type DocumentLike } from './generic-video';
  *
  * This connector does NOT hardcode any domains — it targets the CMS template pattern.
  */
+/**
+ * The marker only a PsyPlay page carries: one of the theme's own globals, which are also the
+ * values `read()` parses. See `isMadaraTheme` for why detection is by global rather than markup.
+ */
+export function isPsyPlayTheme(globals: Record<string, unknown>): boolean {
+  return (
+    globals.psy_media !== undefined ||
+    globals.psy_player !== undefined ||
+    globals.psy_data !== undefined
+  );
+}
+
 export const psyplay: Connector = {
   id: 'psyplay',
   kind: 'movie',
   matches: [],
 
-  async read(): Promise<MediaState | null> {
+  read(): MediaState | null {
+    // Without the theme's globals this connector is a generic video read with a different id,
+    // so it must decline the page and leave it to the generic fallbacks (CS-061).
+    if (!isPsyPlayTheme(pageGlobals())) return null;
+
     // Try global JS objects first
-    // ponytail: `window as any` avoids full CMS global type declarations
-    const psyMedia = (window as any)?.psy_media;
-    const psyPlayer = (window as any)?.psy_player;
-    const psyData = (window as any)?.psy_data;
+    const psyMedia = cmsGlobal<CmsMedia>('psy_media');
+    const psyPlayer = cmsGlobal<CmsMedia>('psy_player');
+    const psyData = cmsGlobal<CmsMedia>('psy_data');
 
     // Check for movie/series data in psy_media
     if (psyMedia) {

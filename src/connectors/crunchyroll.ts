@@ -1,4 +1,4 @@
-import type { Connector, MediaState } from '../types';
+import type { Connector, MediaKind, MediaState } from '../types';
 import { readVideoState, type DocumentLike } from './generic-video';
 
 /**
@@ -10,7 +10,7 @@ export const crunchyroll: Connector = {
   kind: 'anime', // ponytail: fixed to anime; show/movie distinction via JSON-LD
   matches: ['*://*.crunchyroll.com/*'],
 
-  async read(): Promise<MediaState | null> {
+  read(): MediaState | null {
     // Try JSON-LD metadata first
     const jsonLdScript = document.querySelector('script[type="application/ld+json"]');
     if (jsonLdScript) {

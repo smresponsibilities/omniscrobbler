@@ -5,7 +5,9 @@ import type { Connector, MediaState } from '../types';
  */
 export interface DocumentLike {
   title: string;
-  querySelector(selectors: string): { getAttribute(name: string): string | null } | null;
+  querySelector(
+    selectors: string,
+  ): { getAttribute(name: string): string | null; textContent?: string | null } | null;
   querySelectorAll(selectors: string): ArrayLike<{
     textContent?: string | null;
     getBoundingClientRect(): { width: number; height: number };
@@ -61,11 +63,41 @@ export function readReadingState(
   };
 }
 
+/** The scrolling shape of a real document, and what a test double has to provide. */
+export interface ScrollingDocumentLike {
+  documentElement?: {
+    scrollTop?: number;
+    scrollHeight?: number;
+    clientHeight?: number;
+  } | null;
+  body?: { scrollTop?: number; scrollHeight?: number; clientHeight?: number } | null;
+}
+
+/**
+ * Share of the page scrolled through — the `progress` the reading scrobble rule measures, see
+ * ARCHITECTURE.md section 5. A document with no measurable height (the test harness, a page that
+ * has not laid out yet) reads as 0, so the tracker waits rather than counting it as read. A page
+ * shorter than the viewport is entirely visible, which is 1.
+ */
+export function scrollDepth(doc: ScrollingDocumentLike): number {
+  const root = doc.documentElement ?? doc.body;
+  const scrolled = root?.scrollTop ?? 0;
+  const height = root?.scrollHeight ?? 0;
+  const viewport = root?.clientHeight ?? 0;
+  if (height <= viewport) return height > 0 ? 1 : 0;
+  return Math.min(1, Math.max(0, (scrolled + viewport) / height));
+}
+
 export const genericReading: Connector = {
   id: 'generic-reading',
   kind: 'novel',
   matches: [],
   read() {
-    return readReadingState(document as unknown as DocumentLike, location.href, Date.now(), 0);
+    return readReadingState(
+      document as unknown as DocumentLike,
+      location.href,
+      Date.now(),
+      scrollDepth(document as unknown as ScrollingDocumentLike),
+    );
   },
 };

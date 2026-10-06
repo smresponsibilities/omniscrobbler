@@ -16,7 +16,7 @@ export const mangastream: Connector = {
   kind: 'manga',
   matches: [],
 
-  async read(): Promise<MediaState | null> {
+  read(): MediaState | null {
     // Fallback: use DOM parsing with generic reading state
     const doc = document as unknown as DocumentLike;
     const state = readReadingState(doc, window.location.href, Date.now(), 0);
@@ -27,18 +27,18 @@ export const mangastream: Connector = {
     state.kind = 'manga';
 
     // Try to extract chapter from URL
+    // The helper returns null when the URL says nothing, so null is the value to test.
     const chapterFromUrl = extractChapterFromUrl(window.location.href);
-    if (chapterFromUrl !== undefined) {
+    if (chapterFromUrl !== null) {
       state.chapter = chapterFromUrl;
     }
 
     // Also try to parse from the title/heading
     const titleMatch = state.rawTitle?.match(/ch(?:apter)?\s*(\d+(?:\.\d+)?)/i);
-    if (titleMatch) {
-      if (state.chapter === undefined) {
-        // ponytail: parseFloat preserves fractional chapters (e.g. 12.5)
-        state.chapter = parseFloat(titleMatch[1]);
-      }
+    const chapterFromTitle = titleMatch?.[1];
+    if (chapterFromTitle !== undefined && state.chapter === undefined) {
+      // ponytail: parseFloat preserves fractional chapters (e.g. 12.5)
+      state.chapter = parseFloat(chapterFromTitle);
     }
 
     return state;
@@ -61,17 +61,16 @@ export function readMangaStreamState(
 
   // Try to extract chapter from URL
   const chapterFromUrl = extractChapterFromUrl(url);
-  if (chapterFromUrl !== undefined) {
+  if (chapterFromUrl !== null) {
     state.chapter = chapterFromUrl;
   }
 
   // Also try to parse from the title/heading
   const titleMatch = state.rawTitle?.match(/ch(?:apter)?\s*(\d+(?:\.\d+)?)/i);
-  if (titleMatch) {
-    if (state.chapter === undefined) {
-      // ponytail: parseFloat for fractional chapters
-      state.chapter = parseFloat(titleMatch[1]);
-    }
+  const chapterFromTitle = titleMatch?.[1];
+  if (chapterFromTitle !== undefined && state.chapter === undefined) {
+    // ponytail: parseFloat for fractional chapters
+    state.chapter = parseFloat(chapterFromTitle);
   }
 
   return state;

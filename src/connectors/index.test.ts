@@ -1,8 +1,12 @@
+import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   connectors,
+  documentTemplateIds,
   genericReading,
   genericVideo,
+  themeTemplateIds,
   hasLongVideo,
   looksReadable,
   matchPattern,
@@ -190,5 +194,121 @@ describe('generic connectors', () => {
     expect(genericReading.id).toBe('generic-reading');
     expect(genericReading.matches).toEqual([]);
     expect(typeof genericReading.read).toBe('function');
+  });
+});
+
+const CONNECTOR_DIR = fileURLToPath(new URL('.', import.meta.url));
+
+/** Module file names, without extension, of every connector on disk. */
+function connectorModules(): string[] {
+  return readdirSync(CONNECTOR_DIR)
+    .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts') && name !== 'index.ts')
+    .map((name) => name.replace(/\.ts$/, ''))
+    .sort();
+}
+
+/** Reached by page shape once the registry has declined, never by a match pattern. */
+const PAGE_SHAPE_CONNECTORS = ['generic-reading', 'generic-video'];
+
+/**
+ * Modules that are on disk but that nothing can select, each for a reason worth stating rather
+ * than a bare count:
+ * - `mangastream`'s `read()` is the generic reading read with the kind overridden, so those
+ *   pages already resolve through `generic-reading` without it.
+ */
+const UNREACHABLE = ['mangastream'];
+
+/**
+ * Files in this directory that are not connectors: shared helpers the theme connectors import.
+ * Listing them keeps the accounting above honest — a new file is either a connector that must be
+ * selectable or an entry here saying why it is not.
+ */
+const SUPPORT = ['cms-globals'];
+
+/** A page whose only signal is its own metadata: schema.org `Book` JSON-LD, or `og:type=books.book`. */
+function bookPage(): DocumentLike {
+  return {
+    title: 'The Quiet Kingdom | Goodreads',
+    querySelector: (selector: string) =>
+      selector === 'meta[property="og:type"]' ? { getAttribute: () => 'books.book' } : null,
+    querySelectorAll: (selector: string) =>
+      selector === 'script[type="application/ld+json"]' ? [] : Array.from({ length: 4 }),
+  };
+}
+
+describe('connector registry', () => {
+  it('accounts for every connector module in this directory', () => {
+    const accounted = [
+      ...connectors.map((connector) => connector.id),
+      ...themeTemplateIds,
+      ...documentTemplateIds,
+      ...PAGE_SHAPE_CONNECTORS,
+      ...UNREACHABLE,
+      ...SUPPORT,
+    ].sort();
+
+    // A module missing from the right-hand list is a connector nothing can ever select: it
+    // compiles, its own tests pass, and it never runs on a page (CS-059).
+    expect(connectorModules()).toEqual(accounted);
+  });
+
+  it('gives every registered connector at least one pattern to claim', () => {
+    for (const connector of connectors) {
+      expect(connector.matches.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps dynamic last so a specific connector always wins the same origin', () => {
+    expect(connectors.at(-1)?.id).toBe('dynamic');
+  });
+
+  it('never lists a pattern twice, and no two specific connectors share one', () => {
+    const owners = new Map<string, string>();
+    const clashes: string[] = [];
+
+    for (const connector of connectors) {
+      const own = new Set<string>();
+      for (const pattern of connector.matches) {
+        if (own.has(pattern)) clashes.push(`${connector.id} lists ${pattern} twice`);
+        own.add(pattern);
+        // dynamic sits last precisely so it can re-claim origins the specific connectors own;
+        // array order is what makes the specific one win.
+        if (connector.id === 'dynamic') continue;
+        const owner = owners.get(pattern);
+        if (owner) clashes.push(`${connector.id} and ${owner} both claim ${pattern}`);
+        else owners.set(pattern, connector.id);
+      }
+    }
+
+    expect(clashes).toEqual([]);
+  });
+
+  it('resolves a registered site connector through the shipped registry', () => {
+    const pick = (url: string) => pickConnector(url, doc({}), undefined)?.id;
+
+    expect(pick('https://www.royalroad.com/fiction/1/chapter/2')).toBe('royal-road');
+    expect(pick('https://archiveofourown.org/works/1/chapters/2')).toBe('ao3');
+  });
+
+  it('lets a specific connector win an origin that dynamic also claims', () => {
+    expect(pickConnector('https://www.netflix.com/watch/1', doc({}), undefined)?.id).toBe(
+      'netflix',
+    );
+  });
+
+  it('falls back to dynamic for a domain only its list covers', () => {
+    expect(pickConnector('https://fmovies.to/film/1', doc({}), undefined)?.id).toBe('dynamic');
+  });
+
+  it('selects the book template on a book page with no pattern of its own', () => {
+    expect(pickConnector('https://www.goodreads.com/book/show/1', bookPage(), undefined)?.id).toBe(
+      'book-template',
+    );
+  });
+
+  it('leaves the book template out of ordinary reader pages', () => {
+    expect(pickConnector('https://plain.example/', doc({ paragraphs: 4 }), undefined)?.id).toBe(
+      'generic-reading',
+    );
   });
 });

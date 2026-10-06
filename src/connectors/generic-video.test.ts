@@ -117,4 +117,70 @@ describe('generic-video fixtures', () => {
     });
     expect(readVideoState(doc, '', 0)?.position).toBe(20);
   });
+
+  it('reads Netflix-like episode with JSON-LD, OG video meta, and data attrs', () => {
+    const { doc, videos } = loadFixture('netflix-episode.html');
+    playing(videos[0], { duration: 2400, currentTime: 600 });
+    expect(readVideoState(doc, 'https://netflix.com/watch/123', 100)).toMatchObject({
+      connectorId: 'generic-video',
+      kind: 'show',
+      rawTitle: 'The Crown: Season 3 Episode 12',
+      season: 3,
+      episode: 12,
+      position: 600,
+      duration: 2400,
+      progress: 0.25,
+      paused: false,
+      capturedAt: 100,
+    });
+  });
+
+  it('reads Disney+ episode with OG video meta and JSON-LD', () => {
+    const { doc, videos } = loadFixture('disney-plus-episode.html');
+    playing(videos[0], { duration: 2700, currentTime: 900 });
+    expect(readVideoState(doc, 'https://disneyplus.com/watch/456', 200)).toMatchObject({
+      connectorId: 'generic-video',
+      kind: 'show',
+      rawTitle: 'The Mandalorian - Chapter 13: The Jedi',
+      season: 2,
+      episode: 5,
+      position: 900,
+      duration: 2700,
+      progress: 1 / 3,
+      paused: false,
+      capturedAt: 200,
+    });
+  });
+
+  it('reads Max movie with JSON-LD Movie type', () => {
+    const { doc, videos } = loadFixture('max-movie.html');
+    playing(videos[0], { duration: 6900, currentTime: 3450 });
+    expect(readVideoState(doc, 'https://max.com/watch/789', 300)).toMatchObject({
+      connectorId: 'generic-video',
+      kind: 'movie',
+      rawTitle: 'Dune',
+      position: 3450,
+      duration: 6900,
+      progress: 0.5,
+      paused: false,
+      capturedAt: 300,
+    });
+  });
+
+  it('reads Prime Video episode with OG video meta and JSON-LD', () => {
+    const { doc, videos } = loadFixture('prime-video-episode.html');
+    playing(videos[0], { duration: 3600, currentTime: 1800 });
+    expect(readVideoState(doc, 'https://primevideo.com/watch/999', 400)).toMatchObject({
+      connectorId: 'generic-video',
+      kind: 'show',
+      rawTitle: 'The Boys - Season 3 Episode 8',
+      season: 3,
+      episode: 8,
+      position: 1800,
+      duration: 3600,
+      progress: 0.5,
+      paused: false,
+      capturedAt: 400,
+    });
+  });
 });

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseHTML } from 'linkedom';
-import { parseChapter, readReadingState, type DocumentLike } from './generic-reading';
+import { parseChapter, readReadingState, scrollDepth, type DocumentLike } from './generic-reading';
 
 function loadFixture(name: string): {
   doc: DocumentLike;
@@ -43,6 +43,44 @@ it('returns null for text without chapter pattern', () => {
   expect(parseChapter('Just a regular title')).toBeNull();
   expect(parseChapter('Chapter 0: Zero')).toBeNull(); // chapter must be > 0
   expect(parseChapter('')).toBeNull();
+});
+
+describe('scrollDepth', () => {
+  it('reports the visible share of a long page', () => {
+    expect(
+      scrollDepth({ documentElement: { scrollTop: 0, scrollHeight: 2000, clientHeight: 1000 } }),
+    ).toBe(0.5);
+    expect(
+      scrollDepth({ documentElement: { scrollTop: 1000, scrollHeight: 2000, clientHeight: 1000 } }),
+    ).toBe(1);
+  });
+
+  it('treats a page shorter than the viewport as read, and an unmeasurable one as not started', () => {
+    expect(
+      scrollDepth({ documentElement: { scrollTop: 0, scrollHeight: 400, clientHeight: 900 } }),
+    ).toBe(1);
+    expect(scrollDepth({})).toBe(0);
+    expect(
+      scrollDepth({ documentElement: { scrollTop: 0, scrollHeight: 0, clientHeight: 0 } }),
+    ).toBe(0);
+  });
+
+  it('clamps overscroll and rubber-banding into 0..1', () => {
+    expect(
+      scrollDepth({ documentElement: { scrollTop: -200, scrollHeight: 2000, clientHeight: 1000 } }),
+    ).toBe(0.4);
+    expect(
+      scrollDepth({
+        documentElement: { scrollTop: 99_999, scrollHeight: 2000, clientHeight: 1000 },
+      }),
+    ).toBe(1);
+  });
+
+  it('falls back to body when there is no documentElement', () => {
+    expect(scrollDepth({ body: { scrollTop: 1000, scrollHeight: 2000, clientHeight: 1000 } })).toBe(
+      1,
+    );
+  });
 });
 
 describe('generic-reading fixtures', () => {

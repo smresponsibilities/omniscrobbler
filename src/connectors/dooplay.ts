@@ -1,5 +1,6 @@
 import type { Connector, MediaState } from '../types';
 import { readVideoState, type DocumentLike } from './generic-video';
+import { cmsGlobal, pageGlobals, type CmsMedia } from './cms-globals';
 
 /**
  * The DooPlay theme is a popular WordPress theme for streaming sites
@@ -12,17 +13,32 @@ import { readVideoState, type DocumentLike } from './generic-video';
  * This connector does NOT hardcode any domains — it targets the CMS template pattern.
  * Works across any site using the DooPlay theme.
  */
+/**
+ * The marker only a DooPlay page carries: one of the theme's own globals, which are also the
+ * values `read()` parses. See `isMadaraTheme` for why detection is by global rather than markup.
+ */
+export function isDooPlayTheme(globals: Record<string, unknown>): boolean {
+  return (
+    globals.doo_media !== undefined ||
+    globals.doo_player !== undefined ||
+    globals.doo_doclub !== undefined
+  );
+}
+
 export const dooplay: Connector = {
   id: 'dooplay',
   kind: 'movie',
   matches: [],
 
-  async read(): Promise<MediaState | null> {
+  read(): MediaState | null {
+    // Without the theme's globals this connector is a generic video read with a different id,
+    // so it must decline the page and leave it to the generic fallbacks (CS-061).
+    if (!isDooPlayTheme(pageGlobals())) return null;
+
     // Try global JS objects first
-    // ponytail: `window as any` for CMS globals (doo_media, doo_player, doo_doclub)
-    const dooMedia = (window as any)?.doo_media;
-    const dooPlayer = (window as any)?.doo_player;
-    const dooDoclub = (window as any)?.doo_doclub;
+    const dooMedia = cmsGlobal<CmsMedia>('doo_media');
+    const dooPlayer = cmsGlobal<CmsMedia>('doo_player');
+    const dooDoclub = cmsGlobal<CmsMedia>('doo_doclub');
 
     // Check for movie/series data in doo_media
     if (dooMedia) {

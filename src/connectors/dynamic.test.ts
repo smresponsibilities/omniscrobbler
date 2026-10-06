@@ -1,36 +1,163 @@
 import { describe, it, expect } from 'vitest';
-import { dynamic, extractMetadata } from './dynamic';
+import {
+  dynamic,
+  extractMetadata,
+  matchesDynamicDomain,
+  readDynamicPage,
+  readDynamicState,
+} from './dynamic';
+import type { DocumentLike, VideoElementLike } from './generic-video';
 
-describe('Dynamic Connector', () => {
-  it('declares itself with id "dynamic" and kind "movie"', () => {
-    expect(dynamic.id).toBe('dynamic');
-    expect(dynamic.kind).toBe('movie');
+/** A page with an optional visible, long-running player. */
+function page(opts: { video?: boolean; ogTitle?: string } = {}): DocumentLike {
+  const videos: VideoElementLike[] = opts.video
+    ? [
+        {
+          duration: 1800,
+          currentTime: 450,
+          paused: false,
+          getBoundingClientRect: () => ({ width: 1280, height: 720 }),
+        },
+      ]
+    : [];
+  return {
+    title: 'Blade Runner 2049',
+    querySelector: (selector: string) =>
+      selector === 'meta[property="og:title"]' && opts.ogTitle
+        ? { getAttribute: () => opts.ogTitle as string }
+        : null,
+    querySelectorAll: (selector: string) => (selector === 'video' ? videos : []),
+  };
+}
+
+// A domain the connector actually claims; the domain list is data, not a wildcard.
+const MOVIE_PAGE = 'https://www.netflix.com/watch/123';
+
+describe('matchesDynamicDomain', () => {
+  it('matches a curated streaming domain', () => {
+    expect(matchesDynamicDomain('https://www.netflix.com/watch/123')).toBe(true);
+    expect(matchesDynamicDomain('https://fmovies.to/film/1')).toBe(true);
   });
 
-  it('has a read function', () => {
-    expect(typeof dynamic.read).toBe('function');
+  it('does not match an unrelated origin', () => {
+    expect(matchesDynamicDomain('https://example.com/watch/1')).toBe(false);
+    expect(matchesDynamicDomain('not a url')).toBe(false);
   });
+});
 
-  it('has match patterns from DYNAMIC_DOMAINS', () => {
-    expect(dynamic.matches).toBeDefined();
-    expect(Array.isArray(dynamic.matches)).toBe(true);
-  });
-
-  it('should detect dynamic domains', async () => {
-    const mockDomain = 'https://www.example-streaming-site.com/video/123';
-    const result = await dynamic.read(mockDomain);
-
-    expect(result).toBeDefined();
-    if (result) {
-      expect(result.url).toBe(mockDomain);
-    }
-  });
-
-  it('extracts metadata from HTML', () => {
+describe('extractMetadata', () => {
+  it('prefers JSON-LD over Open Graph', () => {
     const html =
       '<html><head><meta property="og:title" content="Test Title"><script type="application/ld+json">{ "name": "JSON-LD Title", "@type": "Movie" }</script></head></html>';
     const metadata = extractMetadata(html);
     expect(metadata).not.toBeNull();
     expect(metadata?.title).toBe('JSON-LD Title');
+  });
+
+  it('falls back to Open Graph, then to the title tag', () => {
+    expect(extractMetadata('<meta property="og:title" content="OG Title">')?.title).toBe(
+      'OG Title',
+    );
+    expect(extractMetadata('<title>Tag Title</title>')?.title).toBe('Tag Title');
+  });
+
+  it('returns null when the page says nothing', () => {
+    expect(extractMetadata('<html><body>hi</body></html>')).toBeNull();
+  });
+});
+
+describe('dynamic connector', () => {
+  it('declares itself with id "dynamic", kind "movie", and a non-empty domain list', () => {
+    expect(dynamic.id).toBe('dynamic');
+    expect(dynamic.kind).toBe('movie');
+    expect(dynamic.matches.length).toBeGreaterThan(0);
+    expect(typeof dynamic.read).toBe('function');
+  });
+
+  it('reads synchronously, as the Connector contract requires', () => {
+    // A promise here would be silently dropped by the content-script heartbeat loop.
+    expect(dynamic.read()).not.toBeInstanceOf(Promise);
+  });
+
+  it('claims each domain once', () => {
+    expect(new Set(dynamic.matches).size).toBe(dynamic.matches.length);
+  });
+});
+
+describe('readDynamicPage', () => {
+  it('reports real playback, because registering this connector retires the generic fallback', () => {
+    const state = readDynamicPage(page({ video: true }), MOVIE_PAGE, '', 1000);
+
+    expect(state).toMatchObject({
+      connectorId: 'dynamic',
+      rawTitle: 'Blade Runner 2049',
+      position: 450,
+      duration: 1800,
+      progress: 0.25,
+      paused: false,
+    });
+    // progress 0 here would mean the tracker never opens a session on any claimed domain.
+    expect(state?.progress).toBeGreaterThan(0);
+  });
+
+  it('falls back to identity-only metadata when the page has no player', () => {
+    const state = readDynamicPage(
+      page(),
+      MOVIE_PAGE,
+      '<meta property="og:title" content="Blade Runner 2049">',
+      1000,
+    );
+
+    expect(state).toMatchObject({ connectorId: 'dynamic', progress: 0, capturedAt: 1000 });
+  });
+
+  it('returns null on a domain the connector does not claim, even with a player', () => {
+    expect(readDynamicPage(page({ video: true }), 'https://example.com/watch/1', '', 0)).toBeNull();
+  });
+});
+
+describe('readDynamicState', () => {
+  it('returns null on a domain this connector does not claim', () => {
+    expect(
+      readDynamicState({ url: 'https://example.com/watch/1', html: '<title>X</title>' }),
+    ).toBeNull();
+  });
+
+  it('returns null instead of guessing a title the page did not provide', () => {
+    expect(readDynamicState({ url: MOVIE_PAGE, html: '<html></html>' })).toBeNull();
+  });
+
+  it('reads a movie title and its year from Open Graph', () => {
+    const state = readDynamicState({
+      url: MOVIE_PAGE,
+      html: '<meta property="og:title" content="Blade Runner 2049">',
+      now: 1000,
+    });
+    expect(state).toEqual({
+      connectorId: 'dynamic',
+      kind: 'movie',
+      url: MOVIE_PAGE,
+      rawTitle: 'Blade Runner 2049',
+      progress: 0,
+      paused: false,
+      capturedAt: 1000,
+    });
+  });
+
+  it('reads a JSON-LD episode as a show', () => {
+    const state = readDynamicState({
+      url: MOVIE_PAGE,
+      html: '<script type="application/ld+json">{"@type":"TVEpisode","name":"Pilot"}</script>',
+    });
+    expect(state?.kind).toBe('show');
+    expect(state?.rawTitle).toBe('Pilot');
+  });
+
+  it('trims surrounding whitespace out of the title', () => {
+    const state = readDynamicState({
+      url: MOVIE_PAGE,
+      html: '<meta property="og:title" content="  Spaced Out  ">',
+    });
+    expect(state?.rawTitle).toBe('Spaced Out');
   });
 });
