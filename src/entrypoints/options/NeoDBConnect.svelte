@@ -1,6 +1,5 @@
 <script lang="ts">
 import { browser } from 'wxt/browser';
-import { neodb } from '../../backends/neodb';
 
 let { onsuccess } = $props<{ onsuccess?: () => void }>();
 
@@ -22,9 +21,8 @@ async function registerApp(e: Event) {
   status = '';
 
   try {
-    // First, get the authorization URL by relying on the user to open it manually
-    // Actually, NeoDB uses OOB. So we need the user to authorize.
-    // But we need the clientId first!
+    // Client credentials first: NeoDB's OOB flow needs a registered client before it can
+    // show the user a code. Cache per instance, since ids are instance-local.
     const key = `backends:neodb:app:${instanceUrl}`;
     let cached = (await browser.storage.local.get(key))[key] as { clientId: string } | undefined;
 
@@ -70,9 +68,8 @@ async function connect(e: Event) {
   status = '';
 
   try {
-    // the neodb backend has exchangeCode which we can use or just implement here.
-    // Wait, neodb is typed as Backend, so we can't easily access exchangeCode unless we cast.
-    // Let's just exchange it here.
+    // The backend interface has no code-exchange step, so the OOB exchange happens here
+    // with the client registered a moment ago.
     const key = `backends:neodb:app:${instanceUrl}`;
     const app = (await browser.storage.local.get(key))[key] as {
       clientId: string;
@@ -111,71 +108,66 @@ async function connect(e: Event) {
 }
 </script>
 
-<div class="neodb-connect">
-  <h3>Connect to NeoDB</h3>
-
+<div class="connect-form">
   {#if !showCodeInput}
+    <p class="alert">
+      NeoDB is federated: enter the instance you use. A client is registered on it the first time,
+      then you paste back a one-time code.
+    </p>
     <form onsubmit={registerApp}>
-      <label>
+      <label class="field">
         Instance URL
         <input type="url" bind:value={instanceUrl} required disabled={loading} />
       </label>
 
-      <button type="submit" disabled={loading}>
-        {loading ? 'Registering...' : 'Get Authorization Code'}
+      <button class="primary" type="submit" disabled={loading}>
+        {loading ? 'Registering…' : 'Get authorization code'}
       </button>
     </form>
   {:else}
     <form onsubmit={connect}>
-      <label>
-        Authorization Code
+      <label class="field">
+        Authorization code
         <input type="text" bind:value={code} required disabled={loading} />
       </label>
 
-      <button type="submit" disabled={loading}>
-        {loading ? 'Connecting...' : 'Connect'}
-      </button>
+      <div class="row">
+        <button class="primary" type="submit" disabled={loading}>
+          {loading ? 'Connecting…' : 'Connect'}
+        </button>
 
-      <button
-        type="button"
-        class="secondary"
-        onclick={() => (showCodeInput = false)}
-        disabled={loading}
-      >
-        Cancel
-      </button>
+        <button
+          type="button"
+          class="ghost"
+          onclick={() => (showCodeInput = false)}
+          disabled={loading}
+        >
+          Cancel
+        </button>
+      </div>
     </form>
   {/if}
 
   {#if status}
-    <p class="status">{status}</p>
+    <p class="alert" role="status">{status}</p>
   {/if}
 </div>
 
 <style>
-.neodb-connect {
-  border: 1px solid #ccc;
-  padding: 1rem;
-  border-radius: 4px;
-  margin-bottom: 1rem;
+.connect-form {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
 }
 form {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  max-width: 300px;
+  max-width: 22rem;
+  margin-top: 0.6rem;
 }
-label {
+.row {
   display: flex;
-  flex-direction: column;
-  font-size: 0.9rem;
-}
-.status {
-  margin-top: 1rem;
-  font-weight: bold;
-}
-button.secondary {
-  background-color: #eee;
-  color: #333;
+  gap: 0.4rem;
 }
 </style>

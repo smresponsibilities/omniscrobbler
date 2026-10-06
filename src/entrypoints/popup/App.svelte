@@ -1,129 +1,92 @@
 <script lang="ts">
 import { browser } from 'wxt/browser';
 import { onMount } from 'svelte';
-import { get } from '../../core/storage';
-import Confirm from './Confirm.svelte';
+import { get, onLocalChange } from '../../core/storage';
+import { queueSummary, queuedEvents, type QueueSummary } from '../../core/queue';
 import { disableSite, enableSite, originPattern, trackedSites } from '../../core/site-toggle';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
+import Confirm from './Confirm.svelte';
+import PopupView from './PopupView.svelte';
 
+/**
+ * The popup's container: reads storage and the active tab, and hands the results to
+ * `PopupView`. All the markup and every decision it makes about wording live in the view, so
+ * nothing here has to be rendered to be tested.
+ */
 let session = $state<TrackerSession | null>(null);
 let history = $state<ScrobbleEvent[]>([]);
+let queue = $state<QueueSummary>({ pending: 0, failed: 0 });
 let pattern = $state<string | null>(null);
 let tracked = $state(false);
+let toggleNote = $state<string | null>(null);
+let syncing = $state(false);
+let syncNote = $state<string | null>(null);
 
-async function refreshSessionData() {
+async function refresh() {
   session = (await get('session')) ?? null;
-  const all = (await get('history')) ?? [];
-  history = all.slice(-10).reverse();
+  history = (await get('history')) ?? [];
+  queue = queueSummary(await queuedEvents());
 }
 
-onMount(async () => {
-  await refreshSessionData();
-  // The popup lives above the page; the active tab's origin drives the toggle.
-  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-  if (tab?.url) {
-    pattern = originPattern(tab.url);
-    tracked = (await trackedSites()).includes(pattern);
-  }
-  browser.storage.onChanged.addListener(refreshSessionData);
+onMount(() => {
+  void (async () => {
+    await refresh();
+    // The popup lives above the page; the active tab's origin drives the toggle.
+    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+    if (tab?.url) {
+      try {
+        pattern = originPattern(tab.url);
+        tracked = (await trackedSites()).includes(pattern);
+      } catch {
+        // An unparseable tab url (chrome://, about:) simply has no site to track.
+        pattern = null;
+      }
+    }
+  })();
+  // Registered synchronously, and removed when the popup unmounts, so no stale handler keeps
+  // reading storage after the popup is gone.
+  return onLocalChange(refresh);
 });
 
-function percent(progress: number): string {
-  return `${Math.round(progress * 100)}%`;
+async function setTracked(next: boolean) {
+  if (!pattern) return;
+  toggleNote = null;
+  if (next) {
+    tracked = await enableSite(pattern);
+    if (!tracked) toggleNote = 'Permission denied — nothing is tracked on this site.';
+  } else {
+    await disableSite(pattern);
+    tracked = false;
+  }
+}
+
+async function syncNow() {
+  syncing = true;
+  syncNote = null;
+  try {
+    await browser.runtime.sendMessage({ type: 'sync-now' });
+    syncNote = 'Queue drained.';
+  } catch {
+    syncNote = 'Background worker was asleep — it will retry on the next alarm.';
+  } finally {
+    syncing = false;
+    await refresh();
+  }
 }
 </script>
 
-<main>
-  {#if pattern}
-    <label class="toggle">
-      <input
-        type="checkbox"
-        checked={tracked}
-        onchange={async (event) => {
-          if (event.currentTarget.checked) {
-            tracked = await enableSite(pattern!);
-          } else {
-            await disableSite(pattern!);
-            tracked = false;
-          }
-        }}
-      />
-      Track this site
-    </label>
-  {/if}
-
-  {#if session}
-    <section>
-      <h2>Now playing</h2>
-      <p class="title">{session.rawTitle}</p>
-      {#if session.episode !== undefined}
-        <p class="meta">S{session.season ?? 1}E{session.episode}</p>
-      {:else if session.chapter !== undefined}
-        <p class="meta">Chapter {session.chapter}</p>
-      {/if}
-      <progress max={1} value={session.bestProgress}></progress>
-      <span class="meta">{percent(session.bestProgress)}</span>
-    </section>
-  {:else}
-    <section><p class="meta">Nothing playing.</p></section>
-  {/if}
-
-  <section>
-    <h2>Recent</h2>
-    {#if history.length === 0}
-      <p class="meta">No scrobbles yet.</p>
-    {:else}
-      <ul>
-        {#each history as event (event.id)}
-          <li>
-            {event.state.rawTitle}
-            <span class="meta">{percent(event.state.progress)}</span>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-  </section>
+<PopupView
+  {session}
+  {history}
+  {queue}
+  {pattern}
+  {tracked}
+  {toggleNote}
+  {syncing}
+  {syncNote}
+  onToggle={setTracked}
+  onSync={syncNow}
+  onOpenOptions={() => browser.runtime.openOptionsPage()}
+>
   <Confirm />
-</main>
-
-<style>
-main {
-  min-width: 300px;
-  padding: 0.75rem;
-  font-family: system-ui, sans-serif;
-}
-h2 {
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #666;
-  margin: 0.5rem 0 0.25rem;
-}
-.toggle {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-weight: 600;
-}
-.title {
-  margin: 0;
-  font-weight: 600;
-}
-.meta {
-  color: #666;
-  font-size: 0.8rem;
-}
-progress {
-  width: 100%;
-}
-ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-li {
-  display: flex;
-  justify-content: space-between;
-  padding: 0.15rem 0;
-}
-</style>
+</PopupView>

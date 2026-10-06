@@ -2,41 +2,34 @@
 import { onMount } from 'svelte';
 import {
   deleteRule,
-  effectiveRules,
   moveRule,
-  parseRule,
+  previewRules,
   saveRule,
+  userRules,
   type RuleInput,
 } from '../../core/rules-editor';
-import type { CleanRule } from '../../core/resolver/clean';
+import { defaultRules, type CleanRule } from '../../core/resolver/clean';
+import { blocklist, formatList, parseList } from '../../core/blocklist';
+import { get, set } from '../../core/storage';
 
 let rules = $state<CleanRule[]>([]);
 // Editor row: raw strings, so an invalid pattern can be shown inline instead of thrown.
 let draft = $state<RuleInput>({ name: '', source: '', replacement: '' });
 let draftError = $state<string | undefined>();
 let sample = $state('Anime Z - Episode 12 [1080p] - Watch Online');
-let previewError = $state<string | undefined>();
+let saved = $state('');
+
+// Blocklist (CS-071): one entry per line, matched as a case-insensitive substring of the page
+// title, or as a host / match pattern for the site.
+let blockedTitles = $state('');
+let blockedSites = $state('');
+let blockedSaved = $state('');
+
+// The preview runs the same cleanTitle chain the resolver uses, draft included.
+const preview = $derived(previewRules(sample, rules, draft));
 
 async function refresh() {
-  rules = await effectiveRules();
-  preview();
-}
-
-function preview() {
-  previewError = undefined;
-  try {
-    // Compile the draft against the current chain so the user sees exactly what will run.
-    const parsed = parseRule(draft);
-    if (parsed.error) throw new Error(parsed.error);
-    const chain = [...rules];
-    if (parsed.rule) chain.push(parsed.rule);
-    let result: string = sample;
-    for (const rule of chain) result = result.replace(rule.pattern, rule.replacement);
-    return result.replace(/\s{2,}/g, ' ').trim();
-  } catch (error) {
-    previewError = error instanceof Error ? error.message : String(error);
-    return sample;
-  }
+  rules = await userRules();
 }
 
 async function add() {
@@ -46,83 +39,264 @@ async function add() {
     return;
   }
   draftError = undefined;
+  saved = `Saved “${draft.name}”. It applies to the next scrobble, no reload needed.`;
   draft = { name: '', source: '', replacement: '' };
   await refresh();
 }
 
-onMount(refresh);
+async function toggle(rule: CleanRule) {
+  await saveRule({
+    name: rule.name,
+    source: rule.pattern.source,
+    flags: rule.pattern.flags,
+    replacement: rule.replacement,
+    enabled: !rule.enabled,
+  });
+  await refresh();
+}
+
+async function remove(name: string) {
+  await deleteRule(name);
+  await refresh();
+}
+
+function move(name: string, direction: number) {
+  void moveRule(name, direction).then(refresh);
+}
+
+async function loadBlocklist() {
+  const list = await blocklist();
+  blockedTitles = formatList(list.titles);
+  blockedSites = formatList(list.sites);
+}
+
+async function saveBlocklist() {
+  const settings = ((await get('settings')) ?? {}) as Record<string, unknown>;
+  await set('settings', {
+    ...settings,
+    blocklist: { titles: parseList(blockedTitles), sites: parseList(blockedSites) },
+  });
+  blockedSaved = 'Saved. Blocked pages are never recorded, not even locally.';
+}
+
+onMount(() => {
+  void refresh();
+  void loadBlocklist();
+});
 </script>
 
-<section>
+<section class="card">
   <h2>Cleanup rules</h2>
-
-  <input placeholder="Sample title" bind:value={sample} oninput={preview} />
-  <p class="preview">
-    → <code>{preview()}</code>
-    {#if previewError}<span class="error">{previewError}</span>{/if}
+  <p class="muted">
+    A raw page title is cleaned before it is searched. Rules run top to bottom; your rules run after
+    the built-in ones, so they can fix anything the defaults miss.
   </p>
 
-  <ul>
-    {#each rules as rule, index (rule.name)}
-      <li>
-        <code>{String(rule.pattern)}</code> → “{rule.replacement || '∅'}”
-        {#if !rule.enabled}<span class="meta">(disabled)</span>{/if}
-        <button
-          title="Move up"
-          disabled={index === 0}
-          onclick={() => moveRule(rule.name, -1).then(refresh)}>↑</button
-        >
-        <button onclick={() => deleteRule(rule.name).then(refresh)}>Delete</button>
-      </li>
-    {/each}
-  </ul>
+  <label class="field sample">
+    Try a title
+    <input type="text" bind:value={sample} />
+  </label>
+  <p class="preview">
+    Result: <code>{preview.text}</code>
+    {#if preview.error}<span class="error">{preview.error}</span>{/if}
+  </p>
 
-  <h3>Add rule</h3>
-  <input placeholder="Name" bind:value={draft.name} />
-  <input placeholder="Regex, e.g. \s*-\s*now streaming$" bind:value={draft.source} />
-  <input placeholder="Replacement (usually empty)" bind:value={draft.replacement} />
-  {#if draftError}<p class="error">{draftError}</p>{/if}
-  <button disabled={!draft.name || !draft.source} onclick={add}>Save rule</button>
+  <h3>Your rules</h3>
+  {#if rules.length === 0}
+    <p class="empty">No custom rules yet. Add one below when a title keeps coming out wrong.</p>
+  {:else}
+    <ul>
+      {#each rules as rule, index (rule.name)}
+        <li>
+          <label class="toggle">
+            <input
+              type="checkbox"
+              checked={rule.enabled}
+              aria-label="Enable {rule.name}"
+              onchange={() => toggle(rule)}
+            />
+            <span class="name">{rule.name}</span>
+          </label>
+          <code class="pattern">{String(rule.pattern)}</code>
+          <span class="muted">→ {rule.replacement || '(nothing)'}</span>
+          <span class="actions">
+            <button
+              class="ghost"
+              title="Move up"
+              aria-label="Move {rule.name} up"
+              disabled={index === 0}
+              onclick={() => move(rule.name, -1)}
+            >
+              ↑
+            </button>
+            <button
+              class="ghost"
+              title="Move down"
+              aria-label="Move {rule.name} down"
+              disabled={index === rules.length - 1}
+              onclick={() => move(rule.name, 1)}
+            >
+              ↓
+            </button>
+            <button class="ghost" aria-label="Delete {rule.name}" onclick={() => remove(rule.name)}>
+              ✕
+            </button>
+          </span>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+
+  <h3>Add a rule</h3>
+  <div class="form">
+    <label class="field">
+      Name
+      <input type="text" placeholder="My rule" bind:value={draft.name} />
+    </label>
+    <label class="field">
+      Pattern (regular expression)
+      <input type="text" placeholder="\\s*-\\s*now streaming$" bind:value={draft.source} />
+    </label>
+    <label class="field">
+      Replace with
+      <input type="text" placeholder="(usually empty)" bind:value={draft.replacement} />
+    </label>
+    <label class="field flags">
+      Flags
+      <input type="text" placeholder="i" bind:value={draft.flags} />
+    </label>
+  </div>
+  {#if draftError}
+    <p class="alert danger" role="alert">{draftError}</p>
+  {/if}
+  <button class="primary" disabled={!draft.name || !draft.source} onclick={add}>Save rule</button>
+  {#if saved}
+    <p class="alert" role="status">{saved}</p>
+  {/if}
+
+  <details>
+    <summary class="muted">{defaultRules.length} built-in rules</summary>
+    <ul>
+      {#each defaultRules as rule (rule.name)}
+        <li>
+          <span class="name">{rule.name}</span>
+          <code class="pattern">{String(rule.pattern)}</code>
+        </li>
+      {/each}
+    </ul>
+  </details>
+</section>
+
+<section class="card">
+  <h2>Blocked titles and sites</h2>
+  <p class="muted">
+    Anything matching a line here is never scrobbled: no local history entry, no service call, no
+    session opened. A title line matches any part of the page title; a site line is a hostname such
+    as <code>twitch.tv</code> (subdomains included) or a pattern such as
+    <code>*://*.youtube.com/*</code>. This controls what is recorded only — nothing is muted or
+    skipped for you.
+  </p>
+
+  <div class="form">
+    <label class="field">
+      Titles (one per line)
+      <textarea rows="4" placeholder="Trailer" bind:value={blockedTitles}></textarea>
+    </label>
+    <label class="field">
+      Sites (one per line)
+      <textarea rows="4" placeholder="twitch.tv" bind:value={blockedSites}></textarea>
+    </label>
+  </div>
+
+  <button class="primary" onclick={saveBlocklist}>Save blocklist</button>
+  {#if blockedSaved}
+    <p class="alert" role="status">{blockedSaved}</p>
+  {/if}
 </section>
 
 <style>
-section {
-  margin-top: 1.5rem;
+p {
+  margin: 0.4rem 0;
 }
-h2,
+
 h3 {
-  font-size: 0.85rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #666;
+  margin: 1rem 0 0.4rem;
+  font-size: 0.8rem;
 }
-input {
-  display: block;
-  width: 100%;
-  margin-bottom: 0.35rem;
-  padding: 0.3rem;
+
+.sample {
+  margin-top: 0.6rem;
 }
+
 .preview {
-  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
 }
-code {
-  background: #f4f4f4;
-  padding: 0 0.25rem;
+
+.form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
 }
+
+.form .flags {
+  max-width: 6rem;
+}
+
 ul {
   list-style: none;
   padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
 }
+
 li {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.2rem 0;
+  padding: 0.3rem 0;
+  border-top: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
-.meta,
-.error {
-  color: #b00;
-  font-size: 0.8rem;
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+
+.toggle input {
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+
+.name {
+  font-weight: 550;
+  min-width: 7rem;
+}
+
+.pattern {
+  font-size: 0.75rem;
+}
+
+.actions {
+  margin-left: auto;
+  display: flex;
+  gap: 0.1rem;
+}
+
+.error,
+.alert.danger {
+  color: var(--danger);
+}
+
+details {
+  margin-top: 1rem;
+}
+
+summary {
+  cursor: pointer;
 }
 </style>

@@ -1,154 +1,123 @@
 <script lang="ts">
 import { onMount } from 'svelte';
-import { connectors } from '../../connectors';
-import { enableSite, disableSite, trackedSites } from '../../core/site-toggle';
-import type { Connector } from '../../types';
+import {
+  DEFAULT_TAB,
+  OPTIONS_TABS,
+  hashForTab,
+  tabFromHash,
+  type TabId,
+} from '../../ui/navigation';
 import Sites from './Sites.svelte';
 import History from './History.svelte';
+import Stats from './Stats.svelte';
 import Accounts from './Accounts.svelte';
 import Rules from './Rules.svelte';
-import { exportStore, importStore, type BackupFile } from '../../core/backup';
+import Ai from './Ai.svelte';
+import Backup from './Backup.svelte';
 
-// The two generic fallbacks are not opt-in sites; only curated site connectors list here.
-const curated: Connector[] = connectors.filter(
-  (connector) => connector.id !== 'generic-video' && connector.id !== 'generic-reading',
-);
+// The hash is the router: a reload, the back button, and a shared link all land on the
+// same tab without any extra state to keep in sync.
+let tab = $state<TabId>(tabFromHash(location.hash));
 
-let enabled = $state<Record<string, boolean>>({});
-
-async function refresh() {
-  const registered = await trackedSites();
-  enabled = Object.fromEntries(
-    curated.map((connector) => [
-      connector.id,
-      connector.matches.some((pattern) => registered.includes(pattern)),
-    ]),
-  );
-}
-
-onMount(refresh);
-
-async function downloadBackup() {
-  const backup = await exportStore();
-  const url = URL.createObjectURL(
-    new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }),
-  );
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `content-scrobbler-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
-async function uploadBackup(file: File) {
-  const backup = JSON.parse(await file.text()) as BackupFile;
-  try {
-    await importStore(backup);
-    await refresh();
-  } catch (error) {
-    alert(`Import failed: ${(error as Error).message}`);
-  }
-}
+onMount(() => {
+  if (!location.hash) location.hash = hashForTab(DEFAULT_TAB);
+  const onHashChange = () => (tab = tabFromHash(location.hash));
+  window.addEventListener('hashchange', onHashChange);
+  return () => window.removeEventListener('hashchange', onHashChange);
+});
 </script>
 
-<main>
-  <h1>Content Scrobbler</h1>
-
-  <section>
-    <h2>Connectors</h2>
-    {#if curated.length === 0}
-      <p class="empty">
-        No site connectors yet — the generic video and reading detectors work everywhere once you
-        track a site.
+<div class="page">
+  <header>
+    <div>
+      <h1>Content Scrobbler</h1>
+      <p class="muted">
+        Local-first: every scrobble is written to this browser first and only then sent to the
+        services you connected.
       </p>
+    </div>
+  </header>
+
+  <nav aria-label="Settings sections">
+    {#each OPTIONS_TABS as item (item.id)}
+      <a
+        href={hashForTab(item.id)}
+        class:active={tab === item.id}
+        aria-current={tab === item.id ? 'page' : undefined}
+      >
+        {item.label}
+      </a>
+    {/each}
+  </nav>
+
+  <div class="panel">
+    {#if tab === 'sites'}
+      <Sites />
+    {:else if tab === 'accounts'}
+      <Accounts />
+    {:else if tab === 'rules'}
+      <Rules />
+    {:else if tab === 'history'}
+      <History />
+    {:else if tab === 'stats'}
+      <Stats />
+    {:else if tab === 'ai'}
+      <Ai />
     {:else}
-      <ul>
-        {#each curated as connector (connector.id)}
-          <li>
-            <label>
-              <input
-                type="checkbox"
-                checked={enabled[connector.id]}
-                onchange={async (event) => {
-                  if (event.currentTarget.checked) {
-                    await Promise.all(connector.matches.map((pattern) => enableSite(pattern)));
-                  } else {
-                    await Promise.all(connector.matches.map((pattern) => disableSite(pattern)));
-                  }
-                  await refresh();
-                }}
-              />
-              {connector.id}
-            </label>
-            <span class="meta">{connector.matches.join(', ')}</span>
-          </li>
-        {/each}
-      </ul>
+      <Backup />
     {/if}
-  </section>
-
-  <section>
-    <h2>Backup</h2>
-    <p class="meta">
-      Export or restore your entire local history. Import merges by entry id and never overwrites
-      newer local data.
-    </p>
-    <button onclick={downloadBackup}>Export…</button>
-    <label class="file">
-      <input
-        type="file"
-        accept="application/json,.json"
-        style="display:none"
-        onchange={(event) => {
-          const file = event.currentTarget.files?.[0];
-          if (file) void uploadBackup(file);
-          event.currentTarget.value = '';
-        }}
-      />
-      Import…
-    </label>
-  </section>
-
-  <Sites />
-  <History />
-  <Accounts />
-  <Rules />
-</main>
+  </div>
+</div>
 
 <style>
-main {
-  max-width: 560px;
+.page {
+  max-width: 720px;
   margin: 0 auto;
-  padding: 1rem;
-  font-family: system-ui, sans-serif;
+  padding: 1.25rem 1rem 3rem;
 }
-h2 {
-  font-size: 0.85rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #666;
-}
-ul {
-  list-style: none;
-  padding: 0;
-}
-li {
+
+header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.25rem 0;
+  gap: 1rem;
+  align-items: baseline;
 }
-.empty {
-  color: #666;
+
+header p {
+  margin: 0.25rem 0 0;
 }
-.meta {
-  color: #888;
-  font-size: 0.8rem;
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 1rem 0;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
 }
-.file {
-  display: inline-block;
-  cursor: pointer;
-  margin-left: 0.5rem;
+
+nav a {
+  text-decoration: none;
+  color: var(--muted);
+  font-weight: 550;
+  font-size: 0.85rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+}
+
+nav a:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+nav a.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
 }
 </style>

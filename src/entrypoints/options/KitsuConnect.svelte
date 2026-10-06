@@ -57,58 +57,47 @@ async function connect(e: Event) {
 }
 </script>
 
-<div class="kitsu-connect">
-  <h3>Connect to Kitsu</h3>
-  <p class="warning">
-    This form sends your credentials directly and securely to kitsu.io to obtain an access token.
-    Your password is never stored or logged anywhere.
+<div class="connect-form">
+  <p class="alert">
+    This form sends your credentials straight to kitsu.io to obtain an access token. They are never
+    stored or logged anywhere else.
   </p>
 
   <form onsubmit={connect}>
-    <label>
+    <label class="field">
       Email
       <input type="email" bind:value={email} required disabled={loading} />
     </label>
 
-    <label>
+    <label class="field">
       Password
       <input type="password" bind:value={password} required disabled={loading} />
     </label>
 
-    <button type="submit" disabled={loading}>
-      {loading ? 'Connecting...' : 'Connect'}
+    <button class="primary" type="submit" disabled={loading}>
+      {loading ? 'Connecting…' : 'Connect'}
     </button>
   </form>
 
   {#if status}
-    <p class="status">{status}</p>
+    <p class="alert" role="status">{status}</p>
   {/if}
 </div>
 
 <style>
-.kitsu-connect {
-  border: 1px solid #ccc;
-  padding: 1rem;
-  border-radius: 4px;
-  margin-bottom: 1rem;
-}
-.warning {
-  font-size: 0.9rem;
-  color: #666;
+.connect-form {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
 }
 form {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  max-width: 300px;
+  max-width: 20rem;
+  margin-top: 0.6rem;
 }
-label {
-  display: flex;
-  flex-direction: column;
-  font-size: 0.9rem;
-}
-.status {
-  margin-top: 1rem;
-  font-weight: bold;
+button {
+  align-self: flex-start;
 }
 </style>

@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { weeklyCounts, monthlyCounts, topTitles, dailyCounts } from './stats';
+import { barHeights, weeklyCounts, monthlyCounts, topTitles, dailyCounts } from './stats';
+
+describe('barHeights', () => {
+  it('scales bars proportionally to the busiest bucket', () => {
+    expect(barHeights([1, 2, 4], 100, 4)).toEqual([25, 50, 100]);
+  });
+
+  it('gives an empty bucket the minimum height instead of zero', () => {
+    expect(barHeights([0, 4], 100, 4)).toEqual([4, 100]);
+  });
+
+  it('does not blow up on an all-zero or empty series', () => {
+    expect(barHeights([0, 0], 100, 4)).toEqual([4, 4]);
+    expect(barHeights([], 100, 4)).toEqual([]);
+  });
+});
 
 function event(title: string, createdAt: number): import('../../types').ScrobbleEvent {
   return {
@@ -38,10 +53,10 @@ describe('weeklyCounts', () => {
     const result = weeklyCounts(events, 4);
     expect(result).toHaveLength(4);
     // Oldest first: 3 weeks ago, 2 weeks ago, 1 week ago, this week
-    expect(result[0].count).toBe(1); // 3 weeks ago
-    expect(result[1].count).toBe(1); // 2 weeks ago
-    expect(result[2].count).toBe(1); // 1 week ago
-    expect(result[3].count).toBe(1); // this week
+    expect(result[0]?.count).toBe(1); // 3 weeks ago
+    expect(result[1]?.count).toBe(1); // 2 weeks ago
+    expect(result[2]?.count).toBe(1); // 1 week ago
+    expect(result[3]?.count).toBe(1); // this week
   });
 });
 
@@ -53,8 +68,8 @@ describe('monthlyCounts', () => {
     const result = monthlyCounts(events, 2);
     expect(result).toHaveLength(2);
     // Oldest first: last month, this month
-    expect(result[0].count).toBe(1);
-    expect(result[1].count).toBe(1);
+    expect(result[0]?.count).toBe(1);
+    expect(result[1]?.count).toBe(1);
   });
 });
 
@@ -69,10 +84,10 @@ describe('topTitles', () => {
 
     const result = topTitles(events, 5);
     expect(result).toHaveLength(2);
-    expect(result[0].title).toBe('Movie A');
-    expect(result[0].count).toBe(2);
-    expect(result[1].title).toBe('Movie B');
-    expect(result[1].count).toBe(1);
+    expect(result[0]?.title).toBe('Movie A');
+    expect(result[0]?.count).toBe(2);
+    expect(result[1]?.title).toBe('Movie B');
+    expect(result[1]?.count).toBe(1);
   });
 });
 
@@ -87,11 +102,11 @@ describe('dailyCounts', () => {
     const result = dailyCounts(events, 3);
     expect(result).toHaveLength(3);
     // Oldest first: 2 days ago, 1 day ago, today
-    expect(result[0].count).toBe(1);
-    expect(result[0].fill).toBe('#ffeda0'); // count=1
-    expect(result[1].count).toBe(1);
-    expect(result[1].fill).toBe('#ffeda0');
-    expect(result[2].count).toBe(1);
-    expect(result[2].fill).toBe('#ffeda0');
+    expect(result[0]?.count).toBe(1);
+    expect(result[0]?.fill).toBe('#ffeda0'); // count=1
+    expect(result[1]?.count).toBe(1);
+    expect(result[1]?.fill).toBe('#ffeda0');
+    expect(result[2]?.count).toBe(1);
+    expect(result[2]?.fill).toBe('#ffeda0');
   });
 });

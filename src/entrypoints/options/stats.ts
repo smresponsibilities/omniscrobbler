@@ -34,6 +34,17 @@ export function colorForCount(count: number): string {
   return '#e53935';
 }
 
+/**
+ * Bar heights for a plain-SVG chart, scaled against the busiest bucket so a quiet window
+ * is still readable. An empty bucket keeps the minimum height (a visible zero), never 0.
+ */
+export function barHeights(counts: readonly number[], maxHeight: number, minHeight = 4): number[] {
+  if (counts.length === 0) return [];
+  const peak = Math.max(...counts);
+  if (peak <= 0) return counts.map(() => minHeight);
+  return counts.map((count) => Math.max(minHeight, Math.round((count / peak) * maxHeight)));
+}
+
 export function weeklyCounts(events: ScrobbleEvent[], weeks = 12): WeekCount[] {
   // Generate the last N week-starts (oldest first) using UTC
   const today = startOfWeek(new Date());
@@ -86,12 +97,10 @@ export function topTitles(events: ScrobbleEvent[], limit = 10): TitleCount[] {
     const title = event.state.rawTitle;
     result.set(title, (result.get(title) ?? 0) + 1);
   }
-  const sorted = Array.from(result.entries()).sort((a, b) => b[1] - a[1]);
-  const out: TitleCount[] = [];
-  for (let i = 0; i < limit && i < sorted.length; i++) {
-    out.push({ title: sorted[i][0], count: sorted[i][1] });
-  }
-  return out;
+  return Array.from(result.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([title, count]) => ({ title, count }));
 }
 
 export function dailyCounts(events: ScrobbleEvent[], days = 84): DayCount[] {
@@ -114,11 +123,8 @@ export function dailyCounts(events: ScrobbleEvent[], days = 84): DayCount[] {
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
 
-  const out: DayCount[] = [];
-  for (let i = 0; i < days; i++) {
-    const dk = dayKeys[i];
-    const count = counts.get(dk) ?? 0;
-    out.push({ date: dk, count, fill: colorForCount(count) });
-  }
-  return out;
+  return dayKeys.map((date) => {
+    const count = counts.get(date) ?? 0;
+    return { date, count, fill: colorForCount(count) };
+  });
 }

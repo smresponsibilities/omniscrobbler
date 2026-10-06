@@ -1,0 +1,84 @@
+import type { MediaKind, MediaState, ScrobbleEvent } from '../types';
+
+/**
+ * Display formatting shared by the popup and the options page. Everything here is pure so
+ * the components stay markup-only and the wording stays identical in both surfaces.
+ */
+
+/** Clamp a 0..1 progress value to a whole percent. NaN (a half-read player) reads as 0%. */
+export function formatPercent(progress: number): string {
+  if (!Number.isFinite(progress)) return '0%';
+  const clamped = Math.min(1, Math.max(0, progress));
+  return `${Math.round(clamped * 100)}%`;
+}
+
+/** Seconds to a compact "45s" / "10m" / "1h 24m". Empty when the duration is unusable. */
+export function formatDuration(seconds?: number): string {
+  if (seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return '';
+  const total = Math.floor(seconds);
+  if (total < 60) return `${total}s`;
+  if (total < 3600) return `${Math.floor(total / 60)}m`;
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
+}
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/**
+ * "just now", "5 min ago", "3 h ago", "2 d ago", then an absolute date past a week. A
+ * timestamp in the future (clock skew between the writer and this page) reads as "just now"
+ * rather than as a negative age.
+ */
+export function formatRelativeTime(at: number, now: number = Date.now()): string {
+  const elapsed = now - at;
+  if (elapsed < MINUTE) return 'just now';
+  if (elapsed < HOUR) return `${Math.floor(elapsed / MINUTE)} min ago`;
+  if (elapsed < DAY) return `${Math.floor(elapsed / HOUR)} h ago`;
+  if (elapsed < 7 * DAY) return `${Math.floor(elapsed / DAY)} d ago`;
+  return new Date(at).toLocaleDateString();
+}
+
+type LabeledState = Pick<MediaState, 'kind'> &
+  Partial<Pick<MediaState, 'season' | 'episode' | 'chapter' | 'volume'>>;
+
+/**
+ * The one-line "where in the series am I" badge: "S2E5" for episodes, "Chapter 12.5" for
+ * reading, optionally prefixed with a volume. Null when the kind has no position to name.
+ */
+export function mediaLabel(state: LabeledState): string | null {
+  if (state.episode !== undefined) {
+    return `S${state.season ?? 1}E${state.episode}`;
+  }
+  if (state.chapter !== undefined) {
+    const chapter = `Chapter ${state.chapter}`;
+    return state.volume !== undefined ? `Vol ${state.volume} · ${chapter}` : chapter;
+  }
+  return null;
+}
+
+const KIND_LABELS: Record<MediaKind, string> = {
+  movie: 'Movie',
+  show: 'Series',
+  anime: 'Anime',
+  manga: 'Manga',
+  novel: 'Novel',
+};
+
+export function kindLabel(kind: MediaKind): string {
+  return KIND_LABELS[kind];
+}
+
+const STATUS_LABELS: Record<ScrobbleEvent['status'], string> = {
+  pending: 'Pending',
+  'needs-confirmation': 'Needs review',
+  queued: 'Queued',
+  sent: 'Sent',
+  failed: 'Failed',
+};
+
+export function statusLabel(status: ScrobbleEvent['status']): string {
+  return STATUS_LABELS[status];
+}

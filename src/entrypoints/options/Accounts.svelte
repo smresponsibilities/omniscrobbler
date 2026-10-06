@@ -3,20 +3,26 @@ import { onMount } from 'svelte';
 import { get } from '../../core/storage';
 import { accountRows, type AccountRow } from '../../core/account-state';
 import { registry } from '../../backends';
-import type { ScrobbleEvent } from '../../types';
+import { connectorLabel } from '../../ui/connector-groups';
+import { formatRelativeTime, kindLabel } from '../../ui/format';
 import KitsuConnect from './KitsuConnect.svelte';
 import NeoDBConnect from './NeoDBConnect.svelte';
 
+// Backends whose connect flow needs its own form instead of a single button.
+const INLINE_FORMS = new Set(['kitsu', 'neodb']);
+
 let rows = $state<AccountRow[]>([]);
 let busy = $state<string | null>(null);
+let openForm = $state<string | null>(null);
 
 async function refresh() {
   const history = (await get('history')) ?? [];
   rows = await accountRows(registry, history);
 }
 
-function row(id: string): AccountRow {
-  return rows.find((r) => r.id === id)!;
+function supports(id: string): string {
+  const backend = registry.find((entry) => entry.id === id);
+  return (backend?.supports ?? []).map(kindLabel).join(', ');
 }
 
 async function connect(id: string) {
@@ -25,12 +31,15 @@ async function connect(id: string) {
     await registry.find((backend) => backend.id === id)?.connect();
   } catch (error) {
     // Surface the failure instead of leaving a stale connected badge.
-    rows = rows.map((r) =>
-      r.id === id ? { ...r, lastError: error instanceof Error ? error.message : String(error) } : r,
+    rows = rows.map((row) =>
+      row.id === id
+        ? { ...row, lastError: error instanceof Error ? error.message : String(error) }
+        : row,
     );
+  } finally {
+    busy = null;
+    await refresh();
   }
-  busy = null;
-  await refresh();
 }
 
 async function disconnect(id: string) {
@@ -43,55 +52,65 @@ async function disconnect(id: string) {
   }
 }
 
-function when(timestamp?: number): string {
-  return timestamp ? new Date(timestamp).toLocaleString() : 'never';
-}
-
 onMount(refresh);
 </script>
 
-<section>
+<section class="card">
   <h2>Accounts</h2>
+  <p class="muted">
+    Nothing leaves this browser until you connect a service. Disconnecting removes the stored token;
+    your local history is untouched.
+  </p>
+
   {#if rows.length === 0}
     <p class="empty">No backends registered.</p>
   {:else}
     <ul>
       {#each rows as entry (entry.id)}
         <li>
-          <span class="name">{entry.id}</span>
-          <span class="state" class:connected={entry.connected}>
+          <div class="head">
+            <span class="name">{connectorLabel(entry.id)}</span>
+            <span class="badge" class:ok={entry.connected}>
+              {entry.connected ? (entry.accountName ?? 'connected') : 'not connected'}
+            </span>
+            <span class="muted supports">{supports(entry.id)}</span>
+            <span class="muted">
+              {entry.lastDeliveryAt
+                ? `last delivery ${formatRelativeTime(entry.lastDeliveryAt)}`
+                : 'no deliveries yet'}
+            </span>
             {#if entry.connected}
-              {entry.accountName ?? 'connected'}
+              <button disabled={busy === entry.id} onclick={() => disconnect(entry.id)}>
+                Disconnect
+              </button>
+            {:else if !INLINE_FORMS.has(entry.id)}
+              <button
+                class="primary"
+                disabled={busy === entry.id}
+                onclick={() => connect(entry.id)}
+              >
+                Connect
+              </button>
             {:else}
-              not connected
+              <button
+                disabled={busy === entry.id}
+                onclick={() => (openForm = openForm === entry.id ? null : entry.id)}
+              >
+                {openForm === entry.id ? 'Cancel' : 'Connect'}
+              </button>
             {/if}
-          </span>
-          <span class="meta">last delivery: {when(entry.lastDeliveryAt)}</span>
+          </div>
+
           {#if entry.lastError && !entry.connected}
-            <span class="error" title={entry.lastError}>error</span>
+            <p class="alert danger" role="alert">{entry.lastError}</p>
           {:else if entry.lastError}
-            <span class="meta error" title={entry.lastError}>{entry.lastError}</span>
+            <p class="alert" role="status">{entry.lastError}</p>
           {/if}
-          {#if entry.connected}
-            <button disabled={busy === entry.id} onclick={() => disconnect(entry.id)}>
-              Disconnect
-            </button>
-          {:else if entry.id === 'kitsu'}
-            <div class="kitsu-container">
-              <KitsuConnect onsuccess={refresh} />
-            </div>
-          {:else if entry.id === 'neodb'}
-            <div class="neodb-container">
-              <NeoDBConnect onsuccess={refresh} />
-            </div>
-          {:else}
-            <button
-              disabled={busy === entry.id}
-              hidden={!['trakt', 'anilist', 'simkl', 'mal'].includes(entry.id)}
-              onclick={() => connect(entry.id)}
-            >
-              Connect
-            </button>
+
+          {#if !entry.connected && openForm === 'kitsu'}
+            <KitsuConnect onsuccess={refresh} />
+          {:else if !entry.connected && openForm === 'neodb'}
+            <NeoDBConnect onsuccess={refresh} />
           {/if}
         </li>
       {/each}
@@ -100,43 +119,38 @@ onMount(refresh);
 </section>
 
 <style>
-section {
-  margin-top: 1.5rem;
+p {
+  margin: 0.4rem 0 0;
 }
-h2 {
-  font-size: 0.85rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #666;
-}
+
 ul {
   list-style: none;
   padding: 0;
+  margin: 0.5rem 0 0;
 }
+
 li {
+  border-top: 1px solid var(--border);
+  padding: 0.6rem 0;
+}
+
+li:first-child {
+  border-top: none;
+}
+
+.head {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.3rem 0;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
+
 .name {
-  font-weight: 600;
-  min-width: 5rem;
+  font-weight: 650;
+  min-width: 6.5rem;
 }
-.state.connected {
-  color: #2a7;
-}
-.state:not(.connected) {
-  color: #999;
-}
-.meta,
-.empty {
-  color: #888;
-  font-size: 0.8rem;
-}
-.error {
-  color: #b00;
-  font-size: 0.8rem;
-  cursor: help;
+
+.supports {
+  margin-left: auto;
 }
 </style>

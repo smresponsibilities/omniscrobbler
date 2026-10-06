@@ -69,9 +69,14 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
 export default defineContentScript({
   registration: 'runtime',
   main() {
-    // The structural cast keeps DOM types out of the registry module; document satisfies
-    // this shape at runtime.
-    const connector = pickConnector(location.href, document as unknown as DocumentLike);
+    // The structural casts keep DOM types out of the registry module; document and window
+    // satisfy these shapes at runtime. window is what a CMS theme announces itself on.
+    const connector = pickConnector(
+      location.href,
+      document as unknown as DocumentLike,
+      undefined,
+      window as unknown as Record<string, unknown>,
+    );
     if (!connector) return;
     startHeartbeats({
       connector,

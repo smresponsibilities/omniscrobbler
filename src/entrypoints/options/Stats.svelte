@@ -1,126 +1,209 @@
 <script lang="ts">
 import { onMount } from 'svelte';
-import { browser } from 'wxt/browser';
-import { get } from '../../core/storage';
+import { get, onLocalChange } from '../../core/storage';
 import type { ScrobbleEvent } from '../../types';
-import {
-  weeklyCounts,
-  monthlyCounts,
-  topTitles,
-  dailyCounts,
-  type WeekCount,
-  type MonthCount,
-  type TitleCount,
-  type DayCount,
-} from './stats';
+import { barHeights, dailyCounts, monthlyCounts, topTitles, weeklyCounts } from './stats';
+
+const WEEK_BARS = 12;
+const MONTH_BARS = 12;
+const HEATMAP_DAYS = 84;
 
 let events = $state<ScrobbleEvent[]>([]);
-let weekly = $derived<WeekCount[]>(weeklyCounts(events, 12));
-let monthly = $derived<MonthCount[]>(monthlyCounts(events, 12));
-let top = $derived<TitleCount[]>(topTitles(events, 10));
-let daily = $derived<DayCount[]>(dailyCounts(events, 84));
 
-onMount(async () => {
-  await refresh();
-  browser.storage.onChanged.addListener((_changes, area) => {
-    if (area === 'local') void refresh();
-  });
-});
+const weekly = $derived(weeklyCounts(events, WEEK_BARS));
+const monthly = $derived(monthlyCounts(events, MONTH_BARS));
+const top = $derived(topTitles(events, 8));
+const daily = $derived(dailyCounts(events, HEATMAP_DAYS));
+
+// Bars scale to the busiest bucket, so a quiet month still shows its shape.
+const weeklyBars = $derived(
+  barHeights(
+    weekly.map((entry) => entry.count),
+    120,
+    3,
+  ),
+);
+const monthlyBars = $derived(
+  barHeights(
+    monthly.map((entry) => entry.count),
+    120,
+    3,
+  ),
+);
+
+const thisWeek = $derived(weekly.at(-1)?.count ?? 0);
+const busiestDay = $derived(
+  daily.reduce((best, entry) => (entry.count > best ? entry.count : best), 0),
+);
 
 async function refresh() {
   events = (await get('history')) ?? [];
 }
+
+onMount(() => {
+  void refresh();
+  // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
+  return onLocalChange(() => void refresh());
+});
 </script>
 
-<main class="stats-page">
-  <h1>Stats</h1>
+<section class="card">
+  <h2>Activity</h2>
+  <div class="tiles">
+    <div class="tile">
+      <span class="value">{events.length}</span>
+      <span class="muted">total scrobbles</span>
+    </div>
+    <div class="tile">
+      <span class="value">{thisWeek}</span>
+      <span class="muted">this week</span>
+    </div>
+    <div class="tile">
+      <span class="value">{top[0]?.count ?? 0}</span>
+      <span class="muted">{top[0]?.title ?? 'no top title yet'}</span>
+    </div>
+    <div class="tile">
+      <span class="value">{busiestDay}</span>
+      <span class="muted">busiest day (last 12 weeks)</span>
+    </div>
+  </div>
 
-  <section class="weekly">
-    <h2>Weekly Activity</h2>
-    <svg width="600" height="200" aria-label="Weekly activity chart" viewBox="0 0 600 200">
-      {#each weekly as entry, i}
-        {@const barH = Math.min(160, Math.max(4, entry.count * 20))}
-        {@const x = 30 + i * 46}
-        <rect x={x} y={180 - barH} width="36" height={barH} fill="#4a90e2" rx="3" />
-        <text x={x + 18} y={195} text-anchor="middle" font-size="9" fill="#666">{entry.count}</text>
+  {#if events.length === 0}
+    <p class="empty">Nothing scrobbled yet — this fills in as you watch and read.</p>
+  {:else}
+    <h3>Last {WEEK_BARS} weeks</h3>
+    <svg viewBox="0 0 600 150" role="img" aria-label="Scrobbles per week">
+      {#each weekly as entry, i (entry.weekStart)}
+        <rect
+          class="bar"
+          x={10 + i * 48}
+          y={130 - (weeklyBars[i] ?? 0)}
+          width="34"
+          height={weeklyBars[i] ?? 0}
+          rx="3"
+        />
+        <text class="value-label" x={27 + i * 48} y={145} text-anchor="middle">
+          {entry.count}
+        </text>
         <title>{entry.weekStart}: {entry.count}</title>
       {/each}
     </svg>
-    <p class="meta">last 12 weeks</p>
-  </section>
 
-  <section class="monthly">
-    <h2>Monthly Activity</h2>
-    <svg width="600" height="200" aria-label="Monthly activity chart" viewBox="0 0 600 200">
-      {#each monthly as entry, i}
-        {@const barH = Math.min(160, Math.max(4, entry.count * 20))}
-        {@const x = 30 + i * 46}
-        <rect x={x} y={180 - barH} width="36" height={barH} fill="#e53935" rx="3" />
-        <text x={x + 18} y={195} text-anchor="middle" font-size="9" fill="#666">{entry.count}</text>
+    <h3>Last {MONTH_BARS} months</h3>
+    <svg viewBox="0 0 600 150" role="img" aria-label="Scrobbles per month">
+      {#each monthly as entry, i (entry.month)}
+        <rect
+          class="bar alt"
+          x={10 + i * 48}
+          y={130 - (monthlyBars[i] ?? 0)}
+          width="34"
+          height={monthlyBars[i] ?? 0}
+          rx="3"
+        />
+        <text class="value-label" x={27 + i * 48} y={145} text-anchor="middle">
+          {entry.count}
+        </text>
         <title>{entry.month}: {entry.count}</title>
       {/each}
     </svg>
-    <p class="meta">last 12 months</p>
-  </section>
 
-  <section class="top-titles">
-    <h2>Top Titles</h2>
+    <h3>Top titles</h3>
     <ul>
-      {#each top as entry}
+      {#each top as entry (entry.title)}
         <li>
-          <span>{entry.title}</span>
-          <span class="meta">{entry.count} scrobbles</span>
+          <span class="title">{entry.title}</span>
+          <span class="muted">{entry.count} scrobbles</span>
         </li>
       {/each}
     </ul>
-    {#if top.length === 0}
-      <p class="empty">No scrobbles yet.</p>
-    {/if}
-  </section>
 
-  <section class="calendar-heatmap">
-    <h2>Calendar Heatmap</h2>
-    <svg width="800" height="100" aria-label="Calendar heatmap" viewBox="0 0 800 100">
-      {#each daily as entry, i}
-        {@const col = i % 14}
-        {@const row = Math.floor(i / 14)}
-        {@const cx = 10 + col * 55}
-        {@const cy = 10 + row * 18}
-        <rect x={cx} y={cy} width="40" height="14" fill={entry.fill} rx="2" />
-        <title>{entry.date}: {entry.count}</title>
-      {/each}
-    </svg>
-    <p class="meta">last 84 days</p>
-  </section>
-</main>
+    <h3>Last {HEATMAP_DAYS} days</h3>
+    <div class="heatmap">
+      <svg viewBox="0 0 276 161" role="img" aria-label="Daily scrobble heatmap">
+        {#each daily as entry, i (entry.date)}
+          <rect
+            x={Math.floor(i / 7) * 23}
+            y={(i % 7) * 23}
+            width="20"
+            height="20"
+            rx="3"
+            fill={entry.fill}
+          />
+          <title>{entry.date}: {entry.count}</title>
+        {/each}
+      </svg>
+    </div>
+  {/if}
+</section>
 
 <style>
-main {
-  max-width: 640px;
-  margin: 0 auto;
-  padding: 1rem;
-  font-family: system-ui, sans-serif;
-}
-h2 {
-  font-size: 0.85rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #666;
-  margin-bottom: 0.5rem;
-}
-.empty {
-  color: #888;
+h3 {
+  margin: 1.1rem 0 0.4rem;
   font-size: 0.8rem;
 }
-.meta {
-  color: #888;
-  font-size: 0.8rem;
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.6rem;
+  margin-top: 0.6rem;
 }
-.stats-page section {
-  margin-top: 1.5rem;
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.65rem;
 }
+
+.value {
+  font-size: 1.3rem;
+  font-weight: 650;
+}
+
 svg {
-  background: #fff;
-  border: 1px solid #ddd;
+  width: 100%;
+  height: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.bar {
+  fill: var(--accent);
+}
+
+.bar.alt {
+  fill: var(--ok);
+}
+
+.value-label {
+  font-size: 10px;
+  fill: var(--muted);
+}
+
+.heatmap svg {
+  max-width: 300px;
+}
+
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.3rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>
