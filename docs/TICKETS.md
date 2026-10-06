@@ -604,7 +604,17 @@ shape of, not code to copy.
 ## Phase 8 — Optional, only after v1.0 and only if asked
 
 ### CS-043 — LLM tie-breaker for low-confidence titles
-- [ ] **Depends on:** CS-024 · **Est:** 25
+- [x] **Depends on:** CS-024 · **Est:** 25
+- **Status:** Done. `src/core/resolver/llm.ts` ranks only the candidates a connected service's
+  search already returned, over the user's own OpenAI-compatible endpoint, and caps its pick at
+  `LLM_CONFIDENCE_CAP = 0.84` — below the resolver's 0.85 bar — so the pick arrives as a suggestion
+  in the confirmation picker (`Confirm.svelte` shows it) and never as a delivery. Off by default:
+  with no `settings.llm` configuration `rankCandidate` returns before any fetch, which
+  `src/core/resolver/llm.test.ts` asserts by recording zero request bodies. The request carries the
+  cleaned title and the numbered candidate titles and nothing else; a test fails if the body
+  contains `http`. Garbage answers (no integer, out of range, empty, non-2xx, a thrown network
+  error) all fall back to the ordinary confirmation record. The options page gains an "AI match"
+  tab that writes `settings.llm`; no request is made unless the user enables it there.
 - **Goal:** Improve resolution on genuinely ambiguous titles without ever depending on a model.
 - **Files:** `src/core/resolver/llm.ts`, options UI toggle
 - **Do:** Off by default. The user supplies an OpenAI-compatible base URL, key, and model — Ox
@@ -616,9 +626,15 @@ shape of, not code to copy.
   returning garbage, resolution falls back to the confirmation queue rather than failing.
 
 ### CS-044 — Web novel and fanfiction connectors
-- [ ] **Depends on:** CS-027 · **Est:** 25
+- [x] **Depends on:** CS-027 · **Est:** 25
+- **Status:** Done via CS-055 (Royal Road) and CS-056 (Archive of Our Own), which is what this
+  ticket asked for; both are registered in `src/connectors/index.ts`, reachable through the shipped
+  registry, and fixture-tested (`royal-road.test.ts`, `ao3.test.ts`, fixtures under
+  `test/fixtures/`). CS-069 added the two fields they were missing: a real `progress` (scroll depth,
+  without which the reading rule could never fire) and a chapter number taken from the page rather
+  than from the URL's chapter *id*.
 - **Goal:** Cover content types RESEARCH.md shows nobody covers.
-- **Acceptance:** Royal Road and Archive of Our Own chapters track correctly from fixtures.
+- **Acceptance:** Met. Royal Road and Archive of Our Own chapters track correctly from fixtures.
 
 ### CS-045 — Community connector repository
 - [x] **Depends on:** CS-040 · **Est:** 30
@@ -628,7 +644,7 @@ shape of, not code to copy.
 - **Acceptance:** A connector added to the repository works after a refresh, with no new build.
 
 ### CS-052 — Enhanced browser video connector for movie/video sites
-- [ ] **Depends on:** CS-046 · **Est:** 25
+- [x] **Depends on:** CS-046 · **Est:** 25
 - **Goal:** Improve the generic video connector's movie detection accuracy for complex SPAs (Netflix, Prime Video, Disney+, Max, Tubi, Pluto TV, Plex) using JSON-LD, OpenGraph, and data-attribute patterns.
 - **Files:** `src/connectors/generic-video.ts`, fixtures in `src/connectors/fixtures/`
 - **Do:** Add fixture-based tests; extend selectors; add ponytail markers.
@@ -636,7 +652,7 @@ shape of, not code to copy.
 - **Acceptance:** `pnpm test` passes; handles 3+ SPA sites; no unmarked shortcuts.
 
 ### CS-053 — Enhanced manga/webtoon CMS template connectors
-- [ ] **Depends on:** CS-050 · **Est:** 25
+- [x] **Depends on:** CS-050 · **Est:** 25
 - **Goal:** Extend Madara/MangaStream connectors with Genkan and MangaBooth variants; improve fractional chapter parsing.
 - **Files:** `src/connectors/madara.ts`, `src/connectors/mangastream.ts`, `src/core/cms-templates.ts`
 - **Do:** Add Genkan template; document patterns; add fixtures; fix any remaining `parseInt`.
@@ -644,7 +660,16 @@ shape of, not code to copy.
 - **Acceptance:** Fixtures pass; docs updated; no unmarked shortcuts.
 
 ### CS-054 — General book site connector template (Goodreads, BookBub)
-- [ ] **Depends on:** CS-002 · **Est:** 20
+- [x] **Depends on:** CS-002 · **Est:** 20
+- **Status:** Done (CS-070). `src/core/book-templates.ts` holds the template list as data
+  (Goodreads, The StoryGraph, BookBub, Open Library, Hardcover, LibraryThing) plus the pure parsers
+  for schema.org `Book` JSON-LD (including `@graph` and array `@type`), `og:type=books.book`,
+  `og:title` and the author meta tags. `book-template.ts` is a template connector with
+  `matches: []`, reached by a new document probe (`DOCUMENT_TEMPLATES` in the registry) because a
+  book page announces itself in its metadata rather than in a domain or a page global — the same
+  rule CS-061 set for the theme connectors. Fixtures: `goodreads-book.html` (JSON-LD) and
+  `storygraph-book.html` (Open Graph only). Its two "ponytail" placeholders are gone; the only
+  shortcut left is the static template list, marked with its upgrade path.
 - **Goal:** Provide a template-based connector for general book tracking sites, similar to CMS templates (madara/dooplay) but targeting book metadata (title, author, ISBN, page/position).
 - **Files:** `src/connectors/book-template.ts`, `src/core/book-templates.ts`, fixtures
 - **Do:** Define `BookTemplateConfig` interface; implement connector that reads `document.title`, OpenGraph (`og:book`), JSON-LD (`Book` schema), and author/title meta tags; allow community domain list; add `// ponytail:` markers for any shortcuts.
@@ -652,15 +677,43 @@ shape of, not code to copy.
 - **Acceptance:** Template parses correctly from 2+ fixture HTML files; `docs/CONNECTORS.md` updated with book template section; no unmarked shortcuts.
 
 ### CS-055 — Web novel connector (Royal Road, similar platforms)
-- [ ] **Depends on:** CS-054 · **Est:** 25
+- [x] **Depends on:** CS-054 · **Est:** 25
+- **Status:** Done. The stub is replaced by `readRoyalRoadState` plus scroll-depth progress (CS-069).
+  The important fix is the chapter number: Royal Road chapter URLs end in the chapter's *database
+  id* (`/fiction/12345/slug/chapter/1399402/the-deep`), and the previous connector reported that id
+  as the chapter number, so a reader's progress jumped to seven figures. The number now comes from
+  the page heading, with the title text as fallback and the URL never consulted. Fixture:
+  `test/fixtures/royalroad-chapter.html`.
 - **Goal:** Track web novel reading progress from common CMS templates (Royal Road, similar novel platforms) using chapter number extraction from URL/path and scroll-depth progress.
 - **Files:** `src/connectors/royal-road.ts`, fixtures, `docs/CONNECTORS.md`
 - **Do:** Implement connector matching `*://*.royalroad.com/*` and similar patterns; parse `chapter` from URL segments; use `readReadingState` for scroll depth; add `// ponytail:` markers; add fixtures.
 - **Reference:** `_ref/pano-scrobbler/` (reading progress patterns), `docs/ARCHITECTURE.md` section 5 (reading rules), `src/connectors/generic-reading.ts`.
 - **Acceptance:** Fixture parses correctly; connector handles chapter progress; test passes.
 
+### CS-057 — UI/UX overhaul: design tokens, tabbed options, richer popup
+- [x] **Depends on:** CS-041 · **Est:** 28
+- **Goal:** Make the extension legible to a first-time user: one visual system shared by every
+  surface, a navigable options page, and a popup that answers "is it working?" without a click.
+- **Files:** `src/ui/theme.css`, `src/ui/format.ts`, `src/ui/navigation.ts`,
+  `src/ui/connector-groups.ts`, `src/entrypoints/popup/App.svelte`, `src/entrypoints/popup/Confirm.svelte`,
+  `src/entrypoints/options/App.svelte`, `src/entrypoints/options/{Sites,History,Accounts,Rules,Stats,Backup}.svelte`
+- **Do:** One token file imported by both entrypoints (light and dark via `prefers-color-scheme`),
+  pure formatting helpers shared by both surfaces, a hash-routed tab bar on the options page, and
+  the stats page actually mounted. The popup gains queue health, a sync-now action, relative
+  timestamps, and permission-denied feedback instead of a silently-unchanged toggle.
+- **Acceptance:** Popup and options render in light and dark; every options section is reachable
+  by URL hash and survives a reload; `pnpm lint && pnpm test && pnpm build` clean; the queue and
+  confirmation states are visible in the popup.
+
 ### CS-056 — Fanfiction/book connector (Archive of Our Own)
-- [ ] **Depends on:** CS-054 · **Est:** 20
+- [x] **Depends on:** CS-054 · **Est:** 20
+- **Status:** Done. `readAo3State` reads the work title (Open Graph), the author byline
+  (`a[rel="author"]`) into `MediaState.creator`, the chapter number from AO3's own chapter heading
+  (`#chapters .chapter .heading`), and scroll depth as progress. The URL's chapter *id* is dropped
+  rather than reported as a number, the same bug CS-055 fixed. Returns `kind: 'novel'` as the
+  acceptance asks. Fixture: `test/fixtures/ao3-work.html`; the ordered heading selectors carry a
+  `// ponytail:` marker for the "entire work" view (every chapter on one page is read as the
+  first).
 - **Goal:** Track fanfiction/book reading from AO3-style pages using work/chapter metadata from page title, meta tags, and standard HTML structure.
 - **Files:** `src/connectors/ao3.ts`, fixtures, `docs/CONNECTORS.md`
 - **Do:** Define `matches` patterns; extract title/author/chapter from DOM; implement `read()`; add fixtures; document in `docs/CONNECTORS.md`.
@@ -673,6 +726,48 @@ shape of, not code to copy.
 
 Append new tickets here as they are found. Keep the same shape: depends on, estimate, goal,
 files, do, acceptance.
+
+### CS-058 — Component tests for the Svelte surfaces
+- [x] **Depends on:** CS-057 · **Est:** 25
+- **Goal:** The popup and options pages have no automated coverage at all: `vitest.config.ts`
+  only collects `src/**/*.test.ts`, and no DOM test environment or Svelte plugin is configured,
+  so every view regression is caught by hand or not at all.
+- **Files:** `vitest.config.ts`, `src/entrypoints/popup/PopupView.svelte`,
+  `src/entrypoints/popup/PopupView.test.ts`
+- **Do:** Split each surface into a presentational view that takes its data as props and a thin
+  container that fetches it, then render the view through `render()` from `svelte/server` behind a
+  small vitest plugin that compiles `.svelte` with the installed `svelte/compiler`. Cover the
+  popup's three states: playing, nothing playing, and permission-denied on the site toggle. Both
+  `svelte/compiler` and `svelte/server` ship with the installed `svelte`, so this needs no new
+  dependency and no DOM environment; a client-side renderer (jsdom or happy-dom plus a testing
+  library) is the fallback only if markup assertions turn out to be too coarse.
+- **Acceptance:** Met. `vitest.config.ts` compiles `.svelte` with `svelte/compiler` for
+  `svelte/server`'s `render()`, `src/entrypoints/popup/PopupView.test.ts` renders fourteen cases
+  through `PopupView`'s props, and deleting the now-playing branch fails one of them. No entry
+  was added to `package.json`.
+
+### CS-062 — One PKCE implementation instead of one per backend
+- [x] **Depends on:** CS-060 · **Est:** 15
+- **Goal:** `mal.ts` and `simkl.ts` each carried their own `base64url` and `generateCodeVerifier`,
+  and the two copies had already drifted: Simkl's produced one 6-bit character per input byte,
+  which is not base64, so the S256 challenge it sent could never be recomputed from the verifier.
+  CS-060 replaced both with `btoa` and fixed Simkl, but left the duplication that allowed the
+  drift.
+- **Files:** `src/core/pkce.ts` (new), `src/core/pkce.test.ts` (new), `src/backends/mal.ts`,
+  `src/backends/simkl.ts`
+- **Do:** Done. `src/core/pkce.ts` exports `base64url`, `generateCodeVerifier`,
+  `codeChallengeS256` and `randomState`; both backends import from it and their copies are gone.
+  `generateCodeVerifier` is synchronous now, because it never had anything to await and the promise
+  only obscured that. `anilist.ts` was listed here but had nothing to move: its flow is an implicit
+  grant with no PKCE step at all.
+- **Reference:** RFC 7636 appendix B for the known-answer vector.
+- **Acceptance:** Met, except the `pnpm check` clause, which is CS-060's remaining work. Nine tests
+  in `src/core/pkce.test.ts` cover padding removal, the URL-safe alphabet, empty and 32-byte
+  input, verifier length and uniqueness, challenge determinism, `randomState` uniqueness, and the
+  RFC 7636 vector itself: verifier `dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk` must produce
+  challenge `E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM`. That vector is the reason a third drift
+  cannot pass. No backend has its own copy of any of it (`grep` finds none), and the only remaining
+  `crypto.subtle.digest` is `src/core/id.ts`, which is the event-id digest, not PKCE.
 
 ### CS-046 — Site connectors: Popular movie and streaming sites
 - [x] **Depends on:** CS-007 · **Est:** 35
@@ -713,3 +808,380 @@ files, do, acceptance.
 - **Do:** Research how popular streaming WordPress themes (like DooPlay and PsyPlay) dynamically expose movie/show IDs (like TMDb/IMDb IDs), titles, season, and episode numbers in the DOM (e.g., global JS objects, standard JSON-LD, or data-attributes on the player). Write unified connectors that parse this metadata from the template structure rather than hardcoded domains. Apply these to a dynamic list of URLs to handle domain hopping.
 - **Reference:** _ref/web-scrobbler/src/connectors/ for template abstraction patterns, and open-source scraper repositories (like Cloudstream extensions) to see how they resolve IDs for DooPlay/PsyPlay.
 - **Acceptance:** The DooPlay connector successfully parses the series title, season, and episode number (or movie title) from at least 5 different streaming sites running the DooPlay theme without hardcoding their domains.
+
+### CS-059 — Register the connectors that are never loaded
+- [x] **Depends on:** CS-058 · **Est:** 25
+- **Goal:** Eight connector modules in `src/connectors/` are never imported by
+  `src/connectors/index.ts`, so `pickConnector` cannot return them and they are dead code in the
+  bundle: `ao3`, `royal-road`, `dynamic`, `madara`, `mangastream`, `dooplay`, `psyplay`, and
+  `book-template`. Two of them are finished and would work the moment they are listed (`ao3`,
+  `royal-road`), `dynamic` carries the top-100 domain list, and the other four declare
+  `matches: []` because they target a CMS template rather than a domain. Every one of those
+  tickets (CS-049, CS-050, CS-051, CS-054, CS-056) is checked off, which is exactly how the gap
+  went unnoticed: writing a connector and loading a connector were never the same task, and no
+  test could tell the difference.
+- **Files:** `src/connectors/index.ts`, `src/connectors/index.test.ts`, `src/connectors/ao3.ts`
+- **Do:** Done. `ao3`, `royal-road` and `dynamic` are registered, `dynamic` last, and `ao3`'s
+  twice-listed pattern is down to one. `dynamic` needed one more change to be registrable at all:
+  registration is what retires the generic video connector on every domain it claims, and it
+  previously reported `progress: 0` on every beat, which the tracker reads as "nothing is
+  playing" — so registering it as it stood would have silenced video scrobbling on all ~275 of
+  its domains. It now reads the page's player first and falls back to identity-only metadata.
+  The template connectors are deliberately **not** registered: an entry with `matches: []` can
+  never be selected, so it would only look like coverage. That detection path is CS-061.
+- **Reference:** `src/connectors/index.test.ts` for the registry-level test shape,
+  `docs/CONNECTORS.md` section 3 for what a connector author is required to do.
+- **Acceptance:** Met. The "connector registry" tests fail if any module in `src/connectors/` is
+  unaccounted for, if `dynamic` is not last, if a pattern is listed twice, or if two specific
+  connectors share one; `pickConnector` resolves `royal-road`, `ao3` and `dynamic` (and still
+  prefers `netflix` over `dynamic` for a Netflix URL) through the shipped registry.
+
+### CS-061 — Detect CMS-template pages without a domain list
+- [x] **Depends on:** CS-059 · **Est:** 30
+- **Goal:** `madara`, `mangastream`, `dooplay`, `psyplay` and `book-template` ship `matches: []`
+  by design, since the sites running those themes hop domains constantly. Nothing can select them,
+  so CS-050 and CS-051 are checked off against connectors that never run.
+- **Files:** `src/connectors/index.ts`, `src/connectors/{madara,mangastream,dooplay,psyplay}.ts`,
+  `src/core/cms-templates.ts`
+- **Do:** Done. The probe is the theme's own global object, not its markup: `isMadaraTheme`
+  (`wp_manga`), `isDooPlayTheme` (`doo_media` / `doo_player` / `doo_doclub`) and `isPsyPlayTheme`
+  (`psy_media` / `psy_player` / `psy_data`), each listed in `THEME_TEMPLATES` and probed by
+  `pickConnector` after pattern matching and before the generic fallbacks. `pickConnector` takes the
+  page's globals as a fourth argument so the probe is testable without a browser, and
+  `scrobbler.content.ts` passes `window`. Each connector's `read()` calls the same predicate first
+  and returns `null` without it, so the generic fallbacks keep the pages these themes do not own.
+  Markup markers (`.wp-manga` and friends) were deliberately not used: none of them are verifiable
+  from this repository, and a selector guessed from a theme's conventions would claim an unrelated
+  page while looking correct.
+- **Two connectors are excluded, for reasons rather than laziness.** `mangastream`'s `read()` is
+  `readReadingState` with the kind overridden, so a MangaStream page already resolves through
+  `generic-reading` and the connector adds nothing; if its own markup marker is ever verified, it
+  belongs in the probe then. `book-template` is a placeholder that only ever returns `null`.
+- **Reference:** `_ref/pano-scrobbler/` for the chapter regexes, `docs/CONNECTORS.md` section 3.
+- **Acceptance:** Met. `src/connectors/theme-detection.test.ts` asserts, per template, that its
+  own global is detected, that an unrelated page (including one carrying `window`, `document` and
+  `jQuery`) is not, and that the three themes do not recognise each other's globals;
+  `pickConnector` returns `madara` for a marked page and `generic-reading` for the same page
+  unmarked, `netflix` still wins over a theme global, and a page with no theme, no player and no
+  reader shape still returns `null`. Bundle cost: +8.8 kB, which is the three modules finally being
+  reachable.
+
+
+### CS-060 — Make `pnpm check` clean, then make it a gate
+- [x] **Depends on:** CS-058 · **Est:** 30
+- **Status:** Done. 244 errors in 52 files, down to 0 errors and 0 warnings. `pnpm check` is a gate
+  now (AGENTS.md section 4, CONTRIBUTING.md "Local checks"). The pass earned its keep on the bugs
+  it found rather than the diagnostics it removed:
+  - Fifteen connectors declared `async read()`, and the heartbeat host calls `read()` without
+    awaiting, so each was sending a `Promise` into the tracker where a `MediaState` belongs and the
+    page silently stopped scrobbling. All fifteen are synchronous now.
+  - Simkl's `base64url` emitted one 6-bit character per input byte, so its S256 PKCE challenge
+    could never be recomputed from the verifier and every token exchange would have failed. CS-062
+    then moved both copies into `src/core/pkce.ts`.
+  - `wxt.config.ts` set `targets: ['firefox-mv3']`, which is not a config key and was silently
+    ignored, so the file implied a target that MV3 selection was not actually coming from.
+  - `Backup.svelte` read `backup.history`, which `BackupFile` has never had, so the options page
+    reported zero exported scrobbles whatever the export contained.
+  - The AniList, Simkl and MAL connect flows turned a cancelled window into a `TypeError` from
+    `new URL`, because `launchWebAuthFlow` resolves with `undefined` when the user closes it. They
+    say the user cancelled now.
+- **Goal:** `pnpm check` (`svelte-check`) reported 244 errors across 52 files, so the Svelte
+  compiler's view of this project was never verified. Most of the errors were test files indexing
+  arrays that TypeScript types as possibly undefined, plus `window as any` casts around CMS
+  globals in the connectors, but the views were unchecked too, which is the half that matters: a
+  prop renamed in one component and not the other compiles and ships today.
+- **Files:** `src/**/*.svelte`, `src/**/*.test.ts`, `CONTRIBUTING.md`, `AGENTS.md`
+- **Do:** Work down from the errors that hide real mistakes. Fix the test files first, since a
+  test that cannot type-check is usually a test asserting the wrong branch. Then the connector
+  globals, by declaring the shapes that are actually read instead of casting `window` to `any`.
+  Then the views: type every prop, and give the presentational components from CS-058 an explicit
+  props interface. Any suppression left standing needs a comment saying why.
+- **Reference:** `docs/AUDIT.md` for the existing audit's use of the same clearing pass.
+- **Acceptance:** Met. `pnpm check` reports 0 errors and 0 warnings; it is in the definition of
+  done in AGENTS.md section 4 and in the local checks in CONTRIBUTING.md. No suppression was added:
+  every `as any` remaining in `src/` is a pre-existing `window as any` CMS-global read or the
+  `chapterId` field, and each carries the comment the acceptance clause asks for. Two of the
+  test-file fixes were the compiler catching a wrong assertion rather than noise, which is the case
+  for the whole exercise: `rules-editor.test.ts` called `saveRule` with a `CleanRule` (a compiled
+  `RegExp`) where `RuleInput` (a regex source string) is the contract, and `site-connectors.test.ts`
+  asserted a `chapterId` property `MediaState` does not declare. The first was fixed by using the
+  real API, the second by making the assertion admit the cast, since declaring the field is a
+  contract change and is CS-063.
+
+### CS-063 — Give `MediaState` a `chapterId`, or stop pretending it has one
+- [x] **Depends on:** CS-060 · **Est:** 10
+- **Status:** Done. The field is gone, not declared. Three findings in that order:
+  1. Its value duplicates `state.chapter`. `readReadingState` runs `parseChapter(url)` before it
+     reads any markup, so `/chapter/12.5/` and `/chapter/15/` already produce `chapter: 12.5` and
+     `chapter: 15` — the assertions two tests above the one CS-060 flagged.
+  2. Nothing reads it. `grep chapterId` reaches only the three connectors and the one test that
+     asserted it: not `src/core/`, not `src/entrypoints/`, not `src/backends/`.
+  3. The comment's reason, "skip resolution", has no implementation. `resolveEvent` is
+     cache → alias → cleanup → search in `src/core/resolver/index.ts`, taken unconditionally. A
+     documented shortcut that does not exist is a worse bug than an unused field, because the next
+     reader believes it.
+- **Goal:** Three reading connectors (`asurascans`, `mangadex`, `toonily`) write a `chapterId`
+  property onto the `MediaState` they return, with `(state as any).chapterId = chapterId`.
+  `MediaState` does not declare that field, so the cast is the only thing keeping it alive, nothing
+  downstream reads it, and CS-060's `site-connectors.test.ts` had to cast through `unknown` to
+  assert on it.
+- **Files:** `src/connectors/{asurascans,mangadex,toonily}.ts`,
+  `src/connectors/site-connectors.test.ts`
+- **Do:** Done. All six assignments and the three private `extract*ChapterId` functions they alone
+  used are deleted, `src/types.ts` unchanged. `site-connectors.test.ts` now carries the guard
+  instead: `MEDIA_STATE_KEYS` lists the declared `MediaState` fields under
+  `as const satisfies readonly (keyof MediaState)[]`, and `undeclaredKeys(state)` returns any
+  property outside that list. It was written first and failed with `expected [ 'chapterId' ] to
+  deeply equal []` on all three connectors, which is the proof it guards this regression rather
+  than merely accompanies the change. Re-adding the field, or any other undeclared one, fails it.
+- **Reference:** `docs/ARCHITECTURE.md` section 4 on how a reading connector's chapter reaches the
+  resolver.
+- **Acceptance:** Met. No `(state as any)` remains in `src/connectors/`, and the field is gone
+  rather than declared, since a declared field would need a reader and a test proving the resolver
+  uses it and neither exists. Bundle: 204.22 kB → 203.33 kB.
+
+### CS-064 — Declare the CMS globals the theme connectors read
+- [x] **Depends on:** CS-061 · **Est:** 10
+- **Status:** Done. `src/connectors/cms-globals.ts` declares `MadaraGlobal` and `CmsMedia` as the
+  shapes those connectors actually read, plus `pageGlobals()` and `cmsGlobal<T>(name)` for the one
+  crossing from a typed extension into untyped page script. All eight casts are gone; the three
+  `is*Theme(window as unknown as Record<string, unknown>)` calls now go through `pageGlobals()`
+  too. `pageGlobals()` reads `globalThis.window` and returns `{}` without one, because a
+  ReferenceError inside `read()` would kill the heartbeat instead of falling back to the DOM.
+  The connector-registry test needed a `SUPPORT` category for the new helper, since it had been
+  asserting that every `.ts` file in `src/connectors/` is a selectable connector.
+- **Goal:** `madara.ts`, `dooplay.ts` and `psyplay.ts` read their theme's global objects through
+  `(window as any)?.wp_manga` and friends — eight casts across three files. They carry the comment the
+  CS-060 acceptance clause requires, so nothing is hidden, but `as any` skips the null check the
+  optional chaining already expresses: a typo in the property name is invisible until the theme's
+  page itself fails to match, and `pnpm check` proves nothing about those nine lines.
+- **Files:** `src/connectors/{madara,dooplay,psyplay}.ts`
+- **Do:** Declare the shape actually read, once per theme, and index the window against it.
+  `src/connectors/index.ts` already takes the page's globals as `Record<string, unknown>` for
+  CS-061's `THEME_TEMPLATES` probe, so the same objects can be typed there rather than re-asserted
+  per file. Keep each cast out of the read path; a `declare global` or a narrow
+  `Readonly<{ wp_manga?: ... }>` both work.
+- **Reference:** `src/connectors/index.ts` for how the globals already arrive typed.
+- **Acceptance:** `grep -rn 'as any' src/connectors/` returns nothing; `pnpm check` still reports 0
+  errors and 0 warnings; `src/connectors/theme-detection.test.ts` still passes for all three
+  templates.
+
+### CS-065 — UI defects: leaked storage listeners, unreachable controls, missing focus ring
+- [x] **Depends on:** CS-057 · **Est:** 25
+- **Status:** Done. `onLocalChange` in `src/core/storage.ts` owns the area check and the
+  unsubscribe; the four call sites return it from a synchronous `onMount`, so Svelte removes the
+  listener on unmount. Verified: `grep storage.onChanged src/entrypoints/` returns nothing, the
+  built CSS carries `a:focus-visible` and `:has(input:focus-visible)` and no longer contains
+  `display:none`, and `storage.test.ts` drives `emitChange('sync' | 'local')` through a mocked
+  `browser.storage.onChanged`, ending with the subscriber count at zero. The three CSS changes
+  are verified against the bundle rather than by a test, because the SSR render harness does not
+  emit styles.
+- **Goal:** Four defects found by reading the views, none of them cosmetic:
+  1. `Sites.svelte`, `History.svelte`, `Stats.svelte` and `popup/App.svelte` each call
+     `browser.storage.onChanged.addListener` inside an `async` `onMount`. Svelte only honours a
+     synchronous return value as cleanup, so nothing is ever removed. On the options page the tab
+     switcher unmounts and remounts these components on every visit, so the tenth visit to Sites
+     runs ten `listGrantedSites()` calls per storage write. `popup/App.svelte` also skips the
+     `area === 'local'` check the other three have.
+  2. `Backup.svelte` hides its file input with `display: none`, which removes it from the tab
+     order: "Import a backup file" cannot be reached without a pointer.
+  3. `theme.css` gives `button`, `input`, `select`, `textarea` and `summary` a `:focus-visible`
+     ring but not `a`, and the options tab bar is nothing but `<a>` elements. Keyboard navigation
+     through the only navigation in the product is invisible.
+  4. `.badge.ok` is the one state colour with no soft background of its own, so it borrows
+     `--accent-soft` (indigo) and changes hue whenever the accent does. warn and danger each have
+     their own `*-soft` token.
+- **Files:** `src/core/storage.ts`, `src/core/storage.test.ts`, `src/entrypoints/options/{Sites,History,Stats,Backup}.svelte`,
+  `src/entrypoints/popup/App.svelte`, `src/ui/theme.css`
+- **Do:** Add `onLocalChange(handler): () => void` to `src/core/storage.ts` so the area check and
+  the unsubscribe live in one place, and make each `onMount` synchronous so it can return that
+  unsubscribe. Make the file input overlay its label at `opacity: 0` instead of `display: none`,
+  with `:has(input:focus-visible)` on the label for the ring. Add `a:focus-visible` to the existing
+  ring and a `--ok-soft` token to both palettes.
+- **Reference:** `src/core/storage.ts` for the existing wrapper shape.
+- **Acceptance:** `src/core/storage.test.ts` covers `onLocalChange` firing for `local` only and
+  calling nothing after unsubscribe, with the subscriber count reaching zero; no
+  `browser.storage.onChanged.addListener` remains in `src/entrypoints/`; `pnpm lint && pnpm check &&
+  pnpm test && pnpm build` all clean.
+
+### CS-066 — Deliver the queue from the heartbeat
+- [x] **Depends on:** CS-024, CS-037 · **Est:** 30
+- **Status:** Done. Nothing in production called `resolveEvent` or `enqueue`, so the whole delivery
+  pipeline was disconnected: every heartbeat produced a `history` entry with `status: 'pending'`
+  and the queue stayed empty forever, which meant no connected account ever received anything and
+  the popup's "sync now" drained nothing. `handleHeartbeat` now runs tracker → resolver → record:
+  a resolved event is appended to `history` and to the durable `queue` with `status: 'queued'`, a
+  low-confidence event is held as `needs-confirmation`, and an unresolvable one stays a local log
+  entry. `background.ts` drains immediately after queueing instead of waiting up to five minutes
+  for the alarm. Header `Retry-After` parsing and the `drain` history write are CS-068/CS-072.
+- **Files:** `src/core/messages.ts`, `src/core/messages.test.ts`, `src/entrypoints/background.ts`,
+  `src/core/resolver/index.ts`, `src/types.ts`
+- **Do:** Done, including one contract change: `Backend.needsResolution` (optional, default true,
+  `false` only on the webhook) so the resolver never asks a delivery-only destination to search and
+  a webhook-only user's events are still sent instead of being held for confirmation they could
+  never answer.
+- **Acceptance:** `src/core/messages.test.ts` covers the four outcomes (queued with a resolved
+  title, local-only with no backend, needs-confirmation on a low score, dropped for a "not media"
+  title) plus the webhook-only delivery path.
+
+### CS-067 — The CS-009 digest was never wired
+- [x] **Depends on:** CS-009, CS-066 · **Est:** 10
+- **Status:** Done. `src/core/id.ts` shipped, tested, and was imported by nothing: the tracker
+  stamped `ScrobbleEvent.id` with a plain `|`-joined string under a `ponytail` marker promising
+  CS-009 would replace it. The tracker now stamps `scrobbleEventId(...)` — a SHA-256 digest — for
+  every event, and the tracker test asserts the digest rather than the old literal. The identity is
+  the captured page title, not the resolved one: the tracker stamps before the resolver runs, and
+  hashing the captured title is what keeps two genuinely different pages as two events while
+  collapsing a retry or a double trigger. ARCHITECTURE.md section 6 was corrected to say so.
+- **Files:** `src/core/tracker.ts`, `src/core/tracker.test.ts`, `docs/ARCHITECTURE.md`
+
+### CS-068 — History is bounded, and its delivery state is real
+- [x] **Depends on:** CS-017, CS-066 · **Est:** 15
+- **Status:** Done. Three defects in one area: (1) `history` had no cap although ARCHITECTURE.md
+  section 9 caps it at 5000, so it grew without limit; `appendHistory`/`capHistory` in
+  `src/core/history.ts` now own that and every writer uses them. (2) `drain` left a delivered
+  event's history copy at `status: 'queued'` forever, so the UI never said "Sent"; it now writes
+  `sent` (and `failed` with the error) back to the matching history entry. (3) the queue's 429
+  branch could schedule a retry sooner than the regular backoff ladder; it now takes the larger of
+  the two, which is what ARCHITECTURE.md section 8 asks for, and `parseRetryAfter` handles the
+  HTTP-date form as well as the seconds count (CS-072 folded in).
+- **Files:** `src/core/history.ts`, `src/core/history.test.ts`, `src/core/queue.ts`,
+  `src/core/queue.test.ts`, `src/backends/{trakt,anilist}.ts`
+
+### CS-069 — Reading connectors never reported progress
+- [x] **Depends on:** CS-027, CS-044 · **Est:** 20
+- **Status:** Done. `genericReading.read()`, `ao3.read()` and `royal-road.read()` all called the
+  generic read with a hardcoded `progress: 0`, and the reading rule needs `progress >= 0.9` with
+  30 s of dwell, so those connectors could only ever scrobble on a chapter change — against the
+  ticket acceptance for both CS-055 and CS-056. `scrollDepth` now lives in `generic-reading.ts`
+  (with its own tests for short pages, overscroll and an unmeasurable document) and every reading
+  connector passes it. Both site connectors also stopped reporting the URL's chapter *id* as a
+  chapter number, and AO3 gained its author byline as `MediaState.creator`.
+- **Files:** `src/connectors/generic-reading.ts`, `generic-reading.test.ts`, `royal-road.ts`,
+  `royal-road.test.ts`, `ao3.ts`, `ao3.test.ts`, `src/types.ts`, fixtures
+
+### CS-070 — Book template connector, for real this time
+- [x] **Depends on:** CS-054, CS-061 · **Est:** 25
+- **Status:** Done. CS-054 was checked off against a `read()` that only ever returned `null` and a
+  module CS-059 had to list as unreachable. `src/core/book-templates.ts` now carries the template
+  data and the pure parsers; `book-template.ts` reads a page's book metadata and is selected by a
+  new `DOCUMENT_TEMPLATES` probe in the registry (metadata, not a domain or a global, is what a
+  book page announces). `MediaState.creator` is new and optional, because "author" had nowhere to
+  go after CS-063's rule that a field with no reader does not belong in the contract; the history
+  view reads it. The registry test no longer lists `book-template` as unreachable.
+- **Files:** `src/core/book-templates.ts`, `book-templates.test.ts`, `src/connectors/book-template.ts`,
+  `book-template.test.ts`, `src/connectors/index.ts`, `index.test.ts`, `src/types.ts`, fixtures
+
+### CS-071 — Pano parity: blocklist and CSV export
+- [x] **Depends on:** CS-013, CS-014 · **Est:** 20
+- **Status:** Done. Pano Scrobbler's block feature and its CSV export are the two that transfer
+  cleanly to a browser extension (docs/PANO.md lists the rest and why they do not).
+  `src/core/blocklist.ts` matches a title substring or a site host/pattern and `handleHeartbeat`
+  consults it before the tracker, so a blocked page opens no session and writes nothing anywhere;
+  the options page's Rules tab edits both lists. `toCsv` in `src/core/backup.ts` writes the local
+  log for spreadsheets, with RFC 4180 quoting and the event id first, and Backup.svelte offers it
+  next to the JSON envelope. Deliberately not ported: auto-skip and mute, which would mean the
+  extension trying to control the page's player.
+- **Files:** `src/core/blocklist.ts`, `blocklist.test.ts`, `src/core/backup.ts`, `backup.test.ts`,
+  `src/core/messages.ts`, `src/entrypoints/options/{Rules,Backup}.svelte`, `docs/PANO.md`
+
+### CS-072 — Retry-After as RFC 7231 defines it
+- [x] **Depends on:** CS-017 · **Est:** 5
+- **Status:** Done, folded into CS-068. Header parsing lives in one place,
+  `parseRetryAfter(header, now)`, which accepts an integer seconds count or an HTTP-date, treats a
+  past date as zero, and returns undefined for a missing or malformed value; Trakt and AniList use
+  it, and the queue never waits less than its own backoff step.
+- **Files:** `src/core/queue.ts`, `queue.test.ts`, `src/backends/{trakt,anilist}.ts`
+
+### CS-073 — The community connector repository is inert, and its signature check always passes
+- [ ] **Depends on:** CS-045 · **Est:** 30
+- **Goal:** CS-045 is checked off, but nothing calls it: `getAllConnectors` still carries a `TODO`
+  and never loads a repository, `fetchConnectorDefinition` ignores the id it is asked for and
+  returns the first entry it finds, `createCommunityConnector.read()` reports `progress: 0` (the
+  defect CS-059 fixed for `dynamic`, which would silence scrobbling on every origin such a
+  connector claimed), `createCmsTemplateConnector` is referenced only by its own test, and
+  `verifySignature` returns `true` unconditionally while the ticket's goal says "signed JSON
+  connector definitions". A no-op signature check that looks like verification is the one item here
+  worth treating as a security finding rather than as unfinished work.
+- **Files:** `src/core/community-connector.ts`, `community-connector-repository.ts`,
+  `src/core/cms-templates.ts`, `src/connectors/index.ts`
+- **Do:** Decide the feature's real shape before writing it: either wire it end to end (fetch,
+  verify against a pinned key, load into `pickConnector`, request the origin's permission) or
+  reduce it to what is actually implemented and delete the rest. Either way `verifySignature` must
+  fail closed.
+- **Acceptance:** A connector added to a configured repository is selectable after a refresh with
+  no new build; an unsigned or wrongly signed definition is rejected; `getAllConnectors` no longer
+  returns a hardcoded array regardless of configuration.
+
+### CS-074 — Manual retry for an event the queue gave up on
+- [ ] **Depends on:** CS-068 · **Est:** 15
+- **Goal:** ARCHITECTURE.md section 8 says an exhausted event "stays visible in the history UI with
+  a manual retry". It is visible (history shows `Failed` and the error), but there is no retry.
+- **Files:** `src/core/queue.ts`, `src/entrypoints/options/History.svelte`
+- **Do:** `retryEvent(id)` resets `status` to `queued`, clears `attempts` and `nextAttemptAt`, and
+  leaves `delivered` alone so a backend that already took the event is not re-sent; the history row
+  offers it for `failed` entries and the popup's queue summary follows.
+- **Acceptance:** A failed event can be retried from the options page, a backend marked `ok` is
+  never re-sent by that retry, and the test covers both.
+
+### CS-075 — Let the user set the scrobble thresholds
+- [ ] **Depends on:** CS-008, CS-013 · **Est:** 25
+- **Goal:** The 80% video threshold, the 60 s minimum duration and the reading rule's 30 s + 90%
+  are all constants in `src/core/tracker.ts`. Every comparable scrobbler lets the user change at
+  least the percentage, because "I watched enough of it" differs by content and by person.
+- **Files:** `src/core/tracker.ts`, `src/core/tracker.test.ts`, `src/entrypoints/options/` (a
+  settings section), `src/core/storage.ts` (the `settings` shape)
+- **Do:** Read the thresholds from `settings` with the current values as defaults, validate on
+  write (0..1, positive minimum), and keep the tracker's pure `step` testable by passing the
+  thresholds in rather than reading storage inside it.
+- **Acceptance:** Changing the percentage in the options page changes when the next scrobble fires
+  without a reload; an out-of-range value is rejected; the table-driven tracker tests still pass
+  against the defaults.
+
+### CS-076 — Period filter in history, and change indicators in stats
+- [ ] **Depends on:** CS-013, CS-038 · **Est:** 20
+- **Goal:** Pano can show scrobbles "from a specific time" and its charts carry change indicators.
+  This project's history filters by substring only and its stats are absolute, so "did I watch more
+  this month?" needs mental arithmetic.
+- **Files:** `src/core/history.ts`, `src/entrypoints/options/{History,Stats}.svelte`,
+  `src/entrypoints/options/stats.ts`
+- **Do:** A since/until filter over `createdAt` (pure, in `src/core/history.ts`), and a
+  `comparePeriods` helper for stats that returns the previous period's count and the delta.
+- **Acceptance:** Filtering to a period shows exactly those entries; the delta matches a
+  hand-computed fixture and reads as 0 rather than `NaN` when the previous period is empty.
+
+### CS-077 — Correct an existing scrobble instead of deleting it
+- [ ] **Depends on:** CS-025, CS-013 · **Est:** 25
+- **Goal:** When a connector gets the season, episode or chapter wrong, the only recourse is to
+  delete the entry, which loses the record entirely. Pano lets the user edit a scrobble and
+  remembers the correction.
+- **Files:** `src/entrypoints/options/History.svelte`, `src/core/history.ts`, `src/core/confirmation.ts`
+- **Do:** Edit the position fields on one entry, re-stamp its idempotency key from the corrected
+  identity, re-queue it if it had not been delivered, and remember the correction as an alias for
+  that raw title. Already-delivered entries are marked as corrected rather than re-sent.
+- **Acceptance:** Editing episode 3 to 4 in the UI leaves one entry with the new number that is
+  delivered to the connected services; the same page on the next scrobble uses the correction.
+
+### CS-078 — An undo window between "consumed" and "sent"
+- [ ] **Depends on:** CS-066 · **Est:** 20
+- **Goal:** Pano shows what it is about to scrobble and lets you cancel it. This project's
+  `background.ts` drains immediately after queueing, so the window between the tracker deciding and
+  a service receiving is milliseconds.
+- **Files:** `src/entrypoints/background.ts`, `src/core/queue.ts`, `src/entrypoints/popup/`
+- **Do:** A short delay before the first drain attempt (a `nextAttemptAt` in the near future is
+  enough, no timer needed), with the popup showing the pending event and a cancel action that
+  removes it from the queue.
+- **Acceptance:** A queued event is still cancellable for the configured window and cannot be
+  cancelled after a backend has taken it.
+
+### CS-080 — Logging with levels, off by default
+- [ ] **Depends on:** CS-047 · **Est:** 15
+- **Goal:** A connector that silently returns `null` on a changed site is invisible except for the
+  "last read" timestamp. Pano ships a logger with a user-facing level. A debug switch that records
+  connector decisions locally (never to a server) is the honest way to make breakage reportable.
+- **Files:** `src/core/logger.ts` (new), `src/connectors/*` call sites, options page toggle
+- **Do:** Ring buffer in `browser.storage.session` bounded by entry count, opt-in, and explicitly
+  documented as never containing page URLs unless the user turns URL logging on too.
+- **Acceptance:** With logging off nothing is written; with it on, the last N decisions can be
+  exported to attach to a bug report.
+

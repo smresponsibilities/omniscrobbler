@@ -40,10 +40,20 @@ those services. With no service connected the extension is still a complete pers
    the user's tracking services
 
 [6] UI (popup, options, history)      src/entrypoints/*
+      |  view helpers, no browser APIs
+      v
+      shared formatting, routing, tokens  src/ui/*
 ```
 
 Each layer talks to its neighbours only through the types in `src/types.ts`. A connector never
 knows a backend exists; a backend never parses a DOM.
+
+The UI layer is split the same way. `src/ui/*` holds what both surfaces share and what can be
+tested without a browser: number, duration and relative-time formatting, the options tab model,
+connector grouping and labels, and the design tokens in `src/ui/theme.css`. `src/entrypoints/*`
+holds the Svelte components that call the browser, plus the stats aggregation behind the stats
+page. A view helper that needs `window`, `document` or a browser extension API belongs in
+`src/entrypoints/*`, not here.
 
 ## 3. Data contracts
 
@@ -63,6 +73,7 @@ export interface MediaState {
   chapter?: number;           // reading: may be fractional, e.g. 12.5
   volume?: number;
   year?: number;
+  creator?: string;           // reading: the author or byline the page names (books, AO3)
   /** video: seconds. reading: undefined. */
   position?: number;
   duration?: number;
@@ -79,6 +90,8 @@ export interface ScrobbleEvent {
   resolved?: ResolvedMedia;
   status: 'pending' | 'needs-confirmation' | 'queued' | 'sent' | 'failed';
   attempts: number;
+  /** earliest wall-clock time the next delivery attempt is allowed (backoff, or Retry-After) */
+  nextAttemptAt?: number;
   lastError?: string;
   createdAt: number;
   /** per-backend delivery state, so a partial failure never re-sends to a backend that took it */
@@ -107,6 +120,8 @@ export interface Connector {
 export interface Backend {
   id: string;                 // 'trakt', 'anilist', ...
   supports: MediaKind[];
+  /** false for the webhook: it takes the event as it stands, so it needs no resolved title */
+  needsResolution?: boolean;
   isConnected(): Promise<boolean>;
   connect(): Promise<void>;   // auth flow is backend-specific, see section 3a; stores tokens in storage
   disconnect(): Promise<void>;
@@ -235,8 +250,23 @@ Selector rules, learned from every project in RESEARCH.md that fights DOM churn:
   pollutes the user's history.
 - A connector is pure DOM reading. No network calls, no storage writes, no title cleanup.
 
-Registration is a static array in `src/connectors/index.ts`. Host permissions for site
-connectors are **optional** and requested from the options page when the user enables the site.
+Registration is a static array in `src/connectors/index.ts`, and the array order **is** the claim
+order: `pickConnector` walks it and the first connector whose `matches` fits `location.href` wins,
+so two connectors claiming the same origin conflict silently in favour of the earlier one. The
+generic fallbacks are not in the array; they are chosen by page shape after every registered
+connector has declined, so a connector that claims too much quietly disables both generics for
+that origin. `dynamic` stays last for exactly that reason: it claims several hundred domains and
+exists only to fill the gap a more accurate connector has already refused.
+
+A connector with `matches: []` targets a CMS template rather than a domain (Madara, MangaStream,
+DooPlay, PsyPlay and the book template do this, because the sites running those themes hop domains
+constantly). The registry can never select such a connector, so it needs a detection path of its
+own — a probe on the theme's markup or its global object, running after pattern matching and
+before the generics. A template connector with no probe is a module that compiles, tests green,
+and never runs.
+
+Host permissions for site connectors are **optional** and requested from the options page when the
+user enables the site.
 
 ## 5. Scrobble rules (the tracker)
 
@@ -268,8 +298,11 @@ Both:
 
 ## 6. Idempotency
 
-`ScrobbleEvent.id` is a stable hash of `kind | canonicalTitle | season | episode | chapter |
-day-bucket`, where the day bucket is the UTC date of `createdAt`. Consequences:
+`ScrobbleEvent.id` is a stable SHA-256 digest of `kind | title | season | episode | chapter |
+day-bucket`, where the day bucket is the UTC date of `createdAt` and `title` is the raw page title
+as captured. The tracker stamps the id before the resolver runs, so the captured title is what it
+has; hashing it also keeps two genuinely different pages as two events, which is the behaviour a
+scrobbler wants (CS-067). Consequences:
 
 - Re-watching an episode tomorrow produces a new event.
 - Two rapid triggers on the same episode, or a retry after a network error, collapse into one.
@@ -348,8 +381,11 @@ RESEARCH.md documents a dozen separate projects that exist only because historie
 ## 10. Permissions
 
 `manifest.json` declares no `content_scripts` and no `host_permissions` at all. Its `permissions`
-array holds exactly `storage`, `alarms`, `scripting`, and `identity` (for the AniList, Simkl, MAL,
-and NeoDB OAuth flows) — none of these four grant access to any page's content by themselves. All
+array holds exactly `storage`, `alarms`, `scripting`, `identity` (for the AniList, Simkl, MAL, and
+NeoDB OAuth flows) and `activeTab` — the first four grant access to no page's content, and
+`activeTab` is what lets the popup read the current tab's URL to offer its "track this site"
+toggle, for that tab only and only after the user clicks the extension. It replaces `tabs`, which
+would expose the URL of every open tab (docs/AUDIT.md). All
 site access is `optional_host_permissions: ['*://*/*']` — a single wildcard entry. Chrome allows
 `permissions.request` to grant any origin that is a *subset* of a declared optional pattern, so
 this one wildcard is sufficient for every runtime request in section 4, curated connector or
@@ -380,7 +416,19 @@ a default-granted host permission, an actually-granted `<all_urls>` — is a bug
 - Resolver scoring: a table of messy real titles from RESEARCH.md sites mapped to expected
   matches, asserting the confidence threshold behaves.
 - Queue: backoff schedule and per-backend `delivered` bookkeeping under simulated failures.
-- Connectors: parse saved HTML fixtures, since live sites cannot be a CI dependency.
+- Connectors: parse a stubbed document, or a short HTML string through `linkedom` (already a
+  devDependency), since live sites cannot be a CI dependency.
+- Registry: every connector module with a non-empty `matches` is present in
+  `src/connectors/index.ts`, and nothing claims an origin an earlier entry already claims. A
+  connector that is written but never registered is invisible to every other test.
+- View helpers: the pure functions in `src/ui/*` are unit-tested directly, and the Svelte surfaces
+  render their presentational views to markup and assert on the states that have distinct text
+  (playing, nothing playing, permission denied, queue failure). The views take their data as
+  props; the fetching lives in a thin container, because a component that reads storage in
+  `onMount` cannot be rendered in a test at all.
+
+`pnpm lint && pnpm test && pnpm build` is the gate today. `pnpm check` (`svelte-check`) reports
+errors and is not yet part of it; CS-060 clears them and adds it.
 
 Manual smoke test before any release: one video site, one reading site, one connected backend,
 airplane mode on and off.

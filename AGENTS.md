@@ -149,8 +149,10 @@ rungs 1–6 of the ladder failed.
   test survives the ticket, it is not scaffolding you delete afterward.
 - **Deliberate shortcuts get a marker comment**: `// ponytail: <the ceiling>, <upgrade path>`.
   Example: `// ponytail: linear scan over queue, index by mediaId if queue exceeds ~5k events`.
-- **Definition of done** = ticket acceptance criteria met, `pnpm lint && pnpm test && pnpm build`
-  clean, and the ticket line in TICKETS.md checked off in the same commit.
+- **Definition of done** = ticket acceptance criteria met, `pnpm lint && pnpm check && pnpm test &&
+  pnpm build` clean, and the ticket line in TICKETS.md checked off in the same commit. `pnpm check`
+  (`svelte-check`) type-checks the whole project, the Svelte views included, which `pnpm build`
+  does not: a prop renamed in one component and not the other compiles and ships.
 - **Commits**: Conventional Commits, subject at most 50 characters, body only when the "why" is
   not obvious from the diff. One ticket per commit, prefixed with its id:
   `feat(queue): CS-013 retry with backoff`.
@@ -183,9 +185,13 @@ AGENTS.md              this file — rules for agents
 CLAUDE.md              pointer to this file
 RESEARCH.md            landscape research, ~480 projects, competitive gap analysis
 docs/ARCHITECTURE.md   layers, data contracts, scrobble rules, failure model
+docs/CONNECTORS.md     connector authoring guide: contract, registration, worked example
+docs/AUDIT.md          security and performance audit findings
 docs/PLAN.md           phases, exit criteria, sequencing
 docs/TICKETS.md        the executable backlog — CS-001 onward
-src/                   extension source (entrypoints, core, connectors, backends)
+CONTRIBUTING.md        how work is organized and the checks every change runs
+src/                   extension source (entrypoints, core, connectors, backends, ui)
+src/ui/                view helpers shared by the popup and the options page — no browser APIs
 public/                static assets copied into every build (icons)
 package.json           scripts and dependencies (pnpm)
 wxt.config.ts          WXT configuration and the base manifest block

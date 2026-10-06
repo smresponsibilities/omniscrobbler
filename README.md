@@ -61,12 +61,6 @@ headers configured per endpoint.
 - It collects nothing. The only network calls it ever makes are direct requests from your
   browser to a tracking service you connected yourself.
 
-## Status
-
-Early development. Progress and the full backlog live in [docs/TICKETS.md](docs/TICKETS.md);
-the design decisions are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the
-research behind the project in [RESEARCH.md](RESEARCH.md).
-
 ## Install from source
 
 Prerequisites: Node.js 20 or newer and pnpm 10 (`corepack enable` is the easiest way to get
@@ -87,6 +81,26 @@ Then load the built extension:
 
 For development with reload-on-save, run `pnpm dev` instead of `pnpm build`. A Firefox build
 (`pnpm build:firefox`) is planned for Phase 7.
+
+Before opening a pull request, run the checks from [CONTRIBUTING.md](CONTRIBUTING.md):
+`pnpm lint`, `pnpm test`, and `pnpm build`.
+
+## Status
+
+Early development. The popup and the options page work end to end and the local log is complete;
+the backends and the resolver are still being built. Progress and the full backlog live in
+[docs/TICKETS.md](docs/TICKETS.md).
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — the layers, the data contracts, the scrobble
+  rules, and the failure model. Every design decision in the project lives here.
+- [docs/PLAN.md](docs/PLAN.md) — the phases, their exit criteria, and their order.
+- [docs/TICKETS.md](docs/TICKETS.md) — the executable backlog, one ticket per change.
+- [docs/CONNECTORS.md](docs/CONNECTORS.md) — how to write and register a site connector.
+- [docs/AUDIT.md](docs/AUDIT.md) — the security and performance audit findings.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — how to pick up a ticket and what a change has to pass.
+- [RESEARCH.md](RESEARCH.md) — the landscape review behind the project's scope.
 
 ## Contributing
 

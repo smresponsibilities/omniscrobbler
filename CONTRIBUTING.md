@@ -23,9 +23,14 @@ Every change must leave all three of these clean:
 ```sh
 pnpm install   # once
 pnpm lint      # prettier + oxlint
+pnpm check     # svelte-check: TypeScript over the whole project, .svelte files included
 pnpm test      # vitest
 pnpm build     # wxt build
 ```
+
+`pnpm check` is the one that sees the views. `pnpm build` compiles them without type-checking
+props, so a prop renamed in one component and not the other builds clean and breaks at runtime;
+`pnpm check` is what fails.
 
 ## Pull requests
 
@@ -40,5 +45,6 @@ pnpm build     # wxt build
 
 Connectors are small by design — most are a handful of selector overrides over the generic
 connectors described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) section 4.
-The dedicated authoring guide and template live in [docs/CONNECTORS.md](docs/CONNECTORS.md)
-(cs-040). Follow that guide to add a new connector.
+The dedicated authoring guide and template live in [docs/CONNECTORS.md](docs/CONNECTORS.md). Follow
+that guide to add a new connector, and do not skip its registration step: a connector module that
+`src/connectors/index.ts` does not import compiles, passes its own tests, and never runs on a page.
