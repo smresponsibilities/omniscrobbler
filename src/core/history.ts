@@ -29,6 +29,23 @@ export function newestFirst(events: readonly ScrobbleEvent[], limit?: number): S
   return limit === undefined ? ordered : ordered.slice(0, Math.max(0, limit));
 }
 
+export interface PeriodFilter {
+  since?: number;
+  until?: number;
+}
+
+/** Pure period filter over createdAt (epoch milliseconds inclusive). */
+export function filterHistoryByPeriod(
+  events: readonly ScrobbleEvent[],
+  period: PeriodFilter,
+): ScrobbleEvent[] {
+  return events.filter((event) => {
+    if (period.since !== undefined && event.createdAt < period.since) return false;
+    if (period.until !== undefined && event.createdAt > period.until) return false;
+    return true;
+  });
+}
+
 /** Case-insensitive substring match on the raw page title; empty query keeps everything. */
 export function filterHistory(events: ScrobbleEvent[], query: string): ScrobbleEvent[] {
   const needle = query.trim().toLowerCase();

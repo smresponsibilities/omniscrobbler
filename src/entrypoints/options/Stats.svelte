@@ -2,7 +2,14 @@
 import { onMount } from 'svelte';
 import { get, onLocalChange } from '../../core/storage';
 import type { ScrobbleEvent } from '../../types';
-import { barHeights, dailyCounts, monthlyCounts, topTitles, weeklyCounts } from './stats';
+import {
+  barHeights,
+  comparePeriods,
+  dailyCounts,
+  monthlyCounts,
+  topTitles,
+  weeklyCounts,
+} from './stats';
 
 const WEEK_BARS = 12;
 const MONTH_BARS = 12;
@@ -32,6 +39,22 @@ const monthlyBars = $derived(
 );
 
 const thisWeek = $derived(weekly.at(-1)?.count ?? 0);
+const weekComparison = $derived(
+  weekly.length >= 2
+    ? comparePeriods(weekly[weekly.length - 1]?.count ?? 0, weekly[weekly.length - 2]?.count ?? 0)
+    : comparePeriods(weekly[0]?.count ?? 0, 0),
+);
+
+const thisMonth = $derived(monthly.at(-1)?.count ?? 0);
+const monthComparison = $derived(
+  monthly.length >= 2
+    ? comparePeriods(
+        monthly[monthly.length - 1]?.count ?? 0,
+        monthly[monthly.length - 2]?.count ?? 0,
+      )
+    : comparePeriods(monthly[0]?.count ?? 0, 0),
+);
+
 const busiestDay = $derived(
   daily.reduce((best, entry) => (entry.count > best ? entry.count : best), 0),
 );
@@ -56,7 +79,14 @@ onMount(() => {
     </div>
     <div class="tile">
       <span class="value">{thisWeek}</span>
-      <span class="muted">this week</span>
+      <span class="muted">
+        this week
+        {#if weekComparison.delta !== 0}
+          <span class="delta {weekComparison.delta > 0 ? 'up' : 'down'}">
+            ({weekComparison.delta > 0 ? '+' : ''}{weekComparison.delta}%)
+          </span>
+        {/if}
+      </span>
     </div>
     <div class="tile">
       <span class="value">{top[0]?.count ?? 0}</span>
@@ -199,6 +229,19 @@ li {
   gap: 0.75rem;
   padding: 0.3rem 0;
   border-top: 1px solid var(--border);
+}
+
+.delta {
+  font-size: 0.75rem;
+  margin-left: 0.25rem;
+}
+
+.delta.up {
+  color: var(--ok);
+}
+
+.delta.down {
+  color: var(--danger);
 }
 
 .title {

@@ -128,3 +128,34 @@ export function dailyCounts(events: ScrobbleEvent[], days = 84): DayCount[] {
     return { date, count, fill: colorForCount(count) };
   });
 }
+
+export interface PeriodComparison {
+  currentCount: number;
+  previousCount: number;
+  delta: number;
+  countDelta: number;
+}
+
+/**
+ * Compare current and previous period activity.
+ * Returns the previous period's count and the percentage delta (rounded to nearest integer).
+ * If the previous period is empty (count 0), delta reads as 0 instead of NaN or Infinity.
+ */
+export function comparePeriods(
+  current: number | readonly ScrobbleEvent[],
+  previous?: number | readonly ScrobbleEvent[],
+): PeriodComparison {
+  const currentCount = typeof current === 'number' ? current : current.length;
+  const previousCount =
+    previous === undefined ? 0 : typeof previous === 'number' ? previous : previous.length;
+  const delta =
+    previousCount === 0 ? 0 : Math.round(((currentCount - previousCount) / previousCount) * 100);
+  const countDelta = currentCount - previousCount;
+
+  return {
+    currentCount,
+    previousCount,
+    delta,
+    countDelta,
+  };
+}

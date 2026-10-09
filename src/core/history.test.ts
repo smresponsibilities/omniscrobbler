@@ -31,6 +31,7 @@ import {
   clearHistory,
   deleteHistoryEntry,
   filterHistory,
+  filterHistoryByPeriod,
   newestFirst,
 } from './history';
 
@@ -63,6 +64,21 @@ describe('filterHistory', () => {
     const events = [event('Dune'), event('the ROOM'), event('Arrival')];
     expect(filterHistory(events, 'room')).toEqual([events[1]]);
     expect(filterHistory(events, '')).toHaveLength(3);
+  });
+});
+
+describe('filterHistoryByPeriod (CS-076)', () => {
+  it('filters events between since and until epoch timestamps inclusive', () => {
+    const e1 = { ...event('E1'), createdAt: 1000 };
+    const e2 = { ...event('E2'), createdAt: 2000 };
+    const e3 = { ...event('E3'), createdAt: 3000 };
+    const list = [e1, e2, e3];
+
+    expect(filterHistoryByPeriod(list, { since: 1500, until: 2500 })).toEqual([e2]);
+    expect(filterHistoryByPeriod(list, { since: 2000 })).toEqual([e2, e3]);
+    expect(filterHistoryByPeriod(list, { until: 2000 })).toEqual([e1, e2]);
+    expect(filterHistoryByPeriod(list, {})).toEqual(list);
+    expect(filterHistoryByPeriod(list, { since: 4000 })).toEqual([]);
   });
 });
 

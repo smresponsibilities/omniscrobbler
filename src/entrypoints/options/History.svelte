@@ -1,7 +1,13 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import { get, onLocalChange } from '../../core/storage';
-import { clearHistory, deleteHistoryEntry, filterHistory, newestFirst } from '../../core/history';
+import {
+  clearHistory,
+  deleteHistoryEntry,
+  filterHistory,
+  filterHistoryByPeriod,
+  newestFirst,
+} from '../../core/history';
 import { retryEvent } from '../../core/queue';
 import { formatRelativeTime, mediaLabel, statusLabel } from '../../ui/format';
 import type { ScrobbleEvent } from '../../types';
@@ -10,11 +16,20 @@ const PAGE_SIZE = 50;
 
 let all = $state<ScrobbleEvent[]>([]);
 let query = $state('');
+let sinceDate = $state('');
+let untilDate = $state('');
 let page = $state(0);
 let confirmingClear = $state(false);
 
+const byPeriod = $derived(
+  filterHistoryByPeriod(all, {
+    since: sinceDate ? new Date(`${sinceDate}T00:00:00`).getTime() : undefined,
+    until: untilDate ? new Date(`${untilDate}T23:59:59.999`).getTime() : undefined,
+  }),
+);
+
 // Newest first: the thing you just watched is the thing you are looking for.
-const filtered = $derived(newestFirst(filterHistory(all, query)));
+const filtered = $derived(newestFirst(filterHistory(byPeriod, query)));
 const pageCount = $derived(Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)));
 // Only the visible slice is rendered, so a few thousand entries never stall the DOM.
 const shown = $derived(filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE));
@@ -65,13 +80,33 @@ onMount(() => {
 
   <p class="alert">Deleting here is local only — it never un-scrobbles from a connected service.</p>
 
-  <input
-    type="search"
-    placeholder="Filter by title…"
-    aria-label="Filter history by title"
-    bind:value={query}
-    oninput={() => (page = 0)}
-  />
+  <div class="filters">
+    <input
+      type="search"
+      placeholder="Filter by title…"
+      aria-label="Filter history by title"
+      bind:value={query}
+      oninput={() => (page = 0)}
+    />
+    <label class="date-filter">
+      From
+      <input
+        type="date"
+        aria-label="Filter history from date"
+        bind:value={sinceDate}
+        oninput={() => (page = 0)}
+      />
+    </label>
+    <label class="date-filter">
+      To
+      <input
+        type="date"
+        aria-label="Filter history to date"
+        bind:value={untilDate}
+        oninput={() => (page = 0)}
+      />
+    </label>
+  </div>
 
   {#if filtered.length === 0}
     <p class="empty">{query ? 'Nothing matches that filter.' : 'No scrobbles yet.'}</p>
@@ -136,8 +171,30 @@ p {
   margin: 0.4rem 0;
 }
 
-input[type='search'] {
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
   margin: 0.2rem 0 0.5rem;
+}
+
+.filters input[type='search'] {
+  flex: 1;
+  min-width: 140px;
+}
+
+.date-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.date-filter input {
+  font-size: 0.8rem;
+  padding: 0.2rem 0.4rem;
 }
 
 ul {

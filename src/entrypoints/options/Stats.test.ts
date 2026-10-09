@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { barHeights, weeklyCounts, monthlyCounts, topTitles, dailyCounts } from './stats';
+import {
+  barHeights,
+  comparePeriods,
+  dailyCounts,
+  monthlyCounts,
+  topTitles,
+  weeklyCounts,
+} from './stats';
 
 describe('barHeights', () => {
   it('scales bars proportionally to the busiest bucket', () => {
@@ -108,5 +115,43 @@ describe('dailyCounts', () => {
     expect(result[1]?.fill).toBe('#ffeda0');
     expect(result[2]?.count).toBe(1);
     expect(result[2]?.fill).toBe('#ffeda0');
+  });
+});
+
+describe('comparePeriods (CS-076)', () => {
+  it('returns previous count and delta for hand-computed fixtures', () => {
+    // 12 vs 10: +20%
+    const res1 = comparePeriods(12, 10);
+    expect(res1.previousCount).toBe(10);
+    expect(res1.delta).toBe(20);
+
+    // 8 vs 10: -20%
+    const res2 = comparePeriods(8, 10);
+    expect(res2.previousCount).toBe(10);
+    expect(res2.delta).toBe(-20);
+  });
+
+  it('reads as 0 rather than NaN when the previous period is empty', () => {
+    const resEmpty = comparePeriods(5, 0);
+    expect(resEmpty.previousCount).toBe(0);
+    expect(resEmpty.delta).toBe(0);
+    expect(Number.isNaN(resEmpty.delta)).toBe(false);
+
+    const resBothZero = comparePeriods(0, 0);
+    expect(resBothZero.previousCount).toBe(0);
+    expect(resBothZero.delta).toBe(0);
+    expect(Number.isNaN(resBothZero.delta)).toBe(false);
+  });
+
+  it('handles ScrobbleEvent arrays and undefined previous', () => {
+    const evts1 = [event('A', now), event('B', now)];
+    const evts2 = [event('C', now)];
+    const res = comparePeriods(evts1, evts2);
+    expect(res.previousCount).toBe(1);
+    expect(res.delta).toBe(100);
+
+    const resUndef = comparePeriods(evts1, undefined);
+    expect(resUndef.previousCount).toBe(0);
+    expect(resUndef.delta).toBe(0);
   });
 });

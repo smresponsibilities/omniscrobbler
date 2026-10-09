@@ -1139,7 +1139,7 @@ files, do, acceptance.
   against the defaults.
 
 ### CS-076 — Period filter in history, and change indicators in stats
-- [ ] **Depends on:** CS-013, CS-038 · **Est:** 20
+- [x] **Depends on:** CS-013, CS-038 · **Est:** 20
 - **Goal:** Pano can show scrobbles "from a specific time" and its charts carry change indicators.
   This project's history filters by substring only and its stats are absolute, so "did I watch more
   this month?" needs mental arithmetic.
