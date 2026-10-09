@@ -22,6 +22,11 @@ export interface SettingsStorage {
     readingDwellSeconds?: number;
   };
   blocklist?: { titles: string[]; sites: string[] };
+  logger?: {
+    enabled?: boolean;
+    level?: 'debug' | 'info' | 'warn' | 'error';
+    logUrls?: boolean;
+  };
   [key: string]: unknown;
 }
 

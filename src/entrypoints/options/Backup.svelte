@@ -64,6 +64,50 @@ async function uploadBackup(file: File) {
     busy = false;
   }
 }
+
+import { onMount } from 'svelte';
+import {
+  clearLogs,
+  exportLogs,
+  getLogConfig,
+  saveLogConfig,
+  type LogConfig,
+} from '../../core/logger';
+
+let logConfig = $state<LogConfig>({ enabled: false, level: 'info', logUrls: false });
+
+onMount(() => {
+  void getLogConfig().then((cfg) => {
+    logConfig = cfg;
+  });
+});
+
+async function updateLogging(partial: Partial<LogConfig>) {
+  await saveLogConfig(partial);
+  logConfig = await getLogConfig();
+}
+
+async function downloadLogs() {
+  error = '';
+  busy = true;
+  try {
+    const json = await exportLogs();
+    download(
+      new Blob([json], { type: 'application/json' }),
+      `content-scrobbler-debug-logs-${new Date().toISOString().slice(0, 10)}.json`,
+    );
+    status = 'Exported debug logs.';
+  } catch (cause) {
+    error = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    busy = false;
+  }
+}
+
+async function clearDebugLogs() {
+  await clearLogs();
+  status = 'Cleared debug logs from session storage.';
+}
 </script>
 
 <section class="card">
@@ -101,6 +145,57 @@ async function uploadBackup(file: File) {
   {/if}
 </section>
 
+<section class="card">
+  <h2>Debug Logging</h2>
+  <p class="muted">
+    Off by default. When enabled, records recent connector and tracker decisions in a local session
+    buffer (never sent to a remote server). Page URLs are never included unless explicitly enabled.
+  </p>
+
+  <div class="log-controls">
+    <label class="toggle-label">
+      <input
+        type="checkbox"
+        checked={logConfig.enabled}
+        onchange={(e) => void updateLogging({ enabled: e.currentTarget.checked })}
+      />
+      Enable debug logging
+    </label>
+
+    <label class="toggle-label">
+      <input
+        type="checkbox"
+        checked={logConfig.logUrls}
+        disabled={!logConfig.enabled}
+        onchange={(e) => void updateLogging({ logUrls: e.currentTarget.checked })}
+      />
+      Include page URLs in logs
+    </label>
+
+    <label class="select-label">
+      Log level:
+      <select
+        value={logConfig.level}
+        disabled={!logConfig.enabled}
+        onchange={(e) =>
+          void updateLogging({
+            level: e.currentTarget.value as 'debug' | 'info' | 'warn' | 'error',
+          })}
+      >
+        <option value="debug">Debug (verbose)</option>
+        <option value="info">Info (standard)</option>
+        <option value="warn">Warn</option>
+        <option value="error">Error</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="actions">
+    <button class="ghost" disabled={busy} onclick={downloadLogs}>Export debug logs</button>
+    <button class="ghost" disabled={busy} onclick={clearDebugLogs}>Clear logs</button>
+  </div>
+</section>
+
 <style>
 p {
   margin: 0.4rem 0 0;
@@ -112,6 +207,30 @@ p {
   align-items: center;
   gap: 0.75rem;
   margin-top: 0.75rem;
+}
+
+.log-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.toggle-label,
+.select-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+select {
+  padding: 0.25rem 0.5rem;
+  font-size: 0.85rem;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
 }
 
 .import {

@@ -5,6 +5,7 @@ import { resolveEvent } from './resolver';
 import { connectedBackends } from '../backends';
 import { blocklist, isBlocked } from './blocklist';
 import { get } from './storage';
+import { logDecision } from './logger';
 import type { Backend, MediaState, ScrobbleEvent, TrackerSession } from '../types';
 
 /**
@@ -70,6 +71,13 @@ export async function handleHeartbeat(
     supporting.length > 0 && supporting.every((backend) => backend.needsResolution === false);
 
   if (!resolution.resolved && !deliveryOnly) {
+    void logDecision({
+      level: 'info',
+      tag: 'pipeline',
+      message: `Unresolved scrobble logged locally: ${event.state.rawTitle}`,
+      details: { id: event.id, connectorId: event.state.connectorId },
+      url: event.state.url,
+    });
     await appendHistory(event);
     return [event];
   }
@@ -79,6 +87,13 @@ export async function handleHeartbeat(
     ...(resolution.resolved ? { resolved: resolution.resolved } : {}),
     status: 'queued',
   };
+  void logDecision({
+    level: 'info',
+    tag: 'pipeline',
+    message: `Scrobble queued for delivery: ${queued.resolved?.title ?? event.state.rawTitle}`,
+    details: { id: event.id, connectorId: event.state.connectorId },
+    url: event.state.url,
+  });
   await appendHistory(queued);
   await enqueue(queued);
   return [queued];

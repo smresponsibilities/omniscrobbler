@@ -21,6 +21,7 @@ import { bookTemplate, isBookPage } from './book-template';
 import { isMadaraTheme, madara } from './madara';
 import { isDooPlayTheme, dooplay } from './dooplay';
 import { isPsyPlayTheme, psyplay } from './psyplay';
+import { logDecision } from '../core/logger';
 
 export {
   genericVideo,
@@ -185,15 +186,67 @@ export function pickConnector(
   globals: Record<string, unknown> = {},
 ): Connector | null {
   for (const site of sites) {
-    if (site.matches.some((pattern) => matchPattern(pattern, href))) return site;
+    if (site.matches.some((pattern) => matchPattern(pattern, href))) {
+      void logDecision({
+        level: 'debug',
+        tag: 'connector',
+        message: `Claimed by site connector: ${site.id}`,
+        details: { connectorId: site.id },
+        url: href,
+      });
+      return site;
+    }
   }
   for (const template of THEME_TEMPLATES) {
-    if (template.detects(globals)) return template.connector;
+    if (template.detects(globals)) {
+      void logDecision({
+        level: 'debug',
+        tag: 'connector',
+        message: `Claimed by theme template: ${template.connector.id}`,
+        details: { connectorId: template.connector.id },
+        url: href,
+      });
+      return template.connector;
+    }
   }
   for (const template of DOCUMENT_TEMPLATES) {
-    if (template.detects(doc)) return template.connector;
+    if (template.detects(doc)) {
+      void logDecision({
+        level: 'debug',
+        tag: 'connector',
+        message: `Claimed by document template: ${template.connector.id}`,
+        details: { connectorId: template.connector.id },
+        url: href,
+      });
+      return template.connector;
+    }
   }
-  if (hasLongVideo(doc)) return genericVideo;
-  if (looksReadable(doc)) return genericReading;
+  if (hasLongVideo(doc)) {
+    void logDecision({
+      level: 'debug',
+      tag: 'connector',
+      message: 'Claimed by generic video connector',
+      details: { connectorId: genericVideo.id },
+      url: href,
+    });
+    return genericVideo;
+  }
+  if (looksReadable(doc)) {
+    void logDecision({
+      level: 'debug',
+      tag: 'connector',
+      message: 'Claimed by generic reading connector',
+      details: { connectorId: genericReading.id },
+      url: href,
+    });
+    return genericReading;
+  }
+
+  void logDecision({
+    level: 'debug',
+    tag: 'connector',
+    message: 'No connector claimed page (returned null)',
+    url: href,
+  });
   return null;
 }

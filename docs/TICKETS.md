@@ -1175,7 +1175,7 @@ files, do, acceptance.
   cancelled after a backend has taken it.
 
 ### CS-080 — Logging with levels, off by default
-- [ ] **Depends on:** CS-047 · **Est:** 15
+- [x] **Depends on:** CS-047 · **Est:** 15
 - **Goal:** A connector that silently returns `null` on a changed site is invisible except for the
   "last read" timestamp. Pano ships a logger with a user-facing level. A debug switch that records
   connector decisions locally (never to a server) is the honest way to make breakage reportable.

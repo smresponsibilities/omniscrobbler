@@ -1,0 +1,153 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { localStore, sessionStore } = vi.hoisted(() => ({
+  localStore: new Map<string, unknown>(),
+  sessionStore: new Map<string, unknown>(),
+}));
+
+vi.mock('wxt/browser', () => ({
+  browser: {
+    storage: {
+      local: {
+        async get(key: string) {
+          return localStore.has(key) ? { [key]: localStore.get(key) } : {};
+        },
+        async set(entries: Record<string, unknown>) {
+          for (const [key, value] of Object.entries(entries)) localStore.set(key, value);
+        },
+      },
+      session: {
+        async get(key: string) {
+          return sessionStore.has(key) ? { [key]: sessionStore.get(key) } : {};
+        },
+        async set(entries: Record<string, unknown>) {
+          for (const [key, value] of Object.entries(entries)) sessionStore.set(key, value);
+        },
+        async remove(key: string) {
+          sessionStore.delete(key);
+        },
+      },
+    },
+  },
+}));
+
+import {
+  clearLogs,
+  exportLogs,
+  getLogConfig,
+  getLogs,
+  logDecision,
+  MAX_LOG_ENTRIES,
+  saveLogConfig,
+} from './logger';
+
+beforeEach(() => {
+  localStore.clear();
+  sessionStore.clear();
+});
+
+describe('CS-080: logger with levels', () => {
+  it('defaults to logging off and zero urls', async () => {
+    const config = await getLogConfig();
+    expect(config.enabled).toBe(false);
+    expect(config.logUrls).toBe(false);
+    expect(config.level).toBe('info');
+  });
+
+  it('writes nothing when logging is off', async () => {
+    await logDecision({
+      level: 'info',
+      tag: 'connector',
+      message: 'Evaluated connector',
+      details: { connectorId: 'generic-video' },
+      url: 'https://example.com/watch',
+    });
+
+    const entries = await getLogs();
+    expect(entries).toEqual([]);
+    expect(sessionStore.size).toBe(0);
+  });
+
+  it('records decisions in session storage when logging is enabled', async () => {
+    await saveLogConfig({ enabled: true, level: 'debug', logUrls: false });
+
+    await logDecision({
+      level: 'debug',
+      tag: 'connector',
+      message: 'Matched netflix connector',
+      details: { title: 'Show A' },
+      url: 'https://netflix.com/watch/12345',
+    });
+
+    const entries = await getLogs();
+    expect(entries).toHaveLength(1);
+    const first = entries[0]!;
+    expect(first.message).toBe('Matched netflix connector');
+    expect(first.tag).toBe('connector');
+    expect(first.level).toBe('debug');
+    // URL omitted when logUrls is false
+    expect(first.url).toBeUndefined();
+    expect(first.timestamp).toBeGreaterThan(0);
+  });
+
+  it('includes URL only when logUrls is explicitly true', async () => {
+    await saveLogConfig({ enabled: true, level: 'debug', logUrls: true });
+
+    await logDecision({
+      level: 'info',
+      tag: 'connector',
+      message: 'Matched netflix connector',
+      url: 'https://netflix.com/watch/12345',
+    });
+
+    const entries = await getLogs();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.url).toBe('https://netflix.com/watch/12345');
+  });
+
+  it('filters out entries below configured log level', async () => {
+    await saveLogConfig({ enabled: true, level: 'warn', logUrls: false });
+
+    await logDecision({ level: 'debug', tag: 'connector', message: 'debug msg' });
+    await logDecision({ level: 'info', tag: 'connector', message: 'info msg' });
+    await logDecision({ level: 'warn', tag: 'connector', message: 'warn msg' });
+    await logDecision({ level: 'error', tag: 'connector', message: 'error msg' });
+
+    const entries = await getLogs();
+    expect(entries.map((e) => e.message)).toEqual(['warn msg', 'error msg']);
+  });
+
+  it('bounds log buffer by MAX_LOG_ENTRIES ring buffer', async () => {
+    await saveLogConfig({ enabled: true, level: 'debug', logUrls: false });
+
+    for (let i = 0; i < MAX_LOG_ENTRIES + 10; i++) {
+      await logDecision({ level: 'info', tag: 'test', message: `msg ${i}` });
+    }
+
+    const entries = await getLogs();
+    expect(entries.length).toBe(MAX_LOG_ENTRIES);
+    // Oldest 10 dropped; starts from msg 10
+    expect(entries[0]?.message).toBe('msg 10');
+    expect(entries[entries.length - 1]?.message).toBe(`msg ${MAX_LOG_ENTRIES + 9}`);
+  });
+
+  it('exports formatted JSON string for bug reports', async () => {
+    await saveLogConfig({ enabled: true, level: 'info', logUrls: false });
+    await logDecision({ level: 'info', tag: 'connector', message: 'test export' });
+
+    const exported = await exportLogs();
+    const parsed = JSON.parse(exported);
+    expect(parsed.config.enabled).toBe(true);
+    expect(parsed.entries).toHaveLength(1);
+    expect(parsed.entries[0].message).toBe('test export');
+  });
+
+  it('clears logs from session storage', async () => {
+    await saveLogConfig({ enabled: true, level: 'info', logUrls: false });
+    await logDecision({ level: 'info', tag: 'connector', message: 'will clear' });
+    expect((await getLogs()).length).toBe(1);
+
+    await clearLogs();
+    expect((await getLogs()).length).toBe(0);
+  });
+});
