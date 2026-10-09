@@ -79,9 +79,60 @@ async function saveBlocklist() {
   blockedSaved = 'Saved. Blocked pages are never recorded, not even locally.';
 }
 
+import {
+  DEFAULT_THRESHOLDS,
+  validateThresholds,
+  type ScrobbleThresholds,
+} from '../../core/tracker';
+
+// Scrobble thresholds (CS-075)
+let videoPercent = $state(80);
+let minDuration = $state(60);
+let readingPercent = $state(90);
+let readingDwell = $state(30);
+let thresholdsError = $state<string | undefined>();
+let thresholdsSaved = $state('');
+
+async function loadThresholds() {
+  const settings = await get('settings');
+  const t = settings?.thresholds;
+  if (t?.videoThreshold !== undefined) videoPercent = Math.round(t.videoThreshold * 100);
+  if (t?.minDurationSeconds !== undefined) minDuration = t.minDurationSeconds;
+  if (t?.readingThreshold !== undefined) readingPercent = Math.round(t.readingThreshold * 100);
+  if (t?.readingDwellSeconds !== undefined) readingDwell = t.readingDwellSeconds;
+}
+
+async function saveThresholds() {
+  const v = Number(videoPercent) / 100;
+  const r = Number(readingPercent) / 100;
+  const validation = validateThresholds({
+    videoThreshold: v,
+    minDurationSeconds: Number(minDuration),
+    readingThreshold: r,
+    readingDwellSeconds: Number(readingDwell),
+  });
+  if (!validation.valid) {
+    thresholdsError = validation.error ?? 'Invalid thresholds';
+    return;
+  }
+  thresholdsError = undefined;
+  const settings = (await get('settings')) ?? {};
+  await set('settings', {
+    ...settings,
+    thresholds: {
+      videoThreshold: v,
+      minDurationSeconds: Number(minDuration),
+      readingThreshold: r,
+      readingDwellSeconds: Number(readingDwell),
+    },
+  });
+  thresholdsSaved = 'Saved. Thresholds apply to your next heartbeat without reload.';
+}
+
 onMount(() => {
   void refresh();
   void loadBlocklist();
+  void loadThresholds();
 });
 </script>
 
@@ -211,6 +262,41 @@ onMount(() => {
   <button class="primary" onclick={saveBlocklist}>Save blocklist</button>
   {#if blockedSaved}
     <p class="alert" role="status">{blockedSaved}</p>
+  {/if}
+</section>
+
+<section class="card">
+  <h2>Scrobble thresholds</h2>
+  <p class="muted">
+    Control when watching and reading trigger a scrobble. Defaults: 80% video progress, 60s minimum
+    duration, 90% scroll depth with 30s dwell time.
+  </p>
+
+  <div class="form">
+    <label class="field">
+      Video progress (%)
+      <input type="number" min="1" max="100" bind:value={videoPercent} />
+    </label>
+    <label class="field">
+      Minimum video duration (seconds)
+      <input type="number" min="1" bind:value={minDuration} />
+    </label>
+    <label class="field">
+      Reading scroll depth (%)
+      <input type="number" min="1" max="100" bind:value={readingPercent} />
+    </label>
+    <label class="field">
+      Reading dwell time (seconds)
+      <input type="number" min="1" bind:value={readingDwell} />
+    </label>
+  </div>
+
+  {#if thresholdsError}
+    <p class="error" role="alert">{thresholdsError}</p>
+  {/if}
+  <button class="primary" onclick={saveThresholds}>Save thresholds</button>
+  {#if thresholdsSaved}
+    <p class="alert" role="status">{thresholdsSaved}</p>
   {/if}
 </section>
 

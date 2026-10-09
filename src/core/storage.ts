@@ -14,8 +14,19 @@ const chains = new Map<string, Promise<unknown>>();
  * The progress maps under `backends:<id>:progress` are typed explicitly because they are
  * keyed by numeric media id rather than by a storage key.
  */
+export interface SettingsStorage {
+  thresholds?: {
+    videoThreshold?: number;
+    minDurationSeconds?: number;
+    readingThreshold?: number;
+    readingDwellSeconds?: number;
+  };
+  blocklist?: { titles: string[]; sites: string[] };
+  [key: string]: unknown;
+}
+
 export type StorageValue<K> = K extends 'settings'
-  ? Record<string, unknown>
+  ? SettingsStorage
   : K extends 'connectors'
     ? Record<string, boolean>
     : K extends `backends:${string}:progress`

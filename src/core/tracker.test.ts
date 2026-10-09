@@ -26,7 +26,7 @@ vi.mock('wxt/browser', () => ({
 }));
 
 import { scrobbleEventId } from './id';
-import { trackHeartbeat } from './tracker';
+import { DEFAULT_THRESHOLDS, step, trackHeartbeat, validateThresholds } from './tracker';
 
 let clock = 0;
 
@@ -219,5 +219,64 @@ describe('tracker: reading scrobble decisions', () => {
     await trackHeartbeat(readingBeat({ chapter: 12, rawTitle: 'Series Title' }));
     const states = await run([readingBeat({ chapter: 12.5, rawTitle: 'Series Title' })]);
     expect(states[0]?.chapter).toBe(12.5);
+  });
+});
+
+describe('tracker: configurable scrobble thresholds (CS-075)', () => {
+  it('validates thresholds within allowed ranges and rejects out-of-range values', () => {
+    expect(validateThresholds({ videoThreshold: 0.5 }).valid).toBe(true);
+    expect(validateThresholds({ videoThreshold: -0.1 }).valid).toBe(false);
+    expect(validateThresholds({ videoThreshold: 1.1 }).valid).toBe(false);
+    expect(validateThresholds({ videoThreshold: NaN }).valid).toBe(false);
+
+    expect(validateThresholds({ minDurationSeconds: 120 }).valid).toBe(true);
+    expect(validateThresholds({ minDurationSeconds: 0 }).valid).toBe(false);
+    expect(validateThresholds({ minDurationSeconds: -10 }).valid).toBe(false);
+
+    expect(validateThresholds({ readingThreshold: 0.75 }).valid).toBe(true);
+    expect(validateThresholds({ readingThreshold: 1.5 }).valid).toBe(false);
+
+    expect(validateThresholds({ readingDwellSeconds: 15 }).valid).toBe(true);
+    expect(validateThresholds({ readingDwellSeconds: 0 }).valid).toBe(false);
+  });
+
+  it('pure step honours custom video and reading thresholds', () => {
+    const custom = {
+      videoThreshold: 0.5,
+      minDurationSeconds: 30,
+      readingThreshold: 0.7,
+      readingDwellSeconds: 10,
+    };
+
+    // Video at 0.55 triggers with custom threshold 0.5, but wouldn't with default 0.8
+    const videoBeat: MediaState = {
+      connectorId: 'generic-video',
+      kind: 'movie',
+      url: 'https://example.com/watch',
+      rawTitle: 'Custom Movie',
+      progress: 0.55,
+      paused: false,
+      position: 35,
+      duration: 50, // > 30s custom min duration, but < 60s default
+      capturedAt: 1000,
+    };
+    const defaultRes = step(undefined, videoBeat, DEFAULT_THRESHOLDS);
+    expect(defaultRes.event).toBeNull(); // rejected because duration < 60s and progress < 0.8
+
+    const customRes = step(undefined, videoBeat, custom);
+    expect(customRes.event).not.toBeNull();
+  });
+
+  it('trackHeartbeat uses thresholds configured in storage', async () => {
+    store.set('settings', {
+      thresholds: {
+        videoThreshold: 0.4,
+        minDurationSeconds: 60,
+      },
+    });
+
+    const states = await run([beat({ progress: 0.1 }), beat({ progress: 0.45 })]);
+    expect(states).toHaveLength(1);
+    expect(states[0]?.progress).toBe(0.45);
   });
 });

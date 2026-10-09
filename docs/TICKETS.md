@@ -1125,7 +1125,7 @@ files, do, acceptance.
   never re-sent by that retry, and the test covers both.
 
 ### CS-075 — Let the user set the scrobble thresholds
-- [ ] **Depends on:** CS-008, CS-013 · **Est:** 25
+- [x] **Depends on:** CS-008, CS-013 · **Est:** 25
 - **Goal:** The 80% video threshold, the 60 s minimum duration and the reading rule's 30 s + 90%
   are all constants in `src/core/tracker.ts`. Every comparable scrobbler lets the user change at
   least the percentage, because "I watched enough of it" differs by content and by person.
