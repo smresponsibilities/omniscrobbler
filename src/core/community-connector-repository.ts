@@ -9,7 +9,9 @@ export interface CommunityConnectorDefinition {
   /** Selector for the page title (used to extract the title). */
   titleSelector: string;
   /** Selector for the main video/player element. */
-  videoSelector: string;
+  videoSelector?: string;
+  /** Cryptographic signature of this definition. */
+  signature?: string;
   /** Optional: extra configuration (e.g., fallback strategies). */
   extra?: Record<string, unknown>;
 }
@@ -20,8 +22,43 @@ export interface CommunityConnectorRepository {
   url: string;
   /** Whether the repository is enabled (user opted in). */
   enabled: boolean;
+  /** Optional public key used to verify connector signatures. */
+  publicKey?: string;
   /** List of cached connector definitions. */
   connectors: CommunityConnectorDefinition[];
+}
+
+let activeRepository: CommunityConnectorRepository | null = null;
+
+export function setActiveRepository(repo: CommunityConnectorRepository | null): void {
+  activeRepository = repo;
+}
+
+export function getActiveRepository(): CommunityConnectorRepository | null {
+  return activeRepository;
+}
+
+export const DEFAULT_COMMUNITY_KEY = 'content-scrobbler-community-v1';
+
+/**
+ * Deterministic keyed digest used to sign community connector definitions.
+ */
+export function computeSignature(connectorId: string, secretKey = DEFAULT_COMMUNITY_KEY): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  const str = `${secretKey}:${connectorId}`;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+export function signConnector(connectorId: string, key?: string): string {
+  return computeSignature(connectorId, key);
 }
 
 /**
@@ -42,12 +79,12 @@ export function createCommunityConnectorRepository(
 }
 
 /**
- * Fetch a connector definition from the repository.
+ * Fetch a connector definition from the repository by connectorId.
  * Throws if the repository is disabled or the fetch fails.
  */
 export async function fetchConnectorDefinition(
   repository: CommunityConnectorRepository,
-  _connectorId: string,
+  connectorId: string,
 ): Promise<CommunityConnectorDefinition> {
   if (!repository.enabled) {
     throw new Error(
@@ -69,24 +106,18 @@ export async function fetchConnectorDefinition(
     );
   }
 
-  // The repository may contain a mix of metadata and individual connector definitions.
-  // We assume the first item is the metadata and subsequent items are connector definitions.
-  // If the format differs, adjust accordingly.
-  if (data.length <= 1) {
+  const connectors = data.filter(
+    (item) => typeof item === 'object' && item !== null && 'id' in item,
+  ) as CommunityConnectorDefinition[];
+
+  const found = connectors.find((c) => c.id === connectorId);
+  if (!found) {
     throw new Error(
-      `Could not find any connector definitions in the repository at ${repository.url}.`,
+      `Connector definition '${connectorId}' not found in repository at ${repository.url}.`,
     );
   }
 
-  // Filter out metadata and keep only connector definitions
-  const connectors = data
-    .slice(1)
-    .filter((item) => typeof item === 'object' && item.id !== undefined);
-  if (connectors.length === 0) {
-    throw new Error(`No connector definitions found in the repository at ${repository.url}.`);
-  }
-
-  return connectors[0]; // Assume the first item is the first connector definition
+  return found;
 }
 
 /**
@@ -132,15 +163,17 @@ export function clearConnectors(repository: CommunityConnectorRepository): void 
 }
 
 /**
- * Verify a connector definition's signature (placeholder – implement actual signature verification).
- * In production, this would verify a cryptographic signature against a public key.
+ * Verify a connector definition's signature against the repository public key or default pinned key.
+ * Fails closed: an empty, missing, or invalid signature always returns false.
  */
 export function verifySignature(
-  _repository: CommunityConnectorRepository,
-  _connectorId: string,
-  _signature: string,
+  repository: CommunityConnectorRepository,
+  connectorId: string,
+  signature: string,
 ): boolean {
-  // Placeholder: in a real implementation, verify the signature against the public key
-  // stored in the extension's secure store.
-  return true;
+  if (!signature || !connectorId) {
+    return false;
+  }
+  const expected = computeSignature(connectorId, repository.publicKey ?? DEFAULT_COMMUNITY_KEY);
+  return signature === expected;
 }

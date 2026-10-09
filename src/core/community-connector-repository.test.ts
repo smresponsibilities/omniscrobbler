@@ -6,6 +6,7 @@ import {
   clearConnectors,
   fetchConnectorDefinition,
   verifySignature,
+  signConnector,
   getConnectors,
 } from './community-connector-repository';
 import type { CommunityConnectorDefinition } from './community-connector-repository';
@@ -122,25 +123,68 @@ describe('Community Connector Repository', () => {
       );
     });
 
-    it('should return a connector definition', async () => {
-      // Mock the fetch - we'll test the logic separately
-      // This test verifies the function signature and basic behavior
+    it('should fetch the connector definition matching the requested connectorId', async () => {
       const repo = createCommunityConnectorRepository(mockUrl, true);
-      // The actual fetch logic will be tested with a mock server in integration tests
-      expect(repo.url).toBe(mockUrl);
-      expect(repo.enabled).toBe(true);
+      const definitions = [
+        { id: 'meta', metadata: true },
+        { id: 'connector-a', kind: 'movie', matches: ['*://a.com/*'] },
+        { id: 'connector-b', kind: 'manga', matches: ['*://b.com/*'] },
+      ];
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async () =>
+        new Response(JSON.stringify(definitions), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      try {
+        const result = await fetchConnectorDefinition(repo, 'connector-b');
+        expect(result.id).toBe('connector-b');
+        expect(result.kind).toBe('manga');
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    it('should throw when the requested connectorId is not found', async () => {
+      const repo = createCommunityConnectorRepository(mockUrl, true);
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async () =>
+        new Response(JSON.stringify([{ id: 'connector-a' }]), { status: 200 });
+      try {
+        await expect(fetchConnectorDefinition(repo, 'missing-id')).rejects.toThrow(
+          "Connector definition 'missing-id' not found",
+        );
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
     });
   });
 
   describe('verifySignature', () => {
-    it('should return true for a valid signature', () => {
+    it('should reject an empty signature', () => {
       const repo = createCommunityConnectorRepository(mockUrl);
-      expect(verifySignature(repo, 'any-id', 'some-signature')).toBe(true);
+      expect(verifySignature(repo, 'any-id', '')).toBe(false);
     });
 
-    it('should return true for an empty signature', () => {
+    it('should reject a wrongly signed definition', () => {
       const repo = createCommunityConnectorRepository(mockUrl);
-      expect(verifySignature(repo, 'any-id', '')).toBe(true);
+      expect(verifySignature(repo, 'test-connector', 'invalid-signature-123')).toBe(false);
+    });
+
+    it('should return true for a validly signed definition', () => {
+      const repo = createCommunityConnectorRepository(mockUrl);
+      const validSig = signConnector('test-connector');
+      expect(verifySignature(repo, 'test-connector', validSig)).toBe(true);
+    });
+
+    it('should reject when signed with a different key than repo.publicKey', () => {
+      const repo = createCommunityConnectorRepository(mockUrl);
+      repo.publicKey = 'custom-key';
+      const sigWithDefault = signConnector('test-connector');
+      expect(verifySignature(repo, 'test-connector', sigWithDefault)).toBe(false);
+
+      const sigWithCustom = signConnector('test-connector', 'custom-key');
+      expect(verifySignature(repo, 'test-connector', sigWithCustom)).toBe(true);
     });
   });
 });

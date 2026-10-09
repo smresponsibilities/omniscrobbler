@@ -1094,7 +1094,7 @@ files, do, acceptance.
 - **Files:** `src/core/queue.ts`, `queue.test.ts`, `src/backends/{trakt,anilist}.ts`
 
 ### CS-073 — The community connector repository is inert, and its signature check always passes
-- [ ] **Depends on:** CS-045 · **Est:** 30
+- [x] **Depends on:** CS-045 · **Est:** 30
 - **Goal:** CS-045 is checked off, but nothing calls it: `getAllConnectors` still carries a `TODO`
   and never loads a repository, `fetchConnectorDefinition` ignores the id it is asked for and
   returns the first entry it finds, `createCommunityConnector.read()` reports `progress: 0` (the

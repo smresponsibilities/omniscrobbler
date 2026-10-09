@@ -113,14 +113,22 @@ export const connectors: Connector[] = [
   dynamic,
 ];
 
+import { getActiveRepository, verifySignature } from '../core/community-connector-repository';
+import { createCommunityConnectors } from '../core/community-connector';
+
 /**
- * Get all available connectors (built-in + community).
- * Combines the built-in connectors with any community connectors
- * loaded from the external repository.
+ * Get all available connectors (built-in + verified community connectors).
+ * Combines built-in connectors with verified connectors loaded from
+ * the active community repository.
  */
 export function getAllConnectors(): Connector[] {
-  // TODO: Implement proper loading of community connectors from repository
-  // For now, return just the built-in connectors
+  const repo = getActiveRepository();
+  if (repo && repo.enabled && repo.connectors.length > 0) {
+    const validDefs = repo.connectors.filter(
+      (c) => Boolean(c.signature) && verifySignature(repo, c.id, c.signature!),
+    );
+    return [...connectors, ...createCommunityConnectors(validDefs)];
+  }
   return [...connectors];
 }
 

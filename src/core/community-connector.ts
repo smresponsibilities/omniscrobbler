@@ -1,5 +1,7 @@
-import type { Connector } from '../types';
+import type { Connector, MediaState } from '../types';
 import type { CommunityConnectorDefinition } from './community-connector-repository';
+import { readVideoState, type DocumentLike } from '../connectors/generic-video';
+import { scrollDepth, parseChapter } from '../connectors/generic-reading';
 
 /**
  * Converts a community connector definition to a Connector instance.
@@ -10,20 +12,48 @@ export function createCommunityConnector(definition: CommunityConnectorDefinitio
     id: definition.id,
     kind: definition.kind as Connector['kind'],
     matches: definition.matches,
-    read() {
-      // In a real implementation, this would query the DOM using the definition's selectors.
-      // For now, we return a placeholder state.
-      const title =
-        document.querySelector(definition.titleSelector)?.textContent?.trim() ?? definition.id;
-      return {
-        connectorId: definition.id,
-        kind: definition.kind as Connector['kind'],
-        url: window.location.href,
-        rawTitle: title,
-        progress: 0,
-        paused: false,
-        capturedAt: Date.now(),
-      };
+    read(): MediaState | null {
+      if (typeof window === 'undefined' || typeof document === 'undefined') {
+        return null;
+      }
+
+      const titleEl = definition.titleSelector
+        ? document.querySelector(definition.titleSelector)
+        : null;
+      const customTitle = titleEl?.textContent?.trim() || null;
+
+      const isVideo = ['movie', 'show', 'anime'].includes(definition.kind);
+      if (isVideo) {
+        const videoState = readVideoState(
+          document as unknown as DocumentLike,
+          window.location.href,
+          Date.now(),
+        );
+        if (videoState) {
+          return {
+            ...videoState,
+            connectorId: definition.id,
+            kind: definition.kind as Connector['kind'],
+            rawTitle: customTitle || videoState.rawTitle,
+          };
+        }
+      } else {
+        const depth = scrollDepth(document as unknown as Parameters<typeof scrollDepth>[0]);
+        const parsed = parseChapter(window.location.href);
+        const rawTitle = customTitle || document.title || definition.id;
+        return {
+          connectorId: definition.id,
+          kind: definition.kind as Connector['kind'],
+          url: window.location.href,
+          rawTitle,
+          progress: depth,
+          ...(parsed?.chapter !== undefined ? { chapter: parsed.chapter } : {}),
+          paused: false,
+          capturedAt: Date.now(),
+        };
+      }
+
+      return null;
     },
   };
 }

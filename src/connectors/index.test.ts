@@ -311,4 +311,60 @@ describe('connector registry', () => {
       'generic-reading',
     );
   });
+
+  describe('community connectors integration', () => {
+    it('includes verified community connectors and excludes unverified or unsigned ones', async () => {
+      const {
+        createCommunityConnectorRepository,
+        setActiveRepository,
+        addConnectorDefinition,
+        signConnector,
+      } = await import('../core/community-connector-repository');
+      const { getAllConnectors } = await import('./index');
+
+      const repo = createCommunityConnectorRepository('https://example.com/repo.json', true);
+      const validSig = signConnector('valid-comm-site');
+
+      addConnectorDefinition(repo, {
+        id: 'valid-comm-site',
+        kind: 'movie',
+        matches: ['*://comm-video.example.com/*'],
+        titleSelector: 'h1',
+        videoSelector: 'video',
+        signature: validSig,
+      });
+
+      addConnectorDefinition(repo, {
+        id: 'unsigned-site',
+        kind: 'movie',
+        matches: ['*://unsigned.example.com/*'],
+        titleSelector: 'h1',
+        videoSelector: 'video',
+      });
+
+      addConnectorDefinition(repo, {
+        id: 'fake-signed-site',
+        kind: 'movie',
+        matches: ['*://fake.example.com/*'],
+        titleSelector: 'h1',
+        videoSelector: 'video',
+        signature: 'bad-signature',
+      });
+
+      setActiveRepository(repo);
+      try {
+        const all = getAllConnectors();
+        const ids = all.map((c) => c.id);
+        expect(ids).toContain('valid-comm-site');
+        expect(ids).not.toContain('unsigned-site');
+        expect(ids).not.toContain('fake-signed-site');
+
+        // And pickConnector selects the verified community connector
+        const picked = pickConnector('https://comm-video.example.com/watch/123', doc({}));
+        expect(picked?.id).toBe('valid-comm-site');
+      } finally {
+        setActiveRepository(null);
+      }
+    });
+  });
 });
