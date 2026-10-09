@@ -1114,7 +1114,7 @@ files, do, acceptance.
   returns a hardcoded array regardless of configuration.
 
 ### CS-074 — Manual retry for an event the queue gave up on
-- [ ] **Depends on:** CS-068 · **Est:** 15
+- [x] **Depends on:** CS-068 · **Est:** 15
 - **Goal:** ARCHITECTURE.md section 8 says an exhausted event "stays visible in the history UI with
   a manual retry". It is visible (history shows `Failed` and the error), but there is no retry.
 - **Files:** `src/core/queue.ts`, `src/entrypoints/options/History.svelte`

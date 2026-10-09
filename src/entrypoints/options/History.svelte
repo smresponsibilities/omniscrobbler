@@ -2,6 +2,7 @@
 import { onMount } from 'svelte';
 import { get, onLocalChange } from '../../core/storage';
 import { clearHistory, deleteHistoryEntry, filterHistory, newestFirst } from '../../core/history';
+import { retryEvent } from '../../core/queue';
 import { formatRelativeTime, mediaLabel, statusLabel } from '../../ui/format';
 import type { ScrobbleEvent } from '../../types';
 
@@ -21,6 +22,11 @@ const shown = $derived(filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE))
 async function refresh() {
   all = (await get('history')) ?? [];
   page = Math.min(page, pageCount - 1);
+}
+
+async function retryOne(id: string) {
+  await retryEvent(id);
+  await refresh();
 }
 
 async function removeOne(id: string) {
@@ -84,6 +90,15 @@ onMount(() => {
           <span class="badge {statusClass(entry.status)}">{statusLabel(entry.status)}</span>
           {#if entry.lastError}
             <span class="muted error" title={entry.lastError}>delivery failed</span>
+          {/if}
+          {#if entry.status === 'failed'}
+            <button
+              class="ghost retry-btn"
+              aria-label="Retry delivery for {entry.state.rawTitle}"
+              onclick={() => retryOne(entry.id)}
+            >
+              Retry
+            </button>
           {/if}
           <button
             class="ghost"
@@ -156,6 +171,12 @@ li {
 
 .error {
   color: var(--danger);
+}
+
+.retry-btn {
+  font-size: 0.8rem;
+  padding: 0.2rem 0.5rem;
+  color: var(--accent);
 }
 
 .pager {

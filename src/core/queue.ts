@@ -181,6 +181,50 @@ export async function drain(
 }
 
 /**
+ * Manually retry a failed event: resets status to 'queued', resets attempts to 0,
+ * clears nextAttemptAt and lastError, but leaves delivered intact so backends
+ * that already succeeded are never re-sent.
+ */
+export async function retryEvent(id: string): Promise<boolean> {
+  const queue = (await get('queue')) ?? [];
+  const history = (await get('history')) ?? [];
+
+  let found = false;
+  const targetEvent = queue.find((e) => e.id === id);
+
+  if (targetEvent) {
+    targetEvent.status = 'queued';
+    targetEvent.attempts = 0;
+    delete targetEvent.nextAttemptAt;
+    delete targetEvent.lastError;
+    await set('queue', queue);
+    found = true;
+  } else {
+    const histEvent = history.find((e) => e.id === id);
+    if (histEvent) {
+      const restored: ScrobbleEvent = {
+        ...histEvent,
+        status: 'queued',
+        attempts: 0,
+      };
+      delete restored.nextAttemptAt;
+      delete restored.lastError;
+      await set('queue', [...queue, restored]);
+      found = true;
+    }
+  }
+
+  if (found) {
+    await markHistory(id, {
+      status: 'queued',
+      lastError: undefined,
+    });
+  }
+
+  return found;
+}
+
+/**
  * Keep the local log's copy of an event in step with its delivery state, so the history view
  * shows "Sent" or "Failed" instead of "Queued" forever after the queue has finished with it
  * (section 9: history holds the delivered events).
@@ -194,6 +238,13 @@ async function markHistory(
   // write the whole array back unchanged and wake every listener on the options page.
   if (!history.some((entry) => entry.id === id)) return;
   await update('history', (current) =>
-    (current ?? []).map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)),
+    (current ?? []).map((entry) => {
+      if (entry.id !== id) return entry;
+      const updated = { ...entry, ...patch };
+      if ('lastError' in patch && patch.lastError === undefined) {
+        delete updated.lastError;
+      }
+      return updated;
+    }),
   );
 }

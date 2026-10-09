@@ -405,3 +405,52 @@ describe('queueSummary', () => {
     expect(queueSummary([])).toEqual({ pending: 0, failed: 0, nextAttemptAt: undefined });
   });
 });
+
+describe('retryEvent', () => {
+  it('resets a failed event to queued, clears attempts and nextAttemptAt, and preserves delivered', async () => {
+    const e = event({
+      id: 'failed-1',
+      status: 'failed',
+      attempts: 6,
+      nextAttemptAt: clock + 100_000,
+      delivered: { trakt: 'ok' },
+      lastError: 'webhook timeout',
+    });
+    store.set('queue', [e]);
+    store.set('history', [e]);
+
+    const { retryEvent } = await import('./queue');
+    const retried = await retryEvent('failed-1');
+    expect(retried).toBe(true);
+
+    const queued = await firstQueued();
+    expect(queued.status).toBe('queued');
+    expect(queued.attempts).toBe(0);
+    expect(queued.nextAttemptAt).toBeUndefined();
+    expect(queued.delivered).toEqual({ trakt: 'ok' });
+    expect(queued.lastError).toBeUndefined();
+
+    // History copy updated in step
+    const [hist] = store.get('history') as ScrobbleEvent[];
+    expect(hist?.status).toBe('queued');
+    expect(hist?.lastError).toBeUndefined();
+
+    // After retryEvent, draining sends only to backends not yet ok
+    const called: string[] = [];
+    const trakt = backend(
+      'trakt',
+      ['movie'],
+      ok(() => called.push('trakt')),
+    );
+    const webhook = backend(
+      'webhook',
+      ['movie'],
+      ok(() => called.push('webhook')),
+    );
+
+    await drain([trakt, webhook], clock);
+    expect(called).toEqual(['webhook']);
+    expect(called).not.toContain('trakt');
+    expect(await queue()).toHaveLength(0);
+  });
+});
