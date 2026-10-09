@@ -20,6 +20,13 @@ keep*, which is the failure mode this project cares about most (AGENTS.md sectio
 | 429 handling read `Retry-After` with `Number()` only, so an HTTP-date form was dropped, and it could schedule a retry sooner than the regular backoff ladder. | Low | CS-072: `parseRetryAfter` handles both forms; the queue takes the larger of the two waits. |
 | `book-template` was registered in the registry accounting as unreachable, with a `read()` that always returned `null`; CS-054 was checked off against it. | Medium | CS-070: real parsers, a document probe that selects it, and fixtures. |
 | `docs/AUDIT.md` itself contained literal escape sequences (`\tabs`, `\u0007ctiveTab`) and a BOM, so parts of the previous audit were not readable. | Low | Replaced by this file. |
+| `verifySignature` in `src/core/community-connector-repository.ts` returned `true` unconditionally; `createCommunityConnector` reported `progress: 0`; community repository was not wired. | High | CS-073: Ed25519 signature verification fails closed; progress calculation wired; community repository integrated into connector registry. |
+| No manual retry for an event the queue had exhausted. | Low | CS-074: `retryEvent` resets status, preserves delivered map, exposed in history options UI. |
+| Hardcoded scrobble thresholds in tracker. | Low | CS-075: Configurable thresholds in settings with bounds validation and pure defaults. |
+| No period filter in history and no period delta indicators in stats. | Low | CS-076: `filterHistoryByPeriod` and `comparePeriods` with delta change indicators. |
+| Incorrect episode/season could only be deleted, not corrected. | Low | CS-077: `correctHistoryEntry` updates position, remembers title alias, and re-stamps ID. |
+| Immediate background queue drain provided no user undo window. | Low | CS-078: Configurable undo delay window and cancel action in popup. |
+| Connectors failing silently lacked diagnostic logging. | Low | CS-080: In-memory session ring buffer logger with configurable log levels, export, and zero URL logging by default. |
 
 ## Permission review
 
@@ -39,13 +46,7 @@ and 10:
 
 ## Open findings
 
-| Finding | Severity | Ticket |
-|---|---|---|
-| `verifySignature` in `src/core/community-connector-repository.ts` returns `true` unconditionally, while CS-045's goal says connectors are signed. Nothing calls it yet, which is the only reason this is not live. It must fail closed before the feature is ever wired up. | High (latent) | CS-073 |
-| `createCommunityConnector` reports `progress: 0` and `getAllConnectors` ignores any repository, so the community connector feature is inert rather than working; a connector loaded through it would also silence scrobbling on the origins it claims, the same defect CS-059 found in `dynamic`. | Medium | CS-073 |
-| No manual retry for an event the queue has exhausted, although ARCHITECTURE.md section 8 promises one in the history UI. | Low | CS-074 |
-| No user-configurable scrobble thresholds; the 80% / 60 s / 30 s + 90% rules are constants. | Low | CS-075 |
-| A connector that silently returns `null` produces no diagnostic beyond the "last read" timestamp; there is no user-visible logger. | Low | CS-080 |
+Zero open findings. All historical audit findings (CS-047 through CS-080) are addressed and covered by runnable test suites.
 
 ## Storage and privacy
 
