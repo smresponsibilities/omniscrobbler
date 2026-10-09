@@ -28,6 +28,8 @@ vi.mock('wxt/browser', () => ({
 import {
   HttpError,
   backoffMinutes,
+  cancelEvent,
+  delayFirstAttempt,
   drain,
   enqueue,
   parseRetryAfter,
@@ -452,5 +454,58 @@ describe('retryEvent', () => {
     expect(called).toEqual(['webhook']);
     expect(called).not.toContain('trakt');
     expect(await queue()).toHaveLength(0);
+  });
+});
+
+describe('undo window and cancelEvent (CS-078)', () => {
+  it('delayFirstAttempt applies undo window delay to nextAttemptAt and blocks early drain', async () => {
+    const e = event({ id: 'undo-1' });
+    delete e.nextAttemptAt;
+    await enqueue(e);
+    const before = Date.now();
+    await delayFirstAttempt([e], 5000);
+
+    const [queued] = await queue();
+    expect(queued?.nextAttemptAt).toBeGreaterThanOrEqual(before + 5000 - 50);
+
+    // Drain before window elapses skips the event
+    const called: string[] = [];
+    const trakt = backend(
+      'trakt',
+      ['movie'],
+      ok(() => called.push('trakt')),
+    );
+    await drain([trakt], before + 1000);
+    expect(called).toHaveLength(0);
+    expect(await queue()).toHaveLength(1);
+  });
+
+  it('cancelEvent removes queued event before delivery', async () => {
+    const e = event({ id: 'undo-2' });
+    await enqueue(e);
+    store.set('history', [e]);
+
+    const cancelled = await cancelEvent('undo-2');
+    expect(cancelled).toBe(true);
+
+    const q = await queue();
+    expect(q.find((x) => x.id === 'undo-2')).toBeUndefined();
+
+    const hist = (store.get('history') as ScrobbleEvent[]) ?? [];
+    expect(hist.find((x) => x.id === 'undo-2')?.status).toBe('failed');
+  });
+
+  it('cancelEvent refuses to cancel after a backend has taken the event', async () => {
+    const e = event({
+      id: 'undo-3',
+      delivered: { trakt: 'ok' },
+    });
+    store.set('queue', [e]);
+
+    const cancelled = await cancelEvent('undo-3');
+    expect(cancelled).toBe(false);
+
+    const q = await queue();
+    expect(q.find((x) => x.id === 'undo-3')).toBeDefined();
   });
 });

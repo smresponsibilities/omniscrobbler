@@ -1163,7 +1163,7 @@ files, do, acceptance.
   delivered to the connected services; the same page on the next scrobble uses the correction.
 
 ### CS-078 — An undo window between "consumed" and "sent"
-- [ ] **Depends on:** CS-066 · **Est:** 20
+- [x] **Depends on:** CS-066 · **Est:** 20
 - **Goal:** Pano shows what it is about to scrobble and lets you cancel it. This project's
   `background.ts` drains immediately after queueing, so the window between the tracker deciding and
   a service receiving is milliseconds.

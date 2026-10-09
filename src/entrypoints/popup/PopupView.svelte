@@ -22,6 +22,7 @@ interface Props {
   session: TrackerSession | null;
   history: ScrobbleEvent[];
   queue: QueueSummary;
+  pendingEvents?: ScrobbleEvent[];
   pattern: string | null;
   tracked: boolean;
   toggleNote: string | null;
@@ -29,6 +30,7 @@ interface Props {
   syncNote: string | null;
   onToggle: (next: boolean) => void;
   onSync: () => void;
+  onCancel?: (id: string) => void;
   onOpenOptions: () => void;
   children?: Snippet;
 }
@@ -37,6 +39,7 @@ let {
   session,
   history,
   queue,
+  pendingEvents = [],
   pattern,
   tracked,
   toggleNote,
@@ -44,6 +47,7 @@ let {
   syncNote,
   onToggle,
   onSync,
+  onCancel,
   onOpenOptions,
   children,
 }: Props = $props();
@@ -113,6 +117,32 @@ const recent = $derived(newestFirst(history, RECENT_LIMIT));
       <p class="empty">Nothing playing. Play a video or open a chapter and it shows up here.</p>
     {/if}
   </section>
+
+  {#if pendingEvents.length > 0}
+    <section class="card" aria-label="About to scrobble">
+      <div class="split">
+        <h2>About to scrobble</h2>
+        <span class="badge warn">Undo</span>
+      </div>
+      {#each pendingEvents as pending (pending.id)}
+        <div class="split pending-row">
+          <div>
+            <p class="title">{pending.state.rawTitle}</p>
+            {#if mediaLabel(pending.state)}
+              <p class="muted">{mediaLabel(pending.state)}</p>
+            {/if}
+          </div>
+          <button
+            class="ghost cancel-scrobble-btn"
+            aria-label="Cancel scrobble for {pending.state.rawTitle}"
+            onclick={() => onCancel?.(pending.id)}
+          >
+            Cancel
+          </button>
+        </div>
+      {/each}
+    </section>
+  {/if}
 
   <section class="card">
     <div class="split">

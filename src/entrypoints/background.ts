@@ -1,7 +1,7 @@
 import { logRegisteredSites } from '../core/site-registration';
 import { handleHeartbeat } from '../core/messages';
 import { connectedBackends } from '../backends';
-import { drain } from '../core/queue';
+import { delayFirstAttempt, drain } from '../core/queue';
 import { drainWhenOnlineOrAlarm } from '../core/drain-scheduler';
 import type { MediaState } from '../types';
 
@@ -36,10 +36,12 @@ export default defineBackground(() => {
     if (typeof message !== 'object' || message === null) return undefined;
     const type = (message as { type?: string }).type;
     if (type === 'heartbeat') {
-      return handleHeartbeat((message as { state: MediaState }).state).then((events) => {
-        // A freshly queued event is delivered now instead of waiting up to five minutes for
-        // the alarm; the alarm stays the backstop for whatever fails here.
-        if (events.some((event) => event.status === 'queued')) void drainQueue();
+      return handleHeartbeat((message as { state: MediaState }).state).then(async (events) => {
+        // A freshly queued event is delayed by an undo window (CS-078) before drain.
+        if (events.some((event) => event.status === 'queued')) {
+          await delayFirstAttempt(events);
+          void drainQueue();
+        }
         return events;
       });
     }

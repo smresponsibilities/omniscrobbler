@@ -2,7 +2,7 @@
 import { browser } from 'wxt/browser';
 import { onMount } from 'svelte';
 import { get, onLocalChange } from '../../core/storage';
-import { queueSummary, queuedEvents, type QueueSummary } from '../../core/queue';
+import { cancelEvent, queueSummary, queuedEvents, type QueueSummary } from '../../core/queue';
 import { disableSite, enableSite, originPattern, trackedSites } from '../../core/site-toggle';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 import Confirm from './Confirm.svelte';
@@ -15,6 +15,7 @@ import PopupView from './PopupView.svelte';
  */
 let session = $state<TrackerSession | null>(null);
 let history = $state<ScrobbleEvent[]>([]);
+let queued = $state<ScrobbleEvent[]>([]);
 let queue = $state<QueueSummary>({ pending: 0, failed: 0 });
 let pattern = $state<string | null>(null);
 let tracked = $state(false);
@@ -22,10 +23,20 @@ let toggleNote = $state<string | null>(null);
 let syncing = $state(false);
 let syncNote = $state<string | null>(null);
 
+const pendingScrobbles = $derived(
+  queued.filter((e) => e.status === 'queued' && !Object.values(e.delivered).includes('ok')),
+);
+
 async function refresh() {
   session = (await get('session')) ?? null;
   history = (await get('history')) ?? [];
-  queue = queueSummary(await queuedEvents());
+  queued = await queuedEvents();
+  queue = queueSummary(queued);
+}
+
+async function cancelScrobble(id: string) {
+  await cancelEvent(id);
+  await refresh();
 }
 
 onMount(() => {
@@ -79,6 +90,7 @@ async function syncNow() {
   {session}
   {history}
   {queue}
+  pendingEvents={pendingScrobbles}
   {pattern}
   {tracked}
   {toggleNote}
@@ -86,6 +98,7 @@ async function syncNow() {
   {syncNote}
   onToggle={setTracked}
   onSync={syncNow}
+  onCancel={cancelScrobble}
   onOpenOptions={() => browser.runtime.openOptionsPage()}
 >
   <Confirm />

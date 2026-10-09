@@ -178,3 +178,26 @@ describe('popup, recent scrobbles', () => {
     expect(popup({ history })).toContain('12 total');
   });
 });
+
+describe('popup, undo window for pending scrobbles (CS-078)', () => {
+  it('renders pending scrobble and a cancel button during the undo window', () => {
+    const pending = event({
+      id: 'pending-1',
+      status: 'queued',
+      state: {
+        connectorId: 'generic-video',
+        kind: 'movie',
+        url: 'https://example.com/watch/1',
+        rawTitle: 'About To Scrobble Movie',
+        progress: 1,
+        paused: false,
+        capturedAt: NOW,
+      },
+    });
+
+    const body = popup({ pendingEvents: [pending] });
+    expect(body).toContain('About to scrobble');
+    expect(body).toContain('About To Scrobble Movie');
+    expect(body).toContain('Cancel');
+  });
+});

@@ -44,9 +44,59 @@ export function parseRetryAfter(
   return Math.max(0, Math.ceil((at - now) / 1000));
 }
 
+export const DEFAULT_UNDO_WINDOW_MS = 15_000;
+
+export async function getUndoWindowMs(): Promise<number> {
+  const settings = (await get('settings')) as { undoWindowSeconds?: number } | undefined;
+  if (typeof settings?.undoWindowSeconds === 'number' && settings.undoWindowSeconds >= 0) {
+    return settings.undoWindowSeconds * 1000;
+  }
+  return DEFAULT_UNDO_WINDOW_MS;
+}
+
+/**
+ * Set nextAttemptAt on newly queued events to provide an undo window before delivery (CS-078).
+ */
+export async function delayFirstAttempt(
+  events: readonly ScrobbleEvent[],
+  delayMs?: number,
+): Promise<void> {
+  const windowMs = delayMs ?? (await getUndoWindowMs());
+  if (windowMs <= 0) return;
+  const targetIds = new Set(events.filter((e) => e.status === 'queued').map((e) => e.id));
+  if (targetIds.size === 0) return;
+
+  await update('queue', (current) => {
+    return (current ?? []).map((e) => {
+      if (targetIds.has(e.id) && e.nextAttemptAt === undefined) {
+        return { ...e, nextAttemptAt: Date.now() + windowMs };
+      }
+      return e;
+    });
+  });
+}
+
 /** Append the event to the persistent queue. Storage write first; delivery happens later. */
 export async function enqueue(event: ScrobbleEvent): Promise<void> {
   await update('queue', (current) => [...(current ?? []), event]);
+}
+
+/**
+ * Cancel a queued event before delivery (CS-078).
+ * Removes the event from the queue if no backend has taken it yet.
+ * Returns true if cancelled, or false if not found or already taken by a backend.
+ */
+export async function cancelEvent(id: string): Promise<boolean> {
+  const queue = (await get('queue')) ?? [];
+  const event = queue.find((e) => e.id === id);
+  if (!event) return false;
+
+  const alreadyTaken = Object.values(event.delivered).includes('ok');
+  if (alreadyTaken) return false;
+
+  await update('queue', (current) => (current ?? []).filter((e) => e.id !== id));
+  await markHistory(id, { status: 'failed', lastError: 'Cancelled by user' });
+  return true;
 }
 
 /** Read-only view for UI ("N pending") and tests. */
