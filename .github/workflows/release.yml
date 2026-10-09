@@ -21,11 +21,23 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       # The tag must never ship an untested or unformatted tree.
-      - run: pnpm build
-      - name: Zip the Chrome MV3 bundle
-        working-directory: .output
-        run: zip -r "../content-scrobbler-${{ github.ref_name }}.zip" chrome-mv3
-      - name: Attach the zip to the GitHub release
+      - run: pnpm check
+      - run: pnpm zip
+      - run: pnpm zip:firefox
+      - name: Attach the zips to the GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: content-scrobbler-*.zip
+          files: .output/*.zip
+      - name: Publish to Chrome Web Store
+        run: node scripts/publish.mjs chrome
+        env:
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+      - name: Publish to Mozilla AMO
+        run: node scripts/publish.mjs firefox
+        env:
+          AMO_EXTENSION_ID: ${{ secrets.AMO_EXTENSION_ID }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}

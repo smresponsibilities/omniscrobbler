@@ -1185,3 +1185,11 @@ files, do, acceptance.
 - **Acceptance:** With logging off nothing is written; with it on, the last N decisions can be
   exported to attach to a bug report.
 
+### CS-081 — Automated store publishing scripts
+- [x] **Depends on:** CS-042 · **Est:** 15
+- **Goal:** Automated release workflow packaging and upload scripts for Chrome Web Store Developer API and Mozilla AMO.
+- **Files:** `src/core/publish.ts`, `src/core/publish.test.ts`, `scripts/publish.mjs`, `.github/workflows/release.yml`
+- **Do:** API clients that validate credentials, request Google OAuth tokens / sign AMO JWTs, and upload built zips on tagged releases.
+- **Acceptance:** Unit tests verify payload and validation contracts; dry-run cleanly skips when credentials are absent; release workflow builds and attaches both bundles.
+
+
