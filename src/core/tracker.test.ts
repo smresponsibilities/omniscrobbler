@@ -279,4 +279,15 @@ describe('tracker: configurable scrobble thresholds (CS-075)', () => {
     expect(states).toHaveLength(1);
     expect(states[0]?.progress).toBe(0.45);
   });
+
+  it('trackHeartbeat applies remembered position correction for that rawTitle (CS-077)', async () => {
+    store.set('alias:correction:some movie', { season: 1, episode: 4 });
+
+    const states = await run([
+      beat({ rawTitle: 'Some Movie', episode: 3, progress: 0.1 }),
+      beat({ rawTitle: 'Some Movie', episode: 3, progress: 0.85 }),
+    ]);
+    expect(states).toHaveLength(1);
+    expect(states[0]?.episode).toBe(4);
+  });
 });

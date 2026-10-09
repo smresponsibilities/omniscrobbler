@@ -35,3 +35,28 @@ export async function discardAsNotMedia(event: ScrobbleEvent): Promise<void> {
   await set(`not-media:${event.state.rawTitle.toLowerCase().trim()}`, true);
   await update('history', (history) => (history ?? []).filter((entry) => entry.id !== event.id));
 }
+
+export interface PositionCorrection {
+  season?: number;
+  episode?: number;
+  chapter?: number;
+}
+
+export function correctionAliasKey(rawTitle: string): string {
+  return `alias:correction:${rawTitle.toLowerCase().trim()}`;
+}
+
+/**
+ * Remember a user correction for a raw page title as an alias (CS-077),
+ * so subsequent scrobbles for that same page automatically apply it.
+ */
+export async function saveCorrection(
+  rawTitle: string,
+  correction: PositionCorrection,
+): Promise<void> {
+  await set(correctionAliasKey(rawTitle), correction);
+}
+
+export async function getCorrection(rawTitle: string): Promise<PositionCorrection | undefined> {
+  return (await get(correctionAliasKey(rawTitle))) as PositionCorrection | undefined;
+}

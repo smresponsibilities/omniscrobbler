@@ -1,5 +1,6 @@
 import { get, update } from './storage';
 import { scrobbleEventId } from './id';
+import { getCorrection } from './confirmation';
 import type { MediaState, ScrobbleEvent, TrackerSession } from '../types';
 
 export interface ScrobbleThresholds {
@@ -112,6 +113,15 @@ export async function getThresholds(): Promise<ScrobbleThresholds> {
  * session.
  */
 export async function trackHeartbeat(state: MediaState): Promise<ScrobbleEvent | null> {
+  const correction = await getCorrection(state.rawTitle);
+  if (correction) {
+    state = {
+      ...state,
+      ...(correction.season !== undefined ? { season: correction.season } : {}),
+      ...(correction.episode !== undefined ? { episode: correction.episode } : {}),
+      ...(correction.chapter !== undefined ? { chapter: correction.chapter } : {}),
+    };
+  }
   const thresholds = await getThresholds();
   // Held in an object because the storage callback runs later: a plain `let` would be narrowed by
   // the compiler to its initial value, and TypeScript cannot see the assignment inside the closure.

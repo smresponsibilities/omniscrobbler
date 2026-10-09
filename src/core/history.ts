@@ -1,4 +1,6 @@
-import { update } from './storage';
+import { get, update } from './storage';
+import { scrobbleEventId } from './id';
+import { saveCorrection, type PositionCorrection } from './confirmation';
 import type { ScrobbleEvent } from '../types';
 
 /** Cap on the local log, per ARCHITECTURE.md section 9: oldest entries fall off the end. */
@@ -64,4 +66,71 @@ export async function deleteHistoryEntry(id: string): Promise<void> {
 /** Local-only wipe into a valid empty array, so readers never see a missing key. */
 export async function clearHistory(): Promise<void> {
   await update('history', () => []);
+}
+
+/**
+ * Correct an existing scrobble's position fields (CS-077).
+ * Re-stamps the idempotency key, remembers the correction as an alias for that raw title,
+ * re-queues if not yet delivered, or marks as corrected if already delivered.
+ */
+export async function correctHistoryEntry(
+  id: string,
+  correction: PositionCorrection,
+): Promise<ScrobbleEvent | null> {
+  const history = (await get('history')) ?? [];
+  const entry = history.find((e) => e.id === id);
+  if (!entry) return null;
+
+  const correctedState = {
+    ...entry.state,
+    ...(correction.season !== undefined ? { season: correction.season } : {}),
+    ...(correction.episode !== undefined ? { episode: correction.episode } : {}),
+    ...(correction.chapter !== undefined ? { chapter: correction.chapter } : {}),
+  };
+
+  const newId = await scrobbleEventId(
+    {
+      kind: correctedState.kind,
+      title: correctedState.rawTitle,
+      season: correctedState.season,
+      episode: correctedState.episode,
+      chapter: correctedState.chapter,
+    },
+    entry.createdAt,
+  );
+
+  await saveCorrection(entry.state.rawTitle, correction);
+
+  const wasDelivered = entry.status === 'sent' || Object.values(entry.delivered).includes('ok');
+
+  let updated: ScrobbleEvent;
+  if (wasDelivered) {
+    updated = {
+      ...entry,
+      id: newId,
+      state: correctedState,
+      status: 'sent',
+      corrected: true,
+    };
+  } else {
+    updated = {
+      ...entry,
+      id: newId,
+      state: correctedState,
+      status: 'queued',
+      attempts: 0,
+      nextAttemptAt: undefined,
+      lastError: undefined,
+    };
+    await update('queue', (current) => {
+      const q = (current ?? []).filter((e) => e.id !== id);
+      return [...q, updated];
+    });
+  }
+
+  await update('history', (current) => {
+    return (current ?? []).map((e) => (e.id === id ? updated : e));
+  });
+
+  return updated;
 }

@@ -24,7 +24,13 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
-import { confirmChoice, discardAsNotMedia, listPending } from './confirmation';
+import {
+  confirmChoice,
+  discardAsNotMedia,
+  getCorrection,
+  listPending,
+  saveCorrection,
+} from './confirmation';
 import { resolveEvent } from './resolver/index';
 import type { Backend, ResolvedMedia, ScrobbleEvent } from '../types';
 
@@ -125,5 +131,13 @@ describe('discardAsNotMedia', () => {
     expect(result.resolved).toBeUndefined();
     expect(result.needsConfirmation).toBe(false);
     expect(result.notMedia).toBe(true);
+  });
+});
+
+describe('saveCorrection / getCorrection (CS-077)', () => {
+  it('stores and retrieves position correction normalized by rawTitle', async () => {
+    await saveCorrection('My Anime  ', { season: 2, episode: 10 });
+    expect(await getCorrection('my anime')).toEqual({ season: 2, episode: 10 });
+    expect(await getCorrection('other')).toBeUndefined();
   });
 });

@@ -29,6 +29,7 @@ import {
   HISTORY_LIMIT,
   appendHistory,
   clearHistory,
+  correctHistoryEntry,
   deleteHistoryEntry,
   filterHistory,
   filterHistoryByPeriod,
@@ -153,5 +154,57 @@ describe('clearHistory', () => {
     await clearHistory();
     expect(store.has('history')).toBe(true);
     expect(store.get('history')).toEqual([]);
+  });
+});
+
+describe('correctHistoryEntry (CS-077)', () => {
+  it('corrects episode 3 to 4 on an undelivered scrobble, re-stamps id, and queues for delivery', async () => {
+    const raw = event('Show X');
+    raw.state.season = 1;
+    raw.state.episode = 3;
+    raw.status = 'failed';
+    store.set('history', [raw]);
+    store.set('queue', [raw]);
+
+    const corrected = await correctHistoryEntry(raw.id, { episode: 4 });
+    expect(corrected).not.toBeNull();
+    expect(corrected?.state.episode).toBe(4);
+    expect(corrected?.status).toBe('queued');
+    expect(corrected?.id).not.toBe(raw.id);
+
+    // History contains exactly one entry with the new episode
+    const hist = store.get('history') as ScrobbleEvent[];
+    expect(hist).toHaveLength(1);
+    expect(hist[0]?.state.episode).toBe(4);
+    expect(hist[0]?.id).toBe(corrected?.id);
+
+    // Queue has the corrected event
+    const q = store.get('queue') as ScrobbleEvent[];
+    expect(q).toHaveLength(1);
+    expect(q[0]?.id).toBe(corrected?.id);
+
+    // Remembers correction alias for Show X
+    expect(store.get('alias:correction:show x')).toEqual({ episode: 4 });
+  });
+
+  it('marks already-delivered scrobble as corrected without re-queueing', async () => {
+    const raw = event('Show Y');
+    raw.state.episode = 2;
+    raw.status = 'sent';
+    raw.delivered = { trakt: 'ok' };
+    store.set('history', [raw]);
+    store.set('queue', []);
+
+    const corrected = await correctHistoryEntry(raw.id, { episode: 3 });
+    expect(corrected?.state.episode).toBe(3);
+    expect(corrected?.status).toBe('sent');
+    expect(corrected?.corrected).toBe(true);
+
+    const q = store.get('queue') as ScrobbleEvent[];
+    expect(q).toHaveLength(0);
+
+    const hist = store.get('history') as ScrobbleEvent[];
+    expect(hist).toHaveLength(1);
+    expect(hist[0]?.corrected).toBe(true);
   });
 });

@@ -3,6 +3,7 @@ import { onMount } from 'svelte';
 import { get, onLocalChange } from '../../core/storage';
 import {
   clearHistory,
+  correctHistoryEntry,
   deleteHistoryEntry,
   filterHistory,
   filterHistoryByPeriod,
@@ -20,6 +21,41 @@ let sinceDate = $state('');
 let untilDate = $state('');
 let page = $state(0);
 let confirmingClear = $state(false);
+
+let editingId = $state<string | null>(null);
+let editSeason = $state<number | undefined>();
+let editEpisode = $state<number | undefined>();
+let editChapter = $state<number | undefined>();
+
+function startEdit(entry: ScrobbleEvent) {
+  editingId = entry.id;
+  editSeason = entry.state.season;
+  editEpisode = entry.state.episode;
+  editChapter = entry.state.chapter;
+}
+
+function cancelEdit() {
+  editingId = null;
+}
+
+async function saveEdit(id: string) {
+  await correctHistoryEntry(id, {
+    season:
+      editSeason !== undefined && !Number.isNaN(Number(editSeason))
+        ? Number(editSeason)
+        : undefined,
+    episode:
+      editEpisode !== undefined && !Number.isNaN(Number(editEpisode))
+        ? Number(editEpisode)
+        : undefined,
+    chapter:
+      editChapter !== undefined && !Number.isNaN(Number(editChapter))
+        ? Number(editChapter)
+        : undefined,
+  });
+  editingId = null;
+  await refresh();
+}
 
 const byPeriod = $derived(
   filterHistoryByPeriod(all, {
@@ -122,26 +158,64 @@ onMount(() => {
               {formatRelativeTime(entry.createdAt)}
             </span>
           </span>
-          <span class="badge {statusClass(entry.status)}">{statusLabel(entry.status)}</span>
-          {#if entry.lastError}
-            <span class="muted error" title={entry.lastError}>delivery failed</span>
-          {/if}
-          {#if entry.status === 'failed'}
+          {#if editingId === entry.id}
+            <span class="edit-inputs">
+              {#if entry.state.kind === 'manga' || entry.state.kind === 'novel'}
+                <label class="edit-field">
+                  Ch:
+                  <input
+                    type="number"
+                    step="any"
+                    bind:value={editChapter}
+                    aria-label="Edit chapter"
+                  />
+                </label>
+              {:else}
+                <label class="edit-field">
+                  S:
+                  <input type="number" min="0" bind:value={editSeason} aria-label="Edit season" />
+                </label>
+                <label class="edit-field">
+                  Ep:
+                  <input type="number" min="0" bind:value={editEpisode} aria-label="Edit episode" />
+                </label>
+              {/if}
+              <button class="primary save-btn" onclick={() => saveEdit(entry.id)}>Save</button>
+              <button class="ghost cancel-btn" onclick={cancelEdit}>Cancel</button>
+            </span>
+          {:else}
+            {#if entry.corrected}
+              <span class="badge ok">corrected</span>
+            {:else}
+              <span class="badge {statusClass(entry.status)}">{statusLabel(entry.status)}</span>
+            {/if}
+            {#if entry.lastError}
+              <span class="muted error" title={entry.lastError}>delivery failed</span>
+            {/if}
+            {#if entry.status === 'failed'}
+              <button
+                class="ghost retry-btn"
+                aria-label="Retry delivery for {entry.state.rawTitle}"
+                onclick={() => retryOne(entry.id)}
+              >
+                Retry
+              </button>
+            {/if}
             <button
-              class="ghost retry-btn"
-              aria-label="Retry delivery for {entry.state.rawTitle}"
-              onclick={() => retryOne(entry.id)}
+              class="ghost edit-btn"
+              aria-label="Edit position for {entry.state.rawTitle}"
+              onclick={() => startEdit(entry)}
             >
-              Retry
+              Edit
+            </button>
+            <button
+              class="ghost"
+              aria-label="Delete {entry.state.rawTitle}"
+              onclick={() => removeOne(entry.id)}
+            >
+              ✕
             </button>
           {/if}
-          <button
-            class="ghost"
-            aria-label="Delete {entry.state.rawTitle}"
-            onclick={() => removeOne(entry.id)}
-          >
-            ✕
-          </button>
         </li>
       {/each}
     </ul>
@@ -230,10 +304,37 @@ li {
   color: var(--danger);
 }
 
-.retry-btn {
+.retry-btn,
+.edit-btn {
   font-size: 0.8rem;
   padding: 0.2rem 0.5rem;
   color: var(--accent);
+}
+
+.edit-inputs {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.edit-field {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.edit-field input {
+  width: 45px;
+  font-size: 0.8rem;
+  padding: 0.15rem 0.3rem;
+}
+
+.save-btn,
+.cancel-btn {
+  font-size: 0.75rem;
+  padding: 0.15rem 0.4rem;
 }
 
 .pager {

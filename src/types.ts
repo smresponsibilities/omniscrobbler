@@ -35,6 +35,8 @@ export interface ScrobbleEvent {
   createdAt: number;
   /** per-backend delivery state, so a partial failure never re-sends to a backend that took it */
   delivered: Record<string, 'ok' | 'failed' | undefined>;
+  /** Marked when the user edited position fields after delivery (CS-077). */
+  corrected?: boolean;
 }
 
 /** Canonical identity of the title, after resolution. */

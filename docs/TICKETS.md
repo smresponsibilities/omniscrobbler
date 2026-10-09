@@ -1151,7 +1151,7 @@ files, do, acceptance.
   hand-computed fixture and reads as 0 rather than `NaN` when the previous period is empty.
 
 ### CS-077 — Correct an existing scrobble instead of deleting it
-- [ ] **Depends on:** CS-025, CS-013 · **Est:** 25
+- [x] **Depends on:** CS-025, CS-013 · **Est:** 25
 - **Goal:** When a connector gets the season, episode or chapter wrong, the only recourse is to
   delete the entry, which loses the record entirely. Pano lets the user edit a scrobble and
   remembers the correction.
