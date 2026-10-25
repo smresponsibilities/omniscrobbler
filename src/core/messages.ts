@@ -3,8 +3,8 @@ import { appendHistory } from './history';
 import { enqueue } from './queue';
 import { resolveEvent } from './resolver';
 import { connectedBackends } from '../backends';
-import { blocklist, isBlocked } from './blocklist';
-import { get } from './storage';
+import { isBlocked, parseBlocklist } from './blocklist';
+import { getMany } from './storage';
 import { logDecision } from './logger';
 import type { Backend, MediaState, ScrobbleEvent, TrackerSession } from '../types';
 
@@ -40,16 +40,11 @@ export async function handleHeartbeat(
   state: MediaState,
   deps: HeartbeatDeps = {},
 ): Promise<ScrobbleEvent[]> {
-  const session = await get('session');
-  // ponytail: extra read per heartbeat to check the two-tab rule; fold into trackHeartbeat
-  // if heartbeats ever need batching.
+  const { session, settings } = await getMany(['session', 'settings'] as const);
   if (!belongsToWinner(state, session)) return [];
 
-  // The user's blocklist (Pano Scrobbler's block feature, CS-071) runs before the tracker, so a
-  // blocked page never opens a session in the first place.
-  // ponytail: one more settings read per heartbeat; fold it into the session read if heartbeats
-  // ever need batching.
-  if (isBlocked(state, await blocklist())) return [];
+  // The user's blocklist runs before the tracker, so a blocked page never opens a session.
+  if (isBlocked(state, parseBlocklist(settings?.blocklist))) return [];
 
   const event = await trackHeartbeat(state);
   if (!event) return [];

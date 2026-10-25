@@ -9,7 +9,14 @@ vi.mock('wxt/browser', () => ({
   browser: {
     storage: {
       local: {
-        async get(key: string) {
+        async get(key: string | string[]) {
+          if (Array.isArray(key)) {
+            const out: Record<string, unknown> = {};
+            for (const k of key) {
+              if (store.has(k)) out[k] = store.get(k);
+            }
+            return out;
+          }
           return store.has(key) ? { [key]: store.get(key) } : {};
         },
         async set(entries: Record<string, unknown>) {

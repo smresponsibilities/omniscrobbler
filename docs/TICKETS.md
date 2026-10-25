@@ -1192,4 +1192,26 @@ files, do, acceptance.
 - **Do:** API clients that validate credentials, request Google OAuth tokens / sign AMO JWTs, and upload built zips on tagged releases.
 - **Acceptance:** Unit tests verify payload and validation contracts; dry-run cleanly skips when credentials are absent; release workflow builds and attaches both bundles.
 
+### CS-082 — Heartbeat batch storage reads and Firefox data collection config
+- [x] **Depends on:** CS-071, CS-080 · **Est:** 15
+- **Goal:** Resolve ponytail marker in `src/core/messages.ts` by batching storage reads per heartbeat; silence Firefox data collection build warning.
+- **Files:** `src/core/storage.ts`, `src/core/storage.test.ts`, `src/core/messages.ts`, `src/core/messages.test.ts`, `wxt.config.ts`
+- **Do:** Add `getMany` helper to `src/core/storage.ts` using `browser.storage.local.get` with multi-key array; update `handleHeartbeat` to read session and settings concurrently in one call; configure `wxt.config.ts` to suppress Firefox data collection warning.
+- **Acceptance:** `getMany` reads multiple keys in one call; `handleHeartbeat` tests pass with batched storage; `pnpm build:firefox` produces zero warnings.
+
+### CS-083 — Hardcover book tracking backend adapter
+- [ ] **Depends on:** CS-036, CS-070 · **Est:** 25
+- **Goal:** Dedicated book tracking backend for `novel` kind via Hardcover's GraphQL API.
+- **Files:** `src/types.ts`, `src/backends/hardcover.ts`, `src/backends/hardcover.test.ts`, `src/backends/index.ts`
+- **Do:** Add `'hardcover'` to `ResolvedMedia.ids`; implement `createHardcover` with API token auth, GraphQL search, reading progress update, and error handling; register in backends list.
+- **Acceptance:** Unit tests verify search queries and progress mutation payloads against GraphQL fixtures; 401 throws unauthorized; types compile.
+
+### CS-084 — KOSync reading progress adapter
+- [ ] **Depends on:** CS-032, CS-083 · **Est:** 20
+- **Goal:** Sync reading progress to KOSync compatible endpoints (KOReader ecosystem) for manga and novels.
+- **Files:** `src/backends/kosync.ts`, `src/backends/kosync.test.ts`, `src/backends/index.ts`
+- **Do:** Implement `createKOSync` with `needsResolution: false` supporting `novel` and `manga`; authenticate via `/users/auth` and push progress to `/syncs/progress`; register in backends list.
+- **Acceptance:** Unit tests verify authentication and progress payloads; 401 and network errors throw `HttpError`; unconfigured state returns `isConnected: false`.
+
+
 

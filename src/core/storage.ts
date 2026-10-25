@@ -57,6 +57,13 @@ export async function get<K extends string>(key: K): Promise<StorageValue<K> | u
   return result[key] as StorageValue<K> | undefined;
 }
 
+export async function getMany<K extends readonly string[]>(
+  keys: K,
+): Promise<{ [P in K[number]]?: StorageValue<P> }> {
+  const result = await browser.storage.local.get(keys as unknown as string[]);
+  return result as { [P in K[number]]?: StorageValue<P> };
+}
+
 /**
  * Subscribe to changes in local storage. Returns the unsubscribe, and the caller must call it
  * when its view unmounts: the options page swaps whole tabs in and out, so a listener left

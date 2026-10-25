@@ -20,16 +20,19 @@ export interface Blocklist {
 
 export const EMPTY_BLOCKLIST: Blocklist = { titles: [], sites: [] };
 
-/** Read the user's blocklist out of `settings.blocklist`; missing or malformed reads as empty. */
-export async function blocklist(): Promise<Blocklist> {
-  const settings = (await get('settings')) as Record<string, unknown> | undefined;
-  const raw = settings?.blocklist;
+export function parseBlocklist(raw: unknown): Blocklist {
   if (typeof raw !== 'object' || raw === null) return EMPTY_BLOCKLIST;
   const value = raw as Record<string, unknown>;
   return {
     titles: toStringList(value.titles),
     sites: toStringList(value.sites),
   };
+}
+
+/** Read the user's blocklist out of `settings.blocklist`; missing or malformed reads as empty. */
+export async function blocklist(): Promise<Blocklist> {
+  const settings = (await get('settings')) as Record<string, unknown> | undefined;
+  return parseBlocklist(settings?.blocklist);
 }
 
 function toStringList(raw: unknown): string[] {

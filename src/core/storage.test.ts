@@ -10,7 +10,14 @@ vi.mock('wxt/browser', () => ({
   browser: {
     storage: {
       local: {
-        async get(key: string) {
+        async get(key: string | string[]) {
+          if (Array.isArray(key)) {
+            const out: Record<string, unknown> = {};
+            for (const k of key) {
+              if (store.has(k)) out[k] = store.get(k);
+            }
+            return out;
+          }
           return store.has(key) ? { [key]: store.get(key) } : {};
         },
         async set(entries: Record<string, unknown>) {
@@ -34,7 +41,7 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
-import { get, set, update, onLocalChange } from './storage';
+import { get, getMany, set, update, onLocalChange } from './storage';
 
 /** Deliver one storage change to every live listener, the way the browser would. */
 function emitChange(area: string): void {
@@ -141,5 +148,14 @@ describe('onLocalChange', () => {
     // The leak this exists to prevent: an unmounted view must not keep a listener behind.
     stopSecond();
     expect(localChangeListeners.size).toBe(0);
+  });
+});
+
+describe('getMany', () => {
+  it('reads multiple keys in one call and maps undefined for missing keys', async () => {
+    await set('settings', { thresholds: { videoThreshold: 0.75 } });
+    const result = await getMany(['settings', 'session'] as const);
+    expect(result.settings?.thresholds?.videoThreshold).toBe(0.75);
+    expect(result.session).toBeUndefined();
   });
 });
