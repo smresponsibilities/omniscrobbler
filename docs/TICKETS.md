@@ -1207,7 +1207,7 @@ files, do, acceptance.
 - **Acceptance:** Unit tests verify search queries and progress mutation payloads against GraphQL fixtures; 401 throws unauthorized; types compile.
 
 ### CS-084 — KOSync reading progress adapter
-- [ ] **Depends on:** CS-032, CS-083 · **Est:** 20
+- [x] **Depends on:** CS-032, CS-083 · **Est:** 20
 - **Goal:** Sync reading progress to KOSync compatible endpoints (KOReader ecosystem) for manga and novels.
 - **Files:** `src/backends/kosync.ts`, `src/backends/kosync.test.ts`, `src/backends/index.ts`
 - **Do:** Implement `createKOSync` with `needsResolution: false` supporting `novel` and `manga`; authenticate via `/users/auth` and push progress to `/syncs/progress`; register in backends list.

@@ -8,9 +8,10 @@ import { formatRelativeTime, kindLabel } from '../../ui/format';
 import KitsuConnect from './KitsuConnect.svelte';
 import NeoDBConnect from './NeoDBConnect.svelte';
 import HardcoverConnect from './HardcoverConnect.svelte';
+import KOSyncConnect from './KOSyncConnect.svelte';
 
 // Backends whose connect flow needs its own form instead of a single button.
-const INLINE_FORMS = new Set(['kitsu', 'neodb', 'hardcover']);
+const INLINE_FORMS = new Set(['kitsu', 'neodb', 'hardcover', 'kosync']);
 
 let rows = $state<AccountRow[]>([]);
 let busy = $state<string | null>(null);
@@ -114,6 +115,8 @@ onMount(refresh);
             <NeoDBConnect onsuccess={refresh} />
           {:else if !entry.connected && openForm === 'hardcover'}
             <HardcoverConnect onsuccess={refresh} />
+          {:else if !entry.connected && openForm === 'kosync'}
+            <KOSyncConnect onsuccess={refresh} />
           {/if}
         </li>
       {/each}

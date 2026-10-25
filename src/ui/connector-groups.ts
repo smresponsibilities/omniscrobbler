@@ -54,6 +54,8 @@ const LABEL_OVERRIDES: Record<string, string> = {
   asurascans: 'Asura Scans',
   'disney-plus': 'Disney+',
   ao3: 'Archive of Our Own',
+  neodb: 'NeoDB',
+  kosync: 'KOSync',
 };
 
 /** "pluto-tv" to "Pluto TV", "mangadex" to "MangaDex". */

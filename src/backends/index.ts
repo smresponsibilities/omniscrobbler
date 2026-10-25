@@ -6,9 +6,11 @@ import { mal } from './mal';
 import { kitsu } from './kitsu';
 import { neodb } from './neodb';
 import { createHardcover } from './hardcover';
+import { createKOSync } from './kosync';
 import { createWebhook } from './webhook';
 
 const hardcover: Backend = createHardcover();
+const kosync: Backend = createKOSync();
 const webhook: Backend = createWebhook();
 
 export const registry: readonly Backend[] = [
@@ -19,6 +21,7 @@ export const registry: readonly Backend[] = [
   kitsu,
   neodb,
   hardcover,
+  kosync,
   webhook,
 ];
 
