@@ -57,7 +57,8 @@ export interface ResolvedMedia {
       | 'mal'
       | 'kitsu'
       | 'mangadex'
-      | 'neodb',
+      | 'neodb'
+      | 'hardcover',
       string | number
     >
   >;

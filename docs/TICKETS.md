@@ -1200,7 +1200,7 @@ files, do, acceptance.
 - **Acceptance:** `getMany` reads multiple keys in one call; `handleHeartbeat` tests pass with batched storage; `pnpm build:firefox` produces zero warnings.
 
 ### CS-083 — Hardcover book tracking backend adapter
-- [ ] **Depends on:** CS-036, CS-070 · **Est:** 25
+- [x] **Depends on:** CS-036, CS-070 · **Est:** 25
 - **Goal:** Dedicated book tracking backend for `novel` kind via Hardcover's GraphQL API.
 - **Files:** `src/types.ts`, `src/backends/hardcover.ts`, `src/backends/hardcover.test.ts`, `src/backends/index.ts`
 - **Do:** Add `'hardcover'` to `ResolvedMedia.ids`; implement `createHardcover` with API token auth, GraphQL search, reading progress update, and error handling; register in backends list.

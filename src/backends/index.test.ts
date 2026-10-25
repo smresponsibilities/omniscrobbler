@@ -19,7 +19,7 @@ import { backendsFor, connectedBackends, registry } from './index';
 import type { Backend } from '../types';
 
 describe('registry', () => {
-  it('lists the seven backends in the fixed search-priority order', () => {
+  it('lists the eight backends in the fixed search-priority order', () => {
     expect(registry.map((backend) => backend.id)).toEqual([
       'trakt',
       'simkl',
@@ -27,6 +27,7 @@ describe('registry', () => {
       'mal',
       'kitsu',
       'neodb',
+      'hardcover',
       'webhook',
     ]);
   });
@@ -42,7 +43,11 @@ describe('backendsFor', () => {
       'neodb',
       'webhook',
     ]);
-    expect(backendsFor('novel').map((backend) => backend.id)).toEqual(['neodb', 'webhook']);
+    expect(backendsFor('novel').map((backend) => backend.id)).toEqual([
+      'neodb',
+      'hardcover',
+      'webhook',
+    ]);
     expect(
       backendsFor('show')
         .map((backend) => backend.id)

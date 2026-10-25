@@ -5,11 +5,22 @@ import { anilist } from './anilist';
 import { mal } from './mal';
 import { kitsu } from './kitsu';
 import { neodb } from './neodb';
+import { createHardcover } from './hardcover';
 import { createWebhook } from './webhook';
 
+const hardcover: Backend = createHardcover();
 const webhook: Backend = createWebhook();
 
-export const registry: readonly Backend[] = [trakt, simkl, anilist, mal, kitsu, neodb, webhook];
+export const registry: readonly Backend[] = [
+  trakt,
+  simkl,
+  anilist,
+  mal,
+  kitsu,
+  neodb,
+  hardcover,
+  webhook,
+];
 
 /** Backends that can take this kind, in search-priority order. */
 export function backendsFor(kind: MediaKind): readonly Backend[] {
