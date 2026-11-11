@@ -1221,7 +1221,7 @@ files, do, acceptance.
 - **Acceptance:** Storage chains count resets to 0 after settled updates; drain preserves concurrently enqueued events; backup imports cap history at 5000 and reject corrupted records; all test suites pass.
 
 ### CS-086 — Automated dependency security updates and human gates register
-- [ ] **Depends on:** CS-004 · **Est:** 10
+- [x] **Depends on:** CS-004 · **Est:** 10
 - **Goal:** Skeleton gates 2 and 4 compliance via Dependabot configuration and human gates register.
 - **Files:** `.github/dependabot.yml`, `HUMAN-GATES.md`
 - **Do:** Create `.github/dependabot.yml` configured for weekly pnpm dependency updates. Create `HUMAN-GATES.md` tracking store registrations, OAuth app secrets, and backup drill requirements.

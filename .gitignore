@@ -6,3 +6,4 @@ _ref/
 *.local
 .env
 .env.*
+!.env.example
