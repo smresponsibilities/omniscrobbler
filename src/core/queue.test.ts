@@ -225,6 +225,20 @@ describe('drain', () => {
     expect(await queue()).toHaveLength(0);
   });
 
+  it('marks history copies in batch when multiple events complete in one drain', async () => {
+    const e1 = event({ id: 'batch-1' });
+    const e2 = event({ id: 'batch-2' });
+    store.set('history', [e1, e2]);
+    await enqueue(e1);
+    await enqueue(e2);
+    await drain([backend('trakt', ['movie'], ok())], clock);
+
+    const history = (store.get('history') as ScrobbleEvent[]) ?? [];
+    expect(history.find((x) => x.id === 'batch-1')?.status).toBe('sent');
+    expect(history.find((x) => x.id === 'batch-2')?.status).toBe('sent');
+    expect(await queue()).toHaveLength(0);
+  });
+
   it('leaves the history copy queued while any backend is still behind', async () => {
     const e = event({ id: 'partial-1' });
     store.set('history', [e]);
@@ -507,5 +521,43 @@ describe('undo window and cancelEvent (CS-078)', () => {
 
     const q = await queue();
     expect(q.find((x) => x.id === 'undo-3')).toBeDefined();
+  });
+
+  it('preserves an event enqueued concurrently while drain is in-flight', async () => {
+    const e1 = event({ id: 'in-flight-1' });
+    const e2 = event({ id: 'concurrent-2' });
+    await enqueue(e1);
+
+    const slowBackend = backend('trakt', ['movie'], async () => {
+      // Simulate concurrent scrobble arrival during delivery I/O
+      await enqueue(e2);
+    });
+
+    await drain([slowBackend], clock);
+
+    // e1 was delivered and cleared, e2 MUST be in the queue
+    const q = await queue();
+    expect(q.map((x) => x.id)).toEqual(['concurrent-2']);
+  });
+
+  it('does not resurrect an event cancelled concurrently while drain is in-flight', async () => {
+    const e1 = event({ id: 'cancel-during-drain' });
+    await enqueue(e1);
+    store.set('history', [e1]);
+
+    const slowBackend = backend('trakt', ['movie'], async () => {
+      // User cancels event before backend finishes
+      await cancelEvent('cancel-during-drain');
+      throw new Error('network down');
+    });
+
+    await drain([slowBackend], clock);
+
+    // e1 was cancelled; drain must not resurrect it into queue
+    const q = await queue();
+    expect(q.find((x) => x.id === 'cancel-during-drain')).toBeUndefined();
+    // History should keep "Cancelled by user" and not be overwritten by "network down"
+    const hist = (store.get('history') as ScrobbleEvent[]) ?? [];
+    expect(hist.find((x) => x.id === 'cancel-during-drain')?.lastError).toBe('Cancelled by user');
   });
 });

@@ -1,10 +1,14 @@
 import { browser } from 'wxt/browser';
 import type { ResolvedMedia, ScrobbleEvent, TrackerSession } from '../types';
 
-// ponytail: one promise chain retained per key forever; if distinct keys
-// (resolve:/alias:/backends:) reach the thousands, stop retaining finished chains or
-// move queue/history to IndexedDB per ARCHITECTURE.md section 9.
+// ponytail: in-memory promise chain serialized per active key; settled chains are automatically
+// pruned so distinct dynamic keys (resolve:/alias:/backends:) do not retain memory indefinitely.
 const chains = new Map<string, Promise<unknown>>();
+
+/** Number of currently active (in-flight) promise chains across all keys. */
+export function activeChainsCount(): number {
+  return chains.size;
+}
 
 /**
  * Value type for each storage key in ARCHITECTURE.md section 9. Only queue, history,
@@ -91,17 +95,27 @@ export function update<K extends string>(
   key: K,
   apply: (current: StorageValue<K> | undefined) => StorageValue<K> | null,
 ): Promise<void> {
-  const run = (chains.get(key) ?? Promise.resolve()).then(async () => {
-    const next = apply(await get(key));
-    if (next === null) {
-      await browser.storage.local.remove(key);
-    } else {
-      await set(key, next);
+  const prev = chains.get(key) ?? Promise.resolve();
+  let cleanup!: () => void;
+  const run = prev.then(async () => {
+    try {
+      const current = await get(key);
+      const next = apply(current);
+      if (next === null) {
+        await browser.storage.local.remove(key);
+      } else if (next !== current) {
+        await set(key, next);
+      }
+    } finally {
+      cleanup();
     }
   });
-  chains.set(
-    key,
-    run.catch(() => {}),
-  );
+  const chainPromise = run.catch(() => {});
+  cleanup = () => {
+    if (chains.get(key) === chainPromise) {
+      chains.delete(key);
+    }
+  };
+  chains.set(key, chainPromise);
   return run;
 }

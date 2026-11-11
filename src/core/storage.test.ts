@@ -41,7 +41,7 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
-import { get, getMany, set, update, onLocalChange } from './storage';
+import { activeChainsCount, get, getMany, set, update, onLocalChange } from './storage';
 
 /** Deliver one storage change to every live listener, the way the browser would. */
 function emitChange(area: string): void {
@@ -104,6 +104,41 @@ describe('storage wrapper', () => {
     await set('history', [event('a')]);
     await update('history', () => null);
     expect(await get('history')).toBeUndefined();
+  });
+
+  it('prunes promise chains after completion to prevent memory leaks', async () => {
+    await update('queue', (current) => [...(current ?? []), event('a')]);
+    expect(activeChainsCount()).toBe(0);
+  });
+
+  it('keeps chain while queued updates are in-flight and cleans up when finished', async () => {
+    const first = update('queue', (current) => [...(current ?? []), event('first')]);
+    const second = update('queue', (current) => [...(current ?? []), event('second')]);
+
+    expect(activeChainsCount()).toBe(1);
+    await Promise.all([first, second]);
+    expect(activeChainsCount()).toBe(0);
+    expect(await get('queue')).toEqual([event('first'), event('second')]);
+  });
+
+  it('cleans up chains even if an update throws', async () => {
+    await expect(
+      update('queue', () => {
+        throw new Error('update boom');
+      }),
+    ).rejects.toThrow('update boom');
+    expect(activeChainsCount()).toBe(0);
+  });
+
+  it('does not re-write storage when update returns unchanged current', async () => {
+    const original = [event('a')];
+    await set('queue', original);
+    const setSpy = vi.spyOn(store, 'set');
+    setSpy.mockClear();
+
+    await update('queue', (current) => current ?? []);
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(await get('queue')).toBe(original);
   });
 });
 

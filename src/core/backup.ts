@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { capHistory } from './history';
 import type { ScrobbleEvent } from '../types';
 
 /** Envelope version. Bump when the storage layout itself changes, per ARCHITECTURE.md section 9. */
@@ -73,6 +74,18 @@ export function toCsv(events: readonly ScrobbleEvent[]): string {
   return [CSV_COLUMNS.join(','), ...rows].join('\n');
 }
 
+function isValidEvent(entry: unknown): entry is ScrobbleEvent {
+  if (typeof entry !== 'object' || entry === null) return false;
+  const e = entry as Partial<ScrobbleEvent>;
+  return (
+    typeof e.id === 'string' &&
+    e.id.length > 0 &&
+    typeof e.state === 'object' &&
+    e.state !== null &&
+    typeof e.status === 'string'
+  );
+}
+
 /**
  * Merge an imported backup into the current store. Event arrays (queue, history) merge by
  * ScrobbleEvent.id so a re-import never duplicates and never drops local-only entries;
@@ -86,20 +99,45 @@ export async function importStore(backup: BackupFile): Promise<void> {
   for (const [key, imported] of Object.entries(backup.store)) {
     const local = await browser.storage.local.get(key);
     if (!(key in local)) {
-      await browser.storage.local.set({ [key]: imported });
+      let toSet = imported;
+      if (key === 'history' && Array.isArray(imported)) {
+        toSet = capHistory(imported.filter(isValidEvent));
+      } else if (key === 'queue' && Array.isArray(imported)) {
+        toSet = imported.filter(isValidEvent);
+      }
+      await browser.storage.local.set({ [key]: toSet });
       continue;
     }
     const existing = local[key];
-    if (
-      Array.isArray(imported) &&
-      Array.isArray(existing) &&
-      imported.every((entry) => typeof entry === 'object' && entry !== null && 'id' in entry)
-    ) {
-      // ponytail: linear scan per import; index by id if history approaches the ~5k cap.
-      const seen = new Set(existing.map((entry) => (entry as { id: string }).id));
-      const merged = [...existing, ...imported.filter((e) => !seen.has((e as { id: string }).id))];
-      if (merged.length !== existing.length) {
-        await browser.storage.local.set({ [key]: merged });
+    if (Array.isArray(imported) && Array.isArray(existing)) {
+      if (key === 'history' || key === 'queue') {
+        const validImported = imported.filter(isValidEvent);
+        const seen = new Set(
+          existing
+            .filter(
+              (entry): entry is { id: string } =>
+                typeof entry === 'object' && entry !== null && 'id' in entry,
+            )
+            .map((entry) => entry.id),
+        );
+        const added = validImported.filter((e) => !seen.has(e.id));
+        let merged: ScrobbleEvent[] = [...(existing as ScrobbleEvent[]), ...added];
+        if (key === 'history') {
+          merged = capHistory(merged);
+        }
+        if (added.length > 0 || merged.length !== existing.length) {
+          await browser.storage.local.set({ [key]: merged });
+        }
+      } else if (
+        imported.every((entry) => typeof entry === 'object' && entry !== null && 'id' in entry)
+      ) {
+        // ponytail: O(N + M) set-based dedup per import; history capped at HISTORY_LIMIT per ARCHITECTURE.md section 9.
+        const seen = new Set(existing.map((entry) => (entry as { id: string }).id));
+        const added = imported.filter((e) => !seen.has((e as { id: string }).id));
+        const merged = [...existing, ...added];
+        if (added.length > 0 || merged.length !== existing.length) {
+          await browser.storage.local.set({ [key]: merged });
+        }
       }
     }
   }

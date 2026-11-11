@@ -1213,5 +1213,27 @@ files, do, acceptance.
 - **Do:** Implement `createKOSync` with `needsResolution: false` supporting `novel` and `manga`; authenticate via `/users/auth` and push progress to `/syncs/progress`; register in backends list.
 - **Acceptance:** Unit tests verify authentication and progress payloads; 401 and network errors throw `HttpError`; unconfigured state returns `isConnected: false`.
 
+### CS-085 — Storage chain pruning, atomic queue drain, and backup import capping
+- [x] **Depends on:** CS-082, CS-078 · **Est:** 15
+- **Goal:** Seal memory leak in storage chains, avoid queue drain race conditions, and enforce history cap on backup import.
+- **Files:** `src/core/storage.ts`, `src/core/storage.test.ts`, `src/core/queue.ts`, `src/core/queue.test.ts`, `src/core/backup.ts`, `src/core/backup.test.ts`, `docs/AUDIT.md`
+- **Do:** Prune settled promise chains in storage; use atomic update in queue drain and batch history updates; enforce history limit and validate shapes in backup import.
+- **Acceptance:** Storage chains count resets to 0 after settled updates; drain preserves concurrently enqueued events; backup imports cap history at 5000 and reject corrupted records; all test suites pass.
+
+### CS-086 — Automated dependency security updates and human gates register
+- [ ] **Depends on:** CS-004 · **Est:** 10
+- **Goal:** Skeleton gates 2 and 4 compliance via Dependabot configuration and human gates register.
+- **Files:** `.github/dependabot.yml`, `HUMAN-GATES.md`
+- **Do:** Create `.github/dependabot.yml` configured for weekly pnpm dependency updates. Create `HUMAN-GATES.md` tracking store registrations, OAuth app secrets, and backup drill requirements.
+- **Acceptance:** Production skeleton probe gates 2 and 4 pass (or report active human gates); Dependabot syntax valid.
+
+### CS-087 — Extension release rollback runbook
+- [ ] **Depends on:** CS-081 · **Est:** 10
+- **Goal:** Document release rollback procedures across Chrome Web Store and Mozilla AMO for skeleton gate 8.
+- **Files:** `docs/ops/rollback.md`
+- **Do:** Add rollback runbook covering code rollback (publishing expedited revision), storage schema versioning, and user data recovery steps.
+- **Acceptance:** `docs/ops/rollback.md` exists and covers code/deploy, schema/migration, and data recovery per skeleton gate 8 criteria.
+
+
 
 

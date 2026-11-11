@@ -1,4 +1,4 @@
-import { get, set, update } from './storage';
+import { get, update } from './storage';
 import type { Backend, ScrobbleEvent } from '../types';
 
 /**
@@ -87,16 +87,23 @@ export async function enqueue(event: ScrobbleEvent): Promise<void> {
  * Returns true if cancelled, or false if not found or already taken by a backend.
  */
 export async function cancelEvent(id: string): Promise<boolean> {
-  const queue = (await get('queue')) ?? [];
-  const event = queue.find((e) => e.id === id);
-  if (!event) return false;
+  let cancelled = false;
+  await update('queue', (current) => {
+    const queue = current ?? [];
+    const event = queue.find((e) => e.id === id);
+    if (!event) return queue;
 
-  const alreadyTaken = Object.values(event.delivered).includes('ok');
-  if (alreadyTaken) return false;
+    const alreadyTaken = Object.values(event.delivered).includes('ok');
+    if (alreadyTaken) return queue;
 
-  await update('queue', (current) => (current ?? []).filter((e) => e.id !== id));
-  await markHistory(id, { status: 'failed', lastError: 'Cancelled by user' });
-  return true;
+    cancelled = true;
+    return queue.filter((e) => e.id !== id);
+  });
+
+  if (cancelled) {
+    await markHistory(id, { status: 'failed', lastError: 'Cancelled by user' });
+  }
+  return cancelled;
 }
 
 /** Read-only view for UI ("N pending") and tests. */
@@ -143,17 +150,20 @@ export async function drain(
 ): Promise<void> {
   const queue = (await get('queue')) ?? [];
   let changed = false;
-  const remaining: ScrobbleEvent[] = [];
   const disconnected = new Set<string>();
+  const completedIds = new Set<string>();
+  const updatedMap = new Map<string, ScrobbleEvent>();
+  const historyPatches = new Map<
+    string,
+    Partial<Pick<ScrobbleEvent, 'status' | 'delivered' | 'lastError'>>
+  >();
 
   for (const original of queue) {
     let event = original;
     if (event.status !== 'queued') {
-      remaining.push(event); // failed events are kept, never dropped
       continue;
     }
     if (event.nextAttemptAt !== undefined && event.nextAttemptAt > now) {
-      remaining.push(event);
       continue;
     }
 
@@ -204,7 +214,8 @@ export async function drain(
 
     if (allDelivered && supporting.length > 0) {
       changed = true; // fully delivered: drop from queue, history keeps its copy
-      await markHistory(original.id, { status: 'sent', delivered: event.delivered });
+      completedIds.add(original.id);
+      historyPatches.set(original.id, { status: 'sent', delivered: event.delivered });
       continue;
     }
 
@@ -213,20 +224,40 @@ export async function drain(
       if (!scheduledBy429) {
         if (event.attempts >= MAX_ATTEMPTS) {
           event.status = 'failed';
-          await markHistory(original.id, { status: 'failed', lastError: event.lastError });
+          historyPatches.set(original.id, { status: 'failed', lastError: event.lastError });
         } else {
           event.nextAttemptAt = now + backoffMinutes(event.attempts) * MINUTE_MS;
         }
       }
       changed = true;
+      updatedMap.set(original.id, event);
     } else if (event !== original) {
       changed = true;
+      updatedMap.set(original.id, event);
     }
-    remaining.push(event);
   }
 
   if (changed) {
-    await set('queue', remaining);
+    await update('queue', (current) => {
+      const queueNow = current ?? [];
+      const result: ScrobbleEvent[] = [];
+      for (const item of queueNow) {
+        if (completedIds.has(item.id)) {
+          continue;
+        }
+        const updated = updatedMap.get(item.id);
+        if (updated) {
+          result.push(updated);
+        } else {
+          result.push(item);
+        }
+      }
+      return result;
+    });
+  }
+
+  if (historyPatches.size > 0) {
+    await markHistoryBatch(historyPatches);
   }
 }
 
@@ -236,20 +267,29 @@ export async function drain(
  * that already succeeded are never re-sent.
  */
 export async function retryEvent(id: string): Promise<boolean> {
-  const queue = (await get('queue')) ?? [];
-  const history = (await get('history')) ?? [];
-
   let found = false;
-  const targetEvent = queue.find((e) => e.id === id);
+  await update('queue', (current) => {
+    const queue = current ?? [];
+    const targetEvent = queue.find((e) => e.id === id);
+    if (targetEvent) {
+      found = true;
+      return queue.map((e) => {
+        if (e.id !== id) return e;
+        const reset: ScrobbleEvent = {
+          ...e,
+          status: 'queued',
+          attempts: 0,
+        };
+        delete reset.nextAttemptAt;
+        delete reset.lastError;
+        return reset;
+      });
+    }
+    return queue;
+  });
 
-  if (targetEvent) {
-    targetEvent.status = 'queued';
-    targetEvent.attempts = 0;
-    delete targetEvent.nextAttemptAt;
-    delete targetEvent.lastError;
-    await set('queue', queue);
-    found = true;
-  } else {
+  if (!found) {
+    const history = (await get('history')) ?? [];
     const histEvent = history.find((e) => e.id === id);
     if (histEvent) {
       const restored: ScrobbleEvent = {
@@ -259,7 +299,7 @@ export async function retryEvent(id: string): Promise<boolean> {
       };
       delete restored.nextAttemptAt;
       delete restored.lastError;
-      await set('queue', [...queue, restored]);
+      await update('queue', (current) => [...(current ?? []), restored]);
       found = true;
     }
   }
@@ -275,6 +315,34 @@ export async function retryEvent(id: string): Promise<boolean> {
 }
 
 /**
+ * Batch update the local log's copies of events in step with their delivery states in a single
+ * atomic update, preventing repeated linear scans and redundant storage writes.
+ */
+async function markHistoryBatch(
+  patches: Map<string, Partial<Pick<ScrobbleEvent, 'status' | 'delivered' | 'lastError'>>>,
+): Promise<void> {
+  if (patches.size === 0) return;
+  await update('history', (current) => {
+    const list = current ?? [];
+    if (list.length === 0) return list;
+    let modified = false;
+    const next = list.map((entry) => {
+      const patch = patches.get(entry.id);
+      if (!patch) return entry;
+      modified = true;
+      const updated = { ...entry, ...patch };
+      if (entry.lastError === 'Cancelled by user' && patch.status === 'failed') {
+        updated.lastError = 'Cancelled by user';
+      } else if ('lastError' in patch && patch.lastError === undefined) {
+        delete updated.lastError;
+      }
+      return updated;
+    });
+    return modified ? next : list;
+  });
+}
+
+/**
  * Keep the local log's copy of an event in step with its delivery state, so the history view
  * shows "Sent" or "Failed" instead of "Queued" forever after the queue has finished with it
  * (section 9: history holds the delivered events).
@@ -283,18 +351,5 @@ async function markHistory(
   id: string,
   patch: Partial<Pick<ScrobbleEvent, 'status' | 'delivered' | 'lastError'>>,
 ): Promise<void> {
-  const history = (await get('history')) ?? [];
-  // Read first so a queue event with no history copy (an imported or seeded one) does not
-  // write the whole array back unchanged and wake every listener on the options page.
-  if (!history.some((entry) => entry.id === id)) return;
-  await update('history', (current) =>
-    (current ?? []).map((entry) => {
-      if (entry.id !== id) return entry;
-      const updated = { ...entry, ...patch };
-      if ('lastError' in patch && patch.lastError === undefined) {
-        delete updated.lastError;
-      }
-      return updated;
-    }),
-  );
+  await markHistoryBatch(new Map([[id, patch]]));
 }

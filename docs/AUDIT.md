@@ -27,6 +27,12 @@ keep*, which is the failure mode this project cares about most (AGENTS.md sectio
 | Incorrect episode/season could only be deleted, not corrected. | Low | CS-077: `correctHistoryEntry` updates position, remembers title alias, and re-stamps ID. |
 | Immediate background queue drain provided no user undo window. | Low | CS-078: Configurable undo delay window and cancel action in popup. |
 | Connectors failing silently lacked diagnostic logging. | Low | CS-080: In-memory session ring buffer logger with configurable log levels, export, and zero URL logging by default. |
+| In-memory promise chains retained indefinitely per key in `storage.ts`. | Medium | Settled chains pruned automatically on completion; dynamic keys (`resolve:*`, `alias:*`) no longer retain memory. |
+| Backup import merged history without enforcing the 5000-entry `HISTORY_LIMIT`. | Low | `importStore` caps merged history via `capHistory`, enforcing ARCHITECTURE.md section 9 limits. |
+| Multi-event drain in `queue.ts` triggered repeated full-history read-modify-writes. | Medium | `markHistoryBatch` applies delivery status updates to history in a single atomic storage write. |
+| `drain` in `queue.ts` blind-overwrote `queue` with `set()`, dropping concurrent `enqueue` and resurrecting cancelled events. | Critical | `drain` uses atomic `update('queue')` preserving concurrently enqueued events and respecting `cancelEvent`. |
+| Backup import failed to write new entries when history was already at the 5000-entry cap, allowed uncapped writes on fresh installs, and permitted corrupted event objects. | Medium | `importStore` validates event shapes, caps fresh profile imports, and writes merged items when new entries are added regardless of pre-existing cap. |
+| `storage.ts` `update()` performed disk write even when `apply()` returned unchanged `current` reference. | Low | `update()` skips redundant `set()` when `next === current`, avoiding spurious disk I/O and `onChanged` events. |
 
 ## Permission review
 
@@ -66,15 +72,16 @@ Zero open findings. All historical audit findings (CS-047 through CS-080) are ad
 ## Performance
 
 - Queue and history are whole-array rewrites under a single `browser.storage.local` key each
-  (`// ponytail:` in `src/core/storage.ts`). The queue is small and the history is now capped at
+  (`// ponytail:` in `src/core/storage.ts`). The queue is small and the history is capped at
   5000, so this is acceptable at this tier; both comments name the IndexedDB migration as the
   upgrade path if either grows.
-- `update()` serializes writes per key, which is what makes concurrent heartbeat and drain writes
-  safe; the retained promise chain per key is bounded by the number of distinct keys, and the
-  `// ponytail:` marker above it says so.
-- Settings are read once per heartbeat (the blocklist check, CS-071) on top of the session read.
-  Each is a local, in-memory read; if heartbeats ever need batching, the blocklist read folds into
-  the session read, and the marker comment in `src/core/messages.ts` says that.
+- `update()` serializes writes per key, preventing race conditions between concurrent heartbeats
+  and queue drains. Settled chains are pruned immediately upon completion so dynamic keys do not
+  leak memory.
+- Multi-event queue drains batch status updates into a single atomic history write (`markHistoryBatch`),
+  eliminating repeated full-array reads and writes when processing multiple scrobbles.
+- Settings and session are batched into a single `browser.storage.local.get` read per heartbeat
+  (`getMany`, CS-082), keeping service worker storage overhead minimal.
 - Stats aggregates in memory over the capped history. CS-038's acceptance (5000 events under
   100 ms) still holds because the cap is what bounds it.
 

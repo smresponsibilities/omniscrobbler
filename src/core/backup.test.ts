@@ -144,6 +144,133 @@ describe('importStore', () => {
     expect(Object.fromEntries(store)).toEqual(once);
   });
 
+  it('caps history at HISTORY_LIMIT (5000) when merging backups', async () => {
+    // Seed 4000 entries locally
+    const localEntries = Array.from({ length: 4000 }, (_, i) => ({
+      id: `local-${i}`,
+      state: {},
+      status: 'sent',
+      attempts: 1,
+      delivered: {},
+    }));
+    store.set('history', localEntries);
+
+    // Import 2000 new entries
+    const importedEntries = Array.from({ length: 2000 }, (_, i) => ({
+      id: `import-${i}`,
+      state: {},
+      status: 'sent',
+      attempts: 1,
+      delivered: {},
+    }));
+
+    await importStore({
+      version: 1,
+      exportedAt: Date.now(),
+      store: { history: importedEntries },
+    });
+
+    const merged = store.get('history') as Array<{ id: string }>;
+    expect(merged).toHaveLength(5000);
+    // Oldest local entries fall off the front; newest entries retained
+    expect(merged[0]?.id).toBe('local-1000');
+    expect(merged[merged.length - 1]?.id).toBe('import-1999');
+  });
+
+  it('updates history when existing is already at 5000 cap and new entries are imported', async () => {
+    // Seed exactly 5000 entries locally
+    const localEntries = Array.from({ length: 5000 }, (_, i) => ({
+      id: `local-${i}`,
+      state: { rawTitle: `Local ${i}`, kind: 'movie' },
+      status: 'sent',
+      attempts: 1,
+      delivered: {},
+    }));
+    store.set('history', localEntries);
+
+    // Import 10 new entries
+    const importedEntries = Array.from({ length: 10 }, (_, i) => ({
+      id: `new-${i}`,
+      state: { rawTitle: `New ${i}`, kind: 'movie' },
+      status: 'sent',
+      attempts: 1,
+      delivered: {},
+    }));
+
+    await importStore({
+      version: 1,
+      exportedAt: Date.now(),
+      store: { history: importedEntries },
+    });
+
+    const merged = store.get('history') as Array<{ id: string }>;
+    expect(merged).toHaveLength(5000);
+    expect(merged[merged.length - 1]?.id).toBe('new-9');
+    expect(merged[merged.length - 10]?.id).toBe('new-0');
+    expect(merged[0]?.id).toBe('local-10');
+  });
+
+  it('caps history at 5000 when importing into an empty/fresh store', async () => {
+    // Store is empty (no 'history' key in local)
+    expect(store.has('history')).toBe(false);
+
+    const importedEntries = Array.from({ length: 6000 }, (_, i) => ({
+      id: `import-${i}`,
+      state: { rawTitle: `Title ${i}`, kind: 'movie' },
+      status: 'sent',
+      attempts: 1,
+      delivered: {},
+    }));
+
+    await importStore({
+      version: 1,
+      exportedAt: Date.now(),
+      store: { history: importedEntries },
+    });
+
+    const stored = store.get('history') as Array<{ id: string }>;
+    expect(stored).toHaveLength(5000);
+    expect(stored[0]?.id).toBe('import-1000');
+    expect(stored[stored.length - 1]?.id).toBe('import-5999');
+  });
+
+  it('filters out corrupted or incomplete event objects in backup', async () => {
+    store.set('history', [
+      {
+        id: 'valid-1',
+        state: { rawTitle: 'Valid 1', kind: 'movie' },
+        status: 'sent',
+        attempts: 1,
+        delivered: {},
+      },
+    ]);
+
+    const corruptedImport = [
+      { id: 'corrupt-1' }, // missing state and status
+      { id: 'corrupt-2', state: null },
+      { id: '', state: { rawTitle: 'Empty ID' }, status: 'sent' },
+      null,
+      'just a string',
+      {
+        id: 'valid-2',
+        state: { rawTitle: 'Valid 2', kind: 'movie' },
+        status: 'sent',
+        attempts: 1,
+        delivered: {},
+      },
+    ];
+
+    await importStore({
+      version: 1,
+      exportedAt: Date.now(),
+      store: { history: corruptedImport },
+    });
+
+    const stored = store.get('history') as Array<{ id: string }>;
+    expect(stored).toHaveLength(2);
+    expect(stored.map((e) => e.id)).toEqual(['valid-1', 'valid-2']);
+  });
+
   it('rejects a backup with an unsupported version', async () => {
     await expect(importStore({ version: 999, exportedAt: Date.now(), store: {} })).rejects.toThrow(
       /version/i,
