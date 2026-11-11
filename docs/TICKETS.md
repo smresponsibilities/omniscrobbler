@@ -1228,7 +1228,7 @@ files, do, acceptance.
 - **Acceptance:** Production skeleton probe gates 2 and 4 pass (or report active human gates); Dependabot syntax valid.
 
 ### CS-087 — Extension release rollback runbook
-- [ ] **Depends on:** CS-081 · **Est:** 10
+- [x] **Depends on:** CS-081 · **Est:** 10
 - **Goal:** Document release rollback procedures across Chrome Web Store and Mozilla AMO for skeleton gate 8.
 - **Files:** `docs/ops/rollback.md`
 - **Do:** Add rollback runbook covering code rollback (publishing expedited revision), storage schema versioning, and user data recovery steps.
