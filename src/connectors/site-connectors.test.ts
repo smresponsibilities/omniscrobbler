@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { parseHTML } from 'linkedom';
 import { pickConnector, connectors } from './index';
 import { readMangaDexState } from './mangadex';
-import { readWebtoonsState } from './webtoons';
+import { readWebtoonsState, webtoons } from './webtoons';
 import { readBatotoState } from './batoto';
 import { readAsuraScansState } from './asurascans';
 import { readToonilyState } from './toonily';
@@ -69,11 +69,21 @@ describe('site connector pickConnector', () => {
 
   it('matches webtoons URLs', () => {
     const picked = pickConnector(
-      'https://webtoons.com/en/title/tower-of-sky/episode-12',
+      'https://www.webtoons.com/en/action/the-god-of-high-school/ep-1/viewer?title_no=66&episode_no=1',
       loadFixture('webtoons-chapter.html').doc,
       connectors,
     );
     expect(picked?.id).toBe('webtoons');
+  });
+
+  it('matches webtoons on the mobile subdomain and the bare host', () => {
+    const doc = loadFixture('webtoons-chapter.html').doc;
+    expect(
+      pickConnector('https://m.webtoons.com/en/action/god/ep-2/viewer?title_no=1&episode_no=2', doc, connectors)?.id,
+    ).toBe('webtoons');
+    expect(pickConnector('https://webtoons.com/en/title/tower-of-sky/episode-12', doc, connectors)?.id).toBe(
+      'webtoons',
+    );
   });
 
   it('matches batoto URLs', () => {
@@ -163,11 +173,15 @@ describe('mangadex connector', () => {
 });
 
 describe('webtoons connector', () => {
+  it('declares the real viewer patterns, including www and m subdomains', () => {
+    expect(webtoons.matches).toContain('*://*.webtoons.com/*');
+  });
+
   it('reads chapter from URL and overrides kind to manga', () => {
     const { doc } = loadFixture('webtoons-chapter.html');
     const state = readWebtoonsState(
       doc,
-      'https://webtoons.com/en/title/tower-of-sky/episode-12',
+      'https://www.webtoons.com/en/fantasy/tower-of-sky/ep-12/viewer?title_no=1&episode_no=12',
       1000,
     );
     expect(state).toMatchObject({
@@ -177,6 +191,12 @@ describe('webtoons connector', () => {
       chapter: 12,
       paused: false,
     });
+  });
+
+  it('passes the measured scroll depth through as progress', () => {
+    const { doc } = loadFixture('webtoons-chapter.html');
+    const state = readWebtoonsState(doc, 'https://www.webtoons.com/en/fantasy/tower-of-sky/ep-1/viewer', 1000, 0.9);
+    expect(state?.progress).toBe(0.9);
   });
 });
 

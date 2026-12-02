@@ -1234,6 +1234,21 @@ files, do, acceptance.
 - **Do:** Add rollback runbook covering code rollback (publishing expedited revision), storage schema versioning, and user data recovery steps.
 - **Acceptance:** `docs/ops/rollback.md` exists and covers code/deploy, schema/migration, and data recovery per skeleton gate 8 criteria.
 
+### CS-088 — Webtoons connector never fires on real pages
+- [x] **Est:** 5
+- **Goal:** The webtoons connector claimed `*://webtoons.com/en/title/*/*`, but real episodes load at
+  `https://www.webtoons.com/en/{genre}/{series-slug}/ep-{n}/viewer` on the `www` and `m` subdomains,
+  so pickConnector never returned it, and its `read()` hardcoded scroll depth `0` — progress was always
+  0, so even a claimed page could never open a tracker session. Found by live-testing real webtoons.com.
+- **Files:** `src/connectors/webtoons.ts`, `src/connectors/site-connectors.test.ts`
+- **Do:** Match `*://*.webtoons.com/*` (subdomain prefix is optional, so bare and www/m hosts all claim),
+  measure real scroll depth in `read()`, and set `connectorId` to `webtoons` on the read result (kind was
+  already overridden to `manga`). Tests updated to the real viewer URL shape plus www/m/bare-host claims
+  and scroll-through progress.
+- **Acceptance:** pickConnector claims www/m/bare webtoons.com viewer URLs; readWebtoonsState reports
+  `connectorId: 'webtoons'`, `kind: 'manga'`, and pass-through progress. Live check on The God of High
+  School ep-1 viewer persisted a `manga` scrobble at progress 1.
+
 
 
 
