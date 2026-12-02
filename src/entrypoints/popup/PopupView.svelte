@@ -57,7 +57,7 @@ const recent = $derived(newestFirst(history, RECENT_LIMIT));
 
 <main class="stack">
   <header class="split">
-    <h1>Content Scrobbler</h1>
+    <h1>OmniScrobbler</h1>
     <button class="ghost" title="Open settings" aria-label="Open settings" onclick={onOpenOptions}>
       ⚙
     </button>

@@ -1,4 +1,4 @@
-# Architecture — Content Scrobbler
+# Architecture — OmniScrobbler
 
 Status: design baseline for implementation. Everything here is a decision, not a suggestion.
 If an implementation needs to deviate, that is a ticket, not an improvisation.

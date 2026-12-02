@@ -1,4 +1,4 @@
-# Content Scrobbler — Market & Landscape Research
+# OmniScrobbler — Market & Landscape Research
 
 > Research date: 2025 (compiled from GitHub API sweeps, ~15 queries, 100+ projects reviewed)
 > Goal: build an **open-source Chrome extension that automatically scrobbles movies/series AND manga/manhwa/webtoons/novels** while you watch/read — "Pano Scrobbler for all content."

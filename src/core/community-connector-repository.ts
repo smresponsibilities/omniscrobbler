@@ -38,7 +38,7 @@ export function getActiveRepository(): CommunityConnectorRepository | null {
   return activeRepository;
 }
 
-export const DEFAULT_COMMUNITY_KEY = 'content-scrobbler-community-v1';
+export const DEFAULT_COMMUNITY_KEY = 'omniscrobbler-community-v1';
 
 /**
  * Deterministic keyed digest used to sign community connector definitions.

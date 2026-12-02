@@ -1,5 +1,5 @@
 {
-  "name": "content-scrobbler",
+  "name": "omniscrobbler",
   "description": "Automatically logs what you watch and read, and syncs it to the tracking services you already use.",
   "private": true,
   "version": "1.0.0",

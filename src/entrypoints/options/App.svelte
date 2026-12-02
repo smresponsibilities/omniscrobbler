@@ -30,7 +30,7 @@ onMount(() => {
 <div class="page">
   <header>
     <div>
-      <h1>Content Scrobbler</h1>
+      <h1>OmniScrobbler</h1>
       <p class="muted">
         Local-first: every scrobble is written to this browser first and only then sent to the
         services you connected.

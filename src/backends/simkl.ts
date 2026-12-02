@@ -7,7 +7,7 @@ import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types'
 
 const BASE = 'https://api.simkl.com';
 const TOKEN_KEY = 'backends:simkl';
-const APP_NAME = 'content-scrobbler';
+const APP_NAME = 'omniscrobbler';
 
 interface SimklTokens {
   accessToken: string;

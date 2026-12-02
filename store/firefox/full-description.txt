@@ -1,6 +1,6 @@
-Content Scrobbler automatically notes what you watch and read, and optionally syncs that history to the tracking services you already use.
+OmniScrobbler automatically notes what you watch and read, and optionally syncs that history to the tracking services you already use.
 
-It watches video playback on streaming sites for movies, series, and anime, and tracks reading progress on manga, manhwa, webtoons, and web novel readers. Every feature works with zero accounts connected — your history stays on your own machine unless you choose to sync it.
+It watches video playback on streaming sites for movies, series, and anime, and tracks reading progress on manga, manhwa, webtoons, and web novel readers. Every feature works with zero accounts connected ï¿½ your history stays on your own machine unless you choose to sync it.
 
 Supported backends include Trakt, AniList, Simkl, MyAnimeList, Kitsu, NeoDB, and any generic webhook endpoint.
 

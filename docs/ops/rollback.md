@@ -1,4 +1,4 @@
-# Rollback Runbook — Content Scrobbler
+# Rollback Runbook — OmniScrobbler
 
 Procedures for rolling back broken releases, handling storage schema migrations, and recovering user data.
 
@@ -6,7 +6,7 @@ Procedures for rolling back broken releases, handling storage schema migrations,
 
 ## 1. Code and Release Rollback
 
-Content Scrobbler is an MV3 browser extension distributed via the Chrome Web Store (CWS) and Mozilla Add-ons (AMO). Neither store allows rolling back to a previous binary version directly; store policy mandates strictly increasing semantic version numbers.
+OmniScrobbler is an MV3 browser extension distributed via the Chrome Web Store (CWS) and Mozilla Add-ons (AMO). Neither store allows rolling back to a previous binary version directly; store policy mandates strictly increasing semantic version numbers.
 
 ### Hotfix and Rollback Procedure
 

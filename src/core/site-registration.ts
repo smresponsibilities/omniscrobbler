@@ -28,5 +28,5 @@ export async function unregisterSite(originPattern: string): Promise<void> {
  */
 export async function logRegisteredSites(): Promise<void> {
   const scripts = await browser.scripting.getRegisteredContentScripts();
-  console.log(`[content-scrobbler] ${scripts.length} registered site(s)`);
+  console.log(`[omniscrobbler] ${scripts.length} registered site(s)`);
 }

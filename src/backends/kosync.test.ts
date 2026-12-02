@@ -110,7 +110,7 @@ describe('kosync backend', () => {
     expect(body.document).toBe('The Three-Body Problem');
     expect(body.percentage).toBe(0.85);
     expect(body.progress).toBe('Chapter 14');
-    expect(body.device).toBe('content-scrobbler');
+    expect(body.device).toBe('omniscrobbler');
   });
 
   it('throws HttpError 401 on authentication failure', async () => {

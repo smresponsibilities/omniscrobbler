@@ -1,4 +1,4 @@
-# AGENTS.md — Content Scrobbler
+# AGENTS.md — OmniScrobbler
 
 Operating rules for every AI agent working in this repository (Claude Code, Cursor, Cline,
 Codex, OpenCode, Continue, Aider, and any OpenRouter-driven agent).

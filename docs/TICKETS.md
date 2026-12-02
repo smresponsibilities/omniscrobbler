@@ -1,4 +1,4 @@
-# Tickets — Content Scrobbler
+# Tickets — OmniScrobbler
 
 The executable backlog. One ticket per agent session. Check the box in the same commit that
 implements it. Anything discovered out of scope is appended at the bottom as a new `CS-xxx`

@@ -1,4 +1,4 @@
-# Plan — Content Scrobbler
+# Plan — OmniScrobbler
 
 Sequencing and exit criteria. The executable form of this plan is [TICKETS.md](TICKETS.md);
 this file explains why the phases are ordered the way they are, and when to stop.

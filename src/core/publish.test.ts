@@ -29,7 +29,7 @@ describe('CS-081: automated store publishing', () => {
     expect(validatePublishEnv(chromeEnv, 'chrome')).toEqual({ valid: true, missing: [] });
 
     const firefoxEnv = {
-      AMO_EXTENSION_ID: 'content-scrobbler@mattpocock',
+      AMO_EXTENSION_ID: 'omniscrobbler@mattpocock',
       AMO_JWT_ISSUER: 'issuer123',
       AMO_JWT_SECRET: 'secret123',
     };

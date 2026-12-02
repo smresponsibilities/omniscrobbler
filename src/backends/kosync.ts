@@ -64,8 +64,8 @@ export function createKOSync(
         document: docTitle,
         progress: progressLabel,
         percentage: Number(event.state.progress.toFixed(4)),
-        device: 'content-scrobbler',
-        device_id: 'content-scrobbler-web',
+        device: 'omniscrobbler',
+        device_id: 'omniscrobbler-web',
         timestamp: Math.floor((event.state.capturedAt || Date.now()) / 1000),
       };
 

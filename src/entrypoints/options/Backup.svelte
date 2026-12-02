@@ -13,7 +13,7 @@ async function downloadBackup() {
     const backup = await exportStore();
     download(
       new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }),
-      `content-scrobbler-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      `omniscrobbler-backup-${new Date().toISOString().slice(0, 10)}.json`,
     );
     // The backup holds the raw storage keys, so the count has to come out of the store. The
     // previous `backup.history` never existed and the message always claimed zero entries.
@@ -94,7 +94,7 @@ async function downloadLogs() {
     const json = await exportLogs();
     download(
       new Blob([json], { type: 'application/json' }),
-      `content-scrobbler-debug-logs-${new Date().toISOString().slice(0, 10)}.json`,
+      `omniscrobbler-debug-logs-${new Date().toISOString().slice(0, 10)}.json`,
     );
     status = 'Exported debug logs.';
   } catch (cause) {

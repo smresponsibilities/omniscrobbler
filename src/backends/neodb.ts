@@ -34,7 +34,7 @@ export function createNeoDB(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        client_name: 'Content Scrobbler',
+        client_name: 'OmniScrobbler',
         redirect_uris: 'urn:ietf:wg:oauth:2.0:oob',
         scopes: 'read write',
       }),

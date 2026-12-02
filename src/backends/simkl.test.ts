@@ -189,7 +189,7 @@ describe('simkl backend', () => {
       await simkl.scrobble(event('movie'));
       const url = new URL(callAt(deps.calls, 0).url);
       expect(url.searchParams.get('client_id')).toBe('REPLACE_ME');
-      expect(url.searchParams.get('app-name')).toBe('content-scrobbler');
+      expect(url.searchParams.get('app-name')).toBe('omniscrobbler');
       expect(url.searchParams.get('app-version')).toBe('1.0');
     });
 

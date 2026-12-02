@@ -1,4 +1,4 @@
-# Content Scrobbler v1.0.0
+# OmniScrobbler v1.0.0
 
 Automatically logs what you watch and read, and syncs that history to the tracking
 services you already use. No data leaves your browser except direct requests to

@@ -1,8 +1,8 @@
-# Privacy Policy — Content Scrobbler
+# Privacy Policy — OmniScrobbler
 
 **Effective date:** August 2025
 
-Content Scrobbler is a browser extension built on the MV3 specification. This policy explains what data we collect, how it is used, and why we need each permission.
+OmniScrobbler is a browser extension built on the MV3 specification. This policy explains what data we collect, how it is used, and why we need each permission.
 
 ---
 
@@ -36,7 +36,7 @@ Required to persist your scrobble queue, history, settings, and backend connecti
 Required to drain the offline scrobble queue on a schedule. When the extension is offline or the service worker was killed, `alarms` wake it up to retry delivery. This is the only way to guarantee no scrobbles are lost.
 
 ### `scripting`
-Required for dynamic content script injection. Unlike extensions that declare `<all_urls>` in the manifest, Content Scrobbler requests site access one origin at a time through `optional_host_permissions`. When you grant access to a site, `scripting` is used to inject the connector into that specific origin only.
+Required for dynamic content script injection. Unlike extensions that declare `<all_urls>` in the manifest, OmniScrobbler requests site access one origin at a time through `optional_host_permissions`. When you grant access to a site, `scripting` is used to inject the connector into that specific origin only.
 
 ### `identity`
 Required for OAuth authentication flows with AniList, Simkl, MyAnimeList, and NeoDB. The `identity` API handles the redirect-based authorization flow securely, without exposing tokens to web pages.
@@ -57,7 +57,7 @@ Scrobble events are stored locally indefinitely. You can export your full histor
 
 ## Third-party services
 
-When you connect a backend, you interact directly with that service's API. Content Scrobbler does not have access to your login credentials for any service — OAuth tokens are handled exclusively by the browser's identity API or the backend's own authorization flow.
+When you connect a backend, you interact directly with that service's API. OmniScrobbler does not have access to your login credentials for any service — OAuth tokens are handled exclusively by the browser's identity API or the backend's own authorization flow.
 
 | Service | OAuth flow | Data sent |
 |---------|-----------|-----------|

@@ -12,13 +12,13 @@ export default defineConfig({
   },
   // Placeholder icons from the WXT template; replaced by real artwork in CS-041.
   manifest: {
-    name: 'Content Scrobbler',
+    name: 'OmniScrobbler',
     // description and version are inherited from package.json so there is one source of truth.
     permissions: ['storage', 'alarms', 'scripting', 'identity', 'activeTab'],
     optional_host_permissions: ['*://*/*'],
     browser_specific_settings: {
       gecko: {
-        id: 'content-scrobbler@mattpocock',
+        id: 'omniscrobbler@mattpocock',
       },
     },
   },

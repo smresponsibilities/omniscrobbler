@@ -1,4 +1,4 @@
-# Content Scrobbler
+# OmniScrobbler
 
 A browser extension that automatically notes what you watch and read, keeps that history on
 your own machine, and optionally syncs it to the tracking services you already use.
@@ -68,7 +68,7 @@ the version pinned in `package.json`).
 
 ```sh
 git clone <your fork of this repository>
-cd content-scrobbler
+cd omniscrobbler
 pnpm install
 pnpm build
 ```
