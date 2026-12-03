@@ -24,14 +24,13 @@ let connectionError = $state('');
 async function refresh() {
   const history = (await get('history')) ?? [];
   rows = await accountRows(registry, history);
-  consentById = Object.fromEntries(
-    await Promise.all(
-      registry.map(async (backend) => [
-        backend.id,
-        await hasDataConsent(backend.id === 'webhook' ? 'webhook' : 'tracker'),
-      ] as const),
-    ),
+  const permissions = await Promise.all(
+    registry.map(async (backend) => {
+      const feature = backend.id === 'webhook' ? 'webhook' : 'tracker';
+      return [backend.id, await hasDataConsent(feature)] as const;
+    }),
   );
+  consentById = Object.fromEntries(permissions);
 }
 
 function supports(id: string): string {
