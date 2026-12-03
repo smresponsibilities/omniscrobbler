@@ -1,5 +1,9 @@
 # External web-enabled LLM architecture review handoff
 
+**Current sequencing:** [Extension-first decisions and external review reconciliation](EXTENSION_FIRST_DECISIONS.md)
+controls conflicting roadmap and language proposals. The extension remains pure TypeScript;
+desktop Go/Rust selection is deferred until extension reliability and browser gates.
+
 Act as an independent senior systems architect, browser extension security engineer, Rust desktop engineer, database/recovery specialist, media scrobbling researcher and skeptical QA lead. Perform an adversarial evidence-based review, not implementation or a generic brainstorm.
 
 Repository: https://github.com/smresponsibilities/omniscrobbler (default branch master).
