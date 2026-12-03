@@ -1,5 +1,9 @@
 # Security and performance audit
 
+**Current repair specification:** [Consolidated Parts 1–4 audit](research/CONSOLIDATED_EXTENSION_AUDIT.md)
+contains DEF-001 through DEF-028, dependencies and release gates. CS-092 is merged; all
+follow-up IDs remain open. Treat earlier descriptions as historical where they conflict.
+
 CS-047's audit was written before most of the delivery path existed, and it recorded a clean bill
 of health for code that turned out not to be connected to anything. This is the audit as of the
 current tree: what was found, what was fixed in the same pass, and what is open with a ticket. The

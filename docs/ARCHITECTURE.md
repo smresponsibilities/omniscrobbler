@@ -1,5 +1,9 @@
 # Architecture — OmniScrobbler
 
+**Current repair specification:** [Consolidated Parts 1–4 audit](research/CONSOLIDATED_EXTENSION_AUDIT.md)
+contains DEF-001 through DEF-028, dependencies and release gates. CS-092 is merged; all
+follow-up IDs remain open. Treat earlier descriptions as historical where they conflict.
+
 **Current sequencing:** [Extension-first decisions and external review reconciliation](research/EXTENSION_FIRST_DECISIONS.md)
 controls conflicting roadmap and language proposals. The extension remains pure TypeScript;
 desktop Go/Rust selection is deferred until extension reliability and browser gates.
@@ -8,8 +12,8 @@ desktop Go/Rust selection is deferred until extension reliability and browser ga
 and [external LLM review handoff](research/EXTERNAL_REVIEW_HANDOFF.md). These identify proposed
 changes and unresolved security/architecture questions, not shipped features.
 
-Status: design baseline for implementation. Everything here is a decision, not a suggestion.
-If an implementation needs to deviate, that is a ticket, not an improvisation.
+Status: historical implementation baseline. The consolidated repair specification overrides
+known unsafe or obsolete contracts. Changes remain ticket-driven and test-first.
 
 Read [../AGENTS.md](../AGENTS.md) for the working rules and [PLAN.md](PLAN.md) for sequencing.
 

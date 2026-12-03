@@ -1,5 +1,9 @@
 # Local ledger and private knowledge graph
 
+**Current repair specification:** [Consolidated Parts 1–4 audit](research/CONSOLIDATED_EXTENSION_AUDIT.md)
+contains DEF-001 through DEF-028, dependencies and release gates. CS-092 is merged; all
+follow-up IDs remain open. Treat earlier descriptions as historical where they conflict.
+
 **Independent review:** [Cross-platform contracts and security review](research/CROSS_PLATFORM_CONTRACTS.md)
 and [external LLM review handoff](research/EXTERNAL_REVIEW_HANDOFF.md). These identify proposed
 changes and unresolved security/architecture questions, not shipped features.

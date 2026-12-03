@@ -1,5 +1,9 @@
 # Current decisions — extension first
 
+**Current repair specification:** [Consolidated Parts 1–4 audit](CONSOLIDATED_EXTENSION_AUDIT.md)
+contains DEF-001 through DEF-028, dependencies and release gates. CS-092 is merged; all
+follow-up IDs remain open. Treat earlier descriptions as historical where they conflict.
+
 Status: current sequencing decision, 2026-12-04. Supersedes conflicting proposed sequencing and language recommendations in the older research ADRs. The existing ARCHITECTURE.md documents the shipped baseline, not a mandate to retain its defects. Desktop remains a planned independent product, not cancelled. No implementation is claimed here.
 
 ## Product and language decisions

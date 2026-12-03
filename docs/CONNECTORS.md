@@ -1,5 +1,9 @@
 # Connector Authoring Guide
 
+**Current repair specification:** [Consolidated Parts 1–4 audit](research/CONSOLIDATED_EXTENSION_AUDIT.md)
+contains DEF-001 through DEF-028, dependencies and release gates. CS-092 is merged; all
+follow-up IDs remain open. Treat earlier descriptions as historical where they conflict.
+
 A connector is the only site-specific code in the project. This guide is the whole job: what to
 write, how to test it, and the two places a new connector has to be added before it ever runs.
 

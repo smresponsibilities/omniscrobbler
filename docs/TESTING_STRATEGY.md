@@ -1,5 +1,9 @@
 # Testing strategy and audit
 
+**Current repair specification:** [Consolidated Parts 1–4 audit](research/CONSOLIDATED_EXTENSION_AUDIT.md)
+contains DEF-001 through DEF-028, dependencies and release gates. CS-092 is merged; all
+follow-up IDs remain open. Treat earlier descriptions as historical where they conflict.
+
 **Independent review:** [Cross-platform contracts and security review](research/CROSS_PLATFORM_CONTRACTS.md)
 and [external LLM review handoff](research/EXTERNAL_REVIEW_HANDOFF.md). These identify proposed
 changes and unresolved security/architecture questions, not shipped features.
@@ -24,7 +28,7 @@ prevents shared state and makes failures reproducible. It is not a substitute fo
   Popup tests render Svelte server markup; they do not click actual controls or execute the browser UI.
 - CI checks lint, types, tests and both builds. A successful package build is not a browser journey.
 - `run-tests.js` previously ran only three hardcoded files in a Windows path, swallowed failures and
-  used CommonJS despite package type module. Replace it with a portable wrapper of the full suite.
+  used CommonJS despite package type module. PR #11 replaced it with a portable wrapper.
 
 ## Add a journey layer without replacing focused tests
 
@@ -32,7 +36,9 @@ prevents shared state and makes failures reproducible. It is not a substitute fo
 functions. Only storage and external service boundaries are simulated. The storage fake clones
 values on read/write to expose missing persistence that shared reference mocks can mask.
 The current journeys demonstrate controlled replay to a second fake destination, partial delivery
-recovery and cancellation across backup/restore. They are not a full migration product or live API test.
+recovery and cancellation across backup/restore. PR #16 made restored queues inert; explicit
+retry is required. The baseline passed 725 tests in 71 files; 11 targeted regressions previously
+failed before the backup fix. Existing green tests do not prove real provider or browser behavior. They are not a full migration product or live API test.
 
 | Layer | Purpose | Gate |
 | --- | --- | --- |

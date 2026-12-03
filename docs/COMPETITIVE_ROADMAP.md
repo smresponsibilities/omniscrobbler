@@ -1,5 +1,9 @@
 # Competitive and category roadmap
 
+**Current repair specification:** [Consolidated Parts 1–4 audit](research/CONSOLIDATED_EXTENSION_AUDIT.md)
+contains DEF-001 through DEF-028, dependencies and release gates. CS-092 is merged; all
+follow-up IDs remain open. Treat earlier descriptions as historical where they conflict.
+
 **Research evidence:** [Source dossier](research/EVIDENCE_DOSSIER.md) and
 [verification matrix](research/DESKTOP_VERIFICATION_MATRIX.md). Claims of support require the
 corresponding validation gate, not merely a source link.
