@@ -1,5 +1,11 @@
 <script lang="ts">
-import { exportStore, importStore, toCsv, type BackupFile } from '../../core/backup';
+import {
+  exportStore,
+  importStore,
+  MAX_IMPORT_BYTES,
+  toCsv,
+  type BackupFile,
+} from '../../core/backup';
 import { get } from '../../core/storage';
 
 let status = $state('');
@@ -47,7 +53,8 @@ function download(blob: Blob, filename: string): void {
   link.href = url;
   link.download = filename;
   link.click();
-  URL.revokeObjectURL(url);
+  // Let the browser start reading the object URL before releasing it.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 async function uploadBackup(file: File) {
@@ -55,7 +62,7 @@ async function uploadBackup(file: File) {
   status = '';
   busy = true;
   try {
-    if (file.size > 64 * 1024 * 1024) throw new Error('Backup exceeds the 64 MiB import limit.');
+    if (file.size > MAX_IMPORT_BYTES) throw new Error('Backup exceeds the 64 MiB import limit.');
     const backup = JSON.parse(await file.text()) as BackupFile;
     const result = await importStore(backup);
     status = `Added ${result.added} entries. Skipped malformed records: ${result.skipped}. Outside the 5,000-entry limit: ${result.outsideLimit}. No delivery was queued.`;
@@ -115,7 +122,7 @@ async function clearDebugLogs() {
   <h2>Backup</h2>
   <p class="muted">JSON exports include history, not credentials or settings.</p>
   <p class="muted">Imports merge by id and never queue delivery. Reconnect accounts separately.</p>
-  <p class="muted">URLs lose query strings; titles and paths may still be private.</p>
+  <p class="muted">URLs keep only reviewed media IDs; titles and paths may still be private.</p>
   <p class="muted">Keep your archive. Local history retains only the newest 5,000 entries.</p>
 
   <div class="actions">

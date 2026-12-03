@@ -101,7 +101,8 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
     typeof duration !== 'number' ||
     !Number.isFinite(duration) ||
     duration < 5 ||
-    typeof currentTime !== 'number'
+    typeof currentTime !== 'number' ||
+    !Number.isFinite(currentTime)
   ) {
     return null;
   }
@@ -170,7 +171,7 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
     ...(episode !== undefined ? { episode } : {}),
     position: currentTime,
     duration,
-    progress: duration > 0 ? currentTime / duration : 0,
+    progress: Math.max(0, Math.min(1, currentTime / duration)),
     paused: video.paused ?? true,
     capturedAt: now,
   };

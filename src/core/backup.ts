@@ -3,6 +3,14 @@ import { getMany, update } from './storage';
 import type { MediaKind, MediaState, ResolvedMedia, ScrobbleEvent } from '../types';
 
 export const BACKUP_VERSION = 2;
+export const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
+const MAX_IMPORT_EVENTS = 25_000;
+// Conservative history-only budget; other storage keys consume quota too.
+const MAX_HISTORY_BYTES = 8 * 1024 * 1024;
+
+function jsonBytes(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).byteLength;
+}
 
 export interface BackupFile {
   version: number;
@@ -44,8 +52,21 @@ function safeUrl(value: unknown): string | undefined {
   try {
     const url = new URL(value);
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
-    // A source URL may contain session credentials. Preserve origin/path, not query or userinfo.
-    return url.origin + url.pathname;
+    // Preserve only reviewed identity parameters, never arbitrary query strings or userinfo.
+    const base = url.origin + url.pathname;
+    const videoId = url.searchParams.get('v');
+    if (
+      ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(
+        url.hostname,
+      ) &&
+      url.pathname === '/watch' &&
+      url.searchParams.getAll('v').length === 1 &&
+      videoId &&
+      /^[A-Za-z0-9_-]{11}$/.test(videoId)
+    ) {
+      return base + '?v=' + videoId;
+    }
+    return base;
   } catch {
     return undefined;
   }
@@ -61,7 +82,7 @@ function portableState(value: unknown): MediaState | undefined {
     !textField(value.connectorId, 128) ||
     !finite(value.progress) ||
     value.progress < 0 ||
-    value.progress > 1 ||
+    value.progress > 1.05 ||
     typeof value.paused !== 'boolean' ||
     !timestamp(value.capturedAt)
   ) {
@@ -72,7 +93,8 @@ function portableState(value: unknown): MediaState | undefined {
     kind: value.kind,
     url,
     rawTitle: value.rawTitle,
-    progress: value.progress,
+    // Older players sometimes report a small overshoot at the end of playback.
+    progress: Math.min(1, value.progress),
     paused: value.paused,
     capturedAt: value.capturedAt,
   };
@@ -273,23 +295,51 @@ export async function importStore(backup: BackupFile): Promise<ImportResult> {
     throw new Error('Unsupported backup version');
   }
   if (!isRecord(backup.store)) throw new Error('Invalid backup store');
-  const { records, skipped } = mergePortable(
-    backup.version === 1 ? backup.store : { history: backup.store.history },
-  );
+  const portable: Record<string, unknown> =
+    backup.version === 1 ? backup.store : { history: backup.store.history };
+  const count =
+    (Array.isArray(portable.history) ? portable.history.length : 0) +
+    (Array.isArray(portable.queue) ? portable.queue.length : 0);
+  if (count > MAX_IMPORT_EVENTS) throw new Error('Backup exceeds the 25,000 record limit.');
+  if (jsonBytes(backup) > MAX_IMPORT_BYTES) {
+    throw new Error('Backup exceeds the 64 MiB import limit.');
+  }
+  const { records, skipped } = mergePortable(portable);
   const result: ImportResult = { added: 0, skipped, outsideLimit: 0 };
   if (records.length === 0) return result;
-  await update('history', (current) => {
-    const local = current ?? [];
-    const map = new Map(local.map((event) => [event.id, event]));
-    for (const event of records) {
-      if (!map.has(event.id)) map.set(event.id, event);
+  try {
+    await update('history', (current) => {
+      const local = current ?? [];
+      const map = new Map(local.map((event) => [event.id, event]));
+      for (const event of records) {
+        // Imported unscoped flags cannot override an existing local record or its delivery state.
+        if (!map.has(event.id)) map.set(event.id, event);
+      }
+      const merged = [...map.values()].sort((a, b) => a.createdAt - b.createdAt);
+      const retained = capHistory(merged);
+      if (jsonBytes(retained) > MAX_HISTORY_BYTES) {
+        throw new Error(
+          'Imported history exceeds the 8 MiB storage budget. Keep the original file.',
+        );
+      }
+      const localIds = new Set(local.map((event) => event.id));
+      result.added = retained.filter((event) => !localIds.has(event.id)).length;
+      result.outsideLimit = merged.length - retained.length;
+      return retained;
+    });
+  } catch (cause) {
+    const name = isRecord(cause) && typeof cause.name === 'string' ? cause.name : '';
+    const message =
+      typeof cause === 'string'
+        ? cause
+        : isRecord(cause) && typeof cause.message === 'string'
+          ? cause.message
+          : '';
+    const quotaError = /quota/i.test(name) || /quota/i.test(message);
+    if (quotaError) {
+      throw new Error('Not enough storage to import this backup. Keep the original file.');
     }
-    const merged = [...map.values()].sort((a, b) => a.createdAt - b.createdAt);
-    const retained = capHistory(merged);
-    const localIds = new Set(local.map((event) => event.id));
-    result.added = retained.filter((event) => !localIds.has(event.id)).length;
-    result.outsideLimit = merged.length - retained.length;
-    return retained;
-  });
+    throw cause;
+  }
   return result;
 }
