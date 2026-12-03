@@ -1303,17 +1303,87 @@ files, do, acceptance.
   survive; no automatic replay, no old-archive eviction of newer rows, no CSV formula cells.
   Test-first red/green and full CI required.
 
-### External review follow-up (not implemented)
+### External audit repair queue (Parts 1–4)
 
-- [ ] CS-093: Verify AMO publication status before changing Gecko ID; review cloned storage mocks
-  and cross-context mutation serialization (Web Locks support and actual browser tests).
-- [ ] CS-094: Queue terminal auth failures, explicit retry, per-destination clocks/receipts,
-  drain/cancel claims and undo scheduling before enqueue. Treat uncertain writes separately.
-- [ ] CS-095: Validate heartbeat sender and payload, per-tab/frame sessions, stable occurrence
-  IDs, scoped corrections, atomic capture and recoverable resolver outbox.
-- [ ] CS-096: Verify MAL OAuth/API hosts, encodings and node search; Trakt historical history
-  payload and refresh; Kitsu library entry identity and auth; NeoDB shelf contract and URL policy.
-  Verify AniList/MAL/Kitsu remote progress and unknown unit handling. Use primary API specs
-  and consented test accounts; no claims from mocks alone.
-- [ ] CS-097: Audit resolver, drain scheduler, site registration and remaining adapters; build
-  Chromium/Firefox real-browser regression harness and verify permissions/revocation/restart.
+The [consolidated specification](research/CONSOLIDATED_EXTENSION_AUDIT.md) is the canonical
+defect register, source paths, reproduction steps, regression tests and acceptance criteria.
+CS-092 is complete; the following are open. Each DEF ID is an independent implementation slice;
+check it only after its regression and exact-head CI pass. Severity is triage, not proof of
+a live API failure. Reproduce source findings and verify provider contracts before changing code.
+
+#### CS-092b: Portable backup follow-up
+
+- [ ] DEF-001: finite video progress clamping and legacy normalization.
+- [ ] DEF-002: preserve historical delivery evidence without cross-account receipt promotion.
+- [ ] DEF-003: bounded import, quota failure, safe identity URL and Firefox download lifecycle.
+- **Gate:** no valid completed event dropped; no automatic replay or unsafe receipt merging.
+
+#### CS-093: Storage, manifest and security foundation
+
+- [ ] DEF-004: verify Gecko ID status, consent declaration, manifest/source package validation.
+- [ ] DEF-005: cross-context mutation ownership, short locks and settings writers.
+- [ ] DEF-006: clone-safe storage fakes and regression tests.
+- [ ] DEF-007: endpoint policy, timeout, credential migration and connect/test validation.
+- [ ] DEF-008: disable unsafe community feeds/cached definitions until authenticated full-payload
+  signing and schema validation exist.
+- **Gate:** no lost concurrent settings updates, no untrusted feed execution; actual browser
+  lock/permission tests, accurate manifest. No unverified signing or SSRF guarantees.
+
+#### CS-094: Delivery state and cancellation
+
+- [ ] DEF-009: persist partial delivery outcomes.
+- [ ] DEF-010: single-flight drain, durable claims, uncertain outcomes and scheduler errors.
+- [ ] DEF-011: classify auth vs forbidden/throttled without wiping configuration.
+- [ ] DEF-012: terminal failures, explicit retry and per-destination backoff.
+- [ ] DEF-013: undo deadline, cancellation/deletion, late receipts and toast/scheduler agreement.
+- **Gate:** deterministic overlapping drains and partial failures do not duplicate sends; pending
+  deletion/cancel prevents new sends; unknown outcomes are held for reconciliation.
+
+#### CS-095: Capture, resolver, permissions and privacy
+
+- [ ] DEF-014: stable occurrence identity, isolated sessions, observed completion, atomic capture.
+- [ ] DEF-015: scoped aliases/cache, per-destination resolution, scoring, cleanup and confirmation.
+- [ ] DEF-016: trusted sender validation, explicit site intent, revocation and match patterns.
+- [ ] DEF-017: bounded regex/rules preview, finite thresholds, blocklist and redacted logging.
+- **Gate:** real browser and clone-safe tests for tab/frame, crash, rewatch, multi-backend,
+  malformed messages and revocation. Move necessary E1 atomic substrate here.
+
+#### CS-096: Backend contracts and account UI
+
+- [ ] DEF-018: Simkl.
+- [ ] DEF-019: MyAnimeList.
+- [ ] DEF-020: Trakt and device-code UX.
+- [ ] DEF-021: Hardcover.
+- [ ] DEF-022: Kitsu, NeoDB, AniList, KOSync and webhook; split by adapter/form.
+- [ ] DEF-023: account state and errors.
+- **Gate:** current primary API evidence and exact request/response tests; authorized live
+  verification before Verified label. Unsupported legacy auth disabled safely.
+
+#### CS-097a: Connectors, lifecycle and UI
+
+- [ ] DEF-024: curated catalog risk, scoped permissions, dynamic connector performance/routing.
+- [ ] DEF-025: metadata/reader/CMS correctness and actual evidence of consumption.
+- [ ] DEF-026: hidden/resume, context invalidation, SPA and last-read tracking.
+- [ ] DEF-027: date-safe statistics and completion eligibility.
+- [ ] DEF-028: popup, confirmation, history corrections and first-run interaction.
+- **Gate:** behavioral fixtures and real-browser tests; accurate verification tiers.
+
+#### CS-098 (E1): Authoritative IndexedDB ledger
+
+- [ ] Transactional capture/outbox/checkpoints, versioned migration, quota handling, indexed
+  pagination, retention without silent eviction and portable archives.
+- **Gate:** measured 10k/100k/1m scale, forced crash tests, validated restore and rollback.
+  Minimal transaction substrate may be introduced under DEF-014 before completing E1.
+
+#### CS-097b (E2): Real-browser release verification
+
+- [ ] Chromium and Firefox actual builds, deterministic fixtures, UI/permission/worker lifecycle,
+  cancel/restore/revoke journeys, dated representative live site verification and AMO source zip.
+- **Gate:** browser jobs green and store requirements independently reviewed. Start minimal
+  harness earlier when needed by CS-093/094/095; finish full E2 after E1.
+
+#### Later phases
+
+- [ ] E3: Replaceable destinations, migration preview, resumable account-scoped receipts.
+- [ ] E4: Local product polish, manual entry, course pilot, private graph and safe export.
+- [ ] D0: Go/Rust/hybrid standalone desktop capture spike only after E2 and frozen shared schemas.

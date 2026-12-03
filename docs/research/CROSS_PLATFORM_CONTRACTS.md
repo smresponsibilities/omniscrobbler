@@ -1,5 +1,9 @@
 # Cross-platform contracts and security review
 
+**Current repair specification:** [Consolidated Parts 1–4 audit](CONSOLIDATED_EXTENSION_AUDIT.md)
+contains DEF-001 through DEF-028, dependencies and release gates. CS-092 is merged; all
+follow-up IDs remain open. Treat earlier descriptions as historical where they conflict.
+
 **Current sequencing:** [Extension-first decisions and external review reconciliation](EXTENSION_FIRST_DECISIONS.md)
 controls conflicting roadmap and language proposals. The extension remains pure TypeScript;
 desktop Go/Rust selection is deferred until extension reliability and browser gates.

@@ -1,5 +1,9 @@
 # Plan — OmniScrobbler
 
+**Current repair specification:** [Consolidated Parts 1–4 audit](research/CONSOLIDATED_EXTENSION_AUDIT.md)
+contains DEF-001 through DEF-028, dependencies and release gates. CS-092 is merged; all
+follow-up IDs remain open. Treat earlier descriptions as historical where they conflict.
+
 **Current sequencing:** [Extension-first decisions and external review reconciliation](research/EXTENSION_FIRST_DECISIONS.md)
 controls conflicting roadmap and language proposals. The extension remains pure TypeScript;
 desktop Go/Rust selection is deferred until extension reliability and browser gates.
@@ -37,8 +41,10 @@ later phase. In particular, **Phase 2 ships a useful product with zero accounts 
 private local log of everything you watched and read — so that if the project stalled there it
 would still be worth installing.
 
-The risky, differentiating work (title resolution) is deliberately Phase 4, after detection and
-delivery are proven, because it is the part most likely to eat unbounded time.
+The older numbered phases below describe the original build sequence. Current work follows
+CS-092b, CS-093, CS-094, CS-095, CS-096, CS-097a, E1 and CS-097b/E2, then E3/E4 and D0.
+Resolver correctness is now part of E0, not a later feature. Introduce the browser harness and
+minimal atomic capture substrate early enough to prove their dependent repairs.
 
 ## Budget note
 
@@ -69,7 +75,7 @@ mid-video does not lose the session; the tracker rule tests pass.
 
 ## Phase 2 — Local product (~110 requests)
 
-Popup showing what is playing now, history view, export and import of the whole store, options
+Popup showing what is playing now, history view, portable history export and import (backup v2), options
 page with connector toggles and optional host permission requests.
 
 **Exit criteria:** a user can install the extension, watch and read for a week with no account

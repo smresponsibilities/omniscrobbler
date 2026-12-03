@@ -1,5 +1,9 @@
 # AGENTS.md — OmniScrobbler
 
+**Current repair specification:** [Consolidated Parts 1–4 audit](docs/research/CONSOLIDATED_EXTENSION_AUDIT.md)
+contains DEF-001 through DEF-028, dependencies and release gates. CS-092 is merged; all
+follow-up IDs remain open. Treat earlier descriptions as historical where they conflict.
+
 Operating rules for every AI agent working in this repository (Claude Code, Cursor, Cline,
 Codex, OpenCode, Continue, Aider, and any OpenRouter-driven agent).
 
@@ -60,9 +64,10 @@ An open-source MV3 browser extension that **automatically notes what you watch a
 - Destinations: Trakt, AniList, Simkl, MyAnimeList, Kitsu, NeoDB, and any generic webhook
   (which covers self-hosted trackers such as Yamtrack, Watcharr, MediaTracker).
 
-The gap this fills is documented in [RESEARCH.md](RESEARCH.md): ~480 adjacent projects were
-reviewed and **no browser extension covers movies/series *and* manga/manhwa/novels across
-multiple open backends**. Do not re-litigate the product thesis; read RESEARCH.md instead.
+The product thesis and historical research are in [RESEARCH.md](RESEARCH.md). The current
+[competitive roadmap](docs/COMPETITIVE_ROADMAP.md) recognizes direct overlap with other tools.
+Do not claim uniqueness without evidence; differentiate through reliable local ownership and
+verified watch/read support.
 
 Non-goals: playing or downloading content, hosting a backend service, recommendations,
 social features, telemetry of any kind.
@@ -73,15 +78,15 @@ These are not negotiable and override laziness:
 
 - **Local-first.** Every feature must work with zero accounts connected. The extension is a
   personal log first and a sync client second.
-- **No telemetry, no analytics, no phone-home.** The only network calls allowed are direct
-  requests from the user's browser to a tracking service the user explicitly connected.
+- **No telemetry, no analytics, no phone-home.** Network calls require explicit user opt-in to a named destination or other reviewed integration;
+  no telemetry, arbitrary remote feed trust or silent metadata disclosure.
 - **No secrets in the repo.** OAuth client IDs that must ship are public by design and live in
   `app.config.ts`; anything else is entered by the user at runtime and stored in
   `browser.storage.local`.
 - **Site access is opt-in.** Use `optional_host_permissions`. The extension must never hold
   broad `<all_urls>` access by default.
-- **Never lose a scrobble.** Every event goes through the persistent queue before any network
-  call. Dropping user history is the one unforgivable bug.
+- **Never lose a scrobble.** Every qualifying event and recoverable capture checkpoint must be durable before any resolver
+  or destination network call; the transactional design is tracked in DEF-014. Dropping user history is the one unforgivable bug.
 - **Site-agnostic.** Connectors are data, not endorsements. Never hardcode assumptions about a
   site's legality, and never bundle content, players, or scrapers of content itself.
 
