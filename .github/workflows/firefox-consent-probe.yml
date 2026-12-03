@@ -1,0 +1,213 @@
+name: Firefox consent probe
+on:
+  pull_request:
+    paths:
+      - 'src/core/data-consent*'
+      - 'src/core/queue.ts'
+      - '.github/workflows/firefox-consent-probe.yml'
+permissions:
+  contents: read
+jobs:
+  consent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build temporary consent fixture
+        shell: bash
+        run: |
+          mkdir -p src/entrypoints/consent-probe
+          cat > src/entrypoints/consent-probe/index.html <<'HTML'
+          <!doctype html><html><head><title>Consent fixture</title></head><body><button id="connect">Connect fixture</button><button id="revoke">Revoke</button><pre></pre><script type="module" src="./main.ts"></script></body></html>
+          HTML
+          cat > src/entrypoints/consent-probe/main.ts <<'TS'
+          import { browser } from 'wxt/browser';
+          import { consentCategories, consentFetch, requestDataConsent } from '../../core/data-consent';
+          import { drain } from '../../core/queue';
+          import type { Backend, ScrobbleEvent } from '../../types';
+          
+          const out = document.querySelector('pre')!;
+          const categories = consentCategories('tracker');
+          const event: ScrobbleEvent = {
+            id: 'fixture-consent',
+            state: {
+              connectorId: 'generic-video', kind: 'movie', url: 'https://example.com/watch',
+              rawTitle: 'Synthetic fixture', progress: 1, paused: false, capturedAt: 1,
+            },
+            status: 'queued', attempts: 0, createdAt: 1, delivered: {},
+          };
+          let calls = 0;
+          const send = consentFetch('tracker', async () => {
+            calls++;
+            return new Response('{}');
+          });
+          const backend: Backend = {
+            id: 'consent-fixture', supports: ['movie'],
+            isConnected: async () => true, connect: async () => {},
+            disconnect: async () => { throw new Error('Consent must not disconnect'); },
+            search: async () => [], scrobble: async () => { await send('https://example.com'); },
+          };
+          const permission = { data_collection: categories };
+          const api = browser.permissions as unknown as {
+            getAll(): Promise<{data_collection?: string[]}>;
+            contains(p: typeof permission): Promise<boolean>;
+            remove(p: typeof permission): Promise<boolean>;
+          };
+          async function seed() {
+            await browser.storage.local.set({
+              queue: [event], history: [event], 'backends:consent-fixture': { accessToken: 'fixture-only' },
+            });
+          }
+          async function report(stage: string, result?: boolean) {
+            const stored = await browser.storage.local.get(['queue', 'backends:consent-fixture']);
+            out.textContent = JSON.stringify({
+              stage, result, permissions: (await api.getAll()).data_collection,
+              granted: await api.contains(permission), calls, queue: stored.queue,
+              credential: stored['backends:consent-fixture'],
+            });
+          }
+          function run(action: () => Promise<void>) {
+            return () => { void action().catch(error => { out.textContent = JSON.stringify({ error: String(error) }); }); };
+          }
+          document.querySelector('#connect')!.addEventListener('click', run(async () => {
+            const allowed = await requestDataConsent('tracker');
+            if (allowed) await drain([backend]);
+            await report('connect', allowed);
+          }));
+          document.querySelector('#revoke')!.addEventListener('click', run(async () => {
+            await api.remove(permission);
+            await seed();
+            for (let i = 0; i < 8; i++) await drain([backend], i * 300_000);
+            await report('revoked');
+          }));
+          void seed().then(async () => {
+            await drain([backend]);
+            await report('initial');
+          });
+          TS
+          pnpm build:firefox
+      - name: Run actual Firefox permission prompt
+        shell: bash
+        run: |
+          set -euo pipefail
+          firefox --version
+          geckodriver --version
+          geckodriver --allow-system-access --log debug --port 4444 > "$RUNNER_TEMP/gecko-consent.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; tail -30 "$RUNNER_TEMP/gecko-consent.log"' EXIT
+          python - <<'PY'
+          import json, os, pathlib, tempfile, time, urllib.request, urllib.error, zipfile
+          
+          root = pathlib.Path('.output/firefox-mv3').resolve()
+          manifest = json.loads((root / 'manifest.json').read_text())
+          addon_id = manifest['browser_specific_settings']['gecko']['id']
+          tmp = pathlib.Path(tempfile.mkdtemp())
+          archive = tmp / 'extension.xpi'
+          with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as out:
+              for file in root.rglob('*'):
+                  if file.is_file():
+                      out.write(file, file.relative_to(root))
+          def call(method, path, data=None, timeout=45):
+              request = urllib.request.Request('http://127.0.0.1:4444' + path,
+                  data=None if data is None else json.dumps(data).encode(),
+                  headers={'Content-Type': 'application/json'}, method=method)
+              try:
+                  with urllib.request.urlopen(request, timeout=timeout) as response:
+                      return json.load(response)['value']
+              except urllib.error.HTTPError as error:
+                  raise RuntimeError(error.read().decode()) from error
+          for _ in range(50):
+              try:
+                  call('GET', '/status')
+                  break
+              except OSError:
+                  time.sleep(.2)
+          caps = {'browserName': 'firefox', 'moz:firefoxOptions': {'args': ['-headless'],
+              'prefs': {'browser.startup.homepage': 'about:blank', 'browser.startup.page': 0,
+                        'extensions.webextOptionalPermissionPrompts': True}}}
+          session = call('POST', '/session', {'capabilities': {'alwaysMatch': caps}}, timeout=120)
+          sid = '/session/' + session['sessionId']
+          print('Firefox browser version:', session['capabilities']['browserVersion'], flush=True)
+          def context(value):
+              call('POST', sid + '/moz/context', {'context': value})
+          def execute(script, args=None):
+              return call('POST', sid + '/execute/sync', {'script': script, 'args': args or []})
+          def click(identifier):
+              element = call('POST', sid + '/element', {'using': 'css selector', 'value': '#' + identifier})
+              call('POST', sid + '/element/' + element['element-6066-11e4-a52e-4f735466cecf'] + '/click', {})
+          def report(stage):
+              for _ in range(60):
+                  raw = execute("return document.querySelector('pre')?.textContent")
+                  if raw:
+                      value = json.loads(raw)
+                      assert 'error' not in value, value
+                      if value.get('stage') == stage:
+                          print(stage, json.dumps(value), flush=True)
+                          return value
+                  time.sleep(.25)
+              raise AssertionError('Stage did not complete: ' + stage)
+          def answer(allow):
+              context('chrome')
+              try:
+                  for _ in range(60):
+                      result = execute("""
+                          const panel = PopupNotifications.panel;
+                          const notification = panel.querySelector('popupnotification');
+                          if (!notification || panel.state !== 'open') return false;
+                          const button = arguments[0] ? notification.button : notification.secondaryButton;
+                          if (!button) return false;
+                          button.click();
+                          return true;
+                      """, [allow])
+                      if result:
+                          return
+                      time.sleep(.25)
+                  raise AssertionError('Native permission prompt not found')
+              finally:
+                  context('content')
+          try:
+              installed = call('POST', sid + '/moz/addon/install', {'path': str(archive), 'temporary': True})
+              assert installed == addon_id, installed
+              context('chrome')
+              execute("""
+                  const policy = WebExtensionPolicy.getByID(arguments[0]);
+                  const url = policy.getURL('consent-probe.html');
+                  gBrowser.selectedBrowser.loadURI(Services.io.newURI(url),
+                      {triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal()});
+              """, [addon_id])
+              context('content')
+              initial = report('initial')
+              assert not initial['granted'] and initial['calls'] == 0, initial
+              assert not set(initial['permissions'] or []) & set(manifest['browser_specific_settings']['gecko']['data_collection_permissions']['optional'])
+              click('connect')
+              answer(False)
+              denied = report('connect')
+              assert denied['result'] is False and denied['calls'] == 0, denied
+              click('connect')
+              answer(True)
+              granted = report('connect')
+              assert granted['result'] is True and granted['granted'] and granted['calls'] == 1, granted
+              assert granted['queue'] == [], granted
+              click('revoke')
+              revoked = report('revoked')
+              assert not revoked['granted'] and revoked['calls'] == 1, revoked
+              assert revoked['queue'][0]['attempts'] == 0 and revoked['queue'][0]['status'] == 'queued', revoked
+              assert revoked['credential'] == {'accessToken': 'fixture-only'}, revoked
+              print('PASS: actual Firefox optional consent grant, denial, revoke and queued hold (injected transport)', flush=True)
+          finally:
+              call('DELETE', sid)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: firefox-consent-debug
+          path: ${{ runner.temp }}/gecko-consent.log
+          retention-days: 3
