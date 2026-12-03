@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { registered, granted, registerCalls, unregisterCalls, store } = vi.hoisted(() => ({
-  registered: new Set<string>(),
-  granted: new Set<string>(),
-  registerCalls: [] as string[],
-  unregisterCalls: [] as string[],
-  store: new Map<string, unknown>(),
-}));
+const { registered, granted, registerCalls, unregisterCalls, executeCalls, openTabs, store } =
+  vi.hoisted(() => ({
+    registered: new Set<string>(),
+    granted: new Set<string>(),
+    registerCalls: [] as string[],
+    unregisterCalls: [] as string[],
+    executeCalls: [] as Array<{ tabId: number; files: string[] }>,
+    openTabs: [] as Array<{ id?: number; url?: string }>,
+    store: new Map<string, unknown>(),
+  }));
 
 vi.mock('wxt/browser', () => ({
   browser: {
@@ -18,6 +21,22 @@ vi.mock('wxt/browser', () => ({
         },
       },
     },
+    tabs: {
+      async query(queryInfo: { url?: string | string[] }) {
+        const patterns = Array.isArray(queryInfo.url)
+          ? queryInfo.url
+          : queryInfo.url
+            ? [queryInfo.url]
+            : [];
+        if (patterns.length === 0) return openTabs;
+        return openTabs.filter((tab) =>
+          patterns.some((p) => {
+            const prefix = p.replace(/\*$/, '');
+            return tab.url?.startsWith(prefix) || p.includes('*.example.com');
+          }),
+        );
+      },
+    },
     permissions: {
       async getAll() {
         return { origins: [...granted] };
@@ -25,7 +44,7 @@ vi.mock('wxt/browser', () => ({
       async request(req: { origins?: string[] }) {
         let ok = true;
         for (const origin of req.origins ?? []) {
-          if (origin.includes('denied.')) {
+          if (origin.includes('denied.') || /:\/\/[^/]+\/[^*]/.test(origin)) {
             ok = false;
           } else {
             granted.add(origin);
@@ -53,17 +72,31 @@ vi.mock('wxt/browser', () => ({
       async getRegisteredContentScripts() {
         return [...registered].map((id) => ({ id, matches: [id], js: [] }));
       },
+      async executeScript(opts: { target: { tabId: number }; files: string[] }) {
+        executeCalls.push({ tabId: opts.target.tabId, files: opts.files });
+      },
     },
   },
 }));
 
-import { disableSite, enableSite, listGrantedSites, originPattern } from './site-toggle';
+import {
+  buildGrantBannerPattern,
+  disableSite,
+  enableSite,
+  enableSites,
+  listGrantedSites,
+  normalizeCustomSitePattern,
+  originPattern,
+  permissionPattern,
+} from './site-toggle';
 
 beforeEach(() => {
   registered.clear();
   granted.clear();
   registerCalls.length = 0;
   unregisterCalls.length = 0;
+  executeCalls.length = 0;
+  openTabs.length = 0;
   store.clear();
 });
 
@@ -73,6 +106,35 @@ describe('originPattern', () => {
       'https://www.netflix.com/*',
     );
     expect(originPattern('http://localhost:5173/read/x')).toBe('http://localhost:5173/*');
+  });
+
+  it('normalizes user custom site entries into origin patterns', () => {
+    expect(normalizeCustomSitePattern('  ')).toBeNull();
+    expect(normalizeCustomSitePattern('example.com')).toBe('*://example.com/*');
+    expect(normalizeCustomSitePattern('http://127.0.0.1:8123/movie.html')).toBe(
+      'http://127.0.0.1/*',
+    );
+    expect(normalizeCustomSitePattern('*://*.mangadex.org/chapter/*')).toBe('*://*.mangadex.org/*');
+  });
+});
+
+describe('normalizeCustomSitePattern', () => {
+  it('rejects empty input', () => {
+    expect(buildGrantBannerPattern('')).toBeNull();
+    expect(buildGrantBannerPattern('?grant=')).toBeNull();
+    expect(buildGrantBannerPattern('?grant=%20%20')).toBeNull();
+  });
+
+  it('normalizes a grant param from the options URL search', () => {
+    expect(buildGrantBannerPattern('?grant=https%3A%2F%2Fexample.com%2F*')).toBe(
+      'https://example.com/*',
+    );
+    expect(buildGrantBannerPattern('?grant=crunchyroll.com&x=1')).toBe('*://crunchyroll.com/*');
+  });
+
+  it('returns null when no usable grant is present', () => {
+    expect(buildGrantBannerPattern('?other=1')).toBeNull();
+    expect(buildGrantBannerPattern('?grant=%%%')).toBeNull();
   });
 });
 
@@ -95,6 +157,36 @@ describe('enableSite', () => {
   it('reports failure without registering', async () => {
     const pattern = 'https://denied.example/*';
     expect(await enableSite(pattern)).toBe(false);
+  });
+
+  it('normalizes path-scoped connector patterns and ports to origin permissions', async () => {
+    expect(permissionPattern('*://mangadex.org/chapter/*')).toBe('*://mangadex.org/*');
+    expect(permissionPattern('http://127.0.0.1:8123/*')).toBe('http://127.0.0.1/*');
+    expect(await enableSite('*://mangadex.org/chapter/*')).toBe(true);
+    expect(granted.has('*://mangadex.org/*')).toBe(true);
+    expect(registered.has('*://mangadex.org/*')).toBe(true);
+    expect(await enableSite('http://127.0.0.1:8123/*')).toBe(true);
+    expect(granted.has('http://127.0.0.1/*')).toBe(true);
+    expect(registered.has('http://127.0.0.1/*')).toBe(true);
+  });
+
+  it('injects immediately into already-open matching tabs', async () => {
+    openTabs.push({ id: 7, url: 'https://example.com/watch/1' });
+    expect(await enableSite('https://example.com/*')).toBe(true);
+    expect(executeCalls).toEqual([{ tabId: 7, files: ['/content-scripts/scrobbler.js'] }]);
+  });
+});
+
+describe('enableSites', () => {
+  it('requests normalized unique origins in one call and registers all', async () => {
+    const ok = await enableSites([
+      '*://a.example/chapter/*',
+      '*://a.example/series/*',
+      '*://b.example/*',
+    ]);
+    expect(ok).toBe(true);
+    expect([...granted]).toEqual(['*://a.example/*', '*://b.example/*']);
+    expect(registerCalls).toEqual(['*://a.example/*', '*://b.example/*']);
   });
 });
 

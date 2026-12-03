@@ -81,6 +81,15 @@ describe('scrollDepth', () => {
       1,
     );
   });
+
+  it('prefers scrollingElement and window scrollY fallback when documentElement.scrollTop is 0', () => {
+    expect(
+      scrollDepth({
+        scrollingElement: { scrollTop: 900, scrollHeight: 2000, clientHeight: 1000 },
+        documentElement: { scrollTop: 0, scrollHeight: 2000, clientHeight: 1000 },
+      }),
+    ).toBe(0.95);
+  });
 });
 
 describe('generic-reading fixtures', () => {

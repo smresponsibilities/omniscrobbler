@@ -247,7 +247,7 @@ function shouldScrobbleForReading(
 function sameIdentity(session: TrackerSession, state: MediaState): boolean {
   if (session.rawTitle !== state.rawTitle) return false;
   // For reading content (novel/manga), chapter changes are part of the same
-  // reading session — the chapter change itself triggers the scrobble.
+  // reading session; the chapter change itself triggers the scrobble.
   if (state.kind === 'novel' || state.kind === 'manga') {
     return true;
   }

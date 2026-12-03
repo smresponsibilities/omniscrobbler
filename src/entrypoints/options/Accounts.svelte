@@ -9,9 +9,10 @@ import KitsuConnect from './KitsuConnect.svelte';
 import NeoDBConnect from './NeoDBConnect.svelte';
 import HardcoverConnect from './HardcoverConnect.svelte';
 import KOSyncConnect from './KOSyncConnect.svelte';
+import WebhookConnect from './WebhookConnect.svelte';
 
 // Backends whose connect flow needs its own form instead of a single button.
-const INLINE_FORMS = new Set(['kitsu', 'neodb', 'hardcover', 'kosync']);
+const INLINE_FORMS = new Set(['kitsu', 'neodb', 'hardcover', 'kosync', 'webhook']);
 
 let rows = $state<AccountRow[]>([]);
 let busy = $state<string | null>(null);
@@ -81,7 +82,21 @@ onMount(refresh);
                 ? `last delivery ${formatRelativeTime(entry.lastDeliveryAt)}`
                 : 'no deliveries yet'}
             </span>
-            {#if entry.connected}
+            {#if entry.connected && INLINE_FORMS.has(entry.id)}
+              <button
+                class="ghost"
+                disabled={busy === entry.id}
+                onclick={() => disconnect(entry.id)}
+              >
+                Disconnect
+              </button>
+              <button
+                disabled={busy === entry.id}
+                onclick={() => (openForm = openForm === entry.id ? null : entry.id)}
+              >
+                {openForm === entry.id ? 'Close' : 'Edit'}
+              </button>
+            {:else if entry.connected}
               <button disabled={busy === entry.id} onclick={() => disconnect(entry.id)}>
                 Disconnect
               </button>
@@ -109,14 +124,18 @@ onMount(refresh);
             <p class="alert" role="status">{entry.lastError}</p>
           {/if}
 
-          {#if !entry.connected && openForm === 'kitsu'}
-            <KitsuConnect onsuccess={refresh} />
-          {:else if !entry.connected && openForm === 'neodb'}
-            <NeoDBConnect onsuccess={refresh} />
-          {:else if !entry.connected && openForm === 'hardcover'}
-            <HardcoverConnect onsuccess={refresh} />
-          {:else if !entry.connected && openForm === 'kosync'}
-            <KOSyncConnect onsuccess={refresh} />
+          {#if openForm === entry.id}
+            {#if entry.id === 'kitsu'}
+              <KitsuConnect onsuccess={refresh} />
+            {:else if entry.id === 'neodb'}
+              <NeoDBConnect onsuccess={refresh} />
+            {:else if entry.id === 'hardcover'}
+              <HardcoverConnect onsuccess={refresh} />
+            {:else if entry.id === 'kosync'}
+              <KOSyncConnect onsuccess={refresh} />
+            {:else if entry.id === 'webhook'}
+              <WebhookConnect onsuccess={refresh} />
+            {/if}
           {/if}
         </li>
       {/each}

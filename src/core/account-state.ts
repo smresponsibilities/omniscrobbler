@@ -13,7 +13,7 @@ export interface AccountRow {
 /**
  * One row per backend for the options page (CS-021): connection state from the adapter,
  * the stored account name if the adapter saved one, and per-backend delivery outcome
- * derived from history — so a remote revoke shows up as an error state, never silently.
+ * derived from history; so a remote revoke shows up as an error state, never silently.
  */
 export async function accountRows(
   backends: readonly Backend[],

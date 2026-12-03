@@ -1,15 +1,11 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import { newestFirst } from '../../core/history';
-import type { QueueSummary } from '../../core/queue';
-import type { ScrobbleEvent, TrackerSession } from '../../types';
-import {
-  formatDuration,
-  formatPercent,
-  formatRelativeTime,
-  mediaLabel,
-  statusLabel,
-} from '../../ui/format';
+import { isCancelledEvent, type QueueSummary } from '../../core/queue';
+import { coverPalette, thumbGradient } from '../../ui/cover-tint';
+import { connectorLabel } from '../../ui/connector-groups';
+import { formatRelativeTime, kindLabel, mediaLabel } from '../../ui/format';
+import type { MediaKind, ScrobbleEvent, TrackerSession } from '../../types';
 
 /**
  * Everything the popup shows, with every value handed in by the container. No storage reads and
@@ -17,6 +13,7 @@ import {
  * `PopupView.test.ts`. `children` is where the container slots in the confirmation prompt.
  */
 const RECENT_LIMIT = 8;
+const VIDEO_KINDS: MediaKind[] = ['movie', 'show', 'anime'];
 
 interface Props {
   session: TrackerSession | null;
@@ -25,13 +22,18 @@ interface Props {
   pendingEvents?: ScrobbleEvent[];
   pattern: string | null;
   tracked: boolean;
+  /** Connected backend labels, e.g. ["AniList", "Webhook"]; empty means local-only mode. */
+  destinations?: string[];
   toggleNote: string | null;
   syncing: boolean;
   syncNote: string | null;
   onToggle: (next: boolean) => void;
   onSync: () => void;
   onCancel?: (id: string) => void;
-  onOpenOptions: () => void;
+  /** Step the active session's episode or chapter by delta (-1 or +1). */
+  onStep?: (delta: number) => void;
+  /** Optional tab:"sites" | "accounts" routes the options page directly. */
+  onOpenOptions: (tab?: string) => void;
   children?: Snippet;
 }
 
@@ -42,222 +44,539 @@ let {
   pendingEvents = [],
   pattern,
   tracked,
+  destinations = [],
   toggleNote,
   syncing,
   syncNote,
   onToggle,
   onSync,
   onCancel,
+  onStep,
   onOpenOptions,
   children,
 }: Props = $props();
 
 const recent = $derived(newestFirst(history, RECENT_LIMIT));
+
+const firstRun = $derived(!tracked && history.length === 0 && !session);
+
+const palette = $derived(
+  coverPalette(session?.kind ?? 'show', session?.rawTitle ?? 'OmniScrobbler'),
+);
+
+const stepLabel = $derived.by(() => {
+  if (!session) return null;
+  if (session.episode !== undefined) return `S${session.season ?? 1} E${session.episode}`;
+  if (session.chapter !== undefined) return `Ch ${session.chapter}`;
+  return null;
+});
+
+const stepAvailable = $derived(Boolean(onStep) && stepLabel !== null);
+
+const stampText = $derived.by(() => {
+  if (!session) return 'Film';
+  if (session.episode !== undefined) return `Ep ${session.episode}`;
+  if (session.chapter !== undefined) return `Ch ${session.chapter}`;
+  return 'Film';
+});
+
+const progressPercent = $derived(
+  session ? Math.round(Math.min(1, Math.max(0, session.bestProgress)) * 100) : 0,
+);
+
+const showHairline = $derived(
+  Boolean(session) && VIDEO_KINDS.includes(session!.kind) && session!.bestProgress > 0,
+);
+
+const destinationText = $derived(destinations.join(' · ') || 'Local only');
+
+const showDelivery = $derived(queue.failed > 0 || queue.pending > 0 || Boolean(syncNote));
+
+function stampFor(event: ScrobbleEvent): { text: string; cls: string } {
+  if (event.status === 'sent') return { text: 'SENT', cls: 'ok' };
+  if (event.status === 'failed') {
+    return isCancelledEvent(event)
+      ? { text: 'VOID', cls: 'void' }
+      : { text: 'FAIL', cls: 'danger' };
+  }
+  if (event.status === 'queued') return { text: 'QUEUED', cls: 'warn' };
+  return { text: 'LOCAL', cls: 'void' };
+}
+
+function rowMeta(event: ScrobbleEvent): string {
+  const position = mediaLabel(event.state);
+  const site = connectorLabel(event.state.connectorId).toLowerCase();
+  return `${position ?? site} · ${formatRelativeTime(event.createdAt)}`;
+}
 </script>
 
-<main class="stack">
-  <header class="split">
-    <h1>OmniScrobbler</h1>
-    <button class="ghost" title="Open settings" aria-label="Open settings" onclick={onOpenOptions}>
-      ⚙
+<main class="hy-popup">
+  <header class="hy-top">
+    <nav class="hy-pills" aria-label="Popup sections">
+      <span class="hy-pill active" aria-current="page">Playing</span>
+      <button class="hy-pill" type="button" onclick={() => onOpenOptions('sites')}>Sites</button>
+      <button class="hy-pill" type="button" onclick={() => onOpenOptions('accounts')}>
+        Accounts
+      </button>
+    </nav>
+    <button
+      class="hy-settings"
+      type="button"
+      aria-label="Open settings"
+      title="Open settings"
+      onclick={() => onOpenOptions()}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path
+          d="M8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 2a6 6 0 0 0-.1-1l1.7-1.3-1.6-2.8-2 .8a6 6 0 0 0-1.7-1L10 0H6l-.3 2.7a6 6 0 0 0-1.7 1l-2-.8-1.6 2.8L1.1 7A6 6 0 0 0 1 8c0 .34.03.67.1 1l-1.7 1.3 1.6 2.8 2-.8a6 6 0 0 0 1.7 1L6 16h4l.3-2.7a6 6 0 0 0 1.7-1l2 .8 1.6-2.8-1.7-1.3c.07-.33.1-.66.1-1z"
+          fill="currentColor"
+        />
+      </svg>
     </button>
   </header>
 
-  <section class="card">
-    {#if pattern}
-      <label class="toggle split">
-        <span>
-          Track this site
-          <span class="muted pattern" title={pattern}>{pattern}</span>
-        </span>
-        <input
-          type="checkbox"
-          checked={tracked}
-          aria-label="Track this site"
-          onchange={(event) => onToggle(event.currentTarget.checked)}
-        />
-      </label>
-      {#if toggleNote}
-        <p class="alert" role="alert">{toggleNote}</p>
-      {/if}
-    {:else}
-      <p class="muted">This page cannot be tracked. Open a normal website tab.</p>
-    {/if}
-  </section>
-
-  <section class="card" aria-live="polite">
-    <div class="split">
-      <h2>Now playing</h2>
-      {#if session?.scrobbled}
-        <span class="badge ok">Scrobbled</span>
-      {:else if session}
-        <span class="badge warn">Watching</span>
-      {/if}
-    </div>
-
-    {#if session}
-      <p class="title">{session.rawTitle}</p>
-      {#if mediaLabel(session)}
-        <p class="muted">{mediaLabel(session)}</p>
-      {/if}
-      <div class="split progress-row">
-        <div
-          class="progress"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(session.bestProgress * 100)}
-        >
-          <span style="width: {formatPercent(session.bestProgress)}"></span>
+  {#if firstRun}
+    <section class="card hy-first">
+      <p class="muted">Scrobbles stay local until you connect services.</p>
+      <button class="primary" type="button" onclick={() => onOpenOptions('sites')}>
+        Choose sites to track
+      </button>
+    </section>
+  {:else}
+    <section
+      class="hy-hero-wrap"
+      style="--hy-spot: {palette.spot}; --hy-glow-a: {palette.glowA}; --hy-glow-b: {palette.glowB}; --hy-card-top: {palette.cardTop}; --hy-card-bot: {palette.cardBot};"
+    >
+      <div class="hy-hero">
+        <div class="hy-hero-main">
+          {#if session}
+            <div class="hy-cover" style="background: {palette.posterGradient};">
+              <span class="hy-cover-stamp serif">{stampText}</span>
+              <span class="sr-only">Cover for {session.rawTitle}</span>
+            </div>
+            <div class="hy-info">
+              <p class="hy-eyebrow">
+                {kindLabel(session.kind).toUpperCase()} · {connectorLabel(
+                  session.connectorId,
+                ).toUpperCase()}
+              </p>
+              <h2 class="hy-title">{session.rawTitle}</h2>
+              {#if stepAvailable}
+                <span class="hy-stepper tnum">
+                  <button
+                    class="hy-step"
+                    type="button"
+                    aria-label="Previous episode or chapter"
+                    onclick={() => onStep?.(-1)}
+                  >
+                    -
+                  </button>
+                  <span class="hy-step-label">{stepLabel}</span>
+                  <button
+                    class="hy-step"
+                    type="button"
+                    aria-label="Next episode or chapter"
+                    onclick={() => onStep?.(1)}
+                  >
+                    +
+                  </button>
+                </span>
+              {/if}
+              {#if showHairline}
+                <div class="hy-hairline" aria-hidden="true">
+                  <span style="--hy-w: {progressPercent}"></span>
+                </div>
+              {/if}
+            </div>
+          {:else}
+            <p class="hy-empty">
+              Nothing playing. Press play or open a chapter and it shows up here.
+            </p>
+          {/if}
         </div>
-        <span class="muted">{formatPercent(session.bestProgress)}</span>
-      </div>
-      <p class="muted">last activity {formatRelativeTime(session.lastSeenAt)}</p>
-    {:else}
-      <p class="empty">Nothing playing. Play a video or open a chapter and it shows up here.</p>
-    {/if}
-  </section>
-
-  {#if pendingEvents.length > 0}
-    <section class="card" aria-label="About to scrobble">
-      <div class="split">
-        <h2>About to scrobble</h2>
-        <span class="badge warn">Undo</span>
-      </div>
-      {#each pendingEvents as pending (pending.id)}
-        <div class="split pending-row">
-          <div>
-            <p class="title">{pending.state.rawTitle}</p>
-            {#if mediaLabel(pending.state)}
-              <p class="muted">{mediaLabel(pending.state)}</p>
-            {/if}
+        {#if pattern}
+          <div class="hy-subbar">
+            <span class="hy-dests">{destinationText}</span>
+            <button
+              class="hy-track"
+              type="button"
+              aria-pressed={tracked}
+              onclick={() => onToggle(!tracked)}
+            >
+              {tracked ? 'Pause site' : 'Track site'}
+            </button>
           </div>
-          <button
-            class="ghost cancel-scrobble-btn"
-            aria-label="Cancel scrobble for {pending.state.rawTitle}"
-            onclick={() => onCancel?.(pending.id)}
-          >
-            Cancel
+        {/if}
+      </div>
+    </section>
+
+    {#if !pattern}
+      <p class="muted hy-cant">This page cannot be tracked. Open a normal website tab.</p>
+    {/if}
+
+    {#if toggleNote}
+      <p class="alert" role="alert">{toggleNote}</p>
+    {/if}
+    {#if pendingEvents.length > 0}
+      <section class="card" aria-label="About to scrobble">
+        <div class="split">
+          <h2>About to scrobble</h2>
+          <span class="badge warn">Undo</span>
+        </div>
+        {#each pendingEvents as pending (pending.id)}
+          <div class="split pending-row">
+            <div>
+              <p class="title">{pending.state.rawTitle}</p>
+              {#if mediaLabel(pending.state)}
+                <p class="muted">{mediaLabel(pending.state)}</p>
+              {/if}
+            </div>
+            <button
+              class="ghost cancel-scrobble-btn"
+              type="button"
+              aria-label="Cancel scrobble for {pending.state.rawTitle}"
+              onclick={() => onCancel?.(pending.id)}
+            >
+              Cancel
+            </button>
+          </div>
+        {/each}
+      </section>
+    {/if}
+
+    {#if showDelivery}
+      <section class="card">
+        <div class="split">
+          <h2>Delivery</h2>
+          <button class="ghost" type="button" disabled={syncing} onclick={onSync}>
+            {syncing ? 'Syncing…' : 'Sync now'}
           </button>
         </div>
-      {/each}
+        {#if queue.failed > 0}
+          <p class="alert danger" role="alert">
+            {queue.failed} event{queue.failed === 1 ? '' : 's'} gave up after 6 attempts. Check the accounts
+            page.
+          </p>
+        {:else if queue.pending > 0}
+          <p class="muted">
+            {queue.pending} waiting to send{#if queue.nextAttemptAt}
+              · next try {formatRelativeTime(queue.nextAttemptAt).replace(' ago', '')}{/if}.
+          </p>
+        {/if}
+        {#if syncNote}
+          <p class="muted" role="status">{syncNote}</p>
+        {/if}
+      </section>
+    {/if}
+
+    <section class="card hy-recent">
+      <h2>Recent</h2>
+      {#if recent.length === 0}
+        <p class="empty">No scrobbles yet.</p>
+      {:else}
+        <ul>
+          {#each recent as event (event.id)}
+            <li>
+              <span
+                class="hy-thumb"
+                data-thumb
+                style="background: {thumbGradient(event.state.kind, event.state.rawTitle)};"
+                aria-hidden="true"
+              ></span>
+              <span class="hy-recent-main">
+                <span class="hy-recent-title">{event.state.rawTitle}</span>
+                <span class="muted">{rowMeta(event)}</span>
+              </span>
+              <span class="hy-stamp mono {stampFor(event).cls}">{stampFor(event).text}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </section>
   {/if}
-
-  <section class="card">
-    <div class="split">
-      <h2>Delivery</h2>
-      <button class="ghost" disabled={syncing} onclick={onSync}>
-        {syncing ? 'Syncing…' : 'Sync now'}
-      </button>
-    </div>
-    {#if queue.failed > 0}
-      <p class="alert danger" role="alert">
-        {queue.failed} event{queue.failed === 1 ? '' : 's'} gave up after 6 attempts. Check the accounts
-        page.
-      </p>
-    {:else if queue.pending > 0}
-      <p class="muted">
-        {queue.pending} waiting to send{#if queue.nextAttemptAt}
-          · next try {formatRelativeTime(queue.nextAttemptAt).replace(' ago', '')}{/if}.
-      </p>
-    {:else}
-      <p class="muted">Everything is delivered. History stays local until you connect a service.</p>
-    {/if}
-    {#if syncNote}
-      <p class="muted" role="status">{syncNote}</p>
-    {/if}
-  </section>
 
   {#if children}
     {@render children()}
   {/if}
-
-  <section class="card">
-    <div class="split">
-      <h2>Recent</h2>
-      <span class="muted">{history.length} total</span>
-    </div>
-    {#if recent.length === 0}
-      <p class="empty">No scrobbles yet.</p>
-    {:else}
-      <ul>
-        {#each recent as event (event.id)}
-          <li>
-            <span class="recent-main">
-              <span class="recent-title" title={event.state.rawTitle}>{event.state.rawTitle}</span>
-              <span class="muted">
-                {mediaLabel(event.state) ?? event.state.connectorId} ·
-                {formatRelativeTime(event.createdAt)}
-                {#if event.state.duration}
-                  · {formatDuration(event.state.duration)}
-                {/if}
-              </span>
-            </span>
-            <span
-              class="badge"
-              class:ok={event.status === 'sent'}
-              class:warn={event.status === 'queued'}
-              class:danger={event.status === 'failed' || event.status === 'needs-confirmation'}
-            >
-              {statusLabel(event.status)}
-            </span>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-  </section>
 </main>
 
 <style>
-main {
-  width: 340px;
+.hy-popup {
+  width: 376px;
   padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
 }
 
-header {
-  padding: 0 0.15rem;
-}
-
-.toggle {
+.hy-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 0.5rem;
+  padding: 0 0.1rem;
+}
+
+.hy-pills {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.hy-pill {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.75rem;
   font-weight: 600;
+  padding: 0.28rem 0.72rem;
+  border-radius: 999px;
   cursor: pointer;
 }
 
-.toggle span {
+.hy-pill:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.hy-pill.active {
+  background: var(--pill-bg);
+  color: var(--pill-ink);
+  border-color: var(--pill-bg);
+  box-shadow: var(--specular);
+}
+
+.hy-settings {
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+  border-radius: 999px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.hy-settings:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.hy-settings svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.hy-first {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
 }
 
-.toggle input {
-  width: 1.05rem;
-  height: 1.05rem;
-  accent-color: var(--accent);
-  cursor: inherit;
+.hy-first p {
+  margin: 0;
 }
 
-.pattern {
-  font-weight: 400;
-  max-width: 14rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.hy-hero-wrap {
+  position: relative;
 }
 
-.title {
-  margin: 0.35rem 0 0;
+.hy-hero-wrap::before {
+  content: '';
+  position: absolute;
+  inset: 6px 10px -8px;
+  border-radius: 18px;
+  background: radial-gradient(
+    circle at 16% 44%,
+    var(--hy-glow-a),
+    var(--hy-glow-b) 62%,
+    transparent 100%
+  );
+  filter: blur(16px);
+  z-index: 0;
+  pointer-events: none;
+}
+
+.hy-hero {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 15px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(240px 140px at 14% 42%, var(--hy-spot), transparent 72%),
+    linear-gradient(155deg, var(--hy-card-top) 0%, var(--hy-card-bot) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 18px 40px -16px rgba(0, 0, 0, 0.6);
+}
+
+.hy-hero-main {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.hy-cover {
+  position: relative;
+  flex: none;
+  width: 50px;
+  height: 70px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 8px 18px rgba(0, 0, 0, 0.48);
+}
+
+.hy-cover-stamp {
+  position: absolute;
+  left: 6px;
+  bottom: 5px;
+  font-size: 0.92rem;
+  line-height: 0.95;
+  color: rgba(255, 255, 255, 0.95);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.78);
+}
+
+.hy-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hy-eyebrow {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.09em;
+  color: rgba(246, 234, 237, 0.66);
+}
+
+.hy-title {
+  margin: 0;
+  font-size: 1.02rem;
   font-weight: 650;
+  line-height: 1.25;
+  color: #f6eaed;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   overflow-wrap: anywhere;
+  line-clamp: 2;
 }
 
-.progress-row {
-  margin-top: 0.4rem;
+.hy-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  align-self: flex-start;
+  background: rgba(12, 8, 10, 0.42);
+  border-radius: 999px;
+  padding: 1px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.hy-step {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: rgba(246, 234, 237, 0.85);
+  font-size: 0.85rem;
+  line-height: 1;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.hy-step:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.hy-step-label {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  padding: 0 6px;
+  color: rgba(246, 234, 237, 0.9);
+}
+
+.hy-hairline {
+  margin-top: 2px;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.hy-hairline > span {
+  display: block;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.85);
+  width: calc(var(--hy-w) * 1%);
+  transition: width 300ms ease;
+}
+
+.hy-empty {
+  margin: 0;
+  color: rgba(246, 234, 237, 0.85);
+  font-size: 0.85rem;
+}
+
+.hy-subbar {
+  margin-top: 0.72rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 0.5rem;
 }
 
-.progress {
-  flex: 1;
+.hy-dests {
+  font-size: 0.74rem;
+  color: rgba(246, 234, 237, 0.75);
+}
+
+.hy-track {
+  border-radius: 999px;
+  border: 1px solid rgba(255, 204, 216, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f6eaed;
+  padding: 0.22rem 0.7rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.hy-track:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.hy-track[aria-pressed='false'] {
+  background: var(--pill-bg);
+  color: var(--pill-ink);
+  border-color: var(--pill-bg);
+}
+
+.hy-cant {
+  margin: 0;
+  text-align: center;
+}
+
+.pending-row {
+  padding-top: 0.5rem;
+}
+
+.title {
+  margin: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
 }
 
 section p {
@@ -266,29 +585,60 @@ section p {
 
 ul {
   list-style: none;
-  margin: 0.5rem 0 0;
+  margin: 0.6rem 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 0.55rem;
 }
 
 li {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.55rem;
 }
 
-.recent-main {
+.hy-thumb {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  box-shadow: var(--specular);
+}
+
+.hy-recent-main {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  flex: 1;
 }
 
-.recent-title {
+.hy-recent-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.hy-stamp {
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.hy-stamp.ok {
+  color: var(--ok);
+}
+
+.hy-stamp.warn {
+  color: var(--warn);
+}
+
+.hy-stamp.danger {
+  color: var(--danger);
+}
+
+.hy-stamp.void {
+  color: var(--muted);
 }
 </style>

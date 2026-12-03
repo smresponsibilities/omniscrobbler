@@ -11,9 +11,7 @@ import Sites from './Sites.svelte';
 import History from './History.svelte';
 import Stats from './Stats.svelte';
 import Accounts from './Accounts.svelte';
-import Rules from './Rules.svelte';
-import Ai from './Ai.svelte';
-import Backup from './Backup.svelte';
+import Preferences from './Preferences.svelte';
 
 // The hash is the router: a reload, the back button, and a shared link all land on the
 // same tab without any extra state to keep in sync.
@@ -28,96 +26,124 @@ onMount(() => {
 </script>
 
 <div class="page">
-  <header>
-    <div>
-      <h1>OmniScrobbler</h1>
-      <p class="muted">
-        Local-first: every scrobble is written to this browser first and only then sent to the
-        services you connected.
-      </p>
-    </div>
+  <header class="page-head">
+    <h1>OmniScrobbler</h1>
   </header>
 
-  <nav aria-label="Settings sections">
-    {#each OPTIONS_TABS as item (item.id)}
-      <a
-        href={hashForTab(item.id)}
-        class:active={tab === item.id}
-        aria-current={tab === item.id ? 'page' : undefined}
-      >
-        {item.label}
-      </a>
-    {/each}
-  </nav>
+  <div class="shell">
+    <nav class="rail" aria-label="Settings sections">
+      {#each OPTIONS_TABS as item (item.id)}
+        <a
+          href={hashForTab(item.id)}
+          class:active={tab === item.id}
+          aria-current={tab === item.id ? 'page' : undefined}
+        >
+          {item.label}
+        </a>
+      {/each}
+    </nav>
 
-  <div class="panel">
-    {#if tab === 'sites'}
-      <Sites />
-    {:else if tab === 'accounts'}
-      <Accounts />
-    {:else if tab === 'rules'}
-      <Rules />
-    {:else if tab === 'history'}
-      <History />
-    {:else if tab === 'stats'}
-      <Stats />
-    {:else if tab === 'ai'}
-      <Ai />
-    {:else}
-      <Backup />
-    {/if}
+    <div class="panel">
+      {#if tab === 'sites'}
+        <Sites />
+      {:else if tab === 'history'}
+        <History />
+      {:else if tab === 'stats'}
+        <Stats />
+      {:else if tab === 'accounts'}
+        <Accounts />
+      {:else}
+        <Preferences />
+      {/if}
+    </div>
   </div>
 </div>
 
 <style>
 .page {
-  max-width: 720px;
-  margin: 0 auto;
+  min-height: 100vh;
   padding: 1.25rem 1rem 3rem;
+  background: var(--bg);
 }
 
-header {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  align-items: baseline;
+.page-head {
+  max-width: 860px;
+  margin: 0 auto 1rem;
 }
 
-header p {
-  margin: 0.25rem 0 0;
+.shell {
+  max-width: 860px;
+  margin: 0 auto;
 }
 
-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin: 1rem 0;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--border);
+/* Sidebar rail on desktop, horizontal pill strip under it. */
+@media (min-width: 760px) {
+  .shell {
+    display: flex;
+    align-items: flex-start;
+    gap: 1.5rem;
+  }
+
+  .rail {
+    width: 210px;
+    flex: none;
+    position: sticky;
+    top: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.4rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--specular);
+  }
+
+  .rail a {
+    border-radius: 999px;
+    padding: 0.45rem 0.9rem;
+  }
 }
 
-nav a {
+.rail a {
   text-decoration: none;
   color: var(--muted);
   font-weight: 550;
   font-size: 0.85rem;
-  padding: 0.3rem 0.7rem;
-  border-radius: 999px;
 }
 
-nav a:hover {
+.rail a:hover {
   background: var(--surface-2);
   color: var(--text);
 }
 
-nav a.active {
-  background: var(--accent-soft);
-  color: var(--accent);
+.rail a.active {
+  background: var(--pill-bg);
+  color: var(--pill-ink);
+}
+
+@media (max-width: 759px) {
+  .rail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin-bottom: 1rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .rail a {
+    border-radius: 999px;
+    padding: 0.3rem 0.75rem;
+    border: 1px solid var(--border);
+  }
 }
 
 .panel {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  min-width: 0;
 }
 </style>

@@ -1,0 +1,380 @@
+const HOST_ID = 'omniscrobbler-toast-root';
+
+/** Cover-tint tokens mirrored from `src/ui/cover-tint.ts`, so the page toast matches the popup hero. */
+export interface ToastTint {
+  posterGradient: string;
+  glowA: string;
+  cardTop: string;
+  cardBot: string;
+}
+
+export interface PageToastOptions {
+  mode: 'tracking' | 'scrobbling';
+  title: string;
+  /** Position line, e.g. "S1E12" or "Ch 4"; appended after the status label. */
+  detail?: string;
+  eventId?: string;
+  /** Short serif stamp on the cover plate: "Ep 12", "Ch 4", "Film". */
+  posterText?: string;
+  tint?: ToastTint;
+  onCancel: () => void;
+  onDismiss?: () => void;
+}
+
+export interface PageToast {
+  show(opts: PageToastOptions): void;
+  hide(): void;
+}
+
+// The Study 0 floating card: warm tinted surface, specular top rim, mini portrait plate with
+// a serif position stamp, mono status eyebrow, two-line title, pill Cancel, inline SVG dismiss,
+// and a 2px countdown hairline that drains over the 15s undo window. Font stacks are literal
+// because Shadow DOM cannot see the host page's :root variables, and remote fonts are banned.
+const TOAST_CSS = `
+  :host {
+    all: initial;
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 2147483647;
+    pointer-events: auto;
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    width: 280px;
+    border-radius: 16px;
+    background: linear-gradient(155deg, rgba(64, 38, 45, 0.96) 0%, rgba(30, 18, 22, 0.98) 100%);
+    border: 1px solid rgba(255, 210, 222, 0.12);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.15),
+      0 24px 48px -12px rgba(0, 0, 0, 0.6);
+    overflow: hidden;
+  }
+  .body {
+    display: flex;
+    gap: 12px;
+    padding: 12px 12px 10px;
+    align-items: flex-start;
+  }
+  .plate {
+    position: relative;
+    flex: none;
+    width: 32px;
+    height: 44px;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 4px 12px rgba(0, 0, 0, 0.35);
+  }
+  .plate-badge {
+    position: absolute;
+    left: 4px;
+    bottom: 4px;
+    font-family: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+    font-size: 10px;
+    line-height: 1;
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  }
+  .content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .eyebrow {
+    font-family: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(246, 234, 237, 0.72);
+    font-variant-numeric: tabular-nums;
+  }
+  .title {
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-weight: 600;
+    font-size: 13px;
+    line-height: 1.3;
+    color: #f6eaed;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 2px;
+  }
+  button {
+    all: unset;
+    cursor: pointer;
+  }
+  .cancel {
+    border-radius: 999px;
+    background: #f2d5da;
+    color: #2a1419;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 12px;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .cancel:hover {
+    filter: brightness(1.06);
+  }
+  .dismiss {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(246, 234, 237, 0.75);
+  }
+  .dismiss:hover {
+    background: rgba(255, 255, 255, 0.16);
+  }
+  .dismiss svg {
+    width: 12px;
+    height: 12px;
+    display: block;
+  }
+  .countdown {
+    margin: 0 12px 10px;
+    height: 2px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    transform-origin: left center;
+  }
+  .countdown.active {
+    animation: omniscrobbler-countdown 15s linear forwards;
+  }
+  .countdown.idle {
+    display: none;
+  }
+  @keyframes omniscrobbler-countdown {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+  }
+`;
+function statusLabel(mode: PageToastOptions['mode'] | 'cancelled'): string {
+  if (mode === 'scrobbling') return 'Scrobbling';
+  if (mode === 'cancelled') return 'Cancelled';
+  return 'Tracking';
+}
+
+/**
+ * Render an isolated Shadow DOM notification on the active page showing when OmniScrobbler
+ * is tracking or scrobbling, with an inline Cancel button to stop or undo delivery. The card
+ * is styled from Study 0 and never reads the host page's CSS, so no site style can leak in.
+ */
+export function createPageToast(doc: Document): PageToast {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let host: HTMLElement | null = null;
+  let rootContainer: ShadowRoot | HTMLElement | null = null;
+  let cardEl: HTMLElement | null = null;
+  let currentOpts: PageToastOptions | null = null;
+  let eyebrowEl: HTMLElement | null = null;
+  let titleEl: HTMLElement | null = null;
+  let plateEl: HTMLElement | null = null;
+  let plateBadgeEl: HTMLElement | null = null;
+  let cancelBtn: HTMLButtonElement | null = null;
+  let dismissBtn: HTMLButtonElement | null = null;
+  let countdownEl: HTMLElement | null = null;
+
+  function clearTimer(): void {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  }
+
+  function ensureMounted(): boolean {
+    if (host && rootContainer) return true;
+    const parent = doc.body ?? doc.documentElement;
+    if (!parent) return false;
+
+    const existing = doc.getElementById(HOST_ID);
+    host = existing ?? doc.createElement('div');
+    host.id = HOST_ID;
+    host.setAttribute('data-visible', 'false');
+    if (!existing) {
+      parent.appendChild(host);
+    }
+
+    if (host.shadowRoot) {
+      rootContainer = host.shadowRoot;
+    } else if (typeof host.attachShadow === 'function') {
+      try {
+        rootContainer = host.attachShadow({ mode: 'open' });
+      } catch {
+        rootContainer = host;
+      }
+    } else {
+      rootContainer = host;
+    }
+
+    rootContainer.replaceChildren();
+
+    const style = doc.createElement('style');
+    style.textContent = TOAST_CSS;
+    rootContainer.appendChild(style);
+
+    cardEl = doc.createElement('div');
+    cardEl.className = 'card';
+    cardEl.setAttribute('role', 'status');
+    cardEl.setAttribute('aria-live', 'polite');
+    cardEl.setAttribute('data-state', 'tracking');
+
+    const body = doc.createElement('div');
+    body.className = 'body';
+
+    plateEl = doc.createElement('span');
+    plateEl.className = 'plate';
+    plateEl.setAttribute('data-thumb', '');
+    plateEl.setAttribute('style', 'background:linear-gradient(150deg, #333a5e 0%, #14161f 100%)');
+
+    plateBadgeEl = doc.createElement('span');
+    plateBadgeEl.className = 'plate-badge';
+    plateBadgeEl.textContent = 'Film';
+    plateEl.appendChild(plateBadgeEl);
+
+    const content = doc.createElement('div');
+    content.className = 'content';
+
+    eyebrowEl = doc.createElement('span');
+    eyebrowEl.className = 'eyebrow';
+    eyebrowEl.textContent = 'Tracking';
+
+    titleEl = doc.createElement('div');
+    titleEl.className = 'title';
+
+    const actions = doc.createElement('div');
+    actions.className = 'actions';
+
+    cancelBtn = doc.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'cancel';
+    cancelBtn.setAttribute('data-action', 'cancel');
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.addEventListener('click', () => {
+      clearTimer();
+      currentOpts?.onCancel();
+      if (cardEl) cardEl.setAttribute('data-state', 'cancelled');
+      if (eyebrowEl) eyebrowEl.textContent = statusLabel('cancelled');
+      if (countdownEl) {
+        countdownEl.setAttribute('data-countdown', 'idle');
+        countdownEl.classList.remove('active');
+      }
+      if (cancelBtn) cancelBtn.style.display = 'none';
+      timer = setTimeout(() => hide(), 2500);
+    });
+
+    dismissBtn = doc.createElement('button');
+    dismissBtn.type = 'button';
+    dismissBtn.className = 'dismiss';
+    dismissBtn.setAttribute('data-action', 'dismiss');
+    dismissBtn.setAttribute('aria-label', 'Hide');
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const closeSvg = doc.createElementNS(svgNs, 'svg');
+    closeSvg.setAttribute('viewBox', '0 0 12 12');
+    closeSvg.setAttribute('aria-hidden', 'true');
+    const closePath = doc.createElementNS(svgNs, 'path');
+    closePath.setAttribute('d', 'M2 2l8 8M10 2l-8 8');
+    closePath.setAttribute('stroke', 'currentColor');
+    closePath.setAttribute('stroke-width', '1.6');
+    closePath.setAttribute('stroke-linecap', 'round');
+    closePath.setAttribute('fill', 'none');
+    closeSvg.appendChild(closePath);
+    dismissBtn.appendChild(closeSvg);
+    dismissBtn.addEventListener('click', () => {
+      currentOpts?.onDismiss?.();
+      hide();
+    });
+
+    actions.appendChild(cancelBtn);
+    actions.appendChild(dismissBtn);
+
+    content.appendChild(eyebrowEl);
+    content.appendChild(titleEl);
+    content.appendChild(actions);
+
+    body.appendChild(plateEl);
+    body.appendChild(content);
+
+    countdownEl = doc.createElement('div');
+    countdownEl.className = 'countdown idle';
+    countdownEl.setAttribute('data-countdown', 'idle');
+
+    cardEl.appendChild(body);
+    cardEl.appendChild(countdownEl);
+    rootContainer.appendChild(cardEl);
+
+    return true;
+  }
+  function show(opts: PageToastOptions): void {
+    if (
+      !ensureMounted() ||
+      !host ||
+      !cardEl ||
+      !eyebrowEl ||
+      !titleEl ||
+      !plateEl ||
+      !plateBadgeEl ||
+      !cancelBtn ||
+      !countdownEl
+    ) {
+      return;
+    }
+    clearTimer();
+    currentOpts = opts;
+
+    const status = statusLabel(opts.mode);
+    eyebrowEl.textContent = opts.detail ? `${status} · ${opts.detail}` : status;
+    titleEl.textContent = opts.title;
+    plateBadgeEl.textContent = opts.posterText ?? 'Film';
+    const gradient =
+      opts.tint?.posterGradient ?? 'linear-gradient(150deg, #333a5e 0%, #14161f 100%)';
+    plateEl.setAttribute('style', `background:${gradient}`);
+
+    const cardTop = opts.tint?.cardTop ?? 'rgba(64, 38, 45, 0.96)';
+    const cardBot = opts.tint?.cardBot ?? 'rgba(30, 18, 22, 0.98)';
+    const glowA = opts.tint?.glowA ?? 'rgba(168, 92, 118, 0.36)';
+    cardEl.setAttribute(
+      'style',
+      `background:radial-gradient(200px 110px at 16% 50%, ${glowA}, transparent 72%), linear-gradient(155deg, ${cardTop} 0%, ${cardBot} 100%);box-shadow:inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 32px -6px ${glowA}, 0 24px 48px -12px rgba(0, 0, 0, 0.6)`,
+    );
+
+    cardEl.setAttribute('data-state', opts.mode);
+    cancelBtn.style.display = 'inline-block';
+
+    if (opts.mode === 'scrobbling') {
+      countdownEl.setAttribute('data-countdown', 'active');
+      countdownEl.classList.remove('active');
+      // A reflow between remove and add restarts the keyframes cleanly on every show().
+      void countdownEl.offsetWidth;
+      countdownEl.classList.add('active');
+    } else {
+      countdownEl.setAttribute('data-countdown', 'idle');
+      countdownEl.classList.remove('active');
+    }
+
+    host.setAttribute('data-visible', 'true');
+    if (host.style) host.style.display = 'block';
+
+    const autoHideMs = opts.mode === 'scrobbling' ? 15_000 : 8_000;
+    timer = setTimeout(() => hide(), autoHideMs);
+  }
+
+  function hide(): void {
+    clearTimer();
+    if (!host) return;
+    host.setAttribute('data-visible', 'false');
+    if (host.style) host.style.display = 'none';
+  }
+
+  return { show, hide };
+}

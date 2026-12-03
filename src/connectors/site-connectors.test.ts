@@ -79,11 +79,15 @@ describe('site connector pickConnector', () => {
   it('matches webtoons on the mobile subdomain and the bare host', () => {
     const doc = loadFixture('webtoons-chapter.html').doc;
     expect(
-      pickConnector('https://m.webtoons.com/en/action/god/ep-2/viewer?title_no=1&episode_no=2', doc, connectors)?.id,
+      pickConnector(
+        'https://m.webtoons.com/en/action/god/ep-2/viewer?title_no=1&episode_no=2',
+        doc,
+        connectors,
+      )?.id,
     ).toBe('webtoons');
-    expect(pickConnector('https://webtoons.com/en/title/tower-of-sky/episode-12', doc, connectors)?.id).toBe(
-      'webtoons',
-    );
+    expect(
+      pickConnector('https://webtoons.com/en/title/tower-of-sky/episode-12', doc, connectors)?.id,
+    ).toBe('webtoons');
   });
 
   it('matches batoto URLs', () => {
@@ -195,8 +199,43 @@ describe('webtoons connector', () => {
 
   it('passes the measured scroll depth through as progress', () => {
     const { doc } = loadFixture('webtoons-chapter.html');
-    const state = readWebtoonsState(doc, 'https://www.webtoons.com/en/fantasy/tower-of-sky/ep-1/viewer', 1000, 0.9);
+    const state = readWebtoonsState(
+      doc,
+      'https://www.webtoons.com/en/fantasy/tower-of-sky/ep-1/viewer',
+      1000,
+      0.9,
+    );
     expect(state?.progress).toBe(0.9);
+  });
+  it('passes measured scroll depth through for all manga reading connectors', () => {
+    const md = readMangaDexState(
+      loadFixture('mangadex-chapter.html').doc,
+      'https://mangadex.org/chapter/12.5/',
+      1000,
+      0.92,
+    );
+    const bt = readBatotoState(
+      loadFixture('batoto-chapter.html').doc,
+      'https://bato.to/chapter/12',
+      1000,
+      0.93,
+    );
+    const as = readAsuraScansState(
+      loadFixture('asurascans-chapter.html').doc,
+      'https://asurascans.com/chapter/15/',
+      1000,
+      0.94,
+    );
+    const tn = readToonilyState(
+      loadFixture('toonily-chapter.html').doc,
+      'https://toonily.com/tower-of-sky/chapter-15',
+      1000,
+      0.95,
+    );
+    expect(md?.progress).toBe(0.92);
+    expect(bt?.progress).toBe(0.93);
+    expect(as?.progress).toBe(0.94);
+    expect(tn?.progress).toBe(0.95);
   });
 });
 

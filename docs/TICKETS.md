@@ -1249,6 +1249,24 @@ files, do, acceptance.
   `connectorId: 'webtoons'`, `kind: 'manga'`, and pass-through progress. Live check on The God of High
   School ep-1 viewer persisted a `manga` scrobble at progress 1.
 
+### CS-089: Anodized Cover-Tint UI overhaul and functional fixes (WP-1..WP-7)
+- [x] **Est:** 40
+- **Goal:** Execute `implementation_plan.md` (`WP-1`..`WP-7`): the Anodized Cover-Tint visual
+  direction across popup, page toast, and options, plus functional fixes (cancelled-event isolation,
+  instant reading detection, safe Chrome permission handoff, popup stepper, options IA consolidation,
+  webhook edit/test, history void/retry polish).
+- **Files:** `src/ui/cover-tint.ts`, `src/ui/theme.css`, `src/core/queue.ts`,
+  `src/core/page-toast.ts`, `src/entrypoints/scrobbler.content.ts`, `src/entrypoints/popup/*`,
+  `src/entrypoints/options/*`, `src/ui/navigation.ts`, `src/backends/webhook-form.ts`,
+  `src/core/site-toggle.ts`, matching `*.test.ts` files.
+- **Do:** Deterministic `coverPalette`/`thumbGradient`, dark-first theme tokens with light parity,
+  `CANCELLED_ERROR`/`isCancelledEvent`, zero `%` telemetry in toast and popup, 400ms trailing scroll
+  coalescing, Study 0 Shadow DOM toast with live `ToastTint`, Study 0 popup with subbar inside hero
+  card, `?grant=` permission handoff into Options with a real user gesture, 5-tab Options rail,
+  History `Void` badges/inline errors/`Clear filters`/retry-then-sync, and Webhook prefill/Edit/Test.
+- **Acceptance:** `pnpm lint && pnpm check && vitest run && pnpm build && pnpm build:firefox`
+  clean; `src/types.ts` diff empty; zero em dashes and zero remote fonts in `src/`.
+
 
 
 
