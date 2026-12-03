@@ -1,4 +1,5 @@
 <script lang="ts">
+import { hasDataConsent, onDataConsentChange, requestDataConsent } from '../../core/data-consent';
 import { onMount } from 'svelte';
 import { get } from '../../core/storage';
 import { accountRows, type AccountRow } from '../../core/account-state';
@@ -17,10 +18,20 @@ const INLINE_FORMS = new Set(['kitsu', 'neodb', 'hardcover', 'kosync', 'webhook'
 let rows = $state<AccountRow[]>([]);
 let busy = $state<string | null>(null);
 let openForm = $state<string | null>(null);
+let consentById = $state<Record<string, boolean>>({});
+let connectionError = $state('');
 
 async function refresh() {
   const history = (await get('history')) ?? [];
   rows = await accountRows(registry, history);
+  consentById = Object.fromEntries(
+    await Promise.all(
+      registry.map(async (backend) => [
+        backend.id,
+        await hasDataConsent(backend.id === 'webhook' ? 'webhook' : 'tracker'),
+      ] as const),
+    ),
+  );
 }
 
 function supports(id: string): string {
@@ -30,15 +41,12 @@ function supports(id: string): string {
 
 async function connect(id: string) {
   busy = id;
+  connectionError = '';
   try {
+    if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
     await registry.find((backend) => backend.id === id)?.connect();
   } catch (error) {
-    // Surface the failure instead of leaving a stale connected badge.
-    rows = rows.map((row) =>
-      row.id === id
-        ? { ...row, lastError: error instanceof Error ? error.message : String(error) }
-        : row,
-    );
+    connectionError = error instanceof Error ? error.message : String(error);
   } finally {
     busy = null;
     await refresh();
@@ -55,7 +63,18 @@ async function disconnect(id: string) {
   }
 }
 
-onMount(refresh);
+async function allowTransmission(id: string) {
+  connectionError = '';
+  if (!(await requestDataConsent(id === 'webhook' ? 'webhook' : 'tracker'))) {
+    connectionError = 'Data transmission remains paused.';
+  }
+  await refresh();
+}
+
+onMount(() => {
+  void refresh();
+  return onDataConsentChange(() => void refresh());
+});
 </script>
 
 <section class="card">
@@ -65,6 +84,7 @@ onMount(refresh);
     your local history is untouched.
   </p>
 
+  {#if connectionError}<p class="alert danger" role="alert">{connectionError}</p>{/if}
   {#if rows.length === 0}
     <p class="empty">No backends registered.</p>
   {:else}
@@ -118,6 +138,10 @@ onMount(refresh);
             {/if}
           </div>
 
+          {#if entry.connected && consentById[entry.id] === false}
+            <p class="muted">Data transmission paused.</p>
+            <button onclick={() => allowTransmission(entry.id)}>Allow data transmission</button>
+          {/if}
           {#if entry.lastError && !entry.connected}
             <p class="alert danger" role="alert">{entry.lastError}</p>
           {:else if entry.lastError}

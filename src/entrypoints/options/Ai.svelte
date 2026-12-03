@@ -1,4 +1,5 @@
 <script lang="ts">
+import { hasDataConsent, onDataConsentChange, requestDataConsent } from '../../core/data-consent';
 import { onMount } from 'svelte';
 import { get, set } from '../../core/storage';
 
@@ -12,6 +13,7 @@ let baseUrl = $state('https://openrouter.ai/api/v1');
 let model = $state('');
 let apiKey = $state('');
 let status = $state('');
+let transmissionAllowed = $state(true);
 
 async function load() {
   const settings = ((await get('settings')) ?? {}) as Record<string, unknown>;
@@ -23,6 +25,11 @@ async function load() {
 }
 
 async function save() {
+  if (enabled && !(await requestDataConsent('llm'))) {
+    status = 'Data transmission remains paused.';
+    return;
+  }
+  transmissionAllowed = await hasDataConsent('llm');
   const settings = ((await get('settings')) ?? {}) as Record<string, unknown>;
   await set('settings', {
     ...settings,
@@ -33,7 +40,14 @@ async function save() {
     : 'Saved. Off.';
 }
 
-onMount(load);
+onMount(() => {
+  void load();
+  const refreshConsent = async () => {
+    transmissionAllowed = await hasDataConsent('llm');
+  };
+  void refreshConsent();
+  return onDataConsentChange(() => void refreshConsent());
+});
 </script>
 
 <section class="card">
@@ -68,6 +82,9 @@ onMount(load);
     </span>
   </label>
 
+  {#if enabled && !transmissionAllowed}
+    <p class="alert">Data transmission paused. Save to request permission again.</p>
+  {/if}
   <div class="actions">
     <button class="primary" onclick={save}>Save</button>
     {#if status}<span class="muted">{status}</span>{/if}
