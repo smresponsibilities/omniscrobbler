@@ -1,38 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const storageStore = new Map<string, unknown>();
+const { storageStore } = vi.hoisted(() => ({ storageStore: new Map<string, unknown>() }));
 
 vi.mock('../../app.config', () => ({
   appConfig: { clients: { mal: { clientId: 'mal-client-id' } } },
 }));
 
-vi.mock('wxt/browser', () => ({
+vi.mock('wxt/browser', async () => ({
   browser: {
     identity: { getRedirectURL: () => 'https://ext-id.chromiumapp.org/' },
-    storage: {
-      local: {
-        async get(key: string) {
-          return storageStore.get(key) as unknown | undefined;
-        },
-        async set(entries: Record<string, unknown>) {
-          for (const [k, v] of Object.entries(entries)) storageStore.set(k, v);
-        },
-        async remove(key: string) {
-          storageStore.delete(key);
-        },
-      },
-    },
+    storage: (await import('../test/fake-storage')).fakeStorage(storageStore),
   },
-}));
-
-vi.mock('../core/storage', () => ({
-  get: vi.fn(async (key: string) => storageStore.get(key) ?? undefined),
-  set: vi.fn(async (key: string, value: unknown) => {
-    storageStore.set(key, value);
-  }),
-  update: vi.fn(async (key: string, fn: (c: unknown) => unknown) => {
-    storageStore.set(key, fn(storageStore.get(key) ?? undefined));
-  }),
 }));
 
 vi.mock('../core/queue', () => ({

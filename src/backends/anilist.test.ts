@@ -4,23 +4,9 @@ const { store } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
 }));
 
-vi.mock('wxt/browser', () => ({
+vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: {
-      local: {
-        async get(key: string) {
-          return store.has(key) ? { [key]: store.get(key) } : {};
-        },
-        async set(entries: Record<string, unknown>) {
-          for (const [key, value] of Object.entries(entries)) {
-            store.set(key, value);
-          }
-        },
-        async remove(key: string) {
-          store.delete(key);
-        },
-      },
-    },
+    storage: (await import('../test/fake-storage')).fakeStorage(store),
     identity: {
       getRedirectURL: () => 'https://ext-id.chromiumapp.org/',
     },

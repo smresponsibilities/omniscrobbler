@@ -2,14 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNeoDB } from './neodb';
 import type { ScrobbleEvent } from '../types';
 
-const storageStore = new Map<string, unknown>();
-
-vi.mock('../core/storage', () => ({
-  get: vi.fn(async (key: string) => storageStore.get(key) ?? undefined),
-  set: vi.fn(async (key: string, value: unknown) => {
-    storageStore.set(key, value);
-  }),
-}));
+const { storageStore } = vi.hoisted(() => ({ storageStore: new Map<string, unknown>() }));
 
 vi.mock('../core/queue', () => ({
   HttpError: class HttpError extends Error {
@@ -22,15 +15,9 @@ vi.mock('../core/queue', () => ({
   },
 }));
 
-vi.mock('wxt/browser', () => ({
+vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: {
-      local: {
-        async remove(key: string) {
-          storageStore.delete(key);
-        },
-      },
-    },
+    storage: (await import('../test/fake-storage')).fakeStorage(storageStore),
   },
 }));
 

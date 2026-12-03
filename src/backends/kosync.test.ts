@@ -2,32 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKOSync, KOSYNC_CONFIG_KEY } from './kosync';
 import type { ScrobbleEvent } from '../types';
 
-const store = new Map<string, unknown>();
+const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
 
-vi.mock('wxt/browser', () => ({
+vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: {
-      local: {
-        async get(key: string | string[]) {
-          if (Array.isArray(key)) {
-            const out: Record<string, unknown> = {};
-            for (const k of key) {
-              if (store.has(k)) out[k] = store.get(k);
-            }
-            return out;
-          }
-          return store.has(key) ? { [key]: store.get(key) } : {};
-        },
-        async set(entries: Record<string, unknown>) {
-          for (const [key, value] of Object.entries(entries)) {
-            store.set(key, value);
-          }
-        },
-        async remove(key: string) {
-          store.delete(key);
-        },
-      },
-    },
+    storage: (await import('../test/fake-storage')).fakeStorage(store),
   },
 }));
 
