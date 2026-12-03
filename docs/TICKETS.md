@@ -1293,7 +1293,7 @@ files, do, acceptance.
 
 ### CS-092: Safe portable history backups
 
-- [ ] **Depends on:** CS-085 · **Est:** 8
+- [x] **Depends on:** CS-085 · **Est:** 8
 - **Goal:** Stop credential/configuration export and import, prevent automatic delivery from an
   archive, preserve newest records at the current history cap and neutralize spreadsheet formulas.
 - **Files:** `src/core/backup.ts`, `src/core/backup.test.ts`, `src/core/journeys.test.ts`,
