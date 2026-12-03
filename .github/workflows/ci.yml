@@ -23,5 +23,20 @@ jobs:
       - run: pnpm build:firefox
       - name: Lint built Firefox extension manifest
         run: pnpm exec web-ext lint --source-dir .output/firefox-mv3 --output json
-      - name: Inspect application HTML sinks
-        run: git grep -nE 'innerHTML|outerHTML|\\{@html' -- src || true
+      - name: Inspect application HTML sinks and bundled warning
+        shell: bash
+        run: |
+          git grep -n -F -e innerHTML -e outerHTML -e '{@html' -- src || test "$?" -eq 1
+          pnpm exec web-ext lint --source-dir .output/firefox-mv3 --output json > "$RUNNER_TEMP/amo-lint.json"
+          python - <<'PY'
+          import json, pathlib, os
+          report = json.loads((pathlib.Path(os.environ['RUNNER_TEMP']) / 'amo-lint.json').read_text())
+          for warning in report['warnings']:
+              if warning['code'] == 'UNSAFE_VAR_ASSIGNMENT':
+                  p = pathlib.Path('.output/firefox-mv3') / warning['file']
+                  line = p.read_text().splitlines()[warning['line'] - 1]
+                  col = warning['column']
+                  print(f"{warning['file']}:{warning['line']}:{col}")
+                  print(line[max(0, col - 350):col + 350])
+          PY
+          grep -n -A 12 -B 8 'function from_html' node_modules/svelte/src/internal/client/dom/template.js || true

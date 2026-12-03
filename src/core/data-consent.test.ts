@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDataConsent, consentCategories } from './data-consent';
 
 function setup(firefox = true) {
@@ -59,5 +59,44 @@ describe('optional transmission consent', () => {
     expect(consentCategories('llm')).toContain('websiteContent');
     expect(consentCategories('llm')).toContain('authenticationInfo');
     expect(consentCategories('webhook')).toContain('browsingActivity');
+  });
+});
+
+describe('guarded transport', () => {
+  afterEach(() => {
+    vi.doUnmock('wxt/browser');
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('checks actual permissions before each Firefox request', async () => {
+    const { api, consent, revoke } = setup();
+    vi.stubEnv('BROWSER', 'firefox');
+    vi.doMock('wxt/browser', () => ({ browser: { permissions: api } }));
+    vi.resetModules();
+    const { consentFetch, ConsentRequiredError } = await import('./data-consent');
+    const transport = vi.fn(async () => new Response('{}'));
+    const send = consentFetch('tracker', transport);
+    await expect(send('https://example.com')).rejects.toBeInstanceOf(ConsentRequiredError);
+    expect(transport).not.toHaveBeenCalled();
+    await consent.request('tracker');
+    await send('https://example.com');
+    expect(transport).toHaveBeenCalledTimes(1);
+    revoke();
+    await expect(send('https://example.com')).rejects.toBeInstanceOf(ConsentRequiredError);
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('never calls the permissions API on a Chromium build', async () => {
+    const { api } = setup(false);
+    vi.stubEnv('BROWSER', 'chrome');
+    vi.doMock('wxt/browser', () => ({ browser: { permissions: api } }));
+    vi.resetModules();
+    const { consentFetch } = await import('./data-consent');
+    const transport = vi.fn(async () => new Response('{}'));
+    await consentFetch('webhook', transport)('https://example.com');
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(api.getAll).not.toHaveBeenCalled();
+    expect(api.contains).not.toHaveBeenCalled();
   });
 });
