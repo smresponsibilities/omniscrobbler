@@ -173,6 +173,30 @@ export function step(
     if (!durationValid) return { session: previous ?? null, event: null };
   }
 
+  // Forward chapter navigation completes the chapter that was left, not the new one.
+  // Start the new chapter independently even if the previous chapter was already recorded.
+  if (
+    isReading &&
+    previous &&
+    previous.kind === state.kind &&
+    previous.connectorId === state.connectorId &&
+    previous.rawTitle === state.rawTitle &&
+    previous.chapter !== undefined &&
+    state.chapter !== undefined &&
+    state.chapter > previous.chapter &&
+    !previous.scrobbled
+  ) {
+    const session = state.paused || state.progress <= 0 ? null : freshSession(state);
+    const completed: MediaState = {
+      ...state,
+      url: previous.url,
+      chapter: previous.chapter,
+      progress: previous.bestProgress,
+      paused: false,
+    };
+    return { session, event: makeEvent(previous, completed) };
+  }
+
   const continuing = previous !== undefined && sameIdentity(previous, state);
   // A session opens only on active playback; a paused or idle beat also closes out a
   // title change instead of opening the new identity half-watched.
@@ -181,13 +205,6 @@ export function step(
   }
 
   const prior: TrackerSession = previous && continuing ? previous : freshSession(state);
-
-  // Detect chapter change before we overwrite session.chapter with the new value
-  const chapterChanged =
-    isReading &&
-    state.chapter !== undefined &&
-    prior.chapter !== undefined &&
-    prior.chapter !== state.chapter;
 
   const session: TrackerSession = {
     ...prior,
@@ -202,7 +219,7 @@ export function step(
   if (session.scrobbled) return { session, event: null };
 
   if (isReading) {
-    return shouldScrobbleForReading(session, state, chapterChanged, thresholds);
+    return shouldScrobbleForReading(session, state, thresholds);
   }
 
   if (session.bestProgress >= thresholds.videoThreshold || state.progress >= END_EPSILON) {
@@ -212,20 +229,14 @@ export function step(
   return { session, event: null };
 }
 
-/** Reading: scrobble on chapter change for same title, OR on dwell >= dwellSeconds AND progress >= readingThreshold. */
+/** Reading: scrobble on sufficient dwell and progress, or on reaching the end. */
 function shouldScrobbleForReading(
   session: TrackerSession,
   state: MediaState,
-  chapterChanged: boolean,
   thresholds: ScrobbleThresholds = DEFAULT_THRESHOLDS,
 ): { session: TrackerSession; event: ScrobbleEvent | null } {
   // Also scrobble on reaching end of a chapter.
   const reachedEnd = state.progress >= END_EPSILON;
-
-  if (chapterChanged) {
-    session.scrobbled = true;
-    return { session, event: makeEvent(session, state) };
-  }
 
   const dwell = state.capturedAt - session.startedAt;
   if (
@@ -245,11 +256,12 @@ function shouldScrobbleForReading(
 }
 
 function sameIdentity(session: TrackerSession, state: MediaState): boolean {
-  if (session.rawTitle !== state.rawTitle) return false;
-  // For reading content (novel/manga), chapter changes are part of the same
-  // reading session; the chapter change itself triggers the scrobble.
+  if (session.kind !== state.kind || session.rawTitle !== state.rawTitle) return false;
   if (state.kind === 'novel' || state.kind === 'manga') {
-    return true;
+    return (
+      session.connectorId === state.connectorId &&
+      (session.chapter ?? null) === (state.chapter ?? null)
+    );
   }
   return (
     (session.season ?? null) === (state.season ?? null) &&

@@ -1281,3 +1281,12 @@ files, do, acceptance.
   recognition with a changelog note.
 - **Acceptance:** catalog test passes (six non-empty categories, every built-in connector
   listed, pattern shape enforced); `pnpm lint && pnpm check && pnpm test && pnpm build` clean.
+
+### CS-091: Isolate reading chapter completion
+
+- [ ] **Est:** 8
+- **Goal:** Record each chapter independently and attribute forward navigation to the chapter left.
+- **Files:** `src/core/tracker.ts`, `src/core/tracker.test.ts`, `docs/ARCHITECTURE.md`
+- **Acceptance:** Consecutive completed chapters each produce one event; forward navigation records
+  the previous chapter and its URL, including fractional numbers; backward navigation does not
+  emit a completion; dwell is not carried into another chapter. Full CI must pass before closing.
