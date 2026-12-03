@@ -22,4 +22,6 @@ jobs:
       - run: pnpm build
       - run: pnpm build:firefox
       - name: Lint built Firefox extension manifest
-        run: pnpm exec web-ext lint --source-dir .output/firefox-mv3
+        run: pnpm exec web-ext lint --source-dir .output/firefox-mv3 --output json
+      - name: Inspect application HTML sinks
+        run: git grep -nE 'innerHTML|outerHTML|\\{@html' -- src || true
