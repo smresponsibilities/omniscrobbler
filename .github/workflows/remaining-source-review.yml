@@ -1,0 +1,67 @@
+name: remaining source review
+on:
+  push:
+    branches: [review/remaining-source-bundle]
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: c91e0fe7c982b3cc4714b3e7beb2e695ddfa6b58
+          persist-credentials: false
+      - name: Bundle selected tracked files
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/omniscrobbler-review-part2.txt"
+          printf 'OmniScrobbler supplemental source review\nCommit: %s\nFiles: 37\nTracked source only; no local profiles or runtime credentials.\n' "$(git rev-parse HEAD)" > "$out"
+          for file in \
+            app.config.ts \
+            package.json \
+            src/backends/hardcover.test.ts \
+            src/backends/hardcover.ts \
+            src/backends/index.test.ts \
+            src/backends/index.ts \
+            src/backends/kosync.test.ts \
+            src/backends/kosync.ts \
+            src/backends/simkl.test.ts \
+            src/backends/simkl.ts \
+            src/backends/webhook-form.test.ts \
+            src/backends/webhook-form.ts \
+            src/backends/webhook.test.ts \
+            src/backends/webhook.ts \
+            src/core/confirmation.test.ts \
+            src/core/confirmation.ts \
+            src/core/drain-scheduler.test.ts \
+            src/core/drain-scheduler.ts \
+            src/core/messages.test.ts \
+            src/core/messages.ts \
+            src/core/queue.test.ts \
+            src/core/queue.ts \
+            src/core/resolver/clean.test.ts \
+            src/core/resolver/clean.ts \
+            src/core/resolver/index.test.ts \
+            src/core/resolver/index.ts \
+            src/core/resolver/llm.test.ts \
+            src/core/resolver/llm.ts \
+            src/core/resolver/score.test.ts \
+            src/core/resolver/score.ts \
+            src/core/site-registration.test.ts \
+            src/core/site-registration.ts \
+            src/core/storage.test.ts \
+            src/core/storage.ts \
+            src/entrypoints/background.ts \
+            src/types.ts \
+            wxt.config.ts; do
+            printf '\n=== %s ===\n' "$file" >> "$out"
+            git show "HEAD:$file" >> "$out"
+          done
+          test -s "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omniscrobbler-review-part2
+          path: ${{ runner.temp }}/omniscrobbler-review-part2.txt
+          retention-days: 7
