@@ -40,7 +40,7 @@ describe('readMangaStreamState', () => {
     const state = readMangaStreamState(doc, 'https://example.com/chapter/12/', 1000);
     expect(state).toBeDefined();
     expect(state?.kind).toBe('manga');
-    expect(state?.connectorId).toBe('generic-reading'); // Will be 'mangastream' when the connector is used directly
+    expect(state?.connectorId).toBe('mangastream');
   });
 });
 

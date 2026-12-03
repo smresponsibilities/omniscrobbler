@@ -64,7 +64,7 @@ async function clearTokens(): Promise<void> {
 /**
  * Build the Trakt backend. The injectable transport exists for tests; production uses the
  * default createTrakt() export below. Flows and payloads follow ARCHITECTURE.md section 3a
- * exactly — do not re-derive them from Trakt's docs.
+ * exactly; do not re-derive them from Trakt's docs.
  */
 export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTests?: number }) {
   const doFetch = deps.fetchImpl ?? fetch;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import type { ComponentProps } from 'svelte';
+import { CANCELLED_ERROR } from '../../core/queue';
 import PopupView from './PopupView.svelte';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 
@@ -8,14 +9,14 @@ const NOW = Date.now();
 const MINUTE = 60_000;
 
 /**
- * The popup's three states are decided entirely by the props the container hands it, so every
- * case below is one render call. The container (`App.svelte`) only reads storage and the active
+ * The popup's states are decided entirely by the props the container hands it, so every case
+ * below is one render call. The container (`App.svelte`) only reads storage and the active
  * tab; it is deliberately not covered here, because nothing about it is markup.
  */
 function session(overrides: Partial<TrackerSession> = {}): TrackerSession {
   return {
-    connectorId: 'generic-video',
-    kind: 'movie',
+    connectorId: 'crunchyroll',
+    kind: 'anime',
     url: 'https://example.com/watch/1',
     rawTitle: 'Blade Runner 2049',
     bestProgress: 0.42,
@@ -30,10 +31,10 @@ function event(overrides: Partial<ScrobbleEvent> = {}): ScrobbleEvent {
   return {
     id: 'evt-1',
     state: {
-      connectorId: 'generic-video',
-      kind: 'movie',
+      connectorId: 'webtoons',
+      kind: 'manga',
       url: 'https://example.com/watch/1',
-      rawTitle: 'Blade Runner 2049',
+      rawTitle: 'Solo Leveling',
       progress: 1,
       paused: false,
       capturedAt: NOW,
@@ -66,59 +67,103 @@ function popup(overrides: Partial<PopupProps> = {}): string {
   return render(PopupView, { props }).body;
 }
 
-describe('popup, nothing playing', () => {
-  it('says so instead of leaving an empty card', () => {
+describe('popup shell', () => {
+  it('renders the segmented Playing / Sites / Accounts pills and a settings action', () => {
     const body = popup();
+    expect(body).toContain('Playing');
+    expect(body).toContain('Sites');
+    expect(body).toContain('Accounts');
+    expect(body).toContain('Open settings');
+  });
+});
 
-    expect(body).toContain('Nothing playing');
-    expect(body).not.toContain('Scrobbled');
+describe('popup, nothing playing', () => {
+  it('says so instead of leaving an empty hero', () => {
+    expect(popup()).toContain('Nothing playing');
   });
 
-  it('says the history is empty when there is nothing recent', () => {
-    expect(popup()).toContain('No scrobbles yet');
+  it('shows single first-run guidance with a "Choose sites to track" action', () => {
+    const body = popup({ tracked: false, history: [], session: null });
+    expect(body).toContain('Choose sites to track');
+    expect(body).not.toContain('Nothing playing');
   });
 });
 
 describe('popup, playing', () => {
-  it('shows the title, the position in the series, and the progress', () => {
-    const body = popup({ session: session({ season: 2, episode: 5 }) });
+  it('shows the title, the eyebrow, and the stepper position without any percent sign', () => {
+    const body = popup({
+      session: session({ season: 2, episode: 5 }),
+      onStep: () => {},
+    });
 
     expect(body).toContain('Blade Runner 2049');
-    expect(body).toContain('S2E5');
-    expect(body).toContain('42%');
-    expect(body).not.toContain('Nothing playing');
+    expect(body).toContain('ANIME · CRUNCHYROLL');
+    expect(body).toContain('S2 E5');
+    expect(body).toContain('Ep 5');
+    expect(body).not.toContain('%');
   });
 
-  it('badges an unfinished session as watching and a finished one as scrobbled', () => {
-    expect(popup({ session: session() })).toContain('Watching');
-    expect(popup({ session: session({ scrobbled: true }) })).toContain('Scrobbled');
+  it('never renders a percent for high progress values either', () => {
+    const body = popup({ session: session({ bestProgress: 0.69 }) });
+    expect(body).not.toContain('%');
   });
 
-  it('does not render a title when nothing is playing', () => {
-    expect(popup({ session: null })).not.toContain('Blade Runner 2049');
+  it('renders the chapter stepper and stamp for reading sessions', () => {
+    const body = popup({
+      session: session({ kind: 'manga', connectorId: 'webtoons', chapter: 4, episode: undefined }),
+      onStep: () => {},
+    });
+    expect(body).toContain('Ch 4');
+  });
+
+  it('omits the stepper when no onStep handler is provided', () => {
+    const body = popup({ session: session({ season: 2, episode: 5 }) });
+    expect(body).not.toContain('S2 E5');
   });
 });
 
 describe('popup, site toggle', () => {
   it('explains a denied permission prompt instead of looking like a dead control', () => {
-    const body = popup({ tracked: false, toggleNote: 'Permission denied — nothing is tracked.' });
+    const body = popup({
+      tracked: false,
+      toggleNote: 'Permission denied, nothing is tracked.',
+      history: [event()],
+    });
 
     expect(body).toContain('Permission denied');
   });
 
-  it('stays quiet when the toggle succeeded', () => {
-    expect(popup({ tracked: true, toggleNote: null })).not.toContain('Permission denied');
+  it('pill toggle reads Pause site when tracked and Track site otherwise', () => {
+    expect(popup({ tracked: true })).toContain('Pause site');
+    expect(popup({ tracked: false, toggleNote: null, history: [event()] })).toContain('Track site');
   });
 
   it('explains that the current page has no origin to track', () => {
-    const body = popup({ pattern: null, tracked: false });
+    const body = popup({ pattern: null, tracked: false, history: [event()] });
 
     expect(body).toContain('cannot be tracked');
-    expect(body).not.toContain('Track this site');
+    expect(body).not.toContain('Track site');
+    expect(body).not.toContain('Pause site');
+  });
+});
+
+describe('popup, destinations', () => {
+  it('lists connected destinations as plain text inside the hero subbar and falls back to Local only', () => {
+    const body = popup({ destinations: ['AniList', 'Webhook'] });
+    expect(body).toContain('AniList · Webhook');
+    const heroEnd = body.indexOf('</section>', body.indexOf('hy-hero-wrap'));
+    expect(body.indexOf('hy-subbar')).toBeLessThan(heroEnd);
+    expect(popup({})).toContain('Local only');
   });
 });
 
 describe('popup, delivery health', () => {
+  it('hides the delivery section entirely when everything is quiet', () => {
+    const body = popup();
+    expect(body).not.toContain('Delivery');
+    expect(body).not.toContain('waiting to send');
+  });
+
   it('reports a failed delivery as a problem the user can act on', () => {
     const body = popup({ queue: { pending: 0, failed: 2 } });
 
@@ -132,19 +177,13 @@ describe('popup, delivery health', () => {
     expect(body).toContain('next try');
   });
 
-  it('reassures when everything is delivered', () => {
-    expect(popup({ queue: { pending: 0, failed: 0 } })).toContain('Everything is delivered');
-  });
-
-  it('reports the outcome of a manual sync', () => {
+  it('appears when a sync note exists even with a healthy queue', () => {
     const body = popup({ syncNote: 'Queue drained.' });
-
     expect(body).toContain('Queue drained.');
   });
 });
-
 describe('popup, recent scrobbles', () => {
-  it('lists the newest events first with their status', () => {
+  it('lists the newest events first with mono status stamps', () => {
     const body = popup({
       history: [
         event({ id: 'older', createdAt: NOW - 10 * MINUTE }),
@@ -167,15 +206,35 @@ describe('popup, recent scrobbles', () => {
     });
 
     expect(body).toContain('The Newest One');
-    expect(body.indexOf('The Newest One')).toBeLessThan(body.indexOf('Blade Runner 2049'));
-    expect(body).toContain('Queued');
+    expect(body.indexOf('The Newest One')).toBeLessThan(body.indexOf('Solo Leveling'));
+    expect(body).toContain('QUEUED');
+    expect(body).toContain('SENT');
     expect(body).toContain('S1E3');
   });
 
-  it('caps the list and still reports the full total', () => {
-    const history = Array.from({ length: 12 }, (_, index) => event({ id: `evt-${index}` }));
+  it('stamps a user-cancelled event as VOID and never as a failure', () => {
+    const body = popup({
+      history: [
+        event({ id: 'void-1', status: 'failed', lastError: CANCELLED_ERROR }),
+        event({ id: 'fail-1', status: 'failed', lastError: 'connection reset' }),
+      ],
+    });
 
-    expect(popup({ history })).toContain('12 total');
+    expect(body).toContain('VOID');
+    expect(body).toContain('FAIL');
+    const voidIndex = body.indexOf('VOID');
+    expect(body.indexOf('FAIL')).toBeGreaterThan(voidIndex);
+  });
+
+  it('never renders a domain badge, destination pills, command footer, or initials in thumbs', () => {
+    const body = popup({
+      history: [event()],
+      destinations: ['Trakt'],
+    });
+    expect(body).not.toContain('crunchyroll.com');
+    expect(body).not.toContain('⌘');
+    // Cover thumbs carry only a gradient, never letter monograms.
+    expect(body).not.toContain('>SL<');
   });
 });
 

@@ -146,6 +146,16 @@ describe('appendHistory', () => {
     expect(stored[stored.length - 1]).toEqual(newest);
     expect(stored[0]).toEqual(full[1]);
   });
+
+  it('deduplicates by id so re-scrobbling the same item on the same day never creates duplicate keys', async () => {
+    const first = { ...event('Same'), id: 'dup-1', status: 'pending' as const };
+    const updated = { ...first, status: 'queued' as const };
+    await appendHistory(first);
+    await appendHistory(updated);
+    const stored = store.get('history') as ScrobbleEvent[];
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.status).toBe('queued');
+  });
 });
 
 describe('clearHistory', () => {

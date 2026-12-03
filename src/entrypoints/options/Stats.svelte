@@ -99,7 +99,7 @@ onMount(() => {
   </div>
 
   {#if events.length === 0}
-    <p class="empty">Nothing scrobbled yet — this fills in as you watch and read.</p>
+    <p class="empty">Nothing scrobbled yet; this fills in as you watch and read.</p>
   {:else}
     <h3>Last {WEEK_BARS} weeks</h3>
     <svg viewBox="0 0 600 150" role="img" aria-label="Scrobbles per week">

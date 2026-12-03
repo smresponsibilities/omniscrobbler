@@ -118,7 +118,7 @@ export function parseBookJsonLd(blocks: readonly string[]): BookMetadata | null 
 }
 
 /**
- * True when the page declares itself a book — a schema.org `Book` node or `og:type` of `book`
+ * True when the page declares itself a book; a schema.org `Book` node or `og:type` of `book`
  * (`books.book` is what Goodreads and friends emit). This is the template's own signal, the job
  * the theme globals do for Madara and DooPlay (CS-061), and the reason the connector can ship no
  * match patterns and still be selectable.

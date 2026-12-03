@@ -10,18 +10,23 @@ import { cmsGlobal, pageGlobals, type CmsMedia } from './cms-globals';
  * - Data attributes on elements (e.g., `data-movie-id`, `data-episode-id`)
  * - DOM structure with specific class names (.entry-title, .data-movie, etc.)
  *
- * This connector does NOT hardcode any domains — it targets the CMS template pattern.
+ * This connector does NOT hardcode any domains; it targets the CMS template pattern.
  * Works across any site using the DooPlay theme.
  */
 /**
  * The marker only a DooPlay page carries: one of the theme's own globals, which are also the
  * values `read()` parses. See `isMadaraTheme` for why detection is by global rather than markup.
  */
-export function isDooPlayTheme(globals: Record<string, unknown>): boolean {
-  return (
+export function isDooPlayTheme(globals: Record<string, unknown>, doc?: DocumentLike): boolean {
+  if (
     globals.doo_media !== undefined ||
     globals.doo_player !== undefined ||
     globals.doo_doclub !== undefined
+  ) {
+    return true;
+  }
+  return Boolean(
+    doc?.querySelector('.dooplay_player, #dooplay_player_response, .data-movie[data-movie-id]'),
   );
 }
 
@@ -31,106 +36,37 @@ export const dooplay: Connector = {
   matches: [],
 
   read(): MediaState | null {
-    // Without the theme's globals this connector is a generic video read with a different id,
-    // so it must decline the page and leave it to the generic fallbacks (CS-061).
-    if (!isDooPlayTheme(pageGlobals())) return null;
+    const doc = document as unknown as DocumentLike;
+    if (!isDooPlayTheme(pageGlobals(), doc)) return null;
 
-    // Try global JS objects first
+    const videoState = readVideoState(doc, window.location.href, Date.now());
+    if (!videoState) return null;
+
+    videoState.connectorId = 'dooplay';
+
+    // Enrich title/kind/season/episode from theme globals or DooPlay attributes when present.
     const dooMedia = cmsGlobal<CmsMedia>('doo_media');
     const dooPlayer = cmsGlobal<CmsMedia>('doo_player');
     const dooDoclub = cmsGlobal<CmsMedia>('doo_doclub');
-
-    // Check for movie/series data in doo_media
-    if (dooMedia) {
-      const title = dooMedia.title || dooMedia.name || dooMedia.movie_title;
-      const type = dooMedia.type || dooMedia.post_type || 'movie';
-
-      if (title) {
-        // Extract season/episode if present
-        let season: number | undefined;
-        let episode: number | undefined;
-
-        if (dooMedia.season_number) {
-          season = Number(dooMedia.season_number);
-        }
-        if (dooMedia.episode_number) {
-          episode = Number(dooMedia.episode_number);
-        }
-
-        // If no explicit season/episode, try to parse from title
-        if (season === undefined && episode === undefined) {
-          const seMatch = String(title).match(/[sS](\d+)\s*[eE](\d+)/);
-          if (seMatch) {
-            season = Number(seMatch[1]);
-            episode = Number(seMatch[2]);
-          }
-        }
-
-        return {
-          connectorId: 'dooplay',
-          kind: type === 'series' || type === 'tv' || type === 'show' ? 'show' : 'movie',
-          url: window.location.href,
-          rawTitle: String(title),
-          ...(season !== undefined ? { season } : {}),
-          ...(episode !== undefined ? { episode } : {}),
-          progress: 0,
-          paused: false,
-          capturedAt: Date.now(),
-        };
-      }
+    const source = dooMedia ?? dooPlayer ?? dooDoclub;
+    if (source) {
+      const title = source.title || source.name || source.movie_title;
+      if (title) videoState.rawTitle = String(title);
+      const type = source.type || source.post_type;
+      if (type === 'series' || type === 'tv' || type === 'show') videoState.kind = 'show';
+      if (source.season_number) videoState.season = Number(source.season_number);
+      if (source.episode_number) videoState.episode = Number(source.episode_number);
     }
 
-    // Check for player info in doo_player
-    if (dooPlayer) {
-      const title = dooPlayer.title || dooPlayer.movie_title;
-      if (title) {
-        return {
-          connectorId: 'dooplay',
-          kind: 'movie',
-          url: window.location.href,
-          rawTitle: String(title),
-          progress: 0,
-          paused: false,
-          capturedAt: Date.now(),
-        };
-      }
-    }
-
-    // Check doo_doclub (for document/library style content)
-    if (dooDoclub) {
-      const title = dooDoclub.title || dooDoclub.name;
-      if (title) {
-        return {
-          connectorId: 'dooplay',
-          kind: 'movie',
-          url: window.location.href,
-          rawTitle: String(title),
-          progress: 0,
-          paused: false,
-          capturedAt: Date.now(),
-        };
-      }
-    }
-
-    // Fallback: use DOM parsing with generic video state
-    const doc = document as unknown as DocumentLike;
-    const state = readVideoState(doc, window.location.href, Date.now());
-
-    if (!state) return null;
-
-    // Override connectorId
-    state.connectorId = 'dooplay';
-
-    // Try to extract additional info from DooPlay-specific elements
     const movieEl = doc.querySelector('.data-movie, [data-movie-id]');
     if (movieEl) {
       const title = movieEl.getAttribute('data-movie-title') || movieEl.getAttribute('data-title');
       if (title) {
-        state.rawTitle = title;
+        videoState.rawTitle = title;
       }
     }
 
-    return state;
+    return videoState;
   },
 };
 

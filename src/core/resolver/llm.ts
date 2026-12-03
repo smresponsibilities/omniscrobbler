@@ -12,7 +12,7 @@ import type { ResolvedMedia } from '../../types';
  * 3. **It never auto-resolves.** The pick is stamped at `LLM_CONFIDENCE_CAP`, below the resolver's
  *    0.85 bar, so it lands in the confirmation queue and the user accepts it once.
  *
- * The request carries the cleaned title and candidate titles only — never the page URL, never the
+ * The request carries the cleaned title and candidate titles only; never the page URL, never the
  * browsing history, and never anything else read off the page.
  */
 export interface LlmConfig {
@@ -83,7 +83,7 @@ export interface RankDeps {
 }
 
 /**
- * Ask the model which candidate fits the query. Returns undefined — never throws — whenever the
+ * Ask the model which candidate fits the query. Returns undefined; never throws; whenever the
  * feature is off, the request fails, or the answer is not a valid index, so the caller falls back
  * to the confirmation queue exactly as it would without the feature.
  */

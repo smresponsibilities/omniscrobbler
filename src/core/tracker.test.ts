@@ -212,13 +212,62 @@ describe('tracker: reading scrobble decisions', () => {
       readingBeat({ chapter: 1, rawTitle: 'Series Title' }),
       readingBeat({ chapter: 2, rawTitle: 'Series Title' }),
     ]);
-    expect(states1.length).toBeGreaterThanOrEqual(1);
+    expect(states1).toHaveLength(1);
+    expect(states1[0]).toMatchObject({ chapter: 1, progress: 0.1 });
+  });
+
+  it('records each completed chapter once in a continuous reading session', async () => {
+    const states = await run([
+      readingBeat({ chapter: 1, progress: 1 }),
+      readingBeat({ chapter: 2, progress: 0.2 }),
+      readingBeat({ chapter: 2, progress: 1 }),
+      readingBeat({ chapter: 2, progress: 1 }),
+      readingBeat({ chapter: 3, progress: 0.2 }),
+      readingBeat({ chapter: 3, progress: 1 }),
+    ]);
+    expect(states.map((state) => state.chapter)).toEqual([1, 2, 3]);
+  });
+
+  it('records the chapter just left, including its URL and progress', async () => {
+    const states = await run([
+      readingBeat({ chapter: 1, url: 'https://reader.example.com/1', progress: 0.7 }),
+      readingBeat({ chapter: 2, url: 'https://reader.example.com/2', progress: 0 }),
+      readingBeat({ chapter: 2, url: 'https://reader.example.com/2', progress: 1 }),
+    ]);
+    expect(states.map((state) => [state.chapter, state.url, state.progress])).toEqual([
+      [1, 'https://reader.example.com/1', 0.7],
+      [2, 'https://reader.example.com/2', 1],
+    ]);
+  });
+
+  it('does not treat backward chapter navigation as completion', async () => {
+    const states = await run([
+      readingBeat({ chapter: 3, progress: 0.2 }),
+      readingBeat({ chapter: 2, progress: 0.2 }),
+    ]);
+    expect(states).toHaveLength(0);
+  });
+
+  it('does not inherit dwell time from another chapter', async () => {
+    const states = await run([
+      readingBeat({ chapter: 1, progress: 1 }),
+      readingBeat({ chapter: 1, progress: 1 }),
+      readingBeat({ chapter: 1, progress: 1 }),
+      readingBeat({ chapter: 1, progress: 1 }),
+      readingBeat({ chapter: 2, progress: 0.9 }),
+    ]);
+    expect(states.map((state) => state.chapter)).toEqual([1]);
   });
 
   it('chapter 12.5 survives the whole path', async () => {
     await trackHeartbeat(readingBeat({ chapter: 12, rawTitle: 'Series Title' }));
     const states = await run([readingBeat({ chapter: 12.5, rawTitle: 'Series Title' })]);
-    expect(states[0]?.chapter).toBe(12.5);
+    expect(states[0]?.chapter).toBe(12);
+    const fractional = await run([
+      readingBeat({ chapter: 12.5, rawTitle: 'Series Title', progress: 1 }),
+    ]);
+    expect(fractional).toHaveLength(1);
+    expect(fractional[0]?.chapter).toBe(12.5);
   });
 });
 

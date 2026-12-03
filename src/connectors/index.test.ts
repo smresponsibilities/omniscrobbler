@@ -70,6 +70,8 @@ describe('matchPattern', () => {
     ['https://mangadex.org/chapter/*', 'https://mangadex.org/title/xyz', false],
     ['*://example.com/path', 'https://example.com/path', true],
     ['*://example.com/path', 'https://example.com/path/more', false],
+    ['http://127.0.0.1/*', 'http://127.0.0.1:8123/movie.html', true],
+    ['*://localhost/*', 'http://localhost:5173/read/1', true],
     ['not a pattern', 'https://example.com/', false],
   ])('%s vs %s -> %s', (pattern, url, expected) => {
     expect(matchPattern(pattern, url)).toBe(expected);
@@ -77,10 +79,10 @@ describe('matchPattern', () => {
 });
 
 describe('page-shape predicates', () => {
-  it('hasLongVideo is true only for a finite video of 60 seconds or longer', () => {
-    expect(hasLongVideo(doc({ videos: [videoEl({ duration: 61 })] }))).toBe(true);
-    expect(hasLongVideo(doc({ videos: [videoEl({ duration: 60 })] }))).toBe(true);
-    expect(hasLongVideo(doc({ videos: [videoEl({ duration: 59 })] }))).toBe(false);
+  it('hasLongVideo is true only for a finite video of 5 seconds or longer', () => {
+    expect(hasLongVideo(doc({ videos: [videoEl({ duration: 6 })] }))).toBe(true);
+    expect(hasLongVideo(doc({ videos: [videoEl({ duration: 5 })] }))).toBe(true);
+    expect(hasLongVideo(doc({ videos: [videoEl({ duration: 4 })] }))).toBe(false);
     expect(hasLongVideo(doc({ videos: [videoEl({ duration: Number.POSITIVE_INFINITY })] }))).toBe(
       false,
     );
@@ -157,7 +159,7 @@ describe('readVideoState', () => {
   });
 
   it('returns null for a short clip, a live stream, or no video at all', () => {
-    expect(readVideoState(doc({ videos: [videoEl({ duration: 45 })] }), '', 0)).toBeNull();
+    expect(readVideoState(doc({ videos: [videoEl({ duration: 4 })] }), '', 0)).toBeNull();
     expect(
       readVideoState(doc({ videos: [videoEl({ duration: Number.POSITIVE_INFINITY })] }), '', 0),
     ).toBeNull();
@@ -220,7 +222,7 @@ const UNREACHABLE = ['mangastream'];
 
 /**
  * Files in this directory that are not connectors: shared helpers the theme connectors import.
- * Listing them keeps the accounting above honest — a new file is either a connector that must be
+ * Listing them keeps the accounting above honest; a new file is either a connector that must be
  * selectable or an entry here saying why it is not.
  */
 const SUPPORT = ['cms-globals'];

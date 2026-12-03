@@ -1,11 +1,17 @@
 import { browser } from 'wxt/browser';
 import { pickConnector, type DocumentLike } from '../connectors';
+import { pageGlobals } from '../connectors/cms-globals';
 import { originPattern } from '../core/site-toggle';
 import { markLastRead } from '../core/last-read';
-import type { Connector, MediaState } from '../types';
+import { loadCommunityRepository } from '../core/community-connector-repository';
+import { createPageToast } from '../core/page-toast';
+import { coverPalette } from '../ui/cover-tint';
+import type { Connector, MediaState, ScrobbleEvent } from '../types';
 
 const TICK_MS = 10_000;
 const HIDE_LIMIT_MS = 5 * 60_000;
+const SCROLL_COALESCE_MS = 400;
+const CONTENT_GUARD_KEY = '__omniscrobbler_started__';
 
 export interface HeartbeatDeps {
   connector: Connector;
@@ -13,7 +19,31 @@ export interface HeartbeatDeps {
   isHidden(): boolean;
   /** Register a handler for the document visibilitychange event; returns an unsubscribe. */
   onVisibilityChange(handler: () => void): () => void;
+  /**
+   * Register a handler for page scroll events; returns an unsubscribe. Scroll storms are
+   * coalesced by the engine into one trailing evaluation per 400ms window (CS-088 follow-up).
+   */
+  onScroll?(handler: () => void): () => void;
   onError?(error: unknown): void;
+  /** Run one read immediately on startup instead of waiting for the first interval tick. */
+  immediate?: boolean;
+}
+
+/**
+ * Wrap `pickConnector` so the heartbeat loop re-evaluates the active page on every tick.
+ * Prevents the script from permanently exiting on `null` at `document_idle` or staying stuck
+ * on `generic-reading` when an SPA mounts a `<video>` asynchronously.
+ */
+export function createDynamicConnector(pick: () => Connector | null): Connector {
+  return {
+    id: 'dynamic-host',
+    kind: 'movie',
+    matches: [],
+    read() {
+      const picked = pick();
+      return picked ? picked.read() : null;
+    },
+  };
 }
 
 /**
@@ -24,9 +54,21 @@ export interface HeartbeatDeps {
 export function startHeartbeats(deps: HeartbeatDeps): () => void {
   let stopped = false;
   let hiddenAt: number | null = null;
+  let scrollTimer: ReturnType<typeof setTimeout> | undefined;
 
   const reportError =
     deps.onError ?? ((error: unknown) => console.error('[scrobbler] read failed', error));
+
+  // A scroll burst fires dozens of times per second; one trailing evaluation per quiet
+  // window keeps reading cheap without missing a late-mounting player.
+  const unsubscribeScroll = deps.onScroll?.(() => {
+    if (stopped) return;
+    if (scrollTimer !== undefined) return;
+    scrollTimer = setTimeout(() => {
+      scrollTimer = undefined;
+      tick();
+    }, SCROLL_COALESCE_MS);
+  });
 
   function tick(): void {
     if (stopped) return;
@@ -57,39 +99,179 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
     if (!stopped) tick();
   });
 
+  if (deps.immediate) {
+    tick();
+  }
+
   function stopAll(): void {
     stopped = true;
     clearInterval(timer);
+    if (scrollTimer !== undefined) {
+      clearTimeout(scrollTimer);
+      scrollTimer = undefined;
+    }
     unsubscribeVisibility();
+    unsubscribeScroll?.();
   }
 
   return stopAll;
 }
 
+function mediaItemKey(state: MediaState): string {
+  return [
+    state.kind,
+    state.rawTitle.trim().toLowerCase(),
+    state.season ?? '',
+    state.episode ?? '',
+    state.chapter ?? '',
+  ].join(':');
+}
+
+export function formatToastDetail(state: MediaState): string {
+  const parts: string[] = [state.kind];
+  if (state.season !== undefined && state.episode !== undefined) {
+    parts.push(`S${state.season}E${state.episode}`);
+  } else if (state.chapter !== undefined) {
+    parts.push(`Ch ${state.chapter}`);
+  }
+  // No percent: minutes of progress add noise, not signal (UI_CRAFT_GUIDE.md step 1).
+  return parts.join(' · ');
+}
+
+/** Position-only label for the toast status line: "S1E12", "Ch 4", or null. */
+export function positionLabel(state: MediaState): string | null {
+  if (state.season !== undefined && state.episode !== undefined) {
+    return `S${state.season}E${state.episode}`;
+  }
+  if (state.chapter !== undefined) {
+    return `Ch ${state.chapter}`;
+  }
+  return null;
+}
+
+/** Serif stamp on the toast cover plate: "Ep 12", "Ch 4", "Film". */
+export function posterTextFor(state: MediaState): string {
+  if (state.episode !== undefined) return `Ep ${state.episode}`;
+  if (state.chapter !== undefined) return `Ch ${state.chapter}`;
+  return 'Film';
+}
+
 export default defineContentScript({
   registration: 'runtime',
   main() {
-    // The structural casts keep DOM types out of the registry module; document and window
-    // satisfy these shapes at runtime. window is what a CMS theme announces itself on.
-    const connector = pickConnector(
-      location.href,
-      document as unknown as DocumentLike,
-      undefined,
-      window as unknown as Record<string, unknown>,
+    const hostGlobals = globalThis as Record<string, unknown>;
+    if (hostGlobals[CONTENT_GUARD_KEY]) return;
+    hostGlobals[CONTENT_GUARD_KEY] = true;
+
+    void loadCommunityRepository();
+
+    const toast = createPageToast(document);
+    const cancelledKeys = new Set<string>();
+    const dismissedKeys = new Set<string>();
+    const shownTrackingKeys = new Set<string>();
+    const shownScrobblingIds = new Set<string>();
+    const activeEventByKey = new Map<string, string>();
+
+    const connector = createDynamicConnector(() =>
+      pickConnector(location.href, document as unknown as DocumentLike, undefined, pageGlobals()),
     );
-    if (!connector) return;
     startHeartbeats({
       connector,
+      immediate: true,
       send: (state) => {
+        const key = mediaItemKey(state);
+        if (cancelledKeys.has(key)) return;
+
+        const onCancel = (): void => {
+          cancelledKeys.add(key);
+          const id = activeEventByKey.get(key);
+          if (id) {
+            void browser.runtime.sendMessage({ type: 'cancel-scrobble', id }).catch(() => {});
+          }
+        };
+
+        const palette = coverPalette(state.kind, state.rawTitle);
+        const toastTint = {
+          posterGradient: palette.posterGradient,
+          glowA: palette.glowA,
+          cardTop: palette.cardTop,
+          cardBot: palette.cardBot,
+        };
+        const toastOpts = (mode: 'tracking' | 'scrobbling', title: string) => ({
+          mode,
+          title,
+          detail: positionLabel(state) ?? undefined,
+          posterText: posterTextFor(state),
+          tint: toastTint,
+          onCancel,
+        });
+
+        if (
+          !state.paused &&
+          state.progress > 0 &&
+          !shownTrackingKeys.has(key) &&
+          !dismissedKeys.has(key)
+        ) {
+          shownTrackingKeys.add(key);
+          toast.show({
+            ...toastOpts('tracking', state.rawTitle),
+            onDismiss: () => dismissedKeys.add(key),
+          });
+        }
+
         // Fire-and-forget heartbeat; an absent or restarting worker must not throw here.
-        void browser.runtime.sendMessage({ type: 'heartbeat', state }).catch(() => {});
+        void browser.runtime
+          .sendMessage({ type: 'heartbeat', state })
+          .then((res) => {
+            if (!Array.isArray(res) || res.length === 0) return;
+            const event = res.find(
+              (item): item is ScrobbleEvent =>
+                typeof item === 'object' &&
+                item !== null &&
+                typeof (item as ScrobbleEvent).id === 'string' &&
+                ((item as ScrobbleEvent).status === 'queued' ||
+                  (item as ScrobbleEvent).status === 'pending'),
+            );
+            if (!event) return;
+            activeEventByKey.set(key, event.id);
+            if (cancelledKeys.has(key)) {
+              void browser.runtime
+                .sendMessage({ type: 'cancel-scrobble', id: event.id })
+                .catch(() => {});
+              return;
+            }
+            if (!shownScrobblingIds.has(event.id)) {
+              shownScrobblingIds.add(event.id);
+              toast.show({
+                ...toastOpts('scrobbling', event.resolved?.title ?? state.rawTitle),
+                eventId: event.id,
+              });
+            }
+          })
+          .catch(() => {});
         // Written by this page itself so the options page sees breakage without asking it.
         void markLastRead(originPattern(location.href), Date.now()).catch(() => {});
       },
       isHidden: () => document.visibilityState === 'hidden',
+      onScroll: (handler) => {
+        window.addEventListener('scroll', handler, { passive: true });
+        return () => window.removeEventListener('scroll', handler);
+      },
       onVisibilityChange: (handler) => {
         document.addEventListener('visibilitychange', handler);
-        return () => document.removeEventListener('visibilitychange', handler);
+        window.addEventListener('popstate', handler);
+        window.addEventListener('hashchange', handler);
+        document.addEventListener('yt-navigate-finish', handler);
+        document.addEventListener('playing', handler, true);
+        document.addEventListener('loadedmetadata', handler, true);
+        return () => {
+          document.removeEventListener('visibilitychange', handler);
+          window.removeEventListener('popstate', handler);
+          window.removeEventListener('hashchange', handler);
+          document.removeEventListener('yt-navigate-finish', handler);
+          document.removeEventListener('playing', handler, true);
+          document.removeEventListener('loadedmetadata', handler, true);
+        };
       },
     });
   },

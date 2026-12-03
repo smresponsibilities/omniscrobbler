@@ -14,6 +14,7 @@ import { max } from './max';
 import { tubi } from './tubi';
 import { plutoTV } from './pluto-tv';
 import { plex } from './plex';
+import { youtube } from './youtube';
 import { ao3 } from './ao3';
 import { royalRoad } from './royal-road';
 import { dynamic } from './dynamic';
@@ -52,9 +53,11 @@ export function matchPattern(pattern: string, href: string): boolean {
   if (host === '*') {
     hostRe = '[^/]+';
   } else if (host.startsWith('*.')) {
-    hostRe = `([^/]+\\.)?${escapeRegExp(host.slice(2))}`;
+    hostRe = `([^/]+\\.)?${escapeRegExp(host.slice(2))}(?::\\d+)?`;
   } else {
-    hostRe = escapeRegExp(host);
+    // Chrome origin patterns omit ports; allow any port when matching URLs like 127.0.0.1:8123.
+    const hasPort = /:\d+$/.test(host);
+    hostRe = hasPort ? escapeRegExp(host) : `${escapeRegExp(host)}(?::\\d+)?`;
   }
   // '*' in the path becomes '.*'; everything else is literal.
   const pathRe = escapeRegExp(rawPath || '*').replace(/\\\*/g, '.*');
@@ -65,10 +68,10 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** A video long enough to be content rather than an ad or preview: finite and >= 60 s. */
+/** A video long enough to ignore tiny UI loops (< 5 s); tracker applies minDurationSeconds. */
 export function hasLongVideo(doc: DocumentLike): boolean {
   return Array.from(doc.querySelectorAll('video')).some(
-    (v) => typeof v.duration === 'number' && Number.isFinite(v.duration) && v.duration >= 60,
+    (v) => typeof v.duration === 'number' && Number.isFinite(v.duration) && v.duration >= 5,
   );
 }
 
@@ -111,6 +114,7 @@ export const connectors: Connector[] = [
   tubi,
   plutoTV,
   plex,
+  youtube,
   dynamic,
 ];
 
@@ -145,7 +149,7 @@ export function getAllConnectors(): Connector[] {
  */
 const THEME_TEMPLATES: ReadonlyArray<{
   connector: Connector;
-  detects: (globals: Record<string, unknown>) => boolean;
+  detects: (globals: Record<string, unknown>, doc: DocumentLike) => boolean;
 }> = [
   { connector: madara, detects: isMadaraTheme },
   { connector: dooplay, detects: isDooPlayTheme },
@@ -198,7 +202,7 @@ export function pickConnector(
     }
   }
   for (const template of THEME_TEMPLATES) {
-    if (template.detects(globals)) {
+    if (template.detects(globals, doc)) {
       void logDecision({
         level: 'debug',
         tag: 'connector',

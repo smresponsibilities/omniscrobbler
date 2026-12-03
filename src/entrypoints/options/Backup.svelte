@@ -114,7 +114,7 @@ async function clearDebugLogs() {
   <h2>Backup</h2>
   <p class="muted">
     Your history lives in this browser only. Export it to move machines, or import a file to merge
-    it back — entries are matched by id, so importing twice changes nothing the second time and a
+    it back; entries are matched by id, so importing twice changes nothing the second time and a
     newer local entry is never overwritten. The CSV export is history only, shaped for a
     spreadsheet; the JSON file is the complete, re-importable store.
   </p>
