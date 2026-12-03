@@ -114,13 +114,13 @@ async function clearDebugLogs() {
 <section class="card">
   <h2>Backup</h2>
   <p class="muted">
-    Your history lives in this browser only. Export it to move machines, or import a file to merge
-    it back; entries are matched by id, so importing twice changes nothing the second time and a
-    local entry with the same id is never overwritten. The JSON file contains history only,
-    including unsent items. It excludes connection settings and credentials; reconnect services
-    separately. Imported history is never queued automatically. Source URL queries are removed,
-    but titles and paths may still be private. Keep the original archive; only the newest 5,000
-    entries fit in the current local history. CSV is intended for spreadsheets.
+    Your history lives in this browser only. Export it to move machines, or import a file to merge it
+    back; entries are matched by id, so importing twice changes nothing the second time and a local
+    entry with the same id is never overwritten. The JSON file contains history only, including
+    unsent items. It excludes connection settings and credentials; reconnect services separately.
+    Imported history is never queued automatically. Source URL queries are removed, but titles and
+    paths may still be private. Keep the original archive; only the newest 5,000 entries fit in the
+    current local history. CSV is intended for spreadsheets.
   </p>
 
   <div class="actions">
