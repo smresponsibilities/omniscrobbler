@@ -3,7 +3,7 @@ import type { Backend } from '../types';
 /**
  * One drain round: ask the registry which backends are connected, then hand exactly those
  * to the queue. Called from the 5-minute alarm, the online event, and the popup's
- * "sync now" message — three triggers, one code path (CS-018).
+ * "sync now" message; three triggers, one code path (CS-018).
  */
 export async function drainWhenOnlineOrAlarm(deps: {
   listConnected: () => Promise<readonly Backend[]>;

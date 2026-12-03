@@ -9,15 +9,15 @@ import { BOOK_TEMPLATES, isBookDocument, readBookMetadata } from '../core/book-t
 
 /**
  * Template connector for general book sites (Goodreads, The StoryGraph, BookBub, Open Library,
- * Hardcover, LibraryThing — the list is data in `src/core/book-templates.ts`).
+ * Hardcover, LibraryThing; the list is data in `src/core/book-templates.ts`).
  *
  * It carries no match patterns on purpose: the sites it covers are catalogues rather than a CMS
  * theme, and the page's own metadata (schema.org `Book` JSON-LD or `og:type=books.book`) is a
  * better claim than a domain list that ages. `isBookPage` is the probe the registry uses, so this
  * connector is reachable without a pattern (CS-061's rule for pattern-less connectors).
  *
- * Reading progress is the same number the generic reading connector computes — scroll depth over
- * the main column — so a book page behaves exactly like any other reader page to the tracker.
+ * Reading progress is the same number the generic reading connector computes; scroll depth over
+ * the main column; so a book page behaves exactly like any other reader page to the tracker.
  */
 export const bookTemplate: Connector = {
   id: 'book-template',
@@ -74,7 +74,7 @@ function bookInput(doc: DocumentLike) {
 /**
  * Pure read: a book page's title and author from its own metadata, with the chapter and progress
  * the generic reading read already knows how to compute. Returns null when the page is not about a
- * book at all — a connector never guesses (docs/CONNECTORS.md section 2).
+ * book at all; a connector never guesses (docs/CONNECTORS.md section 2).
  */
 export function readBookState(
   doc: DocumentLike,

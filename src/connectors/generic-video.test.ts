@@ -6,7 +6,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseHTML } from 'linkedom';
-import { readVideoState, type DocumentLike, type VideoElementLike } from './generic-video';
+import {
+  readStreamingVideoState,
+  readVideoState,
+  type DocumentLike,
+  type VideoElementLike,
+} from './generic-video';
 
 interface Rect {
   width: number;
@@ -88,6 +93,17 @@ describe('generic-video fixtures', () => {
       rawTitle: 'Bare Page',
       paused: false,
     });
+  });
+
+  it('reads short videos >= 5s and skips ultra-short < 5s loops', () => {
+    const { doc, videos } = loadFixture('bare-video.html');
+    playing(videos[0], { duration: 15, currentTime: 5 });
+    expect(readVideoState(doc, 'http://127.0.0.1:8123/clip.html', 0)).toMatchObject({
+      duration: 15,
+      progress: 5 / 15,
+    });
+    playing(videos[0], { duration: 3, currentTime: 1 });
+    expect(readVideoState(doc, 'http://127.0.0.1:8123/clip.html', 0)).toBeNull();
   });
 
   it('returns null for a live stream with infinite duration', () => {
@@ -181,6 +197,56 @@ describe('generic-video fixtures', () => {
       progress: 0.5,
       paused: false,
       capturedAt: 400,
+    });
+  });
+});
+
+describe('readStreamingVideoState', () => {
+  it('uses real video playback progress alongside JSON-LD metadata', () => {
+    const { doc, videos } = loadFixture('netflix-episode.html');
+    playing(videos[0], { duration: 2400, currentTime: 1200, paused: false });
+    const state = readStreamingVideoState(
+      'netflix',
+      'movie',
+      doc,
+      'https://www.netflix.com/watch/123',
+      500,
+    );
+    expect(state).toMatchObject({
+      connectorId: 'netflix',
+      kind: 'show',
+      rawTitle: 'The Crown: Season 3 Episode 12',
+      season: 3,
+      episode: 12,
+      position: 1200,
+      duration: 2400,
+      progress: 0.5,
+      paused: false,
+      capturedAt: 500,
+    });
+  });
+
+  it('returns null when no valid video is playing even if JSON-LD is present', () => {
+    const { doc } = loadFixture('netflix-episode.html');
+    expect(
+      readStreamingVideoState('netflix', 'movie', doc, 'https://www.netflix.com/title/123', 500),
+    ).toBeNull();
+  });
+
+  it('keeps site default kind like anime when JSON-LD type is VideoObject', () => {
+    const { doc, videos } = loadFixture('movie-og.html');
+    playing(videos[0], { duration: 1440, currentTime: 720, paused: false });
+    const state = readStreamingVideoState(
+      'crunchyroll',
+      'anime',
+      doc,
+      'https://www.crunchyroll.com/watch/1',
+      600,
+    );
+    expect(state).toMatchObject({
+      connectorId: 'crunchyroll',
+      kind: 'anime',
+      progress: 0.5,
     });
   });
 });

@@ -28,7 +28,7 @@ const MINUTE_MS = 60_000;
 /**
  * RFC 7231 `Retry-After`: either an integer number of seconds or an HTTP-date. Returns seconds
  * to wait, floored at zero for a date already in the past, or undefined when the header is
- * missing or unparseable — callers then fall back to the regular ladder.
+ * missing or unparseable; callers then fall back to the regular ladder.
  */
 export function parseRetryAfter(
   header: string | null,
@@ -46,6 +46,18 @@ export function parseRetryAfter(
 
 export const DEFAULT_UNDO_WINDOW_MS = 15_000;
 
+/** The marker `cancelEvent` writes so a user cancellation is never mistaken for a failure. */
+export const CANCELLED_ERROR = 'Cancelled by user';
+
+/**
+ * True when an event was cancelled by the user rather than by exhaustion or a backend error.
+ * UI must render these as a quiet void, never as a failure with retry or with "N events gave
+ * up" alerts.
+ */
+export function isCancelledEvent(event: Pick<ScrobbleEvent, 'status' | 'lastError'>): boolean {
+  return event.status === 'failed' && event.lastError === CANCELLED_ERROR;
+}
+
 export async function getUndoWindowMs(): Promise<number> {
   const settings = (await get('settings')) as { undoWindowSeconds?: number } | undefined;
   if (typeof settings?.undoWindowSeconds === 'number' && settings.undoWindowSeconds >= 0) {
@@ -56,15 +68,16 @@ export async function getUndoWindowMs(): Promise<number> {
 
 /**
  * Set nextAttemptAt on newly queued events to provide an undo window before delivery (CS-078).
+ * Returns the applied delay in milliseconds (0 when no delay applies).
  */
 export async function delayFirstAttempt(
   events: readonly ScrobbleEvent[],
   delayMs?: number,
-): Promise<void> {
+): Promise<number> {
   const windowMs = delayMs ?? (await getUndoWindowMs());
-  if (windowMs <= 0) return;
+  if (windowMs <= 0) return 0;
   const targetIds = new Set(events.filter((e) => e.status === 'queued').map((e) => e.id));
-  if (targetIds.size === 0) return;
+  if (targetIds.size === 0) return 0;
 
   await update('queue', (current) => {
     return (current ?? []).map((e) => {
@@ -74,11 +87,16 @@ export async function delayFirstAttempt(
       return e;
     });
   });
+  return windowMs;
 }
 
 /** Append the event to the persistent queue. Storage write first; delivery happens later. */
 export async function enqueue(event: ScrobbleEvent): Promise<void> {
-  await update('queue', (current) => [...(current ?? []), event]);
+  await update('queue', (current) => {
+    const list = current ?? [];
+    if (list.some((existing) => existing.id === event.id)) return list;
+    return [...list, event];
+  });
 }
 
 /**
@@ -102,7 +120,20 @@ export async function cancelEvent(id: string): Promise<boolean> {
 
   if (cancelled) {
     await markHistory(id, { status: 'failed', lastError: 'Cancelled by user' });
+    return true;
   }
+
+  // Local-only pending events live in history without a queue row; allow cancelling them too.
+  await update('history', (current) => {
+    const history = current ?? [];
+    const target = history.find((e) => e.id === id);
+    if (!target || target.status !== 'pending') return history;
+    if (Object.values(target.delivered).includes('ok')) return history;
+    cancelled = true;
+    return history.map((e) =>
+      e.id === id ? { ...e, status: 'failed', lastError: 'Cancelled by user' } : e,
+    );
+  });
   return cancelled;
 }
 
@@ -131,7 +162,7 @@ export function queueSummary(events: readonly ScrobbleEvent[]): QueueSummary {
     .filter((at): at is number => at !== undefined);
   return {
     pending: pending.length,
-    failed: events.filter((event) => event.status === 'failed').length,
+    failed: events.filter((event) => event.status === 'failed' && !isCancelledEvent(event)).length,
     nextAttemptAt: due.length > 0 ? Math.min(...due) : undefined,
   };
 }
@@ -141,12 +172,13 @@ export function queueSummary(events: readonly ScrobbleEvent[]): QueueSummary {
  * Per-backend outcomes live on `event.delivered`, so a backend that already said ok is never
  * re-sent and one slow backend never blocks another. A fully delivered event leaves the
  * queue (history holds its copy); an exhausted event is kept forever as `status: 'failed'`
- * — user history is never dropped (AGENTS.md section 2). The now parameter exists for
+ *; user history is never dropped (AGENTS.md section 2). The now parameter exists for
  * tests; production calls drain(candidates) without it.
  */
 export async function drain(
   candidates: readonly Backend[],
   now: number = Date.now(),
+  options?: { force?: boolean },
 ): Promise<void> {
   const queue = (await get('queue')) ?? [];
   let changed = false;
@@ -163,7 +195,7 @@ export async function drain(
     if (event.status !== 'queued') {
       continue;
     }
-    if (event.nextAttemptAt !== undefined && event.nextAttemptAt > now) {
+    if (!options?.force && event.nextAttemptAt !== undefined && event.nextAttemptAt > now) {
       continue;
     }
 
@@ -194,7 +226,7 @@ export async function drain(
         } else if (http?.status === 429) {
           // Only this backend is limited; it keeps its slot and waits out Retry-After, but
           // never for less than the regular ladder would have waited (section 8). Use continue
-          // — never break — so the remaining backends still get their independent outcomes in
+          //; never break; so the remaining backends still get their independent outcomes in
           // this drain pass (fan-out correctness, CS-037).
           const stepSeconds = backoffMinutes(event.attempts + 1) * 60;
           const waitSeconds = Math.max(stepSeconds, http.retryAfter ?? 0);

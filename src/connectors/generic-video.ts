@@ -1,4 +1,4 @@
-import type { Connector, MediaState } from '../types';
+import type { Connector, MediaKind, MediaState } from '../types';
 
 /**
  * The loose structural view of page elements the generic connectors need. Optional fields
@@ -85,7 +85,7 @@ function getVideoDataAttr(video: VideoElementLike, name: string): string | undef
  * Generic video fallback: read the largest visible player on the page. Title sources, in
  * order per ARCHITECTURE.md section 4: JSON-LD (`Movie`, `TVEpisode`, `VideoObject`),
  * Open Graph `og:title` + video meta, then `document.title`. Returns null when there is no visible
- * video, the duration is not finite, or it is shorter than 60 seconds.
+ * video, the duration is not finite, or it is shorter than 5 seconds.
  */
 export function readVideoState(doc: DocumentLike, url: string, now: number): MediaState | null {
   const visible = Array.from(doc.querySelectorAll('video')).filter((v) => {
@@ -100,7 +100,7 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
   if (
     typeof duration !== 'number' ||
     !Number.isFinite(duration) ||
-    duration < 60 ||
+    duration < 5 ||
     typeof currentTime !== 'number'
   ) {
     return null;
@@ -191,3 +191,29 @@ export const genericVideo: Connector = {
     return readVideoState(document as unknown as DocumentLike, location.href, Date.now());
   },
 };
+
+/**
+ * Shared read for streaming site connectors (Netflix, Prime, Disney+, Crunchyroll, etc.).
+ * Reads real HTML5 `<video>` playback so `progress`, `paused`, `position`, and `duration`
+ * are accurate, while keeping the connector's default `kind` (e.g., `anime` on Crunchyroll)
+ * unless JSON-LD specifically marks `TVEpisode`.
+ */
+export function readStreamingVideoState(
+  connectorId: string,
+  defaultKind: MediaKind,
+  doc: DocumentLike,
+  url: string,
+  now: number,
+): MediaState | null {
+  const state = readVideoState(doc, url, now);
+  if (!state) return null;
+  const entity = findJsonLdEntity(doc);
+  const type = Array.isArray(entity?.['@type'])
+    ? entity['@type'].join(',')
+    : typeof entity?.['@type'] === 'string'
+      ? entity['@type']
+      : '';
+  const kind: MediaKind =
+    type.includes('TVEpisode') || state.kind === 'show' ? 'show' : defaultKind;
+  return { ...state, connectorId, kind };
+}

@@ -4,59 +4,72 @@
  * tokens and element/primitive rules live here; anything page-specific stays in the
  * component's own <style> block.
  *
- * The palette follows prefers-color-scheme so the extension matches the browser it runs in
- * instead of forcing a white popup on a dark browser.
+ * The Anodized Cover-Tint palette is dark-first; a `prefers-color-scheme: light` block
+ * provides full-contrast parity. The font stacks are local-only by design: MV3 and page
+ * CSPs block remote fonts, so the extension never phones home for type.
  */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
 
-  --bg: #ffffff;
-  --surface: #fbfbfd;
-  --surface-2: #f2f3f7;
-  --border: #e2e4ec;
-  --text: #1b1d25;
-  --muted: #6a6f80;
-  --accent: #5b5bd6;
-  --accent-soft: #ececfb;
-  --accent-text: #ffffff;
-  --ok: #1f8a5f;
-  --ok-soft: #e6f6ee;
-  --warn: #a06a00;
-  --warn-soft: #fff6e0;
-  --danger: #c02b3a;
-  --danger-soft: #fdecee;
+  --bg: #0b090d;
+  --surface: #141013;
+  --surface-2: #1e171b;
+  --border: rgba(255, 210, 222, 0.12);
+  --text: #f6eaed;
+  --muted: #a6959b;
+  --pill-bg: #f2d5da;
+  --pill-ink: #2a1419;
+  --accent: #f2d5da;
+  --accent-soft: rgba(242, 213, 218, 0.14);
+  --accent-text: #2a1419;
+  --ok: #34d399;
+  --ok-soft: rgba(52, 211, 153, 0.14);
+  --warn: #f5b971;
+  --warn-soft: rgba(245, 185, 113, 0.14);
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.14);
+
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 
   --radius: 10px;
   --radius-sm: 7px;
   --gap: 0.75rem;
-  --shadow: 0 1px 2px rgba(20, 22, 34, 0.06), 0 4px 12px rgba(20, 22, 34, 0.05);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 18px 40px -16px rgba(0, 0, 0, 0.55);
 
-  --font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font: 'Space Grotesk', 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  --mono:
+    'IBM Plex Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: light) {
   :root {
-    --bg: #16181f;
-    --surface: #1d2029;
-    --surface-2: #262a35;
-    --border: #343a48;
-    --text: #eceef4;
-    --muted: #9aa1b3;
-    --accent: #8b8bf5;
-    --accent-soft: #2b2b4d;
-    --accent-text: #10121a;
-    --ok: #4ecf9a;
-    --ok-soft: #1e3a2f;
-    --warn: #e0b060;
-    --warn-soft: #3a3020;
-    --danger: #f2848f;
-    --danger-soft: #3d2228;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+    color-scheme: light;
+
+    --bg: #f4f1ed;
+    --surface: #fbf9f6;
+    --surface-2: #ebe6df;
+    --border: rgba(28, 22, 24, 0.12);
+    --text: #1c1719;
+    --muted: #685b60;
+    --pill-bg: #362127;
+    --pill-ink: #faf5f6;
+    --accent: #7b3545;
+    --accent-soft: rgba(123, 53, 69, 0.1);
+    --accent-text: #faf5f6;
+    --ok: #137a54;
+    --ok-soft: rgba(19, 122, 84, 0.1);
+    --warn: #9a5d08;
+    --warn-soft: rgba(154, 93, 8, 0.12);
+    --danger: #be1e3a;
+    --danger-soft: rgba(190, 30, 58, 0.1);
+
+    --specular: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+
+    --shadow: 0 1px 2px rgba(28, 22, 24, 0.06), 0 18px 40px -16px rgba(28, 22, 24, 0.18);
   }
 }
-
 *,
 *::before,
 *::after {
@@ -111,11 +124,26 @@ code {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: var(--gap);
+  box-shadow: var(--specular), var(--shadow);
 }
 
 .muted {
   color: var(--muted);
   font-size: 0.8rem;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tabular digits for steppers, timestamps, counts, and status stamps. */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+.serif {
+  font-family: var(--font-serif);
 }
 
 .stack {
@@ -129,55 +157,6 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: var(--gap);
-}
-
-.badge {
-  display: inline-block;
-  border-radius: 999px;
-  padding: 0.05rem 0.45rem;
-  background: var(--surface-2);
-  color: var(--muted);
-  font-size: 0.72rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.badge.ok {
-  background: var(--ok-soft);
-  color: var(--ok);
-}
-
-.badge.warn {
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-
-.badge.danger {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.alert {
-  border-radius: var(--radius-sm);
-  padding: 0.5rem 0.65rem;
-  font-size: 0.8rem;
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-
-.alert.danger {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-/* A quiet placeholder rather than a bare sentence floating in whitespace. */
-.empty {
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-sm);
-  padding: 0.9rem;
-  text-align: center;
-  color: var(--muted);
-  font-size: 0.82rem;
 }
 
 /* ---------- controls ---------- */
@@ -293,4 +272,53 @@ label.field {
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+.badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.05rem 0.45rem;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.badge.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.badge.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.alert {
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.65rem;
+  font-size: 0.8rem;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.alert.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* A quiet, bordered placeholder: calm and centered, never dashed. */
+.empty {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.9rem;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.82rem;
 }

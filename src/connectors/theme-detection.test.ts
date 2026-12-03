@@ -40,6 +40,30 @@ describe('theme detection', () => {
     expect(isPsyPlayTheme({ doo_media: {} })).toBe(false);
     expect(isMadaraTheme({ doo_player: {}, psy_player: {} })).toBe(false);
   });
+
+  it('detects theme DOM markers in an MV3 isolated world where page globals are hidden', () => {
+    const madaraDoc: DocumentLike = {
+      title: 'Manga',
+      querySelector: (s: string) =>
+        s.includes('wp-manga') ? { getAttribute: () => null, textContent: '' } : null,
+      querySelectorAll: () => [],
+    };
+    const dooDoc: DocumentLike = {
+      title: 'Movie',
+      querySelector: (s: string) =>
+        s.includes('dooplay') ? { getAttribute: () => null, textContent: '' } : null,
+      querySelectorAll: () => [],
+    };
+    const psyDoc: DocumentLike = {
+      title: 'Movie',
+      querySelector: (s: string) =>
+        s.includes('psy-player') ? { getAttribute: () => null, textContent: '' } : null,
+      querySelectorAll: () => [],
+    };
+    expect(isMadaraTheme({}, madaraDoc)).toBe(true);
+    expect(isDooPlayTheme({}, dooDoc)).toBe(true);
+    expect(isPsyPlayTheme({}, psyDoc)).toBe(true);
+  });
 });
 
 describe('pickConnector and the template connectors', () => {

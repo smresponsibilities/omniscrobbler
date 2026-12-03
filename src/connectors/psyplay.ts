@@ -10,18 +10,21 @@ import { cmsGlobal, pageGlobals, type CmsMedia } from './cms-globals';
  * - Data attributes on player elements
  * - Standard HTML5 player elements
  *
- * This connector does NOT hardcode any domains — it targets the CMS template pattern.
+ * This connector does NOT hardcode any domains; it targets the CMS template pattern.
  */
 /**
  * The marker only a PsyPlay page carries: one of the theme's own globals, which are also the
  * values `read()` parses. See `isMadaraTheme` for why detection is by global rather than markup.
  */
-export function isPsyPlayTheme(globals: Record<string, unknown>): boolean {
-  return (
+export function isPsyPlayTheme(globals: Record<string, unknown>, doc?: DocumentLike): boolean {
+  if (
     globals.psy_media !== undefined ||
     globals.psy_player !== undefined ||
     globals.psy_data !== undefined
-  );
+  ) {
+    return true;
+  }
+  return Boolean(doc?.querySelector('.psy-player, #psy-player'));
 }
 
 export const psyplay: Connector = {
@@ -30,120 +33,25 @@ export const psyplay: Connector = {
   matches: [],
 
   read(): MediaState | null {
-    // Without the theme's globals this connector is a generic video read with a different id,
-    // so it must decline the page and leave it to the generic fallbacks (CS-061).
-    if (!isPsyPlayTheme(pageGlobals())) return null;
+    const doc = document as unknown as DocumentLike;
+    if (!isPsyPlayTheme(pageGlobals(), doc)) return null;
 
-    // Try global JS objects first
+    const state = readVideoState(doc, window.location.href, Date.now());
+    if (!state) return null;
+
+    state.connectorId = 'psyplay';
+
     const psyMedia = cmsGlobal<CmsMedia>('psy_media');
     const psyPlayer = cmsGlobal<CmsMedia>('psy_player');
     const psyData = cmsGlobal<CmsMedia>('psy_data');
-
-    // Check for movie/series data in psy_media
-    if (psyMedia) {
-      const title = psyMedia.title || psyMedia.name || psyMedia.movie_title;
-      const type = psyMedia.type || psyMedia.post_type || 'movie';
-
-      if (title) {
-        // Extract season/episode if present
-        let season: number | undefined;
-        let episode: number | undefined;
-
-        if (psyMedia.season_number) {
-          season = Number(psyMedia.season_number);
-        }
-        if (psyMedia.episode_number) {
-          episode = Number(psyMedia.episode_number);
-        }
-
-        // If no explicit season/episode, try to parse from title
-        if (season === undefined && episode === undefined) {
-          const seMatch = String(title).match(/[sS](\d+)\s*[eE](\d+)/);
-          if (seMatch) {
-            season = Number(seMatch[1]);
-            episode = Number(seMatch[2]);
-          }
-        }
-
-        return {
-          connectorId: 'psyplay',
-          kind: type === 'series' || type === 'tv' || type === 'show' ? 'show' : 'movie',
-          url: window.location.href,
-          rawTitle: String(title),
-          ...(season !== undefined ? { season } : {}),
-          ...(episode !== undefined ? { episode } : {}),
-          progress: 0,
-          paused: false,
-          capturedAt: Date.now(),
-        };
-      }
-    }
-
-    // Check for player info in psy_player
-    if (psyPlayer) {
-      const title = psyPlayer.title || psyPlayer.movie_title;
-      if (title) {
-        return {
-          connectorId: 'psyplay',
-          kind: 'movie',
-          url: window.location.href,
-          rawTitle: String(title),
-          progress: 0,
-          paused: false,
-          capturedAt: Date.now(),
-        };
-      }
-    }
-
-    // Check psy_data
-    if (psyData) {
-      const title = psyData.title || psyData.name;
-      if (title) {
-        return {
-          connectorId: 'psyplay',
-          kind: 'movie',
-          url: window.location.href,
-          rawTitle: String(title),
-          progress: 0,
-          paused: false,
-          capturedAt: Date.now(),
-        };
-      }
-    }
-
-    // Fallback: use DOM parsing with generic video state
-    const doc = document as unknown as DocumentLike;
-    const state = readVideoState(doc, window.location.href, Date.now());
-
-    if (!state) return null;
-
-    // Override connectorId
-    state.connectorId = 'psyplay';
-
-    // Try to extract from JSON-LD if present
-    const jsonLdScript = doc.querySelector('script[type="application/ld+json"]');
-    if (jsonLdScript) {
-      try {
-        const json = JSON.parse(jsonLdScript.textContent ?? '');
-        const entity = Array.isArray(json) ? json[0] : json;
-        if (entity && entity['@type']) {
-          const type = Array.isArray(entity['@type']) ? entity['@type'].join(',') : entity['@type'];
-
-          if (type.includes('Movie')) {
-            state.kind = 'movie';
-          } else if (type.includes('TVSeries') || type.includes('TVEpisode')) {
-            state.kind = 'show';
-            if (entity.seasonNumber) {
-              state.season = Number(entity.seasonNumber);
-            }
-            if (entity.episodeNumber) {
-              state.episode = Number(entity.episodeNumber);
-            }
-          }
-        }
-      } catch {
-        // Ignore JSON parsing errors
-      }
+    const source = psyMedia ?? psyPlayer ?? psyData;
+    if (source) {
+      const title = source.title || source.name || source.movie_title;
+      if (title) state.rawTitle = String(title);
+      const type = source.type || source.post_type;
+      if (type === 'series' || type === 'tv' || type === 'show') state.kind = 'show';
+      if (source.season_number) state.season = Number(source.season_number);
+      if (source.episode_number) state.episode = Number(source.episode_number);
     }
 
     return state;

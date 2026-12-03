@@ -1,4 +1,5 @@
 <script lang="ts">
+import { browser } from 'wxt/browser';
 import { onMount } from 'svelte';
 import { get, onLocalChange } from '../../core/storage';
 import {
@@ -9,7 +10,8 @@ import {
   filterHistoryByPeriod,
   newestFirst,
 } from '../../core/history';
-import { retryEvent } from '../../core/queue';
+import { isCancelledEvent, retryEvent } from '../../core/queue';
+import { thumbGradient } from '../../ui/cover-tint';
 import { formatRelativeTime, mediaLabel, statusLabel } from '../../ui/format';
 import type { ScrobbleEvent } from '../../types';
 
@@ -77,6 +79,8 @@ async function refresh() {
 
 async function retryOne(id: string) {
   await retryEvent(id);
+  // A manual retry should deliver now, not on the next alarm.
+  await browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => {});
   await refresh();
 }
 
@@ -92,11 +96,27 @@ async function removeAll() {
   await refresh();
 }
 
-function statusClass(status: ScrobbleEvent['status']): string {
-  if (status === 'sent') return 'ok';
-  if (status === 'failed') return 'danger';
-  if (status === 'queued' || status === 'needs-confirmation') return 'warn';
+function statusClass(entry: ScrobbleEvent): string {
+  if (entry.status === 'sent') return 'ok';
+  if (entry.status === 'failed') return isCancelledEvent(entry) ? 'void' : 'danger';
+  if (entry.status === 'queued' || entry.status === 'needs-confirmation') return 'warn';
   return '';
+}
+
+function statusText(entry: ScrobbleEvent): string {
+  if (entry.status === 'failed' && isCancelledEvent(entry)) return 'Void';
+  return statusLabel(entry.status);
+}
+
+function hasFilters(): boolean {
+  return Boolean(query.trim() || sinceDate || untilDate);
+}
+
+function clearFilters() {
+  query = '';
+  sinceDate = '';
+  untilDate = '';
+  page = 0;
 }
 
 onMount(() => {
@@ -114,7 +134,7 @@ onMount(() => {
     </span>
   </div>
 
-  <p class="alert">Deleting here is local only — it never un-scrobbles from a connected service.</p>
+  <p class="alert">Deleting here is local only; it never un-scrobbles from a connected service.</p>
 
   <div class="filters">
     <input
@@ -145,11 +165,19 @@ onMount(() => {
   </div>
 
   {#if filtered.length === 0}
-    <p class="empty">{query ? 'Nothing matches that filter.' : 'No scrobbles yet.'}</p>
+    <p class="empty">{hasFilters() ? 'Nothing matches that filter.' : 'No scrobbles yet.'}</p>
+    {#if hasFilters()}
+      <button class="ghost" onclick={clearFilters}>Clear filters</button>
+    {/if}
   {:else}
     <ul>
       {#each shown as entry (entry.id)}
         <li>
+          <span
+            class="hy-thumb"
+            style="background: {thumbGradient(entry.state.kind, entry.state.rawTitle)};"
+            aria-hidden="true"
+          ></span>
           <span class="main">
             <span class="title" title={entry.state.rawTitle}>{entry.state.rawTitle}</span>
             <span class="muted">
@@ -157,6 +185,9 @@ onMount(() => {
               {mediaLabel(entry.state) ?? entry.state.connectorId} ·
               {formatRelativeTime(entry.createdAt)}
             </span>
+            {#if entry.lastError && !isCancelledEvent(entry)}
+              <span class="muted error inline" title={entry.lastError}>{entry.lastError}</span>
+            {/if}
           </span>
           {#if editingId === entry.id}
             <span class="edit-inputs">
@@ -187,12 +218,9 @@ onMount(() => {
             {#if entry.corrected}
               <span class="badge ok">corrected</span>
             {:else}
-              <span class="badge {statusClass(entry.status)}">{statusLabel(entry.status)}</span>
+              <span class="badge {statusClass(entry)}">{statusText(entry)}</span>
             {/if}
-            {#if entry.lastError}
-              <span class="muted error" title={entry.lastError}>delivery failed</span>
-            {/if}
-            {#if entry.status === 'failed'}
+            {#if entry.status === 'failed' && !isCancelledEvent(entry)}
               <button
                 class="ghost retry-btn"
                 aria-label="Retry delivery for {entry.state.rawTitle}"
@@ -209,11 +237,19 @@ onMount(() => {
               Edit
             </button>
             <button
-              class="ghost"
+              class="ghost icon-btn"
               aria-label="Delete {entry.state.rawTitle}"
               onclick={() => removeOne(entry.id)}
             >
-              ✕
+              <svg viewBox="0 0 14 14" aria-hidden="true">
+                <path
+                  d="M2 3h10M5 3V2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1m2 0v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3m2 2v5m3-5v5"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                  stroke-linecap="round"
+                  fill="none"
+                />
+              </svg>
             </button>
           {/if}
         </li>
@@ -294,7 +330,29 @@ li {
   flex: 1;
 }
 
+.hy-thumb {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
 .title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge.void {
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
+.inline {
+  display: block;
+  max-width: 36rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -302,6 +360,21 @@ li {
 
 .error {
   color: var(--danger);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+
+.icon-btn svg {
+  width: 14px;
+  height: 14px;
+  display: block;
 }
 
 .retry-btn,

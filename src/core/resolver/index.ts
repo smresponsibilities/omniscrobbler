@@ -67,7 +67,7 @@ export async function resolveEvent(
     if (candidate.needsResolution === false) continue;
     if (!(await candidate.isConnected().catch(() => false))) continue;
     searcher = candidate;
-    break; // first connected supporting backend wins — fixed priority, not a setting
+    break; // first connected supporting backend wins; fixed priority, not a setting
   }
   if (!searcher) return { needsConfirmation: false };
 

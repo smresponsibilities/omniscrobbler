@@ -30,3 +30,34 @@ export async function logRegisteredSites(): Promise<void> {
   const scripts = await browser.scripting.getRegisteredContentScripts();
   console.log(`[omniscrobbler] ${scripts.length} registered site(s)`);
 }
+
+/**
+ * Re-register dynamic content scripts for every host permission Chrome preserved across an
+ * extension reload, update, or browser restart. Without this, Chrome keeps the host access
+ * badge ("Has access") while wiping `getRegisteredContentScripts()`, silently stopping all
+ * tracking until the user manually re-toggles every site.
+ */
+export async function reconcileSiteRegistrations(): Promise<{
+  restored: string[];
+  total: number;
+}> {
+  const [permissions, scripts] = await Promise.all([
+    browser.permissions.getAll(),
+    browser.scripting.getRegisteredContentScripts(),
+  ]);
+  const registeredIds = new Set(scripts.map((s) => s.id));
+  const restored: string[] = [];
+
+  for (const origin of permissions.origins ?? []) {
+    if (registeredIds.has(origin)) continue;
+    try {
+      await registerSite(origin);
+      registeredIds.add(origin);
+      restored.push(origin);
+    } catch {
+      // One invalid or unsupported stored origin must not block restoring the rest.
+    }
+  }
+
+  return { restored, total: registeredIds.size };
+}
