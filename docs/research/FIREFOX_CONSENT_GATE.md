@@ -16,3 +16,7 @@ Local history needs no external transmission. Candidate optional categories: aut
 - Review and correct PRIVACY.md against actual code (storage.local is not guaranteed encrypted, legacy password and OOB flows exist, optional AI/community and custom endpoints need explicit disclosure). DEF-007/008/022 remain open.
 
 This first commit adds candidate manifest metadata and a built Firefox lint gate; it does not claim runtime consent enforcement. Keep DEF-004 open and the PR unmerged until the relevant requirements are implemented and checked. No fake declaration of no optional data transmission and no store approval claim.
+
+## Initial CI evidence
+
+[Run 47227782247](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47227782247) passed all existing gates (758 tests across 71 files) and web-ext lint with 0 errors, 0 notices, 2 warnings. The Android minimum-version warning requires 142 rather than inheriting desktop 140; add an explicit minimum without claiming Android support. The generated content-script bundle also triggered UNSAFE_VAR_ASSIGNMENT for innerHTML; trace the assignment to source and review its sanitization under DEF-025/026 (do not suppress). No runtime consent or store submission was verified.

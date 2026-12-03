@@ -23,6 +23,9 @@ export default defineConfig({
           optional: ['authenticationInfo', 'browsingActivity', 'websiteActivity', 'websiteContent'],
         },
       },
+      gecko_android: {
+        strict_min_version: '142.0',
+      },
     },
   },
 });
