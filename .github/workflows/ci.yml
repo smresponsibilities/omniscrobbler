@@ -39,4 +39,4 @@ jobs:
                   print(f"{warning['file']}:{warning['line']}:{col}")
                   print(line[max(0, col - 350):col + 350])
           PY
-          grep -n -A 12 -B 8 'function from_html' node_modules/svelte/src/internal/client/dom/template.js || true
+          grep -n -A 12 -B 8 -e 'function from_html' -e 'function create_fragment_from_html' node_modules/svelte/src/internal/client/dom/template.js || true

@@ -1323,6 +1323,9 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
 #### CS-093: Storage, manifest and security foundation
 
 - [ ] DEF-004: verify Gecko ID status, consent declaration, manifest/source package validation.
+  Runtime consent implementation and native Firefox 161.0 fixture verified; see
+  [consent gate](research/FIREFOX_CONSENT_GATE.md). Owner AMO identity confirmation and
+  final release package/privacy review remain human release gates.
 - [ ] DEF-005: cross-context mutation ownership, short locks and settings writers.
 - [ ] DEF-006: clone-safe storage fakes and regression tests.
 - [ ] DEF-007: endpoint policy, timeout, credential migration and connect/test validation.
