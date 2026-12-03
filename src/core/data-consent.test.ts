@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDataConsent, consentCategories } from './data-consent';
+import type { Backend, ScrobbleEvent } from '../types';
 
 function setup(firefox = true) {
   let granted: string[] = [];
@@ -98,5 +99,90 @@ describe('guarded transport', () => {
     expect(transport).toHaveBeenCalledTimes(1);
     expect(api.getAll).not.toHaveBeenCalled();
     expect(api.contains).not.toHaveBeenCalled();
+  });
+});
+
+describe('consent and persisted queue', () => {
+  afterEach(() => {
+    vi.doUnmock('wxt/browser');
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('holds revoked destinations without consuming attempts or repeating approved deliveries', async () => {
+    const { api, consent, revoke } = setup();
+    const event: ScrobbleEvent = {
+      id: 'consent-test',
+      state: {
+        connectorId: 'generic-video',
+        kind: 'movie',
+        url: 'https://example.com/watch',
+        rawTitle: 'Fixture',
+        progress: 1,
+        paused: false,
+        capturedAt: 1,
+      },
+      createdAt: 1,
+      status: 'queued',
+      attempts: 0,
+      delivered: {},
+    };
+    const store: Record<string, unknown> = {
+      queue: [event],
+      history: [event],
+      'backends:trakt': { accessToken: 'fixture-only' },
+    };
+    vi.stubEnv('BROWSER', 'firefox');
+    vi.doMock('wxt/browser', () => ({
+      browser: {
+        permissions: api,
+        storage: {
+          local: {
+            async get(key: string) {
+              return structuredClone({ [key]: store[key] });
+            },
+            async set(values: Record<string, unknown>) {
+              Object.assign(store, structuredClone(values));
+            },
+          },
+        },
+      },
+    }));
+    vi.resetModules();
+    const { drain } = await import('./queue');
+    const sendTracker = vi.fn(async () => {});
+    const sendWebhook = vi.fn(async () => {});
+    const disconnect = vi.fn(async () => {});
+    function backend(id: string, scrobble: Backend['scrobble']): Backend {
+      return {
+        id,
+        supports: ['movie'],
+        isConnected: async () => true,
+        connect: async () => {},
+        disconnect,
+        search: async () => [],
+        scrobble,
+      };
+    }
+    const candidates = [backend('trakt', sendTracker), backend('webhook', sendWebhook)];
+    await consent.request('tracker');
+    await drain(candidates);
+    expect(sendTracker).toHaveBeenCalledTimes(1);
+    expect(sendWebhook).not.toHaveBeenCalled();
+    expect(store.queue).toEqual([expect.objectContaining({ delivered: { trakt: 'ok' } })]);
+    revoke();
+    for (let i = 0; i < 8; i++) await drain(candidates, i * 300_000);
+    expect(sendTracker).toHaveBeenCalledTimes(1);
+    expect(sendWebhook).not.toHaveBeenCalled();
+    expect(disconnect).not.toHaveBeenCalled();
+    expect(store['backends:trakt']).toEqual({ accessToken: 'fixture-only' });
+    expect(store.queue).toEqual([
+      expect.objectContaining({ attempts: 0, status: 'queued', delivered: { trakt: 'ok' } }),
+    ]);
+    await consent.request('webhook');
+    await drain(candidates);
+    expect(sendTracker).toHaveBeenCalledTimes(1);
+    expect(sendWebhook).toHaveBeenCalledTimes(1);
+    expect(store.queue).toEqual([]);
   });
 });
