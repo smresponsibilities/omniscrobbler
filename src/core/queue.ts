@@ -1,3 +1,4 @@
+import { ConsentRequiredError, hasDataConsent } from './data-consent';
 import { get, update } from './storage';
 import type { Backend, ScrobbleEvent } from '../types';
 
@@ -207,11 +208,14 @@ export async function drain(
     for (const backend of supporting) {
       const prior = event.delivered[backend.id];
       if (prior === 'ok' || prior === 'failed') continue;
-      attempted = true;
+      if (!(await hasDataConsent(backend.id === 'webhook' ? 'webhook' : 'tracker'))) continue;
       try {
         await backend.scrobble(event);
+        attempted = true;
         event.delivered[backend.id] = 'ok';
       } catch (error) {
+        if (error instanceof ConsentRequiredError) continue;
+        attempted = true;
         const http = error instanceof HttpError ? error : undefined;
         if (http && (http.status === 401 || http.status === 403)) {
           // Credentials are dead for this backend: stop retrying it entirely. Disconnect

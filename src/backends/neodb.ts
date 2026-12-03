@@ -1,3 +1,4 @@
+import { consentFetch } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { get, set } from '../core/storage';
 import { HttpError } from '../core/queue';
@@ -21,7 +22,7 @@ export function createNeoDB(
     openTab?: (url: string) => Promise<void>;
   } = {},
 ) {
-  const doFetch = deps.fetchImpl ?? fetch;
+  const doFetch = consentFetch('tracker', deps.fetchImpl);
 
   async function getApp(instanceUrl: string): Promise<NeoDBApp> {
     // The key contains the instance URL, so no narrowing key pattern can type it: the caller

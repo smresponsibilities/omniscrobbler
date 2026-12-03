@@ -1,3 +1,4 @@
+import { consentFetch, requireDataConsent } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { appConfig } from '../../app.config';
 import { get, set } from '../core/storage';
@@ -43,7 +44,7 @@ async function tokens(): Promise<SimklTokens | undefined> {
 }
 
 export function createSimkl(deps: Partial<SimklDeps> = {}) {
-  const doFetch = deps.fetchImpl ?? fetch;
+  const doFetch = consentFetch('tracker', deps.fetchImpl);
   const launchFlow =
     deps.launchWebAuthFlowImpl ?? ((options) => browser.identity.launchWebAuthFlow(options));
   const now = deps.nowImpl ?? Date.now;
@@ -82,6 +83,7 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
         `&code_challenge_method=S256` +
         `&state=${encodeURIComponent(state)}`;
 
+      await requireDataConsent('tracker');
       const finalUrl = await launchFlow({ url: authorizeUrl, interactive: true });
       // launchWebAuthFlow resolves with undefined when the user closes the window.
       if (!finalUrl) throw new Error('Authorization was cancelled before it completed.');

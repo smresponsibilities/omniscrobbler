@@ -1,3 +1,4 @@
+import { consentFetch } from '../data-consent';
 import { get } from '../storage';
 import type { ResolvedMedia } from '../../types';
 
@@ -96,7 +97,7 @@ export async function rankCandidate(
   const config = deps.config ?? (await llmConfig());
   if (!config) return undefined;
 
-  const doFetch = deps.fetch ?? fetch;
+  const doFetch = consentFetch('llm', deps.fetch);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {

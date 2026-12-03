@@ -1,3 +1,4 @@
+import { consentFetch } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { get, set } from '../core/storage';
 import { HttpError } from '../core/queue';
@@ -17,7 +18,7 @@ export function createKOSync(
     fetchImpl?: (url: string | URL, init?: RequestInit) => Promise<Response>;
   } = {},
 ): Backend {
-  const doFetch = deps.fetchImpl ?? fetch;
+  const doFetch = consentFetch('tracker', deps.fetchImpl);
 
   async function getConfig(): Promise<KOSyncConfig | undefined> {
     return (await get(KOSYNC_CONFIG_KEY)) as KOSyncConfig | undefined;
