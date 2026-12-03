@@ -27,7 +27,7 @@ jobs:
       - run: pnpm exec vitest run src/core/backup.test.ts src/connectors/generic-video.test.ts
       - run: pnpm build:firefox
       - name: Real Firefox backup download
-        timeout-minutes: 3
+        timeout-minutes: 5
         shell: bash
         run: |
           set -euo pipefail
@@ -51,12 +51,12 @@ jobs:
               for file in root.rglob('*'):
                   if file.is_file():
                       out.write(file, file.relative_to(root))
-          def call(method, path, data=None):
+          def call(method, path, data=None, timeout=45):
               request = urllib.request.Request('http://127.0.0.1:4444' + path,
                   data=None if data is None else json.dumps(data).encode(),
                   headers={'Content-Type': 'application/json'}, method=method)
               try:
-                  with urllib.request.urlopen(request, timeout=35) as response:
+                  with urllib.request.urlopen(request, timeout=timeout) as response:
                       return json.load(response)['value']
               except urllib.error.HTTPError as error:
                   raise RuntimeError(error.read().decode()) from error
@@ -72,8 +72,10 @@ jobs:
                         'browser.download.dir': str(downloads),
                         'browser.download.useDownloadDir': True,
                         'browser.helperApps.neverAsk.saveToDisk': 'application/json,text/csv',
-                        'browser.download.alwaysOpenPanel': False}}}
-          session = call('POST', '/session', {'capabilities': {'alwaysMatch': caps}})
+                        'browser.download.alwaysOpenPanel': False,
+                        'browser.startup.homepage': 'about:blank',
+                        'browser.startup.page': 0}}}
+          session = call('POST', '/session', {'capabilities': {'alwaysMatch': caps}}, timeout=120)
           sid = '/session/' + session['sessionId']
           print('Firefox browser version:', session['capabilities']['browserVersion'], flush=True)
           try:

@@ -450,7 +450,10 @@ describe('CS-092b skeptical boundary checks', () => {
 
   it.each([
     ['https://notyoutube.com/watch?v=abcdefghijk', 'https://notyoutube.com/watch'],
-    ['https://youtube.com.example.com/watch?v=abcdefghijk', 'https://youtube.com.example.com/watch'],
+    [
+      'https://youtube.com.example.com/watch?v=abcdefghijk',
+      'https://youtube.com.example.com/watch',
+    ],
     ['https://www.youtube.com/watch?v=too-short', 'https://www.youtube.com/watch'],
     ['https://www.youtube.com/watch?v=abcdefghijk&v=12345678901', 'https://www.youtube.com/watch'],
     ['https://www.youtube.com/account?v=abcdefghijk', 'https://www.youtube.com/account'],
