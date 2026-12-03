@@ -1,5 +1,9 @@
 # Competitive and category roadmap
 
+**Research evidence:** [Source dossier](research/EVIDENCE_DOSSIER.md) and
+[verification matrix](research/DESKTOP_VERIFICATION_MATRIX.md). Claims of support require the
+corresponding validation gate, not merely a source link.
+
 Research date: 2026-12-04. This supersedes the exclusivity conclusion in RESEARCH.md, not its historical project catalog. Sources are public documentation and listings, not installed-app tests. A missing claim is unknown, not proof a feature is absent. No competitor source code or assets should be copied. Feature parity is a research backlog, not a promise to ship every item.
 
 ## Desktop expansion

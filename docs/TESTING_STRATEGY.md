@@ -1,5 +1,9 @@
 # Testing strategy and audit
 
+**Research evidence:** [Source dossier](research/EVIDENCE_DOSSIER.md) and
+[verification matrix](research/DESKTOP_VERIFICATION_MATRIX.md). Claims of support require the
+corresponding validation gate, not merely a source link.
+
 Audit of the current default branch: 2026-12-04. Unit and component isolation is intentional; it
 prevents shared state and makes failures reproducible. It is not a substitute for user journeys.
 

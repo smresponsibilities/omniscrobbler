@@ -1,5 +1,9 @@
 # Local ledger and private knowledge graph
 
+**Research evidence:** [Source dossier](research/EVIDENCE_DOSSIER.md) and
+[verification matrix](research/DESKTOP_VERIFICATION_MATRIX.md). Claims of support require the
+corresponding validation gate, not merely a source link.
+
 Status: proposed architecture, not a shipped feature. Builds on the [competitive roadmap](COMPETITIVE_ROADMAP.md).
 Keep the current local-first and opt-in privacy rules. No graph database, hosted account, automatic
 recommendation service or remote inference is required.
