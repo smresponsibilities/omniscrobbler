@@ -5,29 +5,9 @@ const { localStore, sessionStore } = vi.hoisted(() => ({
   sessionStore: new Map<string, unknown>(),
 }));
 
-vi.mock('wxt/browser', () => ({
+vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: {
-      local: {
-        async get(key: string) {
-          return localStore.has(key) ? { [key]: localStore.get(key) } : {};
-        },
-        async set(entries: Record<string, unknown>) {
-          for (const [key, value] of Object.entries(entries)) localStore.set(key, value);
-        },
-      },
-      session: {
-        async get(key: string) {
-          return sessionStore.has(key) ? { [key]: sessionStore.get(key) } : {};
-        },
-        async set(entries: Record<string, unknown>) {
-          for (const [key, value] of Object.entries(entries)) sessionStore.set(key, value);
-        },
-        async remove(key: string) {
-          sessionStore.delete(key);
-        },
-      },
-    },
+    storage: (await import('../test/fake-storage')).fakeStorage(localStore, { session: sessionStore }),
   },
 }));
 

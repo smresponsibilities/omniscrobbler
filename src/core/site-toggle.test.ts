@@ -11,16 +11,9 @@ const { registered, granted, registerCalls, unregisterCalls, executeCalls, openT
     store: new Map<string, unknown>(),
   }));
 
-vi.mock('wxt/browser', () => ({
+vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: {
-      local: {
-        async get(key: string | null) {
-          if (key === null) return Object.fromEntries(store);
-          return store.has(key) ? { [key]: store.get(key) } : {};
-        },
-      },
-    },
+    storage: (await import('../test/fake-storage')).fakeStorage(store),
     tabs: {
       async query(queryInfo: { url?: string | string[] }) {
         const patterns = Array.isArray(queryInfo.url)

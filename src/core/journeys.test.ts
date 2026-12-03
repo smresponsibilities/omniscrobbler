@@ -4,29 +4,9 @@ import type { Backend, MediaState, ScrobbleEvent } from '../types';
 const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
 
 // Storage is a serialization boundary, not a shared object reference.
-vi.mock('wxt/browser', () => ({
+vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: {
-      local: {
-        async get(keys: string | string[] | null) {
-          const names =
-            keys === null ? [...store.keys()] : typeof keys === 'string' ? [keys] : keys;
-          return Object.fromEntries(
-            names
-              .filter((key) => store.has(key))
-              .map((key) => [key, structuredClone(store.get(key))]),
-          );
-        },
-        async set(entries: Record<string, unknown>) {
-          for (const [key, value] of Object.entries(entries)) {
-            store.set(key, structuredClone(value));
-          }
-        },
-        async remove(key: string) {
-          store.delete(key);
-        },
-      },
-    },
+    storage: (await import('../test/fake-storage')).fakeStorage(store),
   },
 }));
 

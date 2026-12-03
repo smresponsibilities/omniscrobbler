@@ -6,38 +6,9 @@ const { store, localChangeListeners } = vi.hoisted(() => ({
   localChangeListeners: new Set<(changes: Record<string, unknown>, area: string) => void>(),
 }));
 
-vi.mock('wxt/browser', () => ({
+vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: {
-      local: {
-        async get(key: string | string[]) {
-          if (Array.isArray(key)) {
-            const out: Record<string, unknown> = {};
-            for (const k of key) {
-              if (store.has(k)) out[k] = store.get(k);
-            }
-            return out;
-          }
-          return store.has(key) ? { [key]: store.get(key) } : {};
-        },
-        async set(entries: Record<string, unknown>) {
-          for (const [key, value] of Object.entries(entries)) {
-            store.set(key, value);
-          }
-        },
-        async remove(key: string) {
-          store.delete(key);
-        },
-      },
-      onChanged: {
-        addListener: (listener: (changes: Record<string, unknown>, area: string) => void) => {
-          localChangeListeners.add(listener);
-        },
-        removeListener: (listener: (changes: Record<string, unknown>, area: string) => void) => {
-          localChangeListeners.delete(listener);
-        },
-      },
-    },
+    storage: (await import('../test/fake-storage')).fakeStorage(store, { listeners: localChangeListeners }),
   },
 }));
 
@@ -138,7 +109,7 @@ describe('storage wrapper', () => {
 
     await update('queue', (current) => current ?? []);
     expect(setSpy).not.toHaveBeenCalled();
-    expect(await get('queue')).toBe(original);
+    expect(await get('queue')).toEqual(original);
   });
 });
 
