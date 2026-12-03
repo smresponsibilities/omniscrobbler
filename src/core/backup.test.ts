@@ -3,7 +3,7 @@ import type { BackupFile } from './backup';
 
 const { store, failWrite } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
-  failWrite: { value: false },
+  failWrite: { value: undefined as unknown },
 }));
 
 vi.mock('wxt/browser', () => ({
@@ -22,7 +22,7 @@ vi.mock('wxt/browser', () => ({
           return store.has(key) ? { [key]: structuredClone(store.get(key)) } : {};
         },
         async set(entries: Record<string, unknown>) {
-          if (failWrite.value) throw new Error('QUOTA_BYTES quota exceeded');
+          if (failWrite.value !== undefined) throw failWrite.value;
           for (const [key, value] of Object.entries(entries)) {
             store.set(key, structuredClone(value));
           }
@@ -67,7 +67,7 @@ function seed() {
 
 beforeEach(() => {
   store.clear();
-  failWrite.value = false;
+  failWrite.value = undefined;
 });
 
 describe('exportStore', () => {
@@ -424,11 +424,90 @@ describe('CS-092b backup boundaries', () => {
   it('reports a storage quota rejection without changing existing history', async () => {
     const local = event({ id: 'local' });
     store.set('history', [local]);
-    failWrite.value = true;
+    failWrite.value = new Error('QUOTA_BYTES quota exceeded');
     await expect(
       importStore({ version: 2, exportedAt: 10, store: { history: [event()] } }),
     ).rejects.toThrow(/not enough storage/i);
     expect(store.get('history')).toEqual([local]);
     expect(store.has('queue')).toBe(false);
+  });
+});
+
+describe('CS-092b skeptical boundary checks', () => {
+  it.each(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'])(
+    'preserves only a validated video ID on %s',
+    async (host) => {
+      const url = `https://${host}/watch?v=abcdefghijk&token=secret#private`;
+      store.set('history', [event({ state: { ...event().state, url } })]);
+      const backup = await exportStore();
+      expect(backup.store.history).toEqual([
+        expect.objectContaining({
+          state: expect.objectContaining({ url: `https://${host}/watch?v=abcdefghijk` }),
+        }),
+      ]);
+    },
+  );
+
+  it.each([
+    ['https://notyoutube.com/watch?v=abcdefghijk', 'https://notyoutube.com/watch'],
+    ['https://youtube.com.example.com/watch?v=abcdefghijk', 'https://youtube.com.example.com/watch'],
+    ['https://www.youtube.com/watch?v=too-short', 'https://www.youtube.com/watch'],
+    ['https://www.youtube.com/watch?v=abcdefghijk&v=12345678901', 'https://www.youtube.com/watch'],
+    ['https://www.youtube.com/account?v=abcdefghijk', 'https://www.youtube.com/account'],
+  ])('strips unreviewed query identity from %s', async (url, expected) => {
+    store.set('history', [event({ state: { ...event().state, url } })]);
+    const backup = await exportStore();
+    expect(backup.store.history).toEqual([
+      expect.objectContaining({ state: expect.objectContaining({ url: expected }) }),
+    ]);
+  });
+
+  it('counts UTF-8 bytes, not JavaScript string length, before a history write', async () => {
+    const local = event({ id: 'local' });
+    store.set('history', [local]);
+    const history = Array.from({ length: 1000 }, (_, i) =>
+      event({ id: String(i), state: { ...event().state, rawTitle: '漫画'.repeat(2048) } }),
+    );
+    const serialized = JSON.stringify(history);
+    expect(serialized.length).toBeLessThan(8 * 1024 * 1024);
+    expect(new TextEncoder().encode(serialized).byteLength).toBeGreaterThan(8 * 1024 * 1024);
+    await expect(importStore({ version: 2, exportedAt: 10, store: { history } })).rejects.toThrow(
+      /storage budget/i,
+    );
+    expect(store.get('history')).toEqual([local]);
+  });
+
+  it.each([
+    new Error('QUOTA_BYTES quota exceeded'),
+    new DOMException('Storage full', 'QuotaExceededError'),
+    { name: 'NS_ERROR_DOM_QUOTA_REACHED', message: 'Storage full' },
+    'NS_ERROR_DOM_QUOTA_REACHED',
+  ])('normalizes quota failure %s without writing history', async (failure) => {
+    const local = event({ id: 'local' });
+    store.set('history', [local]);
+    failWrite.value = failure;
+    await expect(
+      importStore({ version: 2, exportedAt: 10, store: { history: [event()] } }),
+    ).rejects.toThrow(/not enough storage/i);
+    expect(store.get('history')).toEqual([local]);
+  });
+
+  it('bounds combined legacy history and queue before inspecting any records', async () => {
+    const invalid = {
+      get id() {
+        throw new Error('Record must not be inspected');
+      },
+    };
+    await expect(
+      importStore({
+        version: 1,
+        exportedAt: 10,
+        store: {
+          history: Array.from({ length: 12500 }, () => invalid),
+          queue: Array.from({ length: 12501 }, () => invalid),
+        },
+      }),
+    ).rejects.toThrow(/record limit/i);
+    expect(store.has('history')).toBe(false);
   });
 });

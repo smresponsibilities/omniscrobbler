@@ -56,8 +56,11 @@ function safeUrl(value: unknown): string | undefined {
     const base = url.origin + url.pathname;
     const videoId = url.searchParams.get('v');
     if (
-      (url.hostname === 'youtube.com' || url.hostname === 'www.youtube.com') &&
+      ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(
+        url.hostname,
+      ) &&
       url.pathname === '/watch' &&
+      url.searchParams.getAll('v').length === 1 &&
       videoId &&
       /^[A-Za-z0-9_-]{11}$/.test(videoId)
     ) {
@@ -315,7 +318,9 @@ export async function importStore(backup: BackupFile): Promise<ImportResult> {
       const merged = [...map.values()].sort((a, b) => a.createdAt - b.createdAt);
       const retained = capHistory(merged);
       if (jsonBytes(retained) > MAX_HISTORY_BYTES) {
-        throw new Error('Imported history exceeds the 8 MiB storage budget. Keep the original file.');
+        throw new Error(
+          'Imported history exceeds the 8 MiB storage budget. Keep the original file.',
+        );
       }
       const localIds = new Set(local.map((event) => event.id));
       result.added = retained.filter((event) => !localIds.has(event.id)).length;
@@ -323,8 +328,14 @@ export async function importStore(backup: BackupFile): Promise<ImportResult> {
       return retained;
     });
   } catch (cause) {
-    const quotaError =
-      cause instanceof Error && (cause.name === 'QuotaExceededError' || /quota/i.test(cause.message));
+    const name = isRecord(cause) && typeof cause.name === 'string' ? cause.name : '';
+    const message =
+      typeof cause === 'string'
+        ? cause
+        : isRecord(cause) && typeof cause.message === 'string'
+          ? cause.message
+          : '';
+    const quotaError = /quota/i.test(name) || /quota/i.test(message);
     if (quotaError) {
       throw new Error('Not enough storage to import this backup. Keep the original file.');
     }
