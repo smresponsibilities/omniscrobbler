@@ -1,0 +1,27 @@
+name: CS-092b format and regression probe
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cs-092b-probe.yml'
+      - 'src/core/backup.ts'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Format diff
+        run: |
+          pnpm exec prettier --write src/core/backup.ts
+          git diff -- src/core/backup.ts
+      - run: pnpm check
+      - run: pnpm exec vitest run src/core/backup.test.ts src/connectors/generic-video.test.ts
