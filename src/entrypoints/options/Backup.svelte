@@ -113,15 +113,10 @@ async function clearDebugLogs() {
 
 <section class="card">
   <h2>Backup</h2>
-  <p class="muted">
-    Your history lives in this browser only. Export it to move machines, or import a file to merge it
-    back; entries are matched by id, so importing twice changes nothing the second time and a local
-    entry with the same id is never overwritten. The JSON file contains history only, including
-    unsent items. It excludes connection settings and credentials; reconnect services separately.
-    Imported history is never queued automatically. Source URL queries are removed, but titles and
-    paths may still be private. Keep the original archive; only the newest 5,000 entries fit in the
-    current local history. CSV is intended for spreadsheets.
-  </p>
+  <p class="muted">JSON exports include history, not credentials or settings.</p>
+  <p class="muted">Imports merge by id and never queue delivery. Reconnect accounts separately.</p>
+  <p class="muted">URLs lose query strings; titles and paths may still be private.</p>
+  <p class="muted">Keep your archive. Local history retains only the newest 5,000 entries.</p>
 
   <div class="actions">
     <button class="primary" disabled={busy} onclick={downloadBackup}>Export as JSON</button>
