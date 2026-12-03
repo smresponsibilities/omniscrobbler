@@ -1,5 +1,7 @@
 # Plan — OmniScrobbler
 
+**Current post-foundation roadmap:** [Competitive and category roadmap](COMPETITIVE_ROADMAP.md). Its reliability gates and category pilots supersede the older optional-phase list below.
+
 Sequencing and exit criteria. The executable form of this plan is [TICKETS.md](TICKETS.md);
 this file explains why the phases are ordered the way they are, and when to stop.
 

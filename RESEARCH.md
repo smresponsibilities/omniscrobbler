@@ -27,6 +27,8 @@ Its browser-world music equivalent: **web-scrobbler/web-scrobbler** (~3,021★) 
 
 ## Part 2 — Executive summary / gap analysis
 
+**2026-12-04 update:** The historical exclusivity claim below is superseded. WatchTrail, TMSync and other overlapping products exist. See [Competitive and category roadmap](docs/COMPETITIVE_ROADMAP.md) for current evidence and proposed work. The full combination has not been proven unique.
+
 | Niche | Coverage | Verdict |
 |---|---|---|
 | Music scrobbling (web) | Saturated (Web Scrobbler) | Don't touch |

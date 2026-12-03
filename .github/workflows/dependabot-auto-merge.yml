@@ -1,0 +1,106 @@
+name: dependabot auto-merge
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+# Never check out or execute code from the PR in this privileged workflow.
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+concurrency:
+  group: dependabot-merge-master
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify exact tested Dependabot revision and merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          run=$(jq -c '.workflow_run' "$GITHUB_EVENT_PATH")
+          if ! jq -e '
+            .path == ".github/workflows/ci.yml" and
+            .event == "pull_request" and .conclusion == "success" and
+            (.pull_requests | length == 1) and
+            .pull_requests[0].base.ref == "master" and
+            .pull_requests[0].head.sha == .head_sha
+          ' <<< "$run" >/dev/null; then
+            echo "Not an unambiguous successful master PR check."
+            exit 0
+          fi
+
+          number=$(jq -r '.pull_requests[0].number' <<< "$run")
+          tested_head=$(jq -r '.head_sha' <<< "$run")
+          tested_base=$(jq -r '.pull_requests[0].base.sha' <<< "$run")
+          run_id=$(jq -r '.id' <<< "$run")
+          attempt=$(jq -r '.run_attempt' <<< "$run")
+          [[ "$number" =~ ^[0-9]+$ && "$run_id" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]]
+          [[ "$tested_head" =~ ^[0-9a-f]{40}$ && "$tested_base" =~ ^[0-9a-f]{40}$ ]]
+
+          pr=$(gh api "repos/$REPO/pulls/$number")
+          if ! jq -e --arg repo "$REPO" --arg head "$tested_head" '
+            .state == "open" and .draft == false and
+            .user.login == "dependabot[bot]" and .user.type == "Bot" and
+            .head.repo.full_name == $repo and .base.repo.full_name == $repo and
+            .base.ref == "master" and .head.sha == $head and
+            (.head.ref | startswith("dependabot/"))
+          ' <<< "$pr" >/dev/null; then
+            echo "Not an eligible current Dependabot PR."
+            exit 0
+          fi
+
+          # A newer base needs a new CI run. Do not merge a stale green result.
+          current_base=$(gh api "repos/$REPO/git/ref/heads/master" --jq '.object.sha')
+          if [[ "$current_base" != "$tested_base" ]]; then
+            echo "Base changed after CI; Dependabot must rebase and run CI again."
+            exit 0
+          fi
+
+          jobs=$(gh api "repos/$REPO/actions/runs/$run_id/attempts/$attempt/jobs?per_page=100")
+          jq -e '
+            [.jobs[] | select(.name == "check" and .conclusion == "success")] |
+            length == 1 and (
+              .[0].steps | map(select(.conclusion == "success") | .name) |
+              . as $passed |
+              ["Run pnpm install --frozen-lockfile", "Run pnpm lint", "Run pnpm check",
+               "Run pnpm test", "Run pnpm build", "Run pnpm build:firefox"] |
+              all(. as $step | $passed | index($step) != null)
+            )
+          ' <<< "$jobs" >/dev/null
+
+          # Only dependency manifests and existing CI/release action version updates.
+          files=$(gh api --paginate --slurp "repos/$REPO/pulls/$number/files?per_page=100")
+          jq -e '
+            add | length > 0 and all(.[];
+              .status == "modified" and (
+                .filename == "package.json" or .filename == "pnpm-lock.yaml" or
+                ((.filename == ".github/workflows/ci.yml" or
+                  .filename == ".github/workflows/release.yml") and
+                  (.patch // "" | length > 0) and
+                  (.patch | split("\n") | map(select(
+                    (startswith("+") or startswith("-")) and
+                    (startswith("+++") or startswith("---") | not)
+                  )) | length > 0 and all(.[];
+                    test("^[+-] +(- )?uses: [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+ *$")
+                  )))
+              )
+            )
+          ' <<< "$files" >/dev/null
+
+          # The merge API also rejects a changed PR head. Branch protection with
+          # strict required checks is recommended to close the remaining base race.
+          [[ "$(gh api "repos/$REPO/git/ref/heads/master" --jq '.object.sha')" == "$tested_base" ]]
+          gh api --method PUT "repos/$REPO/pulls/$number/merge" \
+            -f sha="$tested_head" -f merge_method=merge | jq -e '.merged == true'
