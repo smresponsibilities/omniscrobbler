@@ -1270,3 +1270,14 @@ files, do, acceptance.
 
 
 
+### CS-090: Expand preloaded site catalog to 183 sites
+- [x] **Est:** 8
+- **Goal:** Grow `SITE_CATALOG` from 47 to 183 curated sites across all six categories
+  (user-requested over three rounds; the final round targeted "the most popular" sites).
+- **Files:** `src/core/site-catalog.ts`, `CHANGELOG.md`
+- **Do:** Keep `*://host/*` origin patterns only, unique kebab-case ids, `connectorType:
+  'generic'` for everything without a bespoke connector. Batch-verify candidate domains over
+  HTTP before adding; add a small set of famous geo-blocked domains (CN/RU/JP) on name
+  recognition with a changelog note.
+- **Acceptance:** catalog test passes (six non-empty categories, every built-in connector
+  listed, pattern shape enforced); `pnpm lint && pnpm check && pnpm test && pnpm build` clean.
