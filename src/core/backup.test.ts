@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackupFile } from './backup';
 
-const { store } = vi.hoisted(() => ({
+const { store, failWrite } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
+  failWrite: { value: false },
 }));
 
 vi.mock('wxt/browser', () => ({
@@ -21,6 +22,7 @@ vi.mock('wxt/browser', () => ({
           return store.has(key) ? { [key]: structuredClone(store.get(key)) } : {};
         },
         async set(entries: Record<string, unknown>) {
+          if (failWrite.value) throw new Error('QUOTA_BYTES quota exceeded');
           for (const [key, value] of Object.entries(entries)) {
             store.set(key, structuredClone(value));
           }
@@ -63,7 +65,10 @@ function seed() {
   store.set('settings', { theme: 'dark', llmApiKey: 'private-key' });
 }
 
-beforeEach(() => store.clear());
+beforeEach(() => {
+  store.clear();
+  failWrite.value = false;
+});
 
 describe('exportStore', () => {
   it('exports only portable history with a version field', async () => {
@@ -320,4 +325,110 @@ describe('portable backup safety', () => {
       expect(toCsv([event({ state: { ...event().state, rawTitle } })])).toContain(`,'${rawTitle},`);
     },
   );
+});
+
+describe('CS-092b backup boundaries', () => {
+  it('exports and restores bounded legacy playback overshoot', async () => {
+    const old = event({ state: { ...event().state, progress: 1.001 } });
+    store.set('history', [old]);
+    const backup = await exportStore();
+    expect(backup.skippedRecords).toBe(0);
+    expect(backup.store.history).toEqual([
+      expect.objectContaining({ state: expect.objectContaining({ progress: 1 }) }),
+    ]);
+    store.clear();
+    await importStore(backup);
+    expect(store.get('history')).toEqual(backup.store.history);
+  });
+
+  it.each([1, 2])('normalizes bounded overshoot in version %s', async (version) => {
+    await importStore({
+      version,
+      exportedAt: 10,
+      store: { history: [event({ state: { ...event().state, progress: 1.05 } })] },
+    });
+    expect(store.get('history')).toEqual([
+      expect.objectContaining({ state: expect.objectContaining({ progress: 1 }) }),
+    ]);
+  });
+
+  it.each([1.051, -0.01, Infinity, NaN])('rejects invalid progress %s', async (progress) => {
+    const result = await importStore({
+      version: 2,
+      exportedAt: 10,
+      store: { history: [event({ state: { ...event().state, progress } })] },
+    });
+    expect(result.skipped).toBe(1);
+    expect(store.has('history')).toBe(false);
+  });
+
+  it('preserves local delivery flags on an id collision', async () => {
+    const local = event({ status: 'pending', delivered: { mal: 'failed' } });
+    store.set('history', [local]);
+    await importStore({
+      version: 2,
+      exportedAt: 10,
+      store: { history: [event({ delivered: { trakt: 'ok', mal: 'ok' } })] },
+    });
+    expect(store.get('history')).toEqual([local]);
+    expect(store.has('queue')).toBe(false);
+  });
+
+  it('preserves a safe YouTube video id but removes credentials and unknown query keys', async () => {
+    const url = 'https://user:pass@www.youtube.com/watch?v=abcdefghijk&token=secret#private';
+    store.set('history', [event({ state: { ...event().state, url } })]);
+    const backup = await exportStore();
+    expect(backup.store.history).toEqual([
+      expect.objectContaining({
+        state: expect.objectContaining({ url: 'https://www.youtube.com/watch?v=abcdefghijk' }),
+      }),
+    ]);
+  });
+
+  it('does not keep identity query keys on unrelated domains', async () => {
+    const url = 'https://example.com/watch?v=abcdefghijk&token=secret';
+    store.set('history', [event({ state: { ...event().state, url } })]);
+    const backup = await exportStore();
+    expect(backup.store.history).toEqual([
+      expect.objectContaining({
+        state: expect.objectContaining({ url: 'https://example.com/watch' }),
+      }),
+    ]);
+  });
+
+  it('rejects oversized record counts without changing existing history', async () => {
+    const local = event({ id: 'local' });
+    store.set('history', [local]);
+    await expect(
+      importStore({
+        version: 2,
+        exportedAt: 10,
+        store: { history: Array.from({ length: 25001 }, () => event()) },
+      }),
+    ).rejects.toThrow(/record limit/i);
+    expect(store.get('history')).toEqual([local]);
+  });
+
+  it('rejects oversized retained history without writing it', async () => {
+    const local = event({ id: 'local' });
+    store.set('history', [local]);
+    const history = Array.from({ length: 3000 }, (_, i) =>
+      event({ id: String(i), state: { ...event().state, rawTitle: 'a'.repeat(4096) } }),
+    );
+    await expect(importStore({ version: 2, exportedAt: 10, store: { history } })).rejects.toThrow(
+      /storage budget/i,
+    );
+    expect(store.get('history')).toEqual([local]);
+  });
+
+  it('reports a storage quota rejection without changing existing history', async () => {
+    const local = event({ id: 'local' });
+    store.set('history', [local]);
+    failWrite.value = true;
+    await expect(
+      importStore({ version: 2, exportedAt: 10, store: { history: [event()] } }),
+    ).rejects.toThrow(/not enough storage/i);
+    expect(store.get('history')).toEqual([local]);
+    expect(store.has('queue')).toBe(false);
+  });
 });
