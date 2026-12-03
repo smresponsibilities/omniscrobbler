@@ -1,3 +1,4 @@
+import { consentFetch } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { get } from '../core/storage';
 import { HttpError } from '../core/queue';
@@ -20,7 +21,7 @@ export function createKitsu(
     nowImpl?: () => number;
   } = {},
 ) {
-  const doFetch = deps.fetchImpl ?? fetch;
+  const doFetch = consentFetch('tracker', deps.fetchImpl);
   const now = deps.nowImpl ?? Date.now;
 
   async function tokens(): Promise<KitsuTokens | undefined> {

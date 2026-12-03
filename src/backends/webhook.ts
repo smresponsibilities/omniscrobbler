@@ -1,3 +1,4 @@
+import { consentFetch } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { HttpError } from '../core/queue';
 import type { Backend, ScrobbleEvent } from '../types';
@@ -41,7 +42,7 @@ export function createWebhook(): Backend {
         throw new HttpError(400, 'webhook URL not configured');
       }
 
-      const response = await fetch(cfg.url, {
+      const response = await consentFetch('webhook')(cfg.url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

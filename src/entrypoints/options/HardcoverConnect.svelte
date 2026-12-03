@@ -1,4 +1,5 @@
 <script lang="ts">
+import { consentFetch, requestDataConsent } from '../../core/data-consent';
 import { saveHardcoverToken, HARDCOVER_GRAPHQL_ENDPOINT } from '../../backends/hardcover';
 
 let { onsuccess } = $props<{ onsuccess?: () => void }>();
@@ -17,7 +18,8 @@ async function connect(e: Event) {
   status = '';
 
   try {
-    const res = await fetch(HARDCOVER_GRAPHQL_ENDPOINT, {
+    if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
+    const res = await consentFetch('tracker')(HARDCOVER_GRAPHQL_ENDPOINT, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

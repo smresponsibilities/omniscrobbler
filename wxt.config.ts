@@ -7,9 +7,6 @@ export default defineConfig({
   // MV3 for every browser; the browser itself comes from the CLI (`pnpm build:firefox`). The
   // old `targets: ['firefox-mv3']` key is not part of the config type and was silently ignored.
   manifestVersion: 3,
-  suppressWarnings: {
-    firefoxDataCollection: true,
-  },
   // Placeholder icons from the WXT template; replaced by real artwork in CS-041.
   manifest: {
     name: 'OmniScrobbler',
@@ -18,7 +15,16 @@ export default defineConfig({
     optional_host_permissions: ['*://*/*'],
     browser_specific_settings: {
       gecko: {
-        id: 'omniscrobbler@mattpocock',
+        // Pre-release owner-domain identity. Confirm existing AMO registration before shipping.
+        id: 'omniscrobbler@shivammahajan.com',
+        strict_min_version: '140.0',
+        data_collection_permissions: {
+          required: ['none'],
+          optional: ['authenticationInfo', 'browsingActivity', 'websiteActivity', 'websiteContent'],
+        },
+      },
+      gecko_android: {
+        strict_min_version: '142.0',
       },
     },
   },

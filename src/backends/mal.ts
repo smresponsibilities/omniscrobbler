@@ -1,3 +1,4 @@
+import { consentFetch, requireDataConsent } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { appConfig } from '../../app.config';
 import { get, set, update } from '../core/storage';
@@ -43,7 +44,7 @@ async function recordSent(mediaId: number, progress: number): Promise<void> {
  * The code_verifier equals the code_challenge (no SHA-256 step).
  */
 export function createMal(deps: Partial<MalDeps> = {}) {
-  const doFetch = deps.fetchImpl ?? fetch;
+  const doFetch = consentFetch('tracker', deps.fetchImpl);
   const now = deps.nowImpl ?? Date.now;
   const launchFlow =
     deps.launchWebAuthFlowImpl ?? ((options) => browser.identity.launchWebAuthFlow(options));
@@ -76,6 +77,7 @@ export function createMal(deps: Partial<MalDeps> = {}) {
         `&code_challenge_method=plain` +
         `&state=${encodeURIComponent(state)}`;
 
+      await requireDataConsent('tracker');
       const finalUrl = await launchFlow({ url: authorizeUrl, interactive: true });
       // launchWebAuthFlow resolves with undefined when the user closes the window.
       if (!finalUrl) throw new Error('Authorization was cancelled before it completed.');

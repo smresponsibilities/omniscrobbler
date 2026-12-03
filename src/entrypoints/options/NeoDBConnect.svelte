@@ -1,4 +1,5 @@
 <script lang="ts">
+import { consentFetch, requestDataConsent, requireDataConsent } from '../../core/data-consent';
 import { browser } from 'wxt/browser';
 
 let { onsuccess } = $props<{ onsuccess?: () => void }>();
@@ -21,13 +22,14 @@ async function registerApp(e: Event) {
   status = '';
 
   try {
+    if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
     // Client credentials first: NeoDB's OOB flow needs a registered client before it can
     // show the user a code. Cache per instance, since ids are instance-local.
     const key = `backends:neodb:app:${instanceUrl}`;
     let cached = (await browser.storage.local.get(key))[key] as { clientId: string } | undefined;
 
     if (!cached) {
-      const response = await fetch(`${instanceUrl}/api/v1/apps`, {
+      const response = await consentFetch('tracker')(`${instanceUrl}/api/v1/apps`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -47,7 +49,8 @@ async function registerApp(e: Event) {
     const authorizeUrl = `${instanceUrl}/oauth/authorize?client_id=${cached.clientId}&response_type=code&redirect_uri=urn:ietf:wg:oauth:2.0:oob&scope=read+write`;
 
     // Open the URL in a new tab
-    window.open(authorizeUrl, '_blank');
+    await requireDataConsent('tracker');
+    window.open(authorizeUrl, '_blank', 'noopener,noreferrer');
 
     showCodeInput = true;
     status = 'Please authorize the app in the opened tab, then paste the code here.';
@@ -68,6 +71,7 @@ async function connect(e: Event) {
   status = '';
 
   try {
+    if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
     // The backend interface has no code-exchange step, so the OOB exchange happens here
     // with the client registered a moment ago.
     const key = `backends:neodb:app:${instanceUrl}`;
@@ -76,7 +80,7 @@ async function connect(e: Event) {
       clientSecret: string;
     };
 
-    const response = await fetch(`${instanceUrl}/oauth/token`, {
+    const response = await consentFetch('tracker')(`${instanceUrl}/oauth/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

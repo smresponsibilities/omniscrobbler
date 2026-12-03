@@ -1,0 +1,86 @@
+import { browser } from 'wxt/browser';
+
+export type ConsentFeature = 'tracker' | 'llm' | 'webhook';
+type ConsentRequest = { data_collection: string[] };
+
+interface ConsentPermissions {
+  getAll(): Promise<{ data_collection?: string[] }>;
+  contains(request: ConsentRequest): Promise<boolean>;
+  request(request: ConsentRequest): Promise<boolean>;
+}
+
+/** Titles extracted from pages count as website content; optional headers/keys may authenticate. */
+export function consentCategories(feature: ConsentFeature): string[] {
+  const categories = ['authenticationInfo', 'websiteActivity', 'websiteContent'];
+  return feature === 'webhook' ? [...categories, 'browsingActivity'] : categories;
+}
+
+export function createDataConsent(firefox: boolean, api?: ConsentPermissions) {
+  return {
+    async has(feature: ConsentFeature): Promise<boolean> {
+      if (!firefox) return true;
+      try {
+        if (!api || !Array.isArray((await api.getAll()).data_collection)) return false;
+        return await api.contains({ data_collection: consentCategories(feature) });
+      } catch {
+        return false;
+      }
+    },
+    async request(feature: ConsentFeature): Promise<boolean> {
+      if (!firefox) return true;
+      try {
+        // Call immediately in the click/submit handler; do not await a capability probe first.
+        return (await api?.request({ data_collection: consentCategories(feature) })) === true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+const firefox = import.meta.env.BROWSER === 'firefox';
+
+function consent() {
+  return createDataConsent(firefox, browser.permissions as unknown as ConsentPermissions);
+}
+
+export function hasDataConsent(feature: ConsentFeature): Promise<boolean> {
+  return consent().has(feature);
+}
+
+/** Only invoke from a user-activated handler, never from the worker. */
+export function requestDataConsent(feature: ConsentFeature): Promise<boolean> {
+  return consent().request(feature);
+}
+
+export class ConsentRequiredError extends Error {
+  constructor() {
+    super('Data transmission paused. Allow the applicable data permissions in Options.');
+    this.name = 'ConsentRequiredError';
+  }
+}
+
+export async function requireDataConsent(feature: ConsentFeature): Promise<void> {
+  if (!(await hasDataConsent(feature))) throw new ConsentRequiredError();
+}
+
+/** Recheck grants for each outbound request, including refreshes and device polling. */
+export function consentFetch(
+  feature: ConsentFeature,
+  transport: (url: string | URL, init?: RequestInit) => Promise<Response> = fetch,
+) {
+  return async (url: string | URL, init?: RequestInit): Promise<Response> => {
+    await requireDataConsent(feature);
+    return transport(url, init);
+  };
+}
+
+export function onDataConsentChange(handler: () => void): () => void {
+  if (!firefox) return () => {};
+  browser.permissions.onAdded.addListener(handler);
+  browser.permissions.onRemoved.addListener(handler);
+  return () => {
+    browser.permissions.onAdded.removeListener(handler);
+    browser.permissions.onRemoved.removeListener(handler);
+  };
+}

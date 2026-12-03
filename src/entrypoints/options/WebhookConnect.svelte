@@ -1,4 +1,5 @@
 <script lang="ts">
+import { consentFetch, requestDataConsent } from '../../core/data-consent';
 import { browser } from 'wxt/browser';
 import { onMount } from 'svelte';
 import {
@@ -49,6 +50,7 @@ async function save(e: Event) {
   loading = true;
   status = '';
   try {
+    if (!(await requestDataConsent('webhook'))) throw new Error('Data transmission not allowed.');
     await browser.storage.local.set({
       [CONFIG_KEY]: {
         url: trimmed,
@@ -82,7 +84,8 @@ async function testWebhook() {
   testing = true;
   testStatus = '';
   try {
-    const response = await fetch(trimmed, {
+    if (!(await requestDataConsent('webhook'))) throw new Error('Data transmission not allowed.');
+    const response = await consentFetch('webhook')(trimmed, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

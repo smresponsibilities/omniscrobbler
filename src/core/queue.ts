@@ -1,3 +1,4 @@
+import { ConsentRequiredError, hasDataConsent } from './data-consent';
 import { get, update } from './storage';
 import type { Backend, ScrobbleEvent } from '../types';
 
@@ -203,15 +204,25 @@ export async function drain(
     let attempted = false;
     let anyFailure = false;
     let scheduledBy429 = false;
+    let consentPaused = false;
 
     for (const backend of supporting) {
       const prior = event.delivered[backend.id];
       if (prior === 'ok' || prior === 'failed') continue;
-      attempted = true;
+      if (!(await hasDataConsent(backend.id === 'webhook' ? 'webhook' : 'tracker'))) {
+        consentPaused = true;
+        continue;
+      }
       try {
         await backend.scrobble(event);
-        event.delivered[backend.id] = 'ok';
+        attempted = true;
+        event = { ...event, delivered: { ...event.delivered, [backend.id]: 'ok' } };
       } catch (error) {
+        if (error instanceof ConsentRequiredError) {
+          consentPaused = true;
+          continue;
+        }
+        attempted = true;
         const http = error instanceof HttpError ? error : undefined;
         if (http && (http.status === 401 || http.status === 403)) {
           // Credentials are dead for this backend: stop retrying it entirely. Disconnect
@@ -251,10 +262,15 @@ export async function drain(
       continue;
     }
 
+    // Persist successful destinations even if a different destination is held for consent.
+    if (consentPaused && event !== original) {
+      historyPatches.set(original.id, { delivered: event.delivered });
+    }
+
     if (attempted && anyFailure) {
-      event.attempts += 1;
+      event.attempts = Math.min(MAX_ATTEMPTS, event.attempts + 1);
       if (!scheduledBy429) {
-        if (event.attempts >= MAX_ATTEMPTS) {
+        if (event.attempts >= MAX_ATTEMPTS && !consentPaused) {
           event.status = 'failed';
           historyPatches.set(original.id, { status: 'failed', lastError: event.lastError });
         } else {

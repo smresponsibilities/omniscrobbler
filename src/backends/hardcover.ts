@@ -1,3 +1,4 @@
+import { consentFetch } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { get, set } from '../core/storage';
 import { HttpError } from '../core/queue';
@@ -15,7 +16,7 @@ export function createHardcover(
     fetchImpl?: (url: string | URL, init?: RequestInit) => Promise<Response>;
   } = {},
 ): Backend {
-  const doFetch = deps.fetchImpl ?? fetch;
+  const doFetch = consentFetch('tracker', deps.fetchImpl);
 
   async function getTokens(): Promise<HardcoverTokens | undefined> {
     return (await get(HARDCOVER_TOKEN_KEY)) as HardcoverTokens | undefined;

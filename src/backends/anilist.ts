@@ -1,3 +1,4 @@
+import { consentFetch, requireDataConsent } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { appConfig } from '../../app.config';
 import { get, set, update } from '../core/storage';
@@ -34,7 +35,7 @@ async function recordSent(mediaId: number, progress: number): Promise<void> {
 }
 
 export function createAnilist(deps: Partial<AnilistDeps> = {}) {
-  const doFetch = deps.fetchImpl ?? fetch;
+  const doFetch = consentFetch('tracker', deps.fetchImpl);
   const launchFlow =
     deps.launchWebAuthFlowImpl ?? ((options) => browser.identity.launchWebAuthFlow(options));
   const now = deps.nowImpl ?? Date.now;
@@ -84,6 +85,7 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
         `?client_id=${encodeURIComponent(appConfig.clients.anilist.clientId)}` +
         `&response_type=token&redirect_uri=${encodeURIComponent(redirectUri)}`;
       // The token arrives in the fragment of the final redirect URL; no endpoint to call.
+      await requireDataConsent('tracker');
       const finalUrl = await launchFlow({ url: authorizeUrl, interactive: true });
       // launchWebAuthFlow resolves with undefined when the user closes the window.
       if (!finalUrl) throw new Error('Authorization was cancelled before it completed.');

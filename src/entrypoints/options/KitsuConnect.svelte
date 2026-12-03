@@ -1,4 +1,5 @@
 <script lang="ts">
+import { consentFetch, requestDataConsent } from '../../core/data-consent';
 import { browser } from 'wxt/browser';
 
 let { onsuccess } = $props<{ onsuccess?: () => void }>();
@@ -20,7 +21,8 @@ async function connect(e: Event) {
   status = '';
 
   try {
-    const response = await fetch('https://kitsu.io/api/oauth/token', {
+    if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
+    const response = await consentFetch('tracker')('https://kitsu.io/api/oauth/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

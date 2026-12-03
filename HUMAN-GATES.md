@@ -21,3 +21,6 @@ Manual steps required by project maintainers that cannot be automated by code.
 - [ ] 2026-11-11 Register Chrome Web Store developer account and create OAuth client credentials (due: 2026-12-01)
 - [ ] 2026-11-11 Register Mozilla AMO account and generate API JWT keys (due: 2026-12-01)
 - [ ] 2026-11-11 Configure store secrets in GitHub Actions repository settings (due: 2026-12-01)
+
+- [ ] 2026-12-04 Confirm permanent Firefox add-on ID in the owner's AMO Developer Hub before submission (candidate: omniscrobbler@shivammahajan.com). Public search found no listing; absence of an unlisted/private registration is not established. Do not change a published ID.
+- [ ] 2026-12-04 Verify Firefox consent categories and real grant/deny/revoke behavior for account connection, title search, sync, webhook, and optional AI; ensure transmission is blocked without applicable consent. Manifest lint alone is not approval.

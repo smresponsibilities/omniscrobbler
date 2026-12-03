@@ -1,3 +1,4 @@
+import { consentFetch, ConsentRequiredError } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { appConfig } from '../../app.config';
 import { get, set } from '../core/storage';
@@ -67,7 +68,7 @@ async function clearTokens(): Promise<void> {
  * exactly; do not re-derive them from Trakt's docs.
  */
 export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTests?: number }) {
-  const doFetch = deps.fetchImpl ?? fetch;
+  const doFetch = consentFetch('tracker', deps.fetchImpl);
   const sleep = deps.sleepImpl ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)));
   const now = deps.nowImpl ?? Date.now;
 
@@ -110,7 +111,8 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     if (response.status === 401 && current?.refreshToken) {
       try {
         current = await refresh(current);
-      } catch {
+      } catch (error) {
+        if (error instanceof ConsentRequiredError) throw error;
         // A dead refresh token means dead credentials: disconnect rather than retry.
         await clearTokens();
         throw new HttpError(401, 'unauthorized after refresh');

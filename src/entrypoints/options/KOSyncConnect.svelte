@@ -1,4 +1,5 @@
 <script lang="ts">
+import { consentFetch, requestDataConsent } from '../../core/data-consent';
 import { saveKOSyncConfig, DEFAULT_KOSYNC_URL } from '../../backends/kosync';
 
 let { onsuccess } = $props<{ onsuccess?: () => void }>();
@@ -19,8 +20,9 @@ async function connect(e: Event) {
   status = '';
 
   try {
+    if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
     const cleanUrl = url.trim().replace(/\/+$/, '');
-    const res = await fetch(`${cleanUrl}/users/auth`, {
+    const res = await consentFetch('tracker')(`${cleanUrl}/users/auth`, {
       method: 'GET',
       headers: {
         'x-auth-user': username.trim(),
