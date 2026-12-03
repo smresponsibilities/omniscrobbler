@@ -1234,6 +1234,59 @@ files, do, acceptance.
 - **Do:** Add rollback runbook covering code rollback (publishing expedited revision), storage schema versioning, and user data recovery steps.
 - **Acceptance:** `docs/ops/rollback.md` exists and covers code/deploy, schema/migration, and data recovery per skeleton gate 8 criteria.
 
+### CS-088 — Webtoons connector never fires on real pages
+- [x] **Est:** 5
+- **Goal:** The webtoons connector claimed `*://webtoons.com/en/title/*/*`, but real episodes load at
+  `https://www.webtoons.com/en/{genre}/{series-slug}/ep-{n}/viewer` on the `www` and `m` subdomains,
+  so pickConnector never returned it, and its `read()` hardcoded scroll depth `0` — progress was always
+  0, so even a claimed page could never open a tracker session. Found by live-testing real webtoons.com.
+- **Files:** `src/connectors/webtoons.ts`, `src/connectors/site-connectors.test.ts`
+- **Do:** Match `*://*.webtoons.com/*` (subdomain prefix is optional, so bare and www/m hosts all claim),
+  measure real scroll depth in `read()`, and set `connectorId` to `webtoons` on the read result (kind was
+  already overridden to `manga`). Tests updated to the real viewer URL shape plus www/m/bare-host claims
+  and scroll-through progress.
+- **Acceptance:** pickConnector claims www/m/bare webtoons.com viewer URLs; readWebtoonsState reports
+  `connectorId: 'webtoons'`, `kind: 'manga'`, and pass-through progress. Live check on The God of High
+  School ep-1 viewer persisted a `manga` scrobble at progress 1.
+
+### CS-089: Anodized Cover-Tint UI overhaul and functional fixes (WP-1..WP-7)
+- [x] **Est:** 40
+- **Goal:** Execute `implementation_plan.md` (`WP-1`..`WP-7`): the Anodized Cover-Tint visual
+  direction across popup, page toast, and options, plus functional fixes (cancelled-event isolation,
+  instant reading detection, safe Chrome permission handoff, popup stepper, options IA consolidation,
+  webhook edit/test, history void/retry polish).
+- **Files:** `src/ui/cover-tint.ts`, `src/ui/theme.css`, `src/core/queue.ts`,
+  `src/core/page-toast.ts`, `src/entrypoints/scrobbler.content.ts`, `src/entrypoints/popup/*`,
+  `src/entrypoints/options/*`, `src/ui/navigation.ts`, `src/backends/webhook-form.ts`,
+  `src/core/site-toggle.ts`, matching `*.test.ts` files.
+- **Do:** Deterministic `coverPalette`/`thumbGradient`, dark-first theme tokens with light parity,
+  `CANCELLED_ERROR`/`isCancelledEvent`, zero `%` telemetry in toast and popup, 400ms trailing scroll
+  coalescing, Study 0 Shadow DOM toast with live `ToastTint`, Study 0 popup with subbar inside hero
+  card, `?grant=` permission handoff into Options with a real user gesture, 5-tab Options rail,
+  History `Void` badges/inline errors/`Clear filters`/retry-then-sync, and Webhook prefill/Edit/Test.
+- **Acceptance:** `pnpm lint && pnpm check && vitest run && pnpm build && pnpm build:firefox`
+  clean; `src/types.ts` diff empty; zero em dashes and zero remote fonts in `src/`.
 
 
 
+
+### CS-090: Expand preloaded site catalog to 183 sites
+- [x] **Est:** 8
+- **Goal:** Grow `SITE_CATALOG` from 47 to 183 curated sites across all six categories
+  (user-requested over three rounds; the final round targeted "the most popular" sites).
+- **Files:** `src/core/site-catalog.ts`, `CHANGELOG.md`
+- **Do:** Keep `*://host/*` origin patterns only, unique kebab-case ids, `connectorType:
+  'generic'` for everything without a bespoke connector. Batch-verify candidate domains over
+  HTTP before adding; add a small set of famous geo-blocked domains (CN/RU/JP) on name
+  recognition with a changelog note.
+- **Acceptance:** catalog test passes (six non-empty categories, every built-in connector
+  listed, pattern shape enforced); `pnpm lint && pnpm check && pnpm test && pnpm build` clean.
+
+### CS-091: Isolate reading chapter completion
+
+- [ ] **Est:** 8
+- **Goal:** Record each chapter independently and attribute forward navigation to the chapter left.
+- **Files:** `src/core/tracker.ts`, `src/core/tracker.test.ts`, `docs/ARCHITECTURE.md`
+- **Acceptance:** Consecutive completed chapters each produce one event; forward navigation records
+  the previous chapter and its URL, including fractional numbers; backward navigation does not
+  emit a completion; dwell is not carried into another chapter. Full CI must pass before closing.

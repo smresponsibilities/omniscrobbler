@@ -1,5 +1,5 @@
 /**
- * Dice coefficient over character bigrams — roughly twenty lines, no string-similarity
+ * Dice coefficient over character bigrams; roughly twenty lines, no string-similarity
  * dependency. Used to rank search candidates against a cleaned query (CS-023).
  */
 
@@ -58,7 +58,7 @@ interface Candidate {
 /**
  * Score a query against one candidate's title plus every synonym/romanization; the best
  * text match wins. A matching year or episode/chapter count adds a small bonus, capped at
- * 1 — a same-title-different-year hit stays below the confidence bar.
+ * 1; a same-title-different-year hit stays below the confidence bar.
  * `matchedAgainst` records which of the candidate's strings produced the best score.
  */
 export function bestScore(

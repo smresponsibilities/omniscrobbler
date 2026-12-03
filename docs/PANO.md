@@ -1,5 +1,7 @@
 # What Pano Scrobbler does that this project should borrow
 
+For current source findings and flow acceptance scenarios, see [Pano flow audit](PANO_FLOW_AUDIT.md). The ticket table below is historical; CS-075 through CS-080 have since landed, with remaining limitations documented in the audit.
+
 Pano Scrobbler (`_ref/pano-scrobbler`, GPL-3.0) is a music scrobbler for Android, Windows and
 Linux. It is not a browser extension and it does not track video or reading, so nothing here is a
 port; this file records the *features* that transfer to a content scrobbler, what was worth doing,

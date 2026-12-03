@@ -1,9 +1,8 @@
-import type { Connector, MediaKind, MediaState } from '../types';
-import { readVideoState, type DocumentLike } from './generic-video';
+import type { Connector, MediaState } from '../types';
+import { readStreamingVideoState, type DocumentLike } from './generic-video';
 
 /**
  * The Tubi connector handles Tubi's streaming platform.
- * Tubi exposes metadata via JSON-LD in the page head.
  */
 export const tubi: Connector = {
   id: 'tubi',
@@ -11,44 +10,12 @@ export const tubi: Connector = {
   matches: ['*://*.tubitv.com/*'],
 
   read(): MediaState | null {
-    const jsonLdScript = document.querySelector('script[type="application/ld+json"]');
-    if (jsonLdScript) {
-      try {
-        const json = JSON.parse(jsonLdScript.textContent ?? '');
-        const entity = Array.isArray(json) ? json[0] : json;
-        if (entity && entity['@type']) {
-          const type = Array.isArray(entity['@type']) ? entity['@type'].join(',') : entity['@type'];
-
-          let kind: MediaKind = 'movie';
-          if (type.includes('TVEpisode')) {
-            kind = 'show';
-          } else if (type.includes('Movie') || type.includes('VideoObject')) {
-            kind = 'movie';
-          }
-
-          return {
-            connectorId: 'tubi',
-            kind,
-            url: window.location.href,
-            rawTitle: typeof entity?.name === 'string' ? entity.name : entity.title || '',
-            ...(entity.seasonNumber !== undefined ? { season: Number(entity.seasonNumber) } : {}),
-            ...(entity.episodeNumber !== undefined
-              ? { episode: Number(entity.episodeNumber) }
-              : {}),
-            progress: 0,
-            paused: false,
-            capturedAt: Date.now(),
-          };
-        }
-      } catch {
-        // fall through to generic video state
-      }
-    }
-
-    const state = readVideoState(document as DocumentLike, window.location.href, Date.now());
-    if (!state) return null;
-
-    state.connectorId = 'tubi';
-    return state;
+    return readStreamingVideoState(
+      'tubi',
+      'movie',
+      document as unknown as DocumentLike,
+      window.location.href,
+      Date.now(),
+    );
   },
 };

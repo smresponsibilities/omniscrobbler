@@ -29,7 +29,7 @@ export interface HeartbeatDeps {
 
 /**
  * One heartbeat, end to end: tracker decides whether it is a scrobble, the resolver names it,
- * and the result is recorded — the queue when it can be delivered, the local log when it cannot.
+ * and the result is recorded; the queue when it can be delivered, the local log when it cannot.
  *
  * Delivery is never on the path that records the event (AGENTS.md section 2): a resolved event
  * is written to `history` and appended to the durable `queue` here, and only the queue's own

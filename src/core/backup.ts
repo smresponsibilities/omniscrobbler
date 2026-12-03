@@ -90,7 +90,7 @@ function isValidEvent(entry: unknown): entry is ScrobbleEvent {
  * Merge an imported backup into the current store. Event arrays (queue, history) merge by
  * ScrobbleEvent.id so a re-import never duplicates and never drops local-only entries;
  * every other key fills in only when absent locally, so a newer local value always wins.
- * Throws on an unsupported envelope version — nothing is written in that case.
+ * Throws on an unsupported envelope version; nothing is written in that case.
  */
 export async function importStore(backup: BackupFile): Promise<void> {
   if (backup.version !== BACKUP_VERSION) {

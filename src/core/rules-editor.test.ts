@@ -63,7 +63,7 @@ describe('parseRule', () => {
 });
 
 describe('user rule persistence', () => {
-  it('saveRule rejects an invalid regex — nothing is written', async () => {
+  it('saveRule rejects an invalid regex; nothing is written', async () => {
     const result = await saveRule({ name: 'bad', source: '(oops', replacement: '' });
     expect(result.error).toMatch(/invalid/i);
     expect(await userRules()).toHaveLength(0);
@@ -89,7 +89,7 @@ describe('effectiveRules', () => {
 });
 
 describe('integration with the resolver', () => {
-  it('a saved user rule affects cleaning on the next scrobble — no reload needed', async () => {
+  it('a saved user rule affects cleaning on the next scrobble; no reload needed', async () => {
     const backend: Backend = {
       id: 'anilist',
       supports: ['anime'],

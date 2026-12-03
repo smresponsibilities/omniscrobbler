@@ -2,6 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_TAB, OPTIONS_TABS, hashForTab, tabFromHash } from './navigation';
 
 describe('OPTIONS_TABS', () => {
+  it('is exactly the five consolidated sections in order', () => {
+    expect(OPTIONS_TABS.map((tab) => tab.id)).toEqual([
+      'sites',
+      'history',
+      'stats',
+      'accounts',
+      'preferences',
+    ]);
+    expect(OPTIONS_TABS.map((tab) => tab.label)).toEqual([
+      'Sites',
+      'History',
+      'Stats',
+      'Accounts',
+      'Preferences',
+    ]);
+  });
+
   it('lists unique tab ids with non-empty labels', () => {
     const ids = OPTIONS_TABS.map((tab) => tab.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -18,11 +35,20 @@ describe('tabFromHash', () => {
   it('resolves a known tab id', () => {
     expect(tabFromHash('#history')).toBe('history');
     expect(tabFromHash('#stats')).toBe('stats');
+    expect(tabFromHash('#accounts')).toBe('accounts');
+    expect(tabFromHash('#preferences')).toBe('preferences');
+  });
+
+  it('maps legacy rules, ai and backup hashes to preferences so old links keep working', () => {
+    expect(tabFromHash('#rules')).toBe('preferences');
+    expect(tabFromHash('#ai')).toBe('preferences');
+    expect(tabFromHash('#backup')).toBe('preferences');
+    expect(tabFromHash('rules/')).toBe('preferences');
   });
 
   it('accepts a bare id and trailing slashes', () => {
-    expect(tabFromHash('history')).toBe('history');
-    expect(tabFromHash('#history/')).toBe('history');
+    expect(tabFromHash('sites')).toBe('sites');
+    expect(tabFromHash('#sites/')).toBe('sites');
   });
 
   it('falls back to the default tab for empty or unknown hashes', () => {

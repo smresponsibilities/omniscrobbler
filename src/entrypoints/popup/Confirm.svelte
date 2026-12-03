@@ -69,7 +69,7 @@ onMount(refresh);
           <!-- Only ever the optional tie-breaker's suggestion (CS-043), which is capped below the
                auto-resolve bar: nothing has been sent, and picking it is the user's decision. -->
           <p class="muted">
-            Suggested: <strong>{event.resolved.title}</strong> — check the list below.
+            Suggested: <strong>{event.resolved.title}</strong>, check the list below.
           </p>
         {/if}
 
@@ -79,7 +79,7 @@ onMount(refresh);
           <p class="muted">No candidates found on the connected services.</p>
         {:else}
           <ul>
-            {#each candidatesByEvent[event.id] as choice (choice.title)}
+            {#each candidatesByEvent[event.id] as choice, idx (idx)}
               <li>
                 <button
                   class="candidate"
@@ -101,7 +101,7 @@ onMount(refresh);
           disabled={busy === event.id}
           onclick={() => discard(event)}
         >
-          Not media — never ask again
+          Not media; never ask again
         </button>
       </article>
     {/each}

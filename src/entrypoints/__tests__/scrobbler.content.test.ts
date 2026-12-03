@@ -25,7 +25,7 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
-import { startHeartbeats } from '../scrobbler.content';
+import { createDynamicConnector, formatToastDetail, startHeartbeats } from '../scrobbler.content';
 
 function state(id: string): MediaState {
   return {
@@ -49,6 +49,7 @@ function harness(opts: HarnessOptions = {}) {
   const sent: MediaState[] = [];
   const errors: unknown[] = [];
   const visibilityHandlers: Array<() => void> = [];
+  const scrollHandlers: Array<() => void> = [];
   const connector: Connector = {
     id: 'fake',
     kind: 'movie',
@@ -73,6 +74,13 @@ function harness(opts: HarnessOptions = {}) {
         if (index >= 0) visibilityHandlers.splice(index, 1);
       };
     },
+    onScroll: (cb) => {
+      scrollHandlers.push(cb);
+      return () => {
+        const index = scrollHandlers.indexOf(cb);
+        if (index >= 0) scrollHandlers.splice(index, 1);
+      };
+    },
     onError: (e) => errors.push(e),
   });
 
@@ -88,6 +96,9 @@ function harness(opts: HarnessOptions = {}) {
     },
     fireVisibilityChange() {
       for (const cb of visibilityHandlers.slice()) cb();
+    },
+    fireScroll() {
+      for (const cb of scrollHandlers.slice()) cb();
     },
   };
 }
@@ -193,6 +204,53 @@ describe('startHeartbeats', () => {
     expect(h.sent.map((s) => s.rawTitle)).toEqual(['wake']);
   });
 
+  it('coalesces a burst of scroll events into one evaluation after 400ms', () => {
+    const h = harness({ reads: [state('scrolled')] });
+    const before = h.readCalls();
+
+    h.fireScroll();
+    h.fireScroll();
+    h.fireScroll();
+    vi.advanceTimersByTime(399);
+    expect(h.readCalls()).toBe(before);
+
+    vi.advanceTimersByTime(1);
+    expect(h.readCalls()).toBe(before + 1);
+    expect(h.sent.map((s) => s.rawTitle)).toEqual(['scrolled']);
+  });
+
+  it('trails every new burst: a scroll inside the window does not double-evaluate', () => {
+    const h = harness({ reads: [state('burst-1'), state('burst-2')] });
+    const before = h.readCalls();
+
+    h.fireScroll();
+    vi.advanceTimersByTime(399);
+    expect(h.readCalls()).toBe(before);
+
+    // A second scroll inside the still-open window is coalesced into the same flush.
+    h.fireScroll();
+    vi.advanceTimersByTime(1);
+    expect(h.readCalls()).toBe(before + 1);
+
+    // A later, separate burst evaluates again.
+    h.fireScroll();
+    vi.advanceTimersByTime(400);
+    expect(h.readCalls()).toBe(before + 2);
+    expect(h.sent.map((s) => s.rawTitle)).toEqual(['burst-1', 'burst-2']);
+  });
+
+  it('drops the pending scroll evaluation when stopped and unsubscribes the listener', () => {
+    const h = harness();
+    const before = h.readCalls();
+    h.fireScroll();
+    h.stop();
+    vi.advanceTimersByTime(400);
+    expect(h.readCalls()).toBe(before);
+    h.fireScroll(); // handler list was emptied by stop
+    vi.advanceTimersByTime(400);
+    expect(h.readCalls()).toBe(before);
+  });
+
   it('unsubscribes from visibilitychange when stopped', () => {
     const h = harness();
     const before = h.readCalls();
@@ -201,5 +259,78 @@ describe('startHeartbeats', () => {
     expect(h.readCalls()).toBe(before);
     vi.advanceTimersByTime(60_000);
     expect(h.readCalls()).toBe(before);
+  });
+
+  it('supports immediate initial tick when immediate option is true', () => {
+    const sent: MediaState[] = [];
+    startHeartbeats({
+      connector: {
+        id: 'imm',
+        kind: 'movie',
+        matches: [],
+        read: () => state('first'),
+      },
+      send: (s) => sent.push(s),
+      isHidden: () => false,
+      onVisibilityChange: () => () => {},
+      immediate: true,
+    });
+    expect(sent.map((s) => s.rawTitle)).toEqual(['first']);
+  });
+});
+
+describe('createDynamicConnector', () => {
+  it('re-picks on every read so late-mounting video or SPA nav switches connectors', () => {
+    let current: Connector | null = null;
+    const dynamic = createDynamicConnector(() => current);
+    expect(dynamic.read()).toBeNull();
+
+    current = {
+      id: 'generic-reading',
+      kind: 'novel',
+      matches: [],
+      read: () => ({ ...state('Loading...'), connectorId: 'generic-reading', kind: 'novel' }),
+    };
+    expect(dynamic.read()?.connectorId).toBe('generic-reading');
+
+    current = {
+      id: 'generic-video',
+      kind: 'movie',
+      matches: [],
+      read: () => ({ ...state('Real Video'), connectorId: 'generic-video', kind: 'movie' }),
+    };
+    expect(dynamic.read()?.connectorId).toBe('generic-video');
+  });
+});
+
+describe('formatToastDetail', () => {
+  it('describes the position without any percent sign', () => {
+    expect(
+      formatToastDetail({
+        ...state('Show'),
+        kind: 'anime',
+        season: 1,
+        episode: 12,
+        progress: 0.108,
+      }),
+    ).toBe('anime · S1E12');
+    expect(
+      formatToastDetail({
+        ...state('Manga'),
+        kind: 'manga',
+        chapter: 4,
+        progress: 0.45,
+      }),
+    ).toBe('manga · Ch 4');
+  });
+
+  it('never emits a percent sign for any kind or progress value', () => {
+    for (const kind of ['movie', 'show', 'anime', 'manga', 'novel'] as const) {
+      expect(formatToastDetail({ ...state('X'), kind, progress: 0.69 })).not.toContain('%');
+    }
+  });
+
+  it('omits the position when the state has none', () => {
+    expect(formatToastDetail(state('Film'))).toBe('movie');
   });
 });

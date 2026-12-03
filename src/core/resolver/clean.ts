@@ -17,37 +17,37 @@ export const defaultRules: CleanRule[] = [
   // Leading "Watch"/"Read" prefixes so later phrase rules can't eat the whole title.
   { name: 'watch-prefix', pattern: /^\s*(Watch|Stream)\s+/i, replacement: '', enabled: true },
   { name: 'read-prefix', pattern: /^\s*Read\s+/i, replacement: '', enabled: true },
-  // SxxEyy markers — consume the rest of the line; what follows is metadata, not title.
+  // SxxEyy markers; consume the rest of the line; what follows is metadata, not title.
   {
     name: 'sxxeyy',
-    pattern: /[-–—:]?\s*S\d{1,2}[: ]?E\d{1,3}\b.*$/gi,
+    pattern: /[-–\u2014:]?\s*S\d{1,2}[: ]?E\d{1,3}\b.*$/gi,
     replacement: '',
     enabled: true,
   },
   { name: 'season-to-end', pattern: /\bSeason\s*\d+\b.*$/gi, replacement: '', enabled: true },
-  // "Vol. 3 Ch. 21 : The Title" — the subtitle belongs to the chapter, drop it too.
+  // "Vol. 3 Ch. 21 : The Title"; the subtitle belongs to the chapter, drop it too.
   // (Runs before the standalone chapter rule so the pair is consumed together.)
   {
     name: 'vol-ch-with-subtitle',
-    pattern: /\bVol\.\s*\d+(\.\d+)?\s+Ch\.\s*\d+(\.\d+)?\s*[-–—:].*$/gi,
+    pattern: /\bVol\.\s*\d+(\.\d+)?\s+Ch\.\s*\d+(\.\d+)?\s*[-–\u2014:].*$/gi,
     replacement: '',
     enabled: true,
   },
   {
     name: 'episode-word',
-    pattern: /(?:^|\s)[-–—|:,.]*\s*\bEp(isode)?\s*\.?\s*\d+(\.\d+)?\b/gi,
+    pattern: /(?:^|\s)[-–\u2014|:,.]*\s*\bEp(isode)?\s*\.?\s*\d+(\.\d+)?\b/gi,
     replacement: '',
     enabled: true,
   },
   {
     name: 'chapter-word',
-    pattern: /(?:^|\s)[-–—|:,.]*\s*\bCh(apter)?\s*\.?\s*\d+(\.\d+)?\b/gi,
+    pattern: /(?:^|\s)[-–\u2014|:,.]*\s*\bCh(apter)?\s*\.?\s*\d+(\.\d+)?\b/gi,
     replacement: '',
     enabled: true,
   },
   {
     name: 'episode-number-dash',
-    pattern: /(?:^|\s)[-–—]\s*\d+(\.\d+)?(?=\s|$)/g,
+    pattern: /(?:^|\s)[-–\u2014]\s*\d+(\.\d+)?(?=\s|$)/g,
     replacement: '',
     enabled: true,
   },
@@ -66,7 +66,12 @@ export const defaultRules: CleanRule[] = [
     replacement: '',
     enabled: true,
   },
-  { name: 'online-tail', pattern: /[\s\-–—|:,]*\bOnline\b.*$/i, replacement: '', enabled: true },
+  {
+    name: 'online-tail',
+    pattern: /[\s\-–\u2014|:,]*\bOnline\b.*$/i,
+    replacement: '',
+    enabled: true,
+  },
   { name: 'full-movie', pattern: /\bFull\s+(Movie|Episode)\b/gi, replacement: '', enabled: true },
   {
     name: 'sub-dub',
@@ -84,7 +89,7 @@ export const defaultRules: CleanRule[] = [
   // "- Watch on Crunchyroll" tails
   {
     name: 'watch-on-site',
-    pattern: /[–—|-]\s*(Watch|Stream)\s+on\b.*$/gi,
+    pattern: /[–\u2014|-]\s*(Watch|Stream)\s+on\b.*$/gi,
     replacement: '',
     enabled: true,
   },
@@ -92,19 +97,20 @@ export const defaultRules: CleanRule[] = [
   {
     name: 'site-suffix',
     pattern:
-      /[\s\-–—|:,.]*\b(Netflix( Official Site)?|Crunchyroll|MangaDex|WEBTOON|Hulu|Disney\+|Prime Video)\s*$/gi,
+      /[\s\-–\u2014|:,.]*\b(Netflix( Official Site)?|Crunchyroll|MangaDex|WEBTOON|Hulu|Disney\+|Prime Video)\s*$/gi,
     replacement: '',
     enabled: true,
   },
   {
     name: 'site-prefix',
-    pattern: /^(Netflix|Crunchyroll|MangaDex|WEBTOON|Hulu|Disney\+|Prime Video)\s*[:\-–—|]\s*/i,
+    pattern:
+      /^(Netflix|Crunchyroll|MangaDex|WEBTOON|Hulu|Disney\+|Prime Video)\s*[:\-–\u2014|]\s*/i,
     replacement: '',
     enabled: true,
   },
   {
     name: 'read-site-phrasing',
-    pattern: /[\s\-–—|]*-\s*Read\b.*$/gi,
+    pattern: /[\s\-–\u2014|]*-\s*Read\b.*$/gi,
     replacement: '',
     enabled: true,
   },
@@ -118,15 +124,15 @@ export const defaultRules: CleanRule[] = [
     replacement: '',
     enabled: true,
   },
-  // Trailing separators and whitespace collapse — always last.
-  { name: 'trailing-separators', pattern: /[\s\-–—|:,.&]+$/g, replacement: '', enabled: true },
-  { name: 'leading-separators', pattern: /^[\s\-–—|:,]+/g, replacement: '', enabled: true },
+  // Trailing separators and whitespace collapse; always last.
+  { name: 'trailing-separators', pattern: /[\s\-–\u2014|:,.&]+$/g, replacement: '', enabled: true },
+  { name: 'leading-separators', pattern: /^[\s\-–\u2014|:,]+/g, replacement: '', enabled: true },
   { name: 'collapse-whitespace', pattern: /\s{2,}/g, replacement: ' ', enabled: true },
 ];
 
 /**
  * Apply an ordered rule list to a raw page title. Empty results fall back to the raw
- * input minus whitespace — a bad custom rule must never erase the query entirely.
+ * input minus whitespace; a bad custom rule must never erase the query entirely.
  */
 export function cleanTitle(raw: string, rules: CleanRule[] = defaultRules): string {
   let result = raw;

@@ -1,3 +1,5 @@
+import { browser } from 'wxt/browser';
+
 /** The shape of a community connector definition (JSON). */
 export interface CommunityConnectorDefinition {
   /** Unique identifier for the connector. */
@@ -166,6 +168,60 @@ export function clearConnectors(repository: CommunityConnectorRepository): void 
  * Verify a connector definition's signature against the repository public key or default pinned key.
  * Fails closed: an empty, missing, or invalid signature always returns false.
  */
+export const COMMUNITY_REPO_STORAGE_KEY = 'communityRepo';
+
+export async function loadCommunityRepository(): Promise<CommunityConnectorRepository | null> {
+  if (!browser?.storage?.local) return activeRepository;
+  try {
+    const result = await browser.storage.local.get(COMMUNITY_REPO_STORAGE_KEY);
+    const repo = result[COMMUNITY_REPO_STORAGE_KEY] as CommunityConnectorRepository | undefined;
+    setActiveRepository(repo ?? null);
+    return repo ?? null;
+  } catch {
+    return activeRepository;
+  }
+}
+
+export async function saveCommunityRepository(
+  repo: CommunityConnectorRepository | null,
+): Promise<void> {
+  setActiveRepository(repo);
+  if (!browser?.storage?.local) return;
+  if (repo === null) {
+    await browser.storage.local.remove(COMMUNITY_REPO_STORAGE_KEY);
+  } else {
+    await browser.storage.local.set({ [COMMUNITY_REPO_STORAGE_KEY]: repo });
+  }
+}
+
+export async function refreshCommunityRepository(
+  url: string,
+  publicKey?: string,
+): Promise<CommunityConnectorRepository> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch repository from ${url}: ${response.status}`);
+  }
+  const data = await response.json();
+  if (!Array.isArray(data)) {
+    throw new Error(`Expected an array of connector definitions, got ${typeof data}`);
+  }
+  const repo = createCommunityConnectorRepository(url, true);
+  if (publicKey?.trim()) repo.publicKey = publicKey.trim();
+  for (const item of data) {
+    if (
+      typeof item === 'object' &&
+      item !== null &&
+      typeof (item as CommunityConnectorDefinition).id === 'string' &&
+      Array.isArray((item as CommunityConnectorDefinition).matches)
+    ) {
+      addConnectorDefinition(repo, item as CommunityConnectorDefinition);
+    }
+  }
+  await saveCommunityRepository(repo);
+  return repo;
+}
+
 export function verifySignature(
   repository: CommunityConnectorRepository,
   connectorId: string,
