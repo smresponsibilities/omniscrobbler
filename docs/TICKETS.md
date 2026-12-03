@@ -1313,10 +1313,12 @@ a live API failure. Reproduce source findings and verify provider contracts befo
 
 #### CS-092b: Portable backup follow-up
 
-- [ ] DEF-001: finite video progress clamping and legacy normalization.
-- [ ] DEF-002: preserve historical delivery evidence without cross-account receipt promotion.
-- [ ] DEF-003: bounded import, quota failure, safe identity URL and Firefox download lifecycle.
+- [x] DEF-001: finite video progress clamping and legacy normalization.
+- [x] DEF-002: preserve historical delivery evidence without cross-account receipt promotion.
+- [x] DEF-003: bounded import, quota failure, safe identity URL and Firefox download lifecycle.
 - **Gate:** no valid completed event dropped; no automatic replay or unsafe receipt merging.
+
+CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47226972319) and [Firefox 161.0 actual JSON download](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47226972340) at 9012041. The collision test preserves local flags; account-scoped receipts remain deferred. The Firefox probe used a fresh empty history and did not verify all export/import journeys.
 
 #### CS-093: Storage, manifest and security foundation
 
