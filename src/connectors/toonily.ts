@@ -1,5 +1,10 @@
 import type { Connector, MediaState } from '../types';
-import { readReadingState, type DocumentLike } from './generic-reading';
+import {
+  readReadingState,
+  scrollDepth,
+  type DocumentLike,
+  type ScrollingDocumentLike,
+} from './generic-reading';
 
 export const toonily: Connector = {
   id: 'toonily',
@@ -7,15 +12,22 @@ export const toonily: Connector = {
   matches: ['https://toonily.com/*'],
   read() {
     const doc = document as unknown as DocumentLike;
-    const state = readReadingState(doc, location.href, Date.now(), 0);
-    if (!state) return null;
-    state.kind = 'manga';
-    return state;
+    return readToonilyState(
+      doc,
+      location.href,
+      Date.now(),
+      scrollDepth(document as unknown as ScrollingDocumentLike),
+    );
   },
 };
 
-export function readToonilyState(doc: DocumentLike, url: string, now: number): MediaState | null {
-  const state = readReadingState(doc, url, now, 0);
+export function readToonilyState(
+  doc: DocumentLike,
+  url: string,
+  now: number,
+  scroll = 0,
+): MediaState | null {
+  const state = readReadingState(doc, url, now, scroll);
   if (!state) return null;
   state.connectorId = 'toonily';
   state.kind = 'manga';

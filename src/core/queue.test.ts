@@ -26,12 +26,14 @@ vi.mock('wxt/browser', () => ({
 }));
 
 import {
+  CANCELLED_ERROR,
   HttpError,
   backoffMinutes,
   cancelEvent,
   delayFirstAttempt,
   drain,
   enqueue,
+  isCancelledEvent,
   parseRetryAfter,
   queueSummary,
   queuedEvents,
@@ -107,6 +109,13 @@ describe('enqueue', () => {
     expect((await queue()).map((e) => e.id)).toEqual([first.id]);
     await enqueue(event());
     expect(await queue()).toHaveLength(2);
+  });
+
+  it('does not duplicate an event with the same id already in the queue', async () => {
+    const first = event({ id: 'same-id' });
+    await enqueue(first);
+    await enqueue({ ...first, attempts: 0 });
+    expect(await queue()).toHaveLength(1);
   });
 });
 
@@ -289,7 +298,7 @@ describe('drain', () => {
     expect(await queue()).toHaveLength(1);
   });
 
-  it('CS-037 fan-out: partial failure — each backend gets its own outcome, no duplicates', async () => {
+  it('CS-037 fan-out: partial failure; each backend gets its own outcome, no duplicates', async () => {
     const e = event({ id: 'fanout-1' });
     await enqueue(e);
 
@@ -312,7 +321,7 @@ describe('drain', () => {
       },
       disconnects,
     );
-    // C: returns 401 — credentials dead, disconnects
+    // C: returns 401; credentials dead, disconnects
     const c = backend(
       'c',
       ['movie'],
@@ -335,7 +344,7 @@ describe('drain', () => {
 
     const stored = await firstQueued();
     expect(stored.delivered.a).toBe('ok');
-    // B (429): not marked 'failed' — just scheduled for retry via nextAttemptAt
+    // B (429): not marked 'failed'; just scheduled for retry via nextAttemptAt
     expect(stored.delivered.b).toBeUndefined();
     expect(stored.nextAttemptAt).toBe(clock + 90_000);
     // C (401): marked 'failed' and disconnected
@@ -345,7 +354,7 @@ describe('drain', () => {
     expect(stored.delivered.d).toBeUndefined();
     expect(stored.attempts).toBe(1);
 
-    // No duplicate in the queue — still exactly one entry for this event
+    // No duplicate in the queue; still exactly one entry for this event
     expect(await queue()).toHaveLength(1);
 
     // Drain again at the same clock: event not due yet (nextAttemptAt from 429),
@@ -393,6 +402,16 @@ describe('parseRetryAfter', () => {
   });
 });
 
+describe('isCancelledEvent', () => {
+  it('is true only for a failed event whose lastError is the cancel marker', () => {
+    expect(isCancelledEvent({ status: 'failed', lastError: CANCELLED_ERROR })).toBe(true);
+    expect(isCancelledEvent({ status: 'failed', lastError: 'connection reset' })).toBe(false);
+    expect(isCancelledEvent({ status: 'failed' })).toBe(false);
+    expect(isCancelledEvent({ status: 'queued', lastError: CANCELLED_ERROR })).toBe(false);
+    expect(isCancelledEvent({ status: 'sent', lastError: CANCELLED_ERROR })).toBe(false);
+  });
+});
+
 describe('queueSummary', () => {
   it('counts queued and failed events separately', () => {
     const summary = queueSummary([
@@ -417,7 +436,17 @@ describe('queueSummary', () => {
     );
   });
 
-  it('is all zeroes for an empty queue', () => {
+  it('excludes user-cancelled events from the failed count', () => {
+    const summary = queueSummary([
+      event({ status: 'failed', lastError: CANCELLED_ERROR }),
+      event({ status: 'failed', lastError: 'backend timed out' }),
+      event(),
+    ]);
+    expect(summary.failed).toBe(1);
+    expect(summary.pending).toBe(1);
+  });
+
+  it('all is zeroes for an empty queue', () => {
     expect(queueSummary([])).toEqual({ pending: 0, failed: 0, nextAttemptAt: undefined });
   });
 });
@@ -559,5 +588,36 @@ describe('undo window and cancelEvent (CS-078)', () => {
     // History should keep "Cancelled by user" and not be overwritten by "network down"
     const hist = (store.get('history') as ScrobbleEvent[]) ?? [];
     expect(hist.find((x) => x.id === 'cancel-during-drain')?.lastError).toBe('Cancelled by user');
+  });
+
+  it('drain delivers delayed events immediately when force is true (sync-now)', async () => {
+    const e = event({ id: 'force-1' });
+    delete e.nextAttemptAt;
+    await enqueue(e);
+    const now = Date.now();
+    await delayFirstAttempt([e], 15_000);
+
+    const called: string[] = [];
+    const webhook = backend(
+      'webhook',
+      ['movie'],
+      ok(() => called.push('webhook')),
+    );
+
+    await drain([webhook], now + 100, { force: true });
+    expect(called).toEqual(['webhook']);
+    expect(await queue()).toHaveLength(0);
+  });
+
+  it('cancelEvent marks a local-only pending history event as cancelled when queue is empty', async () => {
+    const e = event({ id: 'local-pending-1', status: 'pending', delivered: {} });
+    store.set('history', [e]);
+
+    const cancelled = await cancelEvent('local-pending-1');
+    expect(cancelled).toBe(true);
+
+    const hist = (store.get('history') as ScrobbleEvent[]) ?? [];
+    expect(hist.find((x) => x.id === 'local-pending-1')?.status).toBe('failed');
+    expect(hist.find((x) => x.id === 'local-pending-1')?.lastError).toBe('Cancelled by user');
   });
 });

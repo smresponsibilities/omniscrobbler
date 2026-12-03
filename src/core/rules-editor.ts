@@ -29,7 +29,7 @@ export interface ParseResult {
 }
 
 /**
- * Compile a UI row into a CleanRule. An invalid regex is returned as `error` — it must
+ * Compile a UI row into a CleanRule. An invalid regex is returned as `error`; it must
  * never reach the tracker (CS-026), so this is the only place a pattern is compiled.
  */
 export function parseRule(input: RuleInput): ParseResult {
@@ -117,7 +117,7 @@ export async function moveRule(name: string, direction: number): Promise<void> {
 
 /**
  * The full ordered chain the resolver should use right now: defaults first, then user
- * rules. Read on every resolve — no caching — so an edit takes effect on the next
+ * rules. Read on every resolve; no caching; so an edit takes effect on the next
  * scrobble without reloading anything.
  */
 export async function effectiveRules(): Promise<CleanRule[]> {

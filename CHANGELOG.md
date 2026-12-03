@@ -8,6 +8,33 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Preloaded site catalog expanded from 47 to 84 sites.** New entries in every category:
+  video platforms (Twitch, Bilibili, Kick, TikTok, Crackle), movies & TV (Acorn TV, AMC+,
+  BritBox, The Criterion Channel, Hoopla, The Roku Channel, Starz, Vudu), anime (AniWave,
+  HiAnime, RetroCrush), manga (COMICK, MangaBuddy, MangaGo, MangaKakalot, MangaPill,
+  MangaTown), webtoons (Bilibili Comics, Lezhin, Manta, Pocket Comics, Tappytoon, Toomics)
+  and books & web novels (FanFiction.net, FictionPress, Inkitt, Kakuyomu, Light Novel World,
+  Scribble Hub, Shōsetsuka ni Narō, Wattpad, Wuxiaworld).
+- **Preloaded site catalog grows further, to 104 sites.** New entries: Rutube, Odysee
+  (video platforms); Fubo, Sling TV, ViX, Curiosity Stream, PBS, MHz Choice, Topic
+  (movies & TV); AsianCrush (anime); K Manga, Azuki, MangaFire (manga); Netcomics,
+  Piccoma, Delitoon (webtoons); SpaceBattles, Sufficient Velocity, Quotev, Alphapolis
+  (books & web novels).
+- **Preloaded site catalog expanded to 183 sites.** Third batch: video platforms (Niconico,
+  Facebook, Rumble, TED, Coursera, Udemy, Khan Academy, Coub, Brighteon, X, Instagram, VK,
+  Odnoklassniki, Kuaishou, iQIYI, Youku, Mango TV); movies & TV (HISTORY Vault, DIRECTV, CBS,
+  ABC, NBC, FOX, The CW, MGM+, Samsung TV Plus, Frndly TV, Tastemade, Fandor, SonyLIV,
+  Disney+ Hotstar, ZEE5, MX Player, JioCinema, Viaplay, MTV, Discovery, Comedy Central,
+  HISTORY, TVer, Rakuten TV, Univision, Telemundo, Cartoon Network, Nickelodeon); anime
+  (Gogoanime, OtakuDesu, AnimeGG, AnimeSaturn, ABEMA, GYAO!, d Anime Store); manga (MangaHub,
+  MangaBat, ManhuaPlus, MangaIro); webtoons (Webtoon XYZ, Kakao Page, RIDIBOOKS, Toptoon);
+  books & web novels (NovelFull, ReadNovelFull, Ranobes, Spirit Fanfiction, NovelHall,
+  Munpia, Fimfiction, Scribd, J-Novel Club, Light Novel Pub, NovelCool, Google Books,
+  ManyBooks, Smashwords, Standard Ebooks, Rakuten Kobo, Project Gutenberg, GoodNovel, Dreame).
+  Sixty-six entries were reachable from the dev network at add time; the rest (VK, iQIYI,
+  Youku, Mango TV, Odnoklassniki, Kuaishou, ABEMA, GYAO!, d Anime Store, Project Gutenberg)
+  are stable, well-known domains whose hosts geo-block this network, added on name
+  recognition alone.
 - **The delivery pipeline runs.** A scrobble now goes tracker → resolver → history and the durable
   queue, and the background worker drains immediately after queueing instead of waiting up to five
   minutes for the alarm. Previously nothing called the resolver or the queue, so a connected

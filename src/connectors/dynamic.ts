@@ -455,7 +455,7 @@ export function readDynamicPage(
 }
 
 /**
- * The dynamic connector — handles streaming sites with dynamic domains.
+ * The dynamic connector; handles streaming sites with dynamic domains.
  *
  * It stays last in the registry: a site-specific connector for the same origin is more
  * accurate, and this one only fills the gap the domain list creates.

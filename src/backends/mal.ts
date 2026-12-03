@@ -24,7 +24,7 @@ interface MalDeps {
   generateState?: () => string;
 }
 
-/** Persisted progress per media ID — never sends a lower value than what MAL already has. */
+/** Persisted progress per media ID; never sends a lower value than what MAL already has. */
 async function highestSent(mediaId: number): Promise<number> {
   const store = await get(PROGRESS_KEY);
   return store?.[mediaId] ?? 0;

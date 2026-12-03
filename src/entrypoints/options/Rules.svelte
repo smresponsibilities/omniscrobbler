@@ -244,7 +244,7 @@ onMount(() => {
     Anything matching a line here is never scrobbled: no local history entry, no service call, no
     session opened. A title line matches any part of the page title; a site line is a hostname such
     as <code>twitch.tv</code> (subdomains included) or a pattern such as
-    <code>*://*.youtube.com/*</code>. This controls what is recorded only — nothing is muted or
+    <code>*://*.youtube.com/*</code>. This controls what is recorded only; nothing is muted or
     skipped for you.
   </p>
 

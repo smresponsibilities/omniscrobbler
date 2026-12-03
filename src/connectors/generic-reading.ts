@@ -65,6 +65,11 @@ export function readReadingState(
 
 /** The scrolling shape of a real document, and what a test double has to provide. */
 export interface ScrollingDocumentLike {
+  scrollingElement?: {
+    scrollTop?: number;
+    scrollHeight?: number;
+    clientHeight?: number;
+  } | null;
   documentElement?: {
     scrollTop?: number;
     scrollHeight?: number;
@@ -74,16 +79,27 @@ export interface ScrollingDocumentLike {
 }
 
 /**
- * Share of the page scrolled through — the `progress` the reading scrobble rule measures, see
+ * Share of the page scrolled through; the `progress` the reading scrobble rule measures, see
  * ARCHITECTURE.md section 5. A document with no measurable height (the test harness, a page that
  * has not laid out yet) reads as 0, so the tracker waits rather than counting it as read. A page
  * shorter than the viewport is entirely visible, which is 1.
  */
 export function scrollDepth(doc: ScrollingDocumentLike): number {
-  const root = doc.documentElement ?? doc.body;
-  const scrolled = root?.scrollTop ?? 0;
+  const root = doc.scrollingElement ?? doc.documentElement ?? doc.body;
+  const winScroll =
+    typeof globalThis.window !== 'undefined' && typeof globalThis.window.scrollY === 'number'
+      ? globalThis.window.scrollY
+      : 0;
+  const scrolled =
+    root?.scrollTop !== undefined && root.scrollTop !== 0
+      ? root.scrollTop
+      : Math.max(doc.documentElement?.scrollTop ?? 0, doc.body?.scrollTop ?? 0, winScroll);
   const height = root?.scrollHeight ?? 0;
-  const viewport = root?.clientHeight ?? 0;
+  const winHeight =
+    typeof globalThis.window !== 'undefined' && typeof globalThis.window.innerHeight === 'number'
+      ? globalThis.window.innerHeight
+      : 0;
+  const viewport = root?.clientHeight || winHeight;
   if (height <= viewport) return height > 0 ? 1 : 0;
   return Math.min(1, Math.max(0, (scrolled + viewport) / height));
 }

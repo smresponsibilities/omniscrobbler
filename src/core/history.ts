@@ -16,19 +16,31 @@ export function capHistory(events: ScrobbleEvent[]): ScrobbleEvent[] {
  * through here so the cap cannot be forgotten in one path (it was, before CS-068).
  */
 export async function appendHistory(...events: ScrobbleEvent[]): Promise<void> {
-  await update('history', (current) => capHistory([...(current ?? []), ...events]));
+  await update('history', (current) => {
+    const map = new Map<string, ScrobbleEvent>();
+    for (const item of current ?? []) map.set(item.id, item);
+    for (const item of events) map.set(item.id, item);
+    return capHistory([...map.values()]);
+  });
 }
 
 /**
  * Newest-first view of history for the popup and options lists. History is stored in
  * append order, so the tail is the recent end; tie-break on id to stay stable when two
- * events share a createdAt millisecond.
+ * events share a createdAt millisecond. Deduplicates by id so legacy duplicates never crash UI keys.
  */
 export function newestFirst(events: readonly ScrobbleEvent[], limit?: number): ScrobbleEvent[] {
   const ordered = [...events].sort(
     (a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
   );
-  return limit === undefined ? ordered : ordered.slice(0, Math.max(0, limit));
+  const seen = new Set<string>();
+  const unique: ScrobbleEvent[] = [];
+  for (const event of ordered) {
+    if (seen.has(event.id)) continue;
+    seen.add(event.id);
+    unique.push(event);
+  }
+  return limit === undefined ? unique : unique.slice(0, Math.max(0, limit));
 }
 
 export interface PeriodFilter {

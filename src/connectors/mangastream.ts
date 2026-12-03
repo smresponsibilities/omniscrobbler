@@ -1,5 +1,10 @@
 import type { Connector, MediaState } from '../types';
-import { readReadingState, type DocumentLike } from './generic-reading';
+import {
+  readReadingState,
+  scrollDepth,
+  type DocumentLike,
+  type ScrollingDocumentLike,
+} from './generic-reading';
 import { extractChapterFromUrl } from '../core/cms-templates';
 
 /**
@@ -17,30 +22,13 @@ export const mangastream: Connector = {
   matches: [],
 
   read(): MediaState | null {
-    // Fallback: use DOM parsing with generic reading state
     const doc = document as unknown as DocumentLike;
-    const state = readReadingState(doc, window.location.href, Date.now(), 0);
-
-    if (!state) return null;
-
-    // Override kind to manga
-    state.kind = 'manga';
-
-    // Try to extract chapter from URL
-    // The helper returns null when the URL says nothing, so null is the value to test.
-    const chapterFromUrl = extractChapterFromUrl(window.location.href);
-    if (chapterFromUrl !== null) {
-      state.chapter = chapterFromUrl;
-    }
-
-    // Also try to parse from the title/heading
-    const titleMatch = state.rawTitle?.match(/ch(?:apter)?\s*(\d+(?:\.\d+)?)/i);
-    const chapterFromTitle = titleMatch?.[1];
-    if (chapterFromTitle !== undefined && state.chapter === undefined) {
-      // ponytail: parseFloat preserves fractional chapters (e.g. 12.5)
-      state.chapter = parseFloat(chapterFromTitle);
-    }
-
+    const state = readMangaStreamState(
+      doc,
+      window.location.href,
+      Date.now(),
+      scrollDepth(document as unknown as ScrollingDocumentLike),
+    );
     return state;
   },
 };
@@ -53,10 +41,12 @@ export function readMangaStreamState(
   doc: DocumentLike,
   url: string,
   now: number,
+  scroll = 0,
 ): MediaState | null {
-  const state = readReadingState(doc, url, now, 0);
+  const state = readReadingState(doc, url, now, scroll);
   if (!state) return null;
 
+  state.connectorId = 'mangastream';
   state.kind = 'manga';
 
   // Try to extract chapter from URL

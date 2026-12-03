@@ -263,7 +263,7 @@ describe('scrobble', () => {
     expect(deps.calls).toHaveLength(2);
   });
 
-  it('clears credentials immediately on 401 — there is no refresh path', async () => {
+  it('clears credentials immediately on 401; there is no refresh path', async () => {
     store.set('backends:anilist', { accessToken: 'expired' });
     const deps = makeDeps([jsonResponse(401, {})]);
     const anilist = createAnilist({ ...deps });
