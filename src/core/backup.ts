@@ -292,12 +292,15 @@ export async function importStore(backup: BackupFile): Promise<ImportResult> {
     throw new Error('Unsupported backup version');
   }
   if (!isRecord(backup.store)) throw new Error('Invalid backup store');
-  const portable = backup.version === 1 ? backup.store : { history: backup.store.history };
+  const portable: Record<string, unknown> =
+    backup.version === 1 ? backup.store : { history: backup.store.history };
   const count =
     (Array.isArray(portable.history) ? portable.history.length : 0) +
     (Array.isArray(portable.queue) ? portable.queue.length : 0);
   if (count > MAX_IMPORT_EVENTS) throw new Error('Backup exceeds the 25,000 record limit.');
-  if (jsonBytes(backup) > MAX_IMPORT_BYTES) throw new Error('Backup exceeds the 64 MiB import limit.');
+  if (jsonBytes(backup) > MAX_IMPORT_BYTES) {
+    throw new Error('Backup exceeds the 64 MiB import limit.');
+  }
   const { records, skipped } = mergePortable(portable);
   const result: ImportResult = { added: 0, skipped, outsideLimit: 0 };
   if (records.length === 0) return result;
@@ -320,13 +323,10 @@ export async function importStore(backup: BackupFile): Promise<ImportResult> {
       return retained;
     });
   } catch (cause) {
-    if (
-      cause instanceof Error &&
-      (cause.name === 'QuotaExceededError' || /quota/i.test(cause.message))
-    ) {
-      throw new Error('Not enough storage to import this backup. Keep the original file.', {
-        cause,
-      });
+    const quotaError =
+      cause instanceof Error && (cause.name === 'QuotaExceededError' || /quota/i.test(cause.message));
+    if (quotaError) {
+      throw new Error('Not enough storage to import this backup. Keep the original file.');
     }
     throw cause;
   }
