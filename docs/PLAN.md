@@ -1,5 +1,9 @@
 # Plan — OmniScrobbler
 
+**Current sequencing:** [Extension-first decisions and external review reconciliation](research/EXTENSION_FIRST_DECISIONS.md)
+controls conflicting roadmap and language proposals. The extension remains pure TypeScript;
+desktop Go/Rust selection is deferred until extension reliability and browser gates.
+
 **Independent review:** [Cross-platform contracts and security review](research/CROSS_PLATFORM_CONTRACTS.md)
 and [external LLM review handoff](research/EXTERNAL_REVIEW_HANDOFF.md). These identify proposed
 changes and unresolved security/architecture questions, not shipped features.

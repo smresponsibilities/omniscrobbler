@@ -1,5 +1,9 @@
 # Cross-platform contracts and security review
 
+**Current sequencing:** [Extension-first decisions and external review reconciliation](EXTENSION_FIRST_DECISIONS.md)
+controls conflicting roadmap and language proposals. The extension remains pure TypeScript;
+desktop Go/Rust selection is deferred until extension reliability and browser gates.
+
 Status: proposed, not implemented. Current browser behavior is documented in [ARCHITECTURE.md](../ARCHITECTURE.md); this document explicitly challenges its legacy decisions. See [desktop roadmap](../DESKTOP_SCROBBLER.md), [ledger](../LOCAL_LEDGER_AND_GRAPH.md), [storage](../STORAGE_RECOVERY_NATIVE.md), and [evidence dossier](EVIDENCE_DOSSIER.md). References reviewed 2026-12-04.
 
 ## Existing implementation versus proposed architecture

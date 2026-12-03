@@ -1,0 +1,39 @@
+name: source review bundle
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/source-review-bundle.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Bundle tracked source for external review
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/omniscrobbler-review.txt"
+          printf 'OmniScrobbler source review snapshot\nCommit: %s\nOnly tracked source; no local profile, credentials, or environment files.\n\n' "$(git rev-parse HEAD)" > "$out"
+          for file in package.json wxt.config.ts vitest.config.ts src/types.ts \
+            src/core/tracker.ts src/core/messages.ts src/core/history.ts src/core/queue.ts \
+            src/core/backup.ts src/core/id.ts src/core/storage.ts src/core/confirmation.ts \
+            src/core/journeys.test.ts src/core/messages.test.ts src/entrypoints/background.ts \
+            src/backends/trakt.ts src/backends/anilist.ts src/backends/mal.ts src/backends/kitsu.ts \
+            src/backends/neodb.ts; do
+            printf '\n=== %s ===\n' "$file" >> "$out"
+            git show "HEAD:$file" >> "$out"
+          done
+          test -s "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omniscrobbler-review-source
+          path: ${{ runner.temp }}/omniscrobbler-review.txt
+          retention-days: 7
