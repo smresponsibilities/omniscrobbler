@@ -9,6 +9,13 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) first for the layers and contracts refer
 
 ---
 
+## Local ledger and knowledge graph
+
+See [Local ledger and private knowledge graph](LOCAL_LEDGER_AND_GRAPH.md) for the approved direction
+and [Testing strategy](TESTING_STRATEGY.md) for cross-module and browser release gates.
+See [Storage, recovery and native companion](STORAGE_RECOVERY_NATIVE.md) for durability, scaling,
+backup and the optional Rust/Go desktop decision.
+
 ## Sequencing principle
 
 Each phase ends with something a user could actually run. No phase exists only to prepare a

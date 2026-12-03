@@ -1,0 +1,61 @@
+# Storage, recovery and native companion ADR
+
+Status: proposed, pending benchmarks and implementation. This extends [Local ledger and private knowledge graph](LOCAL_LEDGER_AND_GRAPH.md). Browser extension remains fully usable without an app, cloud account or native dependency.
+
+## Decision and alternatives
+
+Keep TypeScript/WXT/Svelte for browser capture. First move authoritative records from the bounded storage.local arrays to IndexedDB in the extension. Use a single local transaction for an occurrence, checkpoint and outbox item; wait for commit before acknowledging. Investigate strict durability on supported browsers, persistent storage and quota handling; browser uninstall/profile deletion can still destroy local data. A backup outside the profile is necessary.
+
+Build an optional Rust companion after the ledger protocol and recovery tests stabilize. Rust with SQLite (evaluate rusqlite) and Tauri 2 can reuse Svelte UI concepts, offers explicit native permissions and is suited to a local archive, CLI and native messaging. Go with SQLite and Wails is a credible alternative for a small service or CLI; simpler concurrency and builds may outweigh Rust if benchmarks or maintenance favor it. Neither language intrinsically guarantees smaller binaries, lower memory or safe storage. Benchmark identical workloads. Do not maintain two native cores, rewrite browser connectors, or require a desktop process. No companion code ships in this ADR.
+
+Desktop first: Windows, Linux and macOS. Native media-session capture is a separate opt-in adapter feasibility study (Windows GSMTC, Linux MPRIS, documented macOS interfaces only). Do not claim access to every native app. Android and iOS have different permission and background limits; separate feasibility gates, no broad screen monitoring or private app scraping.
+
+## Storage layout
+
+- Settings, permission state and lightweight UI preferences stay in storage.local. Credentials remain separate from portable exports. Native tokens, if needed, use OS credential storage, not SQLite plaintext.
+- IndexedDB object stores: works, units, occurrences, revisions, sessions, outbox, mappings, receipts, edges, collections, metadata and migration checkpoints. Stable local UUIDs with unique idempotency keys; revisions and graph edges reference local IDs.
+- Index by timestamp, work/unit, pending retry time and destination; edges indexed by both endpoints. Cursor pagination (50–100 rows), bounded queries and transaction batching. Never scan/rewrite the entire history on a heartbeat.
+- Merge observed playback intervals or store compact coverage ranges; retain coarse evidence, not raw ten-second heartbeats. Checkpoint active sessions on meaningful change and bounded cadence. Do not silently remove completed records. Drop or rotate rebuildable caches, old debug logs and obsolete checkpoints first.
+- Deduplicate metadata and store external IDs separately. Artwork optional, bounded LRU and off-network by default; never store media files. Keep graph adjacency tables rather than graph DB or embeddings. Search via indexes first; add local FTS only when warranted.
+- SQLite companion: normalized tables, foreign keys, unique constraints, WAL and synchronous=FULL for durable ledger writes, bounded WAL checkpoints, single writer, busy timeout and schema migrations. Use SQLite Online Backup API, not an unsafe copy of a live database. Validate integrity and foreign keys; retain a previous verified snapshot. Measure vacuum and index cost; never vacuum on each event.
+- Estimate only: 100,000 occurrences at 0.5–2 KB each = 50–200 MB before indexes and metadata; 1 million = 0.5–2 GB. Actual size depends on data and indexes. No raw heartbeat archive.
+
+## Recovery contract
+
+| Failure | Required behavior |
+| --- | --- |
+| Worker killed during capture | Atomic transaction either commits occurrence+outbox+checkpoint or none; recover pending capture on restart. |
+| Crash during remote request | Persist intent before request; use supported remote idempotency or read-back reconciliation. Unknown outcome requires review if API cannot deduplicate. |
+| Network offline, 429, 401 | Preserve local record; per-destination retry clock and authentication state; resume after reconnect without replaying receipts. |
+| Quota or disk full | Abort transaction, show explicit warning; free rebuildable cache or export to external file; never silently acknowledge completion. |
+| Schema upgrade interrupted | Versioned resumable migration, verify counts/checksums, leave original intact until cutover; no partial destructive upgrades. |
+| Corrupt backup | Validate schema, bounds, manifest hashes and IDs before import; quarantine bad file without modifying live data. |
+| Browser uninstall or device loss | Restore from external encrypted or explicitly plaintext archive; credentials reconnected separately. No promise of recovery without backup. |
+| User deletion | Clear dependent edges and queued writes; retain only minimal necessary suppression marker under explicit retention policy. Backups may still contain deleted records; explain and support deleting them. |
+
+Offer manual portable JSONL/ZIP export, optional encrypted snapshots using reviewed authenticated encryption, checksum manifest and schema version. Encryption keys/passphrases never included in backup; lost passphrase cannot be recovered. Separate full local recovery from safe share export. Native app may offer opt-in scheduled local backups, retention 7 daily/4 weekly/12 monthly as a configurable proposal, external destination selected by user. Never silently upload. Test restore into fresh profile; no automatic outbound replay after import. Backups verified by opening, not merely file creation.
+
+## Companion protocol
+
+Use browser native messaging rather than open localhost HTTP by default. Install host manifest with exact Chrome extension IDs / Firefox allowed_extensions, explicit permission and user pairing. Use length-limited versioned JSON frames and allowlisted operations, no shell execution or arbitrary file paths. Browser keeps durable local outbox and sends stable occurrence IDs; app acknowledges only after SQLite commit. Reconnect resumes from acknowledged cursor; duplicates return same receipt. App failure or absence does not block browser capture. Avoid split-brain: extension owns capture until explicit archive handoff, companion owns only confirmed archived records; never allow both to independently mutate same delivery plan. Export/import protocol is the fallback. Threat-model malicious websites, compromised extension, replay, host crash and local profile separation.
+
+## Measurable gates (targets, not benchmarks)
+
+Run synthetic 10k/100k/1m occurrence datasets, including repeat sessions, graph edges and partial deliveries; report bytes per row, p50/p95 write and query latency, memory, CPU, backup/restore duration, installer size and idle RSS on named OS/hardware. Initial targets: p95 indexed 100-row query under 100 ms at 100k; capture commit under 100 ms p95 excluding network; no whole-history rewrite; exact restore count and hashes; zero acknowledged local loss in process-kill tests. Do not confuse process crash with power-loss guarantees. Compare Go and Rust prototypes with identical SQLite settings, payloads and UI scope. Test desktop packaging and native bridge on three OSes; signed releases and updater verification before distribution.
+
+## Sequencing
+
+S01: benchmark current storage and IndexedDB; migration/rollback proof.
+S02: atomic ledger/outbox and indexed pagination; quota and crash tests.
+S03: versioned safe portable archive and restore drill, secret exclusion, recovery UI.
+S04: native protocol specification and Rust/Go benchmark spike, decision review.
+S05: optional Rust CLI and SQLite archive, native messaging bridge with ack/replay.
+S06: Tauri/Svelte desktop UI for history, search, graph, backup and migration.
+S07: opt-in desktop native media capture, platform-specific evidence; mobile feasibility only.
+
+## References
+
+- [MDN storage quotas](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria), [Chrome extension storage](https://developer.chrome.com/docs/extensions/develop/concepts/storage-and-cookies)
+- [SQLite backup API](https://sqlite.org/backup.html), [SQLite pragmas](https://www.sqlite.org/pragma.html), [corruption hazards](https://sqlite.org/howtocorrupt.html)
+- [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging), [Firefox native messaging](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Native_messaging)
+- [Tauri architecture](https://v2.tauri.app/concept/architecture/), [Tauri security](https://v2.tauri.app/security/), [Wails](https://wails.io/)

@@ -1,18 +1,9 @@
-const { execSync } = require('child_process');
+import { spawnSync } from 'node:child_process';
 
-const testFiles = [
-  'src/core/rules-editor.test.ts',
-  'src/core/backup.test.ts',
-  'src/connectors/index.test.ts',
-];
-
-testFiles.forEach((file) => {
-  try {
-    console.log(`\n=== Running tests for ${file} ===`);
-    execSync(`npx vitest run ${file}`, { stdio: 'pipe', cwd: 'D:\\\\content-scrobbler' });
-    console.log(`✓ ${file} PASSED`);
-  } catch (error) {
-    console.error(`✗ ${file} FAILED`);
-    console.error(error.stdout?.toString() || error.message);
-  }
+const result = spawnSync('pnpm', ['test', ...process.argv.slice(2)], {
+  stdio: 'inherit',
+  shell: process.platform === 'win32',
 });
+
+if (result.error) console.error(result.error.message);
+process.exitCode = result.status ?? 1;
