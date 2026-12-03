@@ -146,7 +146,9 @@ describe('importStore', () => {
 
   it('caps history at HISTORY_LIMIT (5000) when merging backups', async () => {
     // Seed 4000 entries locally
-    const localEntries = Array.from({ length: 4000 }, (_, i) => event({ id: `local-${i}`, createdAt: i }));
+    const localEntries = Array.from({ length: 4000 }, (_, i) =>
+      event({ id: `local-${i}`, createdAt: i }),
+    );
     store.set('history', localEntries);
 
     // Import 2000 new entries
@@ -169,11 +171,15 @@ describe('importStore', () => {
 
   it('updates history when existing is already at 5000 cap and new entries are imported', async () => {
     // Seed exactly 5000 entries locally
-    const localEntries = Array.from({ length: 5000 }, (_, i) => event({ id: `local-${i}`, createdAt: i }));
+    const localEntries = Array.from({ length: 5000 }, (_, i) =>
+      event({ id: `local-${i}`, createdAt: i }),
+    );
     store.set('history', localEntries);
 
     // Import 10 new entries
-    const importedEntries = Array.from({ length: 10 }, (_, i) => event({ id: `new-${i}`, createdAt: 5000 + i }));
+    const importedEntries = Array.from({ length: 10 }, (_, i) =>
+      event({ id: `new-${i}`, createdAt: 5000 + i }),
+    );
 
     await importStore({
       version: 1,
@@ -192,7 +198,9 @@ describe('importStore', () => {
     // Store is empty (no 'history' key in local)
     expect(store.has('history')).toBe(false);
 
-    const importedEntries = Array.from({ length: 6000 }, (_, i) => event({ id: `import-${i}`, createdAt: i }));
+    const importedEntries = Array.from({ length: 6000 }, (_, i) =>
+      event({ id: `import-${i}`, createdAt: i }),
+    );
 
     await importStore({
       version: 1,
@@ -305,9 +313,7 @@ describe('portable backup safety', () => {
   it.each(['=1+1', '+1+1', '-2+3', '@SUM(A1)', '  =1+1'])(
     'neutralizes spreadsheet formulas in text fields: %s',
     (rawTitle) => {
-      expect(toCsv([event({ state: { ...event().state, rawTitle } })])).toContain(
-        `,'${rawTitle},`,
-      );
+      expect(toCsv([event({ state: { ...event().state, rawTitle } })])).toContain(`,'${rawTitle},`);
     },
   );
 });
