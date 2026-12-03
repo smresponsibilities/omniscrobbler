@@ -1,0 +1,134 @@
+name: final source review
+on:
+  push:
+    branches: [review/final-source-bundle]
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 5dac6e8260f1b13fd61814134c2119a37f4bb393
+          persist-credentials: false
+      - name: Bundle tracked source
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/omniscrobbler-review-part3.txt"
+          printf 'OmniScrobbler final source review\nCommit: %s\nFiles: 104\nTracked source only; no local profiles or runtime credentials.\n' "$(git rev-parse HEAD)" > "$out"
+          for file in \
+            app.config.ts \
+            package.json \
+            src/connectors/amazon-prime.test.ts \
+            src/connectors/amazon-prime.ts \
+            src/connectors/ao3.test.ts \
+            src/connectors/ao3.ts \
+            src/connectors/asurascans.ts \
+            src/connectors/batoto.ts \
+            src/connectors/book-template.test.ts \
+            src/connectors/book-template.ts \
+            src/connectors/cms-globals.test.ts \
+            src/connectors/cms-globals.ts \
+            src/connectors/crunchyroll.test.ts \
+            src/connectors/crunchyroll.ts \
+            src/connectors/disney-plus.test.ts \
+            src/connectors/disney-plus.ts \
+            src/connectors/dooplay.test.ts \
+            src/connectors/dooplay.ts \
+            src/connectors/dynamic.test.ts \
+            src/connectors/dynamic.ts \
+            src/connectors/generic-reading.test.ts \
+            src/connectors/generic-reading.ts \
+            src/connectors/generic-video.test.ts \
+            src/connectors/generic-video.ts \
+            src/connectors/index.test.ts \
+            src/connectors/index.ts \
+            src/connectors/madara.test.ts \
+            src/connectors/madara.ts \
+            src/connectors/mangadex.ts \
+            src/connectors/mangastream.test.ts \
+            src/connectors/mangastream.ts \
+            src/connectors/max.test.ts \
+            src/connectors/max.ts \
+            src/connectors/netflix.test.ts \
+            src/connectors/netflix.ts \
+            src/connectors/plex.test.ts \
+            src/connectors/plex.ts \
+            src/connectors/pluto-tv.test.ts \
+            src/connectors/pluto-tv.ts \
+            src/connectors/psyplay.test.ts \
+            src/connectors/psyplay.ts \
+            src/connectors/royal-road.test.ts \
+            src/connectors/royal-road.ts \
+            src/connectors/site-connectors.test.ts \
+            src/connectors/theme-detection.test.ts \
+            src/connectors/toonily.ts \
+            src/connectors/tubi.test.ts \
+            src/connectors/tubi.ts \
+            src/connectors/webtoons.ts \
+            src/connectors/youtube.test.ts \
+            src/connectors/youtube.ts \
+            src/core/backup.test.ts \
+            src/core/backup.ts \
+            src/core/blocklist.test.ts \
+            src/core/blocklist.ts \
+            src/core/confirmation.test.ts \
+            src/core/confirmation.ts \
+            src/core/history.test.ts \
+            src/core/history.ts \
+            src/core/logger.test.ts \
+            src/core/logger.ts \
+            src/core/messages.test.ts \
+            src/core/messages.ts \
+            src/core/pkce.test.ts \
+            src/core/pkce.ts \
+            src/core/queue.test.ts \
+            src/core/queue.ts \
+            src/core/rules-editor.test.ts \
+            src/core/rules-editor.ts \
+            src/core/site-registration.test.ts \
+            src/core/site-registration.ts \
+            src/core/storage.test.ts \
+            src/core/storage.ts \
+            src/core/tracker.test.ts \
+            src/core/tracker.ts \
+            src/entrypoints/__tests__/scrobbler.content.test.ts \
+            src/entrypoints/background.ts \
+            src/entrypoints/options/Accounts.svelte \
+            src/entrypoints/options/Ai.svelte \
+            src/entrypoints/options/App.svelte \
+            src/entrypoints/options/Backup.svelte \
+            src/entrypoints/options/HardcoverConnect.svelte \
+            src/entrypoints/options/History.svelte \
+            src/entrypoints/options/KOSyncConnect.svelte \
+            src/entrypoints/options/KitsuConnect.svelte \
+            src/entrypoints/options/NeoDBConnect.svelte \
+            src/entrypoints/options/Preferences.svelte \
+            src/entrypoints/options/Rules.svelte \
+            src/entrypoints/options/Sites.svelte \
+            src/entrypoints/options/Stats.svelte \
+            src/entrypoints/options/Stats.test.ts \
+            src/entrypoints/options/WebhookConnect.svelte \
+            src/entrypoints/options/index.html \
+            src/entrypoints/options/main.ts \
+            src/entrypoints/options/stats.ts \
+            src/entrypoints/popup/App.svelte \
+            src/entrypoints/popup/Confirm.svelte \
+            src/entrypoints/popup/PopupView.svelte \
+            src/entrypoints/popup/PopupView.test.ts \
+            src/entrypoints/popup/index.html \
+            src/entrypoints/popup/main.ts \
+            src/entrypoints/scrobbler.content.ts \
+            src/types.ts \
+            wxt.config.ts; do
+            printf '\n=== %s ===\n' "$file" >> "$out"
+            git show "HEAD:$file" >> "$out"
+          done
+          test -s "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omniscrobbler-review-part3
+          path: ${{ runner.temp }}/omniscrobbler-review-part3.txt
+          retention-days: 7
