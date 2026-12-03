@@ -1290,3 +1290,30 @@ files, do, acceptance.
 - **Acceptance:** Consecutive completed chapters each produce one event; forward navigation records
   the previous chapter and its URL, including fractional numbers; backward navigation does not
   emit a completion; dwell is not carried into another chapter. Full CI must pass before closing.
+
+### CS-092: Safe portable history backups
+
+- [ ] **Depends on:** CS-085 · **Est:** 8
+- **Goal:** Stop credential/configuration export and import, prevent automatic delivery from an
+  archive, preserve newest records at the current history cap and neutralize spreadsheet formulas.
+- **Files:** `src/core/backup.ts`, `src/core/backup.test.ts`, `src/core/journeys.test.ts`,
+  `src/entrypoints/options/Backup.svelte`.
+- **Acceptance:** Version 2 exports only portable history; v1 imports ignore unrelated keys and
+  convert unsent queue records to inert history. Stable IDs and successful delivery markers
+  survive; no automatic replay, no old-archive eviction of newer rows, no CSV formula cells.
+  Test-first red/green and full CI required.
+
+### External review follow-up (not implemented)
+
+- [ ] CS-093: Verify AMO publication status before changing Gecko ID; review cloned storage mocks
+  and cross-context mutation serialization (Web Locks support and actual browser tests).
+- [ ] CS-094: Queue terminal auth failures, explicit retry, per-destination clocks/receipts,
+  drain/cancel claims and undo scheduling before enqueue. Treat uncertain writes separately.
+- [ ] CS-095: Validate heartbeat sender and payload, per-tab/frame sessions, stable occurrence
+  IDs, scoped corrections, atomic capture and recoverable resolver outbox.
+- [ ] CS-096: Verify MAL OAuth/API hosts, encodings and node search; Trakt historical history
+  payload and refresh; Kitsu library entry identity and auth; NeoDB shelf contract and URL policy.
+  Verify AniList/MAL/Kitsu remote progress and unknown unit handling. Use primary API specs
+  and consented test accounts; no claims from mocks alone.
+- [ ] CS-097: Audit resolver, drain scheduler, site registration and remaining adapters; build
+  Chromium/Firefox real-browser regression harness and verify permissions/revocation/restart.

@@ -10,12 +10,12 @@ vi.mock('wxt/browser', () => ({
     storage: {
       local: {
         async get(key: string | null) {
-          if (key === null) return Object.fromEntries(store);
-          return store.has(key) ? { [key]: store.get(key) } : {};
+          if (key === null) return structuredClone(Object.fromEntries(store));
+          return store.has(key) ? { [key]: structuredClone(store.get(key)) } : {};
         },
         async set(entries: Record<string, unknown>) {
           for (const [key, value] of Object.entries(entries)) {
-            store.set(key, value);
+            store.set(key, structuredClone(value));
           }
         },
         async remove(key: string) {
@@ -53,22 +53,22 @@ function event(overrides: Partial<ScrobbleEvent> = {}): ScrobbleEvent {
 
 function seed() {
   store.set('history', [
-    { id: 'a', state: { rawTitle: 'A' }, status: 'sent', attempts: 1, delivered: {} },
-    { id: 'b', state: { rawTitle: 'B' }, status: 'sent', attempts: 1, delivered: {} },
+    event({ id: 'a', createdAt: 1 }),
+    event({ id: 'b', createdAt: 2 }),
   ]);
-  store.set('settings', { theme: 'dark' });
+  store.set('settings', { theme: 'dark', llmApiKey: 'private-key' });
 }
 
 beforeEach(() => store.clear());
 
 describe('exportStore', () => {
-  it('wraps the whole store with a version field', async () => {
+  it('exports only portable history with a version field', async () => {
     seed();
     const backup = await exportStore();
-    expect(backup.version).toBe(1);
+    expect(backup.version).toBe(2);
     expect(typeof backup.exportedAt).toBe('number');
     expect((backup.store['history'] as Array<{ id: string }>).map((e) => e.id)).toEqual(['a', 'b']);
-    expect(backup.store['settings']).toEqual({ theme: 'dark' });
+    expect(backup.store['settings']).toBeUndefined();
   });
 });
 
@@ -125,7 +125,7 @@ describe('importStore', () => {
     // Local gains a third event after the export was taken.
     store.set('history', [
       ...(store.get('history') as unknown[]),
-      { id: 'c', state: {}, status: 'pending', attempts: 0, delivered: {} },
+      event({ id: 'c', createdAt: 3, status: 'pending' }),
     ]);
     await importStore(backup);
     expect((store.get('history') as Array<{ id: string }>).map((e) => e.id)).toEqual([
@@ -146,23 +146,13 @@ describe('importStore', () => {
 
   it('caps history at HISTORY_LIMIT (5000) when merging backups', async () => {
     // Seed 4000 entries locally
-    const localEntries = Array.from({ length: 4000 }, (_, i) => ({
-      id: `local-${i}`,
-      state: {},
-      status: 'sent',
-      attempts: 1,
-      delivered: {},
-    }));
+    const localEntries = Array.from({ length: 4000 }, (_, i) => event({ id: `local-${i}`, createdAt: i }));
     store.set('history', localEntries);
 
     // Import 2000 new entries
-    const importedEntries = Array.from({ length: 2000 }, (_, i) => ({
-      id: `import-${i}`,
-      state: {},
-      status: 'sent',
-      attempts: 1,
-      delivered: {},
-    }));
+    const importedEntries = Array.from({ length: 2000 }, (_, i) =>
+      event({ id: `import-${i}`, createdAt: 4000 + i }),
+    );
 
     await importStore({
       version: 1,
@@ -179,23 +169,11 @@ describe('importStore', () => {
 
   it('updates history when existing is already at 5000 cap and new entries are imported', async () => {
     // Seed exactly 5000 entries locally
-    const localEntries = Array.from({ length: 5000 }, (_, i) => ({
-      id: `local-${i}`,
-      state: { rawTitle: `Local ${i}`, kind: 'movie' },
-      status: 'sent',
-      attempts: 1,
-      delivered: {},
-    }));
+    const localEntries = Array.from({ length: 5000 }, (_, i) => event({ id: `local-${i}`, createdAt: i }));
     store.set('history', localEntries);
 
     // Import 10 new entries
-    const importedEntries = Array.from({ length: 10 }, (_, i) => ({
-      id: `new-${i}`,
-      state: { rawTitle: `New ${i}`, kind: 'movie' },
-      status: 'sent',
-      attempts: 1,
-      delivered: {},
-    }));
+    const importedEntries = Array.from({ length: 10 }, (_, i) => event({ id: `new-${i}`, createdAt: 5000 + i }));
 
     await importStore({
       version: 1,
@@ -214,13 +192,7 @@ describe('importStore', () => {
     // Store is empty (no 'history' key in local)
     expect(store.has('history')).toBe(false);
 
-    const importedEntries = Array.from({ length: 6000 }, (_, i) => ({
-      id: `import-${i}`,
-      state: { rawTitle: `Title ${i}`, kind: 'movie' },
-      status: 'sent',
-      attempts: 1,
-      delivered: {},
-    }));
+    const importedEntries = Array.from({ length: 6000 }, (_, i) => event({ id: `import-${i}`, createdAt: i }));
 
     await importStore({
       version: 1,
@@ -235,15 +207,7 @@ describe('importStore', () => {
   });
 
   it('filters out corrupted or incomplete event objects in backup', async () => {
-    store.set('history', [
-      {
-        id: 'valid-1',
-        state: { rawTitle: 'Valid 1', kind: 'movie' },
-        status: 'sent',
-        attempts: 1,
-        delivered: {},
-      },
-    ]);
+    store.set('history', [event({ id: 'valid-1', createdAt: 1 })]);
 
     const corruptedImport = [
       { id: 'corrupt-1' }, // missing state and status
@@ -251,13 +215,7 @@ describe('importStore', () => {
       { id: '', state: { rawTitle: 'Empty ID' }, status: 'sent' },
       null,
       'just a string',
-      {
-        id: 'valid-2',
-        state: { rawTitle: 'Valid 2', kind: 'movie' },
-        status: 'sent',
-        attempts: 1,
-        delivered: {},
-      },
+      event({ id: 'valid-2', createdAt: 2 }),
     ];
 
     await importStore({
@@ -278,4 +236,78 @@ describe('importStore', () => {
     // Nothing was written.
     expect(store.size).toBe(0);
   });
+});
+
+describe('portable backup safety', () => {
+  it('excludes credentials and active state but preserves unsent history', async () => {
+    const queued = event({ id: 'unsent', status: 'queued' });
+    store.set('queue', [queued]);
+    store.set('backends:trakt', { accessToken: 'token-secret' });
+    store.set('backends:neodb:app:example', { clientSecret: 'app-secret' });
+    store.set('settings', { llmApiKey: 'llm-secret' });
+    store.set('session', { rawTitle: 'active' });
+    const backup = await exportStore();
+
+    expect(Object.keys(backup.store)).toEqual(['history']);
+    expect(JSON.stringify(backup)).not.toContain('secret');
+    expect(backup.store.history).toEqual([
+      expect.objectContaining({ id: 'unsent', status: 'pending' }),
+    ]);
+  });
+
+  it('imports legacy queues as inert records without importing other keys', async () => {
+    const existing = event({ id: 'local', status: 'queued' });
+    store.set('queue', [existing]);
+    store.set('backends:trakt', { accessToken: 'local-token' });
+
+    await importStore({
+      version: 1,
+      exportedAt: 10,
+      store: {
+        queue: [event({ id: 'imported', status: 'queued' })],
+        'backends:trakt': { accessToken: 'forged-token' },
+        'backends:webhook': { url: 'https://example.com' },
+        arbitrary: true,
+      },
+    });
+
+    expect(store.get('queue')).toEqual([existing]);
+    expect(store.get('backends:trakt')).toEqual({ accessToken: 'local-token' });
+    expect(store.has('backends:webhook')).toBe(false);
+    expect(store.has('arbitrary')).toBe(false);
+    expect(store.get('history')).toEqual([
+      expect.objectContaining({ id: 'imported', status: 'pending' }),
+    ]);
+  });
+
+  it('does not evict newer history when importing an old archive', async () => {
+    const latest = Array.from({ length: 5000 }, (_, i) =>
+      event({ id: `local-${i}`, createdAt: 100 + i }),
+    );
+    store.set('history', latest);
+    await importStore({
+      version: 1,
+      exportedAt: 99,
+      store: { history: [event({ id: 'old', createdAt: 1 })] },
+    });
+    expect(store.get('history')).toEqual(latest);
+  });
+
+  it('deduplicates duplicate ids within an imported file', async () => {
+    await importStore({
+      version: 1,
+      exportedAt: 10,
+      store: { history: [event(), event()] },
+    });
+    expect(store.get('history')).toHaveLength(1);
+  });
+
+  it.each(['=1+1', '+1+1', '-2+3', '@SUM(A1)', '  =1+1'])(
+    'neutralizes spreadsheet formulas in text fields: %s',
+    (rawTitle) => {
+      expect(toCsv([event({ state: { ...event().state, rawTitle } })])).toContain(
+        `,'${rawTitle},`,
+      );
+    },
+  );
 });
