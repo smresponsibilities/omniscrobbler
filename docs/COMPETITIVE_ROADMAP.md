@@ -2,6 +2,12 @@
 
 Research date: 2026-12-04. This supersedes the exclusivity conclusion in RESEARCH.md, not its historical project catalog. Sources are public documentation and listings, not installed-app tests. A missing claim is unknown, not proof a feature is absent. No competitor source code or assets should be copied. Feature parity is a research backlog, not a promise to ship every item.
 
+## Desktop expansion
+
+[Standalone desktop scrobbler](DESKTOP_SCROBBLER.md) extends the original browser roadmap with
+Pano-style OS-native capture for compatible music and video apps. Desktop capture is a first-class
+product; browser enrichment and cross-source deduplication are separate milestones.
+
 ## Product direction
 
 Own the private record of what a person actually consumed, with optional independent destinations. The current five MediaKind values (movie, show, anime, manga, novel), nine adapter registrations and 183 catalog entries are code/catalog scope, not verified production coverage. Treat a course as learning, not a TV show, and an audiobook as spoken audio, not a song. Preserve opt-in permissions, no telemetry, no account requirement and user-controlled export.
