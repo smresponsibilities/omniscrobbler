@@ -9,9 +9,12 @@ vi.mock('wxt/browser', () => ({
     storage: {
       local: {
         async get(keys: string | string[] | null) {
-          const names = keys === null ? [...store.keys()] : typeof keys === 'string' ? [keys] : keys;
+          const names =
+            keys === null ? [...store.keys()] : typeof keys === 'string' ? [keys] : keys;
           return Object.fromEntries(
-            names.filter((key) => store.has(key)).map((key) => [key, structuredClone(store.get(key))]),
+            names
+              .filter((key) => store.has(key))
+              .map((key) => [key, structuredClone(store.get(key))]),
           );
         },
         async set(entries: Record<string, unknown>) {
@@ -78,7 +81,7 @@ beforeEach(() => {
 });
 
 describe('cross-module consumption journeys', () => {
-  it('preserves local identity through explicit replay, backup, restore and a second destination', async () => {
+  it('preserves identity through replay, backup, restore and migration', async () => {
     const event = await complete();
     const a = destination('first');
     const b = destination('second');
@@ -110,7 +113,7 @@ describe('cross-module consumption journeys', () => {
     ]);
   });
 
-  it('retains a successful delivery across backup and retries only the failed destination', async () => {
+  it('restores partial delivery and retries only the failed destination', async () => {
     const a = destination('first');
     const b = destination('second');
     b.send.mockRejectedValueOnce(new HttpError(503, 'Unavailable'));
