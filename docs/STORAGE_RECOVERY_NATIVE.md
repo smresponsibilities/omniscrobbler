@@ -1,5 +1,9 @@
 # Storage, recovery and native companion ADR
 
+**Research evidence:** [Source dossier](research/EVIDENCE_DOSSIER.md) and
+[verification matrix](research/DESKTOP_VERIFICATION_MATRIX.md). Claims of support require the
+corresponding validation gate, not merely a source link.
+
 Status: proposed, pending benchmarks and implementation. The desktop product scope is superseded by
 [Standalone desktop scrobbler](DESKTOP_SCROBBLER.md): standalone native capture is a first-class
 product, not merely a backup companion. Storage/recovery contracts below remain applicable. This extends [Local ledger and private knowledge graph](LOCAL_LEDGER_AND_GRAPH.md). Browser extension remains fully usable without an app, cloud account or native dependency.

@@ -1,5 +1,9 @@
 # Standalone desktop scrobbler — architecture and roadmap
 
+**Research evidence:** [Source dossier](research/EVIDENCE_DOSSIER.md) and
+[verification matrix](research/DESKTOP_VERIFICATION_MATRIX.md). Claims of support require the
+corresponding validation gate, not merely a source link.
+
 Status: proposed, source-audited 2026-12-04. This supersedes the earlier backup-companion-first
 direction in [Storage, recovery and native companion](STORAGE_RECOVERY_NATIVE.md).
 The goal is a complete, independently useful PC application that tracks media playing in other

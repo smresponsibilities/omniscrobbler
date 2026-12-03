@@ -1,5 +1,9 @@
 # Plan — OmniScrobbler
 
+**Research evidence:** [Source dossier](research/EVIDENCE_DOSSIER.md) and
+[verification matrix](research/DESKTOP_VERIFICATION_MATRIX.md). Claims of support require the
+corresponding validation gate, not merely a source link.
+
 **Current post-foundation roadmap:** [Competitive and category roadmap](COMPETITIVE_ROADMAP.md). Its reliability gates and category pilots supersede the older optional-phase list below.
 
 Sequencing and exit criteria. The executable form of this plan is [TICKETS.md](TICKETS.md);
