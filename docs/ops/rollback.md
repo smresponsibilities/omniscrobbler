@@ -38,7 +38,7 @@ OmniScrobbler is an MV3 browser extension distributed via the Chrome Web Store (
 
 ## 2. Storage Schema and Migration Rollback
 
-The extension persists state to `browser.storage.local` under the keys defined in `docs/ARCHITECTURE.md` section 9. The backup envelope version is tracked by `BACKUP_VERSION = 1` in `src/core/backup.ts`.
+The extension persists state to `browser.storage.local` under the keys defined in `docs/ARCHITECTURE.md` section 9. The backup envelope version is tracked by `BACKUP_VERSION = 2` in `src/core/backup.ts`.
 
 ### Schema Compatibility Guidelines
 
@@ -58,11 +58,11 @@ All scrobble history and connector state reside locally in the user's browser. T
 
 - **User Backup Restoration**:
   Users can import previously exported JSON backups via the Options page (`Backup` tab).
-  The import process (`src/core/backup.ts` `importStore`) validates every record shape, ignores corrupted entries, and caps history at 5,000 entries (`HISTORY_LIMIT`).
+  Version 2 exports portable history only, with no credential or configuration stores. Version 1 files may contain credentials; keep them private and rotate any credentials exposed to others. Import ignores unrelated keys and restores unsent records to history without replay. It validates records, reports skipped/outside-limit counts, and retains the newest 5,000 entries. Keep the original archive and reconnect accounts separately. Historical delivery labels are not account-scoped receipts.
 - **Queue Draining Failures**:
   If a release caused scrobbles to become stuck in the queue (`status: 'failed'`), users can manually trigger retry or cancel operations via the Options -> History interface (`src/core/queue.ts` `retryEvent` and `cancelEvent`).
 - **Emergency Local Reset**:
   If local state is irreparably corrupted:
-  1. Export raw backup JSON if possible for diagnostics.
+  1. Export portable history JSON if possible. Keep private titles and paths out of shared diagnostics.
   2. Use "Clear Storage" in the Options UI or remove and re-add the extension in `chrome://extensions` / `about:debugging`.
   3. Re-import the verified backup JSON.

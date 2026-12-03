@@ -113,7 +113,7 @@ describe('cross-module consumption journeys', () => {
     ]);
   });
 
-  it('restores partial delivery and retries only the failed destination', async () => {
+  it('restores partial delivery without replay until an explicit retry', async () => {
     const a = destination('first');
     const b = destination('second');
     b.send.mockRejectedValueOnce(new HttpError(503, 'Unavailable'));
@@ -123,6 +123,10 @@ describe('cross-module consumption journeys', () => {
     const backup = JSON.parse(JSON.stringify(await exportStore()));
     store.clear();
     await importStore(backup);
+    expect(await queuedEvents()).toEqual([]);
+    await drain([a.backend, b.backend], START + 150_000);
+    expect(b.send).toHaveBeenCalledTimes(1);
+    expect(await retryEvent(event.id)).toBe(true);
     await drain([a.backend, b.backend], START + 200_000);
 
     expect(a.send).toHaveBeenCalledTimes(1);

@@ -18,7 +18,7 @@ async function downloadBackup() {
     // The backup holds the raw storage keys, so the count has to come out of the store. The
     // previous `backup.history` never existed and the message always claimed zero entries.
     const entries = backup.store.history;
-    status = `Exported ${Array.isArray(entries) ? entries.length : 0} entries.`;
+    status = `Exported ${Array.isArray(entries) ? entries.length : 0} entries. Skipped malformed records: ${backup.skippedRecords ?? 0}.`;
   } catch (cause) {
     error = cause instanceof Error ? cause.message : String(cause);
   } finally {
@@ -55,9 +55,10 @@ async function uploadBackup(file: File) {
   status = '';
   busy = true;
   try {
+    if (file.size > 64 * 1024 * 1024) throw new Error('Backup exceeds the 64 MiB import limit.');
     const backup = JSON.parse(await file.text()) as BackupFile;
-    await importStore(backup);
-    status = `Imported ${file.name}. Entries were merged by id.`;
+    const result = await importStore(backup);
+    status = `Added ${result.added} entries. Skipped malformed records: ${result.skipped}. Outside the 5,000-entry limit: ${result.outsideLimit}. No delivery was queued.`;
   } catch (cause) {
     error = cause instanceof Error ? cause.message : String(cause);
   } finally {
@@ -112,12 +113,10 @@ async function clearDebugLogs() {
 
 <section class="card">
   <h2>Backup</h2>
-  <p class="muted">
-    Your history lives in this browser only. Export it to move machines, or import a file to merge
-    it back; entries are matched by id, so importing twice changes nothing the second time and a
-    newer local entry is never overwritten. The CSV export is history only, shaped for a
-    spreadsheet; the JSON file is the complete, re-importable store.
-  </p>
+  <p class="muted">JSON exports include history, not credentials or settings.</p>
+  <p class="muted">Imports merge by id and never queue delivery. Reconnect accounts separately.</p>
+  <p class="muted">URLs lose query strings; titles and paths may still be private.</p>
+  <p class="muted">Keep your archive. Local history retains only the newest 5,000 entries.</p>
 
   <div class="actions">
     <button class="primary" disabled={busy} onclick={downloadBackup}>Export as JSON</button>
