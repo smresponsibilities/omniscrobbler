@@ -282,7 +282,10 @@ Video, following the Trakt convention that every player in the field already use
 Reading:
 
 - Scrobble a chapter when dwell time on that chapter is at least 30 seconds **and** scroll depth
-  is at least 0.9, or when the reader navigates to the next chapter of the same title.
+  is at least 0.9, when progress reaches the end, or when the reader navigates forward to
+  another numbered chapter of the same title and connector. Forward navigation records the
+  chapter left if not already recorded, and opens a separate session for the new chapter.
+  Backward navigation is not completion evidence; chapter dwell and scrobbled state reset.
 - Long-strip webtoons and paginated readers both reduce to the same `progress` number, so no
   separate rule is needed.
 
