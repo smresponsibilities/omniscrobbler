@@ -1,12 +1,15 @@
 # Storage, recovery and native companion ADR
 
-Status: proposed, pending benchmarks and implementation. This extends [Local ledger and private knowledge graph](LOCAL_LEDGER_AND_GRAPH.md). Browser extension remains fully usable without an app, cloud account or native dependency.
+Status: proposed, pending benchmarks and implementation. The desktop product scope is superseded by
+[Standalone desktop scrobbler](DESKTOP_SCROBBLER.md): standalone native capture is a first-class
+product, not merely a backup companion. Storage/recovery contracts below remain applicable. This extends [Local ledger and private knowledge graph](LOCAL_LEDGER_AND_GRAPH.md). Browser extension remains fully usable without an app, cloud account or native dependency.
 
 ## Decision and alternatives
 
 Keep TypeScript/WXT/Svelte for browser capture. First move authoritative records from the bounded storage.local arrays to IndexedDB in the extension. Use a single local transaction for an occurrence, checkpoint and outbox item; wait for commit before acknowledging. Investigate strict durability on supported browsers, persistent storage and quota handling; browser uninstall/profile deletion can still destroy local data. A backup outside the profile is necessary.
 
-Build an optional Rust companion after the ledger protocol and recovery tests stabilize. Rust with SQLite (evaluate rusqlite) and Tauri 2 can reuse Svelte UI concepts, offers explicit native permissions and is suited to a local archive, CLI and native messaging. Go with SQLite and Wails is a credible alternative for a small service or CLI; simpler concurrency and builds may outweigh Rust if benchmarks or maintenance favor it. Neither language intrinsically guarantees smaller binaries, lower memory or safe storage. Benchmark identical workloads. Do not maintain two native cores, rewrite browser connectors, or require a desktop process. No companion code ships in this ADR.
+Build an independently useful Rust desktop scrobbler, with an early native capture spike in parallel
+with ledger protocol and recovery design. Rust with SQLite (evaluate rusqlite) and Tauri 2 can reuse Svelte UI concepts, offers explicit native permissions and is suited to a local archive, CLI and native messaging. Go with SQLite and Wails is a credible alternative for a small service or CLI; simpler concurrency and builds may outweigh Rust if benchmarks or maintenance favor it. Neither language intrinsically guarantees smaller binaries, lower memory or safe storage. Benchmark identical workloads. Do not maintain two native cores, rewrite browser connectors, or require a desktop process. No companion code ships in this ADR.
 
 Desktop first: Windows, Linux and macOS. Native media-session capture is a separate opt-in adapter feasibility study (Windows GSMTC, Linux MPRIS, documented macOS interfaces only). Do not claim access to every native app. Android and iOS have different permission and background limits; separate feasibility gates, no broad screen monitoring or private app scraping.
 
@@ -48,7 +51,8 @@ Run synthetic 10k/100k/1m occurrence datasets, including repeat sessions, graph 
 S01: benchmark current storage and IndexedDB; migration/rollback proof.
 S02: atomic ledger/outbox and indexed pagination; quota and crash tests.
 S03: versioned safe portable archive and restore drill, secret exclusion, recovery UI.
-S04: native protocol specification and Rust/Go benchmark spike, decision review.
+S04: native protocol specification and Rust/Go benchmark spike, decision review; native capture
+prototype follows D0/D1 in the desktop roadmap.
 S05: optional Rust CLI and SQLite archive, native messaging bridge with ack/replay.
 S06: Tauri/Svelte desktop UI for history, search, graph, backup and migration.
 S07: opt-in desktop native media capture, platform-specific evidence; mobile feasibility only.

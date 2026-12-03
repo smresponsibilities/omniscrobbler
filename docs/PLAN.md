@@ -14,7 +14,9 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) first for the layers and contracts refer
 See [Local ledger and private knowledge graph](LOCAL_LEDGER_AND_GRAPH.md) for the approved direction
 and [Testing strategy](TESTING_STRATEGY.md) for cross-module and browser release gates.
 See [Storage, recovery and native companion](STORAGE_RECOVERY_NATIVE.md) for durability, scaling,
-backup and the optional Rust/Go desktop decision.
+backup and the Rust/Go desktop decision. [Standalone desktop scrobbler](DESKTOP_SCROBBLER.md)
+is the current desktop product plan: OS-native capture works without the extension; optional pairing
+enriches browser media and deduplicates delivery.
 
 ## Sequencing principle
 
