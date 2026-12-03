@@ -9,8 +9,15 @@ vi.mock('wxt/browser', () => ({
   browser: {
     storage: {
       local: {
-        async get(key: string | null) {
+        async get(key: string | string[] | null) {
           if (key === null) return structuredClone(Object.fromEntries(store));
+          if (Array.isArray(key)) {
+            return Object.fromEntries(
+              key
+                .filter((name) => store.has(name))
+                .map((name) => [name, structuredClone(store.get(name))]),
+            );
+          }
           return store.has(key) ? { [key]: structuredClone(store.get(key)) } : {};
         },
         async set(entries: Record<string, unknown>) {
@@ -52,10 +59,7 @@ function event(overrides: Partial<ScrobbleEvent> = {}): ScrobbleEvent {
 }
 
 function seed() {
-  store.set('history', [
-    event({ id: 'a', createdAt: 1 }),
-    event({ id: 'b', createdAt: 2 }),
-  ]);
+  store.set('history', [event({ id: 'a', createdAt: 1 }), event({ id: 'b', createdAt: 2 })]);
   store.set('settings', { theme: 'dark', llmApiKey: 'private-key' });
 }
 
