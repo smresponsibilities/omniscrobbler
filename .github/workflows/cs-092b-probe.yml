@@ -21,7 +21,100 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Format diff
         run: |
-          pnpm exec prettier --write src/core/backup.ts
-          git diff -- src/core/backup.ts
+          pnpm exec prettier --write src/core/backup.ts src/core/backup.test.ts
+          git diff -- src/core/backup.ts src/core/backup.test.ts
       - run: pnpm check
       - run: pnpm exec vitest run src/core/backup.test.ts src/connectors/generic-video.test.ts
+      - run: pnpm build:firefox
+      - name: Real Firefox backup download
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          firefox --version
+          geckodriver --version
+          geckodriver --allow-system-access --port 4444 > "$RUNNER_TEMP/gecko.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; tail -30 "$RUNNER_TEMP/gecko.log"' EXIT
+          python - <<'PY'
+          import json, os, pathlib, tempfile, time, urllib.request, urllib.error, zipfile
+
+          root = pathlib.Path('.output/firefox-mv3').resolve()
+          manifest = json.loads((root / 'manifest.json').read_text())
+          addon_id = manifest['browser_specific_settings']['gecko']['id']
+          options_page = manifest['options_ui']['page']
+          tmp = pathlib.Path(tempfile.mkdtemp())
+          downloads = tmp / 'downloads'
+          downloads.mkdir()
+          archive = tmp / 'extension.xpi'
+          with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as out:
+              for file in root.rglob('*'):
+                  if file.is_file():
+                      out.write(file, file.relative_to(root))
+          def call(method, path, data=None):
+              request = urllib.request.Request('http://127.0.0.1:4444' + path,
+                  data=None if data is None else json.dumps(data).encode(),
+                  headers={'Content-Type': 'application/json'}, method=method)
+              try:
+                  with urllib.request.urlopen(request, timeout=35) as response:
+                      return json.load(response)['value']
+              except urllib.error.HTTPError as error:
+                  raise RuntimeError(error.read().decode()) from error
+          for _ in range(50):
+              try:
+                  call('GET', '/status')
+                  break
+              except OSError:
+                  time.sleep(.2)
+          caps = {'browserName': 'firefox', 'moz:firefoxOptions': {
+              'args': ['-headless'],
+              'prefs': {'browser.download.folderList': 2,
+                        'browser.download.dir': str(downloads),
+                        'browser.download.useDownloadDir': True,
+                        'browser.helperApps.neverAsk.saveToDisk': 'application/json,text/csv',
+                        'browser.download.alwaysOpenPanel': False}}}
+          session = call('POST', '/session', {'capabilities': {'alwaysMatch': caps}})
+          sid = '/session/' + session['sessionId']
+          print('Firefox browser version:', session['capabilities']['browserVersion'], flush=True)
+          try:
+              installed = call('POST', sid + '/moz/addon/install', {'path': str(archive), 'temporary': True})
+              assert installed == addon_id, installed
+              call('POST', sid + '/moz/context', {'context': 'chrome'})
+              target = call('POST', sid + '/execute/sync', {
+                  'script': """
+                  const policy = WebExtensionPolicy.getByID(arguments[0]);
+                  const url = policy.getURL(arguments[1]) + '#preferences';
+                  gBrowser.selectedBrowser.loadURI(Services.io.newURI(url),
+                      {triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal()});
+                  return url;
+                  """, 'args': [addon_id, options_page]})
+              call('POST', sid + '/moz/context', {'context': 'content'})
+              print('Opened extension options:', target, flush=True)
+              button = None
+              for _ in range(40):
+                  try:
+                      button = call('POST', sid + '/element', {'using': 'xpath',
+                          'value': "//button[normalize-space()='Export as JSON']"})
+                      break
+                  except RuntimeError:
+                      time.sleep(.5)
+              assert button, 'Backup button unavailable'
+              element_id = button['element-6066-11e4-a52e-4f735466cecf']
+              call('POST', sid + '/element/' + element_id + '/click', {})
+              for _ in range(50):
+                  files = list(downloads.glob('omniscrobbler-backup-*.json'))
+                  if files and not list(downloads.glob('*.part')):
+                      try:
+                          backup = json.loads(files[0].read_text())
+                          assert backup['version'] == 2 and backup['store']['history'] == []
+                          assert backup['credentialStoresIncluded'] is False
+                          print('PASS: actual Firefox downloaded and parsed portable JSON', flush=True)
+                          break
+                      except (OSError, ValueError):
+                          pass
+                  time.sleep(.2)
+              else:
+                  raise AssertionError('Firefox JSON download did not complete')
+          finally:
+              call('DELETE', sid)
+          PY
