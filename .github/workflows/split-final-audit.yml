@@ -1,0 +1,83 @@
+name: split final audit source
+on:
+  push:
+    branches: [review/split-final-audit]
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 5dac6e8260f1b13fd61814134c2119a37f4bb393
+          persist-credentials: false
+      - name: Export small plain text bundles
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/audit"
+          out="$RUNNER_TEMP/audit/omniscrobbler-review-4a-content-popup.txt"
+          printf 'OmniScrobbler source review 4a-content-popup\nCommit: %s\nFiles: 8\nTracked source only.\n' "$(git rev-parse HEAD)" > "$out"
+          for file in \
+            src/entrypoints/__tests__/scrobbler.content.test.ts \
+            src/entrypoints/popup/App.svelte \
+            src/entrypoints/popup/Confirm.svelte \
+            src/entrypoints/popup/PopupView.svelte \
+            src/entrypoints/popup/PopupView.test.ts \
+            src/entrypoints/popup/index.html \
+            src/entrypoints/popup/main.ts \
+            src/entrypoints/scrobbler.content.ts; do
+            printf '\n=== %s ===\n' "$file" >> "$out"
+            git show "HEAD:$file" >> "$out"
+          done
+          out="$RUNNER_TEMP/audit/omniscrobbler-review-4b-community-templates.txt"
+          printf 'OmniScrobbler source review 4b-community-templates\nCommit: %s\nFiles: 8\nTracked source only.\n' "$(git rev-parse HEAD)" > "$out"
+          for file in \
+            src/core/book-templates.test.ts \
+            src/core/book-templates.ts \
+            src/core/cms-templates.test.ts \
+            src/core/cms-templates.ts \
+            src/core/community-connector-repository.test.ts \
+            src/core/community-connector-repository.ts \
+            src/core/community-connector.test.ts \
+            src/core/community-connector.ts; do
+            printf '\n=== %s ===\n' "$file" >> "$out"
+            git show "HEAD:$file" >> "$out"
+          done
+          out="$RUNNER_TEMP/audit/omniscrobbler-review-4c-sites.txt"
+          printf 'OmniScrobbler source review 4c-sites\nCommit: %s\nFiles: 4\nTracked source only.\n' "$(git rev-parse HEAD)" > "$out"
+          for file in \
+            src/core/site-catalog.test.ts \
+            src/core/site-catalog.ts \
+            src/core/site-toggle.test.ts \
+            src/core/site-toggle.ts; do
+            printf '\n=== %s ===\n' "$file" >> "$out"
+            git show "HEAD:$file" >> "$out"
+          done
+          out="$RUNNER_TEMP/audit/omniscrobbler-review-4d-options-ui.txt"
+          printf 'OmniScrobbler source review 4d-options-ui\nCommit: %s\nFiles: 15\nTracked source only.\n' "$(git rev-parse HEAD)" > "$out"
+          for file in \
+            src/core/account-state.test.ts \
+            src/core/account-state.ts \
+            src/entrypoints/options/Stats.svelte \
+            src/entrypoints/options/Stats.test.ts \
+            src/entrypoints/options/WebhookConnect.svelte \
+            src/entrypoints/options/stats.ts \
+            src/ui/connector-groups.test.ts \
+            src/ui/connector-groups.ts \
+            src/ui/cover-tint.test.ts \
+            src/ui/cover-tint.ts \
+            src/ui/format.test.ts \
+            src/ui/format.ts \
+            src/ui/navigation.test.ts \
+            src/ui/navigation.ts \
+            src/ui/theme.css; do
+            printf '\n=== %s ===\n' "$file" >> "$out"
+            git show "HEAD:$file" >> "$out"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omniscrobbler-split-review
+          path: ${{ runner.temp }}/audit/*.txt
+          retention-days: 7
