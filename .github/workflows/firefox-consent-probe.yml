@@ -75,7 +75,7 @@ jobs:
             });
           }
           function run(action: () => Promise<void>) {
-            return () => { void action().catch(error => { out.textContent = JSON.stringify({ error: String(error) }); }); };
+            return () => { out.textContent = ''; void action().catch(error => { out.textContent = JSON.stringify({ error: String(error) }); }); };
           }
           document.querySelector('#connect')!.addEventListener('click', run(async () => {
             const allowed = await requestDataConsent('tracker');
