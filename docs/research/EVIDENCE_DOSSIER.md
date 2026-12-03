@@ -1,5 +1,9 @@
 # Evidence dossier — desktop capture, portable history and recovery
 
+**Independent review:** [Cross-platform contracts and security review](CROSS_PLATFORM_CONTRACTS.md)
+and [external LLM review handoff](EXTERNAL_REVIEW_HANDOFF.md). These identify proposed
+changes and unresolved security/architecture questions, not shipped features.
+
 Research snapshot: 2026-12-04 (IST). This document records public evidence, not live app tests. The Pano source references are pinned to inspected commits. Other links are mutable documentation; recheck when implementing. Evidence levels: primary API/standard/policy, pinned source inspected, project documentation, community report, deprecated reference. None implies OmniScrobbler already implements a feature. Summaries are original paraphrases, not copied documentation.
 
 ## Native capture and platform constraints

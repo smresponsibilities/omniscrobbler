@@ -1,5 +1,9 @@
 # Architecture — OmniScrobbler
 
+**Independent review:** [Cross-platform contracts and security review](research/CROSS_PLATFORM_CONTRACTS.md)
+and [external LLM review handoff](research/EXTERNAL_REVIEW_HANDOFF.md). These identify proposed
+changes and unresolved security/architecture questions, not shipped features.
+
 Status: design baseline for implementation. Everything here is a decision, not a suggestion.
 If an implementation needs to deviate, that is a ticket, not an improvisation.
 
@@ -135,7 +139,10 @@ a streaming start/pause/stop session. The tracker already made the "this was con
 before the event reaches a backend, so every adapter's job is to translate one finished event into
 whatever call(s) its service needs to record that, in one round trip.
 
-## 3a. Backend API specifics (verified, do not re-derive)
+## 3a. Backend API specifics (historical baseline; revalidate before changes)
+
+Legacy authentication flows below require review against RFC 9700 and provider documentation;
+see [cross-platform contracts and security review](research/CROSS_PLATFORM_CONTRACTS.md).
 
 Every backend needs a registered application. Client IDs are not secret and ship in
 `app.config.ts` per AGENTS.md section 2. Where a service's own docs require a client secret for a

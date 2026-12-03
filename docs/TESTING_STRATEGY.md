@@ -1,5 +1,9 @@
 # Testing strategy and audit
 
+**Independent review:** [Cross-platform contracts and security review](research/CROSS_PLATFORM_CONTRACTS.md)
+and [external LLM review handoff](research/EXTERNAL_REVIEW_HANDOFF.md). These identify proposed
+changes and unresolved security/architecture questions, not shipped features.
+
 **Research evidence:** [Source dossier](research/EVIDENCE_DOSSIER.md) and
 [verification matrix](research/DESKTOP_VERIFICATION_MATRIX.md). Claims of support require the
 corresponding validation gate, not merely a source link.
