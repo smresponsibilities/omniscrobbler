@@ -1,4 +1,5 @@
 import type { ScrobbleEvent } from '../types';
+import { emit, type EvidenceSink } from '../core/hardening/evidence';
 import { fetchWithTimeout, validateEndpointUrl } from '../core/net';
 import { BeforeMediaMutationError, ConsentRequiredError } from '../core/data-consent';
 import type {
@@ -52,10 +53,31 @@ export async function executeDestination(
   event: Readonly<ScrobbleEvent>,
   account: SdkAccount,
   authorize: () => Promise<SdkAccount | undefined>,
+  observer?: EvidenceSink,
 ): Promise<SdkOutcome> {
   let dispatched = false;
   let acknowledged = false;
   let mutations = 0;
+  async function observedFetch(raw: string, init: RequestInit): Promise<Response> {
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(fetch, raw, init);
+    } catch (cause) {
+      const aborted = cause instanceof Error && cause.name === 'AbortError';
+      const timeout = aborted && cause.message === 'Endpoint request timed out.';
+      await emit(observer, {
+        stage: 'transport',
+        reason: timeout ? 'timeout' : aborted ? 'aborted' : 'network',
+      });
+      throw cause;
+    }
+    const status = Math.floor(response.status / 100);
+    if (status === 2 || status === 3 || status === 4 || status === 5) {
+      await emit(observer, { stage: 'http', statusClass: `${status}xx` });
+    }
+    return response;
+  }
+
   async function currentAccount(): Promise<SdkAccount> {
     const current = await authorize();
     if (
@@ -106,14 +128,14 @@ export async function executeDestination(
       dispatched = true;
       mutations += 1;
     }
-    const response = await fetchWithTimeout(fetch, url.href, init);
+    const response = await observedFetch(url.href, init);
     if (phase === 'mutation' && response.ok) acknowledged = true;
     return response;
   }
   const read: DestinationReadContext = {
     async read(url) {
       await check(url);
-      return fetchWithTimeout(fetch, url, { method: 'GET', headers: account.headers });
+      return observedFetch(url, { method: 'GET', headers: account.headers });
     },
     async query() {
       // No query operations are registered until the provider migration.
@@ -134,7 +156,7 @@ export async function executeDestination(
     const headers = new Headers(account.headers);
     headers.set('Content-Type', contentType);
     dispatched = true;
-    const response = await fetchWithTimeout(fetch, url, { method, headers, body });
+    const response = await observedFetch(url, { method, headers, body });
     if (!response.ok) {
       if (acknowledged) throw new Rejected({ kind: 'network', phase: 'possibly-dispatched' });
       if (response.status === 401) throw new Rejected({ kind: 'authentication' });

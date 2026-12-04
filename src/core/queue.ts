@@ -9,6 +9,8 @@ import { executeDestination, type SdkAccount } from '../backends/sdk-executor';
 import { validateEndpointUrl } from './net';
 import { accountIdentityFor } from './account-identity';
 import { legacyConsentFeature } from '../backends/destination-registration';
+import { destinationObserver } from './hardening/runtime';
+import { emit, type EvidenceSink } from './hardening/evidence';
 
 /**
  * HTTP failure a backend adapter raises so the queue can classify it: 429 honours
@@ -415,13 +417,24 @@ async function boundAccountMatches(job: LedgerJob): Promise<boolean> {
 export async function destinationAccountPreflight(
   adapter: CapabilityDestination,
   expectedAccountId: string | undefined,
+  observer?: EvidenceSink,
 ): Promise<SdkAccount | undefined> {
   const caps = adapter.capabilities;
   try {
-    if (!sdkAdapter(adapter) || !(await hasDataConsent(caps.consentFeature))) return undefined;
+    if (!sdkAdapter(adapter)) {
+      await emit(observer, { stage: 'preflight', reason: 'disabled' });
+      return undefined;
+    }
+    if (!(await hasDataConsent(caps.consentFeature))) {
+      await emit(observer, { stage: 'preflight', reason: 'consent' });
+      return undefined;
+    }
     const config = await get(`backends:${adapter.id}`);
     const accountId = await accountIdentityFor(config);
-    if (!config || !accountId || expectedAccountId !== accountId) return undefined;
+    if (!config || !accountId || expectedAccountId !== accountId) {
+      await emit(observer, { stage: 'account', reason: 'generation-mismatch' });
+      return undefined;
+    }
     const raw =
       caps.endpointKind === 'fixed' ? adapter.fixedEndpoint : (config.url ?? config.instanceUrl);
     if (!nonempty(raw)) return undefined;
@@ -440,7 +453,10 @@ export async function destinationAccountPreflight(
         config.approvedEndpointFingerprint !== fingerprint)
     )
       return undefined;
-    if (!(await adapter.isConnected())) return undefined;
+    if (!(await adapter.isConnected())) {
+      await emit(observer, { stage: 'preflight', reason: 'disabled' });
+      return undefined;
+    }
     const headers = new Headers();
     if (['oauth-device', 'oauth-redirect', 'api-token'].includes(caps.authMode)) {
       const token = config.accessToken ?? config.token;
@@ -477,6 +493,7 @@ export async function universalPreflight(
   adapter: CapabilityDestination,
   job: LedgerJob,
   event: ScrobbleEvent,
+  observer?: EvidenceSink,
 ): Promise<SdkAccount | undefined> {
   try {
     if (
@@ -485,9 +502,12 @@ export async function universalPreflight(
       (adapter.capabilities.needsResolution &&
         (!event.resolved || event.resolved.kind !== event.state.kind)) ||
       eventBlocked(event, await blocklist())
-    )
+    ) {
+      if (adapter.capabilities.needsResolution && !event.resolved)
+        await emit(observer, { stage: 'preflight', reason: 'identity' });
       return undefined;
-    const account = await destinationAccountPreflight(adapter, job.accountId);
+    }
+    const account = await destinationAccountPreflight(adapter, job.accountId, observer);
     if (!account || !job.backfill) return account;
     const digest = await crypto.subtle.digest(
       'SHA-256',
@@ -534,8 +554,12 @@ async function drainLedger(
       after,
     );
     for (const job of jobs) {
+      const observer = destinationObserver(job.eventId, job.backendId);
       const backend = candidates.find((candidate) => candidate.id === job.backendId);
-      if (!backend) continue;
+      if (!backend) {
+        await observer({ stage: 'preflight', reason: 'disabled' });
+        continue;
+      }
       const original = await ledger.getEvent(job.eventId);
       const row =
         original && job.backfill ? { ...original, resolved: job.backfill.resolved } : original;
@@ -547,7 +571,7 @@ async function drainLedger(
         continue;
       const sdk = declaresSdk(backend) ? sdkAdapter(backend) : undefined;
       if ((declaresSdk(backend) || job.backfill) && !sdk) continue;
-      const account = sdk ? await universalPreflight(sdk, job, row) : undefined;
+      const account = sdk ? await universalPreflight(sdk, job, row, observer) : undefined;
       if (sdk && !account) continue;
       if (!sdk && !(await boundAccountMatches(job))) continue;
       // The old route remains only for adapters not yet migrated in Slice 3.
@@ -559,31 +583,46 @@ async function drainLedger(
       if (!committed) continue;
       const claimed = job.backfill ? { ...committed, resolved: job.backfill.resolved } : committed;
       if (sdk && account) {
-        const outcome = await executeDestination(sdk, claimed, account, async () =>
-          universalPreflight(sdk, job, claimed),
+        const outcome = await executeDestination(
+          sdk,
+          claimed,
+          account,
+          () => universalPreflight(sdk, job, claimed, observer),
+          observer,
         );
         const at = time();
         if (outcome.outcome === 'ok') {
-          await ledger.settle(row.id, sdk.id, token, { outcome: 'ok', outcomeAt: at });
+          if (await ledger.settle(row.id, sdk.id, token, { outcome: 'ok', outcomeAt: at }))
+            await observer({ stage: 'settlement', outcome: 'ok' });
         } else if (
           outcome.outcome === 'paused' ||
           (outcome.outcome === 'retry' && job.attempts + 1 < MAX_ATTEMPTS)
         ) {
-          await ledger.settle(row.id, sdk.id, token, {
-            outcome: 'retry',
-            outcomeAt: at,
-            nextAttemptAt: outcome.restoreAttempt
-              ? at
-              : at + backoffMinutes(job.attempts + 1) * MINUTE_MS,
-            restoreAttempt: outcome.restoreAttempt,
-            lastError: outcome.message,
-          });
+          const retryAt = outcome.restoreAttempt
+            ? at
+            : at + backoffMinutes(job.attempts + 1) * MINUTE_MS;
+          if (
+            await ledger.settle(row.id, sdk.id, token, {
+              outcome: 'retry',
+              outcomeAt: at,
+              nextAttemptAt: retryAt,
+              restoreAttempt: outcome.restoreAttempt,
+              lastError: outcome.message,
+            })
+          ) {
+            if (retryAt > at) await observer({ stage: 'backoff', retryAt });
+            await observer({ stage: 'settlement', outcome: 'paused' });
+          }
         } else {
-          await ledger.settle(row.id, sdk.id, token, {
-            outcome: outcome.outcome === 'uncertain' ? 'uncertain' : 'failed',
-            outcomeAt: at,
-            lastError: outcome.message,
-          });
+          const terminal = outcome.outcome === 'uncertain' ? 'uncertain' : 'failed';
+          if (
+            await ledger.settle(row.id, sdk.id, token, {
+              outcome: terminal,
+              outcomeAt: at,
+              lastError: outcome.message,
+            })
+          )
+            await observer({ stage: 'settlement', outcome: terminal });
         }
         continue;
       }

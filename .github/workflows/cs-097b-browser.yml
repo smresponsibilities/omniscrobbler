@@ -39,16 +39,24 @@ jobs:
           old = "const BASE = 'https://api.trakt.tv';"
           assert s.count(old) == 1
           p.write_text(s.replace(old, "const BASE = 'http://127.0.0.1:18765';"))
-          # Keep the SDK's pinned endpoint and the transport fixture aligned.
-          # Allow HTTP only for the exact loopback URL in this isolated fixture build.
+          # Redirect fixed provider transports in fixture artifacts only.
+          for name, old, new in [
+              ('src/backends/hardcover.ts', 'https://api.hardcover.app/v1/graphql', 'http://127.0.0.1:18765/hardcover'),
+              ('src/backends/anilist.ts', 'https://graphql.anilist.co', 'http://127.0.0.1:18765/anilist'),
+              ('src/backends/index.ts', 'https://graphql.anilist.co/', 'http://127.0.0.1:18765/anilist'),
+          ]:
+              p = Path(name)
+              s = p.read_text()
+              assert s.count(old) == 1
+              p.write_text(s.replace(old, new))
           p = Path('src/core/queue.ts')
           s = p.read_text()
           old = "caps.endpointKind === 'configured' && config.allowLocalNetwork === true"
           assert s.count(old) == 2
-          p.write_text(s.replace(old, f"({old}) || raw === 'http://127.0.0.1:18765'"))
+          p.write_text(s.replace(old, f"({old}) || ['http://127.0.0.1:18765', 'http://127.0.0.1:18765/hardcover', 'http://127.0.0.1:18765/anilist'].includes(raw)"))
           PY
           pnpm build
-          git restore src/backends/trakt.ts src/core/queue.ts
+          git restore src/backends/trakt.ts src/backends/hardcover.ts src/backends/anilist.ts src/backends/index.ts src/core/queue.ts
       - name: Install pinned browser runner and generate real media
         run: |
           npm install --prefix "$RUNNER_TEMP/e2" --no-audit --no-fund playwright@1.59.0
@@ -80,6 +88,28 @@ jobs:
           ffmpeg -hide_banner -encoders 2>/dev/null | grep libvpx-vp9
       - run: pnpm build:firefox
       - run: pnpm exec web-ext lint --source-dir .output/firefox-mv3 --output json
+      - name: Build isolated Firefox category transport fixture
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          # Redirect fixed provider transports in fixture artifacts only.
+          for name, old, new in [
+              ('src/backends/hardcover.ts', 'https://api.hardcover.app/v1/graphql', 'http://127.0.0.1:18765/hardcover'),
+              ('src/backends/anilist.ts', 'https://graphql.anilist.co', 'http://127.0.0.1:18765/anilist'),
+              ('src/backends/index.ts', 'https://graphql.anilist.co/', 'http://127.0.0.1:18765/anilist'),
+          ]:
+              p = Path(name)
+              s = p.read_text()
+              assert s.count(old) == 1
+              p.write_text(s.replace(old, new))
+          p = Path('src/core/queue.ts')
+          s = p.read_text()
+          old = "caps.endpointKind === 'configured' && config.allowLocalNetwork === true"
+          assert s.count(old) == 2
+          p.write_text(s.replace(old, f"({old}) || ['http://127.0.0.1:18765', 'http://127.0.0.1:18765/hardcover', 'http://127.0.0.1:18765/anilist'].includes(raw)"))
+          PY
+          pnpm build:firefox
+          git restore src/backends/hardcover.ts src/backends/anilist.ts src/backends/index.ts src/core/queue.ts
       - name: Install Selenium and locate real Firefox
         run: |
           python -m venv "$RUNNER_TEMP/e2-python"

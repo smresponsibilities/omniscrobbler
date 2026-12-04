@@ -1,7 +1,9 @@
 """Real Firefox temporary add-on smoke and local capture (no provider network)."""
+import hashlib
 import json
 import os
 import tempfile
+from urllib.request import urlopen
 from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -145,12 +147,90 @@ try:
     assert outcomes == {"cs102-fixture-confirm": "ok", "cs102-fixture-dismiss": "uncertain", "cs102-fixture-blocked": "uncertain"}, outcomes
     script("return await (" + seed_triage + ")('cleanup');")
     print("PASS CS-102 FIREFOX live inspector, confirm, dismiss and blocked retry", flush=True)
+    # CS-104: grant data categories through the disposable native profile only.
+    driver.set_context("chrome")
+    try:
+        result = driver.execute_async_script("""
+          const done=arguments[arguments.length-1];
+          (async()=>{
+            const {ExtensionPermissions}=ChromeUtils.importESModule('resource://gre/modules/ExtensionPermissions.sys.mjs');
+            const {ExtensionParent}=ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
+            const extension=ExtensionParent.GlobalManager.getExtension(arguments[0]);
+            await ExtensionPermissions.add(arguments[0],{permissions:[],origins:[],data_collection:arguments[1]},extension);
+          })().then(()=>done({ok:true}),error=>done({error:String(error)}));
+        """, ADDON, ["authenticationInfo", "websiteActivity", "websiteContent", "browsingActivity"])
+        assert result.get("ok"), result
+    finally:
+        driver.set_context("content")
+    assert script("return await browser.permissions.contains({data_collection:['authenticationInfo','websiteActivity','websiteContent','browsingActivity']});")
+    category_seed = Path("tests/browser/cs104-destinations.js").read_text().strip().removesuffix(";")
+    def category_call(mode):
+        return script("return await (" + category_seed + ")(arguments[0], arguments[1]);", mode, ORIGIN)
+    category_call("seed")
+    script("return await browser.runtime.sendMessage({type:'sync-now'});")
+    expected = ["hardcover", "anilist", "kosync", "ryot", "webhook"]
+    WebDriverWait(driver, 90).until(lambda d: all(category_call("outcomes").get(p) == "ok" for p in expected))
+    def category_count(provider):
+        with urlopen(ORIGIN + "/evidence", timeout=5) as response:
+            evidence = json.load(response)
+        return sum(row.get("type") == "cs104" and row.get("provider") == provider for row in evidence)
+    assert all(category_count(provider) == 1 for provider in expected)
+    category_call("retry")
+    triage.find_element(By.XPATH, ".//button[normalize-space()='Refresh receipts']").click()
+    action("cs104-webhook", "Retry Once")
+    wait.until(lambda d: d.switch_to.alert).accept()
+    WebDriverWait(driver, 60).until(lambda d: category_call("outcomes").get("webhook") == "ok")
+    assert category_count("webhook") == 2
+    category_call("cleanup")
+    print("PASS CS-104 FIREFOX real Hardcover, AniList, KOSync, Ryot CE, Webhook and retry_once", flush=True)
     # CS-101: real file download and Stats view, not a mocked DOM anchor.
     driver.switch_to.window(media)
     driver.close()
     driver.switch_to.window(history)
     driver.get(base + "/options.html#preferences")
     driver.set_script_timeout(120)
+    archive_seed = Path("tests/browser/cs104-archive.js").read_text().strip().removesuffix(";")
+    def archive_call(mode):
+        return script("return await (" + archive_seed + ")(arguments[0]);", mode)
+    archive_call("seed")
+    try:
+        driver.find_element(By.XPATH, "//button[normalize-space()='Export restorable backup']").click()
+        def save_part(name):
+            driver.find_element(By.XPATH, "//button[normalize-space()='" + name + "']").click()
+            filename = "omniscrobbler-export-manifest.json" if name == "Download manifest" else name
+            path = Path(download_dir.name) / filename
+            WebDriverWait(driver, 180).until(lambda d: path.exists() and not list(Path(download_dir.name).glob("*.part")))
+            return path
+        WebDriverWait(driver, 180).until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Download manifest']"))
+        manifest_path = save_part("Download manifest")
+        manifest = json.loads(manifest_path.read_text())
+        assert manifest["format"] == "portable-backup-v2-chain"
+        assert len(manifest["parts"]) > 1
+        assert sum(part["bytes"] for part in manifest["parts"]) > 8 * 1024 * 1024
+        part_paths = []
+        for part in manifest["parts"]:
+            path = save_part(part["filename"])
+            content = path.read_bytes()
+            assert len(content) == part["bytes"] and hashlib.sha256(content).hexdigest() == part["sha256"]
+            part_paths.append(path)
+        archive_call("cleanup")
+        assert archive_call("count") == 0
+        manifest_input = driver.find_element(By.XPATH, "//label[contains(.,'Multipart manifest')]//input")
+        manifest_input.send_keys(str(manifest_path))
+        parts_input = driver.find_element(By.XPATH, "//label[contains(.,'Ordered backup parts')]//input")
+        parts_input.send_keys("\n".join(str(path) for path in reversed(part_paths)))
+        driver.find_element(By.XPATH, "//button[normalize-space()='Restore multipart backup']").click()
+        wait.until(lambda d: "Archive part order, name or length mismatch" in d.find_element(By.TAG_NAME, "body").text)
+        assert archive_call("count") == 0
+        driver.refresh()
+        wait.until(lambda d: d.find_element(By.XPATH, "//label[contains(.,'Multipart manifest')]//input")).send_keys(str(manifest_path))
+        driver.find_element(By.XPATH, "//label[contains(.,'Ordered backup parts')]//input").send_keys("\n".join(str(path) for path in part_paths))
+        driver.find_element(By.XPATH, "//button[normalize-space()='Restore multipart backup']").click()
+        WebDriverWait(driver, 180).until(lambda d: "Restored 1150 entries;" in d.find_element(By.TAG_NAME, "body").text)
+        assert archive_call("count") == 1150
+        print("PASS CS-104 FIREFOX multipart download, reversed rejection and atomic restore", flush=True)
+    finally:
+        archive_call("cleanup")
     total = script("return await " + Path("tests/browser/cs101-seed.js").read_text())
     assert total > 25000
     export_button = wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Export as JSON']"))

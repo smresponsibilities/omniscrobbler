@@ -1446,3 +1446,107 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
   - Chrome unsigned SHA-256: `75473122a7b65a862b98b811382d8d3f357edc7710c9385a818ecb14890d1372`; Firefox unsigned SHA-256: `df154edb86205826cd42b9aa86a650cbe2e259c9881e6f7b8bba71829730b2a4`; AMO source SHA-256: `0e0eec241988bec8b350d7ae83aef07e151896e14c0f53c4bbb1883c70093ef1`. Both independent clean rebuilds match; extracted AMO source rebuild produces the same Firefox bytes and hash. Extracted ZIP round-trip, zero source-map/dev/test/noncharacter leakage checks, manifest/disclosure audits and both Svelte compiler provenance checks passed. Both release reports exited 0 with zero issues.
   - [Detailed evidence and remaining Manual E4 gates](research/CS-103_STORE_BUILDS_PRIVACY_AUDIT.md). Retain native permission/consent prompts, dated representative live sites, live provider acceptance including Ryot CE, owner AMO identity/store setup and disclosure/reviewer review of the existing Svelte warning, and CS-101 forced-termination scratch reclamation/large multipart restore follow-up. No release or tag is authorized by automated certification.
 - [ ] D0: Go/Rust/hybrid standalone desktop capture spike only after E2 and frozen shared schemas.
+
+---
+
+## Post-v1 / v1.0.x hardening and next-generation capabilities
+
+These are separate from the Manual E4 release gate above. Do not tag or publish until
+the owner completes that gate. Execution order: CS-104, CS-105, CS-109, CS-106,
+CS-108, CS-107, CS-110. Each ticket requires red-first acceptance tests, exact-head
+permanent CI, independent verification, and an authorized merge.
+
+### CS-104 — Crash-safe scratch reclamation, multipart restore and destination diagnostics
+
+- [ ] **Depends on:** CS-101, CS-102, CS-103.
+- **Files:** `src/core/hardening/`, `src/core/export/local-stage.ts`,
+  `src/core/export/backup-parts.ts`, ledger startup, SDK destination producers,
+  inspector and DiagnosticPanel, both E2 browser harnesses.
+- **Contract:** [CS-104 specification](research/CS-104_HARDENING_PARITY.md).
+- **Acceptance:** Persist fenced monotonic lease epochs and TTLs before staging; reclaim
+  only abandoned owned partitions at startup, including after real process termination.
+  Generate bounded multipart archives above 8 MiB, validate the ordered SHA-256 chain
+  and restore atomically without active delivery. Record allowlisted destination-stage
+  preflight, backoff, account mismatch, HTTP/transport class and settlement evidence.
+  Certify real loopback Retry Once and Reading, Anime, Ryot CE and KOSync parity on
+  Chromium and Firefox. Preserve all 1,395 baseline tests and 14 browser journeys.
+
+- **Status:** Automated implementation certified; draft PR #35 awaits post-cleanup CI and authorized squash merge. Native OS process-kill reclamation remains manual.
+- Exact certified implementation HEAD `8676324e04389c8c9f4c3c09e3fce813df1d6a15`: [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096601), [independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096586), [release audit](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096481), [real-browser journeys](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096477), [Trakt Accounts](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096590). All five workflows passed. Permanent CI verified Prettier, Oxlint (0 errors, 3 existing warnings), type checking (0 errors/warnings), 1,425/1,425 tests across 89 files, both production builds, and web-ext lint (0 errors/notices, 1 existing reviewed compiler warning). Independent verification separately certified 1,395 baseline and 30 CS-104 tests (8 scratch, 12 archive, 10 diagnostics). Source diff inspection against the base found no added application HTML sink or literal or escaped noncharacter sentinel.
+- Chromium 9/9 and Firefox 6/6 logged journey groups, including both browsers' Hardcover, AniList, KOSync, Ryot CE, Webhook, live single retry and multipart restore; Trakt Accounts 3/3. See [exact browser matrix and residual boundaries](research/CS-104_HARDENING_PARITY.md#automated-certification-2026-12-05). Manual E4 remains independent.
+
+### CS-105 — Local ID graph and offline fuzzy resolution
+
+- [ ] **Depends on:** CS-104, CS-102.
+- **Contract:** IndexedDB normalized title/alias/year/unit index across all 11 existing ID
+  namespaces, bounded deterministic LRU and Unicode-safe exclusive successor bounds.
+  Normalize tokens and score using trigram/Jaro-Winkler similarity with stable tie ordering.
+  Auto-bind only above a calibrated high-confidence score and runner-up margin; ambiguous
+  or missing matches fail closed into triage. User pins win within site and media-kind scope.
+- **Acceptance:** Offline lookup with no redundant network requests; pinned lookup under
+  5 ms on a documented representative fixture (report distribution and hardware);
+  adversarial title/year/unit collisions never silently bind the wrong item. No noncharacter
+  range sentinels. Test eviction, Unicode, ties, user correction and cache restart.
+
+### CS-106 — Live-site adapter canary and extractor fallback
+
+- [ ] **Depends on:** CS-105, CS-109.
+- **Contract:** Deterministic structured metadata (MediaSession, JSON-LD, OpenGraph),
+  versioned DOM selectors, then sanitized URL/document title fallback. Validate identity
+  and confidence at every tier; record tier evidence locally. Weekly/manual Playwright
+  canary on permitted public pages plus versioned snapshots, deduplicated issue on actual
+  selector drift, with exact sanitized differences and no paid infrastructure.
+- **Acceptance:** Snapshot replay on every PR; scheduled public canary distinguishes
+  access/rate-limit failure from DOM drift, respects site terms, and never transmits
+  user browsing URLs, credentials or extension telemetry. No auto-submission to providers.
+
+### CS-107 — Zero-knowledge multi-device ledger synchronization
+
+- [ ] **Depends on:** CS-108, CS-104, CS-099.
+- **Contract:** Client-side PBKDF2-SHA256 with versioned calibrated work factor or audited
+  Argon2id, AES-256-GCM per chunk with unique random 96-bit nonce and authenticated
+  version/rotation metadata. Deterministic append-only CRDT/HLC deltas for occurrences,
+  ID pins and triage receipts; merge commutatively and idempotently. User-owned private
+  Gist, WebDAV or S3-compatible/R2 transport via endpoint approval and optional hosts.
+- **Acceptance:** No plaintext payload, keys or provider credentials leave the client.
+  Detect corruption, wrong key, replay, rollback and nonce reuse; preserve concurrent
+  offline edits and tombstones; never create duplicate destination mutations. Document
+  exposed transport metadata, provider limits, recovery and free-tier prerequisites.
+  No mandatory developer service or paid recurring infrastructure.
+
+### CS-108 — Incremental two-way reconciliation and durable rate scheduling
+
+- [ ] **Depends on:** CS-106, CS-105, CS-104.
+- **Contract:** Per-provider/account high-water cursors with pagination and overlap
+  deduplication; classify local-ahead, remote-ahead and divergent progress/timestamps.
+  Merge only strictly monotonic advances; route destructive/divergent changes to triage.
+  Persist token-bucket windows, Retry-After deadlines and exponential jitter in IndexedDB;
+  alarms wake the scheduler, not replace the durable clock/claim state.
+- **Acceptance:** Mocked and loopback adapters cover cursor expiry, account switch,
+  rate-limit restart, concurrent workers, uncertain mutations and conflict resolution.
+  No full-history polling by default, blind retries, or cross-account writes.
+
+### CS-109 — Cross-tab session arbitration and fingerprinting
+
+- [ ] **Depends on:** CS-105, CS-104.
+- **Contract:** Background-owned arbitration among active watch/read tabs, including
+  Picture-in-Picture. Ignore muted ads, previews and idle tabs without cancelling the
+  primary session. Canonical media identity plus durable progress/time windows resume
+  sessions after refresh, SPA transitions, quality changes and short stalls. Distinguish
+  genuine rewatches from scrubbing and debounce rapid chapter/page flips.
+- **Acceptance:** Deterministic replay fixtures and both real browsers cover concurrent
+  tabs, PiP, reload, SPA, stalls, rewatch and reading skip cases. No duplicate/split
+  occurrences in the certified scenarios; do not collapse distinct intentional rewatches.
+
+### CS-110 — Supply-chain provenance, SBOM and store preflight
+
+- [ ] **Depends on:** CS-107, CS-103.
+- **Contract:** SLSA build provenance via GitHub attestation and deterministic CycloneDX
+  SBOM for certified Chrome/Firefox ZIPs and AMO reviewer archive; keep byte-for-byte
+  rebuild parity. Frozen lockfile, high/critical audit and reviewed license allowlist
+  gate before signing. Dry-run CWS/AMO metadata, image/text limits, monotonic versions
+  and reviewer notes without publishing.
+- **Acceptance:** Verify attestation subject hashes against extracted certified artifacts,
+  validate SBOM schema and deterministic output, fail closed on missing evidence or
+  audit outage, and keep least-privilege permissions. Store credential use and actual
+  publishing remain separate explicit owner-authorized actions.

@@ -1,5 +1,13 @@
 import { LedgerDatabase, readRequest } from '../ledger/database';
 import type { ExportSink, StreamManifest } from './streaming-contract';
+import { makeArchiveManifest } from '../hardening/archive-manifest';
+import type { ArchiveManifest } from '../hardening/hardening-contract';
+import {
+  createScratchRegistry,
+  SCRATCH_TTL,
+  type OwnedScratch,
+  type ScratchRegistry,
+} from '../hardening/scratch';
 
 const PART_BYTES = 8 * 1024 * 1024;
 
@@ -17,8 +25,10 @@ function hex(buffer: ArrayBuffer): string {
 
 /** A local, disk-backed staging area. Only one bounded part is assembled in memory. */
 export class LocalExportStage implements ExportSink {
-  private readonly name = 'omniscrobbler-cs101-export-' + crypto.randomUUID();
-  private readonly database = new LedgerDatabase(indexedDB, this.name);
+  private owned?: Promise<OwnedScratch>;
+  private chained?: ArchiveManifest;
+  private readonly registry: ScratchRegistry;
+  private readonly registryDatabase?: LedgerDatabase;
   private readonly chunks: ArrayBuffer[] = [];
   private readonly parts: StagedPart[] = [];
   private bytes = 0;
@@ -30,7 +40,24 @@ export class LocalExportStage implements ExportSink {
     private readonly mime: string,
     private readonly signal: AbortSignal,
     private readonly archive = false,
-  ) {}
+    registry?: ScratchRegistry,
+  ) {
+    if (registry) this.registry = registry;
+    else {
+      this.registryDatabase = new LedgerDatabase(indexedDB);
+      this.registry = createScratchRegistry({
+        database: this.registryDatabase,
+        factory: indexedDB,
+        now: Date.now,
+        leaseMs: SCRATCH_TTL,
+      });
+    }
+  }
+
+  private async ownership(): Promise<OwnedScratch> {
+    this.owned ??= this.registry.hold();
+    return this.owned;
+  }
 
   private check(): void {
     this.signal.throwIfAborted();
@@ -67,7 +94,9 @@ export class LocalExportStage implements ExportSink {
       ? this.filename + '-part-' + index + '.json'
       : this.filename + '.part-' + index;
     const part: StagedPart = { index, filename, bytes: blob.size, sha256, occurrenceCount };
-    await this.database.transact(['meta'], 'readwrite', (tx, finish) => {
+    const owned = await this.ownership();
+    await owned.renew();
+    await owned.database.transact(['meta'], 'readwrite', (tx, finish) => {
       this.check();
       tx.objectStore('meta').add({ key: String(index), blob });
       finish(undefined);
@@ -84,6 +113,14 @@ export class LocalExportStage implements ExportSink {
   async prepare(): Promise<void> {
     this.check();
     await this.flush();
+    if (this.archive) {
+      const parts = this.parts.map((part) => {
+        if (part.occurrenceCount === undefined) throw new Error('Missing archive count');
+        return { ...part, occurrenceCount: part.occurrenceCount };
+      });
+      const count = parts.reduce((sum, part) => sum + part.occurrenceCount, 0);
+      this.chained = await makeArchiveManifest(parts, count);
+    }
     this.check();
   }
 
@@ -94,6 +131,8 @@ export class LocalExportStage implements ExportSink {
       const part = this.parts[0];
       if (part) this.parts[0] = { ...part, filename: this.filename };
     }
+    if (this.archive && this.chained?.occurrenceCount !== manifest.occurrenceCount)
+      throw new Error('Archive count changed before publication');
     this.completed = { ...manifest };
   }
 
@@ -102,14 +141,19 @@ export class LocalExportStage implements ExportSink {
     return this.parts.map((part) => ({ ...part }));
   }
 
+  archiveManifest(): ArchiveManifest {
+    if (!this.completed || this.closed || !this.chained) throw new Error('Archive not completed');
+    return structuredClone(this.chained);
+  }
+
   manifestFile(): Blob {
     if (!this.completed || this.closed) throw new Error('Export has not completed');
     return new Blob(
       [
         JSON.stringify(
-          {
+          this.chained ?? {
             ...this.completed,
-            format: this.archive ? 'portable-backup-v2-parts' : 'ordered-byte-parts',
+            format: 'ordered-byte-parts',
             parts: this.list(),
           },
           null,
@@ -122,7 +166,10 @@ export class LocalExportStage implements ExportSink {
 
   async part(index: number): Promise<Blob> {
     if (!this.completed || this.closed) throw new Error('Export has not completed');
-    return this.database.transact(['meta'], 'readonly', (tx, finish) => {
+    const owned = await this.ownership();
+    await owned.renew();
+    if (this.closed) throw new Error('Export no longer available');
+    return owned.database.transact(['meta'], 'readonly', (tx, finish) => {
       readRequest(tx, tx.objectStore('meta').get(String(index)), (row) => {
         if (!(row?.blob instanceof Blob)) throw new Error('Missing staged export part');
         finish(row.blob as Blob);
@@ -135,12 +182,10 @@ export class LocalExportStage implements ExportSink {
     this.closed = true;
     this.chunks.length = 0;
     this.parts.length = 0;
-    this.database.close();
-    await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.deleteDatabase(this.name);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(new Error('Export staging cleanup blocked'));
-    });
+    try {
+      if (this.owned) await (await this.owned).dispose();
+    } finally {
+      this.registryDatabase?.close();
+    }
   }
 }
