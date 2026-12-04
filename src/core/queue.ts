@@ -527,8 +527,7 @@ async function drainLedger(
       if (sdk && !account) continue;
       if (!sdk && !(await boundAccountMatches(job))) continue;
       // The old route remains only for adapters not yet migrated in Slice 3.
-      if (!sdk && !(await hasDataConsent(legacyConsentFeature(backend.id))))
-        continue;
+      if (!sdk && !(await hasDataConsent(legacyConsentFeature(backend.id)))) continue;
       const now = time();
       const token = crypto.randomUUID();
       if (!(await ledger.claim(row.id, backend.id, token, now, force, job.accountId))) continue;

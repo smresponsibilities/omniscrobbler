@@ -11,7 +11,7 @@ import { backendsFor, connectedBackends, registry } from './index';
 import type { Backend } from '../types';
 
 describe('registry', () => {
-  it('lists the nine backends in the fixed search-priority order', () => {
+  it('lists all ten backends in the fixed search-priority order', () => {
     expect(registry.map((backend) => backend.id)).toEqual([
       'trakt',
       'simkl',
@@ -22,6 +22,7 @@ describe('registry', () => {
       'hardcover',
       'kosync',
       'webhook',
+      'ryot',
     ]);
   });
 });

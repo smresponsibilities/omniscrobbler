@@ -18,8 +18,7 @@ export interface SdkAccount {
 }
 
 export type SdkOutcome =
-  | { outcome: 'ok' }
-  | { outcome: DeliveryDisposition; message: string; restoreAttempt: boolean };
+  { outcome: 'ok' } | { outcome: DeliveryDisposition; message: string; restoreAttempt: boolean };
 
 class GateClosed extends Error {}
 class Rejected extends Error {
@@ -59,7 +58,11 @@ export async function executeDestination(
   let mutations = 0;
   async function currentAccount(): Promise<SdkAccount> {
     const current = await authorize();
-    if (!current || current.accountId !== account.accountId || current.endpoint !== account.endpoint)
+    if (
+      !current ||
+      current.accountId !== account.accountId ||
+      current.endpoint !== account.endpoint
+    )
       throw new GateClosed();
     return current;
   }
@@ -133,8 +136,7 @@ export async function executeDestination(
     dispatched = true;
     const response = await fetchWithTimeout(fetch, url, { method, headers, body });
     if (!response.ok) {
-      if (acknowledged)
-        throw new Rejected({ kind: 'network', phase: 'possibly-dispatched' });
+      if (acknowledged) throw new Rejected({ kind: 'network', phase: 'possibly-dispatched' });
       if (response.status === 401) throw new Rejected({ kind: 'authentication' });
       if ([400, 404, 405, 415, 422].includes(response.status))
         throw new Rejected({ kind: 'invalid-payload' });

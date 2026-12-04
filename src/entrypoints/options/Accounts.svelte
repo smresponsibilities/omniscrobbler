@@ -14,11 +14,13 @@ import NeoDBConnect from './NeoDBConnect.svelte';
 import HardcoverConnect from './HardcoverConnect.svelte';
 import KOSyncConnect from './KOSyncConnect.svelte';
 import WebhookConnect from './WebhookConnect.svelte';
+import RyotConnect from './RyotConnect.svelte';
 
 // Backends whose connect flow needs its own form instead of a single button.
 const INLINE_FORMS = new Set([
   'disabled',
   'instance-oauth',
+  'instance-api-token',
   'personal-access-token',
   'kosync-userkey',
   'webhook-config',
@@ -228,6 +230,8 @@ onMount(() => {
               <KOSyncConnect onsuccess={connectedForm} />
             {:else if capability(entry.id)?.uiAuthKind === 'webhook-config'}
               <WebhookConnect onsuccess={connectedForm} />
+            {:else if capability(entry.id)?.uiAuthKind === 'instance-api-token'}
+              <RyotConnect onsuccess={connectedForm} />
             {/if}
           {/if}
         </li>

@@ -39,9 +39,16 @@ jobs:
           old = "const BASE = 'https://api.trakt.tv';"
           assert s.count(old) == 1
           p.write_text(s.replace(old, "const BASE = 'http://127.0.0.1:18765';"))
+          # Keep the SDK's pinned endpoint and the transport fixture aligned.
+          # Allow HTTP only for the exact loopback URL in this isolated fixture build.
+          p = Path('src/core/queue.ts')
+          s = p.read_text()
+          old = "caps.endpointKind === 'configured' && config.allowLocalNetwork === true"
+          assert s.count(old) == 2
+          p.write_text(s.replace(old, f"({old}) || raw === 'http://127.0.0.1:18765'"))
           PY
           pnpm build
-          git restore src/backends/trakt.ts
+          git restore src/backends/trakt.ts src/core/queue.ts
       - name: Install pinned browser runner and generate real media
         run: |
           npm install --prefix "$RUNNER_TEMP/e2" --no-audit --no-fund playwright@1.59.0

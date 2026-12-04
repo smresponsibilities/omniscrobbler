@@ -6,6 +6,7 @@ import { verifyHistoryReceipt } from './history-receipt';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent, DeviceCodeInfo } from '../types';
 
 const BASE = 'https://api.trakt.tv';
+export const TRAKT_DELIVERY_ENDPOINT = BASE;
 const AUTH = 'https://auth.trakt.tv';
 
 interface TraktDeps {

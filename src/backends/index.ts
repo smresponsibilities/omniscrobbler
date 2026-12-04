@@ -1,5 +1,5 @@
 import type { Backend, MediaKind } from '../types';
-import { createTrakt, trakt } from './trakt';
+import { createTrakt, trakt, TRAKT_DELIVERY_ENDPOINT } from './trakt';
 import { createSimkl, simkl } from './simkl';
 import { createAnilist, anilist } from './anilist';
 import { createMal, mal } from './mal';
@@ -8,6 +8,14 @@ import { createNeoDB, neodb } from './neodb';
 import { createHardcover, HARDCOVER_GRAPHQL_ENDPOINT } from './hardcover';
 import { createKOSync } from './kosync';
 import { createWebhook } from './webhook';
+import {
+  createRyot,
+  RYOT_USER_QUERY,
+  RYOT_SEARCH_QUERY,
+  RYOT_DETAILS_QUERY,
+  RYOT_HISTORY_QUERY,
+  RYOT_PROGRESS_MUTATION,
+} from './ryot';
 import { graphQLPolicy, registerDestination } from './destination-registration';
 import type { CapabilityDestination, DestinationRequestPolicy } from './destination-contract';
 
@@ -71,7 +79,7 @@ export const registry: readonly CapabilityDestination[] = [
     (fetchImpl) => createTrakt({ fetchImpl }),
     { authMode: 'oauth-device', uiAuthKind: 'device-code', endpointKind: 'fixed' },
     traktPolicy,
-    'https://api.trakt.tv/',
+    TRAKT_DELIVERY_ENDPOINT,
   ),
   registerDestination(
     simkl,
@@ -91,7 +99,9 @@ export const registry: readonly CapabilityDestination[] = [
     },
     graphQLPolicy(
       ['query ($id: Int) { Media(id: $id) { mediaListEntry { progress status } } }'],
-      ['mutation ($mediaId: Int, $progress: Int) { SaveMediaListEntry(mediaId: $mediaId, progress: $progress) { id progress } }'],
+      [
+        'mutation ($mediaId: Int, $progress: Int) { SaveMediaListEntry(mediaId: $mediaId, progress: $progress) { id progress } }',
+      ],
     ),
     'https://graphql.anilist.co/',
   ),
@@ -173,7 +183,22 @@ export const registry: readonly CapabilityDestination[] = [
       endpointKind: 'configured',
       consentFeature: 'webhook',
     },
-    (base, url, init) => (base.href === url.href && init.method === 'POST' ? 'mutation' : undefined),
+    (base, url, init) =>
+      base.href === url.href && init.method === 'POST' ? 'mutation' : undefined,
+  ),
+  registerDestination(
+    createRyot(),
+    (fetchImpl) => createRyot({ fetchImpl }),
+    {
+      authMode: 'api-token',
+      uiAuthKind: 'instance-api-token',
+      endpointKind: 'configured',
+      selfHosted: true,
+    },
+    graphQLPolicy(
+      [RYOT_USER_QUERY, RYOT_SEARCH_QUERY, RYOT_DETAILS_QUERY, RYOT_HISTORY_QUERY],
+      [RYOT_PROGRESS_MUTATION],
+    ),
   ),
 ];
 
