@@ -1,3 +1,4 @@
+import { endpointBase, fetchJsonWithTimeout, fetchWithTimeout } from '../core/net';
 import { consentFetch } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { get, set } from '../core/storage';
@@ -25,13 +26,14 @@ export function createNeoDB(
   const doFetch = consentFetch('tracker', deps.fetchImpl);
 
   async function getApp(instanceUrl: string): Promise<NeoDBApp> {
+    instanceUrl = endpointBase(instanceUrl);
     // The key contains the instance URL, so no narrowing key pattern can type it: the caller
     // asserts the shape of what it wrote there.
     const key = `backends:neodb:app:${instanceUrl}`;
     const cached = (await get(key)) as NeoDBApp | undefined;
     if (cached) return cached;
 
-    const response = await doFetch(`${instanceUrl}/api/v1/apps`, {
+    const { response, body: payload } = await fetchJsonWithTimeout(doFetch, `${instanceUrl}/api/v1/apps`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -43,7 +45,7 @@ export function createNeoDB(
     if (!response.ok)
       throw new HttpError(response.status, 'failed to register app with NeoDB instance');
 
-    const body = (await response.json()) as { client_id: string; client_secret: string };
+    const body = payload as { client_id: string; client_secret: string };
     const app = { clientId: body.client_id, clientSecret: body.client_secret };
     await set(key, app);
     return app;
@@ -66,8 +68,9 @@ export function createNeoDB(
     },
 
     async exchangeCode(instanceUrl: string, code: string): Promise<void> {
+      instanceUrl = endpointBase(instanceUrl);
       const app = await getApp(instanceUrl);
-      const response = await doFetch(`${instanceUrl}/oauth/token`, {
+      const { response, body: payload } = await fetchJsonWithTimeout(doFetch, `${instanceUrl}/oauth/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -80,7 +83,7 @@ export function createNeoDB(
       });
 
       if (!response.ok) throw new HttpError(response.status, 'token exchange failed');
-      const body = (await response.json()) as { access_token: string };
+      const body = payload as { access_token: string };
 
       await set(TOKEN_KEY, {
         instanceUrl,
@@ -96,20 +99,21 @@ export function createNeoDB(
       const t = await tokens();
       if (!t) return [];
 
-      const url = new URL(`${t.instanceUrl}/api/catalog/search`);
+      const base = endpointBase(t.instanceUrl);
+      const url = new URL(`${base}/api/catalog/search`);
       url.searchParams.set('query', query);
-      const response = await doFetch(url.toString(), {
+      const { response, body: payload } = await fetchJsonWithTimeout(doFetch, url.toString(), {
         headers: { Authorization: `Bearer ${t.accessToken}` },
       });
 
       if (!response.ok) return [];
-      const body = (await response.json()) as { data: Array<{ id: string; title: string }> };
+      const body = payload as { data: Array<{ id: string; title: string }> };
 
       return (body.data ?? []).map((item) => ({
         kind,
         title: item.title,
         year: undefined,
-        ids: { neodb: `${t.instanceUrl}|${item.id}` }, // store instanceUrl with id to prevent sending to wrong instance
+        ids: { neodb: `${base}|${item.id}` }, // store instanceUrl with id to prevent sending to wrong instance
         confidence: 0.8,
         source: 'search' as const,
       }));
@@ -123,11 +127,12 @@ export function createNeoDB(
       if (!combinedId) throw new HttpError(400, 'event has no NeoDB id');
 
       const [idInstanceUrl, itemId] = String(combinedId).split('|');
-      if (idInstanceUrl !== t.instanceUrl) {
+      const base = endpointBase(t.instanceUrl);
+      if (!idInstanceUrl || endpointBase(idInstanceUrl) !== base) {
         throw new HttpError(400, 'item id belongs to a different NeoDB instance');
       }
 
-      const response = await doFetch(`${t.instanceUrl}/api/me/shelf/mark`, {
+      const response = await fetchWithTimeout(doFetch, `${base}/api/me/shelf/mark`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

@@ -1,3 +1,4 @@
+import { endpointBase, fetchWithTimeout } from '../core/net';
 import { consentFetch } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { get, set } from '../core/storage';
@@ -11,6 +12,7 @@ export interface KOSyncConfig {
   url: string;
   username: string;
   userkey: string;
+  allowLocalNetwork?: boolean;
 }
 
 export function createKOSync(
@@ -52,7 +54,7 @@ export function createKOSync(
         throw new HttpError(400, 'kosync not configured');
       }
 
-      const baseUrl = cfg.url.replace(/\/+$/, '');
+      const baseUrl = endpointBase(cfg.url, cfg);
       const docTitle = event.resolved?.title ?? event.state.rawTitle;
       const progressLabel =
         event.state.chapter !== undefined
@@ -70,7 +72,7 @@ export function createKOSync(
         timestamp: Math.floor((event.state.capturedAt || Date.now()) / 1000),
       };
 
-      const response = await doFetch(`${baseUrl}/syncs/progress`, {
+      const response = await fetchWithTimeout(doFetch, `${baseUrl}/syncs/progress`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -89,7 +91,8 @@ export function createKOSync(
 
 export async function saveKOSyncConfig(config: KOSyncConfig): Promise<void> {
   await set(KOSYNC_CONFIG_KEY, {
-    url: config.url.trim().replace(/\/+$/, ''),
+    url: endpointBase(config.url, config),
+    allowLocalNetwork: config.allowLocalNetwork === true,
     username: config.username.trim(),
     userkey: config.userkey.trim(),
   });
