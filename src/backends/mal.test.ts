@@ -220,7 +220,9 @@ describe('DEF-019 MAL v2 contract-shape verification (mocked transport; corrobor
       }),
     ]);
     // Assert a normal result rather than letting a missing node produce a fixture TypeError.
-    const results = await createMal(deps).search('Fixture', 'anime').catch(() => []);
+    const results = await createMal(deps)
+      .search('Fixture', 'anime')
+      .catch(() => []);
     const url = new URL(callAt(deps.calls, 0).url);
     expect(url.origin + url.pathname).toBe('https://api.myanimelist.net/v2/anime');
     expect(url.searchParams.get('q')).toBe('Fixture');
@@ -288,16 +290,19 @@ describe('DEF-019 MAL v2 contract-shape verification (mocked transport; corrobor
     },
   );
 
-  it.each(['anime', 'manga'] as const)('never regresses remote %s progress 12 to 3', async (kind) => {
-    storageStore.set('backends:mal', { accessToken: 'at_fixture' });
-    const deps = makeDeps([
-      jsonResponse(200, { my_list_status: { num_episodes_watched: 12, num_chapters_read: 12 } }),
-    ]);
-    await createMal(deps).scrobble(makeEvent(kind, 42, 0.9, 3, 3));
-    expect(deps.calls).toHaveLength(1);
-    expect(callAt(deps.calls, 0).init.method ?? 'GET').toBe('GET');
-    expect(deps.calls.some((call) => call.init.method === 'PATCH')).toBe(false);
-  });
+  it.each(['anime', 'manga'] as const)(
+    'never regresses remote %s progress 12 to 3',
+    async (kind) => {
+      storageStore.set('backends:mal', { accessToken: 'at_fixture' });
+      const deps = makeDeps([
+        jsonResponse(200, { my_list_status: { num_episodes_watched: 12, num_chapters_read: 12 } }),
+      ]);
+      await createMal(deps).scrobble(makeEvent(kind, 42, 0.9, 3, 3));
+      expect(deps.calls).toHaveLength(1);
+      expect(callAt(deps.calls, 0).init.method ?? 'GET').toBe('GET');
+      expect(deps.calls.some((call) => call.init.method === 'PATCH')).toBe(false);
+    },
+  );
 
   it.each(['anime', 'manga'] as const)('never fabricates missing %s numbering', async (kind) => {
     storageStore.set('backends:mal', { accessToken: 'at_fixture' });
@@ -311,9 +316,7 @@ describe('DEF-019 MAL v2 contract-shape verification (mocked transport; corrobor
   it('preserves tokens and exposes Retry-After on a refused high-water read or update', async () => {
     const credentials = { accessToken: 'at_fixture', refreshToken: 'rt_fixture' };
     storageStore.set('backends:mal', credentials);
-    const deps = makeDeps([
-      new Response('{}', { status: 429, headers: { 'Retry-After': '120' } }),
-    ]);
+    const deps = makeDeps([new Response('{}', { status: 429, headers: { 'Retry-After': '120' } })]);
     await expect(createMal(deps).scrobble(makeEvent('anime', 42, 0.9, 12))).rejects.toMatchObject({
       status: 429,
       retryAfter: 120,

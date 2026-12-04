@@ -379,10 +379,7 @@ describe('DEF-020 Trakt contract-shape verification (mocked transport)', () => {
   });
 
   it('does not erase credentials when refresh itself is throttled', async () => {
-    const deps = makeDeps([
-      jsonResponse(401, {}),
-      jsonResponse(429, {}, { 'Retry-After': '120' }),
-    ]);
+    const deps = makeDeps([jsonResponse(401, {}), jsonResponse(429, {}, { 'Retry-After': '120' })]);
     const credentials = {
       accessToken: 'at_old',
       refreshToken: 'rt_old',
