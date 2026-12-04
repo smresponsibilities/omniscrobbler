@@ -31,7 +31,14 @@ let blockedSites = $state('');
 let blockedSaved = $state('');
 
 // The preview runs the same cleanTitle chain the resolver uses, draft included.
-const preview = $derived(previewRules(sample, rules, draft));
+let preview = $state(previewRules('', [], { name: '', source: '' }));
+$effect(() => {
+  const text = sample;
+  const chain = [...defaultRules, ...rules];
+  const input = { ...draft };
+  const timer = setTimeout(() => (preview = previewRules(text, chain, input)), 150);
+  return () => clearTimeout(timer);
+});
 
 async function refresh() {
   rules = await userRules();

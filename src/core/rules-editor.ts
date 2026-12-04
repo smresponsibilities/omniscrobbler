@@ -1,5 +1,6 @@
 import { cleanTitle, defaultRules, type CleanRule } from './resolver/clean';
 import { get, update } from './storage';
+import { safeRegex } from './safe-regex';
 
 /** Serialized form of a rule as it crosses storage and the editor UI. */
 export interface RuleInput {
@@ -33,6 +34,18 @@ export interface ParseResult {
  * never reach the tracker (CS-026), so this is the only place a pattern is compiled.
  */
 export function parseRule(input: RuleInput): ParseResult {
+  if (!input || typeof input.source !== 'string' || typeof input.name !== 'string' ||
+      (input.flags !== undefined && typeof input.flags !== 'string') ||
+      (input.replacement !== undefined && typeof input.replacement !== 'string')) {
+    return { error: 'Invalid regex rule' };
+  }
+  const flags = input.flags ?? 'i';
+  const reviewedDefault = defaultRules.some((rule) =>
+    rule.pattern.source === input.source && rule.pattern.flags === flags,
+  );
+  if ((!reviewedDefault && !safeRegex(input.source, flags)) || (input.replacement?.length ?? 0) > 200) {
+    return { error: 'Unsafe regex: use a short pattern without repeated complex groups or sticky flags' };
+  }
   try {
     return {
       rule: {
@@ -78,7 +91,7 @@ export async function userRules(): Promise<CleanRule[]> {
 }
 
 function parseStoredRules(settings: Settings): CleanRule[] {
-  const stored = settings.cleanupRules ?? [];
+  const stored = Array.isArray(settings.cleanupRules) ? settings.cleanupRules.slice(0, 100) : [];
   // Skip anything unparseable rather than poisoning the whole chain.
   return stored
     .map((row) => parseRule(row).rule)
@@ -99,6 +112,7 @@ async function editRules(edit: (rules: CleanRule[]) => CleanRule[]): Promise<voi
       })),
     };
   });
+  await update('resolveCache', () => null);
 }
 
 /** Validate then persist one user rule. Invalid regexes are rejected, never saved. */

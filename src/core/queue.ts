@@ -1,4 +1,5 @@
 import { ConsentRequiredError, hasDataConsent } from './data-consent';
+import { blocklist, eventBlocked } from './blocklist';
 import { get, update, withStorageLock } from './storage';
 import type { Backend, ScrobbleEvent } from '../types';
 
@@ -119,6 +120,7 @@ export async function enqueue(
   await withQueueState(async () => {
     const history = ((await get('history')) ?? []).find((entry) => entry.id === event.id);
     if ((requireHistory && !history) || (history && isCancelledEvent(history))) return;
+    if (eventBlocked(event, await blocklist())) return;
     if (requireConfirmation && history?.status !== 'needs-confirmation') return;
     if (requirePending && (history?.status !== 'pending' || !history.resolutionPending)) return;
     if (history && (history.status === 'sent' || hasTakenDelivery(history))) return;
@@ -372,6 +374,7 @@ async function drainOwned(
       await withQueueState(async () => {
         const event = ((await get('queue')) ?? []).find((e) => e.id === id);
         if (!event || event.status !== 'queued' || settled(event.delivered[backendId])) return;
+        if (eventBlocked(event, await blocklist())) return;
         // Cancellation may have committed its history marker after the initial scan,
         // even if removing the queue row failed. Never claim a marked event.
         const history = ((await get('history')) ?? []).find((e) => e.id === id);
