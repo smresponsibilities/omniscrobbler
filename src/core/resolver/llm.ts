@@ -1,5 +1,7 @@
 import { consentFetch } from '../data-consent';
-import { get, update } from '../storage';
+import { get, set, update, withStorageLock } from '../storage';
+import { browser } from 'wxt/browser';
+import { endpointBase, fetchJsonWithTimeout } from '../net';
 import type { ResolvedMedia } from '../../types';
 
 /**
@@ -22,6 +24,7 @@ export interface LlmConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
+  allowLocalNetwork?: boolean;
 }
 
 /** Below `CONFIDENCE_BAR` in `./index`, on purpose: the user still confirms the pick once. */
@@ -32,15 +35,14 @@ const REQUEST_TIMEOUT_MS = 8000;
 function normalizeConfig(raw: unknown): LlmConfig | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const value = raw as Record<string, unknown>;
-  if (value.enabled !== true) return undefined;
   const baseUrl = typeof value.baseUrl === 'string' ? value.baseUrl.trim() : '';
   const model = typeof value.model === 'string' ? value.model.trim() : '';
-  if (!baseUrl || !model) return undefined;
   return {
-    enabled: true,
+    enabled: value.enabled === true,
     baseUrl,
     model,
     apiKey: typeof value.apiKey === 'string' ? value.apiKey : '',
+    ...(value.allowLocalNetwork === true ? { allowLocalNetwork: true } : {}),
   };
 }
 
@@ -48,9 +50,40 @@ function normalizeConfig(raw: unknown): LlmConfig | undefined {
  * The user's own endpoint settings, under `settings.llm`. Undefined until the user turns the
  * feature on in the options page, which is what keeps the default path offline.
  */
+export async function loadLlmSettings(): Promise<LlmConfig | undefined> {
+  let result: LlmConfig | undefined;
+  await withStorageLock('llm-config', async () => {
+    const settings = await get('settings');
+    const config = normalizeConfig(settings?.llm);
+    if (!config) return;
+    let credential = await get('credentials:llm');
+    const legacy = settings?.llm as Record<string, unknown>;
+    if (Object.hasOwn(legacy, 'apiKey')) {
+      // Persist before removing the old copy. A restarted migration preserves a newer
+      // dedicated credential rather than overwriting it with stale settings.
+      if (!credential && config.apiKey) {
+        credential = { apiKey: config.apiKey, baseUrl: config.baseUrl };
+        await set('credentials:llm', credential);
+      }
+      await update('settings', (current) => {
+        const stored = current?.llm as Record<string, unknown> | undefined;
+        if (!stored || !Object.hasOwn(stored, 'apiKey')) return current ?? {};
+        const { apiKey: _legacy, ...preferences } = stored;
+        return { ...current, llm: preferences };
+      });
+    }
+    // A crash during a save must not send a new endpoint's key to the old endpoint.
+    const key = credential?.baseUrl === undefined || credential.baseUrl === config.baseUrl
+      ? credential?.apiKey ?? ''
+      : '';
+    result = { ...config, apiKey: key };
+  });
+  return result;
+}
+
 export async function llmConfig(): Promise<LlmConfig | undefined> {
-  const settings = await get('settings');
-  return normalizeConfig((settings as Record<string, unknown> | undefined)?.llm);
+  const config = await loadLlmSettings();
+  return config?.enabled && config.baseUrl && config.model ? config : undefined;
 }
 
 const SYSTEM_PROMPT =
@@ -94,14 +127,12 @@ export async function rankCandidate(
   deps: RankDeps = {},
 ): Promise<ResolvedMedia | undefined> {
   if (candidates.length === 0) return undefined;
-  const config = deps.config ?? (await llmConfig());
-  if (!config) return undefined;
-
-  const doFetch = consentFetch('llm', deps.fetch);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const response = await doFetch(`${config.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+    const config = deps.config ?? (await llmConfig());
+    if (!config?.enabled) return undefined;
+    const base = endpointBase(config.baseUrl, config);
+    const doFetch = consentFetch('llm', deps.fetch);
+    const { response, body: payload } = await fetchJsonWithTimeout(doFetch, `${base}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -115,11 +146,10 @@ export async function rankCandidate(
           { role: 'user', content: userMessage(query, candidates) },
         ],
       }),
-      signal: controller.signal,
-    });
+    }, REQUEST_TIMEOUT_MS);
     if (!response.ok) return undefined;
 
-    const body = (await response.json()) as {
+    const body = payload as {
       choices?: Array<{ message?: { content?: string } }>;
     };
     const content = body.choices?.[0]?.message?.content ?? '';
@@ -132,12 +162,20 @@ export async function rankCandidate(
   } catch {
     // Offline, timed out, or a malformed body: the ordinary confirmation path handles it.
     return undefined;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
 /** Persist AI preferences without overwriting sibling settings. */
 export async function saveLlmSettings(llm: LlmConfig): Promise<void> {
-  await update('settings', (current) => ({ ...current, llm }));
+  const { apiKey, ...preferences } = llm;
+  const baseUrl = endpointBase(preferences.baseUrl, preferences);
+  await withStorageLock('llm-config', async () => {
+    // An empty marker prevents a stale legacy key from being revived after interruption.
+    await set('credentials:llm', { apiKey, baseUrl });
+    await update('settings', (current) => ({
+      ...current,
+      llm: { ...preferences, baseUrl },
+    }));
+    if (!apiKey) await browser.storage.local.remove('credentials:llm');
+  });
 }
