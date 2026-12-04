@@ -1410,14 +1410,16 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
 
 #### CS-097b (E2): Real-browser release verification
 
-- [ ] Chromium and Firefox actual builds, deterministic fixtures, UI/permission/worker lifecycle,
-  cancel/restore/revoke journeys, dated representative live site verification and AMO source zip.
-- **Gate:** browser jobs green and store requirements independently reviewed. Start minimal
-  harness earlier when needed by CS-093/094/095; finish full E2 after E1.
+- [x] Required automated E2 scope: Chromium and Firefox actual builds, deterministic fixtures,
+  real UI/permission/worker lifecycle, Cancel, uncertain delivery recovery, SPA stale response,
+  explicit drain contention and privileged message boundary verification.
+- **Evidence:** `f5ff0a96f2de40e7f5a2b419d2b144a7c6810fe6` passed 1,141/1,141 unit tests, [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47341649237), [Chromium 5/5 and Firefox 2/2](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47341649139) and [Trakt 3/3](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47341649135). See [browser verification](research/CS-097B_BROWSER_VERIFICATION.md).
+- **Closeout gate:** exact cleanup-head CI and squash merge of PR #29 remain required.
+- **Release boundary:** Native permission prompts, AMO source-package validation, dated representative live-site compatibility and authenticated provider acceptance remain manual E4 release gates. Firefox delivery/revocation and application toggle-off/re-grant are optional E2 extensions, not certified. Firefox web-ext lint reports zero errors and one existing bundled Svelte `innerHTML` warning (`UNSAFE_VAR_ASSIGNMENT`); application HTML-sink inspection passed. No store approval or live provider acceptance is claimed.
 
 #### Later phases
 
-- [ ] E3: Replaceable destinations, migration preview, resumable account-scoped receipts.
+- [ ] E3 / CS-099: Capability-typed destination SDK, shared conformance suite and first compatible self-hosted target. Start contract and red-first tests only after E2 merges; preserve account-scoped receipts, migration preview and resumable projection requirements.
 - [ ] E4: Local product polish, manual entry, course pilot, private graph and safe export.
   Include streaming/segmented portable archives above 25,000 records and unbounded statistics,
   with bounded memory, consistent snapshots and explicit progress/error reporting.
