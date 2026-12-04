@@ -1,6 +1,6 @@
 # CS-100: Cross-provider backfill and ID-graph migration
 
-Status: red-first contract and acceptance tests only. No production backfill engine, UI or schema changes.
+Status: Slice 1 read-only graph and planner implemented; durable execution, UI and schema migration remain unimplemented. Verification pending.
 
 Base: [CS-099 squash commit](https://github.com/smresponsibilities/OmniScrobbler/commit/ff543477f9b3ab15a3710e30dc3869e95f5f44be). Certified implementation cleanup: 1,196 unit/conformance tests, Chromium 5/5, Firefox 2/2, Trakt 3/3. See [SDK evidence](CS-099_DESTINATION_SDK.md). E4 live Ryot CE acceptance remains open.
 
@@ -30,3 +30,11 @@ Extract/reuse the queue's universal preflight, not an independently supplied Boo
 4. Verify all new tests, original 1,196 baseline tests, both builds, real-browser journeys and Trakt regression. Remove temporary workflow only after green implementation-head evidence, then verify cleanup head before merge.
 
 The new suite intentionally loads the future engine.ts module through a Vite glob. Until implementation exists, its contract assertions fail explicitly at the missing entrypoint. They are not evidence that future behavior has been implemented or that all edge cases have been exercised. The fixtures use real fake-indexeddb records and the registered destination list. Actual MV3 termination, migration at scale, multi-context races, live provider acceptance and E4 packaging require additional integration evidence.
+
+## Slice 1 implementation checkpoint
+
+The original red-first head `7ea35e22b27372de8d7ab1d68413f2a30f3a9061` passed independent Oxlint (zero errors, three warnings), type checking (zero errors/warnings) and all 1,196 baseline tests; all 42 new tests failed at the deliberately absent entrypoint. [Independent evidence](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47380636843). [Permanent CI](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47380636724) stopped at Prettier; the exact six runner-produced formatting hunks are applied without assertion changes, with the reconstructed Git blob matching prefix 6330a7a. [Browser journeys](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47380636715) passed Chromium 5/5 and Firefox 2/2; [Trakt probe](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47380636675) passed 3/3.
+
+Slice 1 adds the immutable evidence graph and a bounded descending compound-index cursor planner, reads actual queue and receipt rows in the same readonly page transaction, and checks ledger/graph revision and local authorization across the preview. Explicit graph installation writes a versioned meta record; preview does not write. The queue's existing local account gate is extracted for reuse without adding an alternate delivery path. Candidate projections are independent clones; no event, job, receipt or schema is changed by preview. Configured destinations without an explicit endpoint fingerprint are conservatively ineligible for new backfill intent.
+
+The engine entrypoint exposes preview and graph installation only. Start validates the preview revision and then refuses to execute. Step, checkpoint, pause, resume and cancel explicitly report Slice 2 as unimplemented. The intended gate is 27 Slice 1 cases green and 15 execution cases red; exact CI counts are required before proceeding. No actual account-scoped schema upgrade, checkpoint commit, pacing enforcement, live provider acceptance or runtime restart certification is claimed at this head.

@@ -113,8 +113,7 @@ async function fingerprint(url: string): Promise<string> {
 async function configure(id = 'webhook', accountId = ACCOUNT) {
   const adapter = destination(id);
   const url =
-    adapter.fixedEndpoint ??
-    (id === 'ryot' ? 'https://ryot.invalid/backend/graphql' : ENDPOINT);
+    adapter.fixedEndpoint ?? (id === 'ryot' ? 'https://ryot.invalid/backend/graphql' : ENDPOINT);
   store.set(`backends:${id}`, {
     accountId,
     url,
@@ -142,8 +141,8 @@ function rows<T>(name: LedgerStore): Promise<T[]> {
 
 async function snapshot() {
   return Promise.all(
-    (['events', 'queue', 'receipts', 'meta', 'works', 'units', 'revisions'] as const).map(
-      (name) => rows(name),
+    (['events', 'queue', 'receipts', 'meta', 'works', 'units', 'revisions'] as const).map((name) =>
+      rows(name),
     ),
   );
 }
@@ -324,8 +323,14 @@ describe('CS-100 cursor preview and account-scoped eligibility', () => {
     await seed(events, [receipt('delivered', 'trakt', ACCOUNT)]);
     const runner = engine();
     await runner.installGraph([
-      evidence([{ namespace: 'tmdb', value: 43 }, { namespace: 'imdb', value: 'tt0000043' }]),
-      evidence([{ namespace: 'tmdb', value: 43 }, { namespace: 'imdb', value: 'tt0000044' }]),
+      evidence([
+        { namespace: 'tmdb', value: 43 },
+        { namespace: 'imdb', value: 'tt0000043' },
+      ]),
+      evidence([
+        { namespace: 'tmdb', value: 43 },
+        { namespace: 'imdb', value: 'tt0000044' },
+      ]),
     ]);
     const before = await snapshot();
     const preview = await runner.preview(request('trakt'));
@@ -379,7 +384,10 @@ describe('CS-100 cursor preview and account-scoped eligibility', () => {
     await configure();
     await seed(
       ['unknown', 'legacy'].map((id) => occurrence(id)),
-      [receipt('unknown', 'webhook', ACCOUNT, 'uncertain'), receipt('legacy', 'webhook', undefined)],
+      [
+        receipt('unknown', 'webhook', ACCOUNT, 'uncertain'),
+        receipt('legacy', 'webhook', undefined),
+      ],
     );
     expect((await engine().preview(request())).counts).toMatchObject({
       eligible: 0,
@@ -567,10 +575,7 @@ describe('CS-100 shared SDK and fail-closed settlement', () => {
       if (query.startsWith('query Library')) {
         return Response.json({ data: { user_books: [] } });
       }
-      return Response.json(
-        { errors: [{ message: 'request_exceeds_capacity' }] },
-        { status: 403 },
-      );
+      return Response.json({ errors: [{ message: 'request_exceeds_capacity' }] }, { status: 403 });
     });
     await drain([destination('hardcover')], clock);
     expect(await rows('queue')).toEqual([]);
@@ -632,7 +637,10 @@ describe('CS-100 durable controls', () => {
 
   it('persists cancellation and leaves earlier history and receipts untouched', async () => {
     await configure();
-    await seed(['a', 'b'].map((id) => occurrence(id)), [receipt('a', 'trakt', ACCOUNT)]);
+    await seed(
+      ['a', 'b'].map((id) => occurrence(id)),
+      [receipt('a', 'trakt', ACCOUNT)],
+    );
     const { runner, run } = await start();
     await runner.step(run.id);
     const receipts = await rows('receipts');

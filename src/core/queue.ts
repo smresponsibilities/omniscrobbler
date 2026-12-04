@@ -411,25 +411,17 @@ async function boundAccountMatches(job: LedgerJob): Promise<boolean> {
   }
 }
 
-/** Read the approved configuration and enforce the original durable account binding. */
-async function universalPreflight(
+/** Shared local-only account, capability, consent and endpoint gate. No provider I/O. */
+export async function destinationAccountPreflight(
   adapter: CapabilityDestination,
-  job: LedgerJob,
-  event: ScrobbleEvent,
+  expectedAccountId: string | undefined,
 ): Promise<SdkAccount | undefined> {
   const caps = adapter.capabilities;
   try {
-    if (
-      !sdkAdapter(adapter) ||
-      !adapter.supports.includes(event.state.kind) ||
-      (caps.needsResolution && (!event.resolved || event.resolved.kind !== event.state.kind)) ||
-      !(await hasDataConsent(caps.consentFeature)) ||
-      eventBlocked(event, await blocklist())
-    )
-      return undefined;
+    if (!sdkAdapter(adapter) || !(await hasDataConsent(caps.consentFeature))) return undefined;
     const config = await get(`backends:${adapter.id}`);
     const accountId = await accountIdentityFor(config);
-    if (!config || !accountId || job.accountId !== accountId) return undefined;
+    if (!config || !accountId || expectedAccountId !== accountId) return undefined;
     const raw =
       caps.endpointKind === 'fixed' ? adapter.fixedEndpoint : (config.url ?? config.instanceUrl);
     if (!nonempty(raw)) return undefined;
@@ -475,6 +467,27 @@ async function universalPreflight(
       refreshToken: nonempty(config.refreshToken) ? config.refreshToken : undefined,
       allowLocalNetwork: caps.endpointKind === 'configured' && config.allowLocalNetwork === true,
     };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Read the approved configuration and enforce the original durable account binding. */
+async function universalPreflight(
+  adapter: CapabilityDestination,
+  job: LedgerJob,
+  event: ScrobbleEvent,
+): Promise<SdkAccount | undefined> {
+  try {
+    if (
+      !sdkAdapter(adapter) ||
+      !adapter.supports.includes(event.state.kind) ||
+      (adapter.capabilities.needsResolution &&
+        (!event.resolved || event.resolved.kind !== event.state.kind)) ||
+      eventBlocked(event, await blocklist())
+    )
+      return undefined;
+    return await destinationAccountPreflight(adapter, job.accountId);
   } catch {
     return undefined;
   }
