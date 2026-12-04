@@ -51,7 +51,10 @@ export function identity(candidate: Candidate): string {
 }
 
 async function versionOf(candidate: Candidate): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity(candidate)));
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(identity(candidate)),
+  );
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
@@ -77,10 +80,8 @@ async function* candidates(database: LedgerDatabase, eventId: string): AsyncGene
       [eventId, []],
       after !== undefined,
     );
-    const rows = await database.transact<LedgerReceipt[]>(
-      ['receipts'],
-      'readonly',
-      (tx, finish) => scan(tx, tx.objectStore('receipts'), range, 'next', PAGE, finish),
+    const rows = await database.transact<LedgerReceipt[]>(['receipts'], 'readonly', (tx, finish) =>
+      scan(tx, tx.objectStore('receipts'), range, 'next', PAGE, finish),
     );
     for (const receipt of rows) yield { receipt };
     const last = rows.at(-1);
@@ -91,10 +92,8 @@ async function* candidates(database: LedgerDatabase, eventId: string): AsyncGene
   after = undefined;
   for (;;) {
     const range = IDBKeyRange.bound(after ?? bounds.lower, bounds.upper, after !== undefined, true);
-    const rows = await database.transact<ArchivedReceipt[]>(
-      ['meta'],
-      'readonly',
-      (tx, finish) => scan(tx, tx.objectStore('meta'), range, 'next', PAGE, finish),
+    const rows = await database.transact<ArchivedReceipt[]>(['meta'], 'readonly', (tx, finish) =>
+      scan(tx, tx.objectStore('meta'), range, 'next', PAGE, finish),
     );
     for (const row of rows) {
       if (row.version === 1 && row.receipt) yield { receipt: row.receipt, archive: row.key };
@@ -110,7 +109,8 @@ export async function findCandidate(
   target: TriageTarget,
 ): Promise<Candidate | undefined> {
   if (!validId(target.eventId) || !validDestination(target.destinationId)) return undefined;
-  if (typeof target.version !== 'string' || !/^[a-f0-9]{64}$/.test(target.version)) return undefined;
+  if (typeof target.version !== 'string' || !/^[a-f0-9]{64}$/.test(target.version))
+    return undefined;
   for await (const candidate of candidates(database, target.eventId)) {
     if (
       validCandidate(candidate, target.eventId) &&
@@ -181,10 +181,8 @@ export async function listReceipts(
   const result: TriageRow[] = [];
   for (;;) {
     const range = lower === undefined ? null : IDBKeyRange.lowerBound(lower, exclusive);
-    const events = await database.transact<ScrobbleEvent[]>(
-      ['events'],
-      'readonly',
-      (tx, finish) => scan(tx, tx.objectStore('events'), range, 'next', PAGE, finish),
+    const events = await database.transact<ScrobbleEvent[]>(['events'], 'readonly', (tx, finish) =>
+      scan(tx, tx.objectStore('events'), range, 'next', PAGE, finish),
     );
     for (const event of events) {
       if (!validId(event.id)) continue;
@@ -205,8 +203,10 @@ export async function listReceipts(
         result.push({
           target,
           outcomeAt: candidate.receipt.outcomeAt,
-          // The manual network path is deliberately not implemented in Slice 1.
-          retryAllowed: false,
+          retryAllowed:
+            candidate.archive === undefined &&
+            Boolean(candidate.receipt.accountId) &&
+            !candidate.receipt.claimToken?.startsWith('cs-102:'),
           reason: 'uncertain',
         });
       }

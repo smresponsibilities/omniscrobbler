@@ -1,4 +1,5 @@
 import { createInspector } from './inspector';
+import { retryOnce } from './retry';
 import { accountMatches, findCandidate, listReceipts, localAction, readAudit } from './receipts';
 import type {
   TriageDependencies,
@@ -27,8 +28,7 @@ export function createTriageEngine(dependencies: TriageDependencies): TriageEngi
       return { status: 'stale' };
     if (!(await accountMatches(candidate.receipt))) return { status: 'blocked' };
     if (request.action === 'retry_once') {
-      if (!candidate.receipt.accountId) return { status: 'blocked' };
-      throw new Error('CS-102 Slice 2: manual retry not implemented');
+      return retryOnce(dependencies, candidate, request);
     }
     return localAction(database, candidate, request, now());
   }

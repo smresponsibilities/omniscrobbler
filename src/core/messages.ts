@@ -12,6 +12,7 @@ export interface HeartbeatDeps {
   candidates?: readonly Backend[];
   tabId?: number;
   canCapture?: () => Promise<boolean>;
+  onDecision?: (decision: { shortPlayback: boolean; thresholdMet: boolean }) => void;
 }
 
 async function finishLocal(event: ScrobbleEvent): Promise<void> {
@@ -147,7 +148,7 @@ export async function handleHeartbeat(
 ): Promise<ScrobbleEvent[]> {
   const settings = await get('settings');
   if (isBlocked(state, parseBlocklist(settings?.blocklist)) || (await isNotMedia(state))) return [];
-  const event = await trackHeartbeat(state, deps.tabId, deps.canCapture);
+  const event = await trackHeartbeat(state, deps.tabId, deps.canCapture, deps.onDecision);
   if (!event) return [];
   return resolvePending(event, deps);
 }

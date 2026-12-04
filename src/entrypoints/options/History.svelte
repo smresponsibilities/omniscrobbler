@@ -129,6 +129,10 @@ async function refresh() {
 async function retryOne(id: string) {
   const event = all.find((entry) => entry.id === id);
   const uncertain = event && hasUncertainDelivery(event);
+  if (indexed && uncertain) {
+    actionError = 'Use Accounts → Uncertain delivery triage to select the exact receipt.';
+    return;
+  }
   if (
     uncertain &&
     !window.confirm(

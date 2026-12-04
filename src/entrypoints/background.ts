@@ -1,4 +1,7 @@
-import { applicationLedger, usesLedger } from '../core/ledger/runtime';
+import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../core/ledger/runtime';
+import { createTriageEngine } from '../core/triage/engine';
+import { validId } from '../core/triage/inspector';
+import type { TriageRequest } from '../core/triage/triage-contract';
 import { purgeCommunityRepository } from '../core/community-connector-repository';
 import {
   isTrackingAllowed,
@@ -7,7 +10,7 @@ import {
 } from '../core/site-registration';
 import { handleHeartbeat, resumePendingCaptures } from '../core/messages';
 import { migrateSessions } from '../core/tracker';
-import { connectedBackends } from '../backends';
+import { connectedBackends, registry } from '../backends';
 import { cancelEvent, drain, queuedEvents } from '../core/queue';
 import { drainWhenOnlineOrAlarm } from '../core/drain-scheduler';
 import { get, withStorageLock } from '../core/storage';
@@ -59,7 +62,29 @@ async function drainQueue(force = false): Promise<void> {
   await scheduleUndoDrain().catch(() => {});
 }
 
+async function triage() {
+  return createTriageEngine({
+    ledger: await applicationLedger(),
+    database: await applicationLedgerDatabase(),
+    destinations: registry,
+    now: Date.now,
+  });
+}
+
 export default defineBackground(() => {
+  const documents = new Map<number, string>();
+  const forgetDocument = (tabId: number) => {
+    documents.delete(tabId);
+    if (usesLedger()) {
+      void withStorageLock('cs-102:tab:' + tabId, async () => {
+        await (await triage()).forgetTab(tabId);
+      }).catch(() => {});
+    }
+  };
+  browser.tabs?.onRemoved?.addListener(forgetDocument);
+  browser.tabs?.onUpdated?.addListener((tabId, change) => {
+    if (change.status === 'loading') forgetDocument(tabId);
+  });
   const purgeLegacyFeed = () => {
     void purgeCommunityRepository().catch(() =>
       console.warn('Unable to purge legacy community feed cache.'),
@@ -109,13 +134,50 @@ export default defineBackground(() => {
       const state = (message as { state?: unknown }).state;
       if (!validMediaState(state) || !trustedContent(sender, browser.runtime.id, state.url))
         return undefined;
+      const tabId = sender.tab?.id;
+      const nativeDocument = (sender as { documentId?: unknown }).documentId;
+      const documentId = validId(nativeDocument)
+        ? nativeDocument
+        : tabId === undefined
+          ? undefined
+          : (documents.get(tabId) ?? crypto.randomUUID());
+      const observedAt = Date.now();
+      if (tabId !== undefined && documentId !== undefined && !documents.has(tabId))
+        documents.set(tabId, documentId);
       return (async () => {
         if (usesLedger()) await applicationLedger();
         if (!(await isTrackingAllowed(state.url))) return [];
-        return handleHeartbeat(state, {
-          tabId: sender.tab?.id,
+        let decision: { shortPlayback: boolean; thresholdMet: boolean } | undefined;
+        const events = await handleHeartbeat(state, {
+          tabId,
           canCapture: () => isTrackingAllowed(state.url),
+          onDecision: (value) => {
+            decision = value;
+          },
         });
+        if (usesLedger() && tabId !== undefined && documentId !== undefined && decision) {
+          const evidence = decision as { shortPlayback: boolean; thresholdMet: boolean };
+          await withStorageLock('cs-102:tab:' + tabId, async () => {
+            if (documents.get(tabId) !== documentId) return;
+            const engine = await triage();
+            await engine.beginDocument(tabId, documentId);
+            await engine.recordDecision({
+              tabId,
+              documentId,
+              observedAt,
+              siteUrl: state.url,
+              evidence: {
+                stage: 'capture',
+                matched: true,
+                hostPermission: true,
+                consent: true,
+                paused: state.paused,
+                ...evidence,
+              },
+            });
+          }).catch(() => {});
+        }
+        return events;
       })().then(async (events) => {
         // A freshly queued event is delayed by an undo window (CS-078) before drain.
         if (events.some((event) => event.status === 'queued')) {
@@ -149,6 +211,25 @@ export default defineBackground(() => {
         )
           return false;
         return cancelEvent(id);
+      })();
+    }
+    if (type === 'triage-inspect' || type === 'triage-list' || type === 'triage-apply') {
+      if (!trustedUi(sender, browser.runtime.id, browser.runtime.getURL('/')) || !usesLedger())
+        return undefined;
+      return (async () => {
+        const engine = await triage();
+        if (type === 'triage-inspect') {
+          const tabId = (message as { tabId?: unknown }).tabId;
+          if (typeof tabId !== 'number' || !Number.isSafeInteger(tabId) || tabId < 0)
+            return undefined;
+          return engine.inspectTab(tabId);
+        }
+        if (type === 'triage-list') {
+          const after = (message as { after?: unknown }).after;
+          if (after !== undefined && typeof after !== 'string') return undefined;
+          return engine.list(50, after);
+        }
+        return engine.apply((message as { request: TriageRequest }).request);
       })();
     }
     // "Sync now" from the popup forces immediate delivery past the undo window.

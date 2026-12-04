@@ -7,7 +7,7 @@ from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
-from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support.ui import Select, WebDriverWait
 
 ADDON = "omniscrobbler@shivammahajan.com"
 UUID = "7ecfca80-529c-41f9-a21e-305a1718f052"
@@ -111,6 +111,40 @@ try:
     assert len([row for row in snapshot()["events"] if row["id"] == rows[0]["id"]]) == 1
     print("PASS FIREFOX actual local media capture, durable checkpoint, History render/reload", flush=True)
     print("E2 FIREFOX SUMMARY 2/2; native prompt and provider-consent delivery not certified", flush=True)
+    # CS-102: real local capture diagnostics and receipt actions. Firefox has no
+    # provider consent in this fixture, so retry must fail closed without I/O.
+    driver.get(base + "/options.html#accounts")
+    tab_id = script("return (await browser.tabs.query({})).find(row=>row.url===arguments[0])?.id;", ORIGIN + "/deliver")
+    assert isinstance(tab_id, int)
+    panel = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "section[aria-label=\"Why Didn't This Scrobble?\"]"))
+    def select_media(_driver):
+        select = Select(panel.find_element(By.TAG_NAME, "select"))
+        label = ORIGIN + " (tab " + str(tab_id) + ")"
+        if not any(option.text == label for option in select.options):
+            return False
+        select.select_by_visible_text(label)
+        return True
+    wait.until(select_media)
+    wait.until(lambda d: any(reason in panel.text for reason in ["eligible", "threshold not met", "paused"]))
+    seed_triage = Path("tests/browser/cs102-receipts.js").read_text().strip().removesuffix(";")
+    script("return await (" + seed_triage + ")('seed', arguments[0]);", rows[0]["id"])
+    triage = driver.find_element(By.CSS_SELECTOR, "section[aria-label='Uncertain delivery triage']")
+    triage.find_element(By.XPATH, ".//button[normalize-space()='Refresh receipts']").click()
+    def action(receipt, name):
+        selector = "[aria-label='Receipt " + receipt + " webhook']"
+        wait.until(lambda d: triage.find_element(By.CSS_SELECTOR, selector).find_element(
+            By.XPATH, ".//button[normalize-space()='" + name + "']")).click()
+    action("cs102-fixture-confirm", "Confirm")
+    wait.until(lambda d: "Receipt confirmed." in triage.text)
+    action("cs102-fixture-dismiss", "Dismiss")
+    wait.until(lambda d: "Receipt dismissed; original uncertainty retained." in triage.text)
+    action("cs102-fixture-blocked", "Retry Once")
+    wait.until(lambda d: d.switch_to.alert).accept()
+    wait.until(lambda d: "Action blocked or stale; no retry scheduled." in triage.text)
+    outcomes = script("return await (" + seed_triage + ")('outcomes');")
+    assert outcomes == {"cs102-fixture-confirm": "ok", "cs102-fixture-dismiss": "uncertain", "cs102-fixture-blocked": "uncertain"}, outcomes
+    script("return await (" + seed_triage + ")('cleanup');")
+    print("PASS CS-102 FIREFOX live inspector, confirm, dismiss and blocked retry", flush=True)
     # CS-101: real file download and Stats view, not a mocked DOM anchor.
     driver.switch_to.window(media)
     driver.close()

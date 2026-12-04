@@ -18,6 +18,7 @@ import { connectorLabel } from '../../ui/connector-groups';
 import { matchPattern } from '../../connectors';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 import Confirm from './Confirm.svelte';
+import DiagnosticPanel from '../../ui/DiagnosticPanel.svelte';
 import PopupView from './PopupView.svelte';
 
 /**
@@ -209,4 +210,5 @@ async function syncNow() {
   }}
 >
   <Confirm />
+  <DiagnosticPanel />
 </PopupView>

@@ -155,6 +155,7 @@ export async function trackHeartbeat(
   state: MediaState,
   tabId?: number,
   canCapture?: () => Promise<boolean>,
+  onDecision?: (decision: { shortPlayback: boolean; thresholdMet: boolean }) => void,
 ): Promise<ScrobbleEvent | null> {
   await migrateSessions();
   const thresholds = await getThresholds();
@@ -178,8 +179,18 @@ export async function trackHeartbeat(
       }
     }
     if (previous && state.capturedAt < previous.lastSeenAt) return;
-    if (!previous && state.paused) return;
+    if (!previous && state.paused) {
+      onDecision?.({ shortPlayback: false, thresholdMet: false });
+      return;
+    }
     const next = step(previous, state, thresholds);
+    onDecision?.({
+      shortPlayback:
+        state.kind !== 'novel' &&
+        state.kind !== 'manga' &&
+        (state.duration === undefined || state.duration < thresholds.minDurationSeconds),
+      thresholdMet: Boolean(next.event || next.session?.scrobbled),
+    });
     const continuing = previous !== undefined && sameIdentity(previous, state);
     const occurrenceId =
       previous && (continuing || next.event)
