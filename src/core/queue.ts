@@ -112,7 +112,7 @@ export async function enqueue(
     const history = ((await get('history')) ?? []).find((entry) => entry.id === event.id);
     if ((requireHistory && !history) || (history && isCancelledEvent(history))) return;
     if (requireConfirmation && history?.status !== 'needs-confirmation') return;
-    if (history && hasTakenDelivery(history)) return;
+    if (history && (history.status === 'sent' || hasTakenDelivery(history))) return;
     await update('queue', (current) => {
       const list = current ?? [];
       const existing = list.find((entry) => entry.id === event.id);
@@ -362,12 +362,14 @@ async function drainOwned(candidates: readonly Backend[], time: () => number, fo
           delivered[backendId] = 'ok';
           backendRetry[backendId] = { attempts: 0 };
         } else if (error instanceof ConsentRequiredError) {
-          delete delivered[backendId];
-          backendRetry[backendId] = { attempts: Math.max(0, retry.attempts - 1) };
+          // The adapter may already have dispatched a mutation before a subsequent consent
+          // check failed. Without adapter-provided proof of non-dispatch, retain uncertainty.
+          delivered[backendId] = 'uncertain';
+          backendRetry[backendId] = { attempts: retry.attempts, lastError: INTERRUPTED };
         } else if (auth || (http && http.status >= 400 && http.status < 500 && ![403, 408, 429].includes(http.status))) {
           delivered[backendId] = 'failed';
           backendRetry[backendId] = { attempts: retry.attempts, lastError: auth ? 'Authentication required' : `HTTP ${http?.status}` };
-        } else if (http && [403, 429, 503].includes(http.status)) {
+        } else if (http && [403, 429].includes(http.status)) {
           if (retry.attempts >= MAX_ATTEMPTS) delivered[backendId] = 'failed';
           else delete delivered[backendId];
           const wait = Math.max(backoffMinutes(retry.attempts) * MINUTE_MS,

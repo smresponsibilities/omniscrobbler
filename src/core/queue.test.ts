@@ -144,7 +144,7 @@ describe('drain', () => {
       ok(() => void ++calls),
     );
     const flaky = backend('webhook', ['movie'], async () => {
-      throw new HttpError(503, 'down');
+      throw new HttpError(429, 'down');
     });
     await drain([trakt, flaky], clock);
     const stored = await firstQueued();
@@ -162,7 +162,7 @@ describe('drain', () => {
     const e = event({ id: 'f1' });
     await enqueue(e);
     const failing = backend('webhook', ['movie'], async () => {
-      throw new HttpError(503, 'network down');
+      throw new HttpError(429, 'rate limited');
     });
     await drain([failing], clock);
     expect((await firstQueued()).attempts).toBe(1);
@@ -245,7 +245,7 @@ describe('drain', () => {
       [
         backend('trakt', ['movie'], ok()),
         backend('webhook', ['movie'], async () => {
-          throw new HttpError(503, 'down');
+          throw new HttpError(429, 'down');
         }),
       ],
       clock,

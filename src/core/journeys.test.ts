@@ -97,7 +97,7 @@ describe('cross-module consumption journeys', () => {
   it('restores partial delivery without replay until an explicit retry', async () => {
     const a = destination('first');
     const b = destination('second');
-    b.send.mockRejectedValueOnce(new HttpError(503, 'Unavailable'));
+    b.send.mockRejectedValueOnce(new HttpError(429, 'Rate limited', 60));
     const event = await complete([a.backend, b.backend]);
     await drain([a.backend, b.backend], START + 100_000);
 
@@ -138,4 +138,22 @@ describe('cross-module consumption journeys', () => {
       expect.objectContaining({ id: event.id, status: 'failed', lastError: 'Cancelled by user' }),
     ]);
   });
+});
+
+it('preserves an ambiguous 503 across backup and restore without blind replay', async () => {
+  const a = destination('first');
+  const b = destination('second');
+  b.send.mockRejectedValueOnce(new HttpError(503, 'Unavailable'));
+  const event = await complete([a.backend, b.backend]);
+  await drain([a.backend, b.backend], START + 100_000);
+  const backup = JSON.parse(JSON.stringify(await exportStore()));
+  store.clear();
+  await importStore(backup);
+  expect(await get('history')).toEqual([
+    expect.objectContaining({ id: event.id, delivered: { first: 'ok', second: 'uncertain' } }),
+  ]);
+  expect(await retryEvent(event.id)).toBe(false);
+  await drain([a.backend, b.backend], START + 900_000, { force: true });
+  expect(a.send).toHaveBeenCalledTimes(1);
+  expect(b.send).toHaveBeenCalledTimes(1);
 });

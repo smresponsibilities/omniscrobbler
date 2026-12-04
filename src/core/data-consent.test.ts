@@ -141,7 +141,8 @@ describe('consent and persisted queue', () => {
       },
     }));
     vi.resetModules();
-    const { drain } = await import('./queue');
+    const { drain, retryEvent } = await import('./queue');
+    const { consentFetch } = await import('./data-consent');
     const sendTracker = vi.fn(async () => {});
     const sendWebhook = vi.fn(async () => {});
     const disconnect = vi.fn(async () => {});
@@ -176,5 +177,25 @@ describe('consent and persisted queue', () => {
     expect(sendTracker).toHaveBeenCalledTimes(1);
     expect(sendWebhook).toHaveBeenCalledTimes(1);
     expect(store.get('queue')).toEqual([]);
+
+    // A later request can be denied after a previous mutation already reached the server.
+    store.set('queue', [event]);
+    store.set('history', [event]);
+    await consent.request('webhook');
+    const transport = vi.fn(async () => new Response('{}'));
+    const guarded = consentFetch('webhook', transport);
+    const multiRequest = backend('webhook', async () => {
+      await guarded('https://example.com/write', { method: 'POST' });
+      revoke();
+      await guarded('https://example.com/next', { method: 'POST' });
+    });
+    await drain([backend('trakt', sendTracker), multiRequest]);
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(store.get('queue')).toEqual([expect.objectContaining({ delivered: { trakt: 'ok', webhook: 'uncertain' } })]);
+    expect(store.get('history')).toEqual([expect.objectContaining({ delivered: { trakt: 'ok', webhook: 'uncertain' } })]);
+    expect(await retryEvent(event.id)).toBe(false);
+    await consent.request('webhook');
+    await drain([multiRequest]);
+    expect(transport).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Backend, ScrobbleEvent } from '../types';
 import { CANCELLED_ERROR, HttpError, cancelEvent, drain, enqueue, queueSummary, retryEvent } from './queue';
-import { clearHistory, deleteHistoryEntry } from './history';
+import { clearHistory, correctHistoryEntry, deleteHistoryEntry } from './history';
 import { exportStore, importStore } from './backup';
 import { get } from './storage';
 
@@ -152,7 +152,7 @@ describe('CS-094 durable delivery', () => {
     seed(event());
     const a = backend('a'), b = backend('b');
     a.send.mockRejectedValueOnce(new HttpError(429, 'limited', 600));
-    b.send.mockRejectedValueOnce(new HttpError(503, 'unavailable'));
+    b.send.mockRejectedValueOnce(new HttpError(429, 'limited'));
     await drain([a.adapter, b.adapter], NOW);
     expect((await queued())?.nextAttemptAt).toBe(NOW + 60_000);
     await drain([a.adapter, b.adapter], NOW + 60_000, { force: true });
@@ -167,7 +167,7 @@ describe('CS-094 durable delivery', () => {
   it('does not turn absence of a previously intended destination into success', async () => {
     seed(event());
     const a = backend('a'), b = backend('b');
-    b.send.mockRejectedValueOnce(new HttpError(503, 'unavailable'));
+    b.send.mockRejectedValueOnce(new HttpError(429, 'limited'));
     await drain([a.adapter, b.adapter], NOW);
     await drain([a.adapter], NOW + 60_000);
     expect(await queued()).toMatchObject({ status: 'queued', delivered: { a: 'ok' } });
@@ -325,6 +325,37 @@ describe('CS-094 projection and stale actions', () => {
     expect(payload).not.toHaveProperty('backendRetry');
     expect(payload).not.toHaveProperty('destinationIds');
     expect(payload?.delivered.a).toBeUndefined();
+  });
+});
+
+describe('pre-merge safety regressions', () => {
+  it.each([502, 503, 504])('holds ambiguous HTTP %s after dispatch', async (status) => {
+    seed(event());
+    const a = backend('a');
+    a.send.mockRejectedValueOnce(new HttpError(status, 'gateway failure'));
+    await drain([a.adapter], NOW);
+    expect(await queued()).toMatchObject({ status: 'failed', delivered: { a: 'uncertain' } });
+    await drain([a.adapter], NOW + 600_000, { force: true });
+    expect(a.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains mixed receipts during ordinary retry and correction', async () => {
+    const entry = event('one', {
+      status: 'failed',
+      delivered: { a: 'ok', b: 'failed', c: 'uncertain' },
+    });
+    seed(entry);
+    expect(await retryEvent(entry.id)).toBe(false);
+    expect(await correctHistoryEntry(entry.id, { episode: 2 })).toBeNull();
+    expect(await queued()).toEqual(entry);
+    expect(await history()).toEqual(entry);
+  });
+
+  it('does not re-enqueue a sent event even when legacy receipts are missing', async () => {
+    const entry = event();
+    store.set('history', [{ ...entry, status: 'sent' }]);
+    expect(await enqueue(entry, undefined, true)).toBeUndefined();
+    expect(await queued()).toBeUndefined();
   });
 });
 
