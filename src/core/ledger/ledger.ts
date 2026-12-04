@@ -406,7 +406,8 @@ export class Ledger {
             row.status === 'pending' &&
             row.attempts === 0 &&
             row.nextAttemptAt <= (prior.event?.undoUntil ?? 0)
-          ) return { ...row, nextAttemptAt: now };
+          )
+            return { ...row, nextAttemptAt: now };
           return row;
         }),
         event: {

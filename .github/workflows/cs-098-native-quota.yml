@@ -88,28 +88,41 @@ jobs:
                 const overridden = await page.evaluate(() => navigator.storage.estimate());
                 const cdpEstimate = await cdp.send('Storage.getUsageAndQuota',{origin:exactOrigin});
                 console.log('QUOTA SETUP',JSON.stringify({browser:browser.version(),origin:exactOrigin,quotaSize,initial,overridden,cdpEstimate}));
-                result = await page.evaluate(async () => {
-                  const before = await ledger.historyPage();
-                  // Uncompressible data in a real loopback-origin IndexedDB transaction.
-                  // Cap the attempted import at 16 MiB; no disk-filling loop.
-                  const random = [];
+                // Chromium may account a large first transaction only after commit. Seed
+                // a bounded native filler, then wait for the quota manager's usage accounting.
+                const fill = await page.evaluate(async () => {
+                  const chunks=[];
                   for(let i=0;i<128;i++){
                     const bytes=crypto.getRandomValues(new Uint8Array(65536));
                     let binary='';
                     for(let j=0;j<bytes.length;j+=8192) binary+=String.fromCharCode(...bytes.subarray(j,j+8192));
-                    random.push(btoa(binary));
+                    chunks.push(btoa(binary));
                   }
+                  globalThis.largeTitle=chunks.join('');
+                  try { await ledger.importHistory([row('filler',largeTitle)]);return {committed:true}; }
+                  catch(e){return {committed:false,error:e.name};}
+                });
+                let accounted;
+                for(let i=0;i<30;i++){
+                  accounted=await cdp.send('Storage.getUsageAndQuota',{origin:exactOrigin});
+                  if(accounted.usage>quotaSize||!fill.committed)break;
+                  await new Promise(resolve=>setTimeout(resolve,200));
+                }
+                console.log('QUOTA ACCOUNTED',JSON.stringify({fill,accounted}));
+                result = await page.evaluate(async () => {
+                  const before = (await ledger.historyPage()).map(x=>x.id);
                   let error;
-                  try { await ledger.importHistory([row('first','must roll back'),row('oversize',random.join(''))]); }
+                  try { await ledger.importHistory([row('first','must roll back'),row('oversize',largeTitle)]); }
                   catch(e){ error={name:e.name,message:e.message}; }
-                  return {error,before:before.map(x=>x.id),after:(await ledger.historyPage()).map(x=>x.id)};
+                  return {error,before,after:(await ledger.historyPage()).map(x=>x.id)};
                 });
               } finally { await cdp.send('Storage.overrideQuotaForOrigin',{origin:exactOrigin}); }
               console.log('QUOTA RESULT',JSON.stringify(result));
               assert.equal(result.error?.name,'QuotaExceededError','Native browser must actually reject; an ignored quota override is not a pass');
-              assert.deepEqual(result.before,['sentinel']);
+              assert(result.before.includes('sentinel'));
               assert.deepEqual(result.after,result.before);
               const recovered = await page.evaluate(async () => {
+                await ledger.delete('filler');
                 const added = await ledger.importHistory([row('recovered','after quota restored')]);
                 const ids=(await ledger.historyPage()).map(x=>x.id).sort();
                 db.close();return {added,ids};

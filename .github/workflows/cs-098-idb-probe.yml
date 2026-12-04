@@ -179,11 +179,11 @@ jobs:
                 const cdp=await ctx.newCDPSession(history);
                 const oldWorker=ctx.serviceWorkers()[0];
                 assert(oldWorker,'active extension worker required');
-                const closed=oldWorker.waitForEvent('close',{timeout:10000});
+                const closed=new Promise(resolve=>oldWorker.once('close',resolve));
                 const restarted=ctx.waitForEvent('serviceworker',{timeout:20000});
                 await cdp.send('ServiceWorker.enable');
                 await cdp.send('ServiceWorker.stopAllWorkers');
-                await closed;
+                await Promise.race([closed,new Promise((_,reject)=>setTimeout(()=>reject(new Error('MV3 worker did not stop')),10000))]);
                 await history.evaluate(async()=>chrome.runtime.sendMessage({type:'sync-now'}));
                 const newWorker=await restarted;
                 assert.notEqual(newWorker,oldWorker);
