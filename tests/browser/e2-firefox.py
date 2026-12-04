@@ -56,7 +56,10 @@ try:
     assert addon == ADDON, addon
     driver.get(base + "/options.html#history")
     wait.until(lambda d: "No scrobbles yet." in d.find_element(By.TAG_NAME, "body").text)
-    assert any(row["key"] == "migrationVersion" and row["value"] == 1 for row in snapshot()["meta"])
+    # The empty-history placeholder can render before onMount finishes. Do not
+    # create a database from the test before the application initializes it.
+    wait.until(lambda d: script("return (await indexedDB.databases()).some(db=>db.name==='omniscrobbler-ledger');"))
+    wait.until(lambda d: any(row["key"] == "migrationVersion" and row["value"] == 1 for row in snapshot()["meta"]))
     assert script("return await browser.runtime.sendMessage({type:'sync-now'});") is None
     print("PASS FIREFOX temporary install, real options boot, background message and authoritative IDB", flush=True)
     # Privileged disposable-profile setup, not native dialog automation. The actual grant

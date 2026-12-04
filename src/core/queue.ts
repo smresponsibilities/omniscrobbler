@@ -300,9 +300,13 @@ export async function drain(
       ? drainLedger(await applicationLedger(), candidates, time, options?.force === true)
       : drainOwned(candidates, time, options?.force === true);
   if (typeof navigator !== 'undefined' && typeof navigator.locks?.request === 'function') {
-    await navigator.locks.request('omni:queue:drain', { ifAvailable: true }, async (lock) => {
-      if (lock) await run();
-    });
+    await navigator.locks.request(
+      'omni:queue:drain',
+      options?.force ? {} : { ifAvailable: true },
+      async (lock) => {
+        if (lock) await run();
+      },
+    );
     return;
   }
   if (draining) return;

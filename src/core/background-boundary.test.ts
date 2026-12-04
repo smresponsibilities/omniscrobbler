@@ -155,6 +155,42 @@ describe('DEF-016 background message and permission boundary', () => {
     expect(drain).toHaveBeenCalledTimes(1);
   });
 
+  it('accepts sync-now from a top-level extension Options tab', async () => {
+    const respond = vi.fn();
+    const url = 'chrome-extension://fixture-extension/options.html#history';
+    expect(
+      rawReceive(
+        { type: 'sync-now' },
+        { id: 'fixture-extension', url, frameId: 0, tab: { id: 12, url } },
+        respond,
+      ),
+    ).toBe(true);
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith(undefined));
+    expect(drain).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    {
+      url: 'chrome-extension://fixture-extension/options.html',
+      frameId: 0,
+      tab: { id: 12, url: 'https://example.com/watch' },
+    },
+    {
+      url: 'chrome-extension://fixture-extension/options.html',
+      frameId: 1,
+    },
+    { url: 'chrome-extension://other-extension/options.html' },
+    { url: 'chrome-extension://fixture-extension/other.html' },
+    { url: 'https://example.com/options.html' },
+  ])('rejects an untrusted UI sender %j', (source) => {
+    const respond = vi.fn();
+    expect(
+      rawReceive({ type: 'sync-now' }, { id: 'fixture-extension', ...source }, respond),
+    ).toBeUndefined();
+    expect(respond).not.toHaveBeenCalled();
+    expect(drain).not.toHaveBeenCalled();
+  });
+
   it('subscribes to permission removal and reconciles registrations', async () => {
     expect(removed).toHaveBeenCalledTimes(1);
     reconcile.mockClear();
