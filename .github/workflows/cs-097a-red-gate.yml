@@ -1,0 +1,57 @@
+name: CS-097a independent red gate
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - '.github/workflows/cs-097a-red-gate.yml'
+permissions:
+  contents: read
+jobs:
+  red-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - name: Print exact formatter diffs on failure
+        if: failure()
+        run: |
+          pnpm exec prettier --write . >/dev/null
+          git diff -- .
+          git restore -- .
+      - run: pnpm check
+        if: always()
+      - name: Verify unchanged baseline
+        if: always()
+        run: |
+          TZ=UTC pnpm exec vitest run --testNamePattern '^(?!.*DEF-02[4-8])' --reporter=json --outputFile="$RUNNER_TEMP/baseline.json"
+          node -e 'const r=require(process.env.RUNNER_TEMP+"/baseline.json"); if(r.numPassedTests!==1021 || r.numFailedTests!==0) process.exit(1); console.log("BASELINE",r.numPassedTests,r.numFailedTests)'
+      - name: Run expanded behavioral matrix
+        if: always()
+        run: |
+          set +e
+          TZ=UTC pnpm exec vitest run --reporter=json --outputFile="$RUNNER_TEMP/expanded.json"
+          code=$?
+          set -e
+          test "$code" -eq 1
+          node -e 'const r=require(process.env.RUNNER_TEMP+"/expanded.json"); const failed=r.testResults.flatMap(s=>s.assertionResults.filter(t=>t.status==="failed")); console.log("EXPANDED",r.numPassedTests,r.numFailedTests,r.numTotalTests); for(const t of failed) console.log("RED",t.fullName,t.failureMessages.join("\n").slice(0,1400)); if(failed.length!==r.numFailedTests || failed.some(t=>!(/DEF-02[4-8]/.test(t.fullName))) || ![24,25,26,27,28].every(n=>failed.some(t=>t.fullName.includes("DEF-0"+n)))) process.exit(1)'
+      - name: Calendar matrix in New York and Kolkata
+        if: always()
+        run: |
+          for zone in America/New_York Asia/Kolkata; do
+            set +e
+            TZ="$zone" pnpm exec vitest run src/entrypoints/options/Stats.test.ts --testNamePattern 'DEF-027' --reporter=json --outputFile="$RUNNER_TEMP/calendar.json"
+            code=$?
+            set -e
+            test "$code" -eq 1
+            TZ_NAME="$zone" node -e 'const r=require(process.env.RUNNER_TEMP+"/calendar.json"); console.log("CALENDAR",process.env.TZ_NAME,r.numPassedTests,r.numFailedTests); for(const s of r.testResults) for(const t of s.assertionResults) if(t.status==="failed") { console.log("RED",t.fullName,t.failureMessages.join("\n").slice(0,1000)); if(!t.fullName.includes("DEF-027")) process.exit(1); }'
+          done

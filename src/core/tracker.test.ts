@@ -352,3 +352,17 @@ describe('DEF-017 finite threshold validation', () => {
     expect(validateThresholds({ readingDwellSeconds: value }).valid).toBe(false);
   });
 });
+
+describe('DEF-025 consumption evidence boundaries', () => {
+  it('does not complete a static page at the end of a video', async () => {
+    expect(await run(Array.from({ length: 8 }, () => beat({ progress: 1 })))).toEqual([]);
+  });
+
+  it('does not complete a brief preview even when it reports full progress', async () => {
+    expect(await run([beat({ duration: 8, progress: 0 }), beat({ duration: 8, progress: 1 })])).toEqual([]);
+  });
+
+  it('does not emit a capture from non-finite progress', async () => {
+    expect(await run([beat({ progress: Number.NaN }), beat({ progress: Number.POSITIVE_INFINITY })])).toEqual([]);
+  });
+});

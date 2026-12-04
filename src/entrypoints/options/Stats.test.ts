@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { CANCELLED_ERROR } from '../../core/queue';
 import {
   barHeights,
   comparePeriods,
@@ -174,5 +175,67 @@ describe('DEF-027 UTC calendar boundaries', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('DEF-027 calendar and consumption boundaries', () => {
+  it.each([
+    ['2023-03-31T12:00:00Z', ['2023-01', '2023-02', '2023-03']],
+    ['2024-03-31T12:00:00Z', ['2024-01', '2024-02', '2024-03']],
+    ['2024-05-31T12:00:00Z', ['2024-03', '2024-04', '2024-05']],
+    ['2024-01-31T12:00:00Z', ['2023-11', '2023-12', '2024-01']],
+    ['2024-02-29T12:00:00Z', ['2023-12', '2024-01', '2024-02']],
+    ['2023-02-28T12:00:00Z', ['2022-12', '2023-01', '2023-02']],
+    ['2025-01-01T00:00:00Z', ['2024-11', '2024-12', '2025-01']],
+  ])('uses consecutive UTC months at %s', (clock, keys) => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(clock));
+      const events = keys.map((key) => event(key, Date.parse(key + '-01T12:00:00Z')));
+      expect(monthlyCounts(events, 3)).toEqual(keys.map((month) => ({ month, count: 1 })));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['2024-03-11T00:30:00Z', '2024-03-11'],
+    ['2024-11-04T00:30:00Z', '2024-11-04'],
+    ['2024-12-30T00:30:00Z', '2024-12-30'],
+  ])('uses a UTC Monday week boundary at %s regardless of host timezone', (clock, key) => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(clock));
+      expect(weeklyCounts([event('watch', Date.parse(clock))], 1)).toEqual([
+        { weekStart: key, count: 1 },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['2024-03-11T12:00:00Z', ['2024-03-09', '2024-03-10', '2024-03-11']],
+    ['2024-11-04T12:00:00Z', ['2024-11-02', '2024-11-03', '2024-11-04']],
+    ['2025-01-01T12:00:00Z', ['2024-12-30', '2024-12-31', '2025-01-01']],
+  ])('preserves consecutive UTC calendar days for streak inputs at %s', (clock, dates) => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(clock));
+      const events = dates.map((day) => event(day, Date.parse(day + 'T00:30:00Z')));
+      expect(dailyCounts(events, 3).map(({ date, count }) => ({ date, count }))).toEqual(
+        dates.map((date) => ({ date, count: 1 })),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('excludes cancelled and unresolved confirmation rows but counts completed local history', () => {
+    const at = Date.now();
+    const complete = { ...event('local', at), status: 'pending' as const, resolutionPending: false };
+    const cancelled = { ...event('cancelled', at), status: 'failed' as const, lastError: CANCELLED_ERROR };
+    const review = { ...event('review', at), status: 'needs-confirmation' as const };
+    expect(topTitles([complete, cancelled, review])).toEqual([{ title: 'local', count: 1 }]);
   });
 });

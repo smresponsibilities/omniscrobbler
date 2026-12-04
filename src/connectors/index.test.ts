@@ -375,3 +375,99 @@ describe('connector registry', () => {
     });
   });
 });
+
+describe('DEF-024 registry trust boundary', () => {
+  it.each([
+    ['https://example.com@unrelated.test/*', 'https://example.com@unrelated.test/watch'],
+    ['https://*.example.com/*', 'https://unrelated.test@sub.example.com/watch'],
+    ['https://example..com/*', 'https://example..com/watch'],
+  ])('rejects malformed or credential-bearing authority %s', (pattern, href) => {
+    expect(matchPattern(pattern, href)).toBe(false);
+  });
+
+  it('ignores a connector with an empty identity', () => {
+    const invalid = siteConnector('', ['https://example.com/*']);
+    const valid = siteConnector('valid', ['https://example.com/*']);
+    expect(pickConnector('https://example.com/watch', doc({}), [invalid, valid])).toBe(valid);
+  });
+
+  it('does not select ambiguous duplicate connector identities', () => {
+    const a = siteConnector('duplicate', ['https://example.com/*']);
+    const b = siteConnector('duplicate', ['https://unrelated.test/*']);
+    const valid = siteConnector('valid', ['https://example.com/*']);
+    expect(pickConnector('https://example.com/watch', doc({}), [a, b, valid])).toBe(valid);
+  });
+
+  it('isolates a malformed connector record without losing valid routing', () => {
+    const invalid = { id: 'broken', kind: 'movie', read: () => null } as unknown as Connector;
+    const valid = siteConnector('valid', ['https://example.com/*']);
+    expect(pickConnector('https://example.com/watch', doc({}), [invalid, valid])).toBe(valid);
+  });
+
+  it('does not reuse a prior connector after it is removed from the registry', () => {
+    const valid = siteConnector('valid', ['https://example.com/*']);
+    const registry = [valid];
+    expect(pickConnector('https://example.com/watch', doc({}), registry)).toBe(valid);
+    registry.pop();
+    expect(pickConnector('https://example.com/watch', doc({}), registry)).toBeNull();
+    expect(pickConnector('https://unrelated.test/watch', doc({}), registry)).toBeNull();
+  });
+
+  it('routes a readable web novel page to a reading connector, not a movie identity', () => {
+    const selected = pickConnector(
+      'https://www.webnovel.com/book/example/chapter-12',
+      doc({ paragraphs: 5 }),
+    );
+    expect(selected?.kind).toBe('novel');
+  });
+});
+
+describe('DEF-025 generic video evidence', () => {
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, -1, 0])(
+    'rejects invalid duration %s',
+    (duration) => {
+      expect(readVideoState(doc({ videos: [videoEl({ duration })] }), 'https://example.com/', 1)).toBeNull();
+    },
+  );
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, -1])(
+    'rejects invalid playback position %s rather than fabricating progress',
+    (currentTime) => {
+      expect(readVideoState(doc({ videos: [videoEl({ currentTime })] }), 'https://example.com/', 1)).toBeNull();
+    },
+  );
+
+  it('does not emit a media state with a blank title', () => {
+    expect(
+      readVideoState(doc({ title: '  ', videos: [videoEl()] }), 'https://example.com/', 1),
+    ).toBeNull();
+  });
+
+  it('rejects a negative capture timestamp', () => {
+    expect(readVideoState(doc({ videos: [videoEl()] }), 'https://example.com/', -1)).toBeNull();
+  });
+
+  it('uses TVEpisode metadata in a JSON-LD type array', () => {
+    const base = doc({ videos: [videoEl()] });
+    const page: DocumentLike = {
+      ...base,
+      querySelectorAll(selector) {
+        if (selector === 'script[type="application/ld+json"]') {
+          return [videoEl({
+            textContent: JSON.stringify({
+              '@type': ['Thing', 'TVEpisode'],
+              name: 'Actual episode',
+              episodeNumber: 4,
+            }),
+          })];
+        }
+        return base.querySelectorAll(selector);
+      },
+    };
+    expect(readVideoState(page, 'https://example.com/watch', 1)).toMatchObject({
+      kind: 'show',
+      rawTitle: 'Actual episode',
+      episode: 4,
+    });
+  });
+});

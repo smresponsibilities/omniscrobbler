@@ -75,7 +75,7 @@ vi.mock('wxt/browser', async () => ({
   },
 }));
 
-import { reconcileSiteRegistrations } from './site-registration';
+import { isTrackingAllowed, reconcileSiteRegistrations } from './site-registration';
 import {
   buildGrantBannerPattern,
   disableSite,
@@ -272,5 +272,32 @@ describe('DEF-016 permission and session boundaries', () => {
     registerCalls.length = 0;
     await Promise.all([reconcileSiteRegistrations(), reconcileSiteRegistrations()]);
     expect(registerCalls).toEqual([pattern]);
+  });
+});
+
+describe('DEF-024 registration boundaries and races', () => {
+  it('serializes overlapping registration and removal without leaving an unrelated grant', async () => {
+    const a = 'https://race.example/*';
+    const b = 'https://other.example/*';
+    await enableSite(b);
+    const enabling = enableSite(a);
+    const disabling = disableSite(a);
+    await Promise.all([enabling, disabling]);
+    expect(registered.has(a)).toBe(false);
+    expect(granted.has(a)).toBe(false);
+    expect(registered.has(b)).toBe(true);
+    expect(granted.has(b)).toBe(true);
+    expect(await isTrackingAllowed('https://race.example/watch')).toBe(false);
+    expect(await isTrackingAllowed('https://other.example/watch')).toBe(true);
+  });
+
+  it('never injects a wildcard grant into a lookalike origin', async () => {
+    const pattern = 'https://*.example.com/*';
+    openTabs.push(
+      { id: 10, url: 'https://sub.example.com/watch' },
+      { id: 11, url: 'https://example.com.unrelated.test/watch' },
+    );
+    await enableSite(pattern);
+    expect(executeCalls.map((entry) => entry.tabId)).toEqual([10]);
   });
 });

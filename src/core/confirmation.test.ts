@@ -18,6 +18,8 @@ import {
   saveCorrection,
 } from './confirmation';
 import { resolveEvent } from './resolver/index';
+import { decisionKey, readCache, writeCache } from './resolver/cache';
+import { deleteHistoryEntry } from './history';
 import type { Backend, ResolvedMedia, ScrobbleEvent } from '../types';
 
 function event(id: string, rawTitle = id): ScrobbleEvent {
@@ -165,5 +167,45 @@ describe('stale confirmation actions', () => {
         resolved: expect.objectContaining({ title: 'Fixture' }),
       }),
     ]);
+  });
+});
+
+describe('DEF-028 confirmation and deleted occurrence boundaries', () => {
+  it('does not resurrect a deleted event or write an alias from a stale confirmation', async () => {
+    const e = event('deleted');
+    const choice: ResolvedMedia = {
+      kind: 'anime',
+      title: 'Selected candidate',
+      ids: { anilist: 42 },
+      confidence: 1,
+      source: 'search',
+    };
+    store.set('history', [e]);
+    await deleteHistoryEntry(e.id);
+    await confirmChoice(e, choice);
+    expect(store.get('history')).toEqual([]);
+    expect(store.get('queue') ?? []).toEqual([]);
+    expect(store.get(decisionKey('alias', e.state))).toBeUndefined();
+  });
+
+  it('invalidates the stale cache and persists the exact chosen candidate', async () => {
+    const e = event('choose');
+    const stale: ResolvedMedia = {
+      kind: 'anime',
+      title: 'Stale candidate',
+      ids: { anilist: 1 },
+      confidence: 1,
+      source: 'search',
+    };
+    const choice: ResolvedMedia = { ...stale, title: 'Chosen candidate', ids: { anilist: 2 } };
+    store.set('history', [e]);
+    await writeCache(e.state, stale);
+    await confirmChoice(e, choice);
+    expect(await readCache(e.state)).toBeUndefined();
+    expect(store.get(decisionKey('alias', e.state))).toMatchObject({
+      title: 'Chosen candidate',
+      ids: { anilist: 2 },
+      source: 'user',
+    });
   });
 });

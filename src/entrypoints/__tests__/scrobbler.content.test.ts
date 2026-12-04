@@ -334,3 +334,43 @@ describe('formatToastDetail', () => {
     expect(formatToastDetail(state('Film'))).toBe('movie');
   });
 });
+
+describe('DEF-026 heartbeat lifecycle', () => {
+  it('resumes once when the tab becomes visible after six hidden minutes', () => {
+    const h = harness();
+    try {
+      h.setHidden(true);
+      vi.advanceTimersByTime(360_000);
+      const before = h.readCalls();
+      h.setHidden(false);
+      expect(h.readCalls()).toBe(before + 1);
+      vi.advanceTimersByTime(10_000);
+      expect(h.readCalls()).toBe(before + 2);
+    } finally {
+      h.stop();
+    }
+  });
+
+  it('does not send reading dwell heartbeats while hidden', () => {
+    const reading = { ...state('chapter'), kind: 'novel' as const, progress: 1 };
+    const h = harness({ reads: [reading, reading, reading, reading] });
+    try {
+      h.setHidden(true);
+      vi.advanceTimersByTime(20_000);
+      expect(h.sent.filter((sample) => !sample.paused)).toHaveLength(0);
+    } finally {
+      h.stop();
+    }
+  });
+
+  it('explicit teardown is idempotent and prevents subsequent scroll or visibility reads', () => {
+    const h = harness({ reads: [state('stale')] });
+    h.fireScroll();
+    h.stop();
+    h.stop();
+    h.fireVisibilityChange();
+    h.fireScroll();
+    vi.advanceTimersByTime(60_000);
+    expect(h.sent).toEqual([]);
+  });
+});
