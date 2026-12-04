@@ -495,3 +495,12 @@ describe('CS-092b skeptical boundary checks', () => {
     expect(store.has('history')).toBe(false);
   });
 });
+
+it('never imports or exports dedicated LLM credentials', async () => {
+  store.set('credentials:llm', { apiKey: 'local-secret' });
+  expect(JSON.stringify(await exportStore())).not.toContain('local-secret');
+  await importStore({ version: 1, exportedAt: 1, store: {
+    history: [], 'credentials:llm': { apiKey: 'injected' },
+  } });
+  expect(store.get('credentials:llm')).toEqual({ apiKey: 'local-secret' });
+});

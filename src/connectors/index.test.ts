@@ -315,17 +315,16 @@ describe('connector registry', () => {
   });
 
   describe('community connectors integration', () => {
-    it('includes verified community connectors and excludes unverified or unsigned ones', async () => {
+    it('ignores previously accepted community connectors', async () => {
       const {
         createCommunityConnectorRepository,
         setActiveRepository,
         addConnectorDefinition,
-        signConnector,
       } = await import('../core/community-connector-repository');
       const { getAllConnectors } = await import('./index');
 
       const repo = createCommunityConnectorRepository('https://example.com/repo.json', true);
-      const validSig = signConnector('valid-comm-site');
+      const validSig = 'legacy-signature';
 
       addConnectorDefinition(repo, {
         id: 'valid-comm-site',
@@ -357,13 +356,13 @@ describe('connector registry', () => {
       try {
         const all = getAllConnectors();
         const ids = all.map((c) => c.id);
-        expect(ids).toContain('valid-comm-site');
+        expect(ids).not.toContain('valid-comm-site');
         expect(ids).not.toContain('unsigned-site');
         expect(ids).not.toContain('fake-signed-site');
 
-        // And pickConnector selects the verified community connector
+        // Cached definitions must not be selectable.
         const picked = pickConnector('https://comm-video.example.com/watch/123', doc({}));
-        expect(picked?.id).toBe('valid-comm-site');
+        expect(picked).toBeNull();
       } finally {
         setActiveRepository(null);
       }

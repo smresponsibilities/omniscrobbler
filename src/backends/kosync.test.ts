@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createKOSync, KOSYNC_CONFIG_KEY } from './kosync';
+import { createKOSync, KOSYNC_CONFIG_KEY, saveKOSyncConfig } from './kosync';
 import type { ScrobbleEvent } from '../types';
 
 const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
@@ -120,4 +120,14 @@ describe('kosync backend', () => {
     await backend.disconnect();
     expect(store.has(KOSYNC_CONFIG_KEY)).toBe(false);
   });
+});
+
+it('rejects unsafe KOSync configuration at save and request time', async () => {
+  const cfg = { url: 'http://169.254.169.254', username: 'fixture', userkey: 'fixture' };
+  store.clear();
+  await expect(saveKOSyncConfig(cfg)).rejects.toThrow();
+  store.set(KOSYNC_CONFIG_KEY, cfg);
+  const fetchImpl = vi.fn().mockResolvedValue(new Response('{}'));
+  await expect(createKOSync({ fetchImpl }).scrobble(fakeEvent())).rejects.toThrow();
+  expect(fetchImpl).not.toHaveBeenCalled();
 });
