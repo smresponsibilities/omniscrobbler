@@ -1,0 +1,32 @@
+name: Storage migration verification
+on:
+  pull_request:
+    paths:
+      - 'src/test/**'
+      - 'src/core/**'
+      - '.github/workflows/storage-probe.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Format changed source and show exact diff
+        run: |
+          git diff --name-only --diff-filter=AM origin/master...HEAD -- src | xargs -r pnpm exec prettier --write
+          git diff
+      - name: Inventory storage test boundaries
+        run: |
+          git grep -n -E 'vi\.(mock|doMock)\(.*storage|async get\(key|storage: \{|new Map<string, unknown>' -- 'src/**/*.test.ts' || true
+          git grep -n -F "set('settings'," -- src || true
+      - run: pnpm check
+      - run: pnpm test

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDataConsent, consentCategories } from './data-consent';
 import type { Backend, ScrobbleEvent } from '../types';
+import { fakeStorage } from '../test/fake-storage';
 
 function setup(firefox = true) {
   let granted: string[] = [];
@@ -127,25 +128,16 @@ describe('consent and persisted queue', () => {
       attempts: 0,
       delivered: {},
     };
-    const store: Record<string, unknown> = {
-      queue: [event],
-      history: [event],
-      'backends:trakt': { accessToken: 'fixture-only' },
-    };
+    const store = new Map<string, unknown>([
+      ['queue', [event]],
+      ['history', [event]],
+      ['backends:trakt', { accessToken: 'fixture-only' }],
+    ]);
     vi.stubEnv('BROWSER', 'firefox');
     vi.doMock('wxt/browser', () => ({
       browser: {
         permissions: api,
-        storage: {
-          local: {
-            async get(key: string) {
-              return structuredClone({ [key]: store[key] });
-            },
-            async set(values: Record<string, unknown>) {
-              Object.assign(store, structuredClone(values));
-            },
-          },
-        },
+        storage: fakeStorage(store),
       },
     }));
     vi.resetModules();
@@ -169,20 +161,20 @@ describe('consent and persisted queue', () => {
     await drain(candidates);
     expect(sendTracker).toHaveBeenCalledTimes(1);
     expect(sendWebhook).not.toHaveBeenCalled();
-    expect(store.queue).toEqual([expect.objectContaining({ delivered: { trakt: 'ok' } })]);
+    expect(store.get('queue')).toEqual([expect.objectContaining({ delivered: { trakt: 'ok' } })]);
     revoke();
     for (let i = 0; i < 8; i++) await drain(candidates, i * 300_000);
     expect(sendTracker).toHaveBeenCalledTimes(1);
     expect(sendWebhook).not.toHaveBeenCalled();
     expect(disconnect).not.toHaveBeenCalled();
-    expect(store['backends:trakt']).toEqual({ accessToken: 'fixture-only' });
-    expect(store.queue).toEqual([
+    expect(store.get('backends:trakt')).toEqual({ accessToken: 'fixture-only' });
+    expect(store.get('queue')).toEqual([
       expect.objectContaining({ attempts: 0, status: 'queued', delivered: { trakt: 'ok' } }),
     ]);
     await consent.request('webhook');
     await drain(candidates);
     expect(sendTracker).toHaveBeenCalledTimes(1);
     expect(sendWebhook).toHaveBeenCalledTimes(1);
-    expect(store.queue).toEqual([]);
+    expect(store.get('queue')).toEqual([]);
   });
 });
