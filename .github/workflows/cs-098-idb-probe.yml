@@ -184,8 +184,8 @@ jobs:
                 assert.equal(await visible(reopened.getByText(title,{exact:true})),true);
               });
               console.log('BROWSER SUMMARY',green.length,red.length);
-              assert.equal(green.length,2);
-              assert.equal(red.length,5);
+              assert.equal(green.length,7);
+              assert.equal(red.length,0);
               assert(red.every(label => label.startsWith('CS-098')));
             } finally {
               if (running) await running.ctx.close().catch(()=>{});

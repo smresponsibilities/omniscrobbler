@@ -1,3 +1,4 @@
+import { applicationLedger, usesLedger } from './ledger/runtime';
 import { trackHeartbeat } from './tracker';
 import { enqueue, isCancelledEvent, withQueueState } from './queue';
 import { resolveEvent, hasUsableId } from './resolver';
@@ -14,6 +15,10 @@ export interface HeartbeatDeps {
 }
 
 async function finishLocal(event: ScrobbleEvent): Promise<void> {
+  if (usesLedger()) {
+    await (await applicationLedger()).mutate(event.id, (prior) => prior.event?.status === 'pending' && !isCancelledEvent(prior.event) ? { ...prior, event: { ...prior.event, resolutionPending:false } } : null);
+    return;
+  }
   await withQueueState(async () => {
     await update('history', (current) =>
       (current ?? []).map((row) =>
@@ -28,7 +33,8 @@ async function finishLocal(event: ScrobbleEvent): Promise<void> {
 async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promise<ScrobbleEvent[]> {
   const result: { events: ScrobbleEvent[] } = { events: [] };
   await withStorageLock(`resolve-occurrence:${event.id}`, async () => {
-    const current = ((await get('history')) ?? []).find((row) => row.id === event.id);
+    const ledger = usesLedger() ? await applicationLedger() : undefined;
+    const current = ledger ? await ledger.getEvent(event.id) : ((await get('history')) ?? []).find((row) => row.id === event.id);
     if (
       !current ||
       current.status !== 'pending' ||
@@ -37,7 +43,7 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
     )
       return;
     // A durable queue row may precede its history projection after a storage interruption.
-    if (((await get('queue')) ?? []).some((row) => row.id === event.id)) return;
+    if (!ledger && ((await get('queue')) ?? []).some((row) => row.id === event.id)) return;
     if (eventBlocked(current, await blocklist())) {
       await finishLocal(current);
       return;
@@ -54,6 +60,10 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       resolution.notMedia ||
       eventBlocked({ ...current, resolved: resolution.resolved }, await blocklist())
     ) {
+      if (ledger) {
+        await ledger.mutate(current.id, (prior) => prior.event?.status === 'pending' && !isCancelledEvent(prior.event) ? { ...prior, event: undefined, jobs: [], receipts: [], sessions: prior.sessions.map((row) => ({...row,scrobbled:true})) } : null);
+        return;
+      }
       await withQueueState(async () => {
         await update('history', (history) =>
           (history ?? []).filter(
@@ -94,6 +104,16 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
 
 /** Resume only interrupted captures from this version, never legacy local-only history. */
 export async function resumePendingCaptures(deps: HeartbeatDeps = {}): Promise<void> {
+  if (usesLedger()) {
+    const ledger = await applicationLedger();
+    let after: [number,string] | undefined;
+    for (;;) {
+      const page = await ledger.eventsByStatus('pending',100,after);
+      for (const row of page) if (row.resolutionPending && !isCancelledEvent(row)) await resolvePending(row,deps).catch(() => {});
+      if (page.length < 100) return;
+      const tail = page.at(-1)!; after = [tail.createdAt,tail.id];
+    }
+  }
   for (const event of (await get('history')) ?? []) {
     if (event.status !== 'pending' || !event.resolutionPending || isCancelledEvent(event)) continue;
     await resolvePending(event, deps).catch(() => {});

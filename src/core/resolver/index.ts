@@ -1,3 +1,4 @@
+import { applicationLedger, usesLedger } from '../ledger/runtime';
 import { get, update } from '../storage';
 import { capHistory } from '../history';
 import { isCancelledEvent, withQueueState } from '../queue';
@@ -86,7 +87,8 @@ export async function resolveEvent(
   const userChoice = alias?.kind === state.kind ? alias : undefined;
   const cached = userChoice ? undefined : await readCache(state);
   let resolved = userChoice ?? cached;
-  const initial = ((await get('history')) ?? []).find((row) => row.id === event.id);
+  const ledger = usesLedger() ? await applicationLedger() : undefined;
+  const initial = ledger ? await ledger.getEvent(event.id) : ((await get('history')) ?? []).find((row) => row.id === event.id);
   const connected: Backend[] = [];
   for (const backend of deps.candidates) {
     if (!backend.supports.includes(state.kind) || backend.needsResolution === false) continue;
@@ -144,6 +146,16 @@ export async function resolveEvent(
   if (!searched) return { needsConfirmation: false };
   const suggestion = await (deps.rank ?? rankCandidate)(query, results);
   let marked = false;
+  if (ledger) {
+    marked = await ledger.mutate(event.id, (prior) => {
+      const existing = prior.event;
+      if (!existing || isCancelledEvent(existing) || prior.jobs.length ||
+          (deps.requirePending && !existing.resolutionPending) ||
+          !['pending','needs-confirmation'].includes(existing.status)) return null;
+      return { ...prior, event: {...existing,status:'needs-confirmation',resolutionPending:false,...(suggestion ? {resolved:suggestion}:{})} };
+    });
+    return { needsConfirmation: marked };
+  }
   await withQueueState(async () => {
     await update('history', (history) => {
       const current = history ?? [];

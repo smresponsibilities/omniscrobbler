@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { applicationLedger, usesLedger } from './ledger/runtime';
 import { get, set, update, withStorageLock } from './storage';
 import { generateOccurrenceId } from './id';
 import { appendHistory } from './history';
@@ -129,6 +130,7 @@ export function selectSession(
 
 /** Import legacy state once without guessing a tab identity. */
 export async function migrateSessions(): Promise<void> {
+  if (usesLedger()) { await applicationLedger(); return; }
   await withStorageLock('sessions', async () => {
     const legacy = await get('session');
     if (!legacy) return;
@@ -157,8 +159,9 @@ export async function trackHeartbeat(
   let result: ScrobbleEvent | null = null;
   await withStorageLock('sessions', async () => {
     if (canCapture && !(await canCapture())) return;
+    const originalSessions = (await get('sessions')) ?? {};
     const sessions = Object.fromEntries(
-      Object.entries((await get('sessions')) ?? {}).filter(
+      Object.entries(originalSessions).filter(
         ([, session]) => state.capturedAt - session.lastSeenAt <= SESSION_TTL,
       ),
     );
@@ -184,6 +187,18 @@ export async function trackHeartbeat(
         ? occurrenceId
         : generateOccurrenceId(state.capturedAt);
       next.session.tabId = tabId;
+    }
+    if (usesLedger()) {
+      const event = next.event ? { ...next.event, id: occurrenceId, resolutionPending: true } : undefined;
+      if (next.session) sessions[key] = next.session;
+      else delete sessions[key];
+      const ledger = await applicationLedger();
+      const committed = await ledger.changeSessions((current) => {
+        if (JSON.stringify(current) !== JSON.stringify(originalSessions)) return null;
+        return { sessions, event };
+      });
+      if (committed && event) result = event;
+      return;
     }
     if (next.event) {
       const event = { ...next.event, id: occurrenceId, resolutionPending: true };

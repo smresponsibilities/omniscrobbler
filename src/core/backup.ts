@@ -1,3 +1,4 @@
+import { applicationLedger, historySnapshot, usesLedger } from './ledger/runtime';
 import { capHistory } from './history';
 import { getMany, update } from './storage';
 import type { MediaKind, MediaState, ResolvedMedia, ScrobbleEvent } from '../types';
@@ -223,7 +224,7 @@ function mergePortable(store: Record<string, unknown>) {
 }
 
 export async function exportStore(): Promise<BackupFile> {
-  const stored = await getMany(['history', 'queue'] as const);
+  const stored = usesLedger() ? { history: await historySnapshot(await applicationLedger()) } : await getMany(['history', 'queue'] as const);
   const { records, skipped } = mergePortable(stored);
   return {
     version: BACKUP_VERSION,
@@ -315,6 +316,10 @@ export async function importStore(backup: BackupFile): Promise<ImportResult> {
   const result: ImportResult = { added: 0, skipped, outsideLimit: 0 };
   if (records.length === 0) return result;
   try {
+    if (usesLedger()) {
+      result.added = await (await applicationLedger()).importHistory(records);
+      return result;
+    }
     await update('history', (current) => {
       const local = current ?? [];
       const map = new Map(local.map((event) => [event.id, event]));

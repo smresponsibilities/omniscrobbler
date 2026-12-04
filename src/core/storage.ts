@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import { affectsLedger, LEDGER_CHANNEL, LEDGER_REVISION_KEY } from './ledger/revision';
+import { applicationLedger, historySnapshot, queueProjection, usesLedger } from './ledger/runtime';
 import type { ResolvedMedia, ScrobbleEvent, TrackerSession } from '../types';
 
 // ponytail: in-memory promise chain serialized per active key; settled chains are automatically
@@ -62,6 +63,12 @@ export type StorageValue<K> = K extends 'settings'
                         unknown;
 
 export async function get<K extends string>(key: K): Promise<StorageValue<K> | undefined> {
+  if (usesLedger()) {
+    if (key === 'history') return (await historySnapshot(await applicationLedger())) as StorageValue<K>;
+    if (key === 'queue') return (await queueProjection(await applicationLedger())) as StorageValue<K>;
+    if (key === 'sessions') return (await (await applicationLedger()).sessionSnapshot()) as StorageValue<K>;
+    if (key === 'session' || key === 'receipts') return undefined;
+  }
   const result = await browser.storage.local.get(key);
   return result[key] as StorageValue<K> | undefined;
 }
@@ -69,6 +76,9 @@ export async function get<K extends string>(key: K): Promise<StorageValue<K> | u
 export async function getMany<K extends readonly string[]>(
   keys: K,
 ): Promise<{ [P in K[number]]?: StorageValue<P> }> {
+  if (usesLedger() && keys.some((key) => ['history', 'queue', 'sessions', 'session', 'receipts'].includes(key))) {
+    return Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await get(key)]))) as { [P in K[number]]?: StorageValue<P> };
+  }
   const result = await browser.storage.local.get(keys as unknown as string[]);
   return result as { [P in K[number]]?: StorageValue<P> };
 }
@@ -132,6 +142,9 @@ export function onLocalChange(
 }
 
 export async function set<K extends string>(key: K, value: StorageValue<K>): Promise<void> {
+  if (usesLedger() && ['history', 'queue', 'sessions', 'session', 'receipts'].includes(key)) {
+    throw new Error('Direct ledger writes are forbidden; use atomic commands');
+  }
   await browser.storage.local.set({ [key]: value });
 }
 
@@ -146,6 +159,17 @@ export function update<K extends string>(
   key: K,
   apply: (current: StorageValue<K> | undefined) => StorageValue<K> | null,
 ): Promise<void> {
+  if (usesLedger() && key === 'sessions') {
+    return applicationLedger().then(async (ledger) => {
+      await ledger.changeSessions((current) => {
+        const next = apply(current as StorageValue<K>) as Record<string, TrackerSession> | null;
+        return next === current ? null : { sessions: next ?? {} };
+      });
+    });
+  }
+  if (usesLedger() && ['history', 'queue', 'session', 'receipts'].includes(key)) {
+    return Promise.reject(new Error('Direct ledger updates are forbidden; use atomic commands'));
+  }
   async function execute(): Promise<void> {
     const current = await get(key);
     const next = apply(current);

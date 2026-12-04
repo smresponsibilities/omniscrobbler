@@ -309,7 +309,7 @@ export class Ledger {
   }
 
   /** Never enqueue an absent, cancelled or already-delivered occurrence. */
-  enqueue(event: ScrobbleEvent, now: number): Promise<boolean> {
+  enqueue(event: ScrobbleEvent, now: number, options: { requireConfirmation?: boolean; requirePending?: boolean } = {}): Promise<boolean> {
     if (
       !validEvent(event) ||
       !Number.isSafeInteger(now) ||
@@ -331,6 +331,7 @@ export class Ledger {
         )
       )
         return null;
+      if ((options.requireConfirmation && prior.event.status !== 'needs-confirmation') || (options.requirePending && (prior.event.status !== 'pending' || !prior.event.resolutionPending))) return null;
       if (prior.event.status !== 'pending' && prior.event.status !== 'needs-confirmation')
         return null;
       const next: ScrobbleEvent = {
@@ -803,25 +804,46 @@ export class Ledger {
     });
   }
 
+  historySnapshot(max: number): Promise<ScrobbleEvent[]> {
+    return this.db.transact(['events'], 'readonly', (tx, finish) => {
+      const store = tx.objectStore('events');
+      readRequest(tx, store.count(), (count) => {
+        if (count > max) throw new Error('History exceeds portable snapshot limit; use indexed pages');
+        scan(tx, store.index('byCreatedAt'), null, 'next', max + 1, finish);
+      });
+    });
+  }
+
   historyCount(): Promise<number> {
     return this.db.transact(['events'], 'readonly', (tx, finish) => {
       readRequest(tx, tx.objectStore('events').count(), finish);
     });
   }
 
-  historyPage(limit = 100, before?: Cursor): Promise<ScrobbleEvent[]> {
+  historyPage(limit = 100, before?: Cursor, filters: { query?: string; since?: number; until?: number } = {}): Promise<ScrobbleEvent[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
       return Promise.reject(new RangeError('History page size must be 1–1000'));
     }
     return this.db.transact<ScrobbleEvent[]>(['events'], 'readonly', (tx, finish) => {
-      scan(
-        tx,
-        tx.objectStore('events').index('byCreatedAt'),
-        before ? IDBKeyRange.upperBound(before, true) : null,
-        'prev',
-        limit,
-        finish,
-      );
+      const index = tx.objectStore('events').index('byCreatedAt');
+      const lower: IDBValidKey = [filters.since ?? 0];
+      const upper: IDBValidKey = [filters.until ?? Number.MAX_SAFE_INTEGER, []];
+      if (indexedDB.cmp(lower, upper) > 0 || (before && indexedDB.cmp(before, lower) <= 0)) {
+        finish([]);
+        return;
+      }
+      const useBefore = before && indexedDB.cmp(before, upper) < 0;
+      const range = IDBKeyRange.bound(lower, useBefore ? before : upper, false, !!useBefore);
+      const needle = filters.query?.trim().toLowerCase();
+      const rows: ScrobbleEvent[] = [];
+      const req = index.openCursor(range, 'prev');
+      readRequest(tx, req, (cursor) => {
+        if (!cursor) { finish(rows); return; }
+        const row = cursor.value as ScrobbleEvent;
+        if (!needle || row.state.rawTitle.toLowerCase().includes(needle)) rows.push(row);
+        if (rows.length === limit) finish(rows);
+        else cursor.continue();
+      });
     });
   }
 

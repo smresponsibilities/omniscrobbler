@@ -1,5 +1,6 @@
 <script lang="ts">
 import { browser } from 'wxt/browser';
+import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { onMount } from 'svelte';
 import { connectedBackends } from '../../backends';
 import { correctHistoryEntry } from '../../core/history';
@@ -42,13 +43,18 @@ const pendingScrobbles = $derived(
   queued.filter((e) => e.status === 'queued' && !hasTakenDelivery(e)),
 );
 
+let refreshVersion = 0;
 async function refresh() {
+  const version = ++refreshVersion;
   const [active] = await browser.tabs.query({ active: true, currentWindow: true });
   const selected = selectSession((await get('sessions')) ?? {}, active?.id);
+  const recent = usesLedger() ? await (await applicationLedger()).historyPage(20) : (await get('history')) ?? [];
+  const jobs = await queuedEvents();
+  if (version !== refreshVersion) return;
   activeSessionKey = selected?.[0] ?? null;
   session = selected?.[1] ?? null;
-  history = (await get('history')) ?? [];
-  queued = await queuedEvents();
+  history = recent;
+  queued = jobs;
   queue = queueSummary(queued);
   void refreshDestinations();
 }
@@ -147,7 +153,7 @@ async function stepSession(delta: number) {
     }
     return { ...sessions, [key]: { ...latest, episode: next.episode, chapter: next.chapter } };
   });
-  const match = history.find((entry) => entry.id === next.occurrenceId);
+  const match = usesLedger() && next.occurrenceId ? await (await applicationLedger()).getEvent(next.occurrenceId) : history.find((entry) => entry.id === next.occurrenceId);
   if (match) {
     await correctHistoryEntry(
       match.id,
