@@ -9,21 +9,30 @@ export type OAuthTokens = {
 };
 
 export function connected(tokens: OAuthTokens | undefined, now: number): boolean {
-  return Boolean(tokens?.accessToken && (tokens.refreshToken || tokens.expiresAt === undefined || tokens.expiresAt > now));
+  return Boolean(
+    tokens?.accessToken &&
+    (tokens.refreshToken || tokens.expiresAt === undefined || tokens.expiresAt > now),
+  );
 }
 
 export function tokenResponse(body: unknown, now: number, previous?: OAuthTokens): OAuthTokens {
   if (!body || typeof body !== 'object') throw new Error('Invalid token response');
   const value = body as Record<string, unknown>;
-  if (typeof value.access_token !== 'string' || !value.access_token) throw new Error('Missing access token');
+  if (typeof value.access_token !== 'string' || !value.access_token)
+    throw new Error('Missing access token');
   const expiry = value.expires_in;
   const created = value.created_at;
   return {
     accessToken: value.access_token,
-    refreshToken: typeof value.refresh_token === 'string' && value.refresh_token ? value.refresh_token : previous?.refreshToken,
-    expiresAt: typeof expiry === 'number' && Number.isFinite(expiry) && expiry > 0
-      ? (typeof created === 'number' && Number.isFinite(created) ? created * 1000 : now) + expiry * 1000
-      : undefined,
+    refreshToken:
+      typeof value.refresh_token === 'string' && value.refresh_token
+        ? value.refresh_token
+        : previous?.refreshToken,
+    expiresAt:
+      typeof expiry === 'number' && Number.isFinite(expiry) && expiry > 0
+        ? (typeof created === 'number' && Number.isFinite(created) ? created * 1000 : now) +
+          expiry * 1000
+        : undefined,
   };
 }
 
@@ -41,8 +50,10 @@ export function tokenLifecycle(
     await withStorageLock(key, async () => {
       const current = await read();
       if (!current?.accessToken) throw new HttpError(401, 'Not connected');
-      if ((rejected === undefined || current.accessToken !== rejected) &&
-          (current.expiresAt === undefined || current.expiresAt > now())) {
+      if (
+        (rejected === undefined || current.accessToken !== rejected) &&
+        (current.expiresAt === undefined || current.expiresAt > now())
+      ) {
         result = current;
         return;
       }
@@ -52,5 +63,14 @@ export function tokenLifecycle(
     });
     return result!;
   }
-  return { read, authorize, clear, save: (tokens: OAuthTokens, signal?: AbortSignal) => withStorageLock(key, async () => { signal?.throwIfAborted(); await save(tokens); }) };
+  return {
+    read,
+    authorize,
+    clear,
+    save: (tokens: OAuthTokens, signal?: AbortSignal) =>
+      withStorageLock(key, async () => {
+        signal?.throwIfAborted();
+        await save(tokens);
+      }),
+  };
 }

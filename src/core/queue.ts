@@ -467,7 +467,10 @@ async function drainOwned(
             attempts: retry.attempts,
             lastError: auth ? 'Authentication required' : `HTTP ${http?.status}`,
           };
-        } else if (error instanceof BeforeMediaMutationError || (http && [403, 429].includes(http.status))) {
+        } else if (
+          error instanceof BeforeMediaMutationError ||
+          (http && [403, 429].includes(http.status))
+        ) {
           if (retry.attempts >= MAX_ATTEMPTS) delivered[backendId] = 'failed';
           else delete delivered[backendId];
           const wait = Math.max(
@@ -476,7 +479,9 @@ async function drainOwned(
           );
           backendRetry[backendId] = {
             attempts: retry.attempts,
-            lastError: http ? `HTTP ${http.status}` : 'Preflight request failed before media mutation',
+            lastError: http
+              ? `HTTP ${http.status}`
+              : 'Preflight request failed before media mutation',
             ...(delivered[backendId] === 'failed' ? {} : { nextAttemptAt: time() + wait }),
           };
         } else {

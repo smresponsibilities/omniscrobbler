@@ -51,12 +51,19 @@ async function connect(id: string) {
   try {
     if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
     attempt.signal.throwIfAborted();
-    await registry.find((backend) => backend.id === id)?.connect(
-      id === 'trakt' ? (info) => { if (!attempt.signal.aborted) deviceCode = info; } : undefined,
-      attempt.signal,
-    );
+    await registry
+      .find((backend) => backend.id === id)
+      ?.connect(
+        id === 'trakt'
+          ? (info) => {
+              if (!attempt.signal.aborted) deviceCode = info;
+            }
+          : undefined,
+        attempt.signal,
+      );
   } catch (error) {
-    if (!attempt.signal.aborted) connectionError = error instanceof Error ? error.message : String(error);
+    if (!attempt.signal.aborted)
+      connectionError = error instanceof Error ? error.message : String(error);
   } finally {
     attempt.abort();
     controller = undefined;
@@ -87,7 +94,10 @@ async function allowTransmission(id: string) {
 onMount(() => {
   void refresh();
   const unsubscribe = onDataConsentChange(() => void refresh());
-  return () => { controller?.abort(); unsubscribe(); };
+  return () => {
+    controller?.abort();
+    unsubscribe();
+  };
 });
 </script>
 
@@ -153,7 +163,13 @@ onMount(() => {
           </div>
 
           {#if entry.id === 'trakt' && busy === 'trakt'}
-            <TraktDeviceCode info={deviceCode} oncancel={() => { deviceCode = null; controller?.abort(); }} />
+            <TraktDeviceCode
+              info={deviceCode}
+              oncancel={() => {
+                deviceCode = null;
+                controller?.abort();
+              }}
+            />
           {/if}
           {#if entry.connected && consentById[entry.id] === false}
             <p class="muted">Data transmission paused.</p>

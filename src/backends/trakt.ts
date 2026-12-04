@@ -14,12 +14,18 @@ interface TraktDeps {
 }
 
 function check(response: Response): void {
-  if (!response.ok) throw new HttpError(response.status, 'Trakt request failed', parseRetryAfter(response.headers.get('Retry-After')));
+  if (!response.ok)
+    throw new HttpError(
+      response.status,
+      'Trakt request failed',
+      parseRetryAfter(response.headers.get('Retry-After')),
+    );
 }
 
 function headers(access?: string, write = false): Record<string, string> {
   return {
-    'trakt-api-version': '2', 'trakt-api-key': appConfig.clients.trakt.clientId,
+    'trakt-api-version': '2',
+    'trakt-api-key': appConfig.clients.trakt.clientId,
     ...(write ? { 'Content-Type': 'application/json' } : {}),
     ...(access ? { Authorization: `Bearer ${access}` } : {}),
   };
@@ -27,8 +33,14 @@ function headers(access?: string, write = false): Record<string, string> {
 
 function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    if (signal?.aborted) { reject(signal.reason); return; }
-    const abort = () => { clearTimeout(timer); reject(signal?.reason); };
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', abort);
       resolve();
@@ -41,7 +53,11 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
   const send = consentFetch('tracker', deps.fetchImpl);
   const now = deps.nowImpl ?? Date.now;
   async function authPost(path: string, body: Record<string, unknown>, signal?: AbortSignal) {
-    return send.json(AUTH + path, { method: 'POST', headers: headers(undefined, true), body: JSON.stringify(body), signal }, true);
+    return send.json(
+      AUTH + path,
+      { method: 'POST', headers: headers(undefined, true), body: JSON.stringify(body), signal },
+      true,
+    );
   }
   const tokens = tokenLifecycle('backends:trakt', now, async (current) => {
     const { response, body } = await authPost('/oauth/token', {
@@ -50,7 +66,8 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
       client_secret: appConfig.clients.trakt.clientSecret,
       grant_type: 'refresh_token',
     });
-    if (response.status === 400 || response.status === 401) throw new HttpError(401, 'Trakt reconnect required');
+    if (response.status === 400 || response.status === 401)
+      throw new HttpError(401, 'Trakt reconnect required');
     check(response);
     return tokenResponse(body, now(), current);
   });
@@ -58,7 +75,12 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     let auth = await tokens.read();
     if (auth) auth = await tokens.authorize();
     if (!auth && method === 'POST') throw new HttpError(401, 'Not connected');
-    const request = (access?: string) => send.json(BASE + path, { method, headers: headers(access, method === 'POST'), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const request = (access?: string) =>
+      send.json(BASE + path, {
+        method,
+        headers: headers(access, method === 'POST'),
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
     let result = await request(auth?.accessToken);
     // A definite authentication refusal is not an accepted history mutation.
     if (result.response.status === 401 && auth?.refreshToken) {
@@ -73,19 +95,42 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
   return {
     id: 'trakt',
     supports: ['movie', 'show'] as MediaKind[],
-    async isConnected() { return connected(await tokens.read(), now()); },
+    async isConnected() {
+      return connected(await tokens.read(), now());
+    },
     async connect(onUserCode?: (info: DeviceCodeInfo) => void, signal?: AbortSignal) {
       signal?.throwIfAborted();
-      const result = await authPost('/oauth/device/code', { client_id: appConfig.clients.trakt.clientId }, signal);
+      const result = await authPost(
+        '/oauth/device/code',
+        { client_id: appConfig.clients.trakt.clientId },
+        signal,
+      );
       check(result.response);
       signal?.throwIfAborted();
-      const code = result.body as DeviceCodeInfo & { device_code: string; expires_in: number; interval: number };
-      if (!code || typeof code.device_code !== 'string' || typeof code.user_code !== 'string' ||
-          !Number.isFinite(code.expires_in) || code.expires_in <= 0 || !Number.isFinite(code.interval) || code.interval <= 0) {
+      const code = result.body as DeviceCodeInfo & {
+        device_code: string;
+        expires_in: number;
+        interval: number;
+      };
+      if (
+        !code ||
+        typeof code.device_code !== 'string' ||
+        typeof code.user_code !== 'string' ||
+        !Number.isFinite(code.expires_in) ||
+        code.expires_in <= 0 ||
+        !Number.isFinite(code.interval) ||
+        code.interval <= 0
+      ) {
         throw new Error('Invalid Trakt device code');
       }
       const verification = new URL(code.verification_url);
-      if (verification.protocol !== 'https:' || !['auth.trakt.tv', 'trakt.tv'].includes(verification.host) || verification.username || verification.password) throw new Error('Invalid Trakt verification URL');
+      if (
+        verification.protocol !== 'https:' ||
+        !['auth.trakt.tv', 'trakt.tv'].includes(verification.host) ||
+        verification.username ||
+        verification.password
+      )
+        throw new Error('Invalid Trakt verification URL');
       onUserCode?.({ user_code: code.user_code, verification_url: code.verification_url });
       const deadline = now() + code.expires_in * 1000;
       let interval = code.interval * 1000;
@@ -95,10 +140,15 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
         await (deps.sleepImpl ? deps.sleepImpl(interval) : abortableSleep(interval, signal));
         signal?.throwIfAborted();
         if (now() >= deadline) break;
-        const poll = await authPost('/oauth/device/token', {
-          code: code.device_code, client_id: appConfig.clients.trakt.clientId,
-          client_secret: appConfig.clients.trakt.clientSecret,
-        }, signal);
+        const poll = await authPost(
+          '/oauth/device/token',
+          {
+            code: code.device_code,
+            client_id: appConfig.clients.trakt.clientId,
+            client_secret: appConfig.clients.trakt.clientSecret,
+          },
+          signal,
+        );
         signal?.throwIfAborted();
         if (now() >= deadline) break;
         if (poll.response.ok) {
@@ -107,21 +157,40 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
         }
         if (poll.response.status === 400) continue;
         if (poll.response.status === 429) {
-          interval = Math.max(interval + 5000, (parseRetryAfter(poll.response.headers.get('Retry-After')) ?? 0) * 1000);
+          interval = Math.max(
+            interval + 5000,
+            (parseRetryAfter(poll.response.headers.get('Retry-After')) ?? 0) * 1000,
+          );
           continue;
         }
         check(poll.response);
       }
       throw new HttpError(400, 'Device code expired or timed out');
     },
-    async disconnect() { await tokens.clear(); },
+    async disconnect() {
+      await tokens.clear();
+    },
     async search(query: string, kind: MediaKind): Promise<ResolvedMedia[]> {
       if (kind !== 'movie' && kind !== 'show') return [];
-      const body = await authorized('/search/' + kind + '?query=' + encodeURIComponent(query), 'GET');
+      const body = await authorized(
+        '/search/' + kind + '?query=' + encodeURIComponent(query),
+        'GET',
+      );
       if (!Array.isArray(body)) throw new Error('Invalid Trakt search response');
       return body.flatMap((entry) => {
         const item = entry[kind];
-        return item && typeof item.title === 'string' && item.ids ? [{ kind, title: item.title, year: item.year, ids: item.ids, confidence: 0.8, source: 'search' as const }] : [];
+        return item && typeof item.title === 'string' && item.ids
+          ? [
+              {
+                kind,
+                title: item.title,
+                year: item.year,
+                ids: item.ids,
+                confidence: 0.8,
+                source: 'search' as const,
+              },
+            ]
+          : [];
       });
     },
     async scrobble(event: ScrobbleEvent) {
@@ -129,16 +198,45 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
         const { kind, season, episode } = event.state;
         const ids = event.resolved?.ids ?? {};
         const watched_at = new Date(event.createdAt).toISOString();
-        const pick = (keys: (keyof typeof ids)[]) => Object.fromEntries(keys.flatMap((key) => ids[key] === undefined ? [] : [[key, ids[key]]]));
+        const pick = (keys: (keyof typeof ids)[]) =>
+          Object.fromEntries(
+            keys.flatMap((key) => (ids[key] === undefined ? [] : [[key, ids[key]]])),
+          );
         let payload: unknown;
-        if (kind === 'movie') payload = { movies: [{ ids: pick(['imdb', 'tmdb', 'trakt']), watched_at }] };
+        if (kind === 'movie')
+          payload = { movies: [{ ids: pick(['imdb', 'tmdb', 'trakt']), watched_at }] };
         else if (kind === 'show') {
-          if (!Number.isInteger(season) || (season ?? -1) < 0 || !Number.isInteger(episode) || (episode ?? 0) <= 0) throw new HttpError(400, 'Missing season or episode');
-          payload = { shows: [{ ids: pick(['tvdb', 'trakt', 'imdb', 'tmdb']), seasons: [{ number: season, episodes: [{ number: episode, watched_at }] }] }] };
+          if (
+            !Number.isInteger(season) ||
+            (season ?? -1) < 0 ||
+            !Number.isInteger(episode) ||
+            (episode ?? 0) <= 0
+          )
+            throw new HttpError(400, 'Missing season or episode');
+          payload = {
+            shows: [
+              {
+                ids: pick(['tvdb', 'trakt', 'imdb', 'tmdb']),
+                seasons: [{ number: season, episodes: [{ number: episode, watched_at }] }],
+              },
+            ],
+          };
         } else throw new HttpError(400, 'Unsupported Trakt media');
-        const receipt = await authorized('/sync/history', 'POST', payload) as { added?: Record<string, number>; updated?: Record<string, number>; not_found?: Record<string, unknown[]> } | undefined;
-        if (!receipt || typeof receipt !== 'object') throw new Error('Unconfirmed Trakt history response');
-        if (Object.values(receipt.not_found ?? {}).some((items) => Array.isArray(items) && items.length)) throw new HttpError(400, 'Trakt history identity not found');
+        const receipt = (await authorized('/sync/history', 'POST', payload)) as
+          | {
+              added?: Record<string, number>;
+              updated?: Record<string, number>;
+              not_found?: Record<string, unknown[]>;
+            }
+          | undefined;
+        if (!receipt || typeof receipt !== 'object')
+          throw new Error('Unconfirmed Trakt history response');
+        if (
+          Object.values(receipt.not_found ?? {}).some(
+            (items) => Array.isArray(items) && items.length,
+          )
+        )
+          throw new HttpError(400, 'Trakt history identity not found');
       });
     },
   };

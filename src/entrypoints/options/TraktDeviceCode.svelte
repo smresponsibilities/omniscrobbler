@@ -20,7 +20,9 @@ async function copy() {
     <p>Enter this code on Trakt: <strong>{info.user_code}</strong></p>
     <button onclick={copy}>{copied ? 'Copied' : 'Copy code'}</button>
     {#if copyError}<p>Copy the code manually.</p>{/if}
-    <a href={info.verification_url} target="_blank" rel="noopener noreferrer">Open Trakt verification</a>
+    <a href={info.verification_url} target="_blank" rel="noopener noreferrer"
+      >Open Trakt verification</a
+    >
   {:else}
     <p>Requesting device code…</p>
   {/if}

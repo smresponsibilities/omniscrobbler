@@ -99,8 +99,7 @@ export function consentFetch(
     try {
       return await perform();
     } catch (error) {
-      if (readOnly && attempts.size === 1 &&
-          [...attempts].every((a) => !a.mutationDispatched)) {
+      if (readOnly && attempts.size === 1 && [...attempts].every((a) => !a.mutationDispatched)) {
         throw new BeforeMediaMutationError(error);
       }
       throw error;
