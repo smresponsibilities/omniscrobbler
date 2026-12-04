@@ -401,6 +401,7 @@ describe('DEF-024 registry trust boundary', () => {
   it('isolates a malformed connector record without losing valid routing', () => {
     const invalid = { id: 'broken', kind: 'movie', read: () => null } as unknown as Connector;
     const valid = siteConnector('valid', ['https://example.com/*']);
+    expect(() => pickConnector('https://example.com/watch', doc({}), [invalid, valid])).not.toThrow();
     expect(pickConnector('https://example.com/watch', doc({}), [invalid, valid])).toBe(valid);
   });
 
@@ -426,14 +427,18 @@ describe('DEF-025 generic video evidence', () => {
   it.each([Number.NaN, Number.POSITIVE_INFINITY, -1, 0])(
     'rejects invalid duration %s',
     (duration) => {
-      expect(readVideoState(doc({ videos: [videoEl({ duration })] }), 'https://example.com/', 1)).toBeNull();
+      expect(
+        readVideoState(doc({ videos: [videoEl({ duration })] }), 'https://example.com/', 1),
+      ).toBeNull();
     },
   );
 
   it.each([Number.NaN, Number.POSITIVE_INFINITY, -1])(
     'rejects invalid playback position %s rather than fabricating progress',
     (currentTime) => {
-      expect(readVideoState(doc({ videos: [videoEl({ currentTime })] }), 'https://example.com/', 1)).toBeNull();
+      expect(
+        readVideoState(doc({ videos: [videoEl({ currentTime })] }), 'https://example.com/', 1),
+      ).toBeNull();
     },
   );
 
@@ -453,13 +458,15 @@ describe('DEF-025 generic video evidence', () => {
       ...base,
       querySelectorAll(selector) {
         if (selector === 'script[type="application/ld+json"]') {
-          return [videoEl({
-            textContent: JSON.stringify({
-              '@type': ['Thing', 'TVEpisode'],
-              name: 'Actual episode',
-              episodeNumber: 4,
+          return [
+            videoEl({
+              textContent: JSON.stringify({
+                '@type': ['Thing', 'TVEpisode'],
+                name: 'Actual episode',
+                episodeNumber: 4,
+              }),
             }),
-          })];
+          ];
         }
         return base.querySelectorAll(selector);
       },

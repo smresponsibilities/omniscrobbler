@@ -233,9 +233,39 @@ describe('DEF-027 calendar and consumption boundaries', () => {
 
   it('excludes cancelled and unresolved confirmation rows but counts completed local history', () => {
     const at = Date.now();
-    const complete = { ...event('local', at), status: 'pending' as const, resolutionPending: false };
-    const cancelled = { ...event('cancelled', at), status: 'failed' as const, lastError: CANCELLED_ERROR };
+    const complete = {
+      ...event('local', at),
+      status: 'pending' as const,
+      resolutionPending: false,
+    };
+    const cancelled = {
+      ...event('cancelled', at),
+      status: 'failed' as const,
+      lastError: CANCELLED_ERROR,
+    };
     const review = { ...event('review', at), status: 'needs-confirmation' as const };
     expect(topTitles([complete, cancelled, review])).toEqual([{ title: 'local', count: 1 }]);
+  });
+});
+
+describe('DEF-027 offset date-only streak inputs', () => {
+  it('counts distinct UTC dates across opposing timezone offsets and duplicate activity', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2024-11-04T12:00:00Z'));
+      const events = [
+        event('east', Date.parse('2024-11-03T00:15:00+05:30')),
+        event('west', Date.parse('2024-11-02T23:50:00-04:00')),
+        event('duplicate date', Date.parse('2024-11-03T23:00:00+00:00')),
+        event('next', Date.parse('2024-11-03T23:50:00-05:00')),
+      ];
+      expect(dailyCounts(events, 3).map(({ date, count }) => ({ date, count }))).toEqual([
+        { date: '2024-11-02', count: 1 },
+        { date: '2024-11-03', count: 2 },
+        { date: '2024-11-04', count: 1 },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

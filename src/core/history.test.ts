@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScrobbleEvent } from '../types';
+import { cancelEvent } from './queue';
 
 const { store } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
@@ -203,5 +204,19 @@ describe('correctHistoryEntry (CS-077)', () => {
     const hist = store.get('history') as ScrobbleEvent[];
     expect(hist).toHaveLength(1);
     expect(hist[0]?.corrected).toBe(true);
+  });
+});
+
+describe('DEF-028 history deletion and stale undo', () => {
+  it('rejects stale undo and correction after deletion without resurrecting history', async () => {
+    const raw = { ...event('Deleted occurrence'), status: 'queued' as const };
+    const other = event('Unrelated occurrence');
+    store.set('history', [raw, other]);
+    store.set('queue', [raw]);
+    await deleteHistoryEntry(raw.id);
+    expect(await cancelEvent(raw.id)).toBe(false);
+    expect(await correctHistoryEntry(raw.id, { episode: 9 })).toBeNull();
+    expect(store.get('history')).toEqual([other]);
+    expect(store.get('queue')).toEqual([]);
   });
 });

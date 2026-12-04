@@ -291,8 +291,12 @@ describe('DEF-024 registration boundaries and races', () => {
     expect(await isTrackingAllowed('https://other.example/watch')).toBe(true);
   });
 
-  it('never injects a wildcard grant into a lookalike origin', async () => {
+  it('defensively rejects an unrelated tab returned in a stale wildcard query', async () => {
     const pattern = 'https://*.example.com/*';
+    // Simulate a stale browser query: the other origin also has its own permission,
+    // so browser host enforcement alone cannot prove the intended registration scope.
+    await enableSite('https://example.com.unrelated.test/*');
+    executeCalls.length = 0;
     openTabs.push(
       { id: 10, url: 'https://sub.example.com/watch' },
       { id: 11, url: 'https://example.com.unrelated.test/watch' },

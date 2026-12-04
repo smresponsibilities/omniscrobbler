@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   dynamic,
   extractMetadata,
@@ -159,5 +159,36 @@ describe('readDynamicState', () => {
       html: '<meta property="og:title" content="  Spaced Out  ">',
     });
     expect(state?.rawTitle).toBe('Spaced Out');
+  });
+});
+
+describe('DEF-024 dynamic reader privacy', () => {
+  it('does not match a domain named only in URL credentials', () => {
+    expect(matchesDynamicDomain('https://other.test@www.netflix.com/watch/123')).toBe(false);
+  });
+
+  it('reads the player without serializing the entire document', () => {
+    const readOuterHTML = vi.fn(() => '<html><title>Fixture</title></html>');
+    vi.stubGlobal('window', { location: { href: MOVIE_PAGE } });
+    vi.stubGlobal('document', {
+      ...page({ video: true }),
+      documentElement: { get outerHTML() { return readOuterHTML(); } },
+    });
+    try {
+      expect(dynamic.read()?.progress).toBe(0.25);
+      expect(readOuterHTML).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('DEF-025 malformed dynamic metadata', () => {
+  it('skips non-string JSON-LD titles without throwing and uses valid fallback metadata', () => {
+    const html =
+      '<script type="application/ld+json">{"@type":"Movie","name":{"bad":true}}</script>' +
+      '<meta property="og:title" content="Actual title">';
+    expect(() => readDynamicState({ url: MOVIE_PAGE, html })).not.toThrow();
+    expect(readDynamicState({ url: MOVIE_PAGE, html })?.rawTitle).toBe('Actual title');
   });
 });

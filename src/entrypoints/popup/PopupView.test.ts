@@ -267,7 +267,9 @@ describe('DEF-028 popup error and empty states', () => {
   });
 
   it('preserves a visible user-facing error in the first-run state', () => {
-    expect(popup({ tracked: false, toggleNote: 'Permission denied' })).toContain('Permission denied');
+    expect(popup({ tracked: false, toggleNote: 'Permission denied' })).toContain(
+      'Permission denied',
+    );
   });
 
   it('describes future retry as a future interval rather than just now', () => {

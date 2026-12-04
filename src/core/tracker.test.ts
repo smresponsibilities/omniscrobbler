@@ -12,7 +12,7 @@ vi.mock('wxt/browser', async () => ({
 }));
 
 import { generateOccurrenceId } from './id';
-import { DEFAULT_THRESHOLDS, step, trackHeartbeat, validateThresholds } from './tracker';
+import { DEFAULT_THRESHOLDS, selectSession, step, trackHeartbeat, validateThresholds } from './tracker';
 
 let clock = 0;
 
@@ -359,10 +359,34 @@ describe('DEF-025 consumption evidence boundaries', () => {
   });
 
   it('does not complete a brief preview even when it reports full progress', async () => {
-    expect(await run([beat({ duration: 8, progress: 0 }), beat({ duration: 8, progress: 1 })])).toEqual([]);
+    expect(
+      await run([beat({ duration: 8, progress: 0 }), beat({ duration: 8, progress: 1 })]),
+    ).toEqual([]);
   });
 
   it('does not emit a capture from non-finite progress', async () => {
-    expect(await run([beat({ progress: Number.NaN }), beat({ progress: Number.POSITIVE_INFINITY })])).toEqual([]);
+    expect(
+      await run([beat({ progress: Number.NaN }), beat({ progress: Number.POSITIVE_INFINITY })]),
+    ).toEqual([]);
+  });
+});
+
+describe('DEF-028 active-tab session selection', () => {
+  it('selects the requested tab even when a different tab was seen more recently', () => {
+    const now = Date.now();
+    const a = {
+      connectorId: 'generic-video',
+      kind: 'movie' as const,
+      url: 'https://a.example/watch',
+      rawTitle: 'Active tab',
+      bestProgress: 0.4,
+      startedAt: now - 10_000,
+      lastSeenAt: now - 2000,
+      scrobbled: false,
+      tabId: 11,
+    };
+    const b = { ...a, tabId: 12, rawTitle: 'Other tab', lastSeenAt: now };
+    expect(selectSession({ a, b }, 11)).toEqual(['a', a]);
+    expect(selectSession({ a, b }, 12)).toEqual(['b', b]);
   });
 });
