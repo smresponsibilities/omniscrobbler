@@ -1,10 +1,12 @@
 <script lang="ts">
+import { endpointBase, fetchWithTimeout } from '../../core/net';
 import { consentFetch, requestDataConsent } from '../../core/data-consent';
 import { saveKOSyncConfig, DEFAULT_KOSYNC_URL } from '../../backends/kosync';
 
 let { onsuccess } = $props<{ onsuccess?: () => void }>();
 
 let url = $state(DEFAULT_KOSYNC_URL);
+let allowLocalNetwork = $state(false);
 let username = $state('');
 let userkey = $state('');
 let status = $state('');
@@ -21,8 +23,8 @@ async function connect(e: Event) {
 
   try {
     if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
-    const cleanUrl = url.trim().replace(/\/+$/, '');
-    const res = await consentFetch('tracker')(`${cleanUrl}/users/auth`, {
+    const cleanUrl = endpointBase(url, { allowLocalNetwork });
+    const res = await fetchWithTimeout(consentFetch('tracker'), `${cleanUrl}/users/auth`, {
       method: 'GET',
       headers: {
         'x-auth-user': username.trim(),
@@ -39,6 +41,7 @@ async function connect(e: Event) {
 
     await saveKOSyncConfig({
       url: cleanUrl,
+      allowLocalNetwork,
       username: username.trim(),
       userkey: userkey.trim(),
     });
@@ -60,6 +63,10 @@ async function connect(e: Event) {
     <label>
       Server URL
       <input type="text" bind:value={url} placeholder={DEFAULT_KOSYNC_URL} disabled={loading} />
+    </label>
+    <label>
+      <input type="checkbox" bind:checked={allowLocalNetwork} disabled={loading} />
+      Allow local-network endpoint (HTTP can expose credentials and media data)
     </label>
     <label>
       Username
