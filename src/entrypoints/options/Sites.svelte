@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import { browser } from 'wxt/browser';
 import { onLocalChange } from '../../core/storage';
 import { reconcileSiteRegistrations } from '../../core/site-registration';
 import {
@@ -158,7 +159,13 @@ onMount(() => {
     await refresh();
   })();
   // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
-  return onLocalChange(() => void refresh());
+  const unsubscribe = onLocalChange(() => void refresh());
+  const onRemoved = () => void reconcileSiteRegistrations().then(refresh).catch(() => {});
+  browser.permissions.onRemoved.addListener(onRemoved);
+  return () => {
+    unsubscribe();
+    browser.permissions.onRemoved.removeListener(onRemoved);
+  };
 });
 </script>
 

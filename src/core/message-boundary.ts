@@ -1,0 +1,60 @@
+import type { MediaState } from '../types';
+
+export interface SenderBoundary {
+  id?: string;
+  url?: string;
+  tab?: { id?: number; url?: string };
+  frameId?: number;
+}
+
+function httpOrigin(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 8192) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+    if (url.username || url.password) return undefined;
+    return url.origin;
+  } catch {
+    return undefined;
+  }
+}
+
+export function validMediaState(value: unknown): value is MediaState {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const state = value as Record<string, unknown>;
+  const text = (field: unknown, cap: number) => typeof field === 'string' && field.trim().length > 0 && field.length <= cap;
+  const finite = (field: unknown, min: number, max: number) =>
+    typeof field === 'number' && Number.isFinite(field) && field >= min && field <= max;
+  if (
+    !text(state.connectorId, 128) || !text(state.rawTitle, 4096) ||
+    typeof state.kind !== 'string' || !['movie', 'show', 'anime', 'manga', 'novel'].includes(state.kind) ||
+    !httpOrigin(state.url) || typeof state.paused !== 'boolean' ||
+    !finite(state.progress, 0, 1) || !finite(state.capturedAt, 0, 2 ** 48 - 1) ||
+    !Number.isInteger(state.capturedAt)
+  ) return false;
+  for (const key of ['position', 'duration', 'season', 'episode', 'chapter', 'volume', 'year']) {
+    if (state[key] !== undefined && !finite(state[key], 0, Number.MAX_SAFE_INTEGER)) return false;
+  }
+  if (state.creator !== undefined && !text(state.creator, 4096)) return false;
+  return true;
+}
+
+export function trustedContent(sender: SenderBoundary, extensionId: string, href: string): boolean {
+  const origin = httpOrigin(href);
+  return sender.id === extensionId && Number.isInteger(sender.tab?.id) &&
+    (sender.tab?.id ?? -1) >= 0 && (sender.frameId === undefined || sender.frameId === 0) &&
+    origin !== undefined && httpOrigin(sender.tab?.url) === origin &&
+    (sender.url === undefined || httpOrigin(sender.url) === origin);
+}
+
+export function trustedUi(sender: SenderBoundary, extensionId: string, root: string): boolean {
+  if (sender.id !== extensionId || sender.tab || !sender.url) return false;
+  try {
+    const source = new URL(sender.url);
+    const base = new URL(root);
+    return source.protocol === base.protocol && source.host === base.host &&
+      ['/popup.html', '/options.html'].includes(source.pathname);
+  } catch {
+    return false;
+  }
+}

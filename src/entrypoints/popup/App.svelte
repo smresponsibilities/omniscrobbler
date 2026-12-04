@@ -98,7 +98,7 @@ async function setTracked(next: boolean) {
     // options page's ?grant= banner instead, which runs inside a real user click.
     const alreadyGranted = await browser.permissions
       .contains({ origins: [current] })
-      .catch(() => true);
+      .catch(() => false);
     if (!alreadyGranted && typeof window !== 'undefined') {
       const url = browser.runtime.getURL(
         `/options.html?grant=${encodeURIComponent(current)}#sites`,

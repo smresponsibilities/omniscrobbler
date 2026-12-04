@@ -149,12 +149,14 @@ export async function migrateSessions(): Promise<void> {
 export async function trackHeartbeat(
   state: MediaState,
   tabId?: number,
+  canCapture?: () => Promise<boolean>,
 ): Promise<ScrobbleEvent | null> {
   await migrateSessions();
   const thresholds = await getThresholds();
   const key = sessionKey(state, tabId);
   let result: ScrobbleEvent | null = null;
   await withStorageLock('sessions', async () => {
+    if (canCapture && !(await canCapture())) return;
     const sessions = Object.fromEntries(
       Object.entries((await get('sessions')) ?? {}).filter(
         ([, session]) => state.capturedAt - session.lastSeenAt <= SESSION_TTL,

@@ -10,6 +10,7 @@ import type { Backend, MediaState, ScrobbleEvent } from '../types';
 export interface HeartbeatDeps {
   candidates?: readonly Backend[];
   tabId?: number;
+  canCapture?: () => Promise<boolean>;
 }
 
 async function finishLocal(event: ScrobbleEvent): Promise<void> {
@@ -98,7 +99,7 @@ export async function handleHeartbeat(
 ): Promise<ScrobbleEvent[]> {
   const settings = await get('settings');
   if (isBlocked(state, parseBlocklist(settings?.blocklist)) || (await isNotMedia(state))) return [];
-  const event = await trackHeartbeat(state, deps.tabId);
+  const event = await trackHeartbeat(state, deps.tabId, deps.canCapture);
   if (!event) return [];
   return resolvePending(event, deps);
 }

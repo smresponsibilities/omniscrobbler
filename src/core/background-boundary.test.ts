@@ -18,6 +18,7 @@ vi.mock('./messages', () => ({
 vi.mock('./tracker', () => ({ migrateSessions: async () => {} }));
 vi.mock('./site-registration', () => ({
   reconcileSiteRegistrations: reconcile,
+  isTrackingAllowed: async () => true,
   logRegisteredSites: async () => {},
 }));
 vi.mock('./community-connector-repository', () => ({ purgeCommunityRepository: async () => {} }));
@@ -30,6 +31,7 @@ vi.mock('./queue', () => ({
 vi.mock('./drain-scheduler', () => ({ drainWhenOnlineOrAlarm: drain }));
 vi.mock('./storage', () => ({
   withStorageLock: async (_key: string, callback: () => Promise<void>) => callback(),
+  get: async () => undefined,
 }));
 
 const state: MediaState = {
@@ -63,7 +65,7 @@ beforeEach(async () => {
   vi.stubGlobal('browser', {
     runtime: {
       id: 'fixture-extension',
-      getURL: (path: string) => 'chrome-extension://fixture-extension/' + path,
+      getURL: (path: string) => new URL(path, 'chrome-extension://fixture-extension/').href,
       onMessage: { addListener: listener },
     },
     permissions: {
