@@ -42,19 +42,18 @@ export interface DestinationPreflight {
   readonly capacityAvailable: boolean;
 }
 
+export type PreflightDenialReason =
+  | 'consent'
+  | 'endpoint'
+  | 'authentication'
+  | 'account'
+  | 'identity'
+  | 'unsupported-kind'
+  | 'capacity';
+
 export type PreflightResult =
   | { readonly allowed: true }
-  | {
-      readonly allowed: false;
-      readonly reason:
-        | 'consent'
-        | 'endpoint'
-        | 'authentication'
-        | 'account'
-        | 'identity'
-        | 'unsupported-kind'
-        | 'capacity';
-    };
+  | { readonly allowed: false; readonly reason: PreflightDenialReason };
 
 export type DestinationFailure =
   | { readonly kind: 'network'; readonly phase: 'before-mutation' | 'possibly-dispatched' }

@@ -83,98 +83,95 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe.each(registry.map((backend) => [backend.id, backend] as const))(
-  'CS-099 adapter conformance: %s',
-  (_id, backend) => {
-    it('declares conservative capabilities at the actual registered adapter boundary', () => {
-      const { capabilities } = destination(backend);
-      expect([
-        'oauth-device',
-        'oauth-redirect',
-        'password',
-        'api-token',
-        'secret-url',
-        'custom-headers',
-      ]).toContain(capabilities.authMode);
-      expect(typeof capabilities.supportsHighWater).toBe('boolean');
-      expect(typeof capabilities.supportsIdempotencyKey).toBe('boolean');
-      expect(Number.isSafeInteger(capabilities.maxBatchSize)).toBe(true);
-      expect(capabilities.maxBatchSize).toBeGreaterThan(0);
-      expect(capabilities.needsResolution).toBe(backend.needsResolution !== false);
-      expect(capabilities.errorTaxonomy).toMatchObject({
-        preflightNetwork: 'retry',
-        ambiguousMutation: 'uncertain',
-        capacity: 'paused',
-        authentication: 'paused',
-        invalidPayload: 'failed',
-      });
+describe.each(registry)('CS-099 adapter conformance: $id', (backend) => {
+  it('declares conservative capabilities at the actual registered adapter boundary', () => {
+    const { capabilities } = destination(backend);
+    expect([
+      'oauth-device',
+      'oauth-redirect',
+      'password',
+      'api-token',
+      'secret-url',
+      'custom-headers',
+    ]).toContain(capabilities.authMode);
+    expect(typeof capabilities.supportsHighWater).toBe('boolean');
+    expect(typeof capabilities.supportsIdempotencyKey).toBe('boolean');
+    expect(Number.isSafeInteger(capabilities.maxBatchSize)).toBe(true);
+    expect(capabilities.maxBatchSize).toBeGreaterThan(0);
+    expect(capabilities.needsResolution).toBe(backend.needsResolution !== false);
+    expect(capabilities.errorTaxonomy).toMatchObject({
+      preflightNetwork: 'retry',
+      ambiguousMutation: 'uncertain',
+      capacity: 'paused',
+      authentication: 'paused',
+      invalidPayload: 'failed',
     });
+  });
 
-    it('fails closed on denied consent, endpoint, authentication and account mismatch', () => {
-      const { boundary } = destination(backend);
-      const input = preflight(backend);
-      expect(boundary.preflight(input)).toEqual({ allowed: true });
-      for (const [field, reason] of [
-        ['consentGranted', 'consent'],
-        ['endpointApproved', 'endpoint'],
-        ['authenticated', 'authentication'],
-        ['accountMatches', 'account'],
-      ] as const) {
-        expect(boundary.preflight({ ...input, [field]: false })).toEqual({
-          allowed: false,
-          reason,
-        });
-      }
-      if (backend.needsResolution !== false) {
-        expect(boundary.preflight({ ...input, identityResolved: false })).toEqual({
-          allowed: false,
-          reason: 'identity',
-        });
-      }
-    });
-
-    it('distinguishes proven preflight failure from ambiguous dispatch and preserves capacity', () => {
-      const { boundary } = destination(backend);
-      for (const phase of ['before-mutation', 'possibly-dispatched'] as const) {
-        expect(boundary.classifyFailure({ kind: 'network', phase })).toEqual({
-          disposition: phase === 'before-mutation' ? 'retry' : 'uncertain',
-          preserveHistory: true,
-          mutationAllowed: false,
-        });
-      }
-      expect(boundary.preflight({ ...preflight(backend), capacityAvailable: false })).toEqual({
+  it('fails closed on denied consent, endpoint, authentication and account mismatch', () => {
+    const { boundary } = destination(backend);
+    const input = preflight(backend);
+    expect(boundary.preflight(input)).toEqual({ allowed: true });
+    for (const [field, reason] of [
+      ['consentGranted', 'consent'],
+      ['endpointApproved', 'endpoint'],
+      ['authenticated', 'authentication'],
+      ['accountMatches', 'account'],
+    ] as const) {
+      expect(boundary.preflight({ ...input, [field]: false })).toEqual({
         allowed: false,
-        reason: 'capacity',
+        reason,
       });
-      expect(boundary.classifyFailure({ kind: 'capacity' })).toEqual({
-        disposition: 'paused',
+    }
+    if (backend.needsResolution !== false) {
+      expect(boundary.preflight({ ...input, identityResolved: false })).toEqual({
+        allowed: false,
+        reason: 'identity',
+      });
+    }
+  });
+
+  it('classifies preflight, ambiguous dispatch and capacity safely', () => {
+    const { boundary } = destination(backend);
+    for (const phase of ['before-mutation', 'possibly-dispatched'] as const) {
+      expect(boundary.classifyFailure({ kind: 'network', phase })).toEqual({
+        disposition: phase === 'before-mutation' ? 'retry' : 'uncertain',
         preserveHistory: true,
         mutationAllowed: false,
       });
+    }
+    expect(boundary.preflight({ ...preflight(backend), capacityAvailable: false })).toEqual({
+      allowed: false,
+      reason: 'capacity',
     });
+    expect(boundary.classifyFailure({ kind: 'capacity' })).toEqual({
+      disposition: 'paused',
+      preserveHistory: true,
+      mutationAllowed: false,
+    });
+  });
 
-    it('projects a nonempty provider payload without private ledger fields or URL secrets', () => {
-      const { boundary } = destination(backend);
-      const source = event(backend);
-      const snapshot = structuredClone(source);
-      const payload = boundary.encode(source);
-      expect(Object.keys(payload).length).toBeGreaterThan(0);
-      const json = JSON.stringify(payload);
-      for (const secret of [
-        'QUERY_SECRET',
-        'FRAGMENT_SECRET',
-        'PRIVATE_DESTINATION',
-        'PRIVATE_LEDGER_ERROR',
-        'PRIVATE_RETRY_ERROR',
-        'backendRetry',
-        'destinationIds',
-      ]) {
-        expect(json).not.toContain(secret);
-      }
-      expect(source).toEqual(snapshot);
-    });
-  },
-);
+  it('projects a nonempty provider payload without private ledger fields or URL secrets', () => {
+    const { boundary } = destination(backend);
+    const source = event(backend);
+    const snapshot = structuredClone(source);
+    const payload = boundary.encode(source);
+    expect(Object.keys(payload).length).toBeGreaterThan(0);
+    const json = JSON.stringify(payload);
+    for (const secret of [
+      'QUERY_SECRET',
+      'FRAGMENT_SECRET',
+      'PRIVATE_DESTINATION',
+      'PRIVATE_LEDGER_ERROR',
+      'PRIVATE_RETRY_ERROR',
+      'backendRetry',
+      'destinationIds',
+    ]) {
+      expect(json).not.toContain(secret);
+    }
+    expect(source).toEqual(snapshot);
+  });
+});
 
 describe('CS-099 first self-hosted target: Ryot candidate', () => {
   function ryot(): CapabilityDestination {
