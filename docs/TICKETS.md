@@ -1369,9 +1369,10 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
 
 #### CS-096: Backend contracts and account UI
 
-- [ ] DEF-018: Simkl.
-- [ ] DEF-019: MyAnimeList.
-- [ ] DEF-020: Trakt and device-code UX.
+- [x] DEF-018 (PR A implementation/contract-shape scope): Simkl AUTH V2, search, history and token rotation.
+- [x] DEF-019 (PR A implementation scope, provisional contract): MyAnimeList v2 hosts, forms, node mapping and remote high-water. Official primary-source or authorized sandbox validation remains open for release.
+- [x] DEF-020 (PR A implementation/contract-shape scope): Trakt current auth host, history, refresh and device-code UX.
+- PR A evidence: [verification notes](research/CS-096A_PROVIDER_CONTRACTS.md), [permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47303232188), [970-test independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47303232354), [Chromium Accounts interaction](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47303232303) at `45d9cb2`. Cleanup-head CI and merge required. Live provider acceptance remains unverified.
 - [ ] DEF-021: Hardcover.
 - [ ] DEF-022: Kitsu, NeoDB, AniList, KOSync and webhook; split by adapter/form.
 - [ ] DEF-023: account state and errors.
