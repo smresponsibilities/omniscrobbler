@@ -1393,12 +1393,20 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
 
 #### CS-098 (E1): Authoritative IndexedDB ledger
 
-- [ ] Transactional capture/outbox/checkpoints, versioned migration, quota handling, indexed
-  pagination, retention without silent eviction and portable archives.
-- **Gate:** measured 10k/100k/1m scale, forced crash tests, validated restore and rollback.
-  Minimal transaction substrate may be introduced under DEF-014 before completing E1.
-- **Verified partial:** native authority cutover, 1,115 tests and 9 Chromium scenarios at `369cd979`, real loopback quota rollback/recovery, isolated native worker migration interruption, and 10k/100k/1m indexed page latency. See [ledger verification](research/CS-098_LEDGER_CONTRACT.md).
-- **Open:** exact-head follow-up regressions, full extension migration interruption, large-history Stats and portable archive export, and privacy-safe legacy snapshot cleanup. Do not mark E1 complete or merge while these are unresolved.
+- [x] Transactional capture/outbox/checkpoints, versioned migration, quota handling, indexed
+  pagination, retention without silent eviction and bounded portable archives.
+- **Complete within agreed E1 scope:** implementation and privacy cleanup verified at
+  `fd7da8e94770152682bfc14fb26a8495770393e7`; 1,119/1,119 unit tests, 11/11 native Chromium scenarios, 3/3 Trakt scenarios,
+  zero lint/type errors, Chrome/Firefox builds and web-ext lint. [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47332115026), [independent suite](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47332115057), [Chromium](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47332115116), [native quota](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47332115040), [Trakt](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47332115047).
+- **Gate evidence:** [ledger verification](research/CS-098_LEDGER_CONTRACT.md) includes
+  native 10k/100k/1m indexed benchmarks, dedicated-worker mid-migration rollback,
+  actual MV3 worker restart persistence, extension quota injection and genuine loopback
+  quota exhaustion/recovery. Post-cleanup permanent CI and Trakt must pass before squash merge.
+- **Deferred to E4 by agreed scope:** complete streaming/segmented JSON and CSV exports
+  above 25,000 records and unbounded statistics. Current statistics explicitly identify their
+  newest-25,000 sample and exact total; complete oversized exports fail closed. No silent eviction.
+- **Evidence boundary:** no forced MV3 kill during a migration transaction, no million-row
+  end-to-end UI memory certification, no live provider acceptance; E2 remains open.
 
 #### CS-097b (E2): Real-browser release verification
 
@@ -1411,4 +1419,6 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
 
 - [ ] E3: Replaceable destinations, migration preview, resumable account-scoped receipts.
 - [ ] E4: Local product polish, manual entry, course pilot, private graph and safe export.
+  Include streaming/segmented portable archives above 25,000 records and unbounded statistics,
+  with bounded memory, consistent snapshots and explicit progress/error reporting.
 - [ ] D0: Go/Rust/hybrid standalone desktop capture spike only after E2 and frozen shared schemas.
