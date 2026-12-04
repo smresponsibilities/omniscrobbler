@@ -30,7 +30,13 @@ export async function applicationLedger(): Promise<Ledger> {
   if (!ready) {
     const load = async () => {
       await ledger.migrate(async () => {
-        const values = await browser.storage.local.get(['history', 'queue', 'receipts', 'sessions', 'session']);
+        const values = await browser.storage.local.get([
+          'history',
+          'queue',
+          'receipts',
+          'sessions',
+          'session',
+        ]);
         return values as LegacyLedgerSnapshot;
       });
     };
@@ -39,7 +45,9 @@ export async function applicationLedger(): Promise<Ledger> {
         ? navigator.locks.request('omni:ledger:migration', load)
         : load();
     ready = opening;
-    void opening.catch(() => { if (ready === opening) ready = undefined; });
+    void opening.catch(() => {
+      if (ready === opening) ready = undefined;
+    });
   }
   await ready;
   return ledger;

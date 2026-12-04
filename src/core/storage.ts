@@ -64,9 +64,12 @@ export type StorageValue<K> = K extends 'settings'
 
 export async function get<K extends string>(key: K): Promise<StorageValue<K> | undefined> {
   if (usesLedger()) {
-    if (key === 'history') return (await historySnapshot(await applicationLedger())) as StorageValue<K>;
-    if (key === 'queue') return (await queueProjection(await applicationLedger())) as StorageValue<K>;
-    if (key === 'sessions') return (await (await applicationLedger()).sessionSnapshot()) as StorageValue<K>;
+    if (key === 'history')
+      return (await historySnapshot(await applicationLedger())) as StorageValue<K>;
+    if (key === 'queue')
+      return (await queueProjection(await applicationLedger())) as StorageValue<K>;
+    if (key === 'sessions')
+      return (await (await applicationLedger()).sessionSnapshot()) as StorageValue<K>;
     if (key === 'session' || key === 'receipts') return undefined;
   }
   const result = await browser.storage.local.get(key);
@@ -76,8 +79,13 @@ export async function get<K extends string>(key: K): Promise<StorageValue<K> | u
 export async function getMany<K extends readonly string[]>(
   keys: K,
 ): Promise<{ [P in K[number]]?: StorageValue<P> }> {
-  if (usesLedger() && keys.some((key) => ['history', 'queue', 'sessions', 'session', 'receipts'].includes(key))) {
-    return Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await get(key)]))) as { [P in K[number]]?: StorageValue<P> };
+  if (
+    usesLedger() &&
+    keys.some((key) => ['history', 'queue', 'sessions', 'session', 'receipts'].includes(key))
+  ) {
+    return Object.fromEntries(
+      await Promise.all(keys.map(async (key) => [key, await get(key)])),
+    ) as { [P in K[number]]?: StorageValue<P> };
   }
   const result = await browser.storage.local.get(keys as unknown as string[]);
   return result as { [P in K[number]]?: StorageValue<P> };

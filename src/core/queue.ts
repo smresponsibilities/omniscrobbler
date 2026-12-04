@@ -126,10 +126,15 @@ export async function enqueue(
     if (eventBlocked(event, await blocklist())) return undefined;
     if (!event.destinationIds?.length) return undefined;
     const existing = await ledger.getEvent(event.id);
-    if ((requireHistory && !existing) || (requireConfirmation && existing?.status !== 'needs-confirmation') ||
-        (requirePending && (existing?.status !== 'pending' || !existing.resolutionPending))) return undefined;
-    const next = { ...event, undoUntil, nextAttemptAt:undoUntil };
-    if (!(await ledger.enqueue(next, Date.now(), { requireConfirmation, requirePending }))) return undefined;
+    if (
+      (requireHistory && !existing) ||
+      (requireConfirmation && existing?.status !== 'needs-confirmation') ||
+      (requirePending && (existing?.status !== 'pending' || !existing.resolutionPending))
+    )
+      return undefined;
+    const next = { ...event, undoUntil, nextAttemptAt: undoUntil };
+    if (!(await ledger.enqueue(next, Date.now(), { requireConfirmation, requirePending })))
+      return undefined;
     return ledger.getEvent(event.id);
   }
   await withQueueState(async () => {
@@ -290,7 +295,10 @@ export async function drain(
   options?: { force?: boolean },
 ): Promise<void> {
   const time = () => now ?? Date.now();
-  const run = async () => usesLedger() ? drainLedger(await applicationLedger(), candidates, time, options?.force === true) : drainOwned(candidates, time, options?.force === true);
+  const run = async () =>
+    usesLedger()
+      ? drainLedger(await applicationLedger(), candidates, time, options?.force === true)
+      : drainOwned(candidates, time, options?.force === true);
   if (typeof navigator !== 'undefined' && typeof navigator.locks?.request === 'function') {
     await navigator.locks.request('omni:queue:drain', { ifAvailable: true }, async (lock) => {
       if (lock) await run();
@@ -307,9 +315,17 @@ export async function drain(
 }
 
 /** Native delivery owner: only committed claims can cross the adapter boundary. */
-async function drainLedger(ledger: Ledger, candidates: readonly Backend[], time: () => number, force: boolean): Promise<void> {
+async function drainLedger(
+  ledger: Ledger,
+  candidates: readonly Backend[],
+  time: () => number,
+  force: boolean,
+): Promise<void> {
   // In production the Web Lock is required for orphan ownership across contexts.
-  if (import.meta.env.MODE !== 'test' && (typeof navigator === 'undefined' || !navigator.locks?.request)) {
+  if (
+    import.meta.env.MODE !== 'test' &&
+    (typeof navigator === 'undefined' || !navigator.locks?.request)
+  ) {
     throw new Error('Cross-context delivery lock unavailable');
   }
   for (;;) {
@@ -317,56 +333,118 @@ async function drainLedger(ledger: Ledger, candidates: readonly Backend[], time:
     if (!abandoned.length) break;
     for (const job of abandoned) {
       if (!job.claimToken) throw new Error('Invalid inflight ledger claim');
-      await ledger.recoverAbandonedClaim(job.eventId,job.backendId,job.claimToken,time());
+      await ledger.recoverAbandonedClaim(job.eventId, job.backendId, job.claimToken, time());
     }
   }
   const disconnected = new Set<string>();
   let after: LedgerJob | undefined;
   for (;;) {
-    const jobs = await ledger.jobPage('pending', force ? Number.MAX_SAFE_INTEGER : time(),100,after);
+    const jobs = await ledger.jobPage(
+      'pending',
+      force ? Number.MAX_SAFE_INTEGER : time(),
+      100,
+      after,
+    );
     for (const job of jobs) {
-      const backend = candidates.find((candidate)=>candidate.id===job.backendId);
+      const backend = candidates.find((candidate) => candidate.id === job.backendId);
       if (!backend) continue;
       const row = await ledger.getEvent(job.eventId);
-      if (!row || !backend.supports.includes(row.state.kind) || eventBlocked(row,await blocklist()) ||
-          !(await hasDataConsent(backend.id==='webhook'?'webhook':'tracker'))) continue;
+      if (
+        !row ||
+        !backend.supports.includes(row.state.kind) ||
+        eventBlocked(row, await blocklist()) ||
+        !(await hasDataConsent(backend.id === 'webhook' ? 'webhook' : 'tracker'))
+      )
+        continue;
       const now = time();
       const token = crypto.randomUUID();
-      if (!(await ledger.claim(row.id,backend.id,token,now,force))) continue;
+      if (!(await ledger.claim(row.id, backend.id, token, now, force))) continue;
       const claimed = await ledger.getEvent(row.id);
       if (!claimed) continue;
       let error: unknown;
       let ok = false;
       try {
-        if (disconnected.has(backend.id)) throw new HttpError(401,'Authentication required');
-        const {backendRetry:_retry,destinationIds:_targets,expandDestinations:_expand,undoUntil:_undo,...payload} = claimed;
-        const delivered = {...payload.delivered}; delete delivered[backend.id];
-        await backend.scrobble({...payload,delivered});
+        if (disconnected.has(backend.id)) throw new HttpError(401, 'Authentication required');
+        const {
+          backendRetry: _retry,
+          destinationIds: _targets,
+          expandDestinations: _expand,
+          undoUntil: _undo,
+          ...payload
+        } = claimed;
+        const delivered = { ...payload.delivered };
+        delete delivered[backend.id];
+        await backend.scrobble({ ...payload, delivered });
         ok = true;
-      } catch (cause) { error = cause; }
+      } catch (cause) {
+        error = cause;
+      }
       const http = error instanceof HttpError ? error : undefined;
       const auth = http?.authFailed === true;
       const at = time();
       const attempts = job.attempts + 1;
-      if (ok) await ledger.settle(row.id,backend.id,token,{outcome:'ok',outcomeAt:at});
+      if (ok) await ledger.settle(row.id, backend.id, token, { outcome: 'ok', outcomeAt: at });
       else if (error instanceof ConsentRequiredError && error.beforeMutation) {
-        await ledger.settle(row.id,backend.id,token,{outcome:'retry',outcomeAt:at,nextAttemptAt:at,restoreAttempt:true});
+        await ledger.settle(row.id, backend.id, token, {
+          outcome: 'retry',
+          outcomeAt: at,
+          nextAttemptAt: at,
+          restoreAttempt: true,
+        });
       } else if (error instanceof ConsentRequiredError) {
-        await ledger.settle(row.id,backend.id,token,{outcome:'uncertain',outcomeAt:at,lastError:INTERRUPTED});
-      } else if (auth || http?.retryable === false || (http && http.status>=400 && http.status<500 && ![403,408,429].includes(http.status))) {
-        await ledger.settle(row.id,backend.id,token,{outcome:'failed',outcomeAt:at,lastError:auth?'Authentication required':`HTTP ${http?.status}`});
-      } else if (error instanceof BeforeMediaMutationError || (http && [403,429].includes(http.status))) {
-        const message = http ? `HTTP ${http.status}` : 'Preflight request failed before media mutation';
-        const wait = Math.max(backoffMinutes(attempts)*MINUTE_MS, Number.isFinite(http?.retryAfter)?Math.max(0,http?.retryAfter??0)*1000:0);
-        if (attempts>=MAX_ATTEMPTS) await ledger.settle(row.id,backend.id,token,{outcome:'failed',outcomeAt:at,lastError:message});
-        else await ledger.settle(row.id,backend.id,token,{outcome:'retry',outcomeAt:at,nextAttemptAt:at+wait,lastError:message});
+        await ledger.settle(row.id, backend.id, token, {
+          outcome: 'uncertain',
+          outcomeAt: at,
+          lastError: INTERRUPTED,
+        });
+      } else if (
+        auth ||
+        http?.retryable === false ||
+        (http && http.status >= 400 && http.status < 500 && ![403, 408, 429].includes(http.status))
+      ) {
+        await ledger.settle(row.id, backend.id, token, {
+          outcome: 'failed',
+          outcomeAt: at,
+          lastError: auth ? 'Authentication required' : `HTTP ${http?.status}`,
+        });
+      } else if (
+        error instanceof BeforeMediaMutationError ||
+        (http && [403, 429].includes(http.status))
+      ) {
+        const message = http
+          ? `HTTP ${http.status}`
+          : 'Preflight request failed before media mutation';
+        const wait = Math.max(
+          backoffMinutes(attempts) * MINUTE_MS,
+          Number.isFinite(http?.retryAfter) ? Math.max(0, http?.retryAfter ?? 0) * 1000 : 0,
+        );
+        if (attempts >= MAX_ATTEMPTS)
+          await ledger.settle(row.id, backend.id, token, {
+            outcome: 'failed',
+            outcomeAt: at,
+            lastError: message,
+          });
+        else
+          await ledger.settle(row.id, backend.id, token, {
+            outcome: 'retry',
+            outcomeAt: at,
+            nextAttemptAt: at + wait,
+            lastError: message,
+          });
       } else {
-        await ledger.settle(row.id,backend.id,token,{outcome:'uncertain',outcomeAt:at,lastError:INTERRUPTED});
+        await ledger.settle(row.id, backend.id, token, {
+          outcome: 'uncertain',
+          outcomeAt: at,
+          lastError: INTERRUPTED,
+        });
       }
-      if (auth && !disconnected.has(backend.id)) { disconnected.add(backend.id); await backend.disconnect().catch(()=>{}); }
+      if (auth && !disconnected.has(backend.id)) {
+        disconnected.add(backend.id);
+        await backend.disconnect().catch(() => {});
+      }
     }
-    if (jobs.length<100) break;
-    after=jobs.at(-1);
+    if (jobs.length < 100) break;
+    after = jobs.at(-1);
   }
 }
 
@@ -596,14 +674,44 @@ export async function retryEvent(
   let found = false;
   if (usesLedger()) {
     const ledger = await applicationLedger();
-    return ledger.mutate(id,(prior)=>{
-      const row=prior.event;
-      if (!row || isCancelledEvent(row) || row.status==='needs-confirmation' || prior.jobs.length ||
-          (hasUncertainDelivery(row) && !options?.acknowledgeUncertain)) return null;
-      const ids=(row.destinationIds??Object.keys(row.delivered)).filter((backendId)=>row.delivered[backendId]!=='ok');
+    return ledger.mutate(id, (prior) => {
+      const row = prior.event;
+      if (
+        !row ||
+        isCancelledEvent(row) ||
+        row.status === 'needs-confirmation' ||
+        prior.jobs.length ||
+        (hasUncertainDelivery(row) && !options?.acknowledgeUncertain)
+      )
+        return null;
+      const ids = (row.destinationIds ?? Object.keys(row.delivered)).filter(
+        (backendId) => row.delivered[backendId] !== 'ok',
+      );
       if (!ids.length) return null;
-      const delivered=Object.fromEntries(Object.entries(row.delivered).filter(([,value])=>value==='ok'));
-      return {...prior,receipts:prior.receipts.filter((receipt)=>receipt.outcome==='ok'),event:{...row,status:'queued',attempts:0,delivered,backendRetry:{},undoUntil:undefined,nextAttemptAt:undefined,lastError:undefined},jobs:ids.map((backendId)=>({eventId:id,backendId,status:'pending',attempts:0,nextAttemptAt:0}))};
+      const delivered = Object.fromEntries(
+        Object.entries(row.delivered).filter(([, value]) => value === 'ok'),
+      );
+      return {
+        ...prior,
+        receipts: prior.receipts.filter((receipt) => receipt.outcome === 'ok'),
+        event: {
+          ...row,
+          status: 'queued',
+          attempts: 0,
+          delivered,
+          backendRetry: {},
+          undoUntil: undefined,
+          nextAttemptAt: undefined,
+          lastError: undefined,
+        },
+        jobs: ids.map((backendId) => ({
+          eventId: id,
+          backendId,
+          status: 'pending',
+          attempts: 0,
+          nextAttemptAt: 0,
+        })),
+      };
     });
   }
   await withQueueState(async () => {

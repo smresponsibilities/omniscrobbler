@@ -48,7 +48,9 @@ async function refresh() {
   const version = ++refreshVersion;
   const [active] = await browser.tabs.query({ active: true, currentWindow: true });
   const selected = selectSession((await get('sessions')) ?? {}, active?.id);
-  const recent = usesLedger() ? await (await applicationLedger()).historyPage(20) : (await get('history')) ?? [];
+  const recent = usesLedger()
+    ? await (await applicationLedger()).historyPage(20)
+    : ((await get('history')) ?? []);
   const jobs = await queuedEvents();
   if (version !== refreshVersion) return;
   activeSessionKey = selected?.[0] ?? null;
@@ -153,7 +155,10 @@ async function stepSession(delta: number) {
     }
     return { ...sessions, [key]: { ...latest, episode: next.episode, chapter: next.chapter } };
   });
-  const match = usesLedger() && next.occurrenceId ? await (await applicationLedger()).getEvent(next.occurrenceId) : history.find((entry) => entry.id === next.occurrenceId);
+  const match =
+    usesLedger() && next.occurrenceId
+      ? await (await applicationLedger()).getEvent(next.occurrenceId)
+      : history.find((entry) => entry.id === next.occurrenceId);
   if (match) {
     await correctHistoryEntry(
       match.id,

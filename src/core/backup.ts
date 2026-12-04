@@ -224,7 +224,9 @@ function mergePortable(store: Record<string, unknown>) {
 }
 
 export async function exportStore(): Promise<BackupFile> {
-  const stored = usesLedger() ? { history: await historySnapshot(await applicationLedger()) } : await getMany(['history', 'queue'] as const);
+  const stored = usesLedger()
+    ? { history: await historySnapshot(await applicationLedger()) }
+    : await getMany(['history', 'queue'] as const);
   const { records, skipped } = mergePortable(stored);
   return {
     version: BACKUP_VERSION,

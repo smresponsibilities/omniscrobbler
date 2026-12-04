@@ -20,12 +20,35 @@ export async function listPending(): Promise<ScrobbleEvent[]> {
 export async function confirmChoice(event: ScrobbleEvent, choice: ResolvedMedia): Promise<void> {
   const alias: ResolvedMedia = { ...choice, confidence: 1, source: 'user' };
   const destinations = usesLedger()
-    ? (await connectedBackends()).filter((backend) => backend.supports.includes(event.state.kind) && (backend.needsResolution === false || hasUsableId(backend,alias))).map((backend)=>backend.id)
+    ? (await connectedBackends())
+        .filter(
+          (backend) =>
+            backend.supports.includes(event.state.kind) &&
+            (backend.needsResolution === false || hasUsableId(backend, alias)),
+        )
+        .map((backend) => backend.id)
     : event.destinationIds;
-  const requeued: ScrobbleEvent = { ...event, status: 'queued', resolved: alias, ...(destinations ? {destinationIds:destinations}:{}) };
+  const requeued: ScrobbleEvent = {
+    ...event,
+    status: 'queued',
+    resolved: alias,
+    ...(destinations ? { destinationIds: destinations } : {}),
+  };
   if (usesLedger() && !destinations?.length) {
-    const saved = await (await applicationLedger()).mutate(event.id,(prior)=>prior.event?.status === 'needs-confirmation' && !prior.jobs.length ? {...prior,event:{...prior.event,resolved:alias,status:'pending',resolutionPending:false}}:null);
-    if (saved) { await set(decisionKey('alias',event.state),alias); await invalidateResolution(event.state); }
+    const saved = await (
+      await applicationLedger()
+    ).mutate(event.id, (prior) =>
+      prior.event?.status === 'needs-confirmation' && !prior.jobs.length
+        ? {
+            ...prior,
+            event: { ...prior.event, resolved: alias, status: 'pending', resolutionPending: false },
+          }
+        : null,
+    );
+    if (saved) {
+      await set(decisionKey('alias', event.state), alias);
+      await invalidateResolution(event.state);
+    }
     return;
   }
   if (await enqueue(requeued, undefined, true, true)) {
@@ -41,8 +64,21 @@ export async function confirmChoice(event: ScrobbleEvent, choice: ResolvedMedia)
 export async function discardAsNotMedia(event: ScrobbleEvent): Promise<void> {
   if (usesLedger()) {
     const ledger = await applicationLedger();
-    const deleted = await ledger.mutate(event.id,(prior)=>prior.event?.status==='needs-confirmation' && !prior.jobs.length ? {...prior,event:undefined,jobs:[],receipts:[],sessions:prior.sessions.map((row)=>({...row,scrobbled:true}))}:null);
-    if (deleted) { await set(decisionKey('not-media',event.state),true); await invalidateResolution(event.state); }
+    const deleted = await ledger.mutate(event.id, (prior) =>
+      prior.event?.status === 'needs-confirmation' && !prior.jobs.length
+        ? {
+            ...prior,
+            event: undefined,
+            jobs: [],
+            receipts: [],
+            sessions: prior.sessions.map((row) => ({ ...row, scrobbled: true })),
+          }
+        : null,
+    );
+    if (deleted) {
+      await set(decisionKey('not-media', event.state), true);
+      await invalidateResolution(event.state);
+    }
     return;
   }
   await withQueueState(async () => {

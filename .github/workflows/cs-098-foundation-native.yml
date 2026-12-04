@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: cs098-foundation-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   native-foundation:
     runs-on: ubuntu-24.04

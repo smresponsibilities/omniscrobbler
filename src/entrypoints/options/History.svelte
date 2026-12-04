@@ -22,7 +22,7 @@ let all = $state<ScrobbleEvent[]>([]);
 const indexed = usesLedger();
 let total = $state(0);
 let more = $state(false);
-let cursors: Array<[number,string] | undefined> = [undefined];
+let cursors: Array<[number, string] | undefined> = [undefined];
 let query = $state('');
 let sinceDate = $state('');
 let untilDate = $state('');
@@ -85,7 +85,11 @@ const byPeriod = $derived(
 
 // Newest first: the thing you just watched is the thing you are looking for.
 const filtered = $derived(indexed ? all : newestFirst(filterHistory(byPeriod, query)));
-const pageCount = $derived(indexed ? Math.max(1,Math.ceil(total/PAGE_SIZE)) : Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)));
+const pageCount = $derived(
+  indexed
+    ? Math.max(1, Math.ceil(total / PAGE_SIZE))
+    : Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)),
+);
 // Only the visible slice is rendered, so a few thousand entries never stall the DOM.
 const shown = $derived(indexed ? all : filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE));
 
@@ -94,10 +98,23 @@ async function refresh() {
   try {
     if (indexed) {
       const ledger = await applicationLedger();
-      const [rows,count] = await Promise.all([ledger.historyPage(PAGE_SIZE+1,cursors[page],{query,since:sinceDate?new Date(sinceDate+'T00:00:00').getTime():undefined,until:untilDate?new Date(untilDate+'T23:59:59.999').getTime():undefined}),ledger.historyCount()]);
-      if (disposed || version!==refreshVersion) return;
-      all=rows.slice(0,PAGE_SIZE); total=count; more=rows.length>PAGE_SIZE;
-      if (!all.length && page>0) { page=0;cursors=[undefined];await refresh(); }
+      const [rows, count] = await Promise.all([
+        ledger.historyPage(PAGE_SIZE + 1, cursors[page], {
+          query,
+          since: sinceDate ? new Date(sinceDate + 'T00:00:00').getTime() : undefined,
+          until: untilDate ? new Date(untilDate + 'T23:59:59.999').getTime() : undefined,
+        }),
+        ledger.historyCount(),
+      ]);
+      if (disposed || version !== refreshVersion) return;
+      all = rows.slice(0, PAGE_SIZE);
+      total = count;
+      more = rows.length > PAGE_SIZE;
+      if (!all.length && page > 0) {
+        page = 0;
+        cursors = [undefined];
+        await refresh();
+      }
       return;
     }
     const rows = (await get('history')) ?? [];
@@ -164,9 +181,25 @@ function hasFilters(): boolean {
   return Boolean(query.trim() || sinceDate || untilDate);
 }
 
-function resetPage() { page=0;cursors=[undefined];if (indexed) void refresh(); }
-function nextPage() { if (indexed) { const last=all.at(-1);if(!last||!more)return;cursors[page+1]=[last.createdAt,last.id];page++;void refresh(); } else page++; }
-function prevPage() { if(page===0)return;page--;if(indexed)void refresh(); }
+function resetPage() {
+  page = 0;
+  cursors = [undefined];
+  if (indexed) void refresh();
+}
+function nextPage() {
+  if (indexed) {
+    const last = all.at(-1);
+    if (!last || !more) return;
+    cursors[page + 1] = [last.createdAt, last.id];
+    page++;
+    void refresh();
+  } else page++;
+}
+function prevPage() {
+  if (page === 0) return;
+  page--;
+  if (indexed) void refresh();
+}
 function clearFilters() {
   query = '';
   sinceDate = '';
@@ -193,7 +226,9 @@ onMount(() => {
   <div class="split">
     <h2>History</h2>
     <span class="muted">
-      {indexed ? `${shown.length} on page · ${total} total` : `${filtered.length}${query ? ` of ${all.length}` : ''} entries`}
+      {indexed
+        ? `${shown.length} on page · ${total} total`
+        : `${filtered.length}${query ? ` of ${all.length}` : ''} entries`}
     </span>
   </div>
 
@@ -334,7 +369,9 @@ onMount(() => {
 
     <div class="danger-zone">
       {#if confirmingClear}
-        <span class="muted">Delete all {indexed ? total : all.length} local entries? This cannot be undone.</span>
+        <span class="muted"
+          >Delete all {indexed ? total : all.length} local entries? This cannot be undone.</span
+        >
         <button class="danger" onclick={removeAll}>Yes, delete all</button>
         <button class="ghost" onclick={() => (confirmingClear = false)}>Cancel</button>
       {:else}

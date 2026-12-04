@@ -130,7 +130,10 @@ export function selectSession(
 
 /** Import legacy state once without guessing a tab identity. */
 export async function migrateSessions(): Promise<void> {
-  if (usesLedger()) { await applicationLedger(); return; }
+  if (usesLedger()) {
+    await applicationLedger();
+    return;
+  }
   await withStorageLock('sessions', async () => {
     const legacy = await get('session');
     if (!legacy) return;
@@ -189,7 +192,9 @@ export async function trackHeartbeat(
       next.session.tabId = tabId;
     }
     if (usesLedger()) {
-      const event = next.event ? { ...next.event, id: occurrenceId, resolutionPending: true } : undefined;
+      const event = next.event
+        ? { ...next.event, id: occurrenceId, resolutionPending: true }
+        : undefined;
       if (next.session) sessions[key] = next.session;
       else delete sessions[key];
       const ledger = await applicationLedger();

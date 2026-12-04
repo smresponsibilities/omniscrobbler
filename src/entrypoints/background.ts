@@ -130,7 +130,9 @@ export default defineBackground(() => {
         if (trustedUi(sender, browser.runtime.id, browser.runtime.getURL('/')))
           return cancelEvent(id);
         return (async () => {
-          const row = usesLedger() ? await (await applicationLedger()).getEvent(id) : ((await get('history')) ?? []).find((event) => event.id === id);
+          const row = usesLedger()
+            ? await (await applicationLedger()).getEvent(id)
+            : ((await get('history')) ?? []).find((event) => event.id === id);
           if (
             !row ||
             !trustedContent(sender, browser.runtime.id, row.state.url) ||

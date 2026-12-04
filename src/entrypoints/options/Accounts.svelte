@@ -29,7 +29,13 @@ let controller: AbortController | undefined;
 let refreshVersion = 0;
 async function refresh() {
   const version = ++refreshVersion;
-  const history = usesLedger() ? (await Promise.all(registry.map(async (backend) => (await applicationLedger()).accountEvidence(backend.id)))).flat() : (await get('history')) ?? [];
+  const history = usesLedger()
+    ? (
+        await Promise.all(
+          registry.map(async (backend) => (await applicationLedger()).accountEvidence(backend.id)),
+        )
+      ).flat()
+    : ((await get('history')) ?? []);
   const nextRows = await accountRows(registry, history);
   const permissions = await Promise.all(
     registry.map(async (backend) => {
