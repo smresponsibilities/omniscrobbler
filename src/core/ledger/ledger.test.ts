@@ -382,3 +382,15 @@ describe('CS-098 stale queue migration', () => {
     ]);
   });
 });
+
+describe('CS-098 explicit statistics and archive limits', () => {
+  it('returns a bounded newest-first sample with the true total without truncating the ledger', async () => {
+    await ledger.migrate(async () => ({ history: [row('a'), row('b'), row('c')] }));
+    const sample = await ledger.statisticsSample(2);
+    expect(sample.total).toBe(3);
+    expect(sample.events.map((event) => event.id)).toEqual(['c', 'b']);
+    await expect(ledger.historySnapshot(2)).rejects.toThrow('No archive was written');
+    expect(await ledger.historySnapshot(3)).toHaveLength(3);
+    expect(await ledger.historyCount()).toBe(3);
+  });
+});

@@ -175,8 +175,9 @@ export function prepareMigration(input: LegacyLedgerSnapshot) {
       event.lastError =
         event.status === 'sent'
           ? undefined
-          : destinations.map((backendId) => event.backendRetry?.[backendId]?.lastError).find(Boolean) ??
-            event.lastError;
+          : (destinations
+              .map((backendId) => event.backendRetry?.[backendId]?.lastError)
+              .find(Boolean) ?? event.lastError);
     }
   }
   const sessions = Object.entries(input.sessions ?? {}).map(([key, value]) => ({ ...value, key }));
@@ -910,8 +911,23 @@ export class Ledger {
       const store = tx.objectStore('events');
       readRequest(tx, store.count(), (count) => {
         if (count > max)
-          throw new Error('History exceeds portable snapshot limit; use indexed pages');
+          throw new Error('Complete export exceeds the 25,000-record limit. No archive was written; all records remain in History.');
         scan(tx, store.index('byCreatedAt'), null, 'next', max + 1, finish);
+      });
+    });
+  }
+
+  /** Bounded statistics sample and its exact total from one consistent snapshot. */
+  statisticsSample(max: number): Promise<{ events: ScrobbleEvent[]; total: number }> {
+    if (!Number.isSafeInteger(max) || max < 1 || max > 25000) {
+      return Promise.reject(new RangeError('Invalid statistics sample size'));
+    }
+    return this.db.transact(['events'], 'readonly', (tx, finish) => {
+      const store = tx.objectStore('events');
+      readRequest(tx, store.count(), (total) => {
+        scan<ScrobbleEvent>(tx, store.index('byCreatedAt'), null, 'prev', max, (events) => {
+          finish({ events, total });
+        });
       });
     });
   }

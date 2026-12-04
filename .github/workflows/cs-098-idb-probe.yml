@@ -86,6 +86,27 @@ jobs:
                 const dbs = await worker.evaluate(() => indexedDB.databases());
                 assert(dbs.some(db => db.name === name));
               });
+              await check('CS-098 post-commit legacy cleanup resumes after worker restart', async () => {
+                // Model a crash after the IDB marker committed but before legacy removal.
+                // Stale storage must be scrubbed on the next real extension startup, not imported.
+                await worker.evaluate(async()=>{
+                  await chrome.storage.local.set({history:[{id:'stale-legacy-private'}],queue:[],receipts:[],sessions:{},session:{id:'stale-session'}});
+                });
+                const cdp=await ctx.newCDPSession(history);
+                try {
+                  const nonce='legacy-cleanup-'+Date.now();
+                  await worker.evaluate(value=>{globalThis.__cs098WorkerGeneration=value;},nonce);
+                  await cdp.send('ServiceWorker.enable');
+                  await cdp.send('ServiceWorker.stopAllWorkers');
+                  await history.evaluate(async()=>chrome.runtime.sendMessage({type:'sync-now'}));
+                  const current=ctx.serviceWorkers()[0]||worker;
+                  assert.equal(await current.evaluate(()=>globalThis.__cs098WorkerGeneration),undefined);
+                  await current.evaluate(()=>{globalThis.fetch=async()=>{throw new Error('Fixture network disabled');};});
+                  const leftover=await history.evaluate(()=>chrome.storage.local.get(['history','queue','receipts','sessions','session']));
+                  assert.deepEqual(leftover,{});
+                  assert.equal(await visible(history.getByText('No scrobbles yet.')),true);
+                } finally {await cdp.detach();}
+              });
               // Only a fixture stimulus. Do not count these raw native writes as app persistence.
               const rev = await worker.evaluate(async ({name,title}) => {
                 const db = await new Promise((resolve,reject) => {
@@ -287,7 +308,7 @@ jobs:
                 assert.equal(await visible(reopened.getByText(title,{exact:true})),true);
               });
               console.log('BROWSER SUMMARY',green.length,red.length);
-              assert.equal(green.length,10);
+              assert.equal(green.length,11);
               assert.equal(red.length,0);
               assert(red.every(label => label.startsWith('CS-098')));
             } finally {

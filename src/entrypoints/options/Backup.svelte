@@ -124,6 +124,11 @@ async function clearDebugLogs() {
   <p class="muted">Imports merge by id and never queue delivery. Reconnect accounts separately.</p>
   <p class="muted">URLs keep only reviewed media IDs; titles and paths may still be private.</p>
   <p class="muted">Keep your archive. The ledger does not silently evict old history.</p>
+  <p class="muted">
+    JSON and CSV exports currently support up to 25,000 records. Larger complete exports are
+    blocked rather than silently truncated; all records remain in History. Streaming archives
+    will be supported in a later release.
+  </p>
 
   <div class="actions">
     <button class="primary" disabled={busy} onclick={downloadBackup}>Export as JSON</button>

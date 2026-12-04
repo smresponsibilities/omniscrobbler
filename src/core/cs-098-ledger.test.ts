@@ -372,3 +372,46 @@ describe('CS-098 connection and import boundaries', () => {
     expect(await snapshot()).toEqual(before);
   });
 });
+
+describe('CS-098 post-commit privacy cleanup', () => {
+  it('retains the original snapshot on abort, then scrubs every migrated key after commit', async () => {
+    const row = event('private-legacy', { status: 'sent', delivered: { trakt: 'ok' } });
+    legacy.set('history', [row]);
+    legacy.set('queue', []);
+    legacy.set('receipts', []);
+    legacy.set('sessions', {});
+    legacy.set('settings', { undoWindowSeconds: 5 });
+    const remove = vi.spyOn(browser.storage.local, 'remove');
+    abortWrites();
+    await expect(get('history')).rejects.toBeDefined();
+    expect(remove).not.toHaveBeenCalled();
+    expect(legacy.get('history')).toEqual([row]);
+    vi.restoreAllMocks();
+    expect(await get('history')).toEqual([expect.objectContaining({ id: row.id })]);
+    for (const key of ['history', 'queue', 'receipts', 'sessions', 'session']) {
+      expect(legacy.has(key)).toBe(false);
+    }
+    expect(legacy.get('settings')).toEqual({ undoWindowSeconds: 5 });
+    await deleteHistoryEntry(row.id);
+    expect(await get('history')).toEqual([]);
+    expect(legacy.has('history')).toBe(false);
+    expect(legacy.has('queue')).toBe(false);
+  });
+
+  it('blocks access after cleanup failure and retries without reimporting the committed snapshot', async () => {
+    const row = event('committed-once');
+    legacy.set('history', [row]);
+    const remove = browser.storage.local.remove.bind(browser.storage.local);
+    const scrub = vi.spyOn(browser.storage.local, 'remove').mockImplementationOnce(async () => {
+      throw new Error('Injected cleanup failure');
+    });
+    await expect(get('history')).rejects.toThrow('Injected cleanup failure');
+    expect(await rows('meta')).toContainEqual({ key: 'migrationVersion', value: 1 });
+    expect(legacy.has('history')).toBe(true);
+    legacy.set('history', [row, event('must-not-reimport')]);
+    scrub.mockImplementation(remove);
+    expect(await get('history')).toEqual([row]);
+    expect(legacy.has('history')).toBe(false);
+    expect(await rows('events')).toHaveLength(1);
+  });
+});

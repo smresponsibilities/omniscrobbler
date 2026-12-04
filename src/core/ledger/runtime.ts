@@ -9,6 +9,9 @@ export function usesLedger(): boolean {
   return import.meta.env.MODE !== 'test' || typeof indexedDB !== 'undefined';
 }
 
+const LEGACY_KEYS = ['history', 'queue', 'receipts', 'sessions', 'session'];
+export const HISTORY_SNAPSHOT_LIMIT = 25_000;
+
 let factory: IDBFactory | undefined;
 let instance: Ledger | undefined;
 let database: LedgerDatabase | undefined;
@@ -30,15 +33,17 @@ export async function applicationLedger(): Promise<Ledger> {
   if (!ready) {
     const load = async () => {
       await ledger.migrate(async () => {
-        const values = await browser.storage.local.get([
-          'history',
-          'queue',
-          'receipts',
-          'sessions',
-          'session',
-        ]);
+        const values = await browser.storage.local.get(LEGACY_KEYS);
         return values as LegacyLedgerSnapshot;
       });
+      // migrate() resolves only after the marker and all records commit, or after
+      // reading an already committed marker. Retry cleanup on every new boot.
+      // A failed scrub blocks the ready fence; never reimport a committed snapshot.
+      await browser.storage.local.remove(LEGACY_KEYS);
+      const remaining = await browser.storage.local.get(LEGACY_KEYS);
+      if (Object.keys(remaining).length) {
+        throw new Error('Ledger migrated, but legacy storage cleanup is incomplete');
+      }
     };
     const opening =
       typeof navigator !== 'undefined' && typeof navigator.locks?.request === 'function'
@@ -54,7 +59,7 @@ export async function applicationLedger(): Promise<Ledger> {
 }
 
 /** Bounded compatibility snapshot only for legacy archive consumers. No silent truncation. */
-export async function historySnapshot(ledger: Ledger, max = 25_000): Promise<ScrobbleEvent[]> {
+export async function historySnapshot(ledger: Ledger, max = HISTORY_SNAPSHOT_LIMIT): Promise<ScrobbleEvent[]> {
   return ledger.historySnapshot(max);
 }
 
