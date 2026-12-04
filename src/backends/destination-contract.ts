@@ -85,12 +85,23 @@ export interface DestinationMutation {
   readonly body: string;
 }
 
-/** Queue/SDK-owned transport; scoped to an immutable account snapshot and committed claim.
- * Every request rechecks consent, endpoint and active account; no adapter-controlled booleans.
- * Authentication headers are bound by the SDK from that same credential snapshot.
+/** Read-only operation identifier; the SDK validates the registered query and endpoint.
+ * GraphQL read POSTs require an allowlisted operation, never a caller-supplied mutation body.
  */
-export interface DestinationDeliveryContext {
+export interface DestinationQuery {
+  readonly operationId: string;
+  readonly variables: Readonly<Record<string, unknown>>;
+}
+
+export interface DestinationReadContext {
   read(url: string): Promise<Response>;
+  query(request: DestinationQuery): Promise<Response>;
+}
+
+/** SDK-owned transport tied to a committed claim and immutable credential snapshot.
+ * Recheck consent, endpoint and active account before each request.
+ */
+export interface DestinationDeliveryContext extends DestinationReadContext {
   mutate(request: DestinationMutation): Promise<Response>;
 }
 
@@ -99,7 +110,7 @@ export interface DestinationDeliveryContext {
  * All media mutations must use context.mutate; no independent fetch or separate encoder.
  */
 export interface DestinationBoundary {
-  preflight?(event: Readonly<ScrobbleEvent>, context: DestinationDeliveryContext): Promise<void>;
+  preflight?(event: Readonly<ScrobbleEvent>, context: DestinationReadContext): Promise<void>;
   classifyFailure(failure: DestinationFailure): DestinationFailureDecision;
   deliver(event: Readonly<ScrobbleEvent>, context: DestinationDeliveryContext): Promise<void>;
 }

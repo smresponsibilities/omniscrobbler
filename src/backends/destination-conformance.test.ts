@@ -7,6 +7,7 @@ import type {
   DestinationAccountBinding,
   DestinationCapabilities,
   DestinationDeliveryContext,
+  DestinationReadContext,
 } from './destination-contract';
 
 const { store, consent } = vi.hoisted(() => ({
@@ -130,10 +131,14 @@ const capabilities: DestinationCapabilities = {
 function fixture(overrides: Partial<DestinationCapabilities> = {}) {
   const body = JSON.stringify({ title: 'Fixture title' });
   const legacy = vi.fn(async () => {});
-  const preflight = vi.fn(async () => {});
-  const deliver = vi.fn(async (_event: Readonly<ScrobbleEvent>, ctx: DestinationDeliveryContext) => {
-    await ctx.mutate({ url: URL, method: 'POST', contentType: 'application/json', body });
+  const preflight = vi.fn(async (_event: Readonly<ScrobbleEvent>, _ctx: DestinationReadContext) => {
+    expect(_ctx).not.toHaveProperty('mutate');
   });
+  const deliver = vi.fn(
+    async (_event: Readonly<ScrobbleEvent>, ctx: DestinationDeliveryContext) => {
+      await ctx.mutate({ url: URL, method: 'POST', contentType: 'application/json', body });
+    },
+  );
   const adapter: CapabilityDestination = {
     id: 'webhook',
     supports: ['movie'],
@@ -176,7 +181,10 @@ beforeEach(() => {
   consent.mockReset();
   consent.mockResolvedValue(true);
   vi.stubGlobal('indexedDB', new IDBFactory());
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('{}')),
+  );
 });
 
 afterEach(() => {
@@ -357,12 +365,30 @@ describe('CS-099 real queue and ledger safety boundary', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('rechecks account after provider preflight and before the first mutation', async () => {
+    await configure();
+    const { adapter, legacy, preflight } = fixture();
+    const { ledger, row } = await seed(adapter);
+    preflight.mockImplementationOnce(async () => {
+      await configure(ACCOUNT_B);
+    });
+    await drain([adapter], NOW);
+    expect(preflight).toHaveBeenCalledTimes(1);
+    expect(legacy).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await ledger.jobPage('pending', Number.MAX_SAFE_INTEGER)).toEqual([
+      expect.objectContaining({ eventId: row.id, accountId: ACCOUNT_A }),
+    ]);
+  });
+
   it('positive control sends the exact serialized mutation through the SDK transport', async () => {
     await configure();
-    const { adapter, legacy, deliver, body } = fixture();
+    const { adapter, legacy, preflight, deliver, body } = fixture();
     const { ledger, row } = await seed(adapter);
     await drain([adapter], NOW);
     expect(legacy).not.toHaveBeenCalled();
+    expect(preflight).toHaveBeenCalledTimes(1);
+    expect(preflight.mock.calls[0]?.[1]).not.toHaveProperty('mutate');
     expect(deliver).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith(
