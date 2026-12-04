@@ -13,7 +13,10 @@ let version = 0;
 async function load(after?: string) {
   const current = ++version;
   try {
-    const page: TriagePage | undefined = await browser.runtime.sendMessage({ type: 'triage-list', after });
+    const page: TriagePage | undefined = await browser.runtime.sendMessage({
+      type: 'triage-list',
+      after,
+    });
     if (current !== version) return;
     if (!page || !Array.isArray(page.rows)) throw new Error('Triage unavailable');
     rows = page.rows;
@@ -25,21 +28,32 @@ async function load(after?: string) {
 
 async function act(row: TriageRow, action: TriageAction) {
   if (busy) return;
-  if (action === 'retry_once' && !window.confirm('Check the destination first. Delivery may already have succeeded; retrying once may duplicate it. Continue?')) return;
+  if (
+    action === 'retry_once' &&
+    !window.confirm(
+      'Check the destination first. Delivery may already have succeeded; retrying once may duplicate it. Continue?',
+    )
+  )
+    return;
   busy = true;
   message = '';
   try {
     const result = await browser.runtime.sendMessage({
       type: 'triage-apply',
-      request: { target: { ...row.target }, action, acknowledgeDuplicateRisk: action === 'retry_once' },
+      request: {
+        target: { ...row.target },
+        action,
+        acknowledgeDuplicateRisk: action === 'retry_once',
+      },
     });
-    message = result?.status === 'retried'
-      ? 'Manual retry: ' + result.outcome
-      : result?.status === 'confirmed'
-        ? 'Receipt confirmed.'
-        : result?.status === 'dismissed'
-          ? 'Receipt dismissed; original uncertainty retained.'
-          : 'Action blocked or stale; no retry scheduled.';
+    message =
+      result?.status === 'retried'
+        ? 'Manual retry: ' + result.outcome
+        : result?.status === 'confirmed'
+          ? 'Receipt confirmed.'
+          : result?.status === 'dismissed'
+            ? 'Receipt dismissed; original uncertainty retained.'
+            : 'Action blocked or stale; no retry scheduled.';
   } catch {
     message = 'Action could not be confirmed. Refresh before trying again.';
   } finally {
@@ -50,21 +64,34 @@ async function act(row: TriageRow, action: TriageAction) {
 
 onMount(() => {
   void load();
-  const unsubscribe = onLocalChange(() => { if (!busy) void load(); });
-  return () => { version++; unsubscribe(); };
+  const unsubscribe = onLocalChange(() => {
+    if (!busy) void load();
+  });
+  return () => {
+    version++;
+    unsubscribe();
+  };
 });
 </script>
 
 <section aria-label="Uncertain delivery triage">
   <h2>Uncertain delivery triage</h2>
-  <p>Check your destination before confirming or retrying a receipt. Dismiss keeps the original evidence.</p>
+  <p>
+    Check your destination before confirming or retrying a receipt. Dismiss keeps the original
+    evidence.
+  </p>
   <button onclick={() => void load()} disabled={busy}>Refresh receipts</button>
   {#if message}<p role="status">{message}</p>{/if}
   {#each rows as row (row.target.version)}
     <div aria-label={'Receipt ' + row.target.eventId + ' ' + row.target.destinationId}>
-      <p>{row.target.destinationId} · {new Date(row.outcomeAt).toLocaleString()} · {row.target.eventId}</p>
+      <p>
+        {row.target.destinationId} · {new Date(row.outcomeAt).toLocaleString()} · {row.target
+          .eventId}
+      </p>
       <button disabled={busy} onclick={() => void act(row, 'confirm')}>Confirm</button>
-      <button disabled={busy || !row.retryAllowed} onclick={() => void act(row, 'retry_once')}>Retry Once</button>
+      <button disabled={busy || !row.retryAllowed} onclick={() => void act(row, 'retry_once')}
+        >Retry Once</button
+      >
       <button disabled={busy} onclick={() => void act(row, 'dismiss')}>Dismiss</button>
     </div>
   {:else}

@@ -442,7 +442,10 @@ async function main() {
     await inspector.getByLabel('Inspect tab').selectOption({
       label: fixture.origin + ' (tab ' + mediaTab + ')',
     });
-    await inspector.getByText(/eligible|threshold not met|paused/).first().waitFor({ timeout });
+    await inspector
+      .getByText(/eligible|threshold not met|paused/)
+      .first()
+      .waitFor({ timeout });
     const triage = accounts.getByRole('region', { name: 'Uncertain delivery triage' });
     const nativeReceipt = triage.locator('[aria-label="Receipt ' + uncertain.id + ' trakt"]');
     await triage.getByRole('button', { name: 'Refresh receipts' }).click();
@@ -465,11 +468,18 @@ async function main() {
     await triage.getByText('Receipt confirmed.', { exact: true }).waitFor({ timeout });
     const dismiss = triage.locator('[aria-label="Receipt cs102-fixture-dismiss webhook"]');
     await dismiss.getByRole('button', { name: 'Dismiss', exact: true }).click();
-    await triage.getByText('Receipt dismissed; original uncertainty retained.', { exact: true })
+    await triage
+      .getByText('Receipt dismissed; original uncertainty retained.', { exact: true })
       .waitFor({ timeout });
     const evidence = await snapshot(history);
-    assert.equal(evidence.receipts.find((row) => row.eventId === 'cs102-fixture-confirm')?.outcome, 'ok');
-    assert.equal(evidence.receipts.find((row) => row.eventId === 'cs102-fixture-dismiss')?.outcome, 'uncertain');
+    assert.equal(
+      evidence.receipts.find((row) => row.eventId === 'cs102-fixture-confirm')?.outcome,
+      'ok',
+    );
+    assert.equal(
+      evidence.receipts.find((row) => row.eventId === 'cs102-fixture-dismiss')?.outcome,
+      'uncertain',
+    );
     await accounts.evaluate('(' + triageSeed + ')("cleanup")');
     await triage.getByRole('button', { name: 'Refresh receipts' }).click();
     console.log('PASS CS-102 CHROMIUM live inspector, explicit single retry, confirm and dismiss');

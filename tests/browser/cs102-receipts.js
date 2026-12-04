@@ -1,3 +1,4 @@
+// oxlint-disable-next-line no-unused-expressions -- Evaluated as a function by both browser harnesses.
 async (mode, sourceId) => {
   const ids = ['cs102-fixture-confirm', 'cs102-fixture-dismiss', 'cs102-fixture-blocked'];
   const db = await new Promise((resolve, reject) => {
@@ -66,4 +67,4 @@ async (mode, sourceId) => {
   } finally {
     db.close();
   }
-}
+};

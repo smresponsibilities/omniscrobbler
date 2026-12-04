@@ -7,7 +7,12 @@ import { isCancelledEvent, universalPreflight } from '../queue';
 import { get } from '../storage';
 import { advanceRevision, identity, notify, readCurrent, type Candidate } from './receipts';
 import { triageAuditKey } from './records';
-import type { TriageAudit, TriageDependencies, TriageRequest, TriageResult } from './triage-contract';
+import type {
+  TriageAudit,
+  TriageDependencies,
+  TriageRequest,
+  TriageResult,
+} from './triage-contract';
 
 interface Reservation {
   event: ScrobbleEvent;

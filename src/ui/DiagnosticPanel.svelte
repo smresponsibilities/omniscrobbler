@@ -39,8 +39,12 @@ onMount(() => {
     });
     selected = open.find((tab) => tab.active && tabs.some((row) => row.id === tab.id))?.id;
     await refresh();
-  })().catch(() => { error = 'Unable to list open tabs.'; });
-  return () => { version++; };
+  })().catch(() => {
+    error = 'Unable to list open tabs.';
+  });
+  return () => {
+    version++;
+  };
 });
 </script>
 
@@ -60,7 +64,9 @@ onMount(() => {
   {#if records.length}
     <ul>
       {#each records as record}
-        <li>{record.reason.replaceAll('-', ' ')} — {new Date(record.observedAt).toLocaleTimeString()}</li>
+        <li>
+          {record.reason.replaceAll('-', ' ')} — {new Date(record.observedAt).toLocaleTimeString()}
+        </li>
       {/each}
     </ul>
   {:else}
