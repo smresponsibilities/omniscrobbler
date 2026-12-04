@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory, forceCloseDatabase } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ScrobbleEvent } from '../types';
+import type { Backend, ScrobbleEvent } from '../types';
 
 const { legacy, fault } = vi.hoisted(() => ({
   legacy: new Map<string, unknown>(),
@@ -413,5 +413,72 @@ describe('CS-098 post-commit privacy cleanup', () => {
     expect(await get('history')).toEqual([row]);
     expect(legacy.has('history')).toBe(false);
     expect(await rows('events')).toHaveLength(1);
+  });
+});
+
+describe('CS-097b explicit sync lock contention', () => {
+  it('waits behind an active automatic drain and sends a delayed occurrence exactly once', async () => {
+    const first = event('automatic', { status: 'queued', destinationIds: ['trakt'], nextAttemptAt: NOW });
+    const second = event('forced', { status: 'queued', destinationIds: ['trakt'], undoUntil: NOW + 40_000, nextAttemptAt: NOW + 40_000 });
+    legacy.set('history', [first, second]);
+    legacy.set('queue', [first, second]);
+    await get('history');
+
+    // Deterministic Web Lock contract: exclusive ownership, FIFO waiters, and
+    // ifAvailable returns null rather than enqueuing. Other lock names are independent.
+    let owner = false;
+    const waiters: Array<() => void> = [];
+    const lockRequests: boolean[] = [];
+    type Callback = (lock: { name: string } | null) => unknown;
+    const locks = {
+      request: async (name: string, options: { ifAvailable?: boolean } | Callback, callback?: Callback) => {
+        const run = typeof options === 'function' ? options : callback!;
+        if (name !== 'omni:queue:drain') return run({ name });
+        const nonblocking = typeof options !== 'function' && options.ifAvailable === true;
+        lockRequests.push(nonblocking);
+        if (owner && nonblocking) return run(null);
+        if (owner) await new Promise<void>((resolve) => waiters.push(resolve));
+        owner = true;
+        try {
+          return await run({ name });
+        } finally {
+          const next = waiters.shift();
+          if (next) next();
+          else owner = false;
+        }
+      },
+    };
+    vi.stubGlobal('navigator', { locks });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const send = vi.fn(async (row: ScrobbleEvent) => {
+      if (row.id === first.id) await held;
+    });
+    const backend: Backend = {
+      id: 'trakt', supports: ['movie'], isConnected: async () => true,
+      connect: async () => {}, disconnect: async () => {}, search: async () => [], scrobble: send,
+    };
+    const automatic = drain([backend], NOW);
+    let forced: Promise<void> | undefined;
+    try {
+      await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      expect(await rows('queue')).toContainEqual(expect.objectContaining({ eventId: first.id, status: 'inflight' }));
+      forced = drain([backend], NOW + 1, { force: true });
+      await vi.waitFor(() => expect(lockRequests).toEqual([true, false]));
+      expect(waiters).toHaveLength(1);
+      expect(send).toHaveBeenCalledTimes(1);
+      await drain([backend], NOW + 1);
+      expect(lockRequests).toEqual([true, false, true]);
+      expect(waiters).toHaveLength(1);
+    } finally {
+      release();
+      await Promise.all([automatic, forced]);
+    }
+    expect(send.mock.calls.map(([row]) => row.id)).toEqual([first.id, second.id]);
+    expect(await rows('queue')).toEqual([]);
+    expect(await rows('receipts')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ eventId: first.id, outcome: 'ok' }),
+      expect.objectContaining({ eventId: second.id, outcome: 'ok' }),
+    ]));
   });
 });

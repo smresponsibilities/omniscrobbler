@@ -358,6 +358,131 @@ async function main() {
       'PASS E2-03 real capture/resolve/ledger/receipt/UI and restart/reentry',
       delivery.id,
     );
+    // E2-04: the destination receives a POST, but never returns its acknowledgement
+    // before the actual MV3 worker is terminated. No injected ledger rows.
+    await media.goto(fixture.origin + '/uncertain');
+    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await toast(media).getByText('Scrobbling', { exact: true }).waitFor({ timeout: 40000 });
+    const uncertain = entry(await snapshot(history), titles.uncertain);
+    assert(uncertain?.status === 'queued');
+    const releaseMutation = fixture.hold('mutation:' + ids[titles.uncertain]);
+    const interruptedWorker = ctx.serviceWorkers()[0] || app.worker;
+    const stopSession = await ctx.newCDPSession(history);
+    let interruptedSync;
+    try {
+      await interruptedWorker.evaluate(() => {
+        globalThis.__e2MutationGeneration = 'before-interruption';
+      });
+      interruptedSync = history.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }))
+        .then(() => 'resolved', () => 'disconnected');
+      await until('destination received exactly one held mutation', () =>
+        mutations(fixture, titles.uncertain).length === 1,
+        10000,
+      );
+      const active = await snapshot(history);
+      const claim = active.queue.find((job) => job.eventId === uncertain.id);
+      assert(claim?.status === 'inflight' && claim.claimToken && claim.attempts === 1);
+      assert.equal(entry(active, titles.uncertain).delivered.trakt, 'inflight');
+      assert(!active.receipts.some((row) => row.eventId === uncertain.id));
+      await stopSession.send('ServiceWorker.enable');
+      await stopSession.send('ServiceWorker.stopAllWorkers');
+      await history.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }));
+      const restarted = ctx.serviceWorkers()[0] || interruptedWorker;
+      assert.equal(await restarted.evaluate(() => globalThis.__e2MutationGeneration), undefined);
+      await until('abandoned claim recovered as uncertain', async () => {
+        const state = await snapshot(history);
+        return entry(state, titles.uncertain)?.delivered.trakt === 'uncertain' &&
+          state.receipts.some((row) => row.eventId === uncertain.id && row.backendId === 'trakt' && row.outcome === 'uncertain') &&
+          !state.queue.some((row) => row.eventId === uncertain.id);
+      });
+      await accounts.getByText('Delivery outcome uncertain; check the destination before retrying.', { exact: true }).waitFor({ timeout });
+      assert.equal(mutations(fixture, titles.uncertain).length, 1);
+    } finally {
+      releaseMutation();
+      await stopSession.detach();
+      if (interruptedSync) await interruptedSync;
+    }
+    // A late server response and multiple subsequent syncs cannot create an accepted
+    // receipt, remove the uncertain evidence, or dispatch another mutation.
+    await history.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }));
+    await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }));
+    const recovered = await snapshot(history);
+    assert.equal(entry(recovered, titles.uncertain).delivered.trakt, 'uncertain');
+    assert.equal(recovered.receipts.filter((row) => row.eventId === uncertain.id).length, 1);
+    assert.equal(mutations(fixture, titles.uncertain).length, 1);
+    console.log('PASS E2-04 actual MV3 interruption after POST, uncertain receipt, Accounts warning and no replay', uncertain.id);
+
+    // E2-05: hold the earlier resolver response, then navigate within the same DOM
+    // to a distinct media identity. Observe actual toast transitions after navigation.
+    await media.goto(fixture.origin + '/spaOld');
+    const releaseSearch = fixture.hold('search:' + titles.spaOld);
+    let oldOccurrence;
+    try {
+      await media.getByRole('button', { name: 'Play fixture' }).click();
+      await until('old route resolver request held', () =>
+        fixture.requests.some((req) => req.type === 'search' && req.query === titles.spaOld),
+        40000,
+      );
+      oldOccurrence = entry(await snapshot(history), titles.spaOld);
+      assert(oldOccurrence?.status === 'pending' && oldOccurrence.resolutionPending);
+      await media.evaluate(({ title }) => {
+        globalThis.__e2SpaDocument = 'same-document';
+        globalThis.__e2SpaToasts = [];
+        const root = document.getElementById('omniscrobbler-toast-root');
+        const record = () => {
+          const card = root?.shadowRoot?.querySelector('.card');
+          if (root?.getAttribute('data-visible') === 'true' && card) {
+            globalThis.__e2SpaToasts.push({
+              state: card.getAttribute('data-state'),
+              title: card.querySelector('.title')?.textContent,
+            });
+          }
+        };
+        const observer = new MutationObserver(record);
+        observer.observe(root, { attributes: true });
+        observer.observe(root.shadowRoot, { attributes: true, childList: true, subtree: true, characterData: true });
+        history.pushState({}, '', '/spaNew');
+        document.title = title;
+        document.querySelector('meta[property="og:title"]').content = title;
+        document.querySelector('h1').textContent = title;
+        const video = document.querySelector('video');
+        video.pause();
+        video.currentTime = 0;
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }, { title: titles.spaNew });
+      await media.getByRole('button', { name: 'Play fixture' }).click();
+      await toast(media).getByText(titles.spaNew, { exact: true }).waitFor({ timeout: 8000 });
+      assert.equal(await media.evaluate(() => globalThis.__e2SpaDocument), 'same-document');
+      releaseSearch();
+      await until('old response committed after route change', async () =>
+        entry(await snapshot(history), titles.spaOld)?.status === 'queued',
+        10000,
+      );
+      // The previous response really completed; the next real occurrence must own Cancel.
+      await toast(media).getByText('Scrobbling', { exact: true }).waitFor({ timeout: 40000 });
+      await toast(media).getByText(titles.spaNew, { exact: true }).waitFor({ timeout });
+      const newOccurrence = entry(await snapshot(history), titles.spaNew);
+      assert(newOccurrence?.status === 'queued' && newOccurrence.id !== oldOccurrence.id);
+      const transitions = await media.evaluate(() => globalThis.__e2SpaToasts);
+      assert(transitions.some((row) => row.state === 'scrobbling' && row.title === titles.spaNew));
+      assert(!transitions.some((row) => row.state === 'scrobbling' && row.title === titles.spaOld), JSON.stringify(transitions));
+      await toast(media).getByRole('button', { name: 'Cancel', exact: true }).click();
+      await until('new-route Cancel applied only to new occurrence', async () =>
+        entry(await snapshot(history), titles.spaNew)?.lastError === 'Cancelled by user',
+      );
+      const beforeCleanup = await snapshot(history);
+      assert.equal(entry(beforeCleanup, titles.spaOld).status, 'queued');
+      assert.equal(entry(beforeCleanup, titles.spaOld).id, oldOccurrence.id);
+      assert(!beforeCleanup.queue.some((job) => job.eventId === newOccurrence.id));
+      assert(beforeCleanup.queue.some((job) => job.eventId === oldOccurrence.id));
+      assert.equal(await history.evaluate((id) => chrome.runtime.sendMessage({ type: 'cancel-scrobble', id }), oldOccurrence.id), true);
+      await history.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }));
+      assert.equal(mutations(fixture, titles.spaOld).length + mutations(fixture, titles.spaNew).length, 0);
+      console.log('PASS E2-05 same-document late response suppressed; Cancel binds only new occurrence', oldOccurrence.id, newOccurrence.id);
+    } finally {
+      releaseSearch();
+    }
+
     // Exercise live revocation while an active session is below its completion threshold.
     await media.goto(fixture.origin + '/revoke');
     await media.getByRole('button', { name: 'Play fixture' }).click();
@@ -408,7 +533,7 @@ async function main() {
     console.log(
       'PASS E2-02 real permissions.remove/onRemoved, unregister, session prune and denied subsequent capture',
     );
-    console.log('E2 CHROMIUM SUMMARY 3/3; native grant dialog remains manual');
+    console.log('E2 CHROMIUM SUMMARY 5/5; native grant dialog remains manual');
   } catch (error) {
     await diagnose(app, fixture).catch((failure) =>
       console.log('E2 DIAGNOSTIC FAILED', String(failure)),

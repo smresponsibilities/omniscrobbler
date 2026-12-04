@@ -7,15 +7,32 @@ const titles = {
   deliver: 'Fixture Delivery Film',
   revoke: 'Fixture Revocation Film',
   ungranted: 'Fixture Ungranted Film',
+  uncertain: 'Fixture Uncertain Film',
+  spaOld: 'Fixture Earlier Film',
+  spaNew: 'Fixture Later Film',
 };
 const ids = {
   [titles.cancel]: 7001,
   [titles.deliver]: 7002,
   [titles.revoke]: 7003,
   [titles.ungranted]: 7004,
+  [titles.uncertain]: 7005,
+  [titles.spaOld]: 7006,
+  [titles.spaNew]: 7007,
 };
 async function startFixture(port, file) {
   const requests = [];
+  const gates = new Map();
+  function hold(key) {
+    assert(!gates.has(key), 'fixture gate already held');
+    let release;
+    const promise = new Promise((resolve) => { release = resolve; });
+    gates.set(key, promise);
+    return () => { gates.delete(key); release(); };
+  }
+  async function waitGate(key) {
+    await gates.get(key);
+  }
   const media = fs.readFileSync(file);
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1:' + port);
@@ -70,6 +87,8 @@ async function startFixture(port, file) {
     if (url.pathname === '/search/movie' && req.method === 'GET') {
       const query = url.searchParams.get('query');
       requests.push({ type: 'search', query });
+      await waitGate('search:' + query);
+      if (res.destroyed) return;
       const match = Object.keys(ids).find((title) => title.toLowerCase() === query?.toLowerCase());
       return json(
         200,
@@ -89,6 +108,8 @@ async function startFixture(port, file) {
       const id = payload.movies?.[0]?.ids?.trakt;
       if (payload.movies?.length !== 1 || !Object.values(ids).includes(id))
         return json(400, { error: 'unexpected fixture identity' });
+      await waitGate('mutation:' + id);
+      if (res.destroyed) return;
       return json(200, {
         added: { movies: 1 },
         updated: { movies: 0 },
@@ -106,7 +127,11 @@ async function startFixture(port, file) {
   return {
     origin: 'http://127.0.0.1:' + port,
     requests,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    hold,
+    close: () => new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    }),
   };
 }
 module.exports = { startFixture, titles, ids };
