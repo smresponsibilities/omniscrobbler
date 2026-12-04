@@ -57,7 +57,9 @@ export async function fetchConnectorDefinition(
   throw new Error(DISABLED);
 }
 
-export function getConnectors(_repository: CommunityConnectorRepository): CommunityConnectorDefinition[] {
+export function getConnectors(
+  _repository: CommunityConnectorRepository,
+): CommunityConnectorDefinition[] {
   return [];
 }
 
@@ -77,7 +79,9 @@ export async function loadCommunityRepository(): Promise<CommunityConnectorRepos
   return null;
 }
 
-export async function saveCommunityRepository(repo: CommunityConnectorRepository | null): Promise<void> {
+export async function saveCommunityRepository(
+  repo: CommunityConnectorRepository | null,
+): Promise<void> {
   if (repo !== null) throw new Error(DISABLED);
   await purgeCommunityRepository();
 }

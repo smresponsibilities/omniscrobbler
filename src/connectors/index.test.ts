@@ -316,10 +316,8 @@ describe('connector registry', () => {
 
   describe('community connectors integration', () => {
     it('ignores previously accepted community connectors', async () => {
-      const {
-        createCommunityConnectorRepository,
-        setActiveRepository,
-      } = await import('../core/community-connector-repository');
+      const { createCommunityConnectorRepository, setActiveRepository } =
+        await import('../core/community-connector-repository');
       const { getAllConnectors } = await import('./index');
 
       const repo = createCommunityConnectorRepository('https://example.com/repo.json', true);

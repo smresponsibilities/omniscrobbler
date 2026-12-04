@@ -18,7 +18,9 @@ function drainQueue(force = false): Promise<void> {
 
 export default defineBackground(() => {
   const purgeLegacyFeed = () => {
-    void purgeCommunityRepository().catch(() => console.warn('Unable to purge legacy community feed cache.'));
+    void purgeCommunityRepository().catch(() =>
+      console.warn('Unable to purge legacy community feed cache.'),
+    );
   };
   purgeLegacyFeed();
   // Startup probe + restore: Chrome wipes dynamic content scripts on extension reload/update

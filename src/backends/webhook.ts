@@ -12,7 +12,9 @@ export interface WebhookConfig {
   allowLocalNetwork?: boolean;
 }
 
-export function createWebhook(deps: { fetchImpl?: (url: string | URL, init?: RequestInit) => Promise<Response> } = {}): Backend {
+export function createWebhook(
+  deps: { fetchImpl?: (url: string | URL, init?: RequestInit) => Promise<Response> } = {},
+): Backend {
   const doFetch = consentFetch('webhook', deps.fetchImpl);
   return {
     id: 'webhook',
@@ -68,5 +70,7 @@ async function getConfig(): Promise<WebhookConfig | undefined> {
 
 export async function saveWebhookConfig(config: WebhookConfig): Promise<void> {
   const url = validateEndpointUrl(config.url, config).href;
-  await browser.storage.local.set({ [CONFIG_KEY]: { ...config, url, allowLocalNetwork: config.allowLocalNetwork === true } });
+  await browser.storage.local.set({
+    [CONFIG_KEY]: { ...config, url, allowLocalNetwork: config.allowLocalNetwork === true },
+  });
 }

@@ -16,10 +16,15 @@ vi.mock('wxt/browser', async () => ({
 }));
 
 const repo = createCommunityConnectorRepository('https://example.com/feed.json', true);
-repo.connectors = [{
-  id: 'legacy', kind: 'movie', matches: ['*://example.com/*'],
-  titleSelector: 'h1', signature: 'old-signature',
-}];
+repo.connectors = [
+  {
+    id: 'legacy',
+    kind: 'movie',
+    matches: ['*://example.com/*'],
+    titleSelector: 'h1',
+    signature: 'old-signature',
+  },
+];
 
 beforeEach(() => {
   store.clear();

@@ -111,7 +111,9 @@ describe('endpoint and key isolation', () => {
     expect(await loadLlmSettings()).toMatchObject(ON);
     expect(store.get('credentials:llm')).toMatchObject({ apiKey: ON.apiKey });
     expect(store.get('settings')).toMatchObject({ unrelated: true, llm: { model: ON.model } });
-    expect((store.get('settings') as { llm: Record<string, unknown> }).llm).not.toHaveProperty('apiKey');
+    expect((store.get('settings') as { llm: Record<string, unknown> }).llm).not.toHaveProperty(
+      'apiKey',
+    );
   });
 
   it('clears an empty key without storing it inside preferences', async () => {
@@ -125,7 +127,12 @@ describe('endpoint and key isolation', () => {
     'does not send to %s from an existing config',
     async (baseUrl) => {
       const transport = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}'));
-      expect(await rankCandidate('One Piece', CANDIDATES, { config: { ...ON, baseUrl }, fetch: transport })).toBeUndefined();
+      expect(
+        await rankCandidate('One Piece', CANDIDATES, {
+          config: { ...ON, baseUrl },
+          fetch: transport,
+        }),
+      ).toBeUndefined();
       expect(transport).not.toHaveBeenCalled();
     },
   );

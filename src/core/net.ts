@@ -7,14 +7,21 @@ type AddressClass = 'public' | 'local' | 'blocked';
 function ipv4Class(a: number, b: number): AddressClass {
   if (a === 0 || (a === 169 && b === 254) || a >= 224) return 'blocked';
   if (
-    a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)
-  ) return 'local';
+    a === 127 ||
+    a === 10 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127)
+  )
+    return 'local';
   return 'public';
 }
 
 function classify(hostname: string): AddressClass {
-  const host = hostname.toLowerCase().replace(/\.$/, '').replace(/^\[|\]$/g, '');
+  const host = hostname
+    .toLowerCase()
+    .replace(/\.$/, '')
+    .replace(/^\[|\]$/g, '');
   if (host === 'localhost' || host.endsWith('.localhost')) return 'local';
   // URL canonicalizes decimal/octal/hex IPv4 forms to dotted quads.
   if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
@@ -53,7 +60,8 @@ export function validateEndpointUrl(raw: string, options: EndpointOptions = {}):
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new Error('Endpoint must use HTTP or HTTPS.');
   }
-  if (url.username || url.password) throw new Error('Credentials in endpoint URLs are not allowed.');
+  if (url.username || url.password)
+    throw new Error('Credentials in endpoint URLs are not allowed.');
   if (url.hash) throw new Error('Endpoint fragments are not allowed.');
   const address = classify(url.hostname);
   if (address === 'blocked') throw new Error('Endpoint address is blocked.');
@@ -106,10 +114,17 @@ async function withTimeout<T>(
   consume: (response: Response) => Promise<T>,
 ): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new Error('Endpoint request timed out.')), timeoutMs);
-  const signal = init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
+  const timer = setTimeout(
+    () => controller.abort(new Error('Endpoint request timed out.')),
+    timeoutMs,
+  );
+  const signal = init.signal
+    ? AbortSignal.any([init.signal, controller.signal])
+    : controller.signal;
   try {
-    return await consume(await transport(url, { ...init, redirect: 'error', credentials: 'omit', signal }));
+    return await consume(
+      await transport(url, { ...init, redirect: 'error', credentials: 'omit', signal }),
+    );
   } finally {
     clearTimeout(timer);
   }

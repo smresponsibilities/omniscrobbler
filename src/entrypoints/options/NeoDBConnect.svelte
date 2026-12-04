@@ -31,15 +31,19 @@ async function registerApp(e: Event) {
     let cached = (await browser.storage.local.get(key))[key] as { clientId: string } | undefined;
 
     if (!cached) {
-      const { response, body: payload } = await fetchJsonWithTimeout(consentFetch('tracker'), `${instanceUrl}/api/v1/apps`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          client_name: 'OmniScrobbler',
-          redirect_uris: 'urn:ietf:wg:oauth:2.0:oob',
-          scopes: 'read write',
-        }),
-      });
+      const { response, body: payload } = await fetchJsonWithTimeout(
+        consentFetch('tracker'),
+        `${instanceUrl}/api/v1/apps`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            client_name: 'OmniScrobbler',
+            redirect_uris: 'urn:ietf:wg:oauth:2.0:oob',
+            scopes: 'read write',
+          }),
+        },
+      );
       if (!response.ok) throw new Error(`Failed to register app: ${response.statusText}`);
       const body = payload as { client_id: string; client_secret: string };
       cached = { clientId: body.client_id };
@@ -83,17 +87,21 @@ async function connect(e: Event) {
       clientSecret: string;
     };
 
-    const { response, body: payload } = await fetchJsonWithTimeout(consentFetch('tracker'), `${instanceUrl}/oauth/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        grant_type: 'authorization_code',
-        client_id: app.clientId,
-        client_secret: app.clientSecret,
-        redirect_uri: 'urn:ietf:wg:oauth:2.0:oob',
-        code,
-      }),
-    });
+    const { response, body: payload } = await fetchJsonWithTimeout(
+      consentFetch('tracker'),
+      `${instanceUrl}/oauth/token`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          grant_type: 'authorization_code',
+          client_id: app.clientId,
+          client_secret: app.clientSecret,
+          redirect_uri: 'urn:ietf:wg:oauth:2.0:oob',
+          code,
+        }),
+      },
+    );
 
     if (!response.ok) throw new Error(`Failed to connect: ${response.statusText}`);
 

@@ -37,7 +37,13 @@ async function save() {
   }
   transmissionAllowed = await hasDataConsent('llm');
   try {
-    await saveLlmSettings({ enabled, baseUrl: baseUrl.trim(), model: model.trim(), apiKey, allowLocalNetwork });
+    await saveLlmSettings({
+      enabled,
+      baseUrl: baseUrl.trim(),
+      model: model.trim(),
+      apiKey,
+      allowLocalNetwork,
+    });
     status = enabled
       ? 'Saved. Low-confidence titles will ask the model to rank its candidates.'
       : 'Saved. Off.';

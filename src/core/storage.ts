@@ -39,24 +39,24 @@ export type StorageValue<K> = K extends 'settings'
   : K extends 'credentials:llm'
     ? { apiKey: string; baseUrl?: string }
     : K extends 'connectors'
-    ? Record<string, boolean>
-    : K extends `backends:${string}:progress`
-      ? Record<number, number>
-      : K extends `backends:${string}`
-        ? Record<string, unknown>
-        : K extends 'session'
-          ? TrackerSession
-          : K extends 'queue'
-            ? ScrobbleEvent[]
-            : K extends 'history'
+      ? Record<string, boolean>
+      : K extends `backends:${string}:progress`
+        ? Record<number, number>
+        : K extends `backends:${string}`
+          ? Record<string, unknown>
+          : K extends 'session'
+            ? TrackerSession
+            : K extends 'queue'
               ? ScrobbleEvent[]
-              : K extends `resolve:${string}`
-                ? ResolvedMedia
-                : K extends `alias:${string}`
+              : K extends 'history'
+                ? ScrobbleEvent[]
+                : K extends `resolve:${string}`
                   ? ResolvedMedia
-                  : // Keys built at runtime (an instance URL, a normalized title) cannot be typed
-                    // more precisely than this; the caller narrows what it reads back.
-                    unknown;
+                  : K extends `alias:${string}`
+                    ? ResolvedMedia
+                    : // Keys built at runtime (an instance URL, a normalized title) cannot be typed
+                      // more precisely than this; the caller narrows what it reads back.
+                      unknown;
 
 export async function get<K extends string>(key: K): Promise<StorageValue<K> | undefined> {
   const result = await browser.storage.local.get(key);

@@ -309,8 +309,8 @@ onMount(() => {
 <section class="card">
   <h2>Community connector repository</h2>
   <p class="muted">
-    Remote feeds are disabled pending authenticated signing and validation.
-    Previously cached feed definitions are no longer used and are removed on startup.
+    Remote feeds are disabled pending authenticated signing and validation. Previously cached feed
+    definitions are no longer used and are removed on startup.
   </p>
 </section>
 

@@ -110,7 +110,8 @@ describe('webhook backend', () => {
 
   it('sends user-supplied custom headers', async () => {
     store.set('backends:webhook', {
-      url: server!.url, allowLocalNetwork: true,
+      url: server!.url,
+      allowLocalNetwork: true,
       headers: { 'X-Custom': 'abc', Authorization: 'Bearer tok' },
     });
     const webhook = createWebhook();

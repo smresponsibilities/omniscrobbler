@@ -33,15 +33,19 @@ export function createNeoDB(
     const cached = (await get(key)) as NeoDBApp | undefined;
     if (cached) return cached;
 
-    const { response, body: payload } = await fetchJsonWithTimeout(doFetch, `${instanceUrl}/api/v1/apps`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        client_name: 'OmniScrobbler',
-        redirect_uris: 'urn:ietf:wg:oauth:2.0:oob',
-        scopes: 'read write',
-      }),
-    });
+    const { response, body: payload } = await fetchJsonWithTimeout(
+      doFetch,
+      `${instanceUrl}/api/v1/apps`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          client_name: 'OmniScrobbler',
+          redirect_uris: 'urn:ietf:wg:oauth:2.0:oob',
+          scopes: 'read write',
+        }),
+      },
+    );
     if (!response.ok)
       throw new HttpError(response.status, 'failed to register app with NeoDB instance');
 
@@ -70,17 +74,21 @@ export function createNeoDB(
     async exchangeCode(instanceUrl: string, code: string): Promise<void> {
       instanceUrl = endpointBase(instanceUrl);
       const app = await getApp(instanceUrl);
-      const { response, body: payload } = await fetchJsonWithTimeout(doFetch, `${instanceUrl}/oauth/token`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          grant_type: 'authorization_code',
-          client_id: app.clientId,
-          client_secret: app.clientSecret,
-          redirect_uri: 'urn:ietf:wg:oauth:2.0:oob',
-          code,
-        }),
-      });
+      const { response, body: payload } = await fetchJsonWithTimeout(
+        doFetch,
+        `${instanceUrl}/oauth/token`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            grant_type: 'authorization_code',
+            client_id: app.clientId,
+            client_secret: app.clientSecret,
+            redirect_uri: 'urn:ietf:wg:oauth:2.0:oob',
+            code,
+          }),
+        },
+      );
 
       if (!response.ok) throw new HttpError(response.status, 'token exchange failed');
       const body = payload as { access_token: string };

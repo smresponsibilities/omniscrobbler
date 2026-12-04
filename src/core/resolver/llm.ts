@@ -73,9 +73,10 @@ export async function loadLlmSettings(): Promise<LlmConfig | undefined> {
       });
     }
     // A crash during a save must not send a new endpoint's key to the old endpoint.
-    const key = credential?.baseUrl === undefined || credential.baseUrl === config.baseUrl
-      ? credential?.apiKey ?? ''
-      : '';
+    const key =
+      credential?.baseUrl === undefined || credential.baseUrl === config.baseUrl
+        ? (credential?.apiKey ?? '')
+        : '';
     result = { ...config, apiKey: key };
   });
   return result;
@@ -132,21 +133,26 @@ export async function rankCandidate(
     if (!config?.enabled) return undefined;
     const base = endpointBase(config.baseUrl, config);
     const doFetch = consentFetch('llm', deps.fetch);
-    const { response, body: payload } = await fetchJsonWithTimeout(doFetch, `${base}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
+    const { response, body: payload } = await fetchJsonWithTimeout(
+      doFetch,
+      `${base}/chat/completions`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
+        },
+        body: JSON.stringify({
+          model: config.model,
+          temperature: 0,
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPT },
+            { role: 'user', content: userMessage(query, candidates) },
+          ],
+        }),
       },
-      body: JSON.stringify({
-        model: config.model,
-        temperature: 0,
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: userMessage(query, candidates) },
-        ],
-      }),
-    }, REQUEST_TIMEOUT_MS);
+      REQUEST_TIMEOUT_MS,
+    );
     if (!response.ok) return undefined;
 
     const body = payload as {
