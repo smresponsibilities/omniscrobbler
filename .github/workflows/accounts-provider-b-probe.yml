@@ -1,0 +1,155 @@
+name: Provider B Accounts interaction probe
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - '.github/workflows/accounts-provider-b-probe.yml'
+permissions:
+  contents: read
+jobs:
+  accounts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/accounts-b" --no-audit --no-fund playwright@1.52.0
+          "$RUNNER_TEMP/accounts-b/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Check actual Accounts forms with fake transport
+        run: |
+          cat > "$RUNNER_TEMP/accounts-b/probe.cjs" <<'JS'
+          const { chromium } = require('playwright');
+          const assert = require('node:assert/strict');
+          const path = require('node:path');
+          (async () => {
+            const extension = path.resolve('.output/chrome-mv3');
+            const ctx = await chromium.launchPersistentContext('', {
+              channel: 'chromium', headless: true,
+              args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
+            });
+            const failures = [];
+            async function scenario(name, test) {
+              const page = await ctx.newPage();
+              try {
+                await page.goto('chrome-extension://' + id + '/options.html#accounts');
+                await page.getByRole('heading', { name: 'Accounts', exact: true }).waitFor();
+                await test(page);
+                console.log('PASS ' + name);
+              } catch (error) {
+                failures.push(name);
+                console.error('FAIL ' + name + ': ' + error.message);
+              } finally {
+                await page.close();
+              }
+            }
+            const worker = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
+            const id = new URL(worker.url()).host;
+            const row = (page, name) => page.locator('li').filter({ has: page.getByText(name, { exact: true }) });
+            const connect = async (entry) => entry.getByRole('button', { name: 'Connect', exact: true }).click({ timeout: 5000 });
+            async function poll(check, message) {
+              for (let i = 0; i < 30; i++) {
+                if (await check()) return;
+                await new Promise(resolve => setTimeout(resolve, 100));
+              }
+              assert.fail(message);
+            }
+            try {
+              await ctx.route(/^https?:\/\//, route => route.abort());
+              await ctx.addInitScript(() => {
+                if (location.protocol !== 'chrome-extension:') return;
+                globalThis.__providerB = { calls: [], status: 500 };
+                globalThis.fetch = async (url, init) => {
+                  const href = String(url);
+                  globalThis.__providerB.calls.push(href);
+                  if (href.includes('/users/auth')) return new Response('{}', { status: 500 });
+                  if (href.includes('api.hardcover.app')) return new Response(JSON.stringify({ data: { me: null } }), { status: 200 });
+                  if (href === 'https://example.com/hook') return new Response('{}', { status: globalThis.__providerB.status });
+                  if (href === 'https://auth.trakt.tv/oauth/device/code') return new Response('{}', { status: 403 });
+                  throw new Error('Blocked fixture transport');
+                };
+              });
+              await scenario('Kitsu never offers password collection', async page => {
+                const entry = row(page, 'Kitsu');
+                if (await entry.getByRole('button', { name: 'Connect', exact: true }).count()) await connect(entry);
+                assert.equal(await entry.locator('input[type=password]').count(), 0);
+                assert.equal(await page.evaluate(() => globalThis.__providerB.calls.length), 0);
+              });
+              await scenario('NeoDB no legacy OOB authorization', async page => {
+                const entry = row(page, 'NeoDB');
+                if (await entry.getByRole('button', { name: 'Connect', exact: true }).count()) await connect(entry);
+                assert.equal(await entry.getByRole('button', { name: 'Get authorization code' }).count(), 0);
+                assert.equal(await page.evaluate(() => globalThis.__providerB.calls.length), 0);
+              });
+              await scenario('Hardcover null me never persists PAT', async page => {
+                const entry = row(page, 'Hardcover');
+                await connect(entry);
+                await entry.locator('input[type=password]').fill('fixture_pat');
+                await entry.getByRole('button', { name: 'Save Token' }).click();
+                await poll(async () => !(await entry.getByRole('button', { name: 'Connecting…' }).count()), 'form remained busy');
+                assert.equal(await page.evaluate(async () => Boolean((await chrome.storage.local.get('backends:hardcover'))['backends:hardcover'])), false);
+                await page.evaluate(() => chrome.storage.local.remove('backends:hardcover'));
+              });
+              await scenario('KOSync refuses a 500 authentication response', async page => {
+                const entry = row(page, 'KOSync');
+                await connect(entry);
+                await entry.getByPlaceholder('KOReader sync username').fill('fixture');
+                await entry.locator('input[type=password]').fill('0123456789abcdef0123456789abcdef');
+                await entry.getByRole('button', { name: 'Save Credentials' }).click();
+                await poll(async () => !(await entry.getByRole('button', { name: 'Connecting…' }).count()), 'form remained busy');
+                assert.equal(await page.evaluate(async () => Boolean((await chrome.storage.local.get('backends:kosync'))['backends:kosync'])), false);
+              });
+              await scenario('Webhook failed test is not OK and success closes form', async page => {
+                const entry = row(page, 'Webhook');
+                await connect(entry);
+                await entry.getByLabel('Webhook URL').fill('https://example.com/hook');
+                await entry.getByRole('button', { name: 'Test webhook' }).click();
+                await entry.getByText('HTTP 500', { exact: true }).waitFor();
+                assert.equal(await entry.getByText(/✓/).count(), 0);
+                await page.evaluate(() => { globalThis.__providerB.status = 200; });
+                await entry.getByRole('button', { name: 'Test webhook' }).click();
+                await entry.getByText(/200 OK/).waitFor();
+                await entry.getByRole('button', { name: 'Save Webhook' }).click();
+                await poll(async () => (await entry.getByRole('button', { name: 'Disconnect' }).count()) === 1, 'not connected');
+                assert.equal(await entry.getByLabel('Webhook URL').count(), 0);
+              });
+              await scenario('Accounts observes background delivery failure without reloading', async page => {
+                const entry = row(page, 'Trakt');
+                await entry.waitFor();
+                await page.evaluate(async () => {
+                  const make = (id, result, time) => ({
+                    id, createdAt: time, status: 'sent', attempts: 1, delivered: { trakt: result },
+                    state: { connectorId: 'fixture', kind: 'movie', rawTitle: 'Fixture', url: 'https://example.com', progress: 1, paused: false, capturedAt: time },
+                    lastError: result === 'failed' ? 'Fixture newer failure' : undefined,
+                  });
+                  await chrome.storage.local.set({
+                    'backends:trakt': { accessToken: 'fixture' },
+                    history: [make('old', 'ok', 1000), make('new', 'failed', 2000)],
+                  });
+                });
+                await poll(async () => (await entry.getByText('Fixture newer failure', { exact: true }).count()) === 1, 'new failure did not appear');
+              });
+              await scenario('OAuth connect error survives later refresh', async page => {
+                await page.evaluate(() => chrome.storage.local.remove('backends:trakt'));
+                await page.reload();
+                const entry = row(page, 'Trakt');
+                await connect(entry);
+                await page.getByRole('alert').first().waitFor();
+                const error = await page.getByRole('alert').first().textContent();
+                await page.evaluate(() => chrome.storage.local.set({ history: [] }));
+                await page.waitForTimeout(300);
+                assert.equal(await page.getByRole('alert').first().textContent(), error);
+              });
+            } finally { await ctx.close(); }
+            assert.equal(failures.length, 0, 'Failed scenarios: ' + failures.join(', '));
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          JS
+          node "$RUNNER_TEMP/accounts-b/probe.cjs"
