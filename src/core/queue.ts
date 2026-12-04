@@ -487,7 +487,13 @@ async function universalPreflight(
       eventBlocked(event, await blocklist())
     )
       return undefined;
-    return await destinationAccountPreflight(adapter, job.accountId);
+    const account = await destinationAccountPreflight(adapter, job.accountId);
+    if (!account || !job.backfill) return account;
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(account.endpoint));
+    const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('');
+    return fingerprint === job.backfill.endpointFingerprint ? account : undefined;
   } catch {
     return undefined;
   }
@@ -527,7 +533,9 @@ async function drainLedger(
     for (const job of jobs) {
       const backend = candidates.find((candidate) => candidate.id === job.backendId);
       if (!backend) continue;
-      const row = await ledger.getEvent(job.eventId);
+      const original = await ledger.getEvent(job.eventId);
+      const row =
+        original && job.backfill ? { ...original, resolved: job.backfill.resolved } : original;
       if (
         !row ||
         !backend.supports.includes(row.state.kind) ||
@@ -535,7 +543,7 @@ async function drainLedger(
       )
         continue;
       const sdk = declaresSdk(backend) ? sdkAdapter(backend) : undefined;
-      if (declaresSdk(backend) && !sdk) continue;
+      if ((declaresSdk(backend) || job.backfill) && !sdk) continue;
       const account = sdk ? await universalPreflight(sdk, job, row) : undefined;
       if (sdk && !account) continue;
       if (!sdk && !(await boundAccountMatches(job))) continue;
@@ -544,8 +552,9 @@ async function drainLedger(
       const now = time();
       const token = crypto.randomUUID();
       if (!(await ledger.claim(row.id, backend.id, token, now, force, job.accountId))) continue;
-      const claimed = await ledger.getEvent(row.id);
-      if (!claimed) continue;
+      const committed = await ledger.getEvent(row.id);
+      if (!committed) continue;
+      const claimed = job.backfill ? { ...committed, resolved: job.backfill.resolved } : committed;
       if (sdk && account) {
         const outcome = await executeDestination(sdk, claimed, account, async () =>
           universalPreflight(sdk, job, claimed),

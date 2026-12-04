@@ -1,10 +1,16 @@
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 import { LedgerDatabase, readRequest, scan } from './database';
+import { archivedReceiptRange, archivedReceiptRecord, BACKFILL_RECORD_RANGE } from './backfill-records';
 
 export interface LedgerJob {
   eventId: string;
   backendId: string;
   accountId?: string;
+  backfill?: {
+    runId: string;
+    endpointFingerprint: string;
+    resolved?: ScrobbleEvent['resolved'];
+  };
   status: 'pending' | 'inflight';
   nextAttemptAt: number;
   attempts: number;
@@ -44,6 +50,7 @@ export type Occurrence = {
   jobs: LedgerJob[];
   receipts: LedgerReceipt[];
   sessions: LedgerSession[];
+  archiveReceipts?: LedgerReceipt[];
 };
 
 const MUTATION_STORES = ['events', 'queue', 'receipts', 'sessions', 'revisions', 'meta'] as const;
@@ -295,7 +302,12 @@ export class Ledger {
                         if (next.sessions.some((row) => row.occurrenceId !== id))
                           throw new Error('Cross-occurrence checkpoint');
                         if (next.event) events.put(next.event);
-                        else events.delete(id);
+                        else {
+                          events.delete(id);
+                          meta.delete(archivedReceiptRange(id));
+                        }
+                        for (const receipt of next.archiveReceipts ?? [])
+                          meta.add(archivedReceiptRecord(receipt));
                         for (const row of jobs) queue.delete([id, row.backendId]);
                         for (const row of outcomes) receipts.delete([id, row.backendId]);
                         for (const row of checkpoints) sessions.delete(row.key);
@@ -411,7 +423,14 @@ export class Ledger {
         job.accountId !== expectedAccountId ||
         (job.nextAttemptAt > now &&
           !(force && job.attempts === 0 && job.nextAttemptAt <= (prior.event.undoUntil ?? 0))) ||
-        prior.receipts.some((row) => row.backendId === backendId)
+        prior.receipts.some(
+          (row) =>
+            row.backendId === backendId &&
+            (!job.backfill ||
+              !row.accountId ||
+              row.accountId === job.accountId ||
+              row.outcome === 'uncertain'),
+        )
       )
         return null;
       const nextJob: LedgerJob = {
@@ -473,7 +492,13 @@ export class Ledger {
       if (!prior.event || !job || job.status !== 'inflight' || job.claimToken !== token)
         return null;
       const jobs = prior.jobs.filter((row) => row.backendId !== backendId);
-      const receipts = [...prior.receipts];
+      const archiveReceipts =
+        job.backfill && result.outcome !== 'retry'
+          ? prior.receipts.filter(
+              (row) => row.backendId === backendId && row.accountId !== job.accountId,
+            )
+          : [];
+      const receipts = prior.receipts.filter((row) => !archiveReceipts.includes(row));
       const delivered = { ...prior.event.delivered };
       const backendRetry = { ...prior.event.backendRetry };
       if (result.outcome === 'retry') {
@@ -481,6 +506,7 @@ export class Ledger {
           eventId: id,
           backendId,
           ...(job.accountId ? { accountId: job.accountId } : {}),
+          ...(job.backfill ? { backfill: job.backfill } : {}),
           status: 'pending',
           attempts: Math.max(0, job.attempts - (result.restoreAttempt ? 1 : 0)),
           nextAttemptAt: result.nextAttemptAt,
@@ -521,6 +547,7 @@ export class Ledger {
         ...prior,
         jobs,
         receipts,
+        archiveReceipts,
         event: {
           ...prior.event,
           status,
@@ -838,6 +865,7 @@ export class Ledger {
             tx.objectStore('queue').clear();
             tx.objectStore('receipts').clear();
             tx.objectStore('revisions').clear();
+            meta.delete(BACKFILL_RECORD_RANGE());
             readRequest(tx, meta.get('revision'), (prior: Revision | undefined) => {
               const revision = (prior?.value ?? 0) + 1;
               meta.put({ key: 'revision', value: revision });

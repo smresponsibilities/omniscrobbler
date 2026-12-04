@@ -3,6 +3,7 @@ import type { ScrobbleEvent } from '../../types';
 import { blocklist, eventBlocked, type Blocklist } from '../blocklist';
 import { readRequest, type LedgerDatabase } from '../ledger/database';
 import type { LedgerJob, LedgerReceipt } from '../ledger/ledger';
+import { archivedReceiptRange } from '../ledger/backfill-records';
 import { destinationAccountPreflight } from '../queue';
 import { get } from '../storage';
 import type {
@@ -19,7 +20,7 @@ import type {
 } from './backfill-contract';
 import { createMediaIdGraph, IDENTIFIER_NAMESPACES, instanceScope } from './id-graph';
 
-const GRAPH_KEY = 'cs-100:identity-graph';
+export const GRAPH_KEY = 'cs-100:identity-graph';
 
 interface GraphRecord {
   key: string;
@@ -86,7 +87,7 @@ export async function installIdentityGraph(
   });
 }
 
-function readFence(database: LedgerDatabase): Promise<PlannerFence> {
+export function readFence(database: LedgerDatabase): Promise<PlannerFence> {
   return database.transact(['meta'], 'readonly', (tx, finish) => {
     const meta = tx.objectStore('meta');
     readRequest(tx, meta.get('migrationVersion'), (marker) => {
@@ -103,7 +104,7 @@ function readFence(database: LedgerDatabase): Promise<PlannerFence> {
   });
 }
 
-function fenceKey(fence: PlannerFence): string {
+export function fenceKey(fence: PlannerFence): string {
   return JSON.stringify([fence.revision, fence.graph.version]);
 }
 
@@ -113,7 +114,7 @@ export function candidatePage(
   request: BackfillRequest,
   before?: HistoryCursor,
 ): Promise<BackfillCandidate[]> {
-  return database.transact(['events', 'queue', 'receipts'], 'readonly', (tx, finish) => {
+  return database.transact(['events', 'queue', 'receipts', 'meta'], 'readonly', (tx, finish) => {
     const lower: IDBValidKey = [0];
     const cutoff: IDBValidKey = [request.cutoff, []];
     const upper = before ? [...before] : cutoff;
@@ -134,11 +135,25 @@ export function candidatePage(
       }
       const event = cursor.value as ScrobbleEvent;
       readRequest(tx, jobs.getAll(IDBKeyRange.only(event.id)), (pending: LedgerJob[]) => {
-        readRequest(tx, receipts.getAll(IDBKeyRange.only(event.id)), (outcomes: LedgerReceipt[]) => {
-          page.push({ event, jobs: pending, receipts: outcomes });
-          if (page.length >= request.pageSize) finish(page);
-          else cursor.continue();
-        });
+        readRequest(
+          tx,
+          receipts.getAll(IDBKeyRange.only(event.id)),
+          (outcomes: LedgerReceipt[]) => {
+            readRequest(
+              tx,
+              tx.objectStore('meta').getAll(archivedReceiptRange(event.id)),
+              (archived: Array<{ receipt: LedgerReceipt }>) => {
+                page.push({
+                  event,
+                  jobs: pending,
+                  receipts: [...outcomes, ...archived.map((row) => row.receipt)],
+                });
+                if (page.length >= request.pageSize) finish(page);
+                else cursor.continue();
+              },
+            );
+          },
+        );
       });
     });
   });
@@ -227,7 +242,9 @@ function validUnit(
         ? validEpisode(event)
         : Number.isInteger(chapter) && (chapter ?? 0) > 0;
     case 'anilist':
-      return kind === 'anime' ? validEpisode(event) : Number.isFinite(chapter) && (chapter ?? 0) >= 1;
+      return kind === 'anime'
+        ? validEpisode(event)
+        : Number.isFinite(chapter) && (chapter ?? 0) >= 1;
     case 'kosync': {
       try {
         const url = new URL(event.state.url);
@@ -235,8 +252,7 @@ function validUnit(
         url.hash = '';
         if (url.username || url.password) return false;
         const mappings = config?.documentMappings as
-          | Record<string, { digest?: string; positions?: Record<string, string> }>
-          | undefined;
+          Record<string, { digest?: string; positions?: Record<string, string> }> | undefined;
         const mapping = mappings?.[url.href];
         const key = chapter !== undefined ? `chapter:${chapter}` : `volume:${volume}`;
         return Boolean(
@@ -256,6 +272,7 @@ function validUnit(
 export interface PlannerContext {
   destination: CapabilityDestination | undefined;
   authorized: boolean;
+  endpointFingerprint?: string;
   config: Record<string, unknown> | undefined;
   blocks: Blocklist;
   graph: MediaIdGraph;
@@ -327,7 +344,7 @@ export function classifyCandidate(
   return { bucket: 'eligible', projection };
 }
 
-async function localContext(
+export async function localContext(
   dependencies: BackfillDependencies,
   request: BackfillRequest,
   graph: MediaIdGraph,
@@ -344,7 +361,20 @@ async function localContext(
   const approved =
     destination?.capabilities.endpointKind !== 'configured' ||
     typeof config?.approvedEndpointFingerprint === 'string';
-  return { destination, authorized: !!account && approved, config, blocks, graph };
+  const digest = account
+    ? await crypto.subtle.digest('SHA-256', new TextEncoder().encode(account.endpoint))
+    : undefined;
+  const endpointFingerprint = digest
+    ? Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    : undefined;
+  return {
+    destination,
+    authorized: !!account && approved,
+    endpointFingerprint,
+    config,
+    blocks,
+    graph,
+  };
 }
 
 export async function previewBackfill(
