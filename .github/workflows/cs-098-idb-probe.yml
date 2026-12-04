@@ -1,0 +1,196 @@
+name: CS-098 native IndexedDB browser probe
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - '.github/workflows/cs-098-idb-probe.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+permissions:
+  contents: read
+jobs:
+  native-ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Install pinned browser probe
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cs098" --no-audit --no-fund playwright@1.52.0
+          "$RUNNER_TEMP/cs098/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Native persistence and independent view reactivity
+        run: |
+          cat > "$RUNNER_TEMP/cs098/probe.cjs" <<'JS'
+          const { chromium } = require('playwright');
+          const assert = require('node:assert/strict');
+          const path = require('node:path');
+          const fs = require('node:fs/promises');
+          const os = require('node:os');
+          const name = 'omniscrobbler-ledger';
+          const extension = path.resolve('.output/chrome-mv3');
+          const title = 'CS-098 native ledger occurrence';
+          async function visible(locator) {
+            const until = Date.now() + 4000;
+            while (Date.now() < until) {
+              if (await locator.isVisible()) return true;
+              await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            return false;
+          }
+          async function start(profile) {
+            const ctx = await chromium.launchPersistentContext(profile, {
+              channel: 'chromium', headless: true,
+              args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
+            });
+            await ctx.route(/^https?:\/\//, route => route.abort());
+            const worker = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker', {timeout:30000});
+            await worker.evaluate(() => { globalThis.fetch = async () => { throw new Error('Fixture network disabled'); }; });
+            return {ctx, worker, url: 'chrome-extension://' + new URL(worker.url()).host};
+          }
+          (async () => {
+            const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'cs098-'));
+            const red = [], green = [];
+            let running;
+            async function check(label, fn) {
+              try {
+                await fn();
+                green.push(label);
+                console.log('PASS', label);
+              } catch (error) {
+                if (error.code !== 'ERR_ASSERTION') throw error;
+                red.push(label);
+                console.log('RED', label, error.message);
+              }
+            }
+            try {
+              running = await start(profile);
+              const {ctx, worker, url} = running;
+              const popup = await ctx.newPage();
+              const history = await ctx.newPage();
+              const accounts = await ctx.newPage();
+              await popup.goto(url + '/popup.html');
+              await history.goto(url + '/options.html#history');
+              await accounts.goto(url + '/options.html#accounts');
+              await history.getByText('No scrobbles yet.').waitFor({timeout:10000});
+              await accounts.getByText('Trakt', {exact:true}).first().waitFor({timeout:10000});
+              await check('CS-098 application creates authoritative DB on initial read', async () => {
+                const dbs = await worker.evaluate(() => indexedDB.databases());
+                assert(dbs.some(db => db.name === name));
+              });
+              // Only a fixture stimulus. Do not count these raw native writes as app persistence.
+              const rev = await worker.evaluate(async ({name,title}) => {
+                const db = await new Promise((resolve,reject) => {
+                  const req = indexedDB.open(name, 1);
+                  req.onupgradeneeded = () => {
+                    for (const [store,keyPath] of [
+                      ['events','id'], ['queue',['eventId','backendId']],
+                      ['receipts',['eventId','backendId']], ['sessions','key'],
+                      ['works','id'], ['units','id'], ['revisions',['eventId','revision']], ['meta','key'],
+                    ]) req.result.createObjectStore(store,{keyPath});
+                  };
+                  req.onsuccess = () => resolve(req.result);
+                  req.onerror = () => reject(req.error);
+                });
+                const now = Date.now();
+                const tx = db.transaction(['events','receipts','meta'],'readwrite');
+                const done = new Promise((resolve,reject) => {
+                  tx.oncomplete = resolve;
+                  tx.onabort = () => reject(tx.error || new Error('fixture abort'));
+                });
+                const meta = tx.objectStore('meta');
+                let revision;
+                const read = meta.get('revision');
+                read.onsuccess = () => {
+                  revision = (read.result?.value || 0) + 1;
+                  tx.objectStore('events').put({
+                    id:'native-fixture', createdAt:now, status:'failed', attempts:1,
+                    delivered:{trakt:'uncertain'}, backendRetry:{trakt:{attempts:1,outcomeAt:now}},
+                    state:{connectorId:'generic-video',kind:'movie',url:'https://example.com/watch',
+                      rawTitle:title,progress:1,paused:false,capturedAt:now},
+                  });
+                  tx.objectStore('receipts').put({
+                    eventId:'native-fixture',backendId:'trakt',outcome:'uncertain',outcomeAt:now,
+                  });
+                  meta.put({key:'revision',value:revision});
+                  meta.put({key:'migrationVersion',value:1});
+                };
+                await done;
+                db.close();
+                await chrome.storage.local.set({ledgerRev:revision});
+                const channel = new BroadcastChannel('omniscrobbler-ledger');
+                channel.postMessage({revision});
+                channel.close();
+                return revision;
+              }, {name,title});
+              assert(Number.isInteger(rev));
+              await check('CS-098 native IDB row visible from independent extension context', async () => {
+                const raw = await history.evaluate(async name => {
+                  const db = await new Promise((resolve,reject) => {
+                    const req = indexedDB.open(name);
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                  });
+                  try {
+                    return await new Promise((resolve,reject) => {
+                      const req = db.transaction('events').objectStore('events').get('native-fixture');
+                      req.onsuccess = () => resolve(req.result);
+                      req.onerror = () => reject(req.error);
+                    });
+                  } finally { db.close(); }
+                }, name);
+                assert.equal(raw?.state.rawTitle,title);
+              });
+              await check('CS-098 Popup reacts to committed ledger revision', async () => {
+                assert.equal(await visible(popup.getByText(title,{exact:true})),true);
+              });
+              await check('CS-098 History reacts to committed ledger revision', async () => {
+                assert.equal(await visible(history.getByText(title,{exact:true})),true);
+              });
+              await check('CS-098 Accounts reacts to uncertain receipt', async () => {
+                assert.equal(await visible(accounts.getByText('Delivery outcome uncertain; check the destination before retrying.',{exact:true})),true);
+              });
+              assert.equal(await history.evaluate(async () => (await chrome.storage.local.get('history')).history?.some(row => row.id === 'native-fixture') || false),false);
+              await running.ctx.close();
+              running = await start(profile);
+              const reopened = await running.ctx.newPage();
+              await reopened.goto(running.url + '/options.html#history');
+              await check('CS-098 native row persists after complete Chromium profile restart', async () => {
+                const raw = await reopened.evaluate(async name => {
+                  const db = await new Promise((resolve,reject) => {
+                    const req = indexedDB.open(name);
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                  });
+                  try {
+                    return await new Promise((resolve,reject) => {
+                      const req = db.transaction('events').objectStore('events').get('native-fixture');
+                      req.onsuccess = () => resolve(req.result);
+                      req.onerror = () => reject(req.error);
+                    });
+                  } finally { db.close(); }
+                },name);
+                assert.equal(raw?.state.rawTitle,title);
+              });
+              await check('CS-098 application reopens persisted native history', async () => {
+                assert.equal(await visible(reopened.getByText(title,{exact:true})),true);
+              });
+              console.log('BROWSER SUMMARY',green.length,red.length);
+              assert.equal(green.length,2);
+              assert.equal(red.length,5);
+              assert(red.every(label => label.startsWith('CS-098')));
+            } finally {
+              if (running) await running.ctx.close().catch(()=>{});
+              await fs.rm(profile,{recursive:true,force:true});
+            }
+          })().catch(error => { console.error(error); process.exitCode=1; });
+          JS
+          node "$RUNNER_TEMP/cs098/probe.cjs"

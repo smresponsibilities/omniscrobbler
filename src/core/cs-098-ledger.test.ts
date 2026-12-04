@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, forceCloseDatabase } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScrobbleEvent } from '../types';
 
@@ -22,7 +22,8 @@ vi.mock('wxt/browser', async () => ({
 import { browser } from 'wxt/browser';
 import { exportStore, importStore } from './backup';
 import { deleteHistoryEntry } from './history';
-import { cancelEvent, enqueue, queuedEvents } from './queue';
+import { cancelEvent, drain, enqueue, queuedEvents } from './queue';
+import { trackHeartbeat } from './tracker';
 import { get, onLocalChange } from './storage';
 
 const NAME = 'omniscrobbler-ledger';
@@ -220,9 +221,15 @@ describe('CS-098 ledger behavioral contract', () => {
       enqueue({ ...a, status: 'queued', destinationIds: ['trakt'] }, 0, true),
       enqueue({ ...b, status: 'queued', destinationIds: ['trakt'] }, 0, true),
     ]);
-    await cancelEvent(a.id);
+    await Promise.all([
+      cancelEvent(a.id),
+      drain([]),
+      trackHeartbeat({ ...a.state, progress: 0.1 }, 21),
+      trackHeartbeat({ ...b.state, progress: 0.2 }, 22),
+    ]);
     expect((await queuedEvents()).map((row) => row.id)).toEqual([b.id]);
     expect(await rows('events')).toHaveLength(2);
+    expect(await rows('sessions')).toHaveLength(2);
     expect(await rows('queue')).toEqual([expect.objectContaining({ eventId: b.id, backendId: 'trakt' })]);
   });
 
@@ -257,5 +264,56 @@ describe('CS-098 ledger behavioral contract', () => {
     expect(await rows('events')).toEqual([expect.objectContaining({ id: row.id })]);
     expect(await rows('receipts')).toEqual([expect.objectContaining({ eventId: row.id, backendId: 'trakt', outcome: 'uncertain' })]);
     expect(await rows('queue')).toEqual([]);
+  });
+});
+
+describe('CS-098 connection and import boundaries', () => {
+  it('reopens the authoritative connection after an abnormal database close', async () => {
+    const opened: IDBDatabase[] = [];
+    const original = indexedDB.open.bind(indexedDB);
+    vi.spyOn(indexedDB, 'open').mockImplementation((name, version) => {
+      const req = original(name, version);
+      req.addEventListener('success', () => {
+        if (name === NAME) opened.push(req.result);
+      });
+      return req;
+    });
+    const row = event('reconnect');
+    legacy.set('history', [row]);
+    expect(await get('history')).toEqual([row]);
+    expect(opened.length).toBeGreaterThan(0);
+    for (const db of opened.slice()) forceCloseDatabase(db);
+    expect(await get('history')).toEqual([row]);
+    expect(opened.length).toBeGreaterThan(1);
+  });
+
+  it('does not block a versionchange with a cached connection', async () => {
+    legacy.set('history', [event('upgrade')]);
+    await get('history');
+    expect((await indexedDB.databases()).map((db) => db.name)).toContain(NAME);
+    const upgrade = indexedDB.open(NAME, 2);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      upgrade.onsuccess = () => resolve(upgrade.result);
+      upgrade.onerror = () => reject(upgrade.error);
+      upgrade.onblocked = () => reject(new Error('Ledger connection blocked versionchange'));
+    });
+    try {
+      expect(db.version).toBe(2);
+      expect(await request(db.transaction('events').objectStore('events').get('upgrade'))).toMatchObject({ id: 'upgrade' });
+    } finally {
+      db.close();
+    }
+  });
+
+  it('aborted backup import leaves the previous history, jobs and receipts unchanged', async () => {
+    const prior = event('prior', { status: 'sent', delivered: { trakt: 'ok' } });
+    legacy.set('history', [prior]);
+    const before = await snapshot();
+    fault.history = true;
+    abortWrites();
+    await expect(importStore({ version: 2, exportedAt: NOW, store: { history: [event('new')] } })).rejects.toBeDefined();
+    fault.history = false;
+    vi.restoreAllMocks();
+    expect(await snapshot()).toEqual(before);
   });
 });

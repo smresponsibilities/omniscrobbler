@@ -44,4 +44,4 @@ jobs:
           code=$?
           set -e
           test "$code" -eq 1
-          node -e 'const r=require(process.env.RUNNER_TEMP+"/ledger.json"); const a=r.testResults.flatMap(s=>s.assertionResults); const red=a.filter(t=>t.status==="failed"); console.log("LEDGER",r.numPassedTests,r.numFailedTests,r.numTotalTests); for(const t of red) console.log("RED",t.fullName,t.failureMessages.join("\n")); if(r.numTotalTests!==10 || r.numPassedTests!==2 || r.numFailedTests!==8 || red.length!==8 || red.some(t=>!t.failureMessages.length || t.failureMessages.some(m=>!m.startsWith("AssertionError:")))) process.exit(1)'
+          node -e 'const r=require(process.env.RUNNER_TEMP+"/ledger.json"); const a=r.testResults.flatMap(s=>s.assertionResults); const red=a.filter(t=>t.status==="failed"); console.log("LEDGER",r.numPassedTests,r.numFailedTests,r.numTotalTests); for(const t of red) console.log("RED",t.fullName,t.failureMessages.join("\n")); if(r.numTotalTests!==13 || r.numPassedTests!==3 || r.numFailedTests!==10 || red.length!==10 || red.some(t=>!t.failureMessages.length || t.failureMessages.some(m=>!m.startsWith("AssertionError:")))) process.exit(1)'
