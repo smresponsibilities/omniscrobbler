@@ -64,14 +64,16 @@ export function createNeoDB(
       if (!response.ok) return [];
       const body = payload as { data: Array<{ uuid: string; title: string }> };
 
-      return (body.data ?? []).filter((item) => /^[A-Za-z0-9]{22}$/.test(item.uuid) && item.title).map((item) => ({
-        kind,
-        title: item.title,
-        year: undefined,
-        ids: { neodb: `${base}|${item.uuid}` }, // store instanceUrl with id to prevent sending to wrong instance
-        confidence: 0.8,
-        source: 'search' as const,
-      }));
+      return (body.data ?? [])
+        .filter((item) => /^[A-Za-z0-9]{22}$/.test(item.uuid) && item.title)
+        .map((item) => ({
+          kind,
+          title: item.title,
+          year: undefined,
+          ids: { neodb: `${base}|${item.uuid}` }, // store instanceUrl with id to prevent sending to wrong instance
+          confidence: 0.8,
+          source: 'search' as const,
+        }));
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
@@ -99,7 +101,11 @@ export function createNeoDB(
         if (read.status >= 500)
           throw new BeforeMediaMutationError(new Error('NeoDB shelf read failed'));
         if (!read.ok && read.status !== 404)
-          throw new HttpError(read.status, 'NeoDB shelf read failed', parseRetryAfter(read.headers.get('Retry-After')));
+          throw new HttpError(
+            read.status,
+            'NeoDB shelf read failed',
+            parseRetryAfter(read.headers.get('Retry-After')),
+          );
         const existing = body as
           | {
               shelf_type?: string;
