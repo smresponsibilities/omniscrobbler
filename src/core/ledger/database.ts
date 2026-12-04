@@ -22,9 +22,11 @@ function createSchema(db: IDBDatabase): void {
   queue.createIndex('byEventId', 'eventId');
   queue.createIndex('byDue', ['status', 'nextAttemptAt', 'eventId', 'backendId']);
   queue.createIndex('byBackendDue', ['backendId', 'status', 'nextAttemptAt', 'eventId']);
+  queue.createIndex('byBackendOutcome', ['backendId', 'outcomeAt', 'eventId']);
   const receipts = db.createObjectStore('receipts', { keyPath: ['eventId', 'backendId'] });
   receipts.createIndex('byEventId', 'eventId');
   receipts.createIndex('byBackendOutcome', ['backendId', 'outcomeAt', 'eventId']);
+  receipts.createIndex('byBackendResult', ['backendId', 'outcome', 'outcomeAt', 'eventId']);
   const sessions = db.createObjectStore('sessions', { keyPath: 'key' });
   sessions.createIndex('byOccurrence', 'occurrenceId');
   sessions.createIndex('byLastSeenAt', 'lastSeenAt');
