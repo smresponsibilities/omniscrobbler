@@ -12,6 +12,7 @@ export const LEDGER_STORES = [
   'meta',
 ] as const;
 export type LedgerStore = (typeof LEDGER_STORES)[number];
+const abortReasons = new WeakMap<IDBTransaction, unknown>();
 
 function createSchema(db: IDBDatabase): void {
   const events = db.createObjectStore('events', { keyPath: 'id' });
@@ -121,7 +122,7 @@ export class LedgerDatabase {
         failure ??= (event.target as IDBRequest | null)?.error ?? tx.error;
       };
       tx.onabort = () => {
-        reject(failure ?? tx.error ?? new DOMException('Ledger transaction aborted', 'AbortError'));
+        reject(abortReasons.get(tx) ?? failure ?? tx.error ?? new DOMException('Ledger transaction aborted', 'AbortError'));
       };
       try {
         start(tx, (value) => {
@@ -145,7 +146,8 @@ export function readRequest<T>(
   request.onsuccess = () => {
     try {
       consume(request.result);
-    } catch {
+    } catch (error) {
+      abortReasons.set(tx, error);
       tx.abort();
     }
   };

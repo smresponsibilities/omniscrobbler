@@ -168,3 +168,90 @@ describe('CS-098 foundation', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 });
+
+describe('CS-098 atomic delivery commands', () => {
+  it('commits one winning claim and never allows cancel or a competing claim afterward', async () => {
+    const a = row('a');
+    await ledger.migrate(async () => ({ history: [a] }));
+    expect(await ledger.enqueue({ ...a, destinationIds: ['trakt'] }, 100)).toBe(true);
+    expect(await Promise.all([
+      ledger.claim('a', 'trakt', 'claim-one', 100),
+      ledger.claim('a', 'trakt', 'claim-two', 100),
+    ])).toEqual([true, false]);
+    expect(await ledger.cancel('a')).toBe(false);
+    expect(await ledger.settle('a', 'trakt', 'claim-two', { outcome: 'ok', outcomeAt: 101 })).toBe(false);
+    expect(await ledger.settle('a', 'trakt', 'claim-one', { outcome: 'ok', outcomeAt: 101 })).toBe(true);
+    expect(await ledger.historyPage()).toEqual([expect.objectContaining({ status: 'sent', delivered: { trakt: 'ok' } })]);
+    expect(await ledger.dueJobs(1000)).toEqual([]);
+  });
+
+  it('retries only a proven preflight failure and quarantines an abandoned mutation', async () => {
+    const a = row('a');
+    await ledger.migrate(async () => ({ history: [a] }));
+    await ledger.enqueue({ ...a, destinationIds: ['trakt'] }, 100);
+    await ledger.claim('a', 'trakt', 'first', 100);
+    await ledger.settle('a', 'trakt', 'first', { outcome: 'retry', outcomeAt: 101, nextAttemptAt: 200 });
+    expect(await ledger.dueJobs(199)).toEqual([]);
+    expect(await ledger.claim('a', 'trakt', 'second', 200)).toBe(true);
+    expect(await ledger.recoverAbandonedClaim('a', 'trakt', 'second', 201)).toBe(true);
+    expect(await ledger.claim('a', 'trakt', 'third', 1000)).toBe(false);
+    expect(await ledger.cancel('a')).toBe(false);
+    expect(await ledger.historyPage()).toEqual([expect.objectContaining({ status: 'failed', delivered: { trakt: 'uncertain' } })]);
+  });
+
+  it('rejects a late settlement after delete without resurrecting the event', async () => {
+    const a = row('a');
+    await ledger.migrate(async () => ({ history: [a] }));
+    await ledger.enqueue({ ...a, destinationIds: ['trakt'] }, 100);
+    await ledger.claim('a', 'trakt', 'one', 100);
+    await ledger.delete('a');
+    expect(await ledger.settle('a', 'trakt', 'one', { outcome: 'ok', outcomeAt: 101 })).toBe(false);
+    expect(await ledger.historyPage()).toEqual([]);
+    expect(await ledger.dueJobs(1000)).toEqual([]);
+  });
+
+  it('atomically captures one occurrence and closes its checkpoint on deletion', async () => {
+    await ledger.migrate(async () => ({}));
+    const a = row('a', { resolutionPending: true });
+    const checkpoint = {
+      key: 'tab:11',
+      connectorId: 'fixture',
+      kind: 'movie' as const,
+      url: a.state.url,
+      rawTitle: a.state.rawTitle,
+      startedAt: 10,
+      lastSeenAt: 100,
+      bestProgress: 1,
+      scrobbled: true,
+      occurrenceId: a.id,
+    };
+    expect(await Promise.all([ledger.capture(a, checkpoint, null), ledger.capture(a, checkpoint, null)])).toEqual([true, false]);
+    expect(await ledger.historyPage()).toHaveLength(1);
+    await ledger.delete(a.id);
+    expect(await ledger.capture(a, checkpoint, { lastSeenAt: 100, occurrenceId: a.id })).toBe(false);
+    expect(await ledger.historyPage()).toEqual([]);
+  });
+
+  it('rolls back an aborted delivery outcome and emits no committed revision', async () => {
+    const a = row('a');
+    await ledger.migrate(async () => ({ history: [a] }));
+    await ledger.enqueue({ ...a, destinationIds: ['trakt'] }, 100);
+    await ledger.claim('a', 'trakt', 'one', 100);
+    const count = publish.mock.calls.length;
+    const put = IDBObjectStore.prototype.add;
+    vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      const req = put.call(this, value, key);
+      if (this.name === 'receipts') req.addEventListener('success', () => this.transaction.abort(), { once: true });
+      return req;
+    });
+    await expect(ledger.settle('a', 'trakt', 'one', { outcome: 'ok', outcomeAt: 101 })).rejects.toBeDefined();
+    expect(publish).toHaveBeenCalledTimes(count);
+    vi.restoreAllMocks();
+    expect(await ledger.cancel('a')).toBe(false);
+    expect(await ledger.recoverAbandonedClaim('a', 'trakt', 'one', 102)).toBe(true);
+  });
+});
