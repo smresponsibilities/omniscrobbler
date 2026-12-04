@@ -87,14 +87,26 @@ jobs:
               const sync = () => page.evaluate(() => { void chrome.runtime.sendMessage({ type: 'sync-now' }).catch(() => {}); });
               const targets = async () => (await cdp.send('Target.getTargets')).targetInfos;
               const extensionWorkers = async () => (await targets()).filter(t => t.type === 'service_worker' && t.url === worker.url());
-              const freshWorker = async oldId => {
-                const fresh = await poll(async () => (await extensionWorkers()).find(t => t.targetId !== oldId), 'fresh extension worker', 15000);
-                assert.notEqual(fresh.targetId, oldId);
-                console.log('Observed fresh worker target: ' + fresh.targetId);
+              const workerRealm = async () => ctx.serviceWorkers().find(w => w.url() === worker.url()) ?? await ctx.waitForEvent('serviceworker', { predicate: w => w.url() === worker.url(), timeout: 10000 });
+              const freshWorker = async proof => {
+                // Target IDs may be recycled across MV3 restarts. Prove fresh global state
+                // after durable recovery, without waking the worker before alarm delivery.
+                const active = await workerRealm();
+                const marker = await active.evaluate(() => globalThis.__queueProbeWorkerMarker ?? null);
+                assert.equal(marker, null, 'Terminated worker global marker survived');
+                const current = await extensionWorkers();
+                console.log('Observed fresh worker realm after ' + proof.targetId + '; targets=' + current.map(t => t.targetId).join(','));
               };
               const kill = async () => {
                 // Playwright may retain its Worker object across MV3 suspension.
                 // Close the exact Chromium target and require its disappearance.
+                const realm = await workerRealm();
+                const marker = await realm.evaluate(() => {
+                  globalThis.__queueProbeWorkerMarker = crypto.randomUUID();
+                  return globalThis.__queueProbeWorkerMarker;
+                });
+                assert.equal(typeof marker, 'string');
+                assert.equal(await realm.evaluate(() => globalThis.__queueProbeWorkerMarker), marker);
                 const active = await extensionWorkers();
                 assert.equal(active.length, 1, 'Expected exactly one extension worker target');
                 const targetId = active[0].targetId;
@@ -102,7 +114,7 @@ jobs:
                 assert.equal(closed.success, true, 'Chromium refused worker target closure');
                 await poll(async () => !(await targets()).some(t => t.targetId === targetId), 'worker target disappeared', 10000);
                 console.log('Observed actual worker termination: ' + targetId);
-                return targetId;
+                return { targetId, marker };
               };
               const event = (id) => ({ id, status: 'queued', attempts: 0, delivered: {}, destinationIds: ['webhook'],
                 createdAt: Date.now(), state: { connectorId: 'fixture', kind: 'movie', rawTitle: id,
@@ -116,8 +128,8 @@ jobs:
               await poll(async () => requests.length === 1 && (await state()).queue?.[0]?.delivered.webhook === 'inflight', 'claimed request reached server');
               const orphanTarget = await kill();
               await sync();
-              await freshWorker(orphanTarget);
               await poll(async () => (await state()).queue?.[0]?.delivered.webhook === 'uncertain', 'orphan becomes uncertain');
+              await freshWorker(orphanTarget);
               assert.equal(requests.length, 1);
               assert.equal(await page.evaluate(() => window.probe.retryEvent('orphan-probe')), false);
               assert.equal(await page.evaluate(() => window.probe.retryEvent('orphan-probe', {acknowledgeUncertain: true})), true);
@@ -168,8 +180,8 @@ jobs:
               const persisted = await alarm();
               assert(persisted && persisted.scheduledTime <= initial.scheduledTime + 100, 'alarm lost after kill');
               await poll(async () => requests.filter(x => x.id === one.id || x.id === two.id).length === 2, 'alarm wakes worker and drains both', 55000);
-              await freshWorker(undoTarget);
               await poll(async () => (await state()).history?.filter(e => e.status === 'sent').length === 2, 'both history receipts');
+              await freshWorker(undoTarget);
               for (const e of [one,two]) {
                 const sends = requests.filter(x => x.id === e.id);
                 assert.equal(sends.length, 1);
