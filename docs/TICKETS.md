@@ -1336,7 +1336,10 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
 
 #### CS-094: Delivery state and cancellation
 
-- [ ] DEF-009: persist partial delivery outcomes.
+- [ ] DEF-009: persist partial delivery outcomes. PR #19 already makes success updates
+  immutable and persists receipts in the consent-held path; retain coverage for ordinary partial
+  success, terminal failure, and history/queue divergence. The clone-safe migration did not
+  break the existing queue tests, which do not establish crash-safe or concurrent delivery.
 - [ ] DEF-010: single-flight drain, durable claims, uncertain outcomes and scheduler errors.
 - [ ] DEF-011: classify auth vs forbidden/throttled without wiping configuration.
 - [ ] DEF-012: terminal failures, explicit retry and per-destination backoff.

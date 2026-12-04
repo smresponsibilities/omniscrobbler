@@ -89,7 +89,9 @@ export async function set<K extends string>(key: K, value: StorageValue<K>): Pro
 /**
  * Read-modify-write serialized per key: a second update on the same key queues behind
  * the first instead of racing read-write-read and clobbering its write. Returning null
- * from apply clears the key instead of writing a value.
+ * from apply clears the key instead of writing a value. The callback must be synchronous
+ * and must not call update recursively or perform side effects. Return a new value for edits.
+ * Only cooperating update calls share this lock; direct set and multi-key transactions do not.
  */
 export function update<K extends string>(
   key: K,

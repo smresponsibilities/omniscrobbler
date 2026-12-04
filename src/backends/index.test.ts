@@ -1,16 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const { connectedIds } = vi.hoisted(() => ({ connectedIds: new Set<string>() }));
-
-vi.mock('wxt/browser', () => ({
+vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: {
-      local: {
-        async get(key: string) {
-          return { [key]: [...connectedIds] };
-        },
-      },
-    },
+    storage: (await import('../test/fake-storage')).fakeStorage(),
   },
 }));
 

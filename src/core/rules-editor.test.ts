@@ -50,9 +50,13 @@ describe('parseRule', () => {
 
 describe('user rule persistence', () => {
   it('saveRule rejects an invalid regex; nothing is written', async () => {
+    const writes = vi.spyOn(store, 'set');
+    writes.mockClear();
     const result = await saveRule({ name: 'bad', source: '(oops', replacement: '' });
     expect(result.error).toMatch(/invalid/i);
     expect(await userRules()).toHaveLength(0);
+    expect(writes).not.toHaveBeenCalled();
+    writes.mockRestore();
   });
 
   it('saves valid rules and preserves order across moves', async () => {
