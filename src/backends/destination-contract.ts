@@ -119,4 +119,8 @@ export interface DestinationBoundary {
 export interface CapabilityDestination extends Backend {
   readonly capabilities: DestinationCapabilities;
   readonly boundary: DestinationBoundary;
+  /** Optional single-request encoder; its serialized body is sent unchanged by the SDK. */
+  encode?(event: Readonly<ScrobbleEvent>): DestinationMutation;
+  /** Pinned exact endpoint for a fixed-endpoint adapter. */
+  readonly fixedEndpoint?: string;
 }
