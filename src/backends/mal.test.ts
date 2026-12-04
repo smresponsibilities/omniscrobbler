@@ -319,3 +319,23 @@ describe('DEF-019 MAL v2 contract-shape verification (mocked transport; corrobor
     expect(storageStore.get('backends:mal')).toEqual(credentials);
   });
 });
+
+describe('MAL timeout classification (provisional mocked contract)', () => {
+  it('distinguishes a high-water read failure from an interrupted PATCH', async () => {
+    storageStore.set('backends:mal', { accessToken: 'at_fixture' });
+    const readFailure = makeDeps([new DOMException('fixture timeout', 'AbortError')]);
+    await expect(createMal(readFailure).scrobble(makeEvent('anime', 42, 0.9, 12))).rejects.toMatchObject({
+      name: 'BeforeMediaMutationError',
+    });
+    expect(readFailure.calls).toHaveLength(1);
+    const writeFailure = makeDeps([
+      jsonResponse(200, { my_list_status: { num_episodes_watched: 2 } }),
+      new DOMException('fixture timeout', 'AbortError'),
+    ]);
+    await expect(createMal(writeFailure).scrobble(makeEvent('anime', 42, 0.9, 12))).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(writeFailure.calls).toHaveLength(2);
+    expect(storageStore.get('backends:mal')).toEqual({ accessToken: 'at_fixture' });
+  });
+});

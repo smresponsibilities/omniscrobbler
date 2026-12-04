@@ -312,3 +312,74 @@ describe('DEF-015 resolver fan-out with Firefox consent', () => {
     expect(transport).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('CS-096A bounded transport delivery classification', () => {
+  afterEach(() => {
+    vi.doUnmock('wxt/browser');
+    vi.unstubAllEnvs();
+    vi.resetModules();
+    vi.useRealTimers();
+  });
+
+  it.each(['GET', 'POST', 'PATCH'] as const)(
+    'classifies a real guard deadline for %s without blind replay of writes',
+    async (method) => {
+      vi.stubEnv('BROWSER', 'chrome');
+      const event: ScrobbleEvent = {
+        id: 'timeout-fixture',
+        state: {
+          connectorId: 'fixture',
+          kind: 'movie',
+          rawTitle: 'Fixture',
+          url: 'https://example.com/watch',
+          progress: 1,
+          paused: false,
+          capturedAt: 1,
+        },
+        status: 'queued',
+        createdAt: 1,
+        attempts: 0,
+        delivered: {},
+        destinationIds: ['fixture'],
+      };
+      const store = new Map<string, unknown>([['queue', [event]], ['history', [event]]]);
+      vi.doMock('wxt/browser', () => ({ browser: { storage: fakeStorage(store) } }));
+      vi.resetModules();
+      const { drain, retryEvent } = await import('./queue');
+      const { consentFetch } = await import('./data-consent');
+      vi.useFakeTimers();
+      const transport = vi.fn(
+        (_url: string | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+          }),
+      );
+      const send = consentFetch('tracker', transport);
+      const backend: Backend = {
+        id: 'fixture',
+        supports: ['movie'],
+        isConnected: async () => true,
+        connect: async () => {},
+        disconnect: async () => {},
+        search: async () => [],
+        scrobble: () => send.withDelivery(async () => {
+          await send('https://example.com/fixture', { method });
+        }),
+      };
+      const run = drain([backend], 100000);
+      await vi.advanceTimersByTimeAsync(15001);
+      await run;
+      expect(transport).toHaveBeenCalledTimes(1);
+      const row = (store.get('queue') as ScrobbleEvent[])[0]!;
+      if (method === 'GET') {
+        expect(row.delivered.fixture).toBeUndefined();
+        expect(row.backendRetry?.fixture?.nextAttemptAt).toBeGreaterThan(100000);
+      } else {
+        expect(row.delivered.fixture).toBe('uncertain');
+        expect(await retryEvent(event.id)).toBe(false);
+        await drain([backend], 999999);
+        expect(transport).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
+});

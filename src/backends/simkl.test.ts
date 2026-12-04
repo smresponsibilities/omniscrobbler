@@ -380,3 +380,37 @@ describe('DEF-018 Simkl AUTH V2 contract-shape verification (mocked transport)',
     });
   });
 });
+
+describe('Simkl token concurrency (contract-shape verification)', () => {
+  it('uses a single refresh across separate adapter instances and then the rotated token', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, {
+        access_token: 'at_rotated',
+        refresh_token: 'rt_rotated',
+        expires_in: 604800,
+      }),
+      jsonResponse(200, []),
+      jsonResponse(200, []),
+    ]);
+    store.set('backends:simkl', {
+      accessToken: 'at_old',
+      refreshToken: 'rt_old',
+      expiresAt: deps.nowImpl() - 1,
+    });
+    await Promise.all([
+      createSimkl(deps).search('Fixture A', 'movie'),
+      createSimkl(deps).search('Fixture B', 'movie'),
+    ]);
+    expect(deps.calls.filter((call) => new URL(call.url).pathname === '/oauth2/token')).toHaveLength(1);
+    expect(deps.calls.slice(1).map((call) => new Headers(call.init.headers).get('authorization'))).toEqual([
+      'Bearer at_rotated',
+      'Bearer at_rotated',
+    ]);
+    expect(store.get('backends:simkl')).toMatchObject({ refreshToken: 'rt_rotated' });
+    for (const call of deps.calls) {
+      expect(call.init.redirect).toBe('error');
+      expect(call.init.credentials).toBe('omit');
+      expect(call.init.signal).toBeInstanceOf(AbortSignal);
+    }
+  });
+});

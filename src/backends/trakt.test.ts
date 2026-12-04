@@ -417,3 +417,46 @@ describe('DEF-020 Trakt contract-shape verification (mocked transport)', () => {
     expect(store.has('backends:trakt')).toBe(false);
   });
 });
+
+describe('Trakt token concurrency and cancellation (contract-shape verification)', () => {
+  it('serializes a single-use refresh across two adapter instances', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, { ...FIXTURES.refreshed, created_at: 1700000000, expires_in: 604800 }),
+      jsonResponse(200, []),
+      jsonResponse(200, []),
+    ]);
+    store.set('backends:trakt', {
+      accessToken: 'at_old',
+      refreshToken: 'rt_old',
+      expiresAt: deps.nowImpl() - 1,
+    });
+    await Promise.all([
+      createTrakt(deps).search('Fixture A', 'movie'),
+      createTrakt(deps).search('Fixture B', 'movie'),
+    ]);
+    expect(deps.calls.filter((call) => call.url === 'https://auth.trakt.tv/oauth/token')).toHaveLength(1);
+    expect(deps.calls.slice(1).map((call) => new Headers(call.init.headers).get('authorization'))).toEqual([
+      'Bearer at_2',
+      'Bearer at_2',
+    ]);
+    expect(store.get('backends:trakt')).toMatchObject({
+      refreshToken: 'rt_2',
+      expiresAt: (1700000000 + 604800) * 1000,
+    });
+  });
+
+  it('rejects a late successful device response after cancellation without storing tokens', async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn(async (url: string | URL) => {
+      if (String(url).endsWith('/device/code')) return jsonResponse(200, FIXTURES.deviceCode);
+      controller.abort();
+      return jsonResponse(200, FIXTURES.tokenSuccess);
+    });
+    await expect(createTrakt({ fetchImpl, sleepImpl: async () => {} }).connect(
+      () => {},
+      controller.signal,
+    )).rejects.toThrow(/abort/i);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(store.has('backends:trakt')).toBe(false);
+  });
+});
