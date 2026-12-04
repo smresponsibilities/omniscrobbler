@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { affectsLedger, LEDGER_CHANNEL, LEDGER_REVISION_KEY } from './ledger/revision';
 import type { ResolvedMedia, ScrobbleEvent, TrackerSession } from '../types';
 
 // ponytail: in-memory promise chain serialized per active key; settled chains are automatically
@@ -82,11 +83,36 @@ export function onLocalChange(
   handler: () => void,
   matchesKey?: (key: string) => boolean,
 ): () => void {
+  let lastRevision = 0;
+  const receiveRevision = (revision: unknown): boolean => {
+    if (!affectsLedger(matchesKey) || typeof revision !== 'number' ||
+        !Number.isSafeInteger(revision) || revision <= lastRevision) return false;
+    lastRevision = revision;
+    return true;
+  };
   const listener = (changes: Record<string, unknown>, area: string): void => {
-    if (area === 'local' && (!matchesKey || Object.keys(changes).some(matchesKey))) handler();
+    if (area !== 'local') return;
+    const hint = changes[LEDGER_REVISION_KEY] as { newValue?: unknown } | undefined;
+    const revised = receiveRevision(hint?.newValue);
+    if (revised || Object.keys(changes).some((key) => key !== LEDGER_REVISION_KEY && (!matchesKey || matchesKey(key)))) handler();
   };
   browser.storage.onChanged.addListener(listener);
-  return () => browser.storage.onChanged.removeListener(listener);
+  // Only extension pages subscribe; Node fixtures and content scripts do not open channels.
+  const channel =
+    typeof location !== 'undefined' &&
+    ['chrome-extension:', 'moz-extension:'].includes(location.protocol) &&
+    typeof BroadcastChannel !== 'undefined' && affectsLedger(matchesKey)
+      ? new BroadcastChannel(LEDGER_CHANNEL)
+      : undefined;
+  if (channel) {
+    channel.onmessage = (event) => {
+      if (receiveRevision(event.data?.revision)) handler();
+    };
+  }
+  return () => {
+    browser.storage.onChanged.removeListener(listener);
+    channel?.close();
+  };
 }
 
 export async function set<K extends string>(key: K, value: StorageValue<K>): Promise<void> {

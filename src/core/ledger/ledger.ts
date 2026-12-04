@@ -476,6 +476,63 @@ export class Ledger {
     });
   }
 
+  /** Import already-sanitized portable rows, never runnable jobs or volatile state. */
+  async importHistory(records: readonly ScrobbleEvent[]): Promise<number> {
+    const prepared = prepareMigration({ history: [...records] });
+    const result = await this.db.transact<{ added: number; revision: number } | null>(
+      MUTATION_STORES,
+      'readwrite',
+      (tx, finish) => {
+        const events = tx.objectStore('events');
+        const receipts = tx.objectStore('receipts');
+        const meta = tx.objectStore('meta');
+        const outcomes = new Map<string, LedgerReceipt[]>();
+        for (const receipt of prepared.receipts) {
+          const rows = outcomes.get(receipt.eventId) ?? [];
+          rows.push(receipt);
+          outcomes.set(receipt.eventId, rows);
+        }
+        let added = 0;
+        let index = 0;
+        const next = () => {
+          const row = prepared.events[index++];
+          if (!row) {
+            if (!added) {
+              finish(null);
+              return;
+            }
+            readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
+              const revision = (current?.value ?? 0) + 1;
+              meta.put({ key: 'revision', value: revision });
+              finish({ added, revision });
+            });
+            return;
+          }
+          readRequest(tx, events.get(row.id), (existing) => {
+            if (!existing) {
+              const { destinationIds: _targets, expandDestinations: _expand, undoUntil: _undo,
+                nextAttemptAt: _due, resolutionPending: _pending, ...portable } = row;
+              events.add({
+                ...portable,
+                status: row.status === 'queued' || row.status === 'needs-confirmation' ? 'pending' : row.status,
+              });
+              for (const receipt of outcomes.get(row.id) ?? []) receipts.add(receipt);
+              added++;
+            }
+            next();
+          });
+        };
+        readRequest(tx, meta.get('migrationVersion'), (marker) => {
+          if (marker?.value !== 1) throw new Error('Ledger migration not committed');
+          next();
+        });
+      },
+    );
+    if (!result) return 0;
+    await this.notify(result.revision);
+    return result.added;
+  }
+
   historyPage(limit = 100, before?: Cursor): Promise<ScrobbleEvent[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
       return Promise.reject(new RangeError('History page size must be 1–1000'));

@@ -28,12 +28,12 @@ function row(id: string, extra: Partial<ScrobbleEvent> = {}): ScrobbleEvent {
 let factory: IDBFactory;
 let db: LedgerDatabase;
 let ledger: Ledger;
-let publish: ReturnType<typeof vi.fn>;
+let publish: ReturnType<typeof vi.fn<(revision: number) => void>>;
 
 beforeEach(() => {
   factory = new IDBFactory();
   db = new LedgerDatabase(factory);
-  publish = vi.fn();
+  publish = vi.fn<(revision: number) => void>();
   ledger = new Ledger(db, publish);
 });
 
@@ -253,5 +253,38 @@ describe('CS-098 atomic delivery commands', () => {
     vi.restoreAllMocks();
     expect(await ledger.cancel('a')).toBe(false);
     expect(await ledger.recoverAbandonedClaim('a', 'trakt', 'one', 102)).toBe(true);
+  });
+});
+
+describe('CS-098 portable import and quota boundaries', () => {
+  it('imports portable history without active jobs, preserves local IDs and rolls back on quota fault', async () => {
+    const a = row('a', { status: 'sent', delivered: { trakt: 'ok' } });
+    await ledger.migrate(async () => ({ history: [a] }));
+    const imported = row('b', { status: 'queued', delivered: { trakt: 'inflight' }, destinationIds: ['trakt'], resolutionPending: true });
+    expect(await ledger.importHistory([row('a'), imported])).toBe(1);
+    expect(await ledger.importHistory([imported])).toBe(0);
+    expect(await ledger.dueJobs(1000)).toEqual([]);
+    expect(await ledger.historyPage()).toEqual([
+      expect.objectContaining({ id: 'b', status: 'pending', delivered: { trakt: 'uncertain' } }),
+      expect.objectContaining({ id: 'a', status: 'sent', delivered: { trakt: 'ok' } }),
+    ]);
+    const before = await ledger.historyPage();
+    const notified = publish.mock.calls.length;
+    const add = IDBObjectStore.prototype.add;
+    vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      if (this.name === 'events' && (value as ScrobbleEvent).id === 'quota') {
+        throw new DOMException('Injected quota fault', 'QuotaExceededError');
+      }
+      return add.call(this, value, key);
+    });
+    await expect(ledger.importHistory([row('first'), row('quota')])).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    expect(await ledger.historyPage()).toEqual(before);
+    expect(publish).toHaveBeenCalledTimes(notified);
+    vi.restoreAllMocks();
+    expect(await ledger.importHistory([row('first'), row('quota')])).toBe(2);
   });
 });
