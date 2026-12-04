@@ -110,7 +110,7 @@ export function prepareMigration(input: LegacyLedgerSnapshot) {
         outcome: value === 'inflight' ? 'uncertain' : value,
         outcomeAt: retry?.outcomeAt ?? retry?.claimedAt ?? event.createdAt,
         attempts: retry?.attempts ?? event.attempts,
-        ...(value === 'inflight' ? { lastError: INTERRUPTED } : {}),
+        lastError: value === 'inflight' ? INTERRUPTED : retry?.lastError,
       });
     }
   }
@@ -147,7 +147,9 @@ export function prepareMigration(input: LegacyLedgerSnapshot) {
     if (!row.destinationIds?.length || row.expandDestinations) {
       throw new Error('Unfrozen legacy queue destinations require explicit migration review');
     }
-    for (const backendId of new Set(row.destinationIds)) {
+    const destinations = [...new Set(row.destinationIds)];
+    const previousJobCount = jobs.length;
+    for (const backendId of destinations) {
       if (!validBackend(backendId)) throw new Error('Invalid legacy destination');
       if (receipts.has(JSON.stringify([id, backendId]))) continue;
       const retry = row.backendRetry?.[backendId];
@@ -161,11 +163,20 @@ export function prepareMigration(input: LegacyLedgerSnapshot) {
         outcomeAt: retry?.outcomeAt,
       });
     }
-    if (
-      !jobs.some((job) => job.eventId === id) &&
-      Object.values(event.delivered).includes('uncertain')
-    ) {
-      event.status = 'failed';
+    // A stale queue projection may survive after all delivery receipts committed.
+    // Terminal receipts must determine the migrated state, never create a phantom job.
+    if (jobs.length === previousJobCount) {
+      event.status = destinations.every((backendId) => event.delivered[backendId] === 'ok')
+        ? 'sent'
+        : 'failed';
+      event.nextAttemptAt = undefined;
+      event.undoUntil = undefined;
+      event.resolutionPending = false;
+      event.lastError =
+        event.status === 'sent'
+          ? undefined
+          : destinations.map((backendId) => event.backendRetry?.[backendId]?.lastError).find(Boolean) ??
+            event.lastError;
     }
   }
   const sessions = Object.entries(input.sessions ?? {}).map(([key, value]) => ({ ...value, key }));

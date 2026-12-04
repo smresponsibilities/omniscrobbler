@@ -1397,6 +1397,8 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
   pagination, retention without silent eviction and portable archives.
 - **Gate:** measured 10k/100k/1m scale, forced crash tests, validated restore and rollback.
   Minimal transaction substrate may be introduced under DEF-014 before completing E1.
+- **Verified partial:** native authority cutover, 1,115 tests and 9 Chromium scenarios at `369cd979`, real loopback quota rollback/recovery, isolated native worker migration interruption, and 10k/100k/1m indexed page latency. See [ledger verification](research/CS-098_LEDGER_CONTRACT.md).
+- **Open:** exact-head follow-up regressions, full extension migration interruption, large-history Stats and portable archive export, and privacy-safe legacy snapshot cleanup. Do not mark E1 complete or merge while these are unresolved.
 
 #### CS-097b (E2): Real-browser release verification
 

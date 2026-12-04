@@ -347,3 +347,38 @@ describe('CS-098 force-sync sibling deadlines', () => {
     expect(await ledger.claim('multi', 'trakt', 'early', 101, true)).toBe(false);
   });
 });
+
+describe('CS-098 stale queue migration', () => {
+  it('reconciles fully settled queue projections and preserves terminal error evidence', async () => {
+    const sent = row('sent', {
+      status: 'queued',
+      destinationIds: ['trakt'],
+      delivered: { trakt: 'ok' },
+      undoUntil: 1000,
+      nextAttemptAt: 1000,
+    });
+    const failed = row('failed', {
+      status: 'queued',
+      destinationIds: ['webhook'],
+      delivered: { webhook: 'failed' },
+      backendRetry: { webhook: { attempts: 2, outcomeAt: 500, lastError: 'HTTP 403' } },
+    });
+    await ledger.migrate(async () => ({ history: [sent, failed], queue: [sent, failed] }));
+    expect(await ledger.dueJobs(10000)).toEqual([]);
+    expect(await ledger.eventsByStatus('queued')).toEqual([]);
+    expect(await ledger.getEvent('sent')).toMatchObject({
+      status: 'sent',
+      delivered: { trakt: 'ok' },
+      undoUntil: undefined,
+      nextAttemptAt: undefined,
+    });
+    expect(await ledger.getEvent('failed')).toMatchObject({
+      status: 'failed',
+      lastError: 'HTTP 403',
+      backendRetry: { webhook: { attempts: 2, outcomeAt: 500, lastError: 'HTTP 403' } },
+    });
+    expect(await ledger.accountEvidence('webhook')).toEqual([
+      expect.objectContaining({ id: 'failed', lastError: 'HTTP 403' }),
+    ]);
+  });
+});

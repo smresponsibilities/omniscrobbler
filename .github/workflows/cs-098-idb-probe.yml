@@ -175,6 +175,57 @@ jobs:
                   assert.equal(legacy.some(row=>row.id==='app-import'),false);
                 } finally { await preferences.close(); }
               });
+              await check('CS-098 actual extension import rejects injected quota and rolls back every row', async () => {
+                const preferences=await ctx.newPage();
+                const now=Date.now();
+                const makeRow=id=>({
+                  id,createdAt:now,status:'pending',attempts:0,delivered:{},
+                  state:{connectorId:'generic-video',kind:'movie',url:'https://example.com/quota',
+                    rawTitle:id,progress:1,paused:false,capturedAt:now}
+                });
+                const backup={version:2,exportedAt:now,store:{history:[makeRow('quota-first'),makeRow('quota-second')]}};
+                const file={name:'quota.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(backup))};
+                const snapshot=()=>preferences.evaluate(async name=>{
+                  const db=await new Promise((resolve,reject)=>{const req=indexedDB.open(name);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+                  try {
+                    return await new Promise((resolve,reject)=>{
+                      const tx=db.transaction(['events','meta']);
+                      const events=tx.objectStore('events');
+                      const first=events.get('quota-first'),second=events.get('quota-second'),sentinel=events.get('app-import');
+                      const revision=tx.objectStore('meta').get('revision');
+                      tx.oncomplete=()=>resolve({first:first.result?.id,second:second.result?.id,sentinel:sentinel.result?.id,revision:revision.result?.value});
+                      tx.onabort=()=>reject(tx.error);
+                    });
+                  } finally {db.close();}
+                },name);
+                try {
+                  await preferences.goto(url+'/options.html#preferences');
+                  const before=await snapshot();
+                  assert.equal(before.sentinel,'app-import');
+                  await preferences.evaluate(()=>{
+                    const add=IDBObjectStore.prototype.add;
+                    globalThis.__cs098RestoreAdd=()=>{IDBObjectStore.prototype.add=add;};
+                    IDBObjectStore.prototype.add=function(value,...args){
+                      if(this.name==='events'&&value?.id==='quota-second')throw new DOMException('Injected extension quota','QuotaExceededError');
+                      return add.call(this,value,...args);
+                    };
+                  });
+                  await preferences.locator('input[type=file]').setInputFiles(file);
+                  assert.equal(await visible(preferences.getByText('Not enough storage to import this backup. Keep the original file.',{exact:true})),true);
+                  assert.deepEqual(await snapshot(),before);
+                  await preferences.evaluate(()=>globalThis.__cs098RestoreAdd());
+                  await preferences.locator('input[type=file]').setInputFiles(file);
+                  assert.equal(await visible(preferences.getByText(/Added 2 entries/)),true);
+                  const after=await snapshot();
+                  assert.equal(after.first,'quota-first');
+                  assert.equal(after.second,'quota-second');
+                  assert.equal(after.sentinel,before.sentinel);
+                  assert(after.revision>before.revision);
+                } finally {
+                  await preferences.evaluate(()=>globalThis.__cs098RestoreAdd?.()).catch(()=>{});
+                  await preferences.close();
+                }
+              });
               await check('CS-098 actual MV3 worker stop and restart preserves the application import', async () => {
                 const cdp=await ctx.newCDPSession(history);
                 const oldWorker=ctx.serviceWorkers()[0];
@@ -236,7 +287,7 @@ jobs:
                 assert.equal(await visible(reopened.getByText(title,{exact:true})),true);
               });
               console.log('BROWSER SUMMARY',green.length,red.length);
-              assert.equal(green.length,9);
+              assert.equal(green.length,10);
               assert.equal(red.length,0);
               assert(red.every(label => label.startsWith('CS-098')));
             } finally {
