@@ -8,7 +8,11 @@ const { store, failWrite } = vi.hoisted(() => ({
 
 vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: (await import('../test/fake-storage')).fakeStorage(store, { beforeSet: () => { if (failWrite.value !== undefined) throw failWrite.value; } }),
+    storage: (await import('../test/fake-storage')).fakeStorage(store, {
+      beforeSet: () => {
+        if (failWrite.value !== undefined) throw failWrite.value;
+      },
+    }),
   },
 }));
 

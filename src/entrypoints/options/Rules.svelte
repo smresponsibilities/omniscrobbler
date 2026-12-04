@@ -9,7 +9,12 @@ import {
   type RuleInput,
 } from '../../core/rules-editor';
 import { defaultRules, type CleanRule } from '../../core/resolver/clean';
-import { blocklist, formatList, parseList, saveBlocklist as persistBlocklist } from '../../core/blocklist';
+import {
+  blocklist,
+  formatList,
+  parseList,
+  saveBlocklist as persistBlocklist,
+} from '../../core/blocklist';
 import { get } from '../../core/storage';
 
 let rules = $state<CleanRule[]>([]);

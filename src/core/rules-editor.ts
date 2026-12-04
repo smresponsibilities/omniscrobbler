@@ -138,4 +138,3 @@ export async function moveRule(name: string, direction: number): Promise<void> {
 export async function effectiveRules(): Promise<CleanRule[]> {
   return [...defaultRules.map((rule) => ({ ...rule })), ...(await userRules())];
 }
-

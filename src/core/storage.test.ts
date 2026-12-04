@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScrobbleEvent } from '../types';
 
 const { store, localChangeListeners } = vi.hoisted(() => ({
@@ -8,7 +8,9 @@ const { store, localChangeListeners } = vi.hoisted(() => ({
 
 vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: (await import('../test/fake-storage')).fakeStorage(store, { listeners: localChangeListeners }),
+    storage: (await import('../test/fake-storage')).fakeStorage(store, {
+      listeners: localChangeListeners,
+    }),
   },
 }));
 
@@ -39,9 +41,12 @@ function event(id: string): ScrobbleEvent {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('navigator', {});
   store.clear();
   localChangeListeners.clear();
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('storage wrapper', () => {
   it('round-trips a value through set and get', async () => {
@@ -181,7 +186,11 @@ describe('Web Locks', () => {
         update('settings', (current) => ({ ...current, a: 1 })),
         update('settings', (current) => ({ ...current, b: 2 })),
       ]);
-      await expect(update('settings', () => { throw new Error('boom'); })).rejects.toThrow('boom');
+      await expect(
+        update('settings', () => {
+          throw new Error('boom');
+        }),
+      ).rejects.toThrow('boom');
       await update('settings', (current) => ({ ...current, c: 3 }));
       expect(await get('settings')).toEqual({ a: 1, b: 2, c: 3 });
       expect(request).toHaveBeenCalledTimes(4);

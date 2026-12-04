@@ -19,7 +19,12 @@ describe('concurrent settings writers', () => {
   it('preserves all five sibling fields and unrelated settings', async () => {
     await browser.storage.local.set({ settings: { unrelated: 'keep' } });
     const blocklist = { titles: ['Trailer'], sites: ['example.com'] };
-    const thresholds = { videoThreshold: 0.75, minDurationSeconds: 60, readingThreshold: 0.9, readingDwellSeconds: 30 };
+    const thresholds = {
+      videoThreshold: 0.75,
+      minDurationSeconds: 60,
+      readingThreshold: 0.9,
+      readingDwellSeconds: 30,
+    };
     const llm = { enabled: false, baseUrl: 'https://example.com/v1', model: 'fixture', apiKey: '' };
     await Promise.all([
       saveRule({ name: 'one', source: '1080p' }),
@@ -29,8 +34,12 @@ describe('concurrent settings writers', () => {
       saveLlmSettings(llm),
     ]);
     expect(await get('settings')).toMatchObject({
-      unrelated: 'keep', cleanupRules: [{ name: 'one' }],
-      logger: { enabled: true }, blocklist, thresholds, llm,
+      unrelated: 'keep',
+      cleanupRules: [{ name: 'one' }],
+      logger: { enabled: true },
+      blocklist,
+      thresholds,
+      llm,
     });
   });
 

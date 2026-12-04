@@ -23,7 +23,8 @@ export function fakeStorage(
       async get(keys?: Keys): Promise<Record<string, unknown>> {
         if (keys == null) return structuredClone(Object.fromEntries(store));
         const defaults = typeof keys === 'object' && !Array.isArray(keys) ? keys : {};
-        const names = typeof keys === 'string' ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys);
+        const names =
+          typeof keys === 'string' ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys);
         return structuredClone(
           Object.fromEntries(
             names
@@ -39,7 +40,8 @@ export function fakeStorage(
         for (const [key, value] of Object.entries(values)) {
           const old = store.has(key) ? { oldValue: store.get(key) } : {};
           Object.defineProperty(changes, key, {
-            value: { ...old, newValue: value }, enumerable: true,
+            value: { ...old, newValue: value },
+            enumerable: true,
           });
           store.set(key, value);
         }
@@ -50,7 +52,8 @@ export function fakeStorage(
         for (const key of typeof keys === 'string' ? [keys] : keys) {
           if (!store.has(key)) continue;
           Object.defineProperty(changes, key, {
-            value: { oldValue: store.get(key) }, enumerable: true,
+            value: { oldValue: store.get(key) },
+            enumerable: true,
           });
           store.delete(key);
         }
@@ -67,8 +70,12 @@ export function fakeStorage(
     sync: storageArea(new Map(), 'sync'),
     session: storageArea(options.session ?? new Map(), 'session'),
     onChanged: {
-      addListener: (listener: Listener) => { listeners.add(listener); },
-      removeListener: (listener: Listener) => { listeners.delete(listener); },
+      addListener: (listener: Listener) => {
+        listeners.add(listener);
+      },
+      removeListener: (listener: Listener) => {
+        listeners.delete(listener);
+      },
       hasListener: (listener: Listener) => listeners.has(listener),
     },
   };

@@ -12,7 +12,8 @@ describe('serialized storage fake', () => {
     (result.a as typeof original).nested.count = 20;
     expect(await storage.local.get(['a', 'missing'])).toEqual({ a: { nested: { count: 1 } } });
     expect(await storage.local.get({ a: null, missing: 3 })).toEqual({
-      a: { nested: { count: 1 } }, missing: 3,
+      a: { nested: { count: 1 } },
+      missing: 3,
     });
     expect(await storage.local.get(null)).toEqual(await storage.local.get());
   });

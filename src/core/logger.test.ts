@@ -7,7 +7,9 @@ const { localStore, sessionStore } = vi.hoisted(() => ({
 
 vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: (await import('../test/fake-storage')).fakeStorage(localStore, { session: sessionStore }),
+    storage: (await import('../test/fake-storage')).fakeStorage(localStore, {
+      session: sessionStore,
+    }),
   },
 }));
 
