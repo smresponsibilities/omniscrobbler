@@ -1,11 +1,13 @@
 import { get, set, withStorageLock } from '../core/storage';
 import { browser } from 'wxt/browser';
 import { HttpError } from '../core/queue';
+import { accountIdentityFor } from '../core/account-identity';
 
 export type OAuthTokens = {
   accessToken: string;
   refreshToken?: string;
   expiresAt?: number;
+  accountId?: string;
 };
 
 export function connected(tokens: OAuthTokens | undefined, now: number): boolean {
@@ -66,6 +68,8 @@ export function tokenLifecycle(
         }
         throw error;
       }
+      const accountId = await accountIdentityFor(current);
+      result = { ...result, accountId };
       await save(result);
     });
     return result!;

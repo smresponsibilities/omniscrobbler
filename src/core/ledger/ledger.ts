@@ -4,6 +4,7 @@ import { LedgerDatabase, readRequest, scan } from './database';
 export interface LedgerJob {
   eventId: string;
   backendId: string;
+  accountId?: string;
   status: 'pending' | 'inflight';
   nextAttemptAt: number;
   attempts: number;
@@ -16,6 +17,7 @@ export interface LedgerJob {
 export interface LedgerReceipt {
   eventId: string;
   backendId: string;
+  accountId?: string;
   outcome: 'ok' | 'failed' | 'uncertain';
   outcomeAt: number;
   attempts: number;
@@ -324,7 +326,11 @@ export class Ledger {
   enqueue(
     event: ScrobbleEvent,
     now: number,
-    options: { requireConfirmation?: boolean; requirePending?: boolean } = {},
+    options: {
+      requireConfirmation?: boolean;
+      requirePending?: boolean;
+      accountIds?: Readonly<Record<string, string>>;
+    } = {},
   ): Promise<boolean> {
     if (
       !validEvent(event) ||
@@ -335,6 +341,9 @@ export class Ledger {
     ) {
       return Promise.reject(new Error('Invalid frozen destination intent'));
     }
+    const accountIds = { ...options.accountIds };
+    if (Object.values(accountIds).some((id) => typeof id !== 'string' || !id.trim()))
+      return Promise.reject(new Error('Invalid destination account identity'));
     return this.mutate(event.id, (prior) => {
       if (
         !prior.event ||
@@ -370,6 +379,7 @@ export class Ledger {
         jobs: next.destinationIds!.map((backendId) => ({
           eventId: event.id,
           backendId,
+          ...(accountIds[backendId] ? { accountId: accountIds[backendId] } : {}),
           status: 'pending',
           nextAttemptAt: next.nextAttemptAt!,
           attempts: 0,
@@ -385,6 +395,7 @@ export class Ledger {
     token: string,
     now: number,
     force = false,
+    expectedAccountId?: string,
   ): Promise<boolean> {
     if (!validBackend(backendId) || !token || !Number.isSafeInteger(now) || now < 0) {
       return Promise.reject(new Error('Invalid delivery claim'));
@@ -397,6 +408,7 @@ export class Ledger {
         prior.event.status !== 'queued' ||
         !job ||
         job.status !== 'pending' ||
+        job.accountId !== expectedAccountId ||
         (job.nextAttemptAt > now &&
           !(force && job.attempts === 0 && job.nextAttemptAt <= (prior.event.undoUntil ?? 0))) ||
         prior.receipts.some((row) => row.backendId === backendId)
@@ -468,6 +480,7 @@ export class Ledger {
         jobs.push({
           eventId: id,
           backendId,
+          ...(job.accountId ? { accountId: job.accountId } : {}),
           status: 'pending',
           attempts: Math.max(0, job.attempts - (result.restoreAttempt ? 1 : 0)),
           nextAttemptAt: result.nextAttemptAt,
@@ -485,6 +498,7 @@ export class Ledger {
         receipts.push({
           eventId: id,
           backendId,
+          ...(job.accountId ? { accountId: job.accountId } : {}),
           outcome: result.outcome,
           outcomeAt: result.outcomeAt,
           attempts: job.attempts,

@@ -4,6 +4,11 @@ import { BeforeMediaMutationError, ConsentRequiredError, hasDataConsent } from '
 import { blocklist, eventBlocked } from './blocklist';
 import { get, update, withStorageLock } from './storage';
 import type { Backend, ScrobbleEvent } from '../types';
+import type { CapabilityDestination } from '../backends/destination-contract';
+import { executeDestination, type SdkAccount } from '../backends/sdk-executor';
+import { validateEndpointUrl } from './net';
+import { accountIdentityFor } from './account-identity';
+import { legacyConsentFeature } from '../backends/destination-registration';
 
 /**
  * HTTP failure a backend adapter raises so the queue can classify it: 429 honours
@@ -133,7 +138,10 @@ export async function enqueue(
     )
       return undefined;
     const next = { ...event, undoUntil, nextAttemptAt: undoUntil };
-    if (!(await ledger.enqueue(next, Date.now(), { requireConfirmation, requirePending })))
+    const accountIds = await enqueueAccountIds(event.destinationIds);
+    if (
+      !(await ledger.enqueue(next, Date.now(), { requireConfirmation, requirePending, accountIds }))
+    )
       return undefined;
     return ledger.getEvent(event.id);
   }
@@ -318,6 +326,160 @@ export async function drain(
   }
 }
 
+/** A partially declared SDK adapter must never fall through to the legacy transport. */
+function declaresSdk(backend: Backend): boolean {
+  return 'capabilities' in backend || 'boundary' in backend || 'encode' in backend;
+}
+
+function sdkAdapter(backend: Backend): CapabilityDestination | undefined {
+  const candidate = backend as Partial<CapabilityDestination>;
+  const caps = candidate.capabilities;
+  const boundary = candidate.boundary;
+  if (
+    !caps ||
+    caps.availability !== 'active' ||
+    !['active', 'disabled'].includes(caps.connectionAvailability) ||
+    !['tracker', 'webhook'].includes(caps.consentFeature) ||
+    !['fixed', 'configured'].includes(caps.endpointKind) ||
+    ![
+      'none',
+      'oauth-device',
+      'oauth-redirect',
+      'api-token',
+      'userkey-digest',
+      'secret-url',
+      'custom-headers',
+    ].includes(caps.authMode) ||
+    ![
+      'disabled',
+      'device-code',
+      'oauth-redirect',
+      'personal-access-token',
+      'instance-oauth',
+      'instance-api-token',
+      'kosync-userkey',
+      'webhook-config',
+      'secret-endpoint',
+    ].includes(caps.uiAuthKind) ||
+    typeof caps.supportsHighWater !== 'boolean' ||
+    typeof caps.supportsIdempotencyKey !== 'boolean' ||
+    typeof caps.needsResolution !== 'boolean' ||
+    typeof caps.selfHosted !== 'boolean' ||
+    !Number.isSafeInteger(caps.maxBatchSize) ||
+    caps.maxBatchSize < 1 ||
+    caps.errorTaxonomy?.preflightNetwork !== 'retry' ||
+    caps.errorTaxonomy?.ambiguousMutation !== 'uncertain' ||
+    caps.errorTaxonomy?.capacity !== 'paused' ||
+    caps.errorTaxonomy?.authentication !== 'paused' ||
+    caps.errorTaxonomy?.invalidPayload !== 'failed' ||
+    typeof boundary?.deliver !== 'function' ||
+    typeof boundary.classifyFailure !== 'function' ||
+    (boundary.preflight !== undefined && typeof boundary.preflight !== 'function')
+  )
+    return undefined;
+  return backend as CapabilityDestination;
+}
+
+function nonempty(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/** Canonical credential/config snapshot for legacy adapters until they gain explicit generations.
+ * A refresh or config change may conservatively pause these jobs; never rebind them implicitly.
+ */
+async function accountIdentity(backendId: string): Promise<string | undefined> {
+  return accountIdentityFor(await get(`backends:${backendId}`));
+}
+
+async function enqueueAccountIds(ids: readonly string[]): Promise<Record<string, string>> {
+  const bindings: Array<[string, string]> = [];
+  for (const id of new Set(ids)) {
+    const accountId = await accountIdentity(id);
+    if (accountId) bindings.push([id, accountId]);
+  }
+  return Object.fromEntries(bindings);
+}
+
+async function boundAccountMatches(job: LedgerJob): Promise<boolean> {
+  // Unbound legacy jobs retain compatibility only with unmigrated adapters.
+  // The SDK gate below always rejects them.
+  if (!job.accountId) return true;
+  try {
+    return (await accountIdentity(job.backendId)) === job.accountId;
+  } catch {
+    return false;
+  }
+}
+
+/** Read the approved configuration and enforce the original durable account binding. */
+async function universalPreflight(
+  adapter: CapabilityDestination,
+  job: LedgerJob,
+  event: ScrobbleEvent,
+): Promise<SdkAccount | undefined> {
+  const caps = adapter.capabilities;
+  try {
+    if (
+      !sdkAdapter(adapter) ||
+      !adapter.supports.includes(event.state.kind) ||
+      (caps.needsResolution && (!event.resolved || event.resolved.kind !== event.state.kind)) ||
+      !(await hasDataConsent(caps.consentFeature)) ||
+      eventBlocked(event, await blocklist())
+    )
+      return undefined;
+    const config = await get(`backends:${adapter.id}`);
+    const accountId = await accountIdentityFor(config);
+    if (!config || !accountId || job.accountId !== accountId) return undefined;
+    const raw =
+      caps.endpointKind === 'fixed' ? adapter.fixedEndpoint : (config.url ?? config.instanceUrl);
+    if (!nonempty(raw)) return undefined;
+    const endpoint = validateEndpointUrl(raw, {
+      allowLocalNetwork: caps.endpointKind === 'configured' && config.allowLocalNetwork === true,
+    }).href;
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint));
+    const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('');
+    if (
+      (config.approvedEndpointFingerprint !== undefined &&
+        config.approvedEndpointFingerprint !== fingerprint) ||
+      (caps.endpointKind === 'configured' &&
+        nonempty(config.accountId) &&
+        config.approvedEndpointFingerprint !== fingerprint)
+    )
+      return undefined;
+    if (!(await adapter.isConnected())) return undefined;
+    const headers = new Headers();
+    if (['oauth-device', 'oauth-redirect', 'api-token'].includes(caps.authMode)) {
+      const token = config.accessToken ?? config.token;
+      if (!nonempty(token)) return undefined;
+      headers.set('Authorization', `Bearer ${token}`);
+    } else if (caps.authMode === 'userkey-digest') {
+      if (!nonempty(config.username) || !nonempty(config.userkey)) return undefined;
+      if (!/^[a-f0-9]{32}$/i.test(config.userkey)) return undefined;
+      headers.set('x-auth-user', config.username);
+      headers.set('x-auth-key', config.userkey);
+    } else if (caps.authMode === 'custom-headers' && config.headers !== undefined) {
+      if (!config.headers || typeof config.headers !== 'object' || Array.isArray(config.headers))
+        return undefined;
+      for (const [name, value] of Object.entries(config.headers)) {
+        if (typeof value !== 'string' || /^(cookie|host|content-length|proxy-)/i.test(name))
+          return undefined;
+        headers.set(name, value);
+      }
+    }
+    return {
+      accountId,
+      endpoint,
+      headers: Object.fromEntries(headers.entries()),
+      refreshToken: nonempty(config.refreshToken) ? config.refreshToken : undefined,
+      allowLocalNetwork: caps.endpointKind === 'configured' && config.allowLocalNetwork === true,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 /** Native delivery owner: only committed claims can cross the adapter boundary. */
 async function drainLedger(
   ledger: Ledger,
@@ -356,15 +518,61 @@ async function drainLedger(
       if (
         !row ||
         !backend.supports.includes(row.state.kind) ||
-        eventBlocked(row, await blocklist()) ||
-        !(await hasDataConsent(backend.id === 'webhook' ? 'webhook' : 'tracker'))
+        eventBlocked(row, await blocklist())
       )
         continue;
+      const sdk = declaresSdk(backend) ? sdkAdapter(backend) : undefined;
+      if (declaresSdk(backend) && !sdk) continue;
+      const account = sdk ? await universalPreflight(sdk, job, row) : undefined;
+      if (sdk && !account) continue;
+      if (!sdk && !(await boundAccountMatches(job))) continue;
+      // The old route remains only for adapters not yet migrated in Slice 3.
+      if (!sdk && !(await hasDataConsent(legacyConsentFeature(backend.id)))) continue;
       const now = time();
       const token = crypto.randomUUID();
-      if (!(await ledger.claim(row.id, backend.id, token, now, force))) continue;
+      if (!(await ledger.claim(row.id, backend.id, token, now, force, job.accountId))) continue;
       const claimed = await ledger.getEvent(row.id);
       if (!claimed) continue;
+      if (sdk && account) {
+        const outcome = await executeDestination(sdk, claimed, account, async () =>
+          universalPreflight(sdk, job, claimed),
+        );
+        const at = time();
+        if (outcome.outcome === 'ok') {
+          await ledger.settle(row.id, sdk.id, token, { outcome: 'ok', outcomeAt: at });
+        } else if (
+          outcome.outcome === 'paused' ||
+          (outcome.outcome === 'retry' && job.attempts + 1 < MAX_ATTEMPTS)
+        ) {
+          await ledger.settle(row.id, sdk.id, token, {
+            outcome: 'retry',
+            outcomeAt: at,
+            nextAttemptAt: outcome.restoreAttempt
+              ? at
+              : at + backoffMinutes(job.attempts + 1) * MINUTE_MS,
+            restoreAttempt: outcome.restoreAttempt,
+            lastError: outcome.message,
+          });
+        } else {
+          await ledger.settle(row.id, sdk.id, token, {
+            outcome: outcome.outcome === 'uncertain' ? 'uncertain' : 'failed',
+            outcomeAt: at,
+            lastError: outcome.message,
+          });
+        }
+        continue;
+      }
+      if (!(await boundAccountMatches(job))) {
+        const at = time();
+        await ledger.settle(row.id, backend.id, token, {
+          outcome: 'retry',
+          outcomeAt: at,
+          nextAttemptAt: at,
+          restoreAttempt: true,
+          lastError: 'Delivery account changed',
+        });
+        continue;
+      }
       let error: unknown;
       let ok = false;
       try {
@@ -442,7 +650,7 @@ async function drainLedger(
           lastError: INTERRUPTED,
         });
       }
-      if (auth && !disconnected.has(backend.id)) {
+      if (auth && !disconnected.has(backend.id) && (await boundAccountMatches(job))) {
         disconnected.add(backend.id);
         await backend.disconnect().catch(() => {});
       }
@@ -529,9 +737,10 @@ async function drainOwned(
   for (const [id, targetIds] of targets) {
     for (const backendId of targetIds) {
       const backend = candidates.find((b) => b.id === backendId);
-      if (!backend) continue;
+      // The storage-only compatibility path cannot prove a durable SDK account binding.
+      if (!backend || declaresSdk(backend)) continue;
       const now = time();
-      const consent = backendId === 'webhook' ? 'webhook' : 'tracker';
+      const consent = legacyConsentFeature(backendId);
       if (!(await hasDataConsent(consent))) continue;
       let claimed: ScrobbleEvent | undefined;
       await withQueueState(async () => {
