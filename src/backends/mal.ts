@@ -1,22 +1,14 @@
 import { consentFetch, requireDataConsent } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { appConfig } from '../../app.config';
-import { get, set, update } from '../core/storage';
-import { HttpError } from '../core/queue';
+import { withStorageLock } from '../core/storage';
+import { HttpError, parseRetryAfter } from '../core/queue';
 import { generateCodeVerifier, randomState } from '../core/pkce';
+import { connected, tokenLifecycle, tokenResponse } from './token-lifecycle';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
-const BASE = 'https://myanimelist.net';
-const TOKEN_KEY = 'backends:mal';
-const PROGRESS_KEY = 'backends:mal:progress';
-
-// A type alias rather than an interface: only object literal type aliases get the implicit
-// index signature that `browser.storage.local`'s JSON payload type requires.
-type MalTokens = {
-  accessToken: string;
-  refreshToken?: string;
-  expiresAt?: number;
-};
+const AUTH = 'https://myanimelist.net/v1/oauth2';
+const BASE = 'https://api.myanimelist.net/v2';
 
 interface MalDeps {
   launchWebAuthFlowImpl: (options: { url: string; interactive: boolean }) => Promise<string>;
@@ -25,203 +17,103 @@ interface MalDeps {
   generateState?: () => string;
 }
 
-/** Persisted progress per media ID; never sends a lower value than what MAL already has. */
-async function highestSent(mediaId: number): Promise<number> {
-  const store = await get(PROGRESS_KEY);
-  return store?.[mediaId] ?? 0;
+function check(response: Response): void {
+  if (!response.ok) throw new HttpError(response.status, 'MAL request failed', parseRetryAfter(response.headers.get('Retry-After')));
 }
 
-async function recordSent(mediaId: number, progress: number): Promise<void> {
-  await update(PROGRESS_KEY, (current) => ({
-    ...current,
-    [mediaId]: Math.max(current?.[mediaId] ?? 0, progress),
-  }));
-}
-
-/**
- * Creates a MyAnimeList backend adapter.
- * MyAnimeList uses PKCE (Proof Key for Code Exchange) authentication.
- * The code_verifier equals the code_challenge (no SHA-256 step).
- */
+/** Provisional contract: corroborated MAL v2 schema, official retrieval outstanding. */
 export function createMal(deps: Partial<MalDeps> = {}) {
-  const doFetch = consentFetch('tracker', deps.fetchImpl);
+  const send = consentFetch('tracker', deps.fetchImpl);
   const now = deps.nowImpl ?? Date.now;
-  const launchFlow =
-    deps.launchWebAuthFlowImpl ?? ((options) => browser.identity.launchWebAuthFlow(options));
-
-  async function tokens(): Promise<MalTokens | undefined> {
-    return (await get(TOKEN_KEY)) as MalTokens | undefined;
+  const launch = deps.launchWebAuthFlowImpl ?? ((options) => browser.identity.launchWebAuthFlow(options));
+  async function exchange(form: Record<string, string>) {
+    const { response, body } = await send.json(AUTH + '/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ ...form, client_id: appConfig.clients.mal.clientId }),
+    }, true);
+    check(response);
+    return body;
   }
-
+  const tokens = tokenLifecycle('backends:mal', now, async (current) =>
+    tokenResponse(await exchange({ grant_type: 'refresh_token', refresh_token: current.refreshToken! }), now(), current),
+  );
   return {
     id: 'mal',
     supports: ['anime', 'manga'] as MediaKind[],
-
-    async isConnected(): Promise<boolean> {
-      const t = await tokens();
-      return t !== undefined && (t.expiresAt === undefined || t.expiresAt > now());
-    },
-
-    async connect(): Promise<void> {
-      const redirectUri = browser.identity.getRedirectURL();
+    async isConnected() { return connected(await tokens.read(), now()); },
+    async connect() {
+      const redirect = browser.identity.getRedirectURL();
       const verifier = generateCodeVerifier();
-      // MyAnimeList uses plain PKCE: code_challenge === code_verifier (no SHA-256)
       const state = deps.generateState?.() ?? randomState();
-
-      const authorizeUrl =
-        `https://myanimelist.net/oauth/authorize` +
-        `?client_id=${encodeURIComponent(appConfig.clients.mal.clientId)}` +
-        `&response_type=code` +
-        `&redirect_uri=${encodeURIComponent(redirectUri)}` +
-        `&code_challenge=${encodeURIComponent(verifier)}` +
-        `&code_challenge_method=plain` +
-        `&state=${encodeURIComponent(state)}`;
-
+      const url = new URL(AUTH + '/authorize');
+      url.search = new URLSearchParams({
+        client_id: appConfig.clients.mal.clientId, response_type: 'code',
+        redirect_uri: redirect, code_challenge: verifier, code_challenge_method: 'plain', state,
+      }).toString();
       await requireDataConsent('tracker');
-      const finalUrl = await launchFlow({ url: authorizeUrl, interactive: true });
-      // launchWebAuthFlow resolves with undefined when the user closes the window.
-      if (!finalUrl) throw new Error('Authorization was cancelled before it completed.');
-      const url = new URL(finalUrl);
-      const code = url.searchParams.get('code');
-      const returnedState = url.searchParams.get('state');
-      if (!code || returnedState !== state) throw new Error('authorization did not return a code');
-
-      const response = await doFetch(`${BASE}/oauth/token`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code,
-          client_id: appConfig.clients.mal.clientId,
-          grant_type: 'authorization_code',
-          code_verifier: verifier,
-        }),
-      });
-      if (!response.ok) throw new HttpError(response.status, 'token exchange failed');
-      const body = (await response.json()) as {
-        access_token: string;
-        refresh_token?: string;
-        expires_in?: number;
-      };
-      await set(TOKEN_KEY, {
-        accessToken: body.access_token,
-        refreshToken: body.refresh_token,
-        expiresAt: body.expires_in ? now() + body.expires_in * 1000 : undefined,
-      });
+      const final = await launch({ url: url.href, interactive: true });
+      if (!final) throw new Error('Authorization cancelled');
+      const callback = new URL(final);
+      const expected = new URL(redirect);
+      const code = callback.searchParams.get('code');
+      if (callback.origin !== expected.origin || callback.pathname !== expected.pathname || !code || callback.searchParams.get('state') !== state) {
+        throw new Error('Invalid authorization callback');
+      }
+      await tokens.save(tokenResponse(await exchange({ code, grant_type: 'authorization_code', code_verifier: verifier, redirect_uri: redirect }), now()));
     },
-
-    async disconnect(): Promise<void> {
-      await browser.storage.local.remove(TOKEN_KEY);
-      await browser.storage.local.remove(PROGRESS_KEY);
+    async disconnect() {
+      await tokens.clear();
+      await browser.storage.local.remove('backends:mal:progress');
     },
-
     async search(query: string, kind: MediaKind): Promise<ResolvedMedia[]> {
       if (kind !== 'anime' && kind !== 'manga') return [];
-      const type = kind;
-      const url = new URL(`/v2/${type}`, BASE);
+      const url = new URL(BASE + '/' + kind);
       url.searchParams.set('q', query);
-      const t = await tokens();
-      const response = await doFetch(url.toString(), {
-        headers: {
-          'Content-Type': 'application/json',
-          ...(t?.accessToken ? { Authorization: `Bearer ${t.accessToken}` } : {}),
-        },
-      });
-      if (!response.ok) return [];
-      const body = (await response.json()) as {
-        data?: Array<{
-          id: number;
-          title: { user_preferred: string };
-          episodes?: number;
-          chapters?: number;
-        }>;
-      };
-      return (body.data ?? []).map((item) => ({
-        kind,
-        title: item.title.user_preferred,
-        year: undefined,
-        ids: { mal: item.id },
-        confidence: 0.8,
-        source: 'search' as const,
-      }));
-    },
-
-    async scrobble(event: ScrobbleEvent): Promise<void> {
-      return doFetch.withDelivery(async () => {
-        const t = await this.authed();
-        const kind = event.state.kind;
-        const mediaId = event.resolved?.ids.mal;
-        if (typeof mediaId !== 'number') throw new HttpError(400, 'event has no MAL id');
-
-        const progress =
-          kind === 'anime'
-            ? (event.state.episode ?? Math.round(event.state.progress * 100))
-            : (event.state.chapter ?? Math.round(event.state.progress * 100));
-
-        const current = await highestSent(mediaId);
-        if (current >= progress) return;
-
-        const path =
-          kind === 'anime'
-            ? `/v2/anime/${mediaId}/my_list_status`
-            : `/v2/manga/${mediaId}/my_list_status`;
-        const body =
-          kind === 'anime' ? { num_watched_episodes: progress } : { num_chapters_read: progress };
-
-        const response = await doFetch(`${BASE}${path}`, {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${t.accessToken}`,
-          },
-          body: JSON.stringify(body),
-        });
-
-        if (response.status === 401) {
-          await browser.storage.local.remove(TOKEN_KEY);
-          throw new HttpError(401, 'token expired or revoked');
-        }
-        if (!response.ok)
-          throw new HttpError(response.status, `history add failed: ${response.status}`);
-
-        await recordSent(mediaId, progress);
-      });
-    },
-
-    async authed(): Promise<MalTokens> {
-      const t = await tokens();
-      if (!t) throw new HttpError(401, 'not connected');
-      if (t.expiresAt && t.expiresAt <= now()) {
-        if (!t.refreshToken) throw new HttpError(401, 'token expired');
-        return this.refreshToken(t.refreshToken);
+      url.searchParams.set('fields', 'alternative_titles,start_date,num_episodes,num_chapters');
+      const auth = await tokens.authorize();
+      const { response, body } = await send.json(url.href, { headers: { Authorization: `Bearer ${auth.accessToken}` } });
+      check(response);
+      const data = (body as { data?: unknown[] } | undefined)?.data;
+      if (!Array.isArray(data)) throw new Error('Invalid MAL search response');
+      const rows: ResolvedMedia[] = [];
+      for (const entry of data) {
+        const node = (entry as { node?: { id?: number; title?: string; start_date?: string; alternative_titles?: { en?: string; ja?: string; synonyms?: string[] } } }).node;
+        if (!node || typeof node.id !== 'number' || typeof node.title !== 'string') continue;
+        const alt = node.alternative_titles;
+        rows.push({ kind, title: node.title, ids: { mal: node.id }, year: /^\d{4}/.test(node.start_date ?? '') ? Number(node.start_date!.slice(0, 4)) : undefined,
+          synonyms: [alt?.en, alt?.ja, ...(alt?.synonyms ?? [])].filter((value): value is string => typeof value === 'string' && !!value),
+          confidence: 0.8, source: 'search' });
       }
-      return t;
+      return rows;
     },
-
-    async refreshToken(refreshToken: string): Promise<MalTokens> {
-      const response = await doFetch(`${BASE}/oauth/token`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          client_id: appConfig.clients.mal.clientId,
-          grant_type: 'refresh_token',
-          refresh_token: refreshToken,
-        }),
+    async scrobble(event: ScrobbleEvent) {
+      return send.withDelivery(async () => {
+        const { kind, episode, chapter } = event.state;
+        const id = event.resolved?.ids.mal;
+        const progress = kind === 'anime' ? episode : chapter;
+        if ((kind !== 'anime' && kind !== 'manga') || typeof id !== 'number' || !Number.isInteger(id) || id <= 0 ||
+            !Number.isInteger(progress) || (progress ?? 0) <= 0) throw new HttpError(400, 'Missing valid MAL identity or unit');
+        await withStorageLock('mal-progress:' + kind + ':' + id, async () => {
+          const auth = await tokens.authorize();
+          const headers = { Authorization: `Bearer ${auth.accessToken}` };
+          const path = BASE + '/' + kind + '/' + id;
+          const read = await send.json(path + '?fields=my_list_status', { headers });
+          check(read.response);
+          const record = read.body as { my_list_status?: Record<string, unknown> | null } | undefined;
+          if (!record || typeof record !== 'object') throw new Error('Invalid MAL high-water response');
+          const field = kind === 'anime' ? 'num_episodes_watched' : 'num_chapters_read';
+          const remote = record.my_list_status == null ? 0 : record.my_list_status[field];
+          if (typeof remote !== 'number' || !Number.isInteger(remote) || remote < 0) throw new Error('Invalid MAL progress response');
+          if (remote >= progress!) return;
+          const write = await send.json(path + '/my_list_status', {
+            method: 'PATCH',
+            headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ [kind === 'anime' ? 'num_watched_episodes' : 'num_chapters_read']: String(progress) }),
+          });
+          check(write.response);
+        });
       });
-      if (!response.ok) throw new HttpError(response.status, 'token refresh failed');
-      const body = (await response.json()) as {
-        access_token: string;
-        refresh_token?: string;
-        expires_in?: number;
-      };
-      const newTokens: MalTokens = {
-        accessToken: body.access_token,
-        refreshToken: body.refresh_token ?? refreshToken,
-        expiresAt: body.expires_in ? now() + body.expires_in * 1000 : undefined,
-      };
-      await set(TOKEN_KEY, newTokens);
-      return newTokens;
     },
   };
 }
-
-export const mal: Backend = createMal({});
+export const mal: Backend = createMal();
