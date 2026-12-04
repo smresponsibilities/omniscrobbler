@@ -1471,6 +1471,10 @@ permanent CI, independent verification, and an authorized merge.
   Certify real loopback Retry Once and Reading, Anime, Ryot CE and KOSync parity on
   Chromium and Firefox. Preserve all 1,395 baseline tests and 14 browser journeys.
 
+- **Status:** Automated implementation certified; draft PR #35 awaits post-cleanup CI and authorized squash merge. Native OS process-kill reclamation remains manual.
+- Exact certified implementation HEAD `8676324e04389c8c9f4c3c09e3fce813df1d6a15`: [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096601), [independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096586), [release audit](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096481), [real-browser journeys](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096477), [Trakt Accounts](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096590). All five workflows passed. Permanent CI verified Prettier, Oxlint (0 errors, 3 existing warnings), type checking (0 errors/warnings), 1,425/1,425 tests across 89 files, both production builds, and web-ext lint (0 errors/notices, 1 existing reviewed compiler warning). Independent verification separately certified 1,395 baseline and 30 CS-104 tests (8 scratch, 12 archive, 10 diagnostics). Source diff inspection against the base found no added application HTML sink or literal or escaped noncharacter sentinel.
+- Chromium 9/9 and Firefox 6/6 logged journey groups, including both browsers' Hardcover, AniList, KOSync, Ryot CE, Webhook, live single retry and multipart restore; Trakt Accounts 3/3. See [exact browser matrix and residual boundaries](research/CS-104_HARDENING_PARITY.md#automated-certification-2026-12-05). Manual E4 remains independent.
+
 ### CS-105 — Local ID graph and offline fuzzy resolution
 
 - [ ] **Depends on:** CS-104, CS-102.
