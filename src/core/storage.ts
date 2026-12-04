@@ -78,9 +78,9 @@ export async function getMany<K extends readonly string[]>(
  * behind keeps re-reading storage for a component that is no longer rendered. The storage area
  * check lives here because every caller wanted the same one.
  */
-export function onLocalChange(handler: () => void): () => void {
-  const listener = (_changes: Record<string, unknown>, area: string): void => {
-    if (area === 'local') handler();
+export function onLocalChange(handler: () => void, matchesKey?: (key: string) => boolean): () => void {
+  const listener = (changes: Record<string, unknown>, area: string): void => {
+    if (area === 'local' && (!matchesKey || Object.keys(changes).some(matchesKey))) handler();
   };
   browser.storage.onChanged.addListener(listener);
   return () => browser.storage.onChanged.removeListener(listener);

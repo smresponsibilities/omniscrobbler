@@ -160,7 +160,7 @@ describe('startHeartbeats', () => {
     consoleSpy.mockRestore();
   });
 
-  it('stops the interval for good once hidden passes five minutes', () => {
+  it('suspends polling while the tab remains hidden past five minutes', () => {
     const h = harness();
     h.setHidden(true);
 
@@ -187,7 +187,7 @@ describe('startHeartbeats', () => {
     const readsSoFar = h.readCalls();
 
     // The tick landing exactly on the five-minute mark still reads ("more than" is strict);
-    // the next one, past the limit, stops the engine for good.
+    // the next one, past the limit, suspends polling until visibility resumes.
     vi.advanceTimersByTime(600_000);
     const readsAtStop = h.readCalls();
     expect(readsAtStop).toBe(readsSoFar + 1);

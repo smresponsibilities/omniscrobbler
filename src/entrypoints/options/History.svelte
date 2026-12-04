@@ -23,6 +23,9 @@ let sinceDate = $state('');
 let untilDate = $state('');
 let page = $state(0);
 let confirmingClear = $state(false);
+let actionError = $state<string | null>(null);
+let refreshVersion = 0;
+let disposed = false;
 
 let editingId = $state<string | null>(null);
 let editSeason = $state<number | undefined>();
@@ -41,7 +44,9 @@ function cancelEdit() {
 }
 
 async function saveEdit(id: string) {
-  await correctHistoryEntry(id, {
+  actionError = null;
+  try {
+  const corrected = await correctHistoryEntry(id, {
     season:
       editSeason !== undefined && !Number.isNaN(Number(editSeason))
         ? Number(editSeason)
@@ -55,8 +60,15 @@ async function saveEdit(id: string) {
         ? Number(editChapter)
         : undefined,
   });
+  if (!corrected) {
+    actionError = 'This occurrence is no longer editable. Refresh and try again.';
+    return;
+  }
   editingId = null;
   await refresh();
+  } catch {
+    actionError = 'Unable to save the correction.';
+  }
 }
 
 const byPeriod = $derived(
@@ -73,8 +85,15 @@ const pageCount = $derived(Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)));
 const shown = $derived(filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE));
 
 async function refresh() {
-  all = (await get('history')) ?? [];
-  page = Math.min(page, pageCount - 1);
+  const version = ++refreshVersion;
+  try {
+    const rows = (await get('history')) ?? [];
+    if (disposed || version !== refreshVersion) return;
+    all = rows;
+    page = Math.min(page, pageCount - 1);
+  } catch {
+    if (!disposed && version === refreshVersion) actionError ??= 'Unable to load history.';
+  }
 }
 
 async function retryOne(id: string) {
@@ -94,15 +113,25 @@ async function retryOne(id: string) {
 }
 
 async function removeOne(id: string) {
-  await deleteHistoryEntry(id);
-  await refresh();
+  actionError = null;
+  try {
+    await deleteHistoryEntry(id);
+    await refresh();
+  } catch {
+    actionError = 'Unable to delete this occurrence.';
+  }
 }
 
 async function removeAll() {
-  await clearHistory();
-  confirmingClear = false;
-  page = 0;
-  await refresh();
+  actionError = null;
+  try {
+    await clearHistory();
+    confirmingClear = false;
+    page = 0;
+    await refresh();
+  } catch {
+    actionError = 'Unable to clear history.';
+  }
 }
 
 function statusClass(entry: ScrobbleEvent): string {
@@ -132,7 +161,8 @@ function clearFilters() {
 onMount(() => {
   void refresh();
   // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
-  return onLocalChange(() => void refresh());
+  const unsubscribe = onLocalChange(() => void refresh(), (key) => key === 'history');
+  return () => { disposed = true; refreshVersion++; unsubscribe(); };
 });
 </script>
 
@@ -144,6 +174,9 @@ onMount(() => {
     </span>
   </div>
 
+  {#if actionError}
+    <p class="alert" role="alert">{actionError}</p>
+  {/if}
   <p class="alert">
     Deleting stops queued delivery, but cannot undo a request already sent or in progress.
   </p>

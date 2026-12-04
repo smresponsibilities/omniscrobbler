@@ -66,8 +66,22 @@ export function matchConnectorPattern(pattern: string, href: string): boolean {
     const explicitPort = /:(\d+)$/.exec(host)?.[1];
     if (explicitPort && (url.port || (url.protocol === 'https:' ? '443' : '80')) !== explicitPort)
       return false;
-    const escaped = path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*');
-    return new RegExp('^/' + escaped + '$').test(url.pathname + url.search + url.hash);
+    // Match literal segments in order instead of compiling untrusted wildcard regexes.
+    const target = url.pathname + url.search + url.hash;
+    const glob = '/' + path;
+    if (!glob.includes('*')) return target === glob;
+    const segments = glob.split(/\*+/);
+    const first = segments.shift() ?? '';
+    const last = segments.pop() ?? '';
+    if (!target.startsWith(first) || !target.endsWith(last) || first.length + last.length > target.length) return false;
+    let offset = first.length;
+    const limit = target.length - last.length;
+    for (const segment of segments) {
+      const next = target.indexOf(segment, offset);
+      if (next < 0 || next + segment.length > limit) return false;
+      offset = next + segment.length;
+    }
+    return true;
   } catch {
     return false;
   }

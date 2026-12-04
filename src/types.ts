@@ -115,6 +115,8 @@ export interface TrackerSession {
   lastProgress?: number;
   lastPaused?: boolean;
   watchedSeconds?: number;
+  /** Observed active reading time, excluding hidden/paused or missing heartbeats. */
+  readingDwellMs?: number;
   observedIntervals?: Array<[number, number]>;
 }
 

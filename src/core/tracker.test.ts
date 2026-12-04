@@ -396,3 +396,15 @@ describe('DEF-028 active-tab session selection', () => {
     expect(selectSession({ a, b }, 12)).toEqual(['b', b]);
   });
 });
+
+describe('DEF-026 active reading dwell', () => {
+  it('does not count hidden time or a suspended gap toward reading completion', async () => {
+    const a = readingBeat({ progress: 1 });
+    expect(await trackHeartbeat(a)).toBeNull();
+    expect(await trackHeartbeat({ ...a, paused: true, capturedAt: a.capturedAt + 1000 })).toBeNull();
+    expect(await trackHeartbeat({ ...a, capturedAt: a.capturedAt + 360000 })).toBeNull();
+    expect(await trackHeartbeat({ ...a, capturedAt: a.capturedAt + 370000 })).toBeNull();
+    expect(await trackHeartbeat({ ...a, capturedAt: a.capturedAt + 380000 })).toBeNull();
+    expect(await trackHeartbeat({ ...a, capturedAt: a.capturedAt + 390000 })).not.toBeNull();
+  });
+});
