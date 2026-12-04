@@ -34,7 +34,15 @@ export interface ScrobbleEvent {
   lastError?: string;
   createdAt: number;
   /** per-backend delivery state, so a partial failure never re-sends to a backend that took it */
-  delivered: Record<string, 'ok' | 'failed' | undefined>;
+  delivered: Record<string, 'ok' | 'failed' | 'inflight' | 'uncertain' | undefined>;
+  /** Frozen destination intent, until an explicit user retry expands it. */
+  destinationIds?: string[];
+  expandDestinations?: boolean;
+  undoUntil?: number;
+  backendRetry?: Record<
+    string,
+    { attempts: number; nextAttemptAt?: number; lastError?: string; claimedAt?: number }
+  >;
   /** Marked when the user edited position fields after delivery (CS-077). */
   corrected?: boolean;
 }
@@ -109,5 +117,5 @@ export interface Backend {
   connect(): Promise<void>; // auth flow is backend-specific, see section 3a; stores tokens in storage
   disconnect(): Promise<void>;
   search(query: string, kind: MediaKind): Promise<ResolvedMedia[]>;
-  scrobble(event: ScrobbleEvent): Promise<void>; // throws on failure; must be idempotent
+  scrobble(event: ScrobbleEvent): Promise<void>; // throws on failure; remote idempotency is not assumed
 }

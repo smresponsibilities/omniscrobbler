@@ -17,7 +17,9 @@ export interface PageToastOptions {
   /** Short serif stamp on the cover plate: "Ep 12", "Ch 4", "Film". */
   posterText?: string;
   tint?: ToastTint;
-  onCancel: () => void;
+  /** Absolute persisted deadline; omitted for local-only notices and older callers. */
+  undoUntil?: number;
+  onCancel: () => void | boolean | Promise<void | boolean>;
   onDismiss?: () => void;
 }
 
@@ -261,16 +263,38 @@ export function createPageToast(doc: Document): PageToast {
     cancelBtn.setAttribute('data-action', 'cancel');
     cancelBtn.textContent = 'Cancel';
     cancelBtn.addEventListener('click', () => {
+      const opts = currentOpts;
+      if (!opts) return;
       clearTimer();
-      currentOpts?.onCancel();
-      if (cardEl) cardEl.setAttribute('data-state', 'cancelled');
-      if (eyebrowEl) eyebrowEl.textContent = statusLabel('cancelled');
+      if (cancelBtn) cancelBtn.style.display = 'none';
       if (countdownEl) {
         countdownEl.setAttribute('data-countdown', 'idle');
         countdownEl.classList.remove('active');
       }
-      if (cancelBtn) cancelBtn.style.display = 'none';
-      timer = setTimeout(() => hide(), 2500);
+      const finish = (accepted: boolean) => {
+        if (currentOpts !== opts) return;
+        if (cardEl)
+          cardEl.setAttribute('data-state', accepted ? 'cancelled' : 'cancel-unavailable');
+        if (eyebrowEl)
+          eyebrowEl.textContent = accepted
+            ? statusLabel('cancelled')
+            : 'Cancellation not confirmed';
+        timer = setTimeout(() => hide(), 2500);
+      };
+      try {
+        const result = opts.onCancel();
+        if (result instanceof Promise) {
+          if (eyebrowEl) eyebrowEl.textContent = 'Cancelling…';
+          void result.then(
+            (accepted) => finish(accepted !== false),
+            () => finish(false),
+          );
+        } else {
+          finish(result !== false);
+        }
+      } catch {
+        finish(false);
+      }
     });
 
     dismissBtn = doc.createElement('button');
@@ -349,13 +373,17 @@ export function createPageToast(doc: Document): PageToast {
     );
 
     cardEl.setAttribute('data-state', opts.mode);
-    cancelBtn.style.display = 'inline-block';
+    const remaining =
+      opts.undoUntil === undefined ? 15_000 : Math.max(0, opts.undoUntil - Date.now());
+    cancelBtn.style.display =
+      opts.mode === 'scrobbling' && remaining === 0 ? 'none' : 'inline-block';
 
-    if (opts.mode === 'scrobbling') {
+    if (opts.mode === 'scrobbling' && remaining > 0) {
       countdownEl.setAttribute('data-countdown', 'active');
       countdownEl.classList.remove('active');
       // A reflow between remove and add restarts the keyframes cleanly on every show().
       void countdownEl.offsetWidth;
+      countdownEl.style.animationDuration = `${remaining}ms`;
       countdownEl.classList.add('active');
     } else {
       countdownEl.setAttribute('data-countdown', 'idle');
@@ -365,12 +393,13 @@ export function createPageToast(doc: Document): PageToast {
     host.setAttribute('data-visible', 'true');
     if (host.style) host.style.display = 'block';
 
-    const autoHideMs = opts.mode === 'scrobbling' ? 15_000 : 8_000;
+    const autoHideMs = opts.mode === 'scrobbling' ? Math.max(2500, remaining) : 8_000;
     timer = setTimeout(() => hide(), autoHideMs);
   }
 
   function hide(): void {
     clearTimer();
+    currentOpts = null;
     if (!host) return;
     host.setAttribute('data-visible', 'false');
     if (host.style) host.style.display = 'none';

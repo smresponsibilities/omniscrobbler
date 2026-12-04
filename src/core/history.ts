@@ -1,4 +1,5 @@
 import { get, update } from './storage';
+import { getUndoWindowMs, hasTakenDelivery, isCancelledEvent, withQueueState } from './queue';
 import { scrobbleEventId } from './id';
 import { saveCorrection, type PositionCorrection } from './confirmation';
 import type { ScrobbleEvent } from '../types';
@@ -68,16 +69,22 @@ export function filterHistory(events: ScrobbleEvent[], query: string): ScrobbleE
 }
 
 /**
- * Local-only delete of one entry. It never un-scrobbles to a backend; delivery state is
- * not consulted or rolled back.
+ * Delete local history and prevent any further claims for this event. An already
+ * dispatched remote request cannot be undone.
  */
 export async function deleteHistoryEntry(id: string): Promise<void> {
-  await update('history', (current) => current?.filter((event) => event.id !== id) ?? []);
+  await withQueueState(async () => {
+    await update('queue', (current) => current?.filter((event) => event.id !== id) ?? []);
+    await update('history', (current) => current?.filter((event) => event.id !== id) ?? []);
+  });
 }
 
 /** Local-only wipe into a valid empty array, so readers never see a missing key. */
 export async function clearHistory(): Promise<void> {
-  await update('history', () => []);
+  await withQueueState(async () => {
+    await update('queue', () => []);
+    await update('history', () => []);
+  });
 }
 
 /**
@@ -89,60 +96,75 @@ export async function correctHistoryEntry(
   id: string,
   correction: PositionCorrection,
 ): Promise<ScrobbleEvent | null> {
-  const history = (await get('history')) ?? [];
-  const entry = history.find((e) => e.id === id);
-  if (!entry) return null;
+  let result: ScrobbleEvent | null = null;
+  await withQueueState(async () => {
+    const history = (await get('history')) ?? [];
+    const entry = history.find((e) => e.id === id);
+    if (!entry || isCancelledEvent(entry) || entry.status === 'needs-confirmation') return;
+    const active = ((await get('queue')) ?? []).find((e) => e.id === id);
+    if (
+      (active && hasTakenDelivery(active)) ||
+      Object.values(entry.delivered).some((s) => s === 'inflight' || s === 'uncertain')
+    )
+      return;
 
-  const correctedState = {
-    ...entry.state,
-    ...(correction.season !== undefined ? { season: correction.season } : {}),
-    ...(correction.episode !== undefined ? { episode: correction.episode } : {}),
-    ...(correction.chapter !== undefined ? { chapter: correction.chapter } : {}),
-  };
-
-  const newId = await scrobbleEventId(
-    {
-      kind: correctedState.kind,
-      title: correctedState.rawTitle,
-      season: correctedState.season,
-      episode: correctedState.episode,
-      chapter: correctedState.chapter,
-    },
-    entry.createdAt,
-  );
-
-  await saveCorrection(entry.state.rawTitle, correction);
-
-  const wasDelivered = entry.status === 'sent' || Object.values(entry.delivered).includes('ok');
-
-  let updated: ScrobbleEvent;
-  if (wasDelivered) {
-    updated = {
-      ...entry,
-      id: newId,
-      state: correctedState,
-      status: 'sent',
-      corrected: true,
+    const correctedState = {
+      ...entry.state,
+      ...(correction.season !== undefined ? { season: correction.season } : {}),
+      ...(correction.episode !== undefined ? { episode: correction.episode } : {}),
+      ...(correction.chapter !== undefined ? { chapter: correction.chapter } : {}),
     };
-  } else {
-    updated = {
-      ...entry,
-      id: newId,
-      state: correctedState,
-      status: 'queued',
-      attempts: 0,
-      nextAttemptAt: undefined,
-      lastError: undefined,
-    };
-    await update('queue', (current) => {
-      const q = (current ?? []).filter((e) => e.id !== id);
-      return [...q, updated];
+
+    const newId = await scrobbleEventId(
+      {
+        kind: correctedState.kind,
+        title: correctedState.rawTitle,
+        season: correctedState.season,
+        episode: correctedState.episode,
+        chapter: correctedState.chapter,
+      },
+      entry.createdAt,
+    );
+
+    if (newId !== id && history.some((e) => e.id === newId)) return;
+    await saveCorrection(entry.state.rawTitle, correction);
+
+    const wasDelivered = entry.status === 'sent' || Object.values(entry.delivered).includes('ok');
+
+    let updated: ScrobbleEvent;
+    if (wasDelivered) {
+      updated = {
+        ...entry,
+        id: newId,
+        state: correctedState,
+        status: 'sent',
+        corrected: true,
+      };
+    } else {
+      updated = {
+        ...entry,
+        id: newId,
+        state: correctedState,
+        status: 'queued',
+        attempts: 0,
+        delivered: {},
+        backendRetry: {},
+        undoUntil: Date.now() + (await getUndoWindowMs()),
+        nextAttemptAt: undefined,
+        lastError: undefined,
+      };
+      updated.nextAttemptAt = updated.undoUntil;
+      await update('queue', (current) => {
+        const q = (current ?? []).filter((e) => e.id !== id && e.id !== newId);
+        return [...q, updated];
+      });
+    }
+
+    await update('history', (current) => {
+      return (current ?? []).map((e) => (e.id === id ? updated : e));
     });
-  }
 
-  await update('history', (current) => {
-    return (current ?? []).map((e) => (e.id === id ? updated : e));
+    result = updated;
   });
-
-  return updated;
+  return result;
 }

@@ -144,25 +144,27 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
-      const kind = event.state.kind;
-      const watchedAt = new Date(event.state.capturedAt).toISOString();
-      const ids = event.resolved?.ids ?? {};
+      return doFetch.withDelivery(async () => {
+        const kind = event.state.kind;
+        const watchedAt = new Date(event.state.capturedAt).toISOString();
+        const ids = event.resolved?.ids ?? {};
 
-      let body: Record<string, unknown>;
-      if (kind === 'show') {
-        const episode = { number: event.state.episode };
-        const season = { number: event.state.season, episodes: [episode] };
-        body = { shows: [{ ids, watched_at: watchedAt, seasons: [season] }] };
-      } else {
-        body = { movies: [{ ids, watched_at: watchedAt }] };
-      }
+        let body: Record<string, unknown>;
+        if (kind === 'show') {
+          const episode = { number: event.state.episode };
+          const season = { number: event.state.season, episodes: [episode] };
+          body = { shows: [{ ids, watched_at: watchedAt, seasons: [season] }] };
+        } else {
+          body = { movies: [{ ids, watched_at: watchedAt }] };
+        }
 
-      const response = await request('/sync/history', {
-        method: 'POST',
-        body: JSON.stringify(body),
+        const response = await request('/sync/history', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        });
+        if (!response.ok)
+          throw new HttpError(response.status, `history add failed: ${response.status}`);
       });
-      if (!response.ok)
-        throw new HttpError(response.status, `history add failed: ${response.status}`);
     },
   };
 }

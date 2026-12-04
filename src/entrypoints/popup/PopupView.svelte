@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import { newestFirst } from '../../core/history';
-import { isCancelledEvent, type QueueSummary } from '../../core/queue';
+import { hasUncertainDelivery, isCancelledEvent, type QueueSummary } from '../../core/queue';
 import { coverPalette, thumbGradient } from '../../ui/cover-tint';
 import { connectorLabel } from '../../ui/connector-groups';
 import { formatRelativeTime, kindLabel, mediaLabel } from '../../ui/format';
@@ -93,6 +93,7 @@ const destinationText = $derived(destinations.join(' · ') || 'Local only');
 const showDelivery = $derived(queue.failed > 0 || queue.pending > 0 || Boolean(syncNote));
 
 function stampFor(event: ScrobbleEvent): { text: string; cls: string } {
+  if (hasUncertainDelivery(event)) return { text: 'UNCERTAIN', cls: 'warn' };
   if (event.status === 'sent') return { text: 'SENT', cls: 'ok' };
   if (event.status === 'failed') {
     return isCancelledEvent(event)
@@ -252,10 +253,14 @@ function rowMeta(event: ScrobbleEvent): string {
             {syncing ? 'Syncing…' : 'Sync now'}
           </button>
         </div>
+        {#if (queue.uncertain ?? 0) > 0}
+          <p class="muted">
+            {queue.uncertain} event(s) have an uncertain delivery outcome. Check History before retrying.
+          </p>
+        {/if}
         {#if queue.failed > 0}
           <p class="alert danger" role="alert">
-            {queue.failed} event{queue.failed === 1 ? '' : 's'} gave up after 6 attempts. Check the accounts
-            page.
+            {queue.failed} event{queue.failed === 1 ? '' : 's'} need attention. Check the accounts page.
           </p>
         {:else if queue.pending > 0}
           <p class="muted">

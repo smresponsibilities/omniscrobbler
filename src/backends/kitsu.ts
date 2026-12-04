@@ -72,36 +72,38 @@ export function createKitsu(
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
-      const t = await this.authed();
-      const mediaId = event.resolved?.ids.kitsu;
-      if (!mediaId) throw new HttpError(400, 'event has no Kitsu id');
+      return doFetch.withDelivery(async () => {
+        const t = await this.authed();
+        const mediaId = event.resolved?.ids.kitsu;
+        if (!mediaId) throw new HttpError(400, 'event has no Kitsu id');
 
-      const progress =
-        event.state.kind === 'anime'
-          ? (event.state.episode ?? Math.round(event.state.progress * 100))
-          : (event.state.chapter ?? Math.round(event.state.progress * 100));
+        const progress =
+          event.state.kind === 'anime'
+            ? (event.state.episode ?? Math.round(event.state.progress * 100))
+            : (event.state.chapter ?? Math.round(event.state.progress * 100));
 
-      const response = await doFetch(`${BASE}/edge/library-entries/${mediaId}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/vnd.api+json',
-          Authorization: `Bearer ${t.accessToken}`,
-        },
-        body: JSON.stringify({
-          data: {
-            type: 'libraryEntries',
-            id: String(mediaId),
-            attributes: { progress },
+        const response = await doFetch(`${BASE}/edge/library-entries/${mediaId}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/vnd.api+json',
+            Authorization: `Bearer ${t.accessToken}`,
           },
-        }),
-      });
+          body: JSON.stringify({
+            data: {
+              type: 'libraryEntries',
+              id: String(mediaId),
+              attributes: { progress },
+            },
+          }),
+        });
 
-      if (response.status === 401) {
-        await browser.storage.local.remove(TOKEN_KEY);
-        throw new HttpError(401, 'token expired or revoked');
-      }
-      if (!response.ok)
-        throw new HttpError(response.status, `history add failed: ${response.status}`);
+        if (response.status === 401) {
+          await browser.storage.local.remove(TOKEN_KEY);
+          throw new HttpError(401, 'token expired or revoked');
+        }
+        if (!response.ok)
+          throw new HttpError(response.status, `history add failed: ${response.status}`);
+      });
     },
 
     async authed(): Promise<KitsuTokens> {

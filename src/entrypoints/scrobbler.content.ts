@@ -179,12 +179,19 @@ export default defineContentScript({
         const key = mediaItemKey(state);
         if (cancelledKeys.has(key)) return;
 
-        const onCancel = (): void => {
-          cancelledKeys.add(key);
+        const onCancel = (): boolean | Promise<boolean> => {
           const id = activeEventByKey.get(key);
-          if (id) {
-            void browser.runtime.sendMessage({ type: 'cancel-scrobble', id }).catch(() => {});
+          if (!id) {
+            cancelledKeys.add(key);
+            return true;
           }
+          return browser.runtime.sendMessage({ type: 'cancel-scrobble', id }).then(
+            (accepted) => {
+              if (accepted === true) cancelledKeys.add(key);
+              return accepted === true;
+            },
+            () => false,
+          );
         };
 
         const palette = coverPalette(state.kind, state.rawTitle);
@@ -242,6 +249,7 @@ export default defineContentScript({
               toast.show({
                 ...toastOpts('scrobbling', event.resolved?.title ?? state.rawTitle),
                 eventId: event.id,
+                ...(event.status === 'queued' ? { undoUntil: event.undoUntil ?? Date.now() } : {}),
               });
             }
           })

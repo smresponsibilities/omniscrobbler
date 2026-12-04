@@ -9,7 +9,7 @@ export function fakeStorage(
   options: {
     session?: Map<string, unknown>;
     listeners?: Set<Listener>;
-    beforeSet?: () => void;
+    beforeSet?: (entries: Record<string, unknown>) => void;
   } = {},
 ) {
   const listeners = options.listeners ?? new Set<Listener>();
@@ -34,7 +34,7 @@ export function fakeStorage(
         );
       },
       async set(entries: Record<string, unknown>): Promise<void> {
-        if (area === 'local') options.beforeSet?.();
+        if (area === 'local') options.beforeSet?.(entries);
         const values = structuredClone(entries);
         const changes: Changes = {};
         for (const [key, value] of Object.entries(values)) {

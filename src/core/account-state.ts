@@ -29,13 +29,21 @@ export async function accountRows(
         .find((event) => event.delivered[backend.id] === 'ok');
       const lastFailure = [...delivered]
         .reverse()
-        .find((event) => event.delivered[backend.id] === 'failed');
+        .find(
+          (event) =>
+            event.delivered[backend.id] === 'failed' || event.delivered[backend.id] === 'uncertain',
+        );
       return {
         id: backend.id,
         connected,
         accountName: (tokens as { accountName?: string } | undefined)?.accountName,
         lastDeliveryAt: lastDelivery?.createdAt,
-        lastError: !connected || lastDelivery === undefined ? lastFailure?.lastError : undefined,
+        lastError:
+          lastFailure?.delivered[backend.id] === 'uncertain'
+            ? 'Delivery outcome uncertain; check the destination before retrying.'
+            : !connected || lastDelivery === undefined
+              ? (lastFailure?.backendRetry?.[backend.id]?.lastError ?? lastFailure?.lastError)
+              : undefined,
       };
     }),
   );

@@ -146,43 +146,45 @@ export function createMal(deps: Partial<MalDeps> = {}) {
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
-      const t = await this.authed();
-      const kind = event.state.kind;
-      const mediaId = event.resolved?.ids.mal;
-      if (typeof mediaId !== 'number') throw new HttpError(400, 'event has no MAL id');
+      return doFetch.withDelivery(async () => {
+        const t = await this.authed();
+        const kind = event.state.kind;
+        const mediaId = event.resolved?.ids.mal;
+        if (typeof mediaId !== 'number') throw new HttpError(400, 'event has no MAL id');
 
-      const progress =
-        kind === 'anime'
-          ? (event.state.episode ?? Math.round(event.state.progress * 100))
-          : (event.state.chapter ?? Math.round(event.state.progress * 100));
+        const progress =
+          kind === 'anime'
+            ? (event.state.episode ?? Math.round(event.state.progress * 100))
+            : (event.state.chapter ?? Math.round(event.state.progress * 100));
 
-      const current = await highestSent(mediaId);
-      if (current >= progress) return;
+        const current = await highestSent(mediaId);
+        if (current >= progress) return;
 
-      const path =
-        kind === 'anime'
-          ? `/v2/anime/${mediaId}/my_list_status`
-          : `/v2/manga/${mediaId}/my_list_status`;
-      const body =
-        kind === 'anime' ? { num_watched_episodes: progress } : { num_chapters_read: progress };
+        const path =
+          kind === 'anime'
+            ? `/v2/anime/${mediaId}/my_list_status`
+            : `/v2/manga/${mediaId}/my_list_status`;
+        const body =
+          kind === 'anime' ? { num_watched_episodes: progress } : { num_chapters_read: progress };
 
-      const response = await doFetch(`${BASE}${path}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${t.accessToken}`,
-        },
-        body: JSON.stringify(body),
+        const response = await doFetch(`${BASE}${path}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${t.accessToken}`,
+          },
+          body: JSON.stringify(body),
+        });
+
+        if (response.status === 401) {
+          await browser.storage.local.remove(TOKEN_KEY);
+          throw new HttpError(401, 'token expired or revoked');
+        }
+        if (!response.ok)
+          throw new HttpError(response.status, `history add failed: ${response.status}`);
+
+        await recordSent(mediaId, progress);
       });
-
-      if (response.status === 401) {
-        await browser.storage.local.remove(TOKEN_KEY);
-        throw new HttpError(401, 'token expired or revoked');
-      }
-      if (!response.ok)
-        throw new HttpError(response.status, `history add failed: ${response.status}`);
-
-      await recordSent(mediaId, progress);
     },
 
     async authed(): Promise<MalTokens> {

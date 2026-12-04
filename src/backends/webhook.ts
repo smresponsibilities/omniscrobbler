@@ -42,24 +42,26 @@ export function createWebhook(
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
-      const cfg = await getConfig();
-      if (!cfg?.url) {
-        throw new HttpError(400, 'webhook URL not configured');
-      }
+      return doFetch.withDelivery(async () => {
+        const cfg = await getConfig();
+        if (!cfg?.url) {
+          throw new HttpError(400, 'webhook URL not configured');
+        }
 
-      const endpoint = validateEndpointUrl(cfg.url, cfg);
-      const response = await fetchWithTimeout(doFetch, endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...cfg.headers,
-        },
-        body: JSON.stringify(event),
+        const endpoint = validateEndpointUrl(cfg.url, cfg);
+        const response = await fetchWithTimeout(doFetch, endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...cfg.headers,
+          },
+          body: JSON.stringify(event),
+        });
+
+        if (!response.ok) {
+          throw new HttpError(response.status, `webhook returned ${response.status}`);
+        }
       });
-
-      if (!response.ok) {
-        throw new HttpError(response.status, `webhook returned ${response.status}`);
-      }
     },
   };
 }

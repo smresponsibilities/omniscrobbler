@@ -86,7 +86,10 @@ async function firstQueued(): Promise<ScrobbleEvent> {
   return only;
 }
 
-beforeEach(() => store.clear());
+beforeEach(() => {
+  store.clear();
+  store.set('settings', { undoWindowSeconds: 0 });
+});
 
 describe('enqueue', () => {
   it('appends to storage before any network call could happen', async () => {
@@ -141,7 +144,7 @@ describe('drain', () => {
       ok(() => void ++calls),
     );
     const flaky = backend('webhook', ['movie'], async () => {
-      throw new Error('down');
+      throw new HttpError(429, 'down');
     });
     await drain([trakt, flaky], clock);
     const stored = await firstQueued();
@@ -159,7 +162,7 @@ describe('drain', () => {
     const e = event({ id: 'f1' });
     await enqueue(e);
     const failing = backend('webhook', ['movie'], async () => {
-      throw new Error('network down');
+      throw new HttpError(429, 'rate limited');
     });
     await drain([failing], clock);
     expect((await firstQueued()).attempts).toBe(1);
@@ -242,7 +245,7 @@ describe('drain', () => {
       [
         backend('trakt', ['movie'], ok()),
         backend('webhook', ['movie'], async () => {
-          throw new Error('down');
+          throw new HttpError(429, 'down');
         }),
       ],
       clock,
@@ -251,7 +254,7 @@ describe('drain', () => {
     expect(stored?.status).toBe('queued');
   });
 
-  it('marks a backend disconnected on 401/403 and stops sending it events', async () => {
+  it('marks a backend disconnected on 401 and stops sending it events', async () => {
     const e1 = event({ id: 'a1' });
     const e2 = event({ id: 'a2' });
     await enqueue(e1);
@@ -336,8 +339,8 @@ describe('drain', () => {
     // C (401): marked 'failed' and disconnected
     expect(stored.delivered.c).toBe('failed');
     expect(disconnects).toEqual(['c']);
-    // D (timeout): not marked 'ok' or 'failed'; attempts incremented, queued for retry
-    expect(stored.delivered.d).toBeUndefined();
+    // D (timeout): uncertain; not eligible for automatic retries.
+    expect(stored.delivered.d).toBe('uncertain');
     expect(stored.attempts).toBe(1);
 
     // No duplicate in the queue; still exactly one entry for this event
@@ -351,11 +354,11 @@ describe('drain', () => {
     expect(stored.delivered.a).toBe('ok');
     expect(stored.delivered.c).toBe('failed');
 
-    // Advance past B's Retry-At and drain again: B and D both retry now.
+    // Advance past B's Retry-At; only B is eligible.
     attempted.length = 0;
     await drain([a, b, c, d], clock + 90_000 + 1);
     expect(attempted).toContain('b');
-    expect(attempted).toContain('d');
+    expect(attempted).not.toContain('d');
     // A still not re-sent (already 'ok')
     expect(attempted).not.toContain('a');
     // C still disconnected, not re-sent
@@ -490,9 +493,9 @@ describe('undo window and cancelEvent (CS-078)', () => {
   it('delayFirstAttempt applies undo window delay to nextAttemptAt and blocks early drain', async () => {
     const e = event({ id: 'undo-1' });
     delete e.nextAttemptAt;
-    await enqueue(e);
     const before = Date.now();
-    await delayFirstAttempt([e], 5000);
+    await enqueue(e, 5000);
+    expect(await delayFirstAttempt([e])).toBeGreaterThan(0);
 
     const [queued] = await queue();
     expect(queued?.nextAttemptAt).toBeGreaterThanOrEqual(before + 5000 - 50);
@@ -555,33 +558,27 @@ describe('undo window and cancelEvent (CS-078)', () => {
     expect(q.map((x) => x.id)).toEqual(['concurrent-2']);
   });
 
-  it('does not resurrect an event cancelled concurrently while drain is in-flight', async () => {
+  it('refuses a cancellation after dispatch and retains the uncertain outcome', async () => {
     const e1 = event({ id: 'cancel-during-drain' });
     await enqueue(e1);
     store.set('history', [e1]);
-
     const slowBackend = backend('trakt', ['movie'], async () => {
-      // User cancels event before backend finishes
-      await cancelEvent('cancel-during-drain');
-      throw new Error('network down');
+      expect(await cancelEvent('cancel-during-drain')).toBe(false);
+      throw new TypeError('network down');
     });
-
     await drain([slowBackend], clock);
-
-    // e1 was cancelled; drain must not resurrect it into queue
-    const q = await queue();
-    expect(q.find((x) => x.id === 'cancel-during-drain')).toBeUndefined();
-    // History should keep "Cancelled by user" and not be overwritten by "network down"
-    const hist = (store.get('history') as ScrobbleEvent[]) ?? [];
-    expect(hist.find((x) => x.id === 'cancel-during-drain')?.lastError).toBe('Cancelled by user');
+    expect(await firstQueued()).toMatchObject({
+      status: 'failed',
+      delivered: { trakt: 'uncertain' },
+    });
+    expect((store.get('history') as ScrobbleEvent[])[0]?.delivered.trakt).toBe('uncertain');
   });
 
   it('drain delivers delayed events immediately when force is true (sync-now)', async () => {
     const e = event({ id: 'force-1' });
     delete e.nextAttemptAt;
-    await enqueue(e);
+    await enqueue(e, 15_000);
     const now = Date.now();
-    await delayFirstAttempt([e], 15_000);
 
     const called: string[] = [];
     const webhook = backend(

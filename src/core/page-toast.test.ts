@@ -117,3 +117,37 @@ describe('createPageToast', () => {
     expect(rootOf(doc).host?.getAttribute('data-visible')).toBe('false');
   });
 });
+
+describe('persisted undo state', () => {
+  it('uses the actual deadline and hides undo when it has expired', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1000);
+      const doc = setupDom();
+      const toast = createPageToast(doc);
+      toast.show({ mode: 'scrobbling', title: 'Fixture', undoUntil: 6000, onCancel: () => true });
+      const root = rootOf(doc).root;
+      expect((root.querySelector('.countdown') as HTMLElement).style.animationDuration).toBe(
+        '5000ms',
+      );
+      toast.show({ mode: 'scrobbling', title: 'Fixture', undoUntil: 1000, onCancel: () => false });
+      expect((root.querySelector('.cancel') as HTMLElement).style.display).toBe('none');
+      expect(root.querySelector('.countdown')?.getAttribute('data-countdown')).toBe('idle');
+      toast.hide();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not report success when a claimed delivery refuses undo', async () => {
+    const doc = setupDom();
+    const toast = createPageToast(doc);
+    toast.show({ mode: 'scrobbling', title: 'Fixture', onCancel: async () => false });
+    click(rootOf(doc).root.querySelector('.cancel'), doc);
+    await Promise.resolve();
+    expect(rootOf(doc).root.querySelector('[role="status"]')?.textContent).toContain(
+      'Cancellation not confirmed',
+    );
+    toast.hide();
+  });
+});

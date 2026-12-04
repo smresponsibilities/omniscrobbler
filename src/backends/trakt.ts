@@ -208,22 +208,25 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
-      const ids = event.resolved?.ids ?? {};
-      // Id priority per ARCHITECTURE.md section 3a; Trakt matches on whichever it has.
-      const body =
-        event.state.kind === 'show'
-          ? {
-              progress: 100,
-              episode: { ids: pickIds(ids, ['tvdb', 'trakt']) },
-              season: event.state.season,
-              episode_number: event.state.episode,
-            }
-          : { progress: 100, movie: { ids: pickIds(ids, ['imdb', 'tmdb', 'trakt']) } };
-      const response = await authorized('/scrobble/stop', {
-        method: 'POST',
-        body: JSON.stringify(body),
+      return doFetch.withDelivery(async () => {
+        const ids = event.resolved?.ids ?? {};
+        // Id priority per ARCHITECTURE.md section 3a; Trakt matches on whichever it has.
+        const body =
+          event.state.kind === 'show'
+            ? {
+                progress: 100,
+                episode: { ids: pickIds(ids, ['tvdb', 'trakt']) },
+                season: event.state.season,
+                episode_number: event.state.episode,
+              }
+            : { progress: 100, movie: { ids: pickIds(ids, ['imdb', 'tmdb', 'trakt']) } };
+        const response = await authorized('/scrobble/stop', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        });
+        if (!response.ok)
+          throw new HttpError(response.status, `scrobble failed: ${response.status}`);
       });
-      if (!response.ok) throw new HttpError(response.status, `scrobble failed: ${response.status}`);
     },
   };
 }

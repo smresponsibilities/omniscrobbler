@@ -4,7 +4,13 @@ import { onMount } from 'svelte';
 import { connectedBackends } from '../../backends';
 import { correctHistoryEntry } from '../../core/history';
 import { get, onLocalChange, set } from '../../core/storage';
-import { cancelEvent, queueSummary, queuedEvents, type QueueSummary } from '../../core/queue';
+import {
+  cancelEvent,
+  hasTakenDelivery,
+  queueSummary,
+  queuedEvents,
+  type QueueSummary,
+} from '../../core/queue';
 import { disableSite, enableSite, originPattern, trackedSites } from '../../core/site-toggle';
 import { connectorLabel } from '../../ui/connector-groups';
 import { matchPattern } from '../../connectors';
@@ -31,7 +37,7 @@ let syncing = $state(false);
 let syncNote = $state<string | null>(null);
 
 const pendingScrobbles = $derived(
-  queued.filter((e) => e.status === 'queued' && !Object.values(e.delivered).includes('ok')),
+  queued.filter((e) => e.status === 'queued' && !hasTakenDelivery(e)),
 );
 
 async function refresh() {

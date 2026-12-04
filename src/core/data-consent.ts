@@ -54,7 +54,7 @@ export function requestDataConsent(feature: ConsentFeature): Promise<boolean> {
 }
 
 export class ConsentRequiredError extends Error {
-  constructor() {
+  constructor(public readonly beforeMutation = false) {
     super('Data transmission paused. Allow the applicable data permissions in Options.');
     this.name = 'ConsentRequiredError';
   }
@@ -69,10 +69,34 @@ export function consentFetch(
   feature: ConsentFeature,
   transport: (url: string | URL, init?: RequestInit) => Promise<Response> = fetch,
 ) {
-  return async (url: string | URL, init?: RequestInit): Promise<Response> => {
-    await requireDataConsent(feature);
+  // Track potentially mutating calls within this adapter instance. Concurrent requests
+  // can make the result more conservative, never erase evidence of a dispatch.
+  const attempts = new Set<{ mutationDispatched: boolean }>();
+  const send = async (url: string | URL, init?: RequestInit): Promise<Response> => {
+    if (!(await hasDataConsent(feature))) {
+      const beforeMutation =
+        attempts.size === 1 && [...attempts].every((a) => !a.mutationDispatched);
+      throw new ConsentRequiredError(beforeMutation);
+    }
+    const method = (init?.method ?? 'GET').toUpperCase();
+    // Treat POST-based preflight (including GraphQL and token refresh) conservatively
+    // until adapter-specific contracts can distinguish it from media mutation.
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+      for (const attempt of attempts) attempt.mutationDispatched = true;
+    }
     return transport(url, init);
   };
+  return Object.assign(send, {
+    async withDelivery<T>(work: () => Promise<T>): Promise<T> {
+      const attempt = { mutationDispatched: false };
+      attempts.add(attempt);
+      try {
+        return await work();
+      } finally {
+        attempts.delete(attempt);
+      }
+    },
+  });
 }
 
 export function onDataConsentChange(handler: () => void): () => void {

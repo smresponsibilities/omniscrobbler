@@ -81,6 +81,7 @@ export async function handleHeartbeat(
     ...event,
     ...(resolution.resolved ? { resolved: resolution.resolved } : {}),
     status: 'queued',
+    destinationIds: supporting.map((backend) => backend.id),
   };
   void logDecision({
     level: 'info',
@@ -90,6 +91,6 @@ export async function handleHeartbeat(
     url: event.state.url,
   });
   await appendHistory(queued);
-  await enqueue(queued);
-  return [queued];
+  const persisted = await enqueue(queued, undefined, true);
+  return persisted ? [persisted] : [];
 }
