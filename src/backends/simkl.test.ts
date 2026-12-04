@@ -147,7 +147,7 @@ describe('simkl backend', () => {
 
   describe('scrobble', () => {
     it('POSTs /sync/history with movies array', async () => {
-      const deps = makeDeps([jsonResponse(200, { ok: true })]);
+      const deps = makeDeps([jsonResponse(200, { added: { movies: 1 } })]);
       const simkl = createSimkl({ ...deps });
       store.set('backends:simkl', { accessToken: 'at_1' });
       await simkl.scrobble(event('movie'));
@@ -159,7 +159,7 @@ describe('simkl backend', () => {
     });
 
     it('POSTs /sync/history with shows array for episodes', async () => {
-      const deps = makeDeps([jsonResponse(200, { ok: true })]);
+      const deps = makeDeps([jsonResponse(200, { added: { episodes: 1 } })]);
       const simkl = createSimkl({ ...deps });
       store.set('backends:simkl', { accessToken: 'at_1' });
       const e = event('show');
@@ -172,7 +172,7 @@ describe('simkl backend', () => {
     });
 
     it('sends client_id, app-name, app-version query params on every request', async () => {
-      const deps = makeDeps([jsonResponse(200, { ok: true })]);
+      const deps = makeDeps([jsonResponse(200, { added: { movies: 1 } })]);
       const simkl = createSimkl({ ...deps });
       store.set('backends:simkl', { accessToken: 'at_1' });
       await simkl.scrobble(event('movie'));
@@ -183,7 +183,7 @@ describe('simkl backend', () => {
     });
 
     it('does not call /scrobble/start', async () => {
-      const deps = makeDeps([jsonResponse(200, { ok: true })]);
+      const deps = makeDeps([jsonResponse(200, { added: { movies: 1 } })]);
       const simkl = createSimkl({ ...deps });
       store.set('backends:simkl', { accessToken: 'at_1' });
       await simkl.scrobble(event('movie'));
@@ -413,5 +413,25 @@ describe('Simkl token concurrency (contract-shape verification)', () => {
       expect(call.init.credentials).toBe('omit');
       expect(call.init.signal).toBeInstanceOf(AbortSignal);
     }
+  });
+});
+
+describe('Simkl history acknowledgement contract', () => {
+  it.each([{}, { added: { movies: 0 } }])('does not acknowledge an ambiguous 2xx body %j', async (receipt) => {
+    store.set('backends:simkl', { accessToken: 'fixture' });
+    const deps = makeDeps([jsonResponse(201, receipt)]);
+    await expect(createSimkl(deps).scrobble(event('movie'))).rejects.toThrow(/unconfirmed/i);
+  });
+
+  it('rejects an explicit unmatched movie but accepts a documented no-op', async () => {
+    store.set('backends:simkl', { accessToken: 'fixture' });
+    const missing = makeDeps([
+      jsonResponse(201, { added: { movies: 0 }, not_found: { movies: [{}], shows: [], episodes: [] } }),
+    ]);
+    await expect(createSimkl(missing).scrobble(event('movie'))).rejects.toMatchObject({ status: 400 });
+    const noop = makeDeps([
+      jsonResponse(201, { added: { movies: 0 }, not_found: { movies: [], shows: [], episodes: [] } }),
+    ]);
+    await expect(createSimkl(noop).scrobble(event('movie'))).resolves.toBeUndefined();
   });
 });

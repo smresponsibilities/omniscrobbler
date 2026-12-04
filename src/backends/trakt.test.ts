@@ -196,7 +196,7 @@ describe('scrobble', () => {
       refreshToken: 'rt_1',
       expiresAt: Date.now() + 86_400_000,
     });
-    const deps = makeDeps([jsonResponse(201, {})]);
+    const deps = makeDeps([jsonResponse(201, { added: { movies: 1 } })]);
     const trakt = createTrakt({ ...deps });
     await trakt.scrobble(event('movie'));
     expect(deps.calls).toHaveLength(1);
@@ -228,7 +228,7 @@ describe('scrobble', () => {
     };
     e.state.season = 1;
     e.state.episode = 2;
-    const deps = makeDeps([jsonResponse(201, {})]);
+    const deps = makeDeps([jsonResponse(201, { added: { episodes: 1 } })]);
     const trakt = createTrakt({ ...deps });
     await trakt.scrobble(e);
     const body = JSON.parse(String(callAt(deps.calls, 0).init.body));
@@ -250,7 +250,7 @@ describe('scrobble', () => {
     const deps = makeDeps([
       jsonResponse(401, {}),
       jsonResponse(200, FIXTURES.refreshed),
-      jsonResponse(201, {}),
+      jsonResponse(201, { added: { movies: 1 } }),
     ]);
     const trakt = createTrakt({ ...deps });
     await trakt.scrobble(event('movie'));
@@ -344,7 +344,7 @@ describe('DEF-020 Trakt contract-shape verification (mocked transport)', () => {
 
   it('does not send a history mutation for an ambiguous missing season', async () => {
     store.set('backends:trakt', { accessToken: 'at_fixture' });
-    const deps = makeDeps([jsonResponse(201, {})]);
+    const deps = makeDeps([jsonResponse(201, { added: { movies: 1 } })]);
     const e = event('show');
     e.state.episode = 4;
     await createTrakt(deps)
@@ -458,5 +458,23 @@ describe('Trakt token concurrency and cancellation (contract-shape verification)
     ).rejects.toThrow(/abort/i);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     expect(store.has('backends:trakt')).toBe(false);
+  });
+});
+
+describe('Trakt history acknowledgement contract', () => {
+  it.each([{}, { added: { movies: 0 } }])('does not acknowledge an ambiguous 2xx body %j', async (receipt) => {
+    store.set('backends:trakt', { accessToken: 'fixture' });
+    const deps = makeDeps([jsonResponse(201, receipt)]);
+    await expect(createTrakt(deps).scrobble(event('movie'))).rejects.toThrow(/unconfirmed/i);
+  });
+
+  it('acknowledges a confirmed update and rejects an unmatched movie', async () => {
+    store.set('backends:trakt', { accessToken: 'fixture' });
+    const missing = makeDeps([
+      jsonResponse(201, { added: { movies: 0 }, not_found: { movies: [{}] } }),
+    ]);
+    await expect(createTrakt(missing).scrobble(event('movie'))).rejects.toMatchObject({ status: 400 });
+    const updated = makeDeps([jsonResponse(201, { added: { movies: 0 }, updated: { movies: 1 } })]);
+    await expect(createTrakt(updated).scrobble(event('movie'))).resolves.toBeUndefined();
   });
 });

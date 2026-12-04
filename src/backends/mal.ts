@@ -1,4 +1,4 @@
-import { consentFetch, requireDataConsent } from '../core/data-consent';
+import { BeforeMediaMutationError, consentFetch, requireDataConsent } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { appConfig } from '../../app.config';
 import { withStorageLock } from '../core/storage';
@@ -164,13 +164,16 @@ export function createMal(deps: Partial<MalDeps> = {}) {
           const read = await send.json(path + '?fields=my_list_status', { headers });
           check(read.response);
           const record = read.body as
-            { my_list_status?: Record<string, unknown> | null } | undefined;
-          if (!record || typeof record !== 'object')
-            throw new Error('Invalid MAL high-water response');
+            { id?: number; my_list_status?: Record<string, unknown> | null } | undefined;
+          if (!record || typeof record !== 'object' || Array.isArray(record) ||
+              (record.id !== undefined && record.id !== id) ||
+              (record.my_list_status == null && record.id !== id)) {
+            throw new BeforeMediaMutationError(new Error('Invalid MAL high-water response'));
+          }
           const field = kind === 'anime' ? 'num_episodes_watched' : 'num_chapters_read';
           const remote = record.my_list_status == null ? 0 : record.my_list_status[field];
           if (typeof remote !== 'number' || !Number.isInteger(remote) || remote < 0)
-            throw new Error('Invalid MAL progress response');
+            throw new BeforeMediaMutationError(new Error('Invalid MAL progress response'));
           if (remote >= progress!) return;
           const write = await send.json(path + '/my_list_status', {
             method: 'PATCH',
@@ -180,6 +183,10 @@ export function createMal(deps: Partial<MalDeps> = {}) {
             }),
           });
           check(write.response);
+          const confirmed = (write.body as Record<string, unknown> | undefined)?.[field];
+          if (typeof confirmed !== 'number' || !Number.isInteger(confirmed) || confirmed < progress!) {
+            throw new Error('Unconfirmed MAL progress update');
+          }
         });
       });
     },

@@ -2,6 +2,7 @@ import { consentFetch } from '../core/data-consent';
 import { appConfig } from '../../app.config';
 import { HttpError, parseRetryAfter } from '../core/queue';
 import { connected, tokenLifecycle, tokenResponse } from './token-lifecycle';
+import { verifyHistoryReceipt } from './history-receipt';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent, DeviceCodeInfo } from '../types';
 
 const BASE = 'https://api.trakt.tv';
@@ -198,10 +199,15 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
         const { kind, season, episode } = event.state;
         const ids = event.resolved?.ids ?? {};
         const watched_at = new Date(event.createdAt).toISOString();
-        const pick = (keys: (keyof typeof ids)[]) =>
-          Object.fromEntries(
-            keys.flatMap((key) => (ids[key] === undefined ? [] : [[key, ids[key]]])),
-          );
+        const pick = (keys: (keyof typeof ids)[]) => {
+          const selected = Object.fromEntries(keys.flatMap((key) => {
+            const value = ids[key];
+            return (typeof value === 'number' && Number.isFinite(value) && value > 0) ||
+              (typeof value === 'string' && value.trim().length > 0) ? [[key, value]] : [];
+          }));
+          if (!Object.keys(selected).length) throw new HttpError(400, 'Missing provider identity');
+          return selected;
+        };
         let payload: unknown;
         if (kind === 'movie')
           payload = { movies: [{ ids: pick(['imdb', 'tmdb', 'trakt']), watched_at }] };
@@ -222,21 +228,8 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
             ],
           };
         } else throw new HttpError(400, 'Unsupported Trakt media');
-        const receipt = (await authorized('/sync/history', 'POST', payload)) as
-          | {
-              added?: Record<string, number>;
-              updated?: Record<string, number>;
-              not_found?: Record<string, unknown[]>;
-            }
-          | undefined;
-        if (!receipt || typeof receipt !== 'object')
-          throw new Error('Unconfirmed Trakt history response');
-        if (
-          Object.values(receipt.not_found ?? {}).some(
-            (items) => Array.isArray(items) && items.length,
-          )
-        )
-          throw new HttpError(400, 'Trakt history identity not found');
+        const receipt = await authorized('/sync/history', 'POST', payload);
+        verifyHistoryReceipt(receipt, kind === 'movie' ? 'movies' : 'episodes');
       });
     },
   };

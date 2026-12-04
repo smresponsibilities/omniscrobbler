@@ -341,3 +341,24 @@ describe('MAL timeout classification (provisional mocked contract)', () => {
     expect(storageStore.get('backends:mal')).toEqual({ accessToken: 'at_fixture' });
   });
 });
+
+describe('MAL high-water and receipt boundaries (provisional contract)', () => {
+  it('does not mistake a malformed high-water response for an empty list entry', async () => {
+    storageStore.set('backends:mal', { accessToken: 'fixture' });
+    const deps = makeDeps([jsonResponse(200, {})]);
+    await expect(createMal(deps).scrobble(makeEvent('anime', 42, 0.9, 12))).rejects.toMatchObject({
+      name: 'BeforeMediaMutationError',
+    });
+    expect(deps.calls).toHaveLength(1);
+  });
+
+  it('does not acknowledge an empty successful PATCH response', async () => {
+    storageStore.set('backends:mal', { accessToken: 'fixture' });
+    const deps = makeDeps([
+      jsonResponse(200, { id: 42, my_list_status: null }),
+      jsonResponse(200, {}),
+    ]);
+    await expect(createMal(deps).scrobble(makeEvent('anime', 42, 0.9, 12))).rejects.toThrow(/unconfirmed/i);
+    expect(deps.calls).toHaveLength(2);
+  });
+});
