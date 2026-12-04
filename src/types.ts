@@ -112,6 +112,11 @@ export interface TrackerSession {
   observedIntervals?: Array<[number, number]>;
 }
 
+export interface DeviceCodeInfo {
+  user_code: string;
+  verification_url: string;
+}
+
 export interface Backend {
   id: string; // 'trakt', 'anilist', ...
   supports: MediaKind[];
@@ -123,7 +128,7 @@ export interface Backend {
    */
   needsResolution?: boolean;
   isConnected(): Promise<boolean>;
-  connect(): Promise<void>; // auth flow is backend-specific, see section 3a; stores tokens in storage
+  connect(onUserCode?: (info: DeviceCodeInfo) => void, signal?: AbortSignal): Promise<void>;
   disconnect(): Promise<void>;
   search(query: string, kind: MediaKind): Promise<ResolvedMedia[]>;
   scrobble(event: ScrobbleEvent): Promise<void>; // throws on failure; remote idempotency is not assumed

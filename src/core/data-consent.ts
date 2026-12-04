@@ -82,7 +82,6 @@ export function consentFetch(
   // can make the result more conservative, never erase evidence of a dispatch.
   const attempts = new Set<{ mutationDispatched: boolean }>();
   async function dispatch<T>(
-    url: string | URL,
     init: RequestInit | undefined,
     preflight: boolean,
     perform: () => Promise<T>,
@@ -108,13 +107,13 @@ export function consentFetch(
     }
   }
   const send = (url: string | URL, init?: RequestInit) =>
-    dispatch(url, init, false, () => fetchWithTimeout(transport, url, init));
+    dispatch(init, false, () => fetchWithTimeout(transport, url, init));
   return Object.assign(send, {
     /** Explicit token exchange/refresh preflight: never a media mutation. */
     preflight: (url: string | URL, init?: RequestInit) =>
-      dispatch(url, init, true, () => fetchWithTimeout(transport, url, init)),
+      dispatch(init, true, () => fetchWithTimeout(transport, url, init)),
     json: (url: string | URL, init?: RequestInit, preflight = false) =>
-      dispatch(url, init, preflight, () => fetchJsonWithTimeout(transport, url, init)),
+      dispatch(init, preflight, () => fetchJsonWithTimeout(transport, url, init)),
     async withDelivery<T>(work: () => Promise<T>): Promise<T> {
       const attempt = { mutationDispatched: false };
       attempts.add(attempt);

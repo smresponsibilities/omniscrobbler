@@ -18,6 +18,7 @@ export interface OAuthClient {
 
 const clients: Record<'trakt' | 'simkl' | 'anilist' | 'mal', OAuthClient> = {
   trakt: { clientId: 'REPLACE_ME', clientSecret: 'REPLACE_ME' },
+  // AUTH V2 needs a newly registered V2 client ID; legacy V1 IDs are not interchangeable.
   simkl: { clientId: 'REPLACE_ME' },
   anilist: { clientId: 'REPLACE_ME' },
   mal: { clientId: 'REPLACE_ME' },

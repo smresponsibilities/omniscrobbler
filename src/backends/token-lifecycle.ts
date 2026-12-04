@@ -52,5 +52,5 @@ export function tokenLifecycle(
     });
     return result!;
   }
-  return { read, authorize, clear, save: (tokens: OAuthTokens) => withStorageLock(key, () => save(tokens)) };
+  return { read, authorize, clear, save: (tokens: OAuthTokens, signal?: AbortSignal) => withStorageLock(key, async () => { signal?.throwIfAborted(); await save(tokens); }) };
 }

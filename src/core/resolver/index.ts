@@ -34,7 +34,7 @@ export function hasUsableId(backend: Backend, media: ResolvedMedia): boolean {
         ? usable(ids.tvdb) || usable(ids.trakt)
         : usable(ids.imdb) || usable(ids.tmdb) || usable(ids.trakt);
     case 'simkl':
-      return [ids.simkl, ids.imdb, ids.tmdb, ids.tvdb].some(usable);
+      return [ids.simkl, ids.imdb, ids.tmdb, ids.tvdb, ...(media.kind === 'anime' ? [ids.mal, ids.anilist] : [])].some(usable);
     case 'anilist':
       return typeof ids.anilist === 'number' && usable(ids.anilist);
     case 'mal':

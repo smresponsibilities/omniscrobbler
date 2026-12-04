@@ -1,243 +1,146 @@
-import { consentFetch, ConsentRequiredError } from '../core/data-consent';
-import { browser } from 'wxt/browser';
+import { consentFetch } from '../core/data-consent';
 import { appConfig } from '../../app.config';
-import { get, set } from '../core/storage';
 import { HttpError, parseRetryAfter } from '../core/queue';
-import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
+import { connected, tokenLifecycle, tokenResponse } from './token-lifecycle';
+import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent, DeviceCodeInfo } from '../types';
 
 const BASE = 'https://api.trakt.tv';
-const TOKEN_KEY = 'backends:trakt';
-
-// A type alias rather than an interface: `browser.storage.local` stores JSON objects, and
-// only type aliases of object literals get the implicit index signature that accepts one.
-type TraktTokens = {
-  accessToken: string;
-  refreshToken?: string;
-  /** wall-clock ms when the access token expires */
-  expiresAt?: number;
-};
-
-interface DeviceCodeResponse {
-  device_code: string;
-  user_code: string;
-  verification_url: string;
-  expires_in: number;
-  interval: number;
-}
+const AUTH = 'https://auth.trakt.tv';
 
 interface TraktDeps {
-  // Narrower than `typeof fetch`: this code only ever calls it with a URL and an init, and the
-  // `Request` overload of the global signature makes every test double unassignable to it.
   fetchImpl: (url: string | URL, init?: RequestInit) => Promise<Response>;
   sleepImpl: (ms: number) => Promise<void>;
   nowImpl: () => number;
 }
 
-/** Flatten any HeadersInit into a plain record, so a request has exactly one header shape. */
-function toHeaderRecord(init?: HeadersInit): Record<string, string> {
-  const out: Record<string, string> = {};
-  new Headers(init).forEach((value, key) => {
-    out[key] = value;
-  });
-  return out;
+function check(response: Response): void {
+  if (!response.ok) throw new HttpError(response.status, 'Trakt request failed', parseRetryAfter(response.headers.get('Retry-After')));
 }
 
-function baseHeaders(): Record<string, string> {
+function headers(access?: string, write = false): Record<string, string> {
   return {
-    'Content-Type': 'application/json',
-    'trakt-api-version': '2',
-    'trakt-api-key': appConfig.clients.trakt.clientId,
+    'trakt-api-version': '2', 'trakt-api-key': appConfig.clients.trakt.clientId,
+    ...(write ? { 'Content-Type': 'application/json' } : {}),
+    ...(access ? { Authorization: `Bearer ${access}` } : {}),
   };
 }
 
-async function tokens(): Promise<TraktTokens | undefined> {
-  return (await get(`backends:trakt`)) as TraktTokens | undefined;
+function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(signal.reason); return; }
+    const abort = () => { clearTimeout(timer); reject(signal?.reason); };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
 }
 
-async function saveTokens(tokens: TraktTokens): Promise<void> {
-  await set('backends:trakt', tokens);
-}
-
-async function clearTokens(): Promise<void> {
-  await browser.storage.local.remove(TOKEN_KEY);
-}
-
-/**
- * Build the Trakt backend. The injectable transport exists for tests; production uses the
- * default createTrakt() export below. Flows and payloads follow ARCHITECTURE.md section 3a
- * exactly; do not re-derive them from Trakt's docs.
- */
-export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTests?: number }) {
-  const doFetch = consentFetch('tracker', deps.fetchImpl);
-  const sleep = deps.sleepImpl ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)));
+export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTests?: number } = {}) {
+  const send = consentFetch('tracker', deps.fetchImpl);
   const now = deps.nowImpl ?? Date.now;
-
-  async function request(
-    path: string,
-    init: RequestInit,
-    tokensValue?: TraktTokens,
-  ): Promise<Response> {
-    const headers: Record<string, string> = { ...baseHeaders(), ...toHeaderRecord(init.headers) };
-    const auth = tokensValue?.accessToken;
-    if (auth) headers.Authorization = `Bearer ${auth}`;
-    return doFetch(`${BASE}${path}`, { ...init, headers });
+  async function authPost(path: string, body: Record<string, unknown>, signal?: AbortSignal) {
+    return send.json(AUTH + path, { method: 'POST', headers: headers(undefined, true), body: JSON.stringify(body), signal }, true);
   }
-
-  async function refresh(tokens: TraktTokens): Promise<TraktTokens> {
-    const response = await request('/oauth/token', {
-      method: 'POST',
-      body: JSON.stringify({
-        refresh_token: tokens.refreshToken,
-        client_id: appConfig.clients.trakt.clientId,
-        client_secret: appConfig.clients.trakt.clientSecret,
-        grant_type: 'refresh_token',
-      }),
+  const tokens = tokenLifecycle('backends:trakt', now, async (current) => {
+    const { response, body } = await authPost('/oauth/token', {
+      refresh_token: current.refreshToken,
+      client_id: appConfig.clients.trakt.clientId,
+      client_secret: appConfig.clients.trakt.clientSecret,
+      grant_type: 'refresh_token',
     });
-    if (!response.ok) throw new HttpError(response.status, 'refresh rejected');
-    const body = (await response.json()) as { access_token: string; refresh_token: string };
-    const fresh = { ...tokens, accessToken: body.access_token, refreshToken: body.refresh_token };
-    await saveTokens(fresh);
-    return fresh;
-  }
-
-  /**
-   * One authorized call with the single-refresh rule: on 401 refresh once and retry; on a
-   * second 401 drop the stored credentials and raise HttpError(401) so the queue marks the
-   * backend disconnected instead of retrying (ARCHITECTURE.md section 8).
-   */
-  async function authorized(path: string, init: RequestInit): Promise<Response> {
-    let current = await tokens();
-    let response = await request(path, init, current);
-    if (response.status === 401 && current?.refreshToken) {
-      try {
-        current = await refresh(current);
-      } catch (error) {
-        if (error instanceof ConsentRequiredError) throw error;
-        // A dead refresh token means dead credentials: disconnect rather than retry.
-        await clearTokens();
-        throw new HttpError(401, 'unauthorized after refresh');
-      }
-      response = await request(path, init, current);
+    if (response.status === 400 || response.status === 401) throw new HttpError(401, 'Trakt reconnect required');
+    check(response);
+    return tokenResponse(body, now(), current);
+  });
+  async function authorized(path: string, method: 'GET' | 'POST', body?: unknown) {
+    let auth = await tokens.read();
+    if (auth) auth = await tokens.authorize();
+    if (!auth && method === 'POST') throw new HttpError(401, 'Not connected');
+    const request = (access?: string) => send.json(BASE + path, { method, headers: headers(access, method === 'POST'), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    let result = await request(auth?.accessToken);
+    // A definite authentication refusal is not an accepted history mutation.
+    if (result.response.status === 401 && auth?.refreshToken) {
+      auth = await tokens.authorize(auth.accessToken);
+      result = await request(auth.accessToken);
     }
-    if (response.status === 401) {
-      await clearTokens();
-      throw new HttpError(401, 'unauthorized after refresh');
-    }
-    if (response.status === 429) {
-      const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
-      throw new HttpError(429, 'rate limited', retryAfter);
-    }
-    return response;
+    if (result.response.status === 401) await tokens.clear();
+    check(result.response);
+    return result.body;
   }
 
   return {
     id: 'trakt',
     supports: ['movie', 'show'] as MediaKind[],
-
-    async isConnected(): Promise<boolean> {
-      const t = await tokens();
-      return t !== undefined && (t.expiresAt === undefined || t.expiresAt > now());
-    },
-
-    async connect(onUserCode?: (info: { user_code: string; verification_url: string }) => void) {
-      const codeResponse = await request('/oauth/device/code', {
-        method: 'POST',
-        body: JSON.stringify({ client_id: appConfig.clients.trakt.clientId }),
-      });
-      if (!codeResponse.ok) throw new Error(`device code request failed: ${codeResponse.status}`);
-      const code = (await codeResponse.json()) as DeviceCodeResponse;
+    async isConnected() { return connected(await tokens.read(), now()); },
+    async connect(onUserCode?: (info: DeviceCodeInfo) => void, signal?: AbortSignal) {
+      signal?.throwIfAborted();
+      const result = await authPost('/oauth/device/code', { client_id: appConfig.clients.trakt.clientId }, signal);
+      check(result.response);
+      signal?.throwIfAborted();
+      const code = result.body as DeviceCodeInfo & { device_code: string; expires_in: number; interval: number };
+      if (!code || typeof code.device_code !== 'string' || typeof code.user_code !== 'string' ||
+          !Number.isFinite(code.expires_in) || code.expires_in <= 0 || !Number.isFinite(code.interval) || code.interval <= 0) {
+        throw new Error('Invalid Trakt device code');
+      }
+      const verification = new URL(code.verification_url);
+      if (verification.protocol !== 'https:' || !['auth.trakt.tv', 'trakt.tv'].includes(verification.host) || verification.username || verification.password) throw new Error('Invalid Trakt verification URL');
       onUserCode?.({ user_code: code.user_code, verification_url: code.verification_url });
-
       const deadline = now() + code.expires_in * 1000;
-      // The poll-count override exists only so tests can force expiry without real waiting.
-      let pollsLeft = deps.maxPollsOverrideForTests ?? Math.ceil(code.expires_in / code.interval);
-      while (now() < deadline && pollsLeft-- > 0) {
-        await sleep(code.interval * 1000);
-        const poll = await request('/oauth/device/token', {
-          method: 'POST',
-          body: JSON.stringify({
-            code: code.device_code,
-            client_id: appConfig.clients.trakt.clientId,
-            client_secret: appConfig.clients.trakt.clientSecret,
-          }),
-        });
-        if (poll.ok) {
-          const body = (await poll.json()) as {
-            access_token: string;
-            refresh_token: string;
-            expires_in: number;
-          };
-          await saveTokens({
-            accessToken: body.access_token,
-            refreshToken: body.refresh_token,
-            expiresAt: now() + body.expires_in * 1000,
-          });
+      let interval = code.interval * 1000;
+      let remaining = deps.maxPollsOverrideForTests ?? Math.ceil(code.expires_in / code.interval);
+      while (now() < deadline && remaining-- > 0) {
+        signal?.throwIfAborted();
+        await (deps.sleepImpl ? deps.sleepImpl(interval) : abortableSleep(interval, signal));
+        signal?.throwIfAborted();
+        if (now() >= deadline) break;
+        const poll = await authPost('/oauth/device/token', {
+          code: code.device_code, client_id: appConfig.clients.trakt.clientId,
+          client_secret: appConfig.clients.trakt.clientSecret,
+        }, signal);
+        signal?.throwIfAborted();
+        if (now() >= deadline) break;
+        if (poll.response.ok) {
+          await tokens.save(tokenResponse(poll.body, now()), signal);
           return;
         }
-        // 400 pending / slow_down are expected mid-flow; anything else aborts.
-        if (poll.status !== 400) throw new Error(`device token poll failed: ${poll.status}`);
+        if (poll.response.status === 400) continue;
+        if (poll.response.status === 429) {
+          interval = Math.max(interval + 5000, (parseRetryAfter(poll.response.headers.get('Retry-After')) ?? 0) * 1000);
+          continue;
+        }
+        check(poll.response);
       }
-      // Retryable by design: the user may simply not have finished typing the code in time.
-      throw new HttpError(400, 'device code expired or timed out');
+      throw new HttpError(400, 'Device code expired or timed out');
     },
-
-    async disconnect(): Promise<void> {
-      await clearTokens();
-    },
-
+    async disconnect() { await tokens.clear(); },
     async search(query: string, kind: MediaKind): Promise<ResolvedMedia[]> {
       if (kind !== 'movie' && kind !== 'show') return [];
-      const response = await authorized(`/search/${kind}?query=${encodeURIComponent(query)}`, {});
-      if (!response.ok) return [];
-      type Entry = {
-        movie?: { title: string; year?: number; ids: Record<string, number | string> };
-        show?: { title: string; year?: number; ids: Record<string, number | string> };
-      };
-      const entries = (await response.json()) as Entry[];
-      return entries.map((entry) => {
-        const item = entry.movie ?? entry.show!;
-        return {
-          kind,
-          title: item.title,
-          year: item.year,
-          ids: item.ids as ResolvedMedia['ids'],
-          confidence: 0.8,
-          source: 'search' as const,
-        };
+      const body = await authorized('/search/' + kind + '?query=' + encodeURIComponent(query), 'GET');
+      if (!Array.isArray(body)) throw new Error('Invalid Trakt search response');
+      return body.flatMap((entry) => {
+        const item = entry[kind];
+        return item && typeof item.title === 'string' && item.ids ? [{ kind, title: item.title, year: item.year, ids: item.ids, confidence: 0.8, source: 'search' as const }] : [];
       });
     },
-
-    async scrobble(event: ScrobbleEvent): Promise<void> {
-      return doFetch.withDelivery(async () => {
+    async scrobble(event: ScrobbleEvent) {
+      return send.withDelivery(async () => {
+        const { kind, season, episode } = event.state;
         const ids = event.resolved?.ids ?? {};
-        // Id priority per ARCHITECTURE.md section 3a; Trakt matches on whichever it has.
-        const body =
-          event.state.kind === 'show'
-            ? {
-                progress: 100,
-                episode: { ids: pickIds(ids, ['tvdb', 'trakt']) },
-                season: event.state.season,
-                episode_number: event.state.episode,
-              }
-            : { progress: 100, movie: { ids: pickIds(ids, ['imdb', 'tmdb', 'trakt']) } };
-        const response = await authorized('/scrobble/stop', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        });
-        if (!response.ok)
-          throw new HttpError(response.status, `scrobble failed: ${response.status}`);
+        const watched_at = new Date(event.createdAt).toISOString();
+        const pick = (keys: (keyof typeof ids)[]) => Object.fromEntries(keys.flatMap((key) => ids[key] === undefined ? [] : [[key, ids[key]]]));
+        let payload: unknown;
+        if (kind === 'movie') payload = { movies: [{ ids: pick(['imdb', 'tmdb', 'trakt']), watched_at }] };
+        else if (kind === 'show') {
+          if (!Number.isInteger(season) || (season ?? -1) < 0 || !Number.isInteger(episode) || (episode ?? 0) <= 0) throw new HttpError(400, 'Missing season or episode');
+          payload = { shows: [{ ids: pick(['tvdb', 'trakt', 'imdb', 'tmdb']), seasons: [{ number: season, episodes: [{ number: episode, watched_at }] }] }] };
+        } else throw new HttpError(400, 'Unsupported Trakt media');
+        const receipt = await authorized('/sync/history', 'POST', payload) as { added?: Record<string, number>; updated?: Record<string, number>; not_found?: Record<string, unknown[]> } | undefined;
+        if (!receipt || typeof receipt !== 'object') throw new Error('Unconfirmed Trakt history response');
+        if (Object.values(receipt.not_found ?? {}).some((items) => Array.isArray(items) && items.length)) throw new HttpError(400, 'Trakt history identity not found');
       });
     },
   };
 }
-
-function pickIds(ids: ResolvedMedia['ids'], order: string[]): Record<string, string | number> {
-  const picked: Record<string, string | number> = {};
-  for (const key of order) {
-    const value = (ids as Record<string, string | number | undefined>)[key];
-    if (value !== undefined) picked[key] = value;
-  }
-  return picked;
-}
-
-export const trakt: Backend = createTrakt({});
+export const trakt: Backend = createTrakt();
