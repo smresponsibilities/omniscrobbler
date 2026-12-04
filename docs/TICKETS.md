@@ -1358,8 +1358,9 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
 
 #### CS-095: Capture, resolver, permissions and privacy
 
-- [ ] DEF-014: stable occurrence identity, isolated sessions, observed completion, atomic capture.
-- [ ] DEF-015: scoped aliases/cache, per-destination resolution, scoring, cleanup and confirmation.
+- [x] DEF-014 (PR A scope): UUIDv7 occurrence identity, isolated sessions, observed completion, durable pending capture and startup recovery.
+- [x] DEF-015 (PR A scope): scoped aliases/cache, per-destination resolution, scoring, cleanup and confirmation.
+- **PR A evidence:** [behavioral red run](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47290259548), [permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47293098154), [891-test boundary verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47293098171) at `df0e8c4`. Final cleanup-head CI and merge required. Multi-key ACID durability remains E1; real browser capture/restart and popup response remain E2. DEF-016 and DEF-017 remain open.
 - [ ] DEF-016: trusted sender validation, explicit site intent, revocation and match patterns.
 - [ ] DEF-017: bounded regex/rules preview, finite thresholds, blocklist and redacted logging.
 - **Gate:** real browser and clone-safe tests for tab/frame, crash, rewatch, multi-backend,
