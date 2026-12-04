@@ -319,14 +319,14 @@ describe('connector registry', () => {
       const {
         createCommunityConnectorRepository,
         setActiveRepository,
-        addConnectorDefinition,
       } = await import('../core/community-connector-repository');
       const { getAllConnectors } = await import('./index');
 
       const repo = createCommunityConnectorRepository('https://example.com/repo.json', true);
       const validSig = 'legacy-signature';
+      repo.enabled = true;
 
-      addConnectorDefinition(repo, {
+      repo.connectors.push({
         id: 'valid-comm-site',
         kind: 'movie',
         matches: ['*://comm-video.example.com/*'],
@@ -335,7 +335,7 @@ describe('connector registry', () => {
         signature: validSig,
       });
 
-      addConnectorDefinition(repo, {
+      repo.connectors.push({
         id: 'unsigned-site',
         kind: 'movie',
         matches: ['*://unsigned.example.com/*'],
@@ -343,7 +343,7 @@ describe('connector registry', () => {
         videoSelector: 'video',
       });
 
-      addConnectorDefinition(repo, {
+      repo.connectors.push({
         id: 'fake-signed-site',
         kind: 'movie',
         matches: ['*://fake.example.com/*'],
