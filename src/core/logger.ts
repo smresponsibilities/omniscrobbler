@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import { get, set } from './storage';
+import { get, update } from './storage';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -49,17 +49,14 @@ export async function getLogConfig(): Promise<LogConfig> {
 }
 
 export async function saveLogConfig(config: Partial<LogConfig>): Promise<void> {
-  const current = await getLogConfig();
-  const next: LogConfig = {
-    enabled: config.enabled ?? current.enabled,
-    level: config.level ?? current.level,
-    logUrls: config.logUrls ?? current.logUrls,
-  };
-  const settings = ((await get('settings')) ?? {}) as Record<string, unknown>;
-  await set('settings', {
+  await update('settings', (settings) => ({
     ...settings,
-    logger: next,
-  });
+    logger: {
+      enabled: config.enabled ?? settings?.logger?.enabled ?? DEFAULT_LOG_CONFIG.enabled,
+      level: config.level ?? settings?.logger?.level ?? DEFAULT_LOG_CONFIG.level,
+      logUrls: config.logUrls ?? settings?.logger?.logUrls ?? DEFAULT_LOG_CONFIG.logUrls,
+    },
+  }));
 }
 
 export async function getLogs(): Promise<LogEntry[]> {

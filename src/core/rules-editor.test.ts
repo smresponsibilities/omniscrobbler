@@ -4,23 +4,9 @@ const { store } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
 }));
 
-vi.mock('wxt/browser', () => ({
+vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: {
-      local: {
-        async get(key: string) {
-          return store.has(key) ? { [key]: store.get(key) } : {};
-        },
-        async set(entries: Record<string, unknown>) {
-          for (const [key, value] of Object.entries(entries)) {
-            store.set(key, value);
-          }
-        },
-        async remove(key: string) {
-          store.delete(key);
-        },
-      },
-    },
+    storage: (await import('../test/fake-storage')).fakeStorage(store),
   },
 }));
 
@@ -64,9 +50,13 @@ describe('parseRule', () => {
 
 describe('user rule persistence', () => {
   it('saveRule rejects an invalid regex; nothing is written', async () => {
+    const writes = vi.spyOn(store, 'set');
+    writes.mockClear();
     const result = await saveRule({ name: 'bad', source: '(oops', replacement: '' });
     expect(result.error).toMatch(/invalid/i);
     expect(await userRules()).toHaveLength(0);
+    expect(writes).not.toHaveBeenCalled();
+    writes.mockRestore();
   });
 
   it('saves valid rules and preserves order across moves', async () => {

@@ -89,23 +89,34 @@ export async function set<K extends string>(key: K, value: StorageValue<K>): Pro
 /**
  * Read-modify-write serialized per key: a second update on the same key queues behind
  * the first instead of racing read-write-read and clobbering its write. Returning null
- * from apply clears the key instead of writing a value.
+ * from apply clears the key instead of writing a value. The callback must be synchronous
+ * and must not call update recursively or perform side effects. Return a new value for edits.
+ * Only cooperating update calls share this lock; direct set and multi-key transactions do not.
  */
 export function update<K extends string>(
   key: K,
   apply: (current: StorageValue<K> | undefined) => StorageValue<K> | null,
 ): Promise<void> {
+  async function execute(): Promise<void> {
+    const current = await get(key);
+    const next = apply(current);
+    if (next === null) {
+      await browser.storage.local.remove(key);
+    } else if (next !== current) {
+      await set(key, next);
+    }
+  }
+
+  // Web Locks serialize cooperating extension contexts; fallback is realm-local only.
+  if (typeof navigator !== 'undefined' && typeof navigator.locks?.request === 'function') {
+    return navigator.locks.request(`omni:storage:${key}`, execute);
+  }
+
   const prev = chains.get(key) ?? Promise.resolve();
   let cleanup!: () => void;
   const run = prev.then(async () => {
     try {
-      const current = await get(key);
-      const next = apply(current);
-      if (next === null) {
-        await browser.storage.local.remove(key);
-      } else if (next !== current) {
-        await set(key, next);
-      }
+      await execute();
     } finally {
       cleanup();
     }

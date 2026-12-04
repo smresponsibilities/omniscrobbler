@@ -9,8 +9,13 @@ import {
   type RuleInput,
 } from '../../core/rules-editor';
 import { defaultRules, type CleanRule } from '../../core/resolver/clean';
-import { blocklist, formatList, parseList } from '../../core/blocklist';
-import { get, set } from '../../core/storage';
+import {
+  blocklist,
+  formatList,
+  parseList,
+  saveBlocklist as persistBlocklist,
+} from '../../core/blocklist';
+import { get } from '../../core/storage';
 
 let rules = $state<CleanRule[]>([]);
 // Editor row: raw strings, so an invalid pattern can be shown inline instead of thrown.
@@ -71,17 +76,14 @@ async function loadBlocklist() {
 }
 
 async function saveBlocklist() {
-  const settings = ((await get('settings')) ?? {}) as Record<string, unknown>;
-  await set('settings', {
-    ...settings,
-    blocklist: { titles: parseList(blockedTitles), sites: parseList(blockedSites) },
-  });
+  await persistBlocklist({ titles: parseList(blockedTitles), sites: parseList(blockedSites) });
   blockedSaved = 'Saved. Blocked pages are never recorded, not even locally.';
 }
 
 import {
   DEFAULT_THRESHOLDS,
   validateThresholds,
+  saveThresholds as persistThresholds,
   type ScrobbleThresholds,
 } from '../../core/tracker';
 
@@ -116,15 +118,11 @@ async function saveThresholds() {
     return;
   }
   thresholdsError = undefined;
-  const settings = (await get('settings')) ?? {};
-  await set('settings', {
-    ...settings,
-    thresholds: {
-      videoThreshold: v,
-      minDurationSeconds: Number(minDuration),
-      readingThreshold: r,
-      readingDwellSeconds: Number(readingDwell),
-    },
+  await persistThresholds({
+    videoThreshold: v,
+    minDurationSeconds: Number(minDuration),
+    readingThreshold: r,
+    readingDwellSeconds: Number(readingDwell),
   });
   thresholdsSaved = 'Saved. Thresholds apply to your next heartbeat without reload.';
 }

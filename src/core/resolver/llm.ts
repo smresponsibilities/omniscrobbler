@@ -1,5 +1,5 @@
 import { consentFetch } from '../data-consent';
-import { get } from '../storage';
+import { get, update } from '../storage';
 import type { ResolvedMedia } from '../../types';
 
 /**
@@ -135,4 +135,9 @@ export async function rankCandidate(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Persist AI preferences without overwriting sibling settings. */
+export async function saveLlmSettings(llm: LlmConfig): Promise<void> {
+  await update('settings', (current) => ({ ...current, llm }));
 }

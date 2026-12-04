@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScrobbleEvent } from '../types';
 
 const { store, localChangeListeners } = vi.hoisted(() => ({
@@ -6,38 +6,11 @@ const { store, localChangeListeners } = vi.hoisted(() => ({
   localChangeListeners: new Set<(changes: Record<string, unknown>, area: string) => void>(),
 }));
 
-vi.mock('wxt/browser', () => ({
+vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: {
-      local: {
-        async get(key: string | string[]) {
-          if (Array.isArray(key)) {
-            const out: Record<string, unknown> = {};
-            for (const k of key) {
-              if (store.has(k)) out[k] = store.get(k);
-            }
-            return out;
-          }
-          return store.has(key) ? { [key]: store.get(key) } : {};
-        },
-        async set(entries: Record<string, unknown>) {
-          for (const [key, value] of Object.entries(entries)) {
-            store.set(key, value);
-          }
-        },
-        async remove(key: string) {
-          store.delete(key);
-        },
-      },
-      onChanged: {
-        addListener: (listener: (changes: Record<string, unknown>, area: string) => void) => {
-          localChangeListeners.add(listener);
-        },
-        removeListener: (listener: (changes: Record<string, unknown>, area: string) => void) => {
-          localChangeListeners.delete(listener);
-        },
-      },
-    },
+    storage: (await import('../test/fake-storage')).fakeStorage(store, {
+      listeners: localChangeListeners,
+    }),
   },
 }));
 
@@ -68,9 +41,12 @@ function event(id: string): ScrobbleEvent {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('navigator', {});
   store.clear();
   localChangeListeners.clear();
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('storage wrapper', () => {
   it('round-trips a value through set and get', async () => {
@@ -138,7 +114,7 @@ describe('storage wrapper', () => {
 
     await update('queue', (current) => current ?? []);
     expect(setSpy).not.toHaveBeenCalled();
-    expect(await get('queue')).toBe(original);
+    expect(await get('queue')).toEqual(original);
   });
 });
 
@@ -192,5 +168,35 @@ describe('getMany', () => {
     const result = await getMany(['settings', 'session'] as const);
     expect(result.settings?.thresholds?.videoThreshold).toBe(0.75);
     expect(result.session).toBeUndefined();
+  });
+});
+
+describe('Web Locks', () => {
+  it('serializes updates and releases the lock after rejection', async () => {
+    let chain = Promise.resolve();
+    const request = vi.fn((name: string, callback: () => Promise<void>) => {
+      expect(name).toBe('omni:storage:settings');
+      const next = chain.then(callback);
+      chain = next.catch(() => {});
+      return next;
+    });
+    vi.stubGlobal('navigator', { locks: { request } });
+    try {
+      await Promise.all([
+        update('settings', (current) => ({ ...current, a: 1 })),
+        update('settings', (current) => ({ ...current, b: 2 })),
+      ]);
+      await expect(
+        update('settings', () => {
+          throw new Error('boom');
+        }),
+      ).rejects.toThrow('boom');
+      await update('settings', (current) => ({ ...current, c: 3 }));
+      expect(await get('settings')).toEqual({ a: 1, b: 2, c: 3 });
+      expect(request).toHaveBeenCalledTimes(4);
+      expect(activeChainsCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -6,32 +6,13 @@ const { store, failWrite } = vi.hoisted(() => ({
   failWrite: { value: undefined as unknown },
 }));
 
-vi.mock('wxt/browser', () => ({
+vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: {
-      local: {
-        async get(key: string | string[] | null) {
-          if (key === null) return structuredClone(Object.fromEntries(store));
-          if (Array.isArray(key)) {
-            return Object.fromEntries(
-              key
-                .filter((name) => store.has(name))
-                .map((name) => [name, structuredClone(store.get(name))]),
-            );
-          }
-          return store.has(key) ? { [key]: structuredClone(store.get(key)) } : {};
-        },
-        async set(entries: Record<string, unknown>) {
-          if (failWrite.value !== undefined) throw failWrite.value;
-          for (const [key, value] of Object.entries(entries)) {
-            store.set(key, structuredClone(value));
-          }
-        },
-        async remove(key: string) {
-          store.delete(key);
-        },
+    storage: (await import('../test/fake-storage')).fakeStorage(store, {
+      beforeSet: () => {
+        if (failWrite.value !== undefined) throw failWrite.value;
       },
-    },
+    }),
   },
 }));
 

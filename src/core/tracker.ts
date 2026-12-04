@@ -297,3 +297,8 @@ function makeEvent(session: TrackerSession, state: MediaState): ScrobbleEvent {
     createdAt,
   };
 }
+
+/** Replace thresholds without clobbering other preferences. */
+export async function saveThresholds(thresholds: ScrobbleThresholds): Promise<void> {
+  await update('settings', (current) => ({ ...current, thresholds }));
+}
