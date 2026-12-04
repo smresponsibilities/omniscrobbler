@@ -22,7 +22,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Format changed source and show exact diff
         run: |
-          git diff --name-only --diff-filter=AM origin/master...HEAD -- src | xargs -r pnpm exec prettier --write
+          pnpm exec prettier --write src
           git diff
       - name: Inventory storage test boundaries
         run: |

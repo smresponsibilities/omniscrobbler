@@ -87,7 +87,7 @@ function parseStoredRules(settings: Settings): CleanRule[] {
 
 async function editRules(edit: (rules: CleanRule[]) => CleanRule[]): Promise<void> {
   await update(SETTINGS_KEY, (current) => {
-    const rules = edit(parseStoredRules(current ?? {}));
+    const rules = edit(parseStoredRules((current as Settings | undefined) ?? {}));
     return {
       ...current,
       [RULES_FIELD]: rules.map((rule) => ({
