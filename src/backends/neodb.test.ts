@@ -104,19 +104,21 @@ describe('neodb backend', () => {
   });
 
   describe('scrobble', () => {
-    it('sends POST to /api/me/shelf/mark', async () => {
-      const deps = makeDeps([jsonResponse(200, {})]);
+    it('reads then posts to item-addressed shelf with private visibility', async () => {
+      const deps = makeDeps([jsonResponse(404, {}), jsonResponse(200, {})]);
       const neodb = createNeoDB({ ...deps });
       storageStore.set('backends:neodb', {
         instanceUrl: 'https://custom.neodb',
         accessToken: 'token',
       });
 
-      await neodb.scrobble(makeEvent('https://custom.neodb|123'));
-      const call = callAt(deps.calls, 0);
-      expect(call.url).toBe('https://custom.neodb/api/me/shelf/mark');
+      await neodb.scrobble(makeEvent('https://custom.neodb|01234567-89ab-4def-8123-456789abcdef'));
+      const call = callAt(deps.calls, 1);
+      expect(deps.calls).toHaveLength(2);
+      expect(callAt(deps.calls, 0).init.method ?? 'GET').toBe('GET');
+      expect(call.url).toBe('https://custom.neodb/api/me/shelf/item/01234567-89ab-4def-8123-456789abcdef');
       expect(call.init.method).toBe('POST');
-      expect(JSON.parse(String(call.init.body)).item_id).toBe('123');
+      expect(JSON.parse(String(call.init.body)).visibility).toBe(2);
       expect(JSON.parse(String(call.init.body)).shelf_type).toBe('complete');
     });
 

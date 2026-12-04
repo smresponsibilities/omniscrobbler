@@ -1,6 +1,6 @@
 import { BeforeMediaMutationError, consentFetch, requireDataConsent } from '../core/data-consent';
 import { browser } from 'wxt/browser';
-import { appConfig } from '../../app.config';
+import { appConfig, requireOAuthClient } from '../../app.config';
 import { withStorageLock } from '../core/storage';
 import { HttpError, parseRetryAfter } from '../core/queue';
 import { generateCodeVerifier, randomState } from '../core/pkce';
@@ -59,6 +59,7 @@ export function createMal(deps: Partial<MalDeps> = {}) {
       return connected(await tokens.read(), now());
     },
     async connect() {
+      requireOAuthClient(appConfig.clients.mal);
       const redirect = browser.identity.getRedirectURL();
       const verifier = generateCodeVerifier();
       const state = deps.generateState?.() ?? randomState();

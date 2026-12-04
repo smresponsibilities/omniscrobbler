@@ -20,6 +20,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Configure fake OAuth registration for browser-only transport fixtures
+        run: sed -i "s/'REPLACE_ME'/'fixture-browser-client'/g" app.config.ts
       - run: pnpm build
       - name: Install pinned browser probe dependency
         run: |

@@ -1,6 +1,6 @@
 import { BeforeMediaMutationError, consentFetch, requireDataConsent } from '../core/data-consent';
 import { browser } from 'wxt/browser';
-import { appConfig } from '../../app.config';
+import { appConfig, requireOAuthClient } from '../../app.config';
 import { get, set, update } from '../core/storage';
 import { HttpError, parseRetryAfter } from '../core/queue';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
@@ -74,6 +74,7 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
     },
 
     async connect(): Promise<void> {
+      requireOAuthClient(appConfig.clients.anilist);
       const redirectUri = browser.identity.getRedirectURL();
       const authorizeUrl =
         `https://anilist.co/api/v2/oauth/authorize` +

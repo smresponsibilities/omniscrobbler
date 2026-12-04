@@ -1,6 +1,6 @@
 import { consentFetch, requireDataConsent } from '../core/data-consent';
 import { browser } from 'wxt/browser';
-import { appConfig } from '../../app.config';
+import { appConfig, requireOAuthClient } from '../../app.config';
 import { HttpError, parseRetryAfter } from '../core/queue';
 import { codeChallengeS256, generateCodeVerifier, randomState } from '../core/pkce';
 import { connected, tokenLifecycle, tokenResponse } from './token-lifecycle';
@@ -76,6 +76,7 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
       return connected(await tokens.read(), now());
     },
     async connect() {
+      requireOAuthClient(appConfig.clients.simkl);
       const redirect = browser.identity.getRedirectURL();
       const verifier = generateCodeVerifier();
       const state = deps.generateState?.() ?? randomState();

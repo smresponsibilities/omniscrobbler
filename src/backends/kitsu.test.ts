@@ -65,13 +65,6 @@ function jsonResponse(status: number, body: unknown): Response {
 
 type RecordedCall = { url: string; init: RequestInit };
 
-/** The nth recorded call; a missing one is a test bug, so it throws instead of reading undefined. */
-function callAt(calls: RecordedCall[], index: number): RecordedCall {
-  const call = calls[index];
-  if (!call) throw new Error(`expected a recorded call at index ${index}`);
-  return call;
-}
-
 function makeDeps(responses: Array<Response | Error>) {
   const calls: RecordedCall[] = [];
   let step = 0;
@@ -111,15 +104,13 @@ describe('kitsu backend', () => {
   });
 
   describe('scrobble', () => {
-    it('sends PATCH to /edge/library-entries/{id} for anime', async () => {
+    it('rejects legacy token delivery without any PATCH', async () => {
       const deps = makeDeps([jsonResponse(200, { data: { id: '42' } })]);
       const kitsu = createKitsu({ ...deps });
       storageStore.set('backends:kitsu', { accessToken: 'at_1', expiresAt: Date.now() + 86400000 });
-      await kitsu.scrobble(makeEvent('anime', '42', 75, 12));
-      const call = callAt(deps.calls, 0);
-      expect(call.url).toContain('/edge/library-entries/42');
-      expect(call.init.method).toBe('PATCH');
-      expect(JSON.parse(String(call.init.body)).data.attributes.progress).toBe(12);
+      await expect(kitsu.scrobble(makeEvent('anime', '42', 75, 12))).rejects.toMatchObject({ status: 401 });
+      expect(deps.calls).toHaveLength(0);
+      expect(storageStore.has('backends:kitsu')).toBe(false);
     });
 
     it('throws HttpError(401) on auth failure and clears credentials', async () => {
@@ -130,6 +121,7 @@ describe('kitsu backend', () => {
         status: 401,
       });
       expect(storageStore.has('backends:kitsu')).toBe(false);
+      expect(deps.calls).toHaveLength(0);
     });
   });
 });

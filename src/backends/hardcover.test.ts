@@ -59,14 +59,7 @@ describe('hardcover backend', () => {
       status: 200,
       json: async () => ({
         data: {
-          books: [
-            {
-              id: 1042,
-              title: 'Dune',
-              release_year: 1965,
-              slug: 'dune',
-            },
-          ],
+          search: { results: { hits: [{ document: { id: '1042', title: 'Dune', release_year: 1965 } }] } },
         },
       }),
     });
@@ -110,9 +103,7 @@ describe('hardcover backend', () => {
         ok: true,
         status: 200,
         json: async () => ({
-          data: {
-            insert_user_book: { affected_rows: 1 },
-          },
+          data: { me: [{ id: 7 }], user_books: [], insert_user_book: { id: 99, error: null } },
         }),
       };
     });
@@ -120,9 +111,9 @@ describe('hardcover backend', () => {
     const backend = createHardcover({ fetchImpl: fetchMock });
     await backend.scrobble(fakeEvent());
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(capturedBody.variables.bookId).toBe(1042);
-    expect(capturedBody.variables.statusId).toBe(3); // Read
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(capturedBody.variables.object.book_id).toBe(1042);
+    expect(capturedBody.variables.object.status_id).toBe(3); // Read
   });
 
   it('marks status as currently reading (status_id 2) when progress is below completion threshold', async () => {
@@ -135,9 +126,7 @@ describe('hardcover backend', () => {
         ok: true,
         status: 200,
         json: async () => ({
-          data: {
-            insert_user_book: { affected_rows: 1 },
-          },
+          data: { me: [{ id: 7 }], user_books: [], insert_user_book: { id: 99, error: null } },
         }),
       };
     });
@@ -151,7 +140,7 @@ describe('hardcover backend', () => {
     });
 
     await backend.scrobble(inProgressEvent);
-    expect(capturedBody.variables.statusId).toBe(2); // Currently Reading
+    expect(capturedBody.variables.object.status_id).toBe(2); // Currently Reading
   });
 
   it('throws HttpError 401 when API token is invalid or rejected', async () => {

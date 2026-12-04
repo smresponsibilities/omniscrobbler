@@ -98,14 +98,15 @@ describe('webhook backend', () => {
     expect(await webhook.isConnected()).toBe(false);
   });
 
-  it('POSTs the ScrobbleEvent as JSON including its idempotent id', async () => {
+  it('POSTs the versioned event envelope including its idempotent id', async () => {
     store.set('backends:webhook', { url: server!.url, allowLocalNetwork: true });
     const webhook = createWebhook();
     await webhook.scrobble(makeEvent('evt-1'));
     expect(server!.requests).toHaveLength(1);
     const req = firstRequest();
     expect(req.headers['content-type']).toBe('application/json');
-    expect(req.body).toMatchObject({ id: 'evt-1', state: { kind: 'movie' } });
+    expect(req.headers['idempotency-key']).toBe('evt-1');
+    expect(req.body).toMatchObject({ schemaVersion: 1, id: 'evt-1', state: { kind: 'movie' } });
   });
 
   it('sends user-supplied custom headers', async () => {
@@ -121,7 +122,7 @@ describe('webhook backend', () => {
     expect(req.headers.authorization).toBe('Bearer tok');
   });
 
-  it('throws a 500 response into the backoff path', async () => {
+  it('rejects a 500 response for uncertain-delivery classification', async () => {
     store.set('backends:webhook', { url: server!.url, allowLocalNetwork: true });
     server!.setStatus(500);
     const webhook = createWebhook();

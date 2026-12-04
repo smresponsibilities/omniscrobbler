@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { appConfig } from '../../app.config';
 
 const { store } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
@@ -78,7 +79,10 @@ function event(kind: 'movie' | 'show'): ScrobbleEvent {
   };
 }
 
-beforeEach(() => store.clear());
+beforeEach(() => {
+  store.clear();
+  appConfig.clients.simkl.clientId = 'fixture-simkl';
+});
 
 describe('simkl backend', () => {
   it('is not connected until tokens are stored', async () => {
@@ -177,7 +181,7 @@ describe('simkl backend', () => {
       store.set('backends:simkl', { accessToken: 'at_1' });
       await simkl.scrobble(event('movie'));
       const url = new URL(callAt(deps.calls, 0).url);
-      expect(url.searchParams.get('client_id')).toBe('REPLACE_ME');
+      expect(url.searchParams.get('client_id')).toBe('fixture-simkl');
       expect(url.searchParams.get('app-name')).toBe('omniscrobbler');
       expect(url.searchParams.get('app-version')).toBe('1.0');
     });
@@ -320,7 +324,7 @@ describe('DEF-018 Simkl AUTH V2 contract-shape verification (mocked transport)',
     const headers = new Headers(call.init.headers);
     expect(headers.get('authorization')).toBe('Bearer simkl_at_fixture');
     expect(headers.get('simkl-api-key') ?? new URL(call.url).searchParams.get('client_id')).toBe(
-      'REPLACE_ME',
+      'fixture-simkl',
     );
   });
 
