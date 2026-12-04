@@ -90,7 +90,10 @@ export interface ReleaseImplementation {
   packExtension(target: StoreTarget, entries: readonly ReleaseEntry[]): Uint8Array;
   packSource(entries: readonly SourceEntry[], commit: string, firefoxSha256: string): SourceBundle;
   auditManifest(target: StoreTarget, manifest: unknown): AuditResult;
-  auditBundle(entries: readonly ReleaseEntry[], exceptions: readonly CompilerException[]): AuditResult;
+  auditBundle(
+    entries: readonly ReleaseEntry[],
+    exceptions: readonly CompilerException[],
+  ): AuditResult;
   auditPrivacy(input: DisclosureInput): AuditResult;
   verifyRelease(input: VerificationInput): ReleaseReport;
 }

@@ -233,7 +233,7 @@ describe('CS-103 manifest and permission audit', () => {
       code: 'csp',
     },
     {
-      patch: { content_security_policy: { extension_pages: "script-src https://cdn.invalid" } },
+      patch: { content_security_policy: { extension_pages: 'script-src https://cdn.invalid' } },
       code: 'csp',
     },
   ])('rejects manifest drift: $code', ({ patch, code }) => {
