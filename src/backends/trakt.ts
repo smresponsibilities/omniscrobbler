@@ -208,6 +208,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
+      return doFetch.withDelivery(async () => {
       const ids = event.resolved?.ids ?? {};
       // Id priority per ARCHITECTURE.md section 3a; Trakt matches on whichever it has.
       const body =
@@ -224,6 +225,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
         body: JSON.stringify(body),
       });
       if (!response.ok) throw new HttpError(response.status, `scrobble failed: ${response.status}`);
+      });
     },
   };
 }

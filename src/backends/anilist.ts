@@ -156,6 +156,7 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
+      return doFetch.withDelivery(async () => {
       const mediaId = event.resolved?.ids.anilist;
       if (typeof mediaId !== 'number') throw new HttpError(400, 'event has no anilist media id');
       // AniList wants an absolute position: the episode/chapter number itself, or a
@@ -181,6 +182,7 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
         { mediaId, progress },
       );
       await recordSent(mediaId, progress);
+      });
     },
   };
 }

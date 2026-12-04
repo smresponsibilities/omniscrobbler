@@ -184,11 +184,11 @@ describe('consent and persisted queue', () => {
     await consent.request('webhook');
     const transport = vi.fn(async () => new Response('{}'));
     const guarded = consentFetch('webhook', transport);
-    const multiRequest = backend('webhook', async () => {
+    const multiRequest = backend('webhook', () => guarded.withDelivery(async () => {
       await guarded('https://example.com/write', { method: 'POST' });
       revoke();
       await guarded('https://example.com/next', { method: 'POST' });
-    });
+    }));
     await drain([backend('trakt', sendTracker), multiRequest]);
     expect(transport).toHaveBeenCalledTimes(1);
     expect(store.get('queue')).toEqual([expect.objectContaining({ delivered: { trakt: 'ok', webhook: 'uncertain' } })]);
@@ -197,5 +197,21 @@ describe('consent and persisted queue', () => {
     await consent.request('webhook');
     await drain([multiRequest]);
     expect(transport).toHaveBeenCalledTimes(1);
+
+    // A guarded read-only preflight may be interrupted without a remote mutation.
+    store.set('queue', [event]);
+    store.set('history', [event]);
+    await consent.request('webhook');
+    const preflight = backend('webhook', () => guarded.withDelivery(async () => {
+      await guarded('https://example.com/read', { method: 'GET' });
+      revoke();
+      await guarded('https://example.com/write', { method: 'POST' });
+    }));
+    await drain([preflight]);
+    expect(store.get('queue')).toEqual([
+      expect.objectContaining({ status: 'queued', attempts: 0, delivered: {} }),
+    ]);
+    expect(transport).toHaveBeenCalledTimes(2);
+
   });
 });

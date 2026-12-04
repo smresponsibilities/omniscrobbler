@@ -107,6 +107,7 @@ export function createHardcover(
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
+      return doFetch.withDelivery(async () => {
       const tokens = await getTokens();
       if (!tokens?.token) {
         throw new HttpError(401, 'hardcover error: 401 unauthenticated');
@@ -133,6 +134,7 @@ export function createHardcover(
       `;
 
       await executeGraphQL(mutationString, { bookId: Number(bookId), statusId }, tokens.token);
+      });
     },
   };
 }

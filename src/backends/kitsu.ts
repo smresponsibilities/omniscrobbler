@@ -72,6 +72,7 @@ export function createKitsu(
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
+      return doFetch.withDelivery(async () => {
       const t = await this.authed();
       const mediaId = event.resolved?.ids.kitsu;
       if (!mediaId) throw new HttpError(400, 'event has no Kitsu id');
@@ -102,6 +103,7 @@ export function createKitsu(
       }
       if (!response.ok)
         throw new HttpError(response.status, `history add failed: ${response.status}`);
+      });
     },
 
     async authed(): Promise<KitsuTokens> {

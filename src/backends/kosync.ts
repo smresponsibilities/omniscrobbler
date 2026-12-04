@@ -49,6 +49,7 @@ export function createKOSync(
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
+      return doFetch.withDelivery(async () => {
       const cfg = await getConfig();
       if (!cfg?.url || !cfg.username || !cfg.userkey) {
         throw new HttpError(400, 'kosync not configured');
@@ -85,6 +86,7 @@ export function createKOSync(
       if (!response.ok) {
         throw new HttpError(response.status, `kosync returned ${response.status}`);
       }
+      });
     },
   };
 }

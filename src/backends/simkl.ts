@@ -144,6 +144,7 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
+      return doFetch.withDelivery(async () => {
       const kind = event.state.kind;
       const watchedAt = new Date(event.state.capturedAt).toISOString();
       const ids = event.resolved?.ids ?? {};
@@ -163,6 +164,7 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
       });
       if (!response.ok)
         throw new HttpError(response.status, `history add failed: ${response.status}`);
+      });
     },
   };
 }

@@ -361,6 +361,9 @@ async function drainOwned(candidates: readonly Backend[], time: () => number, fo
         if (ok) {
           delivered[backendId] = 'ok';
           backendRetry[backendId] = { attempts: 0 };
+        } else if (error instanceof ConsentRequiredError && error.beforeMutation) {
+          delete delivered[backendId];
+          backendRetry[backendId] = { attempts: Math.max(0, retry.attempts - 1) };
         } else if (error instanceof ConsentRequiredError) {
           // The adapter may already have dispatched a mutation before a subsequent consent
           // check failed. Without adapter-provided proof of non-dispatch, retain uncertainty.

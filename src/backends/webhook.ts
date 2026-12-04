@@ -42,6 +42,7 @@ export function createWebhook(
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
+      return doFetch.withDelivery(async () => {
       const cfg = await getConfig();
       if (!cfg?.url) {
         throw new HttpError(400, 'webhook URL not configured');
@@ -60,6 +61,7 @@ export function createWebhook(
       if (!response.ok) {
         throw new HttpError(response.status, `webhook returned ${response.status}`);
       }
+      });
     },
   };
 }

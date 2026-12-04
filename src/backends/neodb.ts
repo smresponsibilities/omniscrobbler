@@ -128,6 +128,7 @@ export function createNeoDB(
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
+      return doFetch.withDelivery(async () => {
       const t = await tokens();
       if (!t) throw new HttpError(401, 'not connected');
 
@@ -158,6 +159,7 @@ export function createNeoDB(
       }
       if (!response.ok)
         throw new HttpError(response.status, `history add failed: ${response.status}`);
+      });
     },
   };
 }

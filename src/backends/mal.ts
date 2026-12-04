@@ -146,6 +146,7 @@ export function createMal(deps: Partial<MalDeps> = {}) {
     },
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
+      return doFetch.withDelivery(async () => {
       const t = await this.authed();
       const kind = event.state.kind;
       const mediaId = event.resolved?.ids.mal;
@@ -183,6 +184,7 @@ export function createMal(deps: Partial<MalDeps> = {}) {
         throw new HttpError(response.status, `history add failed: ${response.status}`);
 
       await recordSent(mediaId, progress);
+      });
     },
 
     async authed(): Promise<MalTokens> {
