@@ -85,23 +85,39 @@ export function onLocalChange(
 ): () => void {
   let lastRevision = 0;
   const receiveRevision = (revision: unknown): boolean => {
-    if (!affectsLedger(matchesKey) || typeof revision !== 'number' ||
-        !Number.isSafeInteger(revision) || revision <= lastRevision) return false;
+    if (
+      !affectsLedger(matchesKey) ||
+      typeof revision !== 'number' ||
+      !Number.isSafeInteger(revision) ||
+      revision <= lastRevision
+    )
+      return false;
     lastRevision = revision;
     return true;
   };
   const listener = (changes: Record<string, unknown>, area: string): void => {
     if (area !== 'local') return;
+    if (!matchesKey && Object.keys(changes).length === 0) {
+      handler();
+      return;
+    }
     const hint = changes[LEDGER_REVISION_KEY] as { newValue?: unknown } | undefined;
     const revised = receiveRevision(hint?.newValue);
-    if (revised || Object.keys(changes).some((key) => key !== LEDGER_REVISION_KEY && (!matchesKey || matchesKey(key)))) handler();
+    if (
+      revised ||
+      Object.keys(changes).some(
+        (key) => key !== LEDGER_REVISION_KEY && (!matchesKey || matchesKey(key)),
+      )
+    )
+      handler();
   };
   browser.storage.onChanged.addListener(listener);
   // Only extension pages subscribe; Node fixtures and content scripts do not open channels.
   const channel =
     typeof location !== 'undefined' &&
     ['chrome-extension:', 'moz-extension:'].includes(location.protocol) &&
-    typeof BroadcastChannel !== 'undefined' && affectsLedger(matchesKey)
+    typeof BroadcastChannel !== 'undefined' &&
+    affectsLedger(matchesKey)
       ? new BroadcastChannel(LEDGER_CHANNEL)
       : undefined;
   if (channel) {

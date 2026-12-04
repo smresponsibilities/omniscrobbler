@@ -50,14 +50,21 @@ describe('CS-098 foundation', () => {
     );
     const tx = native.transaction(['events', 'queue', 'receipts']);
     expect(tx.objectStore('events').index('byCreatedAt').keyPath).toEqual(['createdAt', 'id']);
-    expect(tx.objectStore('queue').index('byBackendDue').keyPath).toEqual(
-      ['backendId', 'status', 'nextAttemptAt', 'eventId'],
-    );
+    expect(tx.objectStore('queue').index('byBackendDue').keyPath).toEqual([
+      'backendId',
+      'status',
+      'nextAttemptAt',
+      'eventId',
+    ]);
     expect(tx.objectStore('receipts').index('byEventId').keyPath).toBe('eventId');
   });
 
   it('migrates once, keeps accepted and uncertain receipts, and never schedules them', async () => {
-    const a = row('a', { status: 'queued', destinationIds: ['trakt', 'webhook'], delivered: { trakt: 'inflight' } });
+    const a = row('a', {
+      status: 'queued',
+      destinationIds: ['trakt', 'webhook'],
+      delivered: { trakt: 'inflight' },
+    });
     const load = vi.fn(async (): Promise<LegacyLedgerSnapshot> => ({
       history: [row('b', { status: 'sent', delivered: { trakt: 'ok' } }), a],
       queue: [a],
@@ -108,22 +115,26 @@ describe('CS-098 foundation', () => {
       throw new Error('notification channel unavailable');
     });
     const notifying = new Ledger(db, observed);
-    expect(await notifying.mutate('a', (prior) => ({
-      ...prior,
-      event: { ...prior.event!, status: 'sent' },
-    }))).toBe(true);
+    expect(
+      await notifying.mutate('a', (prior) => ({
+        ...prior,
+        event: { ...prior.event!, status: 'sent' },
+      })),
+    ).toBe(true);
     expect(observed).toHaveBeenCalledTimes(1);
     expect(await ledger.historyPage()).toEqual([expect.objectContaining({ status: 'sent' })]);
   });
 
   it('serializes concurrent occurrence transactions and uses stable keyset pages', async () => {
     await ledger.migrate(async () => ({ history: [row('a'), row('b'), row('c')] }));
-    await Promise.all(Array.from({ length: 10 }, () =>
-      ledger.mutate('a', (prior) => ({
-        ...prior,
-        event: { ...prior.event!, attempts: prior.event!.attempts + 1 },
-      })),
-    ));
+    await Promise.all(
+      Array.from({ length: 10 }, () =>
+        ledger.mutate('a', (prior) => ({
+          ...prior,
+          event: { ...prior.event!, attempts: prior.event!.attempts + 1 },
+        })),
+      ),
+    );
     const first = await ledger.historyPage(2);
     expect(first.map((event) => event.id)).toEqual(['c', 'b']);
     expect(await ledger.historyPage(2, [100, 'b'])).toEqual([
@@ -147,7 +158,11 @@ describe('CS-098 foundation', () => {
   });
 
   it('deletes occurrence and dependent job and receipt in one transaction', async () => {
-    const a = row('a', { status: 'queued', destinationIds: ['trakt', 'webhook'], delivered: { trakt: 'ok' } });
+    const a = row('a', {
+      status: 'queued',
+      destinationIds: ['trakt', 'webhook'],
+      delivered: { trakt: 'ok' },
+    });
     await ledger.migrate(async () => ({ history: [a], queue: [a] }));
     expect(await ledger.delete('a')).toBe(true);
     expect(await ledger.historyPage()).toEqual([]);
@@ -174,14 +189,22 @@ describe('CS-098 atomic delivery commands', () => {
     const a = row('a');
     await ledger.migrate(async () => ({ history: [a] }));
     expect(await ledger.enqueue({ ...a, destinationIds: ['trakt'] }, 100)).toBe(true);
-    expect(await Promise.all([
-      ledger.claim('a', 'trakt', 'claim-one', 100),
-      ledger.claim('a', 'trakt', 'claim-two', 100),
-    ])).toEqual([true, false]);
+    expect(
+      await Promise.all([
+        ledger.claim('a', 'trakt', 'claim-one', 100),
+        ledger.claim('a', 'trakt', 'claim-two', 100),
+      ]),
+    ).toEqual([true, false]);
     expect(await ledger.cancel('a')).toBe(false);
-    expect(await ledger.settle('a', 'trakt', 'claim-two', { outcome: 'ok', outcomeAt: 101 })).toBe(false);
-    expect(await ledger.settle('a', 'trakt', 'claim-one', { outcome: 'ok', outcomeAt: 101 })).toBe(true);
-    expect(await ledger.historyPage()).toEqual([expect.objectContaining({ status: 'sent', delivered: { trakt: 'ok' } })]);
+    expect(await ledger.settle('a', 'trakt', 'claim-two', { outcome: 'ok', outcomeAt: 101 })).toBe(
+      false,
+    );
+    expect(await ledger.settle('a', 'trakt', 'claim-one', { outcome: 'ok', outcomeAt: 101 })).toBe(
+      true,
+    );
+    expect(await ledger.historyPage()).toEqual([
+      expect.objectContaining({ status: 'sent', delivered: { trakt: 'ok' } }),
+    ]);
     expect(await ledger.dueJobs(1000)).toEqual([]);
   });
 
@@ -190,13 +213,19 @@ describe('CS-098 atomic delivery commands', () => {
     await ledger.migrate(async () => ({ history: [a] }));
     await ledger.enqueue({ ...a, destinationIds: ['trakt'] }, 100);
     await ledger.claim('a', 'trakt', 'first', 100);
-    await ledger.settle('a', 'trakt', 'first', { outcome: 'retry', outcomeAt: 101, nextAttemptAt: 200 });
+    await ledger.settle('a', 'trakt', 'first', {
+      outcome: 'retry',
+      outcomeAt: 101,
+      nextAttemptAt: 200,
+    });
     expect(await ledger.dueJobs(199)).toEqual([]);
     expect(await ledger.claim('a', 'trakt', 'second', 200)).toBe(true);
     expect(await ledger.recoverAbandonedClaim('a', 'trakt', 'second', 201)).toBe(true);
     expect(await ledger.claim('a', 'trakt', 'third', 1000)).toBe(false);
     expect(await ledger.cancel('a')).toBe(false);
-    expect(await ledger.historyPage()).toEqual([expect.objectContaining({ status: 'failed', delivered: { trakt: 'uncertain' } })]);
+    expect(await ledger.historyPage()).toEqual([
+      expect.objectContaining({ status: 'failed', delivered: { trakt: 'uncertain' } }),
+    ]);
   });
 
   it('rejects a late settlement after delete without resurrecting the event', async () => {
@@ -225,10 +254,14 @@ describe('CS-098 atomic delivery commands', () => {
       scrobbled: true,
       occurrenceId: a.id,
     };
-    expect(await Promise.all([ledger.capture(a, checkpoint, null), ledger.capture(a, checkpoint, null)])).toEqual([true, false]);
+    expect(
+      await Promise.all([ledger.capture(a, checkpoint, null), ledger.capture(a, checkpoint, null)]),
+    ).toEqual([true, false]);
     expect(await ledger.historyPage()).toHaveLength(1);
     await ledger.delete(a.id);
-    expect(await ledger.capture(a, checkpoint, { lastSeenAt: 100, occurrenceId: a.id })).toBe(false);
+    expect(await ledger.capture(a, checkpoint, { lastSeenAt: 100, occurrenceId: a.id })).toBe(
+      false,
+    );
     expect(await ledger.historyPage()).toEqual([]);
   });
 
@@ -245,10 +278,13 @@ describe('CS-098 atomic delivery commands', () => {
       key?: IDBValidKey,
     ) {
       const req = put.call(this, value, key);
-      if (this.name === 'receipts') req.addEventListener('success', () => this.transaction.abort(), { once: true });
+      if (this.name === 'receipts')
+        req.addEventListener('success', () => this.transaction.abort(), { once: true });
       return req;
     });
-    await expect(ledger.settle('a', 'trakt', 'one', { outcome: 'ok', outcomeAt: 101 })).rejects.toBeDefined();
+    await expect(
+      ledger.settle('a', 'trakt', 'one', { outcome: 'ok', outcomeAt: 101 }),
+    ).rejects.toBeDefined();
     expect(publish).toHaveBeenCalledTimes(count);
     vi.restoreAllMocks();
     expect(await ledger.cancel('a')).toBe(false);
@@ -260,7 +296,12 @@ describe('CS-098 portable import and quota boundaries', () => {
   it('imports portable history without active jobs, preserves local IDs and rolls back on quota fault', async () => {
     const a = row('a', { status: 'sent', delivered: { trakt: 'ok' } });
     await ledger.migrate(async () => ({ history: [a] }));
-    const imported = row('b', { status: 'queued', delivered: { trakt: 'inflight' }, destinationIds: ['trakt'], resolutionPending: true });
+    const imported = row('b', {
+      status: 'queued',
+      delivered: { trakt: 'inflight' },
+      destinationIds: ['trakt'],
+      resolutionPending: true,
+    });
     expect(await ledger.importHistory([row('a'), imported])).toBe(1);
     expect(await ledger.importHistory([imported])).toBe(0);
     expect(await ledger.dueJobs(1000)).toEqual([]);
@@ -281,7 +322,9 @@ describe('CS-098 portable import and quota boundaries', () => {
       }
       return add.call(this, value, key);
     });
-    await expect(ledger.importHistory([row('first'), row('quota')])).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    await expect(ledger.importHistory([row('first'), row('quota')])).rejects.toMatchObject({
+      name: 'QuotaExceededError',
+    });
     expect(await ledger.historyPage()).toEqual(before);
     expect(publish).toHaveBeenCalledTimes(notified);
     vi.restoreAllMocks();

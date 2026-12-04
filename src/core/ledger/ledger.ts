@@ -48,14 +48,14 @@ const INTERRUPTED = 'Delivery interrupted before confirmation; outcome uncertain
 function validEvent(row: ScrobbleEvent): boolean {
   return Boolean(
     row &&
-      typeof row.id === 'string' &&
-      row.id.length &&
-      Number.isSafeInteger(row.createdAt) &&
-      row.createdAt >= 0 &&
-      row.state &&
-      row.delivered &&
-      typeof row.delivered === 'object' &&
-      ['pending', 'queued', 'failed', 'sent', 'needs-confirmation'].includes(row.status),
+    typeof row.id === 'string' &&
+    row.id.length &&
+    Number.isSafeInteger(row.createdAt) &&
+    row.createdAt >= 0 &&
+    row.state &&
+    row.delivered &&
+    typeof row.delivered === 'object' &&
+    ['pending', 'queued', 'failed', 'sent', 'needs-confirmation'].includes(row.status),
   );
 }
 
@@ -90,7 +90,8 @@ export function prepareMigration(input: LegacyLedgerSnapshot) {
   const receipts = new Map<string, LedgerReceipt>();
   const jobs: LedgerJob[] = [];
   for (const raw of [...(input.history ?? []), ...(input.queue ?? [])]) {
-    if (!validEvent(raw)) throw new Error('Invalid legacy ledger event; preserve original snapshot');
+    if (!validEvent(raw))
+      throw new Error('Invalid legacy ledger event; preserve original snapshot');
     const event = structuredClone(raw);
     const prior = events.get(event.id);
     if (!prior || !cancelled(prior)) events.set(event.id, { ...prior, ...event });
@@ -156,7 +157,10 @@ export function prepareMigration(input: LegacyLedgerSnapshot) {
         attempts: retry?.attempts ?? row.attempts,
       });
     }
-    if (!jobs.some((job) => job.eventId === id) && Object.values(event.delivered).includes('uncertain')) {
+    if (
+      !jobs.some((job) => job.eventId === id) &&
+      Object.values(event.delivered).includes('uncertain')
+    ) {
       event.status = 'failed';
     }
   }
@@ -192,71 +196,109 @@ export class Ledger {
     });
     if (already) return false;
     const input = prepareMigration(await loadLegacy());
-    const revision = await this.db.transact<number | null>(MUTATION_STORES, 'readwrite', (tx, finish) => {
-      const meta = tx.objectStore('meta');
-      readRequest(tx, meta.get('migrationVersion'), (marker) => {
-        if (marker?.value === 1) {
-          finish(null);
-          return;
-        }
-        for (const event of input.events) tx.objectStore('events').add(event);
-        for (const job of input.jobs) tx.objectStore('queue').add(job);
-        for (const receipt of input.receipts) tx.objectStore('receipts').add(receipt);
-        for (const session of input.sessions) tx.objectStore('sessions').add(session);
-        meta.put({ key: 'migrationVersion', value: 1 });
-        meta.put({ key: 'revision', value: 1 });
-        finish(1);
-      });
-    });
+    const revision = await this.db.transact<number | null>(
+      MUTATION_STORES,
+      'readwrite',
+      (tx, finish) => {
+        const meta = tx.objectStore('meta');
+        readRequest(tx, meta.get('migrationVersion'), (marker) => {
+          if (marker?.value === 1) {
+            finish(null);
+            return;
+          }
+          for (const event of input.events) tx.objectStore('events').add(event);
+          for (const job of input.jobs) tx.objectStore('queue').add(job);
+          for (const receipt of input.receipts) tx.objectStore('receipts').add(receipt);
+          for (const session of input.sessions) tx.objectStore('sessions').add(session);
+          meta.put({ key: 'migrationVersion', value: 1 });
+          meta.put({ key: 'revision', value: 1 });
+          finish(1);
+        });
+      },
+    );
     if (revision === null) return false;
     await this.notify(revision);
     return true;
   }
 
   /** Atomically modify exactly one occurrence and its indexed dependent records. */
-  async mutate(
-    id: string,
-    transition: (prior: Occurrence) => Occurrence | null,
-  ): Promise<boolean> {
-    const revision = await this.db.transact<number | null>(MUTATION_STORES, 'readwrite', (tx, finish) => {
-      const events = tx.objectStore('events');
-      const queue = tx.objectStore('queue');
-      const receipts = tx.objectStore('receipts');
-      const sessions = tx.objectStore('sessions');
-      const meta = tx.objectStore('meta');
-      readRequest(tx, meta.get('migrationVersion'), (marker) => {
-        if (marker?.value !== 1) throw new Error('Ledger migration not committed');
-        readRequest(tx, events.get(id), (event: ScrobbleEvent | undefined) => {
-          scan<LedgerJob>(tx, queue.index('byEventId'), IDBKeyRange.only(id), 'next', Infinity, (jobs) => {
-            scan<LedgerReceipt>(tx, receipts.index('byEventId'), IDBKeyRange.only(id), 'next', Infinity, (outcomes) => {
-              scan<LedgerSession>(tx, sessions.index('byOccurrence'), IDBKeyRange.only(id), 'next', Infinity, (checkpoints) => {
-                const next = transition({ event, jobs, receipts: outcomes, sessions: checkpoints });
-                if (!next) {
-                  finish(null);
-                  return;
-                }
-                if (next.event && (!validEvent(next.event) || next.event.id !== id)) throw new Error('Invalid occurrence transition');
-                if ([...next.jobs, ...next.receipts].some((row) => row.eventId !== id || !validBackend(row.backendId))) throw new Error('Cross-occurrence transition');
-                if (next.sessions.some((row) => row.occurrenceId !== id)) throw new Error('Cross-occurrence checkpoint');
-                if (next.event) events.put(next.event);
-                else events.delete(id);
-                for (const row of jobs) queue.delete([id, row.backendId]);
-                for (const row of outcomes) receipts.delete([id, row.backendId]);
-                for (const row of checkpoints) sessions.delete(row.key);
-                for (const row of next.jobs) queue.add(row);
-                for (const row of next.receipts) receipts.add(row);
-                for (const row of next.sessions) sessions.put(row);
-                readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
-                  const revision = (current?.value ?? 0) + 1;
-                  meta.put({ key: 'revision', value: revision });
-                  finish(revision);
-                });
-              });
-            });
+  async mutate(id: string, transition: (prior: Occurrence) => Occurrence | null): Promise<boolean> {
+    const revision = await this.db.transact<number | null>(
+      MUTATION_STORES,
+      'readwrite',
+      (tx, finish) => {
+        const events = tx.objectStore('events');
+        const queue = tx.objectStore('queue');
+        const receipts = tx.objectStore('receipts');
+        const sessions = tx.objectStore('sessions');
+        const meta = tx.objectStore('meta');
+        readRequest(tx, meta.get('migrationVersion'), (marker) => {
+          if (marker?.value !== 1) throw new Error('Ledger migration not committed');
+          readRequest(tx, events.get(id), (event: ScrobbleEvent | undefined) => {
+            scan<LedgerJob>(
+              tx,
+              queue.index('byEventId'),
+              IDBKeyRange.only(id),
+              'next',
+              Infinity,
+              (jobs) => {
+                scan<LedgerReceipt>(
+                  tx,
+                  receipts.index('byEventId'),
+                  IDBKeyRange.only(id),
+                  'next',
+                  Infinity,
+                  (outcomes) => {
+                    scan<LedgerSession>(
+                      tx,
+                      sessions.index('byOccurrence'),
+                      IDBKeyRange.only(id),
+                      'next',
+                      Infinity,
+                      (checkpoints) => {
+                        const next = transition({
+                          event,
+                          jobs,
+                          receipts: outcomes,
+                          sessions: checkpoints,
+                        });
+                        if (!next) {
+                          finish(null);
+                          return;
+                        }
+                        if (next.event && (!validEvent(next.event) || next.event.id !== id))
+                          throw new Error('Invalid occurrence transition');
+                        if (
+                          [...next.jobs, ...next.receipts].some(
+                            (row) => row.eventId !== id || !validBackend(row.backendId),
+                          )
+                        )
+                          throw new Error('Cross-occurrence transition');
+                        if (next.sessions.some((row) => row.occurrenceId !== id))
+                          throw new Error('Cross-occurrence checkpoint');
+                        if (next.event) events.put(next.event);
+                        else events.delete(id);
+                        for (const row of jobs) queue.delete([id, row.backendId]);
+                        for (const row of outcomes) receipts.delete([id, row.backendId]);
+                        for (const row of checkpoints) sessions.delete(row.key);
+                        for (const row of next.jobs) queue.add(row);
+                        for (const row of next.receipts) receipts.add(row);
+                        for (const row of next.sessions) sessions.put(row);
+                        readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
+                          const revision = (current?.value ?? 0) + 1;
+                          meta.put({ key: 'revision', value: revision });
+                          finish(revision);
+                        });
+                      },
+                    );
+                  },
+                );
+              },
+            );
           });
         });
-      });
-    });
+      },
+    );
     if (revision === null) return false;
     await this.notify(revision);
     return true;
@@ -264,15 +306,29 @@ export class Ledger {
 
   /** Never enqueue an absent, cancelled or already-delivered occurrence. */
   enqueue(event: ScrobbleEvent, now: number): Promise<boolean> {
-    if (!validEvent(event) || !Number.isSafeInteger(now) || now < 0 ||
-        !event.destinationIds?.length || event.destinationIds.some((id) => !validBackend(id))) {
+    if (
+      !validEvent(event) ||
+      !Number.isSafeInteger(now) ||
+      now < 0 ||
+      !event.destinationIds?.length ||
+      event.destinationIds.some((id) => !validBackend(id))
+    ) {
       return Promise.reject(new Error('Invalid frozen destination intent'));
     }
     return this.mutate(event.id, (prior) => {
-      if (!prior.event || cancelled(prior.event) || prior.event.status === 'sent' ||
-          prior.jobs.length || prior.receipts.some((receipt) => receipt.outcome !== 'failed') ||
-          Object.values(prior.event.delivered).some((value) => value === 'inflight' || value === 'ok' || value === 'uncertain')) return null;
-      if (prior.event.status !== 'pending' && prior.event.status !== 'needs-confirmation') return null;
+      if (
+        !prior.event ||
+        cancelled(prior.event) ||
+        prior.event.status === 'sent' ||
+        prior.jobs.length ||
+        prior.receipts.some((receipt) => receipt.outcome !== 'failed') ||
+        Object.values(prior.event.delivered).some(
+          (value) => value === 'inflight' || value === 'ok' || value === 'uncertain',
+        )
+      )
+        return null;
+      if (prior.event.status !== 'pending' && prior.event.status !== 'needs-confirmation')
+        return null;
       const next: ScrobbleEvent = {
         ...prior.event,
         resolved: event.resolved,
@@ -303,9 +359,16 @@ export class Ledger {
     }
     return this.mutate(id, (prior) => {
       const job = prior.jobs.find((row) => row.backendId === backendId);
-      if (!prior.event || cancelled(prior.event) || prior.event.status !== 'queued' ||
-          !job || job.status !== 'pending' || job.nextAttemptAt > now ||
-          prior.receipts.some((row) => row.backendId === backendId)) return null;
+      if (
+        !prior.event ||
+        cancelled(prior.event) ||
+        prior.event.status !== 'queued' ||
+        !job ||
+        job.status !== 'pending' ||
+        job.nextAttemptAt > now ||
+        prior.receipts.some((row) => row.backendId === backendId)
+      )
+        return null;
       const nextJob: LedgerJob = {
         ...job,
         status: 'inflight',
@@ -315,7 +378,7 @@ export class Ledger {
       };
       return {
         ...prior,
-        jobs: prior.jobs.map((row) => row.backendId === backendId ? nextJob : row),
+        jobs: prior.jobs.map((row) => (row.backendId === backendId ? nextJob : row)),
       };
     });
   }
@@ -329,13 +392,20 @@ export class Ledger {
       | { outcome: 'ok' | 'failed' | 'uncertain'; outcomeAt: number; lastError?: string }
       | { outcome: 'retry'; outcomeAt: number; nextAttemptAt: number; lastError?: string },
   ): Promise<boolean> {
-    if (!validBackend(backendId) || !token || !Number.isSafeInteger(result.outcomeAt) || result.outcomeAt < 0 ||
-        (result.outcome === 'retry' && (!Number.isSafeInteger(result.nextAttemptAt) || result.nextAttemptAt < result.outcomeAt))) {
+    if (
+      !validBackend(backendId) ||
+      !token ||
+      !Number.isSafeInteger(result.outcomeAt) ||
+      result.outcomeAt < 0 ||
+      (result.outcome === 'retry' &&
+        (!Number.isSafeInteger(result.nextAttemptAt) || result.nextAttemptAt < result.outcomeAt))
+    ) {
       return Promise.reject(new Error('Invalid delivery outcome'));
     }
     return this.mutate(id, (prior) => {
       const job = prior.jobs.find((row) => row.backendId === backendId);
-      if (!prior.event || !job || job.status !== 'inflight' || job.claimToken !== token) return null;
+      if (!prior.event || !job || job.status !== 'inflight' || job.claimToken !== token)
+        return null;
       const jobs = prior.jobs.filter((row) => row.backendId !== backendId);
       const receipts = [...prior.receipts];
       const delivered = { ...prior.event.delivered };
@@ -372,7 +442,11 @@ export class Ledger {
           lastError: result.lastError,
         };
       }
-      const status = jobs.length ? 'queued' : receipts.every((row) => row.outcome === 'ok') ? 'sent' : 'failed';
+      const status = jobs.length
+        ? 'queued'
+        : receipts.every((row) => row.outcome === 'ok')
+          ? 'sent'
+          : 'failed';
       return {
         ...prior,
         jobs,
@@ -384,7 +458,9 @@ export class Ledger {
           backendRetry,
           attempts: Math.max(0, ...Object.values(backendRetry).map((row) => row.attempts)),
           undoUntil: undefined,
-          nextAttemptAt: jobs.length ? Math.min(...jobs.map((row) => row.nextAttemptAt)) : undefined,
+          nextAttemptAt: jobs.length
+            ? Math.min(...jobs.map((row) => row.nextAttemptAt))
+            : undefined,
           lastError: result.lastError,
         },
       };
@@ -392,7 +468,12 @@ export class Ledger {
   }
 
   /** Only the exclusive drain owner may declare an abandoned claim uncertain. */
-  recoverAbandonedClaim(id: string, backendId: string, token: string, now: number): Promise<boolean> {
+  recoverAbandonedClaim(
+    id: string,
+    backendId: string,
+    token: string,
+    now: number,
+  ): Promise<boolean> {
     return this.settle(id, backendId, token, {
       outcome: 'uncertain',
       outcomeAt: now,
@@ -402,14 +483,25 @@ export class Ledger {
 
   cancel(id: string): Promise<boolean> {
     return this.mutate(id, (prior) => {
-      if (!prior.event || cancelled(prior.event) ||
-          !['pending', 'queued'].includes(prior.event.status) ||
-          prior.jobs.some((row) => row.status === 'inflight') ||
-          prior.receipts.some((row) => row.outcome === 'ok' || row.outcome === 'uncertain')) return null;
+      if (
+        !prior.event ||
+        cancelled(prior.event) ||
+        !['pending', 'queued'].includes(prior.event.status) ||
+        prior.jobs.some((row) => row.status === 'inflight') ||
+        prior.receipts.some((row) => row.outcome === 'ok' || row.outcome === 'uncertain')
+      )
+        return null;
       return {
         ...prior,
         jobs: [],
-        event: { ...prior.event, status: 'failed', resolutionPending: false, lastError: 'Cancelled by user', undoUntil: undefined, nextAttemptAt: undefined },
+        event: {
+          ...prior.event,
+          status: 'failed',
+          resolutionPending: false,
+          lastError: 'Cancelled by user',
+          undoUntil: undefined,
+          nextAttemptAt: undefined,
+        },
         sessions: prior.sessions.map((row) => ({ ...row, scrobbled: true })),
       };
     });
@@ -421,43 +513,60 @@ export class Ledger {
     session: LedgerSession,
     expected: { lastSeenAt: number; occurrenceId?: string } | null,
   ): Promise<boolean> {
-    if (!validEvent(event) || event.status !== 'pending' || !event.resolutionPending ||
-        session.occurrenceId !== event.id || !session.scrobbled) {
+    if (
+      !validEvent(event) ||
+      event.status !== 'pending' ||
+      !event.resolutionPending ||
+      session.occurrenceId !== event.id ||
+      !session.scrobbled
+    ) {
       throw new Error('Invalid capture transition');
     }
-    const revision = await this.db.transact<number | null>(['events', 'sessions', 'meta'], 'readwrite', (tx, finish) => {
-      const sessions = tx.objectStore('sessions');
-      const events = tx.objectStore('events');
-      const meta = tx.objectStore('meta');
-      readRequest(tx, meta.get('migrationVersion'), (marker) => {
-        if (marker?.value !== 1) throw new Error('Ledger migration not committed');
-        readRequest(tx, sessions.get(session.key), (prior: LedgerSession | undefined) => {
-          if (expected ? !prior || prior.lastSeenAt !== expected.lastSeenAt ||
-              prior.occurrenceId !== expected.occurrenceId : prior !== undefined) {
-            finish(null);
-            return;
-          }
-          if (prior && (prior.lastSeenAt > session.lastSeenAt ||
-              (prior.scrobbled && prior.occurrenceId === event.id))) {
-            finish(null);
-            return;
-          }
-          readRequest(tx, events.get(event.id), (existing) => {
-            if (existing) {
+    const revision = await this.db.transact<number | null>(
+      ['events', 'sessions', 'meta'],
+      'readwrite',
+      (tx, finish) => {
+        const sessions = tx.objectStore('sessions');
+        const events = tx.objectStore('events');
+        const meta = tx.objectStore('meta');
+        readRequest(tx, meta.get('migrationVersion'), (marker) => {
+          if (marker?.value !== 1) throw new Error('Ledger migration not committed');
+          readRequest(tx, sessions.get(session.key), (prior: LedgerSession | undefined) => {
+            if (
+              expected
+                ? !prior ||
+                  prior.lastSeenAt !== expected.lastSeenAt ||
+                  prior.occurrenceId !== expected.occurrenceId
+                : prior !== undefined
+            ) {
               finish(null);
               return;
             }
-            events.add(event);
-            sessions.put(session);
-            readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
-              const revision = (current?.value ?? 0) + 1;
-              meta.put({ key: 'revision', value: revision });
-              finish(revision);
+            if (
+              prior &&
+              (prior.lastSeenAt > session.lastSeenAt ||
+                (prior.scrobbled && prior.occurrenceId === event.id))
+            ) {
+              finish(null);
+              return;
+            }
+            readRequest(tx, events.get(event.id), (existing) => {
+              if (existing) {
+                finish(null);
+                return;
+              }
+              events.add(event);
+              sessions.put(session);
+              readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
+                const revision = (current?.value ?? 0) + 1;
+                meta.put({ key: 'revision', value: revision });
+                finish(revision);
+              });
             });
           });
         });
-      });
-    });
+      },
+    );
     if (revision === null) return false;
     await this.notify(revision);
     return true;
@@ -510,11 +619,20 @@ export class Ledger {
           }
           readRequest(tx, events.get(row.id), (existing) => {
             if (!existing) {
-              const { destinationIds: _targets, expandDestinations: _expand, undoUntil: _undo,
-                nextAttemptAt: _due, resolutionPending: _pending, ...portable } = row;
+              const {
+                destinationIds: _targets,
+                expandDestinations: _expand,
+                undoUntil: _undo,
+                nextAttemptAt: _due,
+                resolutionPending: _pending,
+                ...portable
+              } = row;
               events.add({
                 ...portable,
-                status: row.status === 'queued' || row.status === 'needs-confirmation' ? 'pending' : row.status,
+                status:
+                  row.status === 'queued' || row.status === 'needs-confirmation'
+                    ? 'pending'
+                    : row.status,
               });
               for (const receipt of outcomes.get(row.id) ?? []) receipts.add(receipt);
               added++;
@@ -538,12 +656,25 @@ export class Ledger {
       return Promise.reject(new RangeError('History page size must be 1–1000'));
     }
     return this.db.transact<ScrobbleEvent[]>(['events'], 'readonly', (tx, finish) => {
-      scan(tx, tx.objectStore('events').index('byCreatedAt'), before ? IDBKeyRange.upperBound(before, true) : null, 'prev', limit, finish);
+      scan(
+        tx,
+        tx.objectStore('events').index('byCreatedAt'),
+        before ? IDBKeyRange.upperBound(before, true) : null,
+        'prev',
+        limit,
+        finish,
+      );
     });
   }
 
   dueJobs(now: number, limit = 100): Promise<LedgerJob[]> {
-    if (!Number.isSafeInteger(now) || now < 0 || !Number.isInteger(limit) || limit < 1 || limit > 1000) {
+    if (
+      !Number.isSafeInteger(now) ||
+      now < 0 ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 1000
+    ) {
       return Promise.reject(new RangeError('Invalid due-job query'));
     }
     return this.db.transact<LedgerJob[]>(['queue'], 'readonly', (tx, finish) => {

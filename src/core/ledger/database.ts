@@ -122,7 +122,12 @@ export class LedgerDatabase {
         failure ??= (event.target as IDBRequest | null)?.error ?? tx.error;
       };
       tx.onabort = () => {
-        reject(abortReasons.get(tx) ?? failure ?? tx.error ?? new DOMException('Ledger transaction aborted', 'AbortError'));
+        reject(
+          abortReasons.get(tx) ??
+            failure ??
+            tx.error ??
+            new DOMException('Ledger transaction aborted', 'AbortError'),
+        );
       };
       try {
         start(tx, (value) => {
@@ -164,7 +169,7 @@ export function scan<T>(
 ): void {
   const rows: T[] = [];
   const req = source.openCursor(range, direction);
-  readRequest(tx, req, (function next(cursor: IDBCursorWithValue | null) {
+  readRequest(tx, req, function next(cursor: IDBCursorWithValue | null) {
     if (!cursor || rows.length >= limit) {
       finish(rows);
       return;
@@ -172,5 +177,5 @@ export function scan<T>(
     rows.push(cursor.value as T);
     if (rows.length === limit) finish(rows);
     else cursor.continue();
-  }));
+  });
 }
