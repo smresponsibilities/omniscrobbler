@@ -99,18 +99,33 @@ export async function delayFirstAttempt(events: readonly ScrobbleEvent[]): Promi
 }
 
 /** Append with the undo deadline already present before delivery can observe the row. */
-export async function enqueue(event: ScrobbleEvent, delayMs?: number, requireHistory = false): Promise<void> {
+export async function enqueue(
+  event: ScrobbleEvent,
+  delayMs?: number,
+  requireHistory = false,
+  requireConfirmation = false,
+): Promise<ScrobbleEvent | undefined> {
   const windowMs = delayMs ?? (await getUndoWindowMs());
-  const undoUntil = event.nextAttemptAt ?? (windowMs > 0 ? Date.now() + windowMs : undefined);
+  const undoUntil = event.undoUntil ?? event.nextAttemptAt ?? (windowMs > 0 ? Date.now() + windowMs : undefined);
+  let result: ScrobbleEvent | undefined;
   await withQueueState(async () => {
     const history = ((await get('history')) ?? []).find((entry) => entry.id === event.id);
     if ((requireHistory && !history) || (history && isCancelledEvent(history))) return;
+    if (requireConfirmation && history?.status !== 'needs-confirmation') return;
+    if (history && hasTakenDelivery(history)) return;
     await update('queue', (current) => {
       const list = current ?? [];
-      if (list.some((existing) => existing.id === event.id)) return list;
-      return [...list, { ...event, undoUntil, nextAttemptAt: undoUntil }];
+      const existing = list.find((entry) => entry.id === event.id);
+      if (existing) {
+        result = existing;
+        return list;
+      }
+      result = { ...event, undoUntil, nextAttemptAt: undoUntil };
+      return [...list, result];
     });
+    if (result) await project(result);
   });
+  return result;
 }
 
 /** Cancellation is truthful: a claimed, accepted or uncertain write cannot be undone. */
@@ -162,7 +177,7 @@ async function project(event: ScrobbleEvent): Promise<void> {
     return current.map((entry) => {
       if (entry.id !== event.id || isCancelledEvent(entry)) return entry;
       const { status, delivered, backendRetry, destinationIds, attempts, nextAttemptAt, lastError, undoUntil, expandDestinations } = event;
-      return { ...entry, status, delivered, backendRetry, destinationIds, attempts, nextAttemptAt, lastError, undoUntil, expandDestinations };
+      return { ...entry, ...(event.resolved ? { resolved: event.resolved } : {}), status, delivered, backendRetry, destinationIds, attempts, nextAttemptAt, lastError, undoUntil, expandDestinations };
     });
   });
 }
@@ -207,10 +222,11 @@ function summarize(event: ScrobbleEvent, now: number): ScrobbleEvent {
 let draining = false;
 export async function drain(
   candidates: readonly Backend[],
-  now: number = Date.now(),
+  now?: number,
   options?: { force?: boolean },
 ): Promise<void> {
-  const run = () => drainOwned(candidates, now, options?.force === true);
+  const time = () => now ?? Date.now();
+  const run = () => drainOwned(candidates, time, options?.force === true);
   if (typeof navigator !== 'undefined' && typeof navigator.locks?.request === 'function') {
     await navigator.locks.request('omni:queue:drain', { ifAvailable: true }, async (lock) => {
       if (lock) await run();
@@ -226,10 +242,11 @@ export async function drain(
   }
 }
 
-async function drainOwned(candidates: readonly Backend[], now: number, force: boolean): Promise<void> {
+async function drainOwned(candidates: readonly Backend[], time: () => number, force: boolean): Promise<void> {
   const disconnected = new Set<string>();
   const ids = [...new Set(((await get('queue')) ?? []).map((e) => e.id))];
   for (const id of ids) {
+    const now = time();
     let targetIds: string[] = [];
     await withQueueState(async () => {
       const original = ((await get('queue')) ?? []).find((e) => e.id === id);
@@ -284,6 +301,7 @@ async function drainOwned(candidates: readonly Backend[], now: number, force: bo
     for (const backendId of targetIds) {
       const backend = candidates.find((b) => b.id === backendId);
       if (!backend) continue;
+      const now = time();
       const consent = backendId === 'webhook' ? 'webhook' : 'tracker';
       if (!(await hasDataConsent(consent))) continue;
       let claimed: ScrobbleEvent | undefined;
@@ -317,7 +335,11 @@ async function drainOwned(candidates: readonly Backend[], now: number, force: bo
       let error: unknown;
       let ok = false;
       try {
-        await backend.scrobble(claimed);
+        // A transport must not receive durable claim metadata (the webhook sends the event).
+        const { backendRetry: _retry, destinationIds: _targets, expandDestinations: _expand, undoUntil: _undo, ...payload } = claimed;
+        const delivered = { ...payload.delivered };
+        delete delivered[backendId];
+        await backend.scrobble({ ...payload, delivered });
         ok = true;
       } catch (cause) {
         error = cause;
@@ -346,13 +368,13 @@ async function drainOwned(candidates: readonly Backend[], now: number, force: bo
             Number.isFinite(http.retryAfter) ? Math.max(0, http.retryAfter ?? 0) * 1000 : 0);
           backendRetry[backendId] = {
             attempts: retry.attempts, lastError: `HTTP ${http.status}`,
-            ...(delivered[backendId] === 'failed' ? {} : { nextAttemptAt: now + wait }),
+            ...(delivered[backendId] === 'failed' ? {} : { nextAttemptAt: time() + wait }),
           };
         } else {
           delivered[backendId] = 'uncertain';
           backendRetry[backendId] = { attempts: retry.attempts, lastError: INTERRUPTED };
         }
-        await persist(summarize({ ...event, delivered, backendRetry }, now));
+        await persist(summarize({ ...event, delivered, backendRetry }, time()));
       });
       if (auth && !disconnected.has(backendId)) {
         disconnected.add(backendId);

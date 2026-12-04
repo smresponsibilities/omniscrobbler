@@ -204,7 +204,7 @@ function mergePortable(store: Record<string, unknown>) {
       const prior = records.get(event.id);
       if (prior) {
         for (const [backend, result] of Object.entries(prior.delivered)) {
-          if (result === 'ok' || result === 'uncertain' || event.delivered[backend] === undefined) {
+          if (result === 'ok' || (result === 'uncertain' && event.delivered[backend] !== 'ok') || event.delivered[backend] === undefined) {
             event.delivered[backend] = result;
           }
         }

@@ -289,3 +289,41 @@ describe('CS-094 additional state boundaries', () => {
     expect(b.send).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('CS-094 projection and stale actions', () => {
+  it('returns the persisted undo deadline and projects it to history', async () => {
+    store.set('settings', { undoWindowSeconds: 15 });
+    const entry = event();
+    store.set('history', [entry]);
+    const result = await enqueue(entry, undefined, true);
+    expect(result?.undoUntil).toBeGreaterThan(Date.now());
+    expect(await queued()).toEqual(result);
+    expect((await history())?.undoUntil).toBe(result?.undoUntil);
+  });
+
+  it('does not recreate a deleted or already accepted history entry', async () => {
+    const entry = event();
+    expect(await enqueue(entry, undefined, true)).toBeUndefined();
+    store.set('history', [{ ...entry, status: 'sent', delivered: { a: 'ok' } }]);
+    expect(await enqueue(entry, undefined, true)).toBeUndefined();
+    expect(await queued()).toBeUndefined();
+  });
+
+  it('never downgrades an accepted backup receipt to uncertainty', async () => {
+    store.set('queue', [event('one', { delivered: { a: 'inflight' } })]);
+    store.set('history', [event('one', { status: 'sent', delivered: { a: 'ok' } })]);
+    expect((await exportStore()).store.history).toEqual([
+      expect.objectContaining({ delivered: { a: 'ok' } }),
+    ]);
+  });
+
+  it('does not transmit internal claim metadata to a backend', async () => {
+    seed(event());
+    const a = backend('a');
+    await drain([a.adapter], NOW);
+    const payload = a.send.mock.calls[0]?.[0];
+    expect(payload).not.toHaveProperty('backendRetry');
+    expect(payload).not.toHaveProperty('destinationIds');
+    expect(payload?.delivered.a).toBeUndefined();
+  });
+});

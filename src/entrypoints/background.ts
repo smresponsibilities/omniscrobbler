@@ -4,6 +4,7 @@ import { handleHeartbeat } from '../core/messages';
 import { connectedBackends } from '../backends';
 import { cancelEvent, drain, queuedEvents } from '../core/queue';
 import { drainWhenOnlineOrAlarm } from '../core/drain-scheduler';
+import { withStorageLock } from '../core/storage';
 import type { MediaState } from '../types';
 
 const DRAIN_ALARM = 'queue-drain';
@@ -13,6 +14,7 @@ const UNDO_ALARM = 'queue-undo-drain';
 let timer: ReturnType<typeof setTimeout> | undefined;
 let timerAt = Infinity;
 async function scheduleUndoDrain(): Promise<void> {
+  await withStorageLock('undo-alarm', async () => {
   const deadlines = (await queuedEvents())
     .filter((event) => event.status === 'queued' && (event.undoUntil ?? 0) > Date.now())
     .map((event) => event.undoUntil!);
@@ -34,13 +36,14 @@ async function scheduleUndoDrain(): Promise<void> {
       void drainQueue();
     }, Math.max(0, fastAt - Date.now()));
   }
+  });
 }
 
 /** All triggers use the same single-flight queue owner. */
 async function drainQueue(force = false): Promise<void> {
   await drainWhenOnlineOrAlarm({
     listConnected: () => connectedBackends(),
-    drainQueue: (candidates) => drain(candidates, Date.now(), force ? { force: true } : undefined),
+    drainQueue: (candidates) => drain(candidates, undefined, force ? { force: true } : undefined),
   });
   // Do not spin on consent-paused or disconnected items whose undo has already expired.
   await scheduleUndoDrain().catch(() => {});
