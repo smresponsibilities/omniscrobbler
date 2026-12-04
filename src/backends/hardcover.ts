@@ -108,21 +108,21 @@ export function createHardcover(
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
       return doFetch.withDelivery(async () => {
-      const tokens = await getTokens();
-      if (!tokens?.token) {
-        throw new HttpError(401, 'hardcover error: 401 unauthenticated');
-      }
+        const tokens = await getTokens();
+        if (!tokens?.token) {
+          throw new HttpError(401, 'hardcover error: 401 unauthenticated');
+        }
 
-      const bookId = event.resolved?.ids.hardcover;
-      if (!bookId) {
-        throw new HttpError(400, 'hardcover scrobble requires resolved hardcover book id');
-      }
+        const bookId = event.resolved?.ids.hardcover;
+        if (!bookId) {
+          throw new HttpError(400, 'hardcover scrobble requires resolved hardcover book id');
+        }
 
-      // Hardcover status: 2 = Currently Reading, 3 = Read
-      const isCompleted = (event.state.progress ?? 0) >= 0.95;
-      const statusId = isCompleted ? 3 : 2;
+        // Hardcover status: 2 = Currently Reading, 3 = Read
+        const isCompleted = (event.state.progress ?? 0) >= 0.95;
+        const statusId = isCompleted ? 3 : 2;
 
-      const mutationString = `
+        const mutationString = `
         mutation UpdateUserBook($bookId: Int!, $statusId: Int!) {
           insert_user_book(
             objects: { book_id: $bookId, status_id: $statusId }
@@ -133,7 +133,7 @@ export function createHardcover(
         }
       `;
 
-      await executeGraphQL(mutationString, { bookId: Number(bookId), statusId }, tokens.token);
+        await executeGraphQL(mutationString, { bookId: Number(bookId), statusId }, tokens.token);
       });
     },
   };

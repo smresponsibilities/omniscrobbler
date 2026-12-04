@@ -74,7 +74,8 @@ export function consentFetch(
   const attempts = new Set<{ mutationDispatched: boolean }>();
   const send = async (url: string | URL, init?: RequestInit): Promise<Response> => {
     if (!(await hasDataConsent(feature))) {
-      const beforeMutation = attempts.size === 1 && [...attempts].every((a) => !a.mutationDispatched);
+      const beforeMutation =
+        attempts.size === 1 && [...attempts].every((a) => !a.mutationDispatched);
       throw new ConsentRequiredError(beforeMutation);
     }
     const method = (init?.method ?? 'GET').toUpperCase();

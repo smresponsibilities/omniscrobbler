@@ -157,21 +157,21 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
       return doFetch.withDelivery(async () => {
-      const mediaId = event.resolved?.ids.anilist;
-      if (typeof mediaId !== 'number') throw new HttpError(400, 'event has no anilist media id');
-      // AniList wants an absolute position: the episode/chapter number itself, or a
-      // percentage of 100 when the page only gave us a completion ratio.
-      const progress = Math.round(
-        event.state.episode ?? event.state.chapter ?? event.state.progress * 100,
-      );
+        const mediaId = event.resolved?.ids.anilist;
+        if (typeof mediaId !== 'number') throw new HttpError(400, 'event has no anilist media id');
+        // AniList wants an absolute position: the episode/chapter number itself, or a
+        // percentage of 100 when the page only gave us a completion ratio.
+        const progress = Math.round(
+          event.state.episode ?? event.state.chapter ?? event.state.progress * 100,
+        );
 
-      const current = await highestSent(mediaId);
-      if (current >= progress) {
-        return; // never lower a remote progress value that is already higher than the local one
-      }
+        const current = await highestSent(mediaId);
+        if (current >= progress) {
+          return; // never lower a remote progress value that is already higher than the local one
+        }
 
-      await graphql(
-        `
+        await graphql(
+          `
           mutation ($mediaId: Int, $progress: Int) {
             SaveMediaListEntry(mediaId: $mediaId, progress: $progress) {
               id
@@ -179,9 +179,9 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
             }
           }
         `,
-        { mediaId, progress },
-      );
-      await recordSent(mediaId, progress);
+          { mediaId, progress },
+        );
+        await recordSent(mediaId, progress);
       });
     },
   };

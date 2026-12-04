@@ -130,17 +130,24 @@ describe('saveCorrection / getCorrection (CS-077)', () => {
 
 describe('stale confirmation actions', () => {
   const choice: ResolvedMedia = {
-    kind: 'anime', title: 'Fixture', ids: { anilist: 5 }, confidence: 1, source: 'search',
+    kind: 'anime',
+    title: 'Fixture',
+    ids: { anilist: 5 },
+    confidence: 1,
+    source: 'search',
   };
 
-  it.each(['sent', 'queued', 'failed'] as const)('ignores stale confirmation of %s', async (status) => {
-    const entry = { ...event('stale'), status };
-    store.set('history', [entry]);
-    await confirmChoice(event('stale'), choice);
-    expect(store.get('history')).toEqual([entry]);
-    expect(store.has('queue')).toBe(false);
-    expect(store.has('alias:stale')).toBe(false);
-  });
+  it.each(['sent', 'queued', 'failed'] as const)(
+    'ignores stale confirmation of %s',
+    async (status) => {
+      const entry = { ...event('stale'), status };
+      store.set('history', [entry]);
+      await confirmChoice(event('stale'), choice);
+      expect(store.get('history')).toEqual([entry]);
+      expect(store.has('queue')).toBe(false);
+      expect(store.has('alias:stale')).toBe(false);
+    },
+  );
 
   it('ignores a deleted event and deduplicates a simultaneous confirmation', async () => {
     const entry = event('double');
@@ -150,7 +157,10 @@ describe('stale confirmation actions', () => {
     await Promise.all([confirmChoice(entry, choice), confirmChoice(entry, choice)]);
     expect(store.get('queue')).toHaveLength(1);
     expect(store.get('history')).toEqual([
-      expect.objectContaining({ status: 'queued', resolved: expect.objectContaining({ title: 'Fixture' }) }),
+      expect.objectContaining({
+        status: 'queued',
+        resolved: expect.objectContaining({ title: 'Fixture' }),
+      }),
     ]);
   });
 });

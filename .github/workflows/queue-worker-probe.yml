@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   worker-recovery:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v7
@@ -114,7 +114,7 @@ jobs:
               await poll(async () => (await state()).history?.[0]?.status === 'sent', 'acknowledged retry accepted');
               assert.equal(requests.filter(x => x.id === first.id).length, 2);
               console.log('PASS orphan: no blind replay, one explicitly acknowledged retry');
-          
+
               // Send real heartbeat messages to exercise production undo scheduler.
               await page.evaluate(async () => {
                 await chrome.storage.local.remove(['session','queue','history']);

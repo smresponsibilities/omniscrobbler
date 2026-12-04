@@ -129,36 +129,36 @@ export function createNeoDB(
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
       return doFetch.withDelivery(async () => {
-      const t = await tokens();
-      if (!t) throw new HttpError(401, 'not connected');
+        const t = await tokens();
+        if (!t) throw new HttpError(401, 'not connected');
 
-      const combinedId = event.resolved?.ids.neodb;
-      if (!combinedId) throw new HttpError(400, 'event has no NeoDB id');
+        const combinedId = event.resolved?.ids.neodb;
+        if (!combinedId) throw new HttpError(400, 'event has no NeoDB id');
 
-      const [idInstanceUrl, itemId] = String(combinedId).split('|');
-      const base = endpointBase(t.instanceUrl);
-      if (!idInstanceUrl || endpointBase(idInstanceUrl) !== base) {
-        throw new HttpError(400, 'item id belongs to a different NeoDB instance');
-      }
+        const [idInstanceUrl, itemId] = String(combinedId).split('|');
+        const base = endpointBase(t.instanceUrl);
+        if (!idInstanceUrl || endpointBase(idInstanceUrl) !== base) {
+          throw new HttpError(400, 'item id belongs to a different NeoDB instance');
+        }
 
-      const response = await fetchWithTimeout(doFetch, `${base}/api/me/shelf/mark`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${t.accessToken}`,
-        },
-        body: JSON.stringify({
-          item_id: itemId,
-          shelf_type: 'complete',
-        }),
-      });
+        const response = await fetchWithTimeout(doFetch, `${base}/api/me/shelf/mark`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${t.accessToken}`,
+          },
+          body: JSON.stringify({
+            item_id: itemId,
+            shelf_type: 'complete',
+          }),
+        });
 
-      if (response.status === 401) {
-        await browser.storage.local.remove(TOKEN_KEY);
-        throw new HttpError(401, 'token expired or revoked');
-      }
-      if (!response.ok)
-        throw new HttpError(response.status, `history add failed: ${response.status}`);
+        if (response.status === 401) {
+          await browser.storage.local.remove(TOKEN_KEY);
+          throw new HttpError(401, 'token expired or revoked');
+        }
+        if (!response.ok)
+          throw new HttpError(response.status, `history add failed: ${response.status}`);
       });
     },
   };

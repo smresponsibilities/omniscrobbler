@@ -50,42 +50,42 @@ export function createKOSync(
 
     async scrobble(event: ScrobbleEvent): Promise<void> {
       return doFetch.withDelivery(async () => {
-      const cfg = await getConfig();
-      if (!cfg?.url || !cfg.username || !cfg.userkey) {
-        throw new HttpError(400, 'kosync not configured');
-      }
+        const cfg = await getConfig();
+        if (!cfg?.url || !cfg.username || !cfg.userkey) {
+          throw new HttpError(400, 'kosync not configured');
+        }
 
-      const baseUrl = endpointBase(cfg.url, cfg);
-      const docTitle = event.resolved?.title ?? event.state.rawTitle;
-      const progressLabel =
-        event.state.chapter !== undefined
-          ? `Chapter ${event.state.chapter}`
-          : event.state.volume !== undefined
-            ? `Volume ${event.state.volume}`
-            : `${Math.round(event.state.progress * 100)}%`;
+        const baseUrl = endpointBase(cfg.url, cfg);
+        const docTitle = event.resolved?.title ?? event.state.rawTitle;
+        const progressLabel =
+          event.state.chapter !== undefined
+            ? `Chapter ${event.state.chapter}`
+            : event.state.volume !== undefined
+              ? `Volume ${event.state.volume}`
+              : `${Math.round(event.state.progress * 100)}%`;
 
-      const body = {
-        document: docTitle,
-        progress: progressLabel,
-        percentage: Number(event.state.progress.toFixed(4)),
-        device: 'omniscrobbler',
-        device_id: 'omniscrobbler-web',
-        timestamp: Math.floor((event.state.capturedAt || Date.now()) / 1000),
-      };
+        const body = {
+          document: docTitle,
+          progress: progressLabel,
+          percentage: Number(event.state.progress.toFixed(4)),
+          device: 'omniscrobbler',
+          device_id: 'omniscrobbler-web',
+          timestamp: Math.floor((event.state.capturedAt || Date.now()) / 1000),
+        };
 
-      const response = await fetchWithTimeout(doFetch, `${baseUrl}/syncs/progress`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-auth-user': cfg.username,
-          'x-auth-key': cfg.userkey,
-        },
-        body: JSON.stringify(body),
-      });
+        const response = await fetchWithTimeout(doFetch, `${baseUrl}/syncs/progress`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-auth-user': cfg.username,
+            'x-auth-key': cfg.userkey,
+          },
+          body: JSON.stringify(body),
+        });
 
-      if (!response.ok) {
-        throw new HttpError(response.status, `kosync returned ${response.status}`);
-      }
+        if (!response.ok) {
+          throw new HttpError(response.status, `kosync returned ${response.status}`);
+        }
       });
     },
   };
