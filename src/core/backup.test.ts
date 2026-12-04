@@ -512,33 +512,34 @@ it('never imports or exports dedicated LLM credentials', async () => {
 });
 
 describe('CS-095 portable occurrence history', () => {
-  it.each([1, 2])('round-trips UUIDv7 without restoring volatile state (backup v%s)', async (version) => {
-    const id = generateOccurrenceId(1_700_000_000_000);
-    const record = event({ id, status: 'pending', resolutionPending: true });
-    store.set('history', [record]);
-    store.set('sessions', { fixture: { occurrenceId: id } });
-    store.set('resolveCache', { fixture: { private: 'not portable' } });
-    const backup = await exportStore();
-    expect(Object.keys(backup.store)).toEqual(['history']);
-    expect(backup.store.history).toEqual([
-      expect.objectContaining({ id, status: 'pending' }),
-    ]);
-    expect((backup.store.history as ScrobbleEvent[])[0]?.resolutionPending).toBeUndefined();
-    store.clear();
-    const hostile = {
-      ...backup,
-      version,
-      store: {
-        ...backup.store,
-        sessions: { injected: true },
-        resolveCache: { injected: true },
-      },
-    };
-    await importStore(hostile);
-    await importStore(hostile);
-    expect(store.get('history')).toEqual(backup.store.history);
-    expect(store.has('sessions')).toBe(false);
-    expect(store.has('resolveCache')).toBe(false);
-    expect(store.has('queue')).toBe(false);
-  });
+  it.each([1, 2])(
+    'round-trips UUIDv7 without restoring volatile state (backup v%s)',
+    async (version) => {
+      const id = generateOccurrenceId(1_700_000_000_000);
+      const record = event({ id, status: 'pending', resolutionPending: true });
+      store.set('history', [record]);
+      store.set('sessions', { fixture: { occurrenceId: id } });
+      store.set('resolveCache', { fixture: { private: 'not portable' } });
+      const backup = await exportStore();
+      expect(Object.keys(backup.store)).toEqual(['history']);
+      expect(backup.store.history).toEqual([expect.objectContaining({ id, status: 'pending' })]);
+      expect((backup.store.history as ScrobbleEvent[])[0]?.resolutionPending).toBeUndefined();
+      store.clear();
+      const hostile = {
+        ...backup,
+        version,
+        store: {
+          ...backup.store,
+          sessions: { injected: true },
+          resolveCache: { injected: true },
+        },
+      };
+      await importStore(hostile);
+      await importStore(hostile);
+      expect(store.get('history')).toEqual(backup.store.history);
+      expect(store.has('sessions')).toBe(false);
+      expect(store.has('resolveCache')).toBe(false);
+      expect(store.has('queue')).toBe(false);
+    },
+  );
 });

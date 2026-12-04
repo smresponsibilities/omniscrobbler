@@ -219,10 +219,9 @@ describe('DEF-015 cache boundaries', () => {
     store.set(
       'resolveCache',
       Object.fromEntries(
-        states.slice(0, CACHE_LIMIT).map((state, i) => [
-          resolutionKey(state),
-          { media, cachedAt: i, accessedAt: i },
-        ]),
+        states
+          .slice(0, CACHE_LIMIT)
+          .map((state, i) => [resolutionKey(state), { media, cachedAt: i, accessedAt: i }]),
       ),
     );
     expect(await readCache(states[0]!, CACHE_LIMIT)).toEqual(media);
