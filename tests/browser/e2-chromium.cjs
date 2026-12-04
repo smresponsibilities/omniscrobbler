@@ -431,6 +431,59 @@ async function main() {
       uncertain.id,
     );
 
+    // CS-102: retain the existing interruption evidence above, then explicitly triage it.
+    await accounts.reload();
+    const mediaTab = await accounts.evaluate(async (href) => {
+      const tab = (await chrome.tabs.query({})).find((row) => row.url === href);
+      return tab?.id;
+    }, fixture.origin + '/uncertain');
+    assert(Number.isInteger(mediaTab));
+    const inspector = accounts.getByRole('region', { name: "Why Didn't This Scrobble?" });
+    await inspector.getByLabel('Inspect tab').selectOption({
+      label: fixture.origin + ' (tab ' + mediaTab + ')',
+    });
+    await inspector
+      .getByText(/eligible|threshold not met|paused/)
+      .first()
+      .waitFor({ timeout });
+    const triage = accounts.getByRole('region', { name: 'Uncertain delivery triage' });
+    const nativeReceipt = triage.locator('[aria-label="Receipt ' + uncertain.id + ' trakt"]');
+    await triage.getByRole('button', { name: 'Refresh receipts' }).click();
+    await nativeReceipt.getByRole('button', { name: 'Retry Once' }).waitFor({ timeout });
+    accounts.once('dialog', (dialog) => dialog.accept());
+    await nativeReceipt.getByRole('button', { name: 'Retry Once' }).click();
+    await triage.getByText('Manual retry: ok', { exact: true }).waitFor({ timeout });
+    assert.equal(mutations(fixture, titles.uncertain).length, 2);
+    assert.equal(entry(await snapshot(history), titles.uncertain).delivered.trakt, 'ok');
+    await history.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }));
+    assert.equal(mutations(fixture, titles.uncertain).length, 2);
+
+    const triageSeed = (await fs.readFile(path.join(__dirname, 'cs102-receipts.js'), 'utf8'))
+      .trim()
+      .replace(/;$/, '');
+    await accounts.evaluate('(' + triageSeed + ')("seed", ' + JSON.stringify(uncertain.id) + ')');
+    await triage.getByRole('button', { name: 'Refresh receipts' }).click();
+    const confirm = triage.locator('[aria-label="Receipt cs102-fixture-confirm webhook"]');
+    await confirm.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await triage.getByText('Receipt confirmed.', { exact: true }).waitFor({ timeout });
+    const dismiss = triage.locator('[aria-label="Receipt cs102-fixture-dismiss webhook"]');
+    await dismiss.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await triage
+      .getByText('Receipt dismissed; original uncertainty retained.', { exact: true })
+      .waitFor({ timeout });
+    const evidence = await snapshot(history);
+    assert.equal(
+      evidence.receipts.find((row) => row.eventId === 'cs102-fixture-confirm')?.outcome,
+      'ok',
+    );
+    assert.equal(
+      evidence.receipts.find((row) => row.eventId === 'cs102-fixture-dismiss')?.outcome,
+      'uncertain',
+    );
+    await accounts.evaluate('(' + triageSeed + ')("cleanup")');
+    await triage.getByRole('button', { name: 'Refresh receipts' }).click();
+    console.log('PASS CS-102 CHROMIUM live inspector, explicit single retry, confirm and dismiss');
+
     // E2-05: hold the earlier resolver response, then navigate within the same DOM
     // to a distinct media identity. Observe actual toast transitions after navigation.
     await media.goto(fixture.origin + '/spaOld');

@@ -473,7 +473,7 @@ export async function destinationAccountPreflight(
 }
 
 /** Read the approved configuration and enforce the original durable account binding. */
-async function universalPreflight(
+export async function universalPreflight(
   adapter: CapabilityDestination,
   job: LedgerJob,
   event: ScrobbleEvent,
@@ -919,7 +919,10 @@ export async function retryEvent(
         isCancelledEvent(row) ||
         row.status === 'needs-confirmation' ||
         prior.jobs.length ||
-        (hasUncertainDelivery(row) && !options?.acknowledgeUncertain)
+        hasUncertainDelivery(row) ||
+        prior.receipts.some(
+          (receipt) => receipt.outcome === 'uncertain' || receipt.claimToken?.startsWith('cs-102:'),
+        )
       )
         return null;
       const ids = (row.destinationIds ?? Object.keys(row.delivered)).filter(

@@ -15,6 +15,8 @@ import HardcoverConnect from './HardcoverConnect.svelte';
 import KOSyncConnect from './KOSyncConnect.svelte';
 import WebhookConnect from './WebhookConnect.svelte';
 import RyotConnect from './RyotConnect.svelte';
+import TriagePanel from '../../ui/TriagePanel.svelte';
+import DiagnosticPanel from '../../ui/DiagnosticPanel.svelte';
 
 // Backends whose connect flow needs its own form instead of a single button.
 const INLINE_FORMS = new Set([
@@ -239,6 +241,8 @@ onMount(() => {
     </ul>
   {/if}
 </section>
+<TriagePanel />
+<DiagnosticPanel />
 
 <style>
 p {
