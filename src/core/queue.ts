@@ -1,4 +1,4 @@
-import { ConsentRequiredError, hasDataConsent } from './data-consent';
+import { BeforeMediaMutationError, ConsentRequiredError, hasDataConsent } from './data-consent';
 import { blocklist, eventBlocked } from './blocklist';
 import { get, update, withStorageLock } from './storage';
 import type { Backend, ScrobbleEvent } from '../types';
@@ -467,16 +467,16 @@ async function drainOwned(
             attempts: retry.attempts,
             lastError: auth ? 'Authentication required' : `HTTP ${http?.status}`,
           };
-        } else if (http && [403, 429].includes(http.status)) {
+        } else if (error instanceof BeforeMediaMutationError || (http && [403, 429].includes(http.status))) {
           if (retry.attempts >= MAX_ATTEMPTS) delivered[backendId] = 'failed';
           else delete delivered[backendId];
           const wait = Math.max(
             backoffMinutes(retry.attempts) * MINUTE_MS,
-            Number.isFinite(http.retryAfter) ? Math.max(0, http.retryAfter ?? 0) * 1000 : 0,
+            Number.isFinite(http?.retryAfter) ? Math.max(0, http?.retryAfter ?? 0) * 1000 : 0,
           );
           backendRetry[backendId] = {
             attempts: retry.attempts,
-            lastError: `HTTP ${http.status}`,
+            lastError: http ? `HTTP ${http.status}` : 'Preflight request failed before media mutation',
             ...(delivered[backendId] === 'failed' ? {} : { nextAttemptAt: time() + wait }),
           };
         } else {

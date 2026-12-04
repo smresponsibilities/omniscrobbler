@@ -115,7 +115,7 @@ async function withTimeout<T>(
 ): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(
-    () => controller.abort(new Error('Endpoint request timed out.')),
+    () => controller.abort(new DOMException('Endpoint request timed out.', 'AbortError')),
     timeoutMs,
   );
   const signal = init.signal
