@@ -1,11 +1,10 @@
 import { ConsentRequiredError, hasDataConsent } from './data-consent';
-import { get, update } from './storage';
+import { get, update, withStorageLock } from './storage';
 import type { Backend, ScrobbleEvent } from '../types';
 
 /**
  * HTTP failure a backend adapter raises so the queue can classify it: 429 honours
- * Retry-After, 401/403 mean the credentials are dead and the backend disconnects instead
- * of retrying, everything else follows the backoff ladder.
+ * Retry-After and adapter-explicit authentication failures are classified separately.
  */
 export class HttpError extends Error {
   constructor(
@@ -13,9 +12,13 @@ export class HttpError extends Error {
     message: string,
     /** Retry-After in seconds, as sent by the service. */
     public retryAfter?: number,
+    options?: { authFailed?: boolean },
   ) {
     super(message);
+    this.authFailed = options?.authFailed === true || status === 401;
   }
+
+  readonly authFailed: boolean;
 }
 
 /** Minutes between attempts: 1, 2, 4, 8, 16, 32. */
@@ -61,343 +64,321 @@ export function isCancelledEvent(event: Pick<ScrobbleEvent, 'status' | 'lastErro
 
 export async function getUndoWindowMs(): Promise<number> {
   const settings = (await get('settings')) as { undoWindowSeconds?: number } | undefined;
-  if (typeof settings?.undoWindowSeconds === 'number' && settings.undoWindowSeconds >= 0) {
+  if (typeof settings?.undoWindowSeconds === 'number' && Number.isFinite(settings.undoWindowSeconds) && settings.undoWindowSeconds >= 0) {
     return settings.undoWindowSeconds * 1000;
   }
   return DEFAULT_UNDO_WINDOW_MS;
 }
 
-/**
- * Set nextAttemptAt on newly queued events to provide an undo window before delivery (CS-078).
- * Returns the applied delay in milliseconds (0 when no delay applies).
- */
-export async function delayFirstAttempt(
-  events: readonly ScrobbleEvent[],
-  delayMs?: number,
-): Promise<number> {
-  const windowMs = delayMs ?? (await getUndoWindowMs());
-  if (windowMs <= 0) return 0;
-  const targetIds = new Set(events.filter((e) => e.status === 'queued').map((e) => e.id));
-  if (targetIds.size === 0) return 0;
+/** Queue-state operations share a short lock; never hold it during adapter I/O. */
+export function withQueueState(action: () => Promise<void>): Promise<void> {
+  return withStorageLock('queue-state', action);
+}
 
-  await update('queue', (current) => {
-    return (current ?? []).map((e) => {
-      if (targetIds.has(e.id) && e.nextAttemptAt === undefined) {
-        return { ...e, nextAttemptAt: Date.now() + windowMs };
-      }
-      return e;
+export function hasTakenDelivery(event: ScrobbleEvent): boolean {
+  return Object.values(event.delivered).some((s) => s === 'ok' || s === 'inflight' || s === 'uncertain');
+}
+
+export function hasUncertainDelivery(event: ScrobbleEvent): boolean {
+  return Object.values(event.delivered).includes('uncertain');
+}
+
+const INTERRUPTED = 'Delivery interrupted before confirmation; outcome uncertain';
+
+function settled(value: ScrobbleEvent['delivered'][string]): boolean {
+  return value === 'ok' || value === 'failed' || value === 'uncertain';
+}
+
+/** Retain the old helper as a deadline reader, not a post-enqueue writer. */
+export async function delayFirstAttempt(events: readonly ScrobbleEvent[]): Promise<number> {
+  const ids = new Set(events.map((e) => e.id));
+  const due = ((await get('queue')) ?? [])
+    .filter((e) => ids.has(e.id) && e.status === 'queued')
+    .map((e) => e.undoUntil ?? e.nextAttemptAt ?? Date.now());
+  return due.length ? Math.max(0, Math.min(...due) - Date.now()) : 0;
+}
+
+/** Append with the undo deadline already present before delivery can observe the row. */
+export async function enqueue(event: ScrobbleEvent, delayMs?: number): Promise<void> {
+  const windowMs = delayMs ?? (await getUndoWindowMs());
+  const undoUntil = event.nextAttemptAt ?? (windowMs > 0 ? Date.now() + windowMs : undefined);
+  await withQueueState(async () => {
+    await update('queue', (current) => {
+      const list = current ?? [];
+      if (list.some((existing) => existing.id === event.id)) return list;
+      return [...list, { ...event, undoUntil, nextAttemptAt: undoUntil }];
     });
   });
-  return windowMs;
 }
 
-/** Append the event to the persistent queue. Storage write first; delivery happens later. */
-export async function enqueue(event: ScrobbleEvent): Promise<void> {
-  await update('queue', (current) => {
-    const list = current ?? [];
-    if (list.some((existing) => existing.id === event.id)) return list;
-    return [...list, event];
-  });
-}
-
-/**
- * Cancel a queued event before delivery (CS-078).
- * Removes the event from the queue if no backend has taken it yet.
- * Returns true if cancelled, or false if not found or already taken by a backend.
- */
+/** Cancellation is truthful: a claimed, accepted or uncertain write cannot be undone. */
 export async function cancelEvent(id: string): Promise<boolean> {
   let cancelled = false;
-  await update('queue', (current) => {
-    const queue = current ?? [];
-    const event = queue.find((e) => e.id === id);
-    if (!event) return queue;
-
-    const alreadyTaken = Object.values(event.delivered).includes('ok');
-    if (alreadyTaken) return queue;
-
+  await withQueueState(async () => {
+    const event = ((await get('queue')) ?? []).find((e) => e.id === id);
+    const history = ((await get('history')) ?? []).find((e) => e.id === id);
+    const target = event ?? history;
+    if (!target || hasTakenDelivery(target) || (history && hasTakenDelivery(history))) return;
+    if (!event && target.status !== 'pending') return;
+    // Mark first, so interrupted removal cannot resurrect a cancelled row on restart.
+    await update('history', (current) => (current ?? []).map((e) =>
+      e.id === id ? { ...e, status: 'failed', lastError: CANCELLED_ERROR } : e,
+    ));
+    await update('queue', (current) => (current ?? []).filter((e) => e.id !== id));
     cancelled = true;
-    return queue.filter((e) => e.id !== id);
-  });
-
-  if (cancelled) {
-    await markHistory(id, { status: 'failed', lastError: 'Cancelled by user' });
-    return true;
-  }
-
-  // Local-only pending events live in history without a queue row; allow cancelling them too.
-  await update('history', (current) => {
-    const history = current ?? [];
-    const target = history.find((e) => e.id === id);
-    if (!target || target.status !== 'pending') return history;
-    if (Object.values(target.delivered).includes('ok')) return history;
-    cancelled = true;
-    return history.map((e) =>
-      e.id === id ? { ...e, status: 'failed', lastError: 'Cancelled by user' } : e,
-    );
   });
   return cancelled;
 }
 
-/** Read-only view for UI ("N pending") and tests. */
 export async function queuedEvents(): Promise<ScrobbleEvent[]> {
   return (await get('queue')) ?? [];
 }
 
 export interface QueueSummary {
-  /** waiting for delivery or a retry */
   pending: number;
-  /** out of attempts; kept forever, visible so the user can act on it */
   failed: number;
-  /** earliest scheduled retry, undefined when nothing is waiting on a clock */
+  uncertain?: number;
   nextAttemptAt?: number;
 }
 
-/**
- * One-line queue health for the popup: the user must be able to see that local history is
- * safe and whether delivery is stuck, without opening the options page.
- */
 export function queueSummary(events: readonly ScrobbleEvent[]): QueueSummary {
   const pending = events.filter((event) => event.status === 'queued');
-  const due = pending
-    .map((event) => event.nextAttemptAt)
-    .filter((at): at is number => at !== undefined);
+  const due = pending.map((event) => event.nextAttemptAt).filter((at): at is number => at !== undefined);
+  const uncertain = events.filter(hasUncertainDelivery).length;
   return {
     pending: pending.length,
     failed: events.filter((event) => event.status === 'failed' && !isCancelledEvent(event)).length,
-    nextAttemptAt: due.length > 0 ? Math.min(...due) : undefined,
+    ...(uncertain ? { uncertain } : {}),
+    nextAttemptAt: due.length ? Math.min(...due) : undefined,
   };
 }
 
-/**
- * Attempt delivery of every due queued event to every candidate backend supporting its kind.
- * Per-backend outcomes live on `event.delivered`, so a backend that already said ok is never
- * re-sent and one slow backend never blocks another. A fully delivered event leaves the
- * queue (history holds its copy); an exhausted event is kept forever as `status: 'failed'`
- *; user history is never dropped (AGENTS.md section 2). The now parameter exists for
- * tests; production calls drain(candidates) without it.
- */
+/** Queue is the authority; history is a recoverable projection, never a reason to resend. */
+async function project(event: ScrobbleEvent): Promise<void> {
+  await update('history', (current) => {
+    if (!current) return [];
+    return current.map((entry) => {
+      if (entry.id !== event.id || isCancelledEvent(entry)) return entry;
+      const { status, delivered, backendRetry, destinationIds, attempts, nextAttemptAt, lastError, undoUntil } = event;
+      return { ...entry, status, delivered, backendRetry, destinationIds, attempts, nextAttemptAt, lastError, undoUntil };
+    });
+  });
+}
+
+/** Must run under queue-state lock. Persist first, then project, then remove a sent job. */
+async function persist(event: ScrobbleEvent): Promise<void> {
+  let exists = false;
+  await update('queue', (current) => {
+    if (!current?.some((e) => e.id === event.id)) return current ?? [];
+    exists = true;
+    return current.map((e) => e.id === event.id ? event : e);
+  });
+  if (!exists) return;
+  await project(event);
+  if (event.status === 'sent') {
+    await update('queue', (current) => (current ?? []).filter((e) => e.id !== event.id));
+  }
+}
+
+function summarize(event: ScrobbleEvent, now: number): ScrobbleEvent {
+  const ids = event.destinationIds ?? Object.keys(event.delivered);
+  const remaining = ids.filter((id) => !settled(event.delivered[id]));
+  const retries = event.backendRetry ?? {};
+  const attempts = Math.max(0, ...Object.values(retries).map((r) => r.attempts));
+  const errors = ids.map((id) => retries[id]?.lastError).filter(Boolean);
+  const status = ids.length && !remaining.length
+    ? (ids.every((id) => event.delivered[id] === 'ok') ? 'sent' : 'failed')
+    : 'queued';
+  // An unattempted destination is ready now, not delayed by a different destination's clock.
+  const due = remaining.map((id) => Math.max(event.undoUntil ?? 0, retries[id]?.nextAttemptAt ?? 0));
+  const earliest = due.length ? Math.min(...due) : undefined;
+  return {
+    ...event, status, attempts,
+    nextAttemptAt: earliest !== undefined && earliest > 0 ? earliest : undefined,
+    lastError: errors[0] ?? (hasUncertainDelivery(event) ? INTERRUPTED : undefined),
+    // The initial deadline is only an undo gate, not a server throttle.
+    undoUntil: event.undoUntil !== undefined && event.undoUntil > now ? event.undoUntil : undefined,
+  };
+}
+
+/** A nonblocking cross-realm drain lock. Losing the worker releases the Web Lock. */
+let draining = false;
 export async function drain(
   candidates: readonly Backend[],
   now: number = Date.now(),
   options?: { force?: boolean },
 ): Promise<void> {
-  const queue = (await get('queue')) ?? [];
-  let changed = false;
+  const run = () => drainOwned(candidates, now, options?.force === true);
+  if (typeof navigator !== 'undefined' && typeof navigator.locks?.request === 'function') {
+    await navigator.locks.request('omni:queue:drain', { ifAvailable: true }, async (lock) => {
+      if (lock) await run();
+    });
+    return;
+  }
+  if (draining) return;
+  draining = true;
+  try {
+    await run();
+  } finally {
+    draining = false;
+  }
+}
+
+async function drainOwned(candidates: readonly Backend[], now: number, force: boolean): Promise<void> {
   const disconnected = new Set<string>();
-  const completedIds = new Set<string>();
-  const updatedMap = new Map<string, ScrobbleEvent>();
-  const historyPatches = new Map<
-    string,
-    Partial<Pick<ScrobbleEvent, 'status' | 'delivered' | 'lastError'>>
-  >();
-
-  for (const original of queue) {
-    let event = original;
-    if (event.status !== 'queued') {
-      continue;
-    }
-    if (!options?.force && event.nextAttemptAt !== undefined && event.nextAttemptAt > now) {
-      continue;
-    }
-
-    const supporting = candidates.filter((backend) => backend.supports.includes(event.state.kind));
-    let attempted = false;
-    let anyFailure = false;
-    let scheduledBy429 = false;
-    let consentPaused = false;
-
-    for (const backend of supporting) {
-      const prior = event.delivered[backend.id];
-      if (prior === 'ok' || prior === 'failed') continue;
-      if (!(await hasDataConsent(backend.id === 'webhook' ? 'webhook' : 'tracker'))) {
-        consentPaused = true;
-        continue;
+  const ids = [...new Set(((await get('queue')) ?? []).map((e) => e.id))];
+  for (const id of ids) {
+    let targetIds: string[] = [];
+    await withQueueState(async () => {
+      const original = ((await get('queue')) ?? []).find((e) => e.id === id);
+      if (!original) return;
+      const history = ((await get('history')) ?? []).find((e) => e.id === id);
+      if (history && isCancelledEvent(history)) {
+        await update('queue', (current) => (current ?? []).filter((e) => e.id !== id));
+        return;
       }
-      try {
-        await backend.scrobble(event);
-        attempted = true;
-        event = { ...event, delivered: { ...event.delivered, [backend.id]: 'ok' } };
-      } catch (error) {
-        if (error instanceof ConsentRequiredError) {
-          consentPaused = true;
-          continue;
-        }
-        attempted = true;
-        const http = error instanceof HttpError ? error : undefined;
-        if (http && (http.status === 401 || http.status === 403)) {
-          // Credentials are dead for this backend: stop retrying it entirely. Disconnect
-          // once per drain, no matter how many queued events hit the dead token.
-          event.delivered[backend.id] = 'failed';
-          event.lastError = [http.status, http.message].filter(Boolean).join(' ');
-          if (!disconnected.has(backend.id)) {
-            disconnected.add(backend.id);
-            void backend.disconnect().catch(() => {});
+      if (original.status === 'sent') {
+        await persist(original);
+        return;
+      }
+      const event = structuredClone(original);
+      event.backendRetry ??= {};
+      // A legacy nextAttemptAt may represent backoff rather than undo. Do not bypass it.
+      if (!event.destinationIds) {
+        const known = Object.keys(event.delivered);
+        const supporting = candidates.filter((b) => b.supports.includes(event.state.kind)).map((b) => b.id);
+        event.destinationIds = [...new Set([...known, ...supporting])];
+        if (event.nextAttemptAt !== undefined && event.undoUntil === undefined) {
+          for (const backendId of event.destinationIds) {
+            if (!settled(event.delivered[backendId])) {
+              event.backendRetry[backendId] ??= { attempts: event.attempts, nextAttemptAt: event.nextAttemptAt };
+            }
           }
-          anyFailure = true;
-        } else if (http?.status === 429) {
-          // Only this backend is limited; it keeps its slot and waits out Retry-After, but
-          // never for less than the regular ladder would have waited (section 8). Use continue
-          //; never break; so the remaining backends still get their independent outcomes in
-          // this drain pass (fan-out correctness, CS-037).
-          const stepSeconds = backoffMinutes(event.attempts + 1) * 60;
-          const waitSeconds = Math.max(stepSeconds, http.retryAfter ?? 0);
-          event.lastError = `429 ${http.message}`.trim();
-          event.nextAttemptAt = now + waitSeconds * 1000;
-          scheduledBy429 = true;
-          anyFailure = true;
-          continue;
-        } else {
-          event.lastError = error instanceof Error ? error.message : String(error);
-          anyFailure = true;
         }
       }
-    }
-
-    const allDelivered = supporting.every((backend) => event.delivered[backend.id] === 'ok');
-
-    if (allDelivered && supporting.length > 0) {
-      changed = true; // fully delivered: drop from queue, history keeps its copy
-      completedIds.add(original.id);
-      historyPatches.set(original.id, { status: 'sent', delivered: event.delivered });
-      continue;
-    }
-
-    // Persist successful destinations even if a different destination is held for consent.
-    if (consentPaused && event !== original) {
-      historyPatches.set(original.id, { delivered: event.delivered });
-    }
-
-    if (attempted && anyFailure) {
-      event.attempts = Math.min(MAX_ATTEMPTS, event.attempts + 1);
-      if (!scheduledBy429) {
-        if (event.attempts >= MAX_ATTEMPTS && !consentPaused) {
-          event.status = 'failed';
-          historyPatches.set(original.id, { status: 'failed', lastError: event.lastError });
-        } else {
-          event.nextAttemptAt = now + backoffMinutes(event.attempts) * MINUTE_MS;
+      let recovered = false;
+      for (const backendId of Object.keys(event.delivered)) {
+        if (event.delivered[backendId] === 'inflight') {
+          recovered = true;
+          event.delivered[backendId] = 'uncertain';
+          const { claimedAt: _claim, nextAttemptAt: _due, ...retry } = event.backendRetry[backendId] ?? { attempts: 1 };
+          event.backendRetry[backendId] = { ...retry, lastError: INTERRUPTED };
         }
       }
-      changed = true;
-      updatedMap.set(original.id, event);
-    } else if (event !== original) {
-      changed = true;
-      updatedMap.set(original.id, event);
-    }
-  }
-
-  if (changed) {
-    await update('queue', (current) => {
-      const queueNow = current ?? [];
-      const result: ScrobbleEvent[] = [];
-      for (const item of queueNow) {
-        if (completedIds.has(item.id)) {
-          continue;
-        }
-        const updated = updatedMap.get(item.id);
-        if (updated) {
-          result.push(updated);
-        } else {
-          result.push(item);
-        }
+      if (original.status === 'failed' && !recovered) {
+        await project(event);
+        return;
       }
-      return result;
+      if (!event.destinationIds.length) {
+        // No destination yet; do not freeze an empty list or claim success.
+        return;
+      }
+      const current = summarize(event, now);
+      await persist(current);
+      if (current.status === 'queued') targetIds = current.destinationIds ?? [];
     });
-  }
 
-  if (historyPatches.size > 0) {
-    await markHistoryBatch(historyPatches);
-  }
-}
-
-/**
- * Manually retry a failed event: resets status to 'queued', resets attempts to 0,
- * clears nextAttemptAt and lastError, but leaves delivered intact so backends
- * that already succeeded are never re-sent.
- */
-export async function retryEvent(id: string): Promise<boolean> {
-  let found = false;
-  await update('queue', (current) => {
-    const queue = current ?? [];
-    const targetEvent = queue.find((e) => e.id === id);
-    if (targetEvent) {
-      found = true;
-      return queue.map((e) => {
-        if (e.id !== id) return e;
-        const reset: ScrobbleEvent = {
-          ...e,
-          status: 'queued',
-          attempts: 0,
+    for (const backendId of targetIds) {
+      const backend = candidates.find((b) => b.id === backendId);
+      if (!backend) continue;
+      const consent = backendId === 'webhook' ? 'webhook' : 'tracker';
+      if (!(await hasDataConsent(consent))) continue;
+      let claimed: ScrobbleEvent | undefined;
+      await withQueueState(async () => {
+        const event = ((await get('queue')) ?? []).find((e) => e.id === id);
+        if (!event || event.status !== 'queued' || settled(event.delivered[backendId])) return;
+        if (event.delivered[backendId] === 'inflight') return;
+        if (!force && (event.undoUntil ?? 0) > now) return;
+        if ((event.backendRetry?.[backendId]?.nextAttemptAt ?? 0) > now) return;
+        if (!backend.supports.includes(event.state.kind)) return;
+        if (disconnected.has(backendId)) {
+          await persist(summarize({
+            ...event,
+            delivered: { ...event.delivered, [backendId]: 'failed' },
+            backendRetry: { ...event.backendRetry, [backendId]: { attempts: 0, lastError: 'Authentication required' } },
+          }, now));
+          return;
+        }
+        const previous = event.backendRetry?.[backendId] ?? { attempts: 0 };
+        const next: ScrobbleEvent = {
+          ...event, undoUntil: undefined,
+          delivered: { ...event.delivered, [backendId]: 'inflight' },
+          backendRetry: { ...event.backendRetry, [backendId]: { attempts: previous.attempts + 1, claimedAt: now } },
         };
-        delete reset.nextAttemptAt;
-        delete reset.lastError;
-        return reset;
+        // Do not mirror an active claim to history before dispatch: queue alone is authoritative.
+        await update('queue', (current) => (current ?? []).map((e) => e.id === id ? next : e));
+        claimed = next;
       });
-    }
-    return queue;
-  });
+      if (!claimed) continue;
 
-  if (!found) {
-    const history = (await get('history')) ?? [];
-    const histEvent = history.find((e) => e.id === id);
-    if (histEvent) {
-      const restored: ScrobbleEvent = {
-        ...histEvent,
-        status: 'queued',
-        attempts: 0,
-      };
-      delete restored.nextAttemptAt;
-      delete restored.lastError;
-      await update('queue', (current) => [...(current ?? []), restored]);
-      found = true;
-    }
-  }
-
-  if (found) {
-    await markHistory(id, {
-      status: 'queued',
-      lastError: undefined,
-    });
-  }
-
-  return found;
-}
-
-/**
- * Batch update the local log's copies of events in step with their delivery states in a single
- * atomic update, preventing repeated linear scans and redundant storage writes.
- */
-async function markHistoryBatch(
-  patches: Map<string, Partial<Pick<ScrobbleEvent, 'status' | 'delivered' | 'lastError'>>>,
-): Promise<void> {
-  if (patches.size === 0) return;
-  await update('history', (current) => {
-    const list = current ?? [];
-    if (list.length === 0) return list;
-    let modified = false;
-    const next = list.map((entry) => {
-      const patch = patches.get(entry.id);
-      if (!patch) return entry;
-      modified = true;
-      const updated = { ...entry, ...patch };
-      if (entry.lastError === 'Cancelled by user' && patch.status === 'failed') {
-        updated.lastError = 'Cancelled by user';
-      } else if ('lastError' in patch && patch.lastError === undefined) {
-        delete updated.lastError;
+      let error: unknown;
+      let ok = false;
+      try {
+        await backend.scrobble(claimed);
+        ok = true;
+      } catch (cause) {
+        error = cause;
       }
-      return updated;
-    });
-    return modified ? next : list;
-  });
+      const http = error instanceof HttpError ? error : undefined;
+      const auth = http?.authFailed === true;
+      await withQueueState(async () => {
+        const event = ((await get('queue')) ?? []).find((e) => e.id === id);
+        if (!event || event.delivered[backendId] !== 'inflight') return;
+        const retry = event.backendRetry?.[backendId] ?? { attempts: 1 };
+        const delivered = { ...event.delivered };
+        const backendRetry = { ...event.backendRetry };
+        if (ok) {
+          delivered[backendId] = 'ok';
+          backendRetry[backendId] = { attempts: 0 };
+        } else if (error instanceof ConsentRequiredError) {
+          delete delivered[backendId];
+          backendRetry[backendId] = { attempts: Math.max(0, retry.attempts - 1) };
+        } else if (auth || (http && http.status >= 400 && http.status < 500 && ![403, 408, 429].includes(http.status))) {
+          delivered[backendId] = 'failed';
+          backendRetry[backendId] = { attempts: retry.attempts, lastError: auth ? 'Authentication required' : `HTTP ${http?.status}` };
+        } else if (http && [403, 429, 503].includes(http.status)) {
+          if (retry.attempts >= MAX_ATTEMPTS) delivered[backendId] = 'failed';
+          else delete delivered[backendId];
+          const wait = Math.max(backoffMinutes(retry.attempts) * MINUTE_MS,
+            Number.isFinite(http.retryAfter) ? Math.max(0, http.retryAfter ?? 0) * 1000 : 0);
+          backendRetry[backendId] = {
+            attempts: retry.attempts, lastError: `HTTP ${http.status}`,
+            ...(delivered[backendId] === 'failed' ? {} : { nextAttemptAt: now + wait }),
+          };
+        } else {
+          delivered[backendId] = 'uncertain';
+          backendRetry[backendId] = { attempts: retry.attempts, lastError: INTERRUPTED };
+        }
+        await persist(summarize({ ...event, delivered, backendRetry }, now));
+      });
+      if (auth && !disconnected.has(backendId)) {
+        disconnected.add(backendId);
+        await backend.disconnect().catch(() => {});
+      }
+    }
+  }
 }
 
-/**
- * Keep the local log's copy of an event in step with its delivery state, so the history view
- * shows "Sent" or "Failed" instead of "Queued" forever after the queue has finished with it
- * (section 9: history holds the delivered events).
- */
-async function markHistory(
-  id: string,
-  patch: Partial<Pick<ScrobbleEvent, 'status' | 'delivered' | 'lastError'>>,
-): Promise<void> {
-  await markHistoryBatch(new Map([[id, patch]]));
+/** A retry is explicit. Unknown remote outcomes additionally require duplicate-risk confirmation. */
+export async function retryEvent(id: string, options?: { acknowledgeUncertain?: boolean }): Promise<boolean> {
+  let found = false;
+  await withQueueState(async () => {
+    const queue = (await get('queue')) ?? [];
+    const target = queue.find((e) => e.id === id) ?? ((await get('history')) ?? []).find((e) => e.id === id);
+    if (!target || target.status === 'needs-confirmation' || isCancelledEvent(target)) return;
+    if (Object.values(target.delivered).includes('inflight')) return;
+    if (hasUncertainDelivery(target) && !options?.acknowledgeUncertain) return;
+    // A double-click on an already active row cannot reset an in-progress retry schedule.
+    if (queue.some((e) => e.id === id && e.status === 'queued')) return;
+    const delivered = Object.fromEntries(Object.entries(target.delivered).filter(([, value]) => value === 'ok'));
+    const restored: ScrobbleEvent = {
+      ...target, status: 'queued', attempts: 0, delivered,
+      backendRetry: {}, destinationIds: undefined, undoUntil: undefined,
+      nextAttemptAt: undefined, lastError: undefined,
+    };
+    await update('queue', (current) => [...(current ?? []).filter((e) => e.id !== id), restored]);
+    await project(restored);
+    found = true;
+  });
+  return found;
 }

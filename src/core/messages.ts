@@ -81,6 +81,7 @@ export async function handleHeartbeat(
     ...event,
     ...(resolution.resolved ? { resolved: resolution.resolved } : {}),
     status: 'queued',
+    destinationIds: supporting.map((backend) => backend.id),
   };
   void logDecision({
     level: 'info',

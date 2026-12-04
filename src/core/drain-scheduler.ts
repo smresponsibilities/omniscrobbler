@@ -1,3 +1,4 @@
+import { logDecision } from './logger';
 import type { Backend } from '../types';
 
 /**
@@ -13,6 +14,7 @@ export async function drainWhenOnlineOrAlarm(deps: {
     const connected = await deps.listConnected();
     await deps.drainQueue(connected);
   } catch {
-    // A failed probe or a failing queue write must never crash the worker's scheduler.
+    // Do not log exception payloads: they can contain URLs and credentials.
+    await logDecision({ level: 'warn', tag: 'scheduler', message: 'Queue drain did not complete; persisted state will be checked on the next run.' }).catch(() => {});
   }
 }
