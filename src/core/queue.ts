@@ -396,7 +396,11 @@ async function drainOwned(
                 delivered: { ...event.delivered, [backendId]: 'failed' },
                 backendRetry: {
                   ...event.backendRetry,
-                  [backendId]: { attempts: 0, lastError: 'Authentication required', outcomeAt: now },
+                  [backendId]: {
+                    attempts: 0,
+                    lastError: 'Authentication required',
+                    outcomeAt: now,
+                  },
                 },
               },
               now,

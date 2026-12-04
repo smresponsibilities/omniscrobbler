@@ -4,17 +4,6 @@ import type { ScrobbleEvent } from '../types';
 
 const { storageStore } = vi.hoisted(() => ({ storageStore: new Map<string, unknown>() }));
 
-vi.mock('../core/queue', () => ({
-  HttpError: class HttpError extends Error {
-    constructor(
-      public status: number,
-      message: string,
-    ) {
-      super(message);
-    }
-  },
-}));
-
 vi.mock('wxt/browser', async () => ({
   browser: {
     storage: (await import('../test/fake-storage')).fakeStorage(storageStore),
@@ -90,7 +79,7 @@ describe('neodb backend', () => {
 
   describe('search', () => {
     it('searches against the connected instance', async () => {
-      const deps = makeDeps([jsonResponse(200, { data: [{ id: '123', title: 'Test Movie' }] })]);
+      const deps = makeDeps([jsonResponse(200, { data: [{ id: 'https://custom.neodb/movie/4upSY7ttUqa5kjvcnXflWt', uuid: '4upSY7ttUqa5kjvcnXflWt', title: 'Test Movie' }] })]);
       const neodb = createNeoDB({ ...deps });
       storageStore.set('backends:neodb', {
         instanceUrl: 'https://custom.neodb',
@@ -99,7 +88,7 @@ describe('neodb backend', () => {
 
       const results = await neodb.search('test', 'movie');
       expect(deps.calls[0]?.url).toContain('https://custom.neodb/api/catalog/search');
-      expect(results[0]?.ids.neodb).toBe('https://custom.neodb|123');
+      expect(results[0]?.ids.neodb).toBe('https://custom.neodb|4upSY7ttUqa5kjvcnXflWt');
     });
   });
 
@@ -112,12 +101,12 @@ describe('neodb backend', () => {
         accessToken: 'token',
       });
 
-      await neodb.scrobble(makeEvent('https://custom.neodb|01234567-89ab-4def-8123-456789abcdef'));
+      await neodb.scrobble(makeEvent('https://custom.neodb|4upSY7ttUqa5kjvcnXflWt'));
       const call = callAt(deps.calls, 1);
       expect(deps.calls).toHaveLength(2);
       expect(callAt(deps.calls, 0).init.method ?? 'GET').toBe('GET');
       expect(call.url).toBe(
-        'https://custom.neodb/api/me/shelf/item/01234567-89ab-4def-8123-456789abcdef',
+        'https://custom.neodb/api/me/shelf/item/4upSY7ttUqa5kjvcnXflWt',
       );
       expect(call.init.method).toBe('POST');
       expect(JSON.parse(String(call.init.body)).visibility).toBe(2);
@@ -152,7 +141,7 @@ it('rejects unsafe legacy NeoDB endpoints before every request', async () => {
 
 describe('DEF-022 NeoDB contract-shape verification (mocked transport)', () => {
   it('uses item-addressed shelf writes and preserves existing metadata and visibility', async () => {
-    const id = '01234567-89ab-4def-8123-456789abcdef';
+    const id = '4upSY7ttUqa5kjvcnXflWt';
     storageStore.set('backends:neodb', {
       instanceUrl: 'https://CUSTOM.neodb/',
       accessToken: 'fixture',
@@ -198,8 +187,11 @@ describe('DEF-022 NeoDB contract-shape verification (mocked transport)', () => {
 });
 
 it('DEF-022 routes reading position to the separate NeoDB progress endpoint', async () => {
-  const uuid = '01234567-89ab-4def-8123-456789abcdef';
-  storageStore.set('backends:neodb', { instanceUrl: 'https://custom.neodb', accessToken: 'fixture' });
+  const uuid = '4upSY7ttUqa5kjvcnXflWt';
+  storageStore.set('backends:neodb', {
+    instanceUrl: 'https://custom.neodb',
+    accessToken: 'fixture',
+  });
   const deps = makeDeps([jsonResponse(404, {}), jsonResponse(200, {}), jsonResponse(200, {})]);
   const event = makeEvent('https://custom.neodb|' + uuid);
   event.state.kind = 'novel';

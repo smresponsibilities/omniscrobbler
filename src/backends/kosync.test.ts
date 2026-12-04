@@ -314,11 +314,17 @@ describe('DEF-022 KOSync explicit document mappings', () => {
     expect(
       parseDocumentMappings(
         JSON.stringify({
-          'https://example.com/book?private=1#chapter': { digest, positions: { 'chapter:1': '56' } },
+          'https://example.com/book?private=1#chapter': {
+            digest,
+            positions: { 'chapter:1': '56' },
+          },
         }),
       ),
     ).toEqual({
-      'https://example.com/book': { digest: digest.toLowerCase(), positions: { 'chapter:1': '56' } },
+      'https://example.com/book': {
+        digest: digest.toLowerCase(),
+        positions: { 'chapter:1': '56' },
+      },
     });
     expect(() =>
       parseDocumentMappings(

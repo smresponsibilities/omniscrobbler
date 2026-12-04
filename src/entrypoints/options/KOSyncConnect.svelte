@@ -108,7 +108,9 @@ async function connect(e: Event) {
     <p class="muted">
       Map the source URL to the actual KOReader document digest and its native chapter or volume
       positions. Unmapped events are not sent. Example:
-      <code>{'{"https://example.com/book":{"digest":"0123456789abcdef0123456789abcdef","positions":{"chapter:1":"56"}}}'}</code>
+      <code
+        >{'{"https://example.com/book":{"digest":"0123456789abcdef0123456789abcdef","positions":{"chapter:1":"56"}}}'}</code
+      >
     </p>
     <button type="submit" class="primary" disabled={loading}>
       {loading ? 'Connecting…' : 'Save Credentials'}

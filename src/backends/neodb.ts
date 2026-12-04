@@ -2,7 +2,7 @@ import { endpointBase, fetchJsonWithTimeout, fetchWithTimeout } from '../core/ne
 import { BeforeMediaMutationError, consentFetch } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { get } from '../core/storage';
-import { HttpError } from '../core/queue';
+import { HttpError, parseRetryAfter } from '../core/queue';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
 const TOKEN_KEY = 'backends:neodb';
@@ -62,13 +62,13 @@ export function createNeoDB(
       });
 
       if (!response.ok) return [];
-      const body = payload as { data: Array<{ id: string; title: string }> };
+      const body = payload as { data: Array<{ uuid: string; title: string }> };
 
-      return (body.data ?? []).map((item) => ({
+      return (body.data ?? []).filter((item) => /^[A-Za-z0-9]{22}$/.test(item.uuid) && item.title).map((item) => ({
         kind,
         title: item.title,
         year: undefined,
-        ids: { neodb: `${base}|${item.id}` }, // store instanceUrl with id to prevent sending to wrong instance
+        ids: { neodb: `${base}|${item.uuid}` }, // store instanceUrl with id to prevent sending to wrong instance
         confidence: 0.8,
         source: 'search' as const,
       }));
@@ -82,16 +82,13 @@ export function createNeoDB(
         const combinedId = event.resolved?.ids.neodb;
         if (!combinedId) throw new HttpError(400, 'event has no NeoDB id');
 
-        const [idInstanceUrl, itemId] = String(combinedId).split('|');
+        const [idInstanceUrl, itemId, extra] = String(combinedId).split('|');
         const base = endpointBase(t.instanceUrl);
         if (!idInstanceUrl || endpointBase(idInstanceUrl) !== base) {
           throw new HttpError(400, 'item id belongs to a different NeoDB instance');
         }
 
-        if (
-          !itemId ||
-          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId)
-        )
+        if (extra !== undefined || !itemId || !/^[A-Za-z0-9]{22}$/.test(itemId))
           throw new HttpError(400, 'Invalid NeoDB item UUID');
         const endpoint = `${base}/api/me/shelf/item/${itemId}`;
         const headers = {
@@ -102,7 +99,7 @@ export function createNeoDB(
         if (read.status >= 500)
           throw new BeforeMediaMutationError(new Error('NeoDB shelf read failed'));
         if (!read.ok && read.status !== 404)
-          throw new HttpError(read.status, 'NeoDB shelf read failed');
+          throw new HttpError(read.status, 'NeoDB shelf read failed', parseRetryAfter(read.headers.get('Retry-After')));
         const existing = body as
           | {
               shelf_type?: string;
@@ -112,7 +109,7 @@ export function createNeoDB(
               tags?: string[];
             }
           | undefined;
-        if (read.ok && (!existing || !Number.isInteger(existing.visibility)))
+        if (read.ok && (!existing || ![0, 1, 2].includes(existing.visibility ?? -1)))
           throw new BeforeMediaMutationError(new Error('Invalid NeoDB shelf metadata'));
         const complete = event.state.progress >= 0.95;
         const shelfType = complete || existing?.shelf_type === 'complete' ? 'complete' : 'progress';
