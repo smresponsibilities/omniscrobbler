@@ -1,0 +1,257 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Backend, ScrobbleEvent } from '../types';
+import { CANCELLED_ERROR, HttpError, cancelEvent, drain, enqueue, queueSummary, retryEvent } from './queue';
+import { clearHistory, deleteHistoryEntry } from './history';
+import { exportStore, importStore } from './backup';
+import { get } from './storage';
+
+const { store, fault } = vi.hoisted(() => ({
+  store: new Map<string, unknown>(),
+  fault: { history: false },
+}));
+vi.mock('wxt/browser', async () => ({
+  browser: { storage: (await import('../test/fake-storage')).fakeStorage(store, {
+    beforeSet: (entries) => {
+      if (fault.history && 'history' in entries) throw new Error('fixture history write failure');
+    },
+  }) },
+}));
+
+const NOW = 1_800_000_000_000;
+function event(id = 'one', extra: Partial<ScrobbleEvent> = {}): ScrobbleEvent {
+  return {
+    id, createdAt: NOW, status: 'queued', attempts: 0, delivered: {},
+    state: { connectorId: 'fixture', kind: 'movie', rawTitle: id, url: 'https://example.com/watch', progress: 1, paused: false, capturedAt: NOW },
+    ...extra,
+  };
+}
+function backend(id: string) {
+  const send = vi.fn<Backend['scrobble']>().mockResolvedValue(undefined);
+  const disconnect = vi.fn(async () => {});
+  const adapter: Backend = {
+    id, supports: ['movie'], isConnected: async () => true, connect: async () => {},
+    disconnect, search: async () => [], scrobble: send,
+  };
+  return { adapter, send, disconnect };
+}
+function seed(...events: ScrobbleEvent[]) {
+  store.set('queue', structuredClone(events));
+  store.set('history', structuredClone(events));
+}
+async function queued(id = 'one') {
+  return (await get('queue'))?.find(e => e.id === id);
+}
+async function history(id = 'one') {
+  return (await get('history'))?.find(e => e.id === id);
+}
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+beforeEach(() => {
+  store.clear();
+  fault.history = false;
+  store.set('settings', { undoWindowSeconds: 0 });
+});
+
+describe('CS-094 durable delivery', () => {
+  it('persists partial success when another destination already failed', async () => {
+    seed(event('one', { delivered: { b: 'failed' } }));
+    const a = backend('a'), b = backend('b');
+    await drain([a.adapter, b.adapter], NOW);
+    expect(await queued()).toMatchObject({ status: 'failed', delivered: { a: 'ok', b: 'failed' } });
+    expect(await history()).toMatchObject({ status: 'failed', delivered: { a: 'ok', b: 'failed' } });
+    await drain([a.adapter, b.adapter], NOW + 600_000);
+    expect(a.send).toHaveBeenCalledTimes(1);
+    expect(b.send).not.toHaveBeenCalled();
+  });
+
+  it('claims before dispatch and refuses overlapping drains', async () => {
+    seed(event());
+    const a = backend('a');
+    const started = deferred(), release = deferred();
+    a.send.mockImplementation(async () => {
+      started.resolve();
+      await release.promise;
+    });
+    const first = drain([a.adapter], NOW);
+    await started.promise;
+    try {
+      expect((await queued())?.delivered.a).toBe('inflight');
+      await drain([a.adapter], NOW);
+      expect(a.send).toHaveBeenCalledTimes(1);
+    } finally {
+      release.resolve();
+      await first;
+    }
+    expect((await history())?.delivered.a).toBe('ok');
+  });
+
+  it('turns an orphan claim into uncertainty even with no connected backend', async () => {
+    seed(event('one', { delivered: { a: 'inflight' } } as unknown as Partial<ScrobbleEvent>));
+    const a = backend('a');
+    await drain([], NOW);
+    expect(await queued()).toMatchObject({ status: 'failed', delivered: { a: 'uncertain' } });
+    expect(await history()).toMatchObject({ delivered: { a: 'uncertain' } });
+    await drain([a.adapter], NOW + 999_000);
+    expect(a.send).not.toHaveBeenCalled();
+  });
+
+  it.each([new DOMException('timeout', 'AbortError'), new TypeError('transport drop'), new HttpError(504, 'gateway timeout')])(
+    'holds unknown outcome %s without an automatic retry', async (error) => {
+      seed(event());
+      const a = backend('a');
+      a.send.mockRejectedValueOnce(error);
+      await drain([a.adapter], NOW);
+      expect(await history()).toMatchObject({ status: 'failed', delivered: { a: 'uncertain' } });
+      await drain([a.adapter], NOW + 600_000, { force: true });
+      expect(a.send).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('repairs a failed history projection without repeating an accepted request', async () => {
+    seed(event());
+    const a = backend('a');
+    a.send.mockImplementationOnce(async () => { fault.history = true; });
+    await expect(drain([a.adapter], NOW)).rejects.toThrow();
+    fault.history = false;
+    await drain([a.adapter], NOW + 60_000);
+    expect(a.send).toHaveBeenCalledTimes(1);
+    expect(await history()).toMatchObject({ status: 'sent', delivered: { a: 'ok' } });
+  });
+
+  it('does not disconnect on a generic 403 and settles 401 immediately', async () => {
+    seed(event());
+    const a = backend('a'), b = backend('b');
+    a.send.mockRejectedValueOnce(new HttpError(403, 'request_exceeds_capacity', 120));
+    b.send.mockRejectedValueOnce(new HttpError(401, 'expired'));
+    await drain([a.adapter, b.adapter], NOW);
+    expect(a.disconnect).not.toHaveBeenCalled();
+    expect(b.disconnect).toHaveBeenCalledTimes(1);
+    expect(await queued()).toMatchObject({ delivered: { b: 'failed' }, nextAttemptAt: NOW + 120_000 });
+    await drain([a.adapter], NOW + 120_000);
+    expect(await history()).toMatchObject({ status: 'failed', delivered: { a: 'ok', b: 'failed' } });
+  });
+
+  it('settles a single auth failure and retries only the missing receipt', async () => {
+    seed(event('one', { delivered: { a: 'ok' } }));
+    const a = backend('a'), b = backend('b');
+    b.send.mockRejectedValueOnce(new HttpError(401, 'expired'));
+    await drain([a.adapter, b.adapter], NOW);
+    expect(await history()).toMatchObject({ status: 'failed', delivered: { a: 'ok', b: 'failed' } });
+    expect(await retryEvent('one')).toBe(true);
+    await drain([a.adapter, b.adapter], NOW + 1000);
+    expect(a.send).not.toHaveBeenCalled();
+    expect(b.send).toHaveBeenCalledTimes(2);
+    expect(await history()).toMatchObject({ status: 'sent', delivered: { a: 'ok', b: 'ok' } });
+  });
+
+  it('keeps retry clocks independent and does not bypass Retry-After with force', async () => {
+    seed(event());
+    const a = backend('a'), b = backend('b');
+    a.send.mockRejectedValueOnce(new HttpError(429, 'limited', 600));
+    b.send.mockRejectedValueOnce(new HttpError(503, 'unavailable'));
+    await drain([a.adapter, b.adapter], NOW);
+    expect((await queued())?.nextAttemptAt).toBe(NOW + 60_000);
+    await drain([a.adapter, b.adapter], NOW + 60_000, { force: true });
+    expect(a.send).toHaveBeenCalledTimes(1);
+    expect(b.send).toHaveBeenCalledTimes(2);
+    expect((await history())?.delivered.b).toBe('ok');
+    await drain([a.adapter, b.adapter], NOW + 600_000);
+    expect(a.send).toHaveBeenCalledTimes(2);
+    expect(await queued()).toBeUndefined();
+  });
+
+  it('does not turn absence of a previously intended destination into success', async () => {
+    seed(event());
+    const a = backend('a'), b = backend('b');
+    b.send.mockRejectedValueOnce(new HttpError(503, 'unavailable'));
+    await drain([a.adapter, b.adapter], NOW);
+    await drain([a.adapter], NOW + 60_000);
+    expect(await queued()).toMatchObject({ status: 'queued', delivered: { a: 'ok' } });
+    expect(await history()).toMatchObject({ status: 'queued' });
+  });
+
+  it('refuses unresolved, cancelled and active rows on manual retry', async () => {
+    store.set('history', [event('one', { status: 'needs-confirmation' })]);
+    expect(await retryEvent('one')).toBe(false);
+    store.set('history', [event('one', { status: 'failed', lastError: CANCELLED_ERROR })]);
+    expect(await retryEvent('one')).toBe(false);
+    seed(event('one', { delivered: { a: 'inflight' } } as unknown as Partial<ScrobbleEvent>));
+    expect(await retryEvent('one')).toBe(false);
+  });
+
+  it('deduplicates concurrent restoration from history', async () => {
+    store.set('history', [event('one', { status: 'failed' })]);
+    await Promise.all([retryEvent('one'), retryEvent('one')]);
+    expect(await get('queue')).toHaveLength(1);
+  });
+});
+
+describe('CS-094 undo and deletion', () => {
+  it('stamps the undo deadline before enqueue becomes visible', async () => {
+    store.set('settings', { undoWindowSeconds: 15 });
+    const before = Date.now();
+    await enqueue(event());
+    expect((await queued())?.nextAttemptAt).toBeGreaterThanOrEqual(before + 15_000);
+    const a = backend('a');
+    await drain([a.adapter], before + 1);
+    expect(a.send).not.toHaveBeenCalled();
+  });
+
+  it('cancels a different unclaimed event during a slow delivery', async () => {
+    seed(event('one'), event('two'));
+    const a = backend('a');
+    a.send.mockImplementationOnce(async () => {
+      expect(await cancelEvent('two')).toBe(true);
+    });
+    await drain([a.adapter], NOW);
+    expect(a.send).toHaveBeenCalledTimes(1);
+    expect(await history('two')).toMatchObject({ status: 'failed', lastError: CANCELLED_ERROR });
+  });
+
+  it('refuses undo on the active claim and on uncertainty', async () => {
+    seed(event());
+    const a = backend('a');
+    a.send.mockImplementationOnce(async () => {
+      expect(await cancelEvent('one')).toBe(false);
+      throw new DOMException('timeout', 'AbortError');
+    });
+    await drain([a.adapter], NOW);
+    expect(await cancelEvent('one')).toBe(false);
+    expect(await history()).toMatchObject({ delivered: { a: 'uncertain' } });
+  });
+
+  it('deletion during A prevents B and does not resurrect history', async () => {
+    seed(event());
+    const a = backend('a'), b = backend('b');
+    a.send.mockImplementationOnce(async () => { await deleteHistoryEntry('one'); });
+    await drain([a.adapter, b.adapter], NOW);
+    expect(b.send).not.toHaveBeenCalled();
+    expect(await queued()).toBeUndefined();
+    expect(await history()).toBeUndefined();
+  });
+
+  it('delete and clear remove unsent jobs', async () => {
+    seed(event('one'), event('two'));
+    await deleteHistoryEntry('one');
+    expect(await queued()).toBeUndefined();
+    await clearHistory();
+    const a = backend('a');
+    await drain([a.adapter], NOW);
+    expect(a.send).not.toHaveBeenCalled();
+  });
+
+  it('exports orphan claims as inactive uncertainty, never a live queue', async () => {
+    seed(event('one', { delivered: { a: 'inflight', b: 'ok' } } as unknown as Partial<ScrobbleEvent>));
+    const backup = await exportStore();
+    expect(backup.store.history).toEqual([expect.objectContaining({ delivered: { a: 'uncertain', b: 'ok' } })]);
+    expect(JSON.stringify(backup)).not.toContain('inflight');
+    store.clear();
+    await importStore(backup);
+    expect(await get('queue')).toBeUndefined();
+    expect(queueSummary((await get('history')) ?? [])).toMatchObject({ uncertain: 1 });
+  });
+});
