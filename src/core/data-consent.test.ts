@@ -342,7 +342,10 @@ describe('CS-096A bounded transport delivery classification', () => {
         delivered: {},
         destinationIds: ['fixture'],
       };
-      const store = new Map<string, unknown>([['queue', [event]], ['history', [event]]]);
+      const store = new Map<string, unknown>([
+        ['queue', [event]],
+        ['history', [event]],
+      ]);
       vi.doMock('wxt/browser', () => ({ browser: { storage: fakeStorage(store) } }));
       vi.resetModules();
       const { drain, retryEvent } = await import('./queue');
@@ -351,7 +354,9 @@ describe('CS-096A bounded transport delivery classification', () => {
       const transport = vi.fn(
         (_url: string | URL, init?: RequestInit) =>
           new Promise<Response>((_resolve, reject) => {
-            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
+              once: true,
+            });
           }),
       );
       const send = consentFetch('tracker', transport);
@@ -362,9 +367,10 @@ describe('CS-096A bounded transport delivery classification', () => {
         connect: async () => {},
         disconnect: async () => {},
         search: async () => [],
-        scrobble: () => send.withDelivery(async () => {
-          await send('https://example.com/fixture', { method });
-        }),
+        scrobble: () =>
+          send.withDelivery(async () => {
+            await send('https://example.com/fixture', { method });
+          }),
       };
       const run = drain([backend], 100000);
       await vi.advanceTimersByTimeAsync(15001);

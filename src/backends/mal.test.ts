@@ -157,9 +157,7 @@ describe('mal backend', () => {
       expect(callAt(deps.calls, 1).url).toContain('/v2/manga/42/my_list_status');
     });
     it('does not send lower progress than already recorded', async () => {
-      const deps = makeDeps([
-        jsonResponse(200, { my_list_status: { num_episodes_watched: 10 } }),
-      ]);
+      const deps = makeDeps([jsonResponse(200, { my_list_status: { num_episodes_watched: 10 } })]);
       const mal = createMal({ ...deps });
       storageStore.set('backends:mal', { accessToken: 'at_1', expiresAt: Date.now() + 86400000 });
       await mal.scrobble(makeEvent('anime', 42, 75, 5));
@@ -324,7 +322,9 @@ describe('MAL timeout classification (provisional mocked contract)', () => {
   it('distinguishes a high-water read failure from an interrupted PATCH', async () => {
     storageStore.set('backends:mal', { accessToken: 'at_fixture' });
     const readFailure = makeDeps([new DOMException('fixture timeout', 'AbortError')]);
-    await expect(createMal(readFailure).scrobble(makeEvent('anime', 42, 0.9, 12))).rejects.toMatchObject({
+    await expect(
+      createMal(readFailure).scrobble(makeEvent('anime', 42, 0.9, 12)),
+    ).rejects.toMatchObject({
       name: 'BeforeMediaMutationError',
     });
     expect(readFailure.calls).toHaveLength(1);
@@ -332,7 +332,9 @@ describe('MAL timeout classification (provisional mocked contract)', () => {
       jsonResponse(200, { my_list_status: { num_episodes_watched: 2 } }),
       new DOMException('fixture timeout', 'AbortError'),
     ]);
-    await expect(createMal(writeFailure).scrobble(makeEvent('anime', 42, 0.9, 12))).rejects.toMatchObject({
+    await expect(
+      createMal(writeFailure).scrobble(makeEvent('anime', 42, 0.9, 12)),
+    ).rejects.toMatchObject({
       name: 'AbortError',
     });
     expect(writeFailure.calls).toHaveLength(2);

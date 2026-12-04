@@ -434,11 +434,12 @@ describe('Trakt token concurrency and cancellation (contract-shape verification)
       createTrakt(deps).search('Fixture A', 'movie'),
       createTrakt(deps).search('Fixture B', 'movie'),
     ]);
-    expect(deps.calls.filter((call) => call.url === 'https://auth.trakt.tv/oauth/token')).toHaveLength(1);
-    expect(deps.calls.slice(1).map((call) => new Headers(call.init.headers).get('authorization'))).toEqual([
-      'Bearer at_2',
-      'Bearer at_2',
-    ]);
+    expect(
+      deps.calls.filter((call) => call.url === 'https://auth.trakt.tv/oauth/token'),
+    ).toHaveLength(1);
+    expect(
+      deps.calls.slice(1).map((call) => new Headers(call.init.headers).get('authorization')),
+    ).toEqual(['Bearer at_2', 'Bearer at_2']);
     expect(store.get('backends:trakt')).toMatchObject({
       refreshToken: 'rt_2',
       expiresAt: (1700000000 + 604800) * 1000,
@@ -452,10 +453,9 @@ describe('Trakt token concurrency and cancellation (contract-shape verification)
       controller.abort();
       return jsonResponse(200, FIXTURES.tokenSuccess);
     });
-    await expect(createTrakt({ fetchImpl, sleepImpl: async () => {} }).connect(
-      () => {},
-      controller.signal,
-    )).rejects.toThrow(/abort/i);
+    await expect(
+      createTrakt({ fetchImpl, sleepImpl: async () => {} }).connect(() => {}, controller.signal),
+    ).rejects.toThrow(/abort/i);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     expect(store.has('backends:trakt')).toBe(false);
   });

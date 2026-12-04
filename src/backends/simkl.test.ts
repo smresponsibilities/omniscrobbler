@@ -401,11 +401,12 @@ describe('Simkl token concurrency (contract-shape verification)', () => {
       createSimkl(deps).search('Fixture A', 'movie'),
       createSimkl(deps).search('Fixture B', 'movie'),
     ]);
-    expect(deps.calls.filter((call) => new URL(call.url).pathname === '/oauth2/token')).toHaveLength(1);
-    expect(deps.calls.slice(1).map((call) => new Headers(call.init.headers).get('authorization'))).toEqual([
-      'Bearer at_rotated',
-      'Bearer at_rotated',
-    ]);
+    expect(
+      deps.calls.filter((call) => new URL(call.url).pathname === '/oauth2/token'),
+    ).toHaveLength(1);
+    expect(
+      deps.calls.slice(1).map((call) => new Headers(call.init.headers).get('authorization')),
+    ).toEqual(['Bearer at_rotated', 'Bearer at_rotated']);
     expect(store.get('backends:simkl')).toMatchObject({ refreshToken: 'rt_rotated' });
     for (const call of deps.calls) {
       expect(call.init.redirect).toBe('error');
