@@ -11,7 +11,7 @@ vi.mock('wxt/browser', async () => ({
   },
 }));
 
-import { scrobbleEventId } from './id';
+import { generateOccurrenceId } from './id';
 import { DEFAULT_THRESHOLDS, step, trackHeartbeat, validateThresholds } from './tracker';
 
 let clock = 0;
@@ -25,8 +25,8 @@ function beat(overrides: Partial<MediaState> = {}): MediaState {
     rawTitle: 'Some Movie',
     progress: 0.1,
     paused: false,
-    position: 60,
-    duration: 600,
+    position: (overrides.progress ?? 0.1) * (overrides.duration ?? 100),
+    duration: 100,
     capturedAt: clock,
     ...overrides,
   };
@@ -54,7 +54,9 @@ describe('tracker: scrobble decisions', () => {
   it('scrobbles once when normal playback crosses 80%', async () => {
     const states = await run([
       beat({ progress: 0.1 }),
+      beat({ progress: 0.25 }),
       beat({ progress: 0.4 }),
+      beat({ progress: 0.55 }),
       beat({ progress: 0.7 }),
       beat({ progress: 0.85 }),
       beat({ progress: 0.95 }),
@@ -63,29 +65,28 @@ describe('tracker: scrobble decisions', () => {
     expect(states[0]).toMatchObject({ progress: 0.85 });
   });
 
-  it('pins the full ScrobbleEvent shape and the CS-009 idempotency digest', async () => {
-    await trackHeartbeat(beat({ progress: 0.2 }));
-    const event = await trackHeartbeat(beat({ progress: 0.9 }));
+  it('pins the full ScrobbleEvent shape and stable reserved UUIDv7 identity', async () => {
+    await trackHeartbeat(beat({ progress: 0.65 }));
+    const event = await trackHeartbeat(beat({ progress: 0.85 }));
     expect(event).toMatchObject({ status: 'pending', attempts: 0, delivered: {} });
     expect(event?.createdAt).toBeGreaterThan(0);
-    // The id is the SHA-256 digest from `src/core/id.ts`, not a plain join of the fields: the
-    // equivalent digest computed here from the same identity is what the tracker must stamp.
-    const expected = await scrobbleEventId(
-      { kind: 'movie', title: 'Some Movie' },
-      event?.createdAt ?? 0,
+    expect(event?.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
     );
-    expect(event?.id).toBe(expected);
-    expect(event?.id).not.toContain('Some Movie');
+    const sessions = store.get('sessions') as Record<string, { occurrenceId: string }>;
+    expect(Object.values(sessions)[0]?.occurrenceId).toBe(event?.id);
+    expect(generateOccurrenceId(10_000)).not.toBe(event?.id);
   });
 
   it('scrobbles when the player reaches the end', async () => {
-    const states = await run([beat({ progress: 0.2 }), beat({ progress: 1 })]);
+    const states = await run([beat({ progress: 0.79 }), beat({ progress: 1 })]);
     expect(states).toHaveLength(1);
     expect(states[0]?.progress).toBe(1);
   });
 
   it('keeps exactly one scrobble across a pause and resume spanning the abandonment window', async () => {
     const states = await run([
+      setStateAt(beat({ progress: 0.6 }), 0),
       setStateAt(beat({ progress: 0.75 }), 10_000),
       setStateAt(beat({ progress: 0.78 }), 20_000),
       // user pauses and walks away; nothing arrives for more than five minutes
@@ -97,6 +98,7 @@ describe('tracker: scrobble decisions', () => {
 
   it('a session that already scrobbled stays quiet after an abandoned gap', async () => {
     const states = await run([
+      setStateAt(beat({ progress: 0.65 }), 0),
       setStateAt(beat({ progress: 0.82 }), 10_000),
       setStateAt(beat({ progress: 0.84 }), 20_000),
       setStateAt(beat({ progress: 0.3, position: 180 }), 340_000),
@@ -107,7 +109,7 @@ describe('tracker: scrobble decisions', () => {
   it('an episode change mid-session ends it and scrobbles only the new episode', async () => {
     const states = await run([
       beat({ rawTitle: 'Series X', kind: 'show', season: 1, episode: 1, progress: 0.5 }),
-      beat({ rawTitle: 'Series X', kind: 'show', season: 1, episode: 2, progress: 0.2 }),
+      beat({ rawTitle: 'Series X', kind: 'show', season: 1, episode: 2, progress: 0.65 }),
       beat({ rawTitle: 'Series X', kind: 'show', season: 1, episode: 2, progress: 0.85 }),
     ]);
     expect(states).toHaveLength(1);
@@ -133,6 +135,7 @@ describe('tracker: scrobble decisions', () => {
 
   it('backwards seeking does not un-scrobble', async () => {
     const states = await run([
+      beat({ progress: 0.65 }),
       beat({ progress: 0.85 }),
       beat({ progress: 0.2 }),
       beat({ progress: 0.15 }),
@@ -143,15 +146,21 @@ describe('tracker: scrobble decisions', () => {
   it('does not start a session from a paused or zero-progress heartbeat', async () => {
     expect(await trackHeartbeat(beat({ paused: true, progress: 0.9 }))).toBeNull();
     expect(await trackHeartbeat(beat({ progress: 0 }))).toBeNull();
-    // the session was never created, so this beat starts fresh and scrobbles normally
+    expect(store.get('sessions') ?? {}).toEqual({});
+    await trackHeartbeat(beat({ progress: 0.65 }));
     const event = await trackHeartbeat(beat({ progress: 0.85 }));
     expect(event?.state.progress).toBe(0.85);
   });
 
   it('persists the session through the storage wrapper between heartbeats', async () => {
     await trackHeartbeat(beat({ progress: 0.3 }));
-    const stored = store.get('session') as Record<string, unknown>;
-    expect(stored).toMatchObject({ rawTitle: 'Some Movie', bestProgress: 0.3, scrobbled: false });
+    const stored = store.get('sessions') as Record<string, unknown>;
+    expect(Object.values(stored)[0]).toMatchObject({
+      rawTitle: 'Some Movie',
+      bestProgress: 0.3,
+      scrobbled: false,
+    });
+    expect(store.has('session')).toBe(false);
   });
 });
 
@@ -195,21 +204,18 @@ describe('tracker: reading scrobble decisions', () => {
 
   it('scrobbles on chapter change for same title', async () => {
     const states1 = await run([
-      readingBeat({ chapter: 1, rawTitle: 'Series Title' }),
+      readingBeat({ chapter: 1, rawTitle: 'Series Title', progress: 0.6 }),
       readingBeat({ chapter: 2, rawTitle: 'Series Title' }),
     ]);
     expect(states1).toHaveLength(1);
-    expect(states1[0]).toMatchObject({ chapter: 1, progress: 0.1 });
+    expect(states1[0]).toMatchObject({ chapter: 1, progress: 0.6 });
   });
 
   it('records each completed chapter once in a continuous reading session', async () => {
     const states = await run([
-      readingBeat({ chapter: 1, progress: 1 }),
-      readingBeat({ chapter: 2, progress: 0.2 }),
-      readingBeat({ chapter: 2, progress: 1 }),
-      readingBeat({ chapter: 2, progress: 1 }),
-      readingBeat({ chapter: 3, progress: 0.2 }),
-      readingBeat({ chapter: 3, progress: 1 }),
+      ...[1, 2, 3].flatMap((chapter) =>
+        [0.2, 0.5, 0.8, 1, 1].map((progress) => readingBeat({ chapter, progress })),
+      ),
     ]);
     expect(states.map((state) => state.chapter)).toEqual([1, 2, 3]);
   });
@@ -218,7 +224,9 @@ describe('tracker: reading scrobble decisions', () => {
     const states = await run([
       readingBeat({ chapter: 1, url: 'https://reader.example.com/1', progress: 0.7 }),
       readingBeat({ chapter: 2, url: 'https://reader.example.com/2', progress: 0 }),
-      readingBeat({ chapter: 2, url: 'https://reader.example.com/2', progress: 1 }),
+      ...[0.2, 0.5, 0.8, 1].map((progress) =>
+        readingBeat({ chapter: 2, url: 'https://reader.example.com/2', progress }),
+      ),
     ]);
     expect(states.map((state) => [state.chapter, state.url, state.progress])).toEqual([
       [1, 'https://reader.example.com/1', 0.7],
@@ -246,11 +254,13 @@ describe('tracker: reading scrobble decisions', () => {
   });
 
   it('chapter 12.5 survives the whole path', async () => {
-    await trackHeartbeat(readingBeat({ chapter: 12, rawTitle: 'Series Title' }));
+    await trackHeartbeat(readingBeat({ chapter: 12, rawTitle: 'Series Title', progress: 0.6 }));
     const states = await run([readingBeat({ chapter: 12.5, rawTitle: 'Series Title' })]);
     expect(states[0]?.chapter).toBe(12);
     const fractional = await run([
-      readingBeat({ chapter: 12.5, rawTitle: 'Series Title', progress: 1 }),
+      ...[0.4, 0.7, 1].map((progress) =>
+        readingBeat({ chapter: 12.5, rawTitle: 'Series Title', progress }),
+      ),
     ]);
     expect(fractional).toHaveLength(1);
     expect(fractional[0]?.chapter).toBe(12.5);
@@ -298,7 +308,12 @@ describe('tracker: configurable scrobble thresholds (CS-075)', () => {
     const defaultRes = step(undefined, videoBeat, DEFAULT_THRESHOLDS);
     expect(defaultRes.event).toBeNull(); // rejected because duration < 60s and progress < 0.8
 
-    const customRes = step(undefined, videoBeat, custom);
+    const initial = step(undefined, { ...videoBeat, progress: 0.35 }, custom);
+    const customRes = step(
+      initial.session ?? undefined,
+      { ...videoBeat, capturedAt: 11000 },
+      custom,
+    );
     expect(customRes.event).not.toBeNull();
   });
 
@@ -310,19 +325,23 @@ describe('tracker: configurable scrobble thresholds (CS-075)', () => {
       },
     });
 
-    const states = await run([beat({ progress: 0.1 }), beat({ progress: 0.45 })]);
+    const states = await run([
+      beat({ progress: 0.1 }),
+      beat({ progress: 0.25 }),
+      beat({ progress: 0.45 }),
+    ]);
     expect(states).toHaveLength(1);
     expect(states[0]?.progress).toBe(0.45);
   });
 
-  it('trackHeartbeat applies remembered position correction for that rawTitle (CS-077)', async () => {
+  it('does not apply a legacy title-wide correction to a new episode occurrence', async () => {
     store.set('alias:correction:some movie', { season: 1, episode: 4 });
 
     const states = await run([
-      beat({ rawTitle: 'Some Movie', episode: 3, progress: 0.1 }),
+      beat({ rawTitle: 'Some Movie', episode: 3, progress: 0.65 }),
       beat({ rawTitle: 'Some Movie', episode: 3, progress: 0.85 }),
     ]);
     expect(states).toHaveLength(1);
-    expect(states[0]?.episode).toBe(4);
+    expect(states[0]?.episode).toBe(3);
   });
 });

@@ -1,6 +1,7 @@
 import { purgeCommunityRepository } from '../core/community-connector-repository';
 import { logRegisteredSites, reconcileSiteRegistrations } from '../core/site-registration';
-import { handleHeartbeat } from '../core/messages';
+import { handleHeartbeat, resumePendingCaptures } from '../core/messages';
+import { migrateSessions } from '../core/tracker';
 import { connectedBackends } from '../backends';
 import { cancelEvent, drain, queuedEvents } from '../core/queue';
 import { drainWhenOnlineOrAlarm } from '../core/drain-scheduler';
@@ -78,6 +79,10 @@ export default defineBackground(() => {
     if (alarm.name === DRAIN_ALARM || alarm.name === UNDO_ALARM) void drainQueue();
   });
 
+  void migrateSessions()
+    .then(() => resumePendingCaptures())
+    .then(() => drainQueue())
+    .catch(() => {});
   void scheduleUndoDrain().catch(() => {});
 
   // Back online: drain immediately instead of waiting for the next alarm tick.
@@ -85,29 +90,33 @@ export default defineBackground(() => {
 
   // Registered at the top level of the worker so the listener exists before any async
   // work and survives MV3 restarts (CS-010).
-  browser.runtime.onMessage.addListener((message: unknown): Promise<unknown> | undefined => {
-    if (typeof message !== 'object' || message === null) return undefined;
-    const type = (message as { type?: string }).type;
-    if (type === 'heartbeat') {
-      return handleHeartbeat((message as { state: MediaState }).state).then(async (events) => {
-        // A freshly queued event is delayed by an undo window (CS-078) before drain.
-        if (events.some((event) => event.status === 'queued')) {
-          await scheduleUndoDrain().catch(() => {});
-          void drainQueue();
-        }
-        return events;
-      });
-    }
-    // User clicked Cancel in the on-page toast or popup.
-    if (type === 'cancel-scrobble') {
-      const id = (message as { id?: unknown }).id;
-      if (typeof id !== 'string') return undefined;
-      return cancelEvent(id);
-    }
-    // "Sync now" from the popup forces immediate delivery past the undo window.
-    if (type === 'sync-now') {
-      return drainQueue(true).then(() => undefined);
-    }
-    return undefined;
-  });
+  browser.runtime.onMessage.addListener(
+    (message: unknown, sender): Promise<unknown> | undefined => {
+      if (typeof message !== 'object' || message === null) return undefined;
+      const type = (message as { type?: string }).type;
+      if (type === 'heartbeat') {
+        return handleHeartbeat((message as { state: MediaState }).state, {
+          tabId: sender.tab?.id,
+        }).then(async (events) => {
+          // A freshly queued event is delayed by an undo window (CS-078) before drain.
+          if (events.some((event) => event.status === 'queued')) {
+            await scheduleUndoDrain().catch(() => {});
+            void drainQueue();
+          }
+          return events;
+        });
+      }
+      // User clicked Cancel in the on-page toast or popup.
+      if (type === 'cancel-scrobble') {
+        const id = (message as { id?: unknown }).id;
+        if (typeof id !== 'string') return undefined;
+        return cancelEvent(id);
+      }
+      // "Sync now" from the popup forces immediate delivery past the undo window.
+      if (type === 'sync-now') {
+        return drainQueue(true).then(() => undefined);
+      }
+      return undefined;
+    },
+  );
 });

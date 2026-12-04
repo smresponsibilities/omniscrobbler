@@ -45,12 +45,15 @@ export interface ScrobbleEvent {
   >;
   /** Marked when the user edited position fields after delivery (CS-077). */
   corrected?: boolean;
+  /** True only for a captured occurrence awaiting the resolver, not historical local-only rows. */
+  resolutionPending?: boolean;
 }
 
 /** Canonical identity of the title, after resolution. */
 export interface ResolvedMedia {
   kind: MediaKind;
   title: string; // cleaned, canonical
+  synonyms?: string[];
   year?: number;
   ids: Partial<
     Record<
@@ -101,6 +104,12 @@ export interface TrackerSession {
   lastSeenAt: number;
   /** one scrobble per session, ever */
   scrobbled: boolean;
+  occurrenceId?: string;
+  tabId?: number;
+  lastProgress?: number;
+  lastPaused?: boolean;
+  watchedSeconds?: number;
+  observedIntervals?: Array<[number, number]>;
 }
 
 export interface Backend {

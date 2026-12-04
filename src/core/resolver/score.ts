@@ -83,7 +83,14 @@ export function bestScore(
   const countMatches =
     countKnown &&
     (metadata!.episodes === candidate.episodes || metadata!.episodes === candidate.chapters);
-  const adjustment = yearKnown || countKnown ? (yearMatches || countMatches ? BONUS : -PENALTY) : 0;
+  const adjustment =
+    yearKnown && !yearMatches
+      ? -PENALTY
+      : countKnown && !countMatches
+        ? -PENALTY
+        : yearMatches || countMatches
+          ? BONUS
+          : 0;
   return {
     score: Math.max(0, Math.min(1, textScore + adjustment)),
     matchedAgainst,

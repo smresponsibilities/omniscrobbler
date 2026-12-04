@@ -1,96 +1,104 @@
 import { trackHeartbeat } from './tracker';
-import { appendHistory } from './history';
-import { enqueue } from './queue';
-import { resolveEvent } from './resolver';
+import { enqueue, isCancelledEvent, withQueueState } from './queue';
+import { resolveEvent, hasUsableId } from './resolver';
+import { isNotMedia } from './resolver/cache';
 import { connectedBackends } from '../backends';
 import { isBlocked, parseBlocklist } from './blocklist';
-import { getMany } from './storage';
-import { logDecision } from './logger';
-import type { Backend, MediaState, ScrobbleEvent, TrackerSession } from '../types';
-
-/**
- * Apply ARCHITECTURE.md section 11's two-tab rule before the tracker sees a beat: the tab
- * that most recently sent a non-paused heartbeat wins. A paused beat from any other url is
- * dropped so it cannot delete (instead of suspend) the winning session; a playing beat from
- * another url simply becomes a title change, which is exactly what the tracker already does.
- */
-function belongsToWinner(state: MediaState, session: TrackerSession | undefined): boolean {
-  if (!session) return !state.paused;
-  return state.paused ? state.url === session.url : true;
-}
+import { get, update, withStorageLock } from './storage';
+import type { Backend, MediaState, ScrobbleEvent } from '../types';
 
 export interface HeartbeatDeps {
-  /**
-   * Connected backends in registry order. Production reads the registry; tests inject fakes so
-   * the whole pipeline can be exercised without a network.
-   */
   candidates?: readonly Backend[];
+  tabId?: number;
 }
 
-/**
- * One heartbeat, end to end: tracker decides whether it is a scrobble, the resolver names it,
- * and the result is recorded; the queue when it can be delivered, the local log when it cannot.
- *
- * Delivery is never on the path that records the event (AGENTS.md section 2): a resolved event
- * is written to `history` and appended to the durable `queue` here, and only the queue's own
- * drain talks to a service. With nothing connected, or when only a delivery-only backend is,
- * the event is still a complete local-history entry.
- */
+async function finishLocal(event: ScrobbleEvent): Promise<void> {
+  await withQueueState(async () => {
+    await update('history', (current) =>
+      (current ?? []).map((row) =>
+        row.id === event.id && row.status === 'pending' && !isCancelledEvent(row)
+          ? { ...row, resolutionPending: false }
+          : row,
+      ),
+    );
+  });
+}
+
+async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promise<ScrobbleEvent[]> {
+  const result: { events: ScrobbleEvent[] } = { events: [] };
+  await withStorageLock(`resolve-occurrence:${event.id}`, async () => {
+    const current = ((await get('history')) ?? []).find((row) => row.id === event.id);
+    if (
+      !current ||
+      current.status !== 'pending' ||
+      !current.resolutionPending ||
+      isCancelledEvent(current)
+    )
+      return;
+    // A durable queue row may precede its history projection after a storage interruption.
+    if (((await get('queue')) ?? []).some((row) => row.id === event.id)) return;
+    const candidates = await connectedBackends(deps.candidates);
+    const supporting = candidates.filter((backend) =>
+      backend.supports.includes(current.state.kind),
+    );
+    const resolution = await resolveEvent(current, {
+      candidates: supporting,
+      requirePending: true,
+    });
+    if (resolution.notMedia) {
+      await withQueueState(async () => {
+        await update('history', (history) =>
+          (history ?? []).filter(
+            (row) => row.id !== current.id || row.status !== 'pending' || isCancelledEvent(row),
+          ),
+        );
+      });
+      return;
+    }
+    if (resolution.needsConfirmation) {
+      result.events = [current];
+      return;
+    }
+    const targets = supporting.filter(
+      (backend) =>
+        backend.needsResolution === false ||
+        (resolution.resolved !== undefined && hasUsableId(backend, resolution.resolved)),
+    );
+    if (!targets.length) {
+      // A previously captured local-only row must not become an unsolicited send
+      // when a new backend is connected in the future.
+      await finishLocal(current);
+      result.events = [current];
+      return;
+    }
+    const queued: ScrobbleEvent = {
+      ...current,
+      ...(resolution.resolved ? { resolved: resolution.resolved } : {}),
+      status: 'queued',
+      resolutionPending: false,
+      destinationIds: targets.map((backend) => backend.id),
+    };
+    const persisted = await enqueue(queued, undefined, true, false, true);
+    if (persisted) result.events = [persisted];
+  });
+  return result.events;
+}
+
+/** Resume only interrupted captures from this version, never legacy local-only history. */
+export async function resumePendingCaptures(deps: HeartbeatDeps = {}): Promise<void> {
+  for (const event of (await get('history')) ?? []) {
+    if (event.status !== 'pending' || !event.resolutionPending || isCancelledEvent(event)) continue;
+    await resolvePending(event, deps).catch(() => {});
+  }
+}
+
 export async function handleHeartbeat(
   state: MediaState,
   deps: HeartbeatDeps = {},
 ): Promise<ScrobbleEvent[]> {
-  const { session, settings } = await getMany(['session', 'settings'] as const);
-  if (!belongsToWinner(state, session)) return [];
-
-  // The user's blocklist runs before the tracker, so a blocked page never opens a session.
-  if (isBlocked(state, parseBlocklist(settings?.blocklist))) return [];
-
-  const event = await trackHeartbeat(state);
+  const settings = await get('settings');
+  if (isBlocked(state, parseBlocklist(settings?.blocklist)) || (await isNotMedia(state))) return [];
+  const event = await trackHeartbeat(state, deps.tabId);
   if (!event) return [];
-
-  const candidates = deps.candidates ?? (await connectedBackends());
-  const resolution = await resolveEvent(event, { candidates });
-
-  // The user already said this page is not media; nothing is recorded, ever.
-  if (resolution.notMedia) return [];
-
-  // `resolveEvent` wrote the one confirmation record itself, keyed by event id so a retry
-  // cannot duplicate it. Nothing is sent until the user picks a title in the popup.
-  if (resolution.needsConfirmation) return [event];
-
-  const supporting = candidates.filter((backend) => backend.supports.includes(state.kind));
-  // A destination that takes the event as it stands (the webhook) can be delivered without a
-  // resolved title; every other adapter needs ids, so an unresolvable title stays local.
-  const deliveryOnly =
-    supporting.length > 0 && supporting.every((backend) => backend.needsResolution === false);
-
-  if (!resolution.resolved && !deliveryOnly) {
-    void logDecision({
-      level: 'info',
-      tag: 'pipeline',
-      message: `Unresolved scrobble logged locally: ${event.state.rawTitle}`,
-      details: { id: event.id, connectorId: event.state.connectorId },
-      url: event.state.url,
-    });
-    await appendHistory(event);
-    return [event];
-  }
-
-  const queued: ScrobbleEvent = {
-    ...event,
-    ...(resolution.resolved ? { resolved: resolution.resolved } : {}),
-    status: 'queued',
-    destinationIds: supporting.map((backend) => backend.id),
-  };
-  void logDecision({
-    level: 'info',
-    tag: 'pipeline',
-    message: `Scrobble queued for delivery: ${queued.resolved?.title ?? event.state.rawTitle}`,
-    details: { id: event.id, connectorId: event.state.connectorId },
-    url: event.state.url,
-  });
-  await appendHistory(queued);
-  const persisted = await enqueue(queued, undefined, true);
-  return persisted ? [persisted] : [];
+  return resolvePending(event, deps);
 }

@@ -1,3 +1,5 @@
+import type { MediaKind } from '../../types';
+
 /**
  * One cleanup rule as plain data, portable to storage so the user can edit the list later
  * (CS-022; the shape follows Pano Scrobbler's RegexEdit, flattened for video/reading).
@@ -16,7 +18,7 @@ export interface CleanRule {
 export const defaultRules: CleanRule[] = [
   // Leading "Watch"/"Read" prefixes so later phrase rules can't eat the whole title.
   { name: 'watch-prefix', pattern: /^\s*(Watch|Stream)\s+/i, replacement: '', enabled: true },
-  { name: 'read-prefix', pattern: /^\s*Read\s+/i, replacement: '', enabled: true },
+  { name: 'read-prefix', pattern: /^\s*Read\s+(?!or\b)/i, replacement: '', enabled: true },
   // SxxEyy markers; consume the rest of the line; what follows is metadata, not title.
   {
     name: 'sxxeyy',
@@ -68,7 +70,7 @@ export const defaultRules: CleanRule[] = [
   },
   {
     name: 'online-tail',
-    pattern: /[\s\-–\u2014|:,]*\bOnline\b.*$/i,
+    pattern: /(?:\s*[-–\u2014|:,]\s*Online\b.*|\s+Online\s+(?:Free|in HD)\b.*)$/i,
     replacement: '',
     enabled: true,
   },
@@ -134,10 +136,14 @@ export const defaultRules: CleanRule[] = [
  * Apply an ordered rule list to a raw page title. Empty results fall back to the raw
  * input minus whitespace; a bad custom rule must never erase the query entirely.
  */
-export function cleanTitle(raw: string, rules: CleanRule[] = defaultRules): string {
+export function cleanTitle(
+  raw: string,
+  rules: CleanRule[] = defaultRules,
+  kind?: MediaKind,
+): string {
   let result = raw;
   for (const rule of rules) {
-    if (!rule.enabled) continue;
+    if (!rule.enabled || (kind === 'anime' && rule.name === 'season-to-end')) continue;
     result = result.replace(rule.pattern, rule.replacement);
     if (result.trim() === '') return raw.trim();
   }

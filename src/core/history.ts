@@ -1,7 +1,6 @@
-import { get, update } from './storage';
+import { get, set, update, withStorageLock } from './storage';
 import { getUndoWindowMs, hasTakenDelivery, isCancelledEvent, withQueueState } from './queue';
-import { scrobbleEventId } from './id';
-import { saveCorrection, type PositionCorrection } from './confirmation';
+import type { PositionCorrection } from './confirmation';
 import type { ScrobbleEvent } from '../types';
 
 /** Cap on the local log, per ARCHITECTURE.md section 9: oldest entries fall off the end. */
@@ -73,24 +72,44 @@ export function filterHistory(events: ScrobbleEvent[], query: string): ScrobbleE
  * dispatched remote request cannot be undone.
  */
 export async function deleteHistoryEntry(id: string): Promise<void> {
-  await withQueueState(async () => {
-    await update('queue', (current) => current?.filter((event) => event.id !== id) ?? []);
-    await update('history', (current) => current?.filter((event) => event.id !== id) ?? []);
+  await withStorageLock('sessions', async () => {
+    await withQueueState(async () => {
+      await closeCapturedSessions(new Set([id]));
+      await update('queue', (current) => current?.filter((event) => event.id !== id) ?? []);
+      await update('history', (current) => current?.filter((event) => event.id !== id) ?? []);
+    });
   });
 }
 
 /** Local-only wipe into a valid empty array, so readers never see a missing key. */
 export async function clearHistory(): Promise<void> {
-  await withQueueState(async () => {
-    await update('queue', () => []);
-    await update('history', () => []);
+  await withStorageLock('sessions', async () => {
+    await withQueueState(async () => {
+      await closeCapturedSessions(new Set(((await get('history')) ?? []).map((event) => event.id)));
+      await update('queue', () => []);
+      await update('history', () => []);
+    });
   });
+}
+
+/** Both locks are held. Persist closure before deleting a captured occurrence. */
+async function closeCapturedSessions(ids: Set<string>): Promise<void> {
+  const sessions = await get('sessions');
+  if (!sessions) return;
+  let changed = false;
+  for (const session of Object.values(sessions)) {
+    if (session.occurrenceId && ids.has(session.occurrenceId) && !session.scrobbled) {
+      session.scrobbled = true;
+      changed = true;
+    }
+  }
+  if (changed) await set('sessions', sessions);
 }
 
 /**
  * Correct an existing scrobble's position fields (CS-077).
- * Re-stamps the idempotency key, remembers the correction as an alias for that raw title,
- * re-queues if not yet delivered, or marks as corrected if already delivered.
+ * The occurrence ID and accepted receipts are immutable. A one-off edit does not
+ * become a title-wide correction for future episodes.
  */
 export async function correctHistoryEntry(
   id: string,
@@ -115,36 +134,24 @@ export async function correctHistoryEntry(
       ...(correction.chapter !== undefined ? { chapter: correction.chapter } : {}),
     };
 
-    const newId = await scrobbleEventId(
-      {
-        kind: correctedState.kind,
-        title: correctedState.rawTitle,
-        season: correctedState.season,
-        episode: correctedState.episode,
-        chapter: correctedState.chapter,
-      },
-      entry.createdAt,
-    );
-
-    if (newId !== id && history.some((e) => e.id === newId)) return;
-    await saveCorrection(entry.state.rawTitle, correction);
-
     const wasDelivered = entry.status === 'sent' || Object.values(entry.delivered).includes('ok');
 
     let updated: ScrobbleEvent;
     if (wasDelivered) {
       updated = {
         ...entry,
-        id: newId,
         state: correctedState,
         status: 'sent',
         corrected: true,
       };
+    } else if (!active) {
+      // An edit is not an implicit send. Invalidate any outstanding resolver attempt.
+      updated = { ...entry, state: correctedState, corrected: true, resolutionPending: false };
     } else {
       updated = {
         ...entry,
-        id: newId,
         state: correctedState,
+        resolutionPending: false,
         status: 'queued',
         attempts: 0,
         delivered: {},
@@ -155,7 +162,7 @@ export async function correctHistoryEntry(
       };
       updated.nextAttemptAt = updated.undoUntil;
       await update('queue', (current) => {
-        const q = (current ?? []).filter((e) => e.id !== id && e.id !== newId);
+        const q = (current ?? []).filter((e) => e.id !== id);
         return [...q, updated];
       });
     }

@@ -1,22 +1,16 @@
-import { get, set, update } from '../storage';
+import { get, update } from '../storage';
 import { capHistory } from '../history';
+import { isCancelledEvent, withQueueState } from '../queue';
+import { hasDataConsent } from '../data-consent';
 import { cleanTitle } from './clean';
 import { bestScore } from './score';
 import { effectiveRules } from '../rules-editor';
 import { rankCandidate } from './llm';
+import { decisionKey, isNotMedia, normalizedTitle, readCache, writeCache } from './cache';
 import type { Backend, ResolvedMedia, ScrobbleEvent } from '../../types';
 
-/** Below this the event is held for one-tap confirmation instead of delivered (section 7). */
 export const CONFIDENCE_BAR = 0.85;
 
-function normalize(raw: string): string {
-  return raw.toLowerCase().trim();
-}
-
-/**
- * The optional tie-breaker (CS-043). Injected so the pipeline can be tested without an endpoint;
- * production uses `rankCandidate`, which makes no request unless the user configured one.
- */
 export type Ranker = (
   query: string,
   candidates: readonly ResolvedMedia[],
@@ -24,103 +18,151 @@ export type Ranker = (
 
 export interface ResolveResult {
   resolved?: ResolvedMedia;
-  /** true when the event was stored as needs-confirmation instead */
   needsConfirmation: boolean;
-  /** true when the user previously discarded this raw title as "not media" */
   notMedia?: boolean;
 }
 
-/**
- * The section-7 pipeline, first hit wins:
- * cache → user alias → cleanup → search (first connected supporting backend) → score → decide.
- * `candidates` is the backend list in registry order; production passes connectedBackends().
- * A low-confidence title is marked needs-confirmation in history exactly once and never sent.
- */
-export async function resolveEvent(
-  event: ScrobbleEvent,
-  deps: { candidates: readonly Backend[]; rank?: Ranker },
-): Promise<ResolveResult> {
-  const cacheKey = `resolve:${event.state.connectorId}:${normalize(event.state.rawTitle)}`;
-  // Built at runtime, so no storage key pattern can type it. This module is the only writer of
-  // `resolve:` keys and it only ever writes a ResolvedMedia there.
-  const cached = (await get(cacheKey)) as ResolvedMedia | undefined;
-  if (cached) return { resolved: cached, needsConfirmation: false };
-
-  // A title the user once discarded as "not media" never searches and never asks again.
-  if (await get(`not-media:${normalize(event.state.rawTitle)}`)) {
-    return { needsConfirmation: false, notMedia: true };
+export function hasUsableId(backend: Backend, media: ResolvedMedia): boolean {
+  if (backend.needsResolution === false) return true;
+  const ids = media.ids;
+  const usable = (value: unknown) =>
+    (typeof value === 'number' && Number.isFinite(value) && value > 0) ||
+    (typeof value === 'string' && value.trim().length > 0);
+  switch (backend.id) {
+    case 'trakt':
+      return media.kind === 'show'
+        ? usable(ids.tvdb) || usable(ids.trakt)
+        : usable(ids.imdb) || usable(ids.tmdb) || usable(ids.trakt);
+    case 'simkl':
+      return [ids.simkl, ids.imdb, ids.tmdb, ids.tvdb].some(usable);
+    case 'anilist':
+      return typeof ids.anilist === 'number' && usable(ids.anilist);
+    case 'mal':
+      return typeof ids.mal === 'number' && usable(ids.mal);
+    case 'kitsu':
+      return usable(ids.kitsu);
+    case 'neodb':
+      return usable(ids.neodb);
+    case 'hardcover':
+      return usable(ids.hardcover);
+    default:
+      return Object.values(ids).some(usable);
   }
-
-  const alias = (await get(`alias:${normalize(event.state.rawTitle)}`)) as
-    ResolvedMedia | undefined;
-  if (alias) {
-    await set(cacheKey, alias);
-    return { resolved: alias, needsConfirmation: false };
-  }
-
-  const query = cleanTitle(event.state.rawTitle, await effectiveRules());
-  // A delivery-only backend (the webhook) cannot name titles, so it is never the searcher:
-  // there is nothing to ask the user when it is the only one connected.
-  let searcher: Backend | undefined;
-  for (const candidate of deps.candidates) {
-    if (!candidate.supports.includes(event.state.kind)) continue;
-    if (candidate.needsResolution === false) continue;
-    if (!(await candidate.isConnected().catch(() => false))) continue;
-    searcher = candidate;
-    break; // first connected supporting backend wins; fixed priority, not a setting
-  }
-  if (!searcher) return { needsConfirmation: false };
-
-  let results: ResolvedMedia[];
-  try {
-    results = await searcher.search(query, event.state.kind);
-  } catch {
-    // Search failure is retryable next drain; nothing is cached from a failed round.
-    return { needsConfirmation: false };
-  }
-
-  let best: { media: ResolvedMedia; score: number } | undefined;
-  for (const media of results) {
-    const { score } = bestScore(query, media, {
-      year: event.state.year,
-      episodes: event.state.episode ?? event.state.chapter,
-    });
-    if (!best || score > best.score) best = { media, score };
-  }
-
-  if (!best || best.score < CONFIDENCE_BAR) {
-    // Nothing scored high enough. The optional model may pick among these candidates; its answer
-    // is capped below the bar, so it arrives as a suggestion in the confirmation UI rather than as
-    // a delivery (section 7). With the feature off this makes no request at all.
-    const rank = deps.rank ?? rankCandidate;
-    const suggestion = await rank(query, results);
-    await markNeedsConfirmation(event, suggestion);
-    return { needsConfirmation: true };
-  }
-
-  const resolved: ResolvedMedia = { ...best.media, confidence: best.score };
-  await set(cacheKey, resolved);
-  return { resolved, needsConfirmation: false };
 }
 
-async function markNeedsConfirmation(
-  event: ScrobbleEvent,
-  suggestion?: ResolvedMedia,
-): Promise<void> {
-  await update('history', (history) => {
-    const current = history ?? [];
-    // Idempotent: a retried low-confidence event must not pile up confirmation records.
-    const index = current.findIndex((entry) => entry.id === event.id);
-    const entry: ScrobbleEvent = {
-      ...event,
-      status: 'needs-confirmation',
-      // `resolved` here is a suggestion shown in the picker, never a decision: the event only
-      // leaves the confirmation queue when the user taps one (CS-025).
-      ...(suggestion ? { resolved: suggestion } : {}),
-    };
-    if (index === -1) return capHistory([...current, entry]);
-    const next = [...current];
-    next[index] = entry;
-    return next;
+function agree(a: ResolvedMedia, b: ResolvedMedia): boolean {
+  if (a.kind !== b.kind || (a.year != null && b.year != null && a.year !== b.year)) return false;
+  const normalize = (title: string) =>
+    title
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  const titles = new Set([a.title, ...(a.synonyms ?? [])].map(normalize));
+  if (![b.title, ...(b.synonyms ?? [])].some((title) => titles.has(normalize(title)))) {
+    return false;
+  }
+  return Object.entries(b.ids).every(([key, value]) => {
+    const existing = a.ids[key as keyof ResolvedMedia['ids']];
+    return existing === undefined || value === undefined || String(existing) === String(value);
   });
+}
+
+export async function resolveEvent(
+  event: ScrobbleEvent,
+  deps: { candidates: readonly Backend[]; rank?: Ranker; requirePending?: boolean },
+): Promise<ResolveResult> {
+  const state = event.state;
+  if (await isNotMedia(state)) return { needsConfirmation: false, notMedia: true };
+  const scoped = (await get(decisionKey('alias', state))) as ResolvedMedia | undefined;
+  const legacy = (await get(`alias:${normalizedTitle(state.rawTitle)}`)) as
+    ResolvedMedia | undefined;
+  const alias = scoped ?? legacy;
+  const userChoice = alias?.kind === state.kind ? alias : undefined;
+  const cached = userChoice ? undefined : await readCache(state);
+  let resolved = userChoice ?? cached;
+  const initial = ((await get('history')) ?? []).find((row) => row.id === event.id);
+  const connected: Backend[] = [];
+  for (const backend of deps.candidates) {
+    if (!backend.supports.includes(state.kind) || backend.needsResolution === false) continue;
+    if (await backend.isConnected().catch(() => false)) connected.push(backend);
+  }
+  if (
+    !connected.length ||
+    connected.every((backend) => resolved && hasUsableId(backend, resolved))
+  ) {
+    return { resolved, needsConfirmation: false };
+  }
+
+  const query = cleanTitle(state.rawTitle, await effectiveRules(), state.kind);
+  const results: ResolvedMedia[] = [];
+  let searched = false;
+  for (const backend of connected) {
+    if (resolved && hasUsableId(backend, resolved)) continue;
+    if (!(await hasDataConsent('tracker'))) continue;
+    let rows: ResolvedMedia[];
+    try {
+      rows = await backend.search(resolved?.title ?? query, state.kind);
+      searched = true;
+    } catch {
+      continue;
+    }
+    const ranked = rows
+      .filter((media) => media.kind === state.kind)
+      .map((media) => ({
+        media,
+        score: bestScore(resolved?.title ?? query, media, {
+          year: state.year ?? resolved?.year,
+        }).score,
+      }))
+      .sort((a, b) => b.score - a.score);
+    results.push(...ranked.map(({ media }) => media));
+    const match = ranked.find(
+      ({ media, score }) => score >= CONFIDENCE_BAR && (!resolved || agree(resolved, media)),
+    );
+    if (!match) continue;
+    if (!resolved) {
+      resolved = { ...match.media, confidence: match.score };
+    } else {
+      resolved = {
+        ...resolved,
+        year: resolved.year ?? match.media.year,
+        ids: { ...match.media.ids, ...resolved.ids },
+        synonyms: [...new Set([...(resolved.synonyms ?? []), ...(match.media.synonyms ?? [])])],
+      };
+    }
+  }
+  if (resolved) {
+    if (!userChoice) await writeCache(state, resolved);
+    return { resolved, needsConfirmation: false };
+  }
+  if (!searched) return { needsConfirmation: false };
+  const suggestion = await (deps.rank ?? rankCandidate)(query, results);
+  let marked = false;
+  await withQueueState(async () => {
+    await update('history', (history) => {
+      const current = history ?? [];
+      const existing = current.find((row) => row.id === event.id);
+      if (!existing && (initial || deps.requirePending)) return current;
+      if (deps.requirePending && !existing?.resolutionPending) return current;
+      if (
+        existing &&
+        (isCancelledEvent(existing) ||
+          (existing.status !== 'pending' &&
+            existing.status !== 'needs-confirmation' &&
+            (deps.requirePending || existing.status !== 'queued')))
+      )
+        return current;
+      const row: ScrobbleEvent = {
+        ...(existing ?? event),
+        status: 'needs-confirmation',
+        resolutionPending: false,
+        ...(suggestion ? { resolved: suggestion } : {}),
+      };
+      marked = true;
+      return existing
+        ? current.map((entry) => (entry.id === row.id ? row : entry))
+        : capHistory([...current, row]);
+    });
+  });
+  return { needsConfirmation: marked };
 }

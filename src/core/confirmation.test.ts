@@ -61,7 +61,10 @@ describe('confirmChoice', () => {
       source: 'search',
     };
     await confirmChoice(e, choice);
-    expect(store.get('alias:x')).toMatchObject({ title: 'Real Title', source: 'user' });
+    expect(store.get('alias:anime:x:generic-video')).toMatchObject({
+      title: 'Real Title',
+      source: 'user',
+    });
     expect((store.get('queue') as ScrobbleEvent[])[0]?.id).toBe('x');
     expect((store.get('history') as ScrobbleEvent[])[0]?.status).toBe('queued');
   });

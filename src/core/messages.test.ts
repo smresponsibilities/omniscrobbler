@@ -40,7 +40,7 @@ const CANDIDATE: ResolvedMedia = {
 let clock = 0;
 
 function beat(overrides: Partial<MediaState> = {}): MediaState {
-  clock += 10_000;
+  clock += 25_000;
   return {
     connectorId: 'generic-video',
     kind: 'movie',
@@ -48,7 +48,7 @@ function beat(overrides: Partial<MediaState> = {}): MediaState {
     rawTitle: 'Some Movie',
     progress: 0.1,
     paused: false,
-    duration: 1200,
+    duration: 100,
     capturedAt: clock,
     ...overrides,
   };
@@ -60,6 +60,7 @@ async function history(): Promise<ScrobbleEvent[]> {
 
 beforeEach(() => {
   store.clear();
+  clock = 0;
 });
 
 describe('handleHeartbeat', () => {
@@ -100,18 +101,19 @@ describe('handleHeartbeat', () => {
       progress: 0.7,
     });
     expect(await handleHeartbeat(pausedOtherTab)).toEqual([]);
-    // The original session is untouched: finishing it still scrobbles once.
+    // The original session is untouched; after the gap, observe playback again.
+    await handleHeartbeat(beat({ progress: 0.65 }));
     const events = await handleHeartbeat(beat({ progress: 0.85 }));
     expect(events).toHaveLength(1);
     expect(events[0]?.state.rawTitle).toBe('Some Movie');
   });
 
-  it('lets a playing heartbeat from another tab take over the session', async () => {
+  it('tracks a playing heartbeat from another origin independently', async () => {
     await handleHeartbeat(beat({ progress: 0.4 }));
     const otherTab = beat({
       url: 'https://other.com/watch',
       rawTitle: 'Other Thing',
-      progress: 0.3,
+      progress: 0.4,
     });
     expect(await handleHeartbeat(otherTab)).toEqual([]);
     const events = await handleHeartbeat(
@@ -119,6 +121,10 @@ describe('handleHeartbeat', () => {
     );
     expect(events).toHaveLength(1);
     expect(events[0]?.state.rawTitle).toBe('Other Thing');
+    await handleHeartbeat(beat({ progress: 0.65 }));
+    const original = await handleHeartbeat(beat({ progress: 0.85 }));
+    expect(original[0]?.state.rawTitle).toBe('Some Movie');
+    expect(await history()).toHaveLength(2);
   });
 });
 
@@ -130,7 +136,7 @@ describe('handleHeartbeat blocklist', () => {
     expect(await history()).toEqual([]);
     expect(store.get('queue')).toBeUndefined();
     // The blocked beat never opened a session either.
-    expect(store.get('session')).toBeUndefined();
+    expect(store.get('sessions')).toBeUndefined();
   });
 
   it('records nothing at all for a blocked site', async () => {

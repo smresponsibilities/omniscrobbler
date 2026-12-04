@@ -222,3 +222,93 @@ describe('consent and persisted queue', () => {
     expect(transport).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('DEF-015 resolver fan-out with Firefox consent', () => {
+  afterEach(() => {
+    vi.doUnmock('wxt/browser');
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('skips MAL after revocation between searches and fills its ID after regrant', async () => {
+    const { api, consent, revoke } = setup();
+    const store = new Map<string, unknown>();
+    vi.stubEnv('BROWSER', 'firefox');
+    vi.doMock('wxt/browser', () => ({
+      browser: { permissions: api, storage: fakeStorage(store) },
+    }));
+    vi.resetModules();
+    const { resolveEvent } = await import('./resolver');
+    const { consentFetch } = await import('./data-consent');
+    const transport = vi.fn(async () => new Response('{}'));
+    const send = consentFetch('tracker', transport);
+    const a = vi.fn(async () => {
+      await send('https://graphql.anilist.co');
+      revoke();
+      return [
+        {
+          kind: 'anime' as const,
+          title: 'One Piece',
+          year: 1999,
+          ids: { anilist: 21 },
+          confidence: 1,
+          source: 'search' as const,
+        },
+      ];
+    });
+    const b = vi.fn(async () => {
+      await send('https://api.myanimelist.net/v2/anime');
+      return [
+        {
+          kind: 'anime' as const,
+          title: 'One Piece',
+          year: 1999,
+          ids: { mal: 42 },
+          confidence: 1,
+          source: 'search' as const,
+        },
+      ];
+    });
+    function adapter(id: string, search: Backend['search']): Backend {
+      return {
+        id,
+        supports: ['anime'],
+        isConnected: async () => true,
+        connect: async () => {},
+        disconnect: async () => {},
+        search,
+        scrobble: async () => {},
+      };
+    }
+    const candidates = [adapter('anilist', a), adapter('mal', b)];
+    const entry: ScrobbleEvent = {
+      id: 'consent-capture',
+      state: {
+        connectorId: 'fixture',
+        kind: 'anime',
+        rawTitle: 'One Piece',
+        url: 'https://example.com/watch',
+        progress: 1,
+        paused: false,
+        capturedAt: 1,
+      },
+      createdAt: 1,
+      status: 'pending',
+      attempts: 0,
+      delivered: {},
+    };
+    await consent.request('tracker');
+    expect((await resolveEvent(entry, { candidates })).resolved?.ids).toEqual({ anilist: 21 });
+    expect(a).toHaveBeenCalledTimes(1);
+    expect(b).not.toHaveBeenCalled();
+    expect(transport).toHaveBeenCalledTimes(1);
+    await consent.request('tracker');
+    expect((await resolveEvent(entry, { candidates })).resolved?.ids).toEqual({
+      anilist: 21,
+      mal: 42,
+    });
+    expect(a).toHaveBeenCalledTimes(1);
+    expect(b).toHaveBeenCalledTimes(1);
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+});
