@@ -33,10 +33,9 @@ function classify(
   if (failure.kind === 'network' && dispatched) return 'uncertain';
   try {
     const decision = adapter.boundary.classifyFailure(failure);
-    if (decision.preserveHistory !== true || decision.mutationAllowed !== false)
-      return 'uncertain';
+    if (decision.preserveHistory !== true || decision.mutationAllowed !== false) return 'uncertain';
     if (failure.kind === 'capacity') return 'failed';
-    if (failure.kind === 'authentication') return 'paused';
+    if (failure.kind === 'authentication') return dispatched ? 'failed' : 'paused';
     if (failure.kind === 'invalid-payload') return 'failed';
     if (decision.disposition === 'retry' && !dispatched) return 'retry';
     return 'uncertain';
@@ -116,9 +115,10 @@ export async function executeDestination(
         ? cause.failure
         : { kind: 'network', phase: dispatched ? 'possibly-dispatched' : 'before-mutation' };
     const outcome = classify(adapter, failure, dispatched);
+    const message = outcome === 'uncertain' ? 'Delivery outcome uncertain' : 'Destination failed';
     return {
       outcome,
-      message: outcome === 'uncertain' ? 'Delivery outcome uncertain' : 'Destination request failed',
+      message,
       restoreAttempt: outcome === 'paused' && !dispatched,
     };
   }

@@ -136,7 +136,10 @@ export async function enqueue(
     )
       return undefined;
     const next = { ...event, undoUntil, nextAttemptAt: undoUntil };
-    if (!(await ledger.enqueue(next, Date.now(), { requireConfirmation, requirePending })))
+    const accountIds = await enqueueAccountIds(event.destinationIds);
+    if (
+      !(await ledger.enqueue(next, Date.now(), { requireConfirmation, requirePending, accountIds }))
+    )
       return undefined;
     return ledger.getEvent(event.id);
   }
@@ -379,7 +382,45 @@ function nonempty(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-/** No implicit account binding: Slice 2 supplies the durable identity on newly queued jobs. */
+/** Canonical credential/config snapshot for legacy adapters until they gain explicit generations.
+ * A refresh or config change may conservatively pause these jobs; never rebind them implicitly.
+ */
+async function accountIdentity(backendId: string): Promise<string | undefined> {
+  const config = await get(`backends:${backendId}`);
+  if (!config || !Object.keys(config).length) return undefined;
+  if (nonempty(config.accountId)) return config.accountId;
+  const sorted = Object.fromEntries(
+    Object.entries(config).sort(([left], [right]) => left.localeCompare(right)),
+  );
+  const data = new TextEncoder().encode(JSON.stringify(sorted));
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(
+    '',
+  );
+  return `legacy:${hex}`;
+}
+
+async function enqueueAccountIds(ids: readonly string[]): Promise<Record<string, string>> {
+  const bindings: Array<[string, string]> = [];
+  for (const id of new Set(ids)) {
+    const accountId = await accountIdentity(id);
+    if (accountId) bindings.push([id, accountId]);
+  }
+  return Object.fromEntries(bindings);
+}
+
+async function boundAccountMatches(job: LedgerJob): Promise<boolean> {
+  // Unbound legacy jobs retain compatibility only with unmigrated adapters.
+  // The SDK gate below always rejects them.
+  if (!job.accountId) return true;
+  try {
+    return (await accountIdentity(job.backendId)) === job.accountId;
+  } catch {
+    return false;
+  }
+}
+
+/** Read the approved configuration and enforce the original durable account binding. */
 async function universalPreflight(
   adapter: CapabilityDestination,
   job: LedgerJob,
@@ -397,7 +438,7 @@ async function universalPreflight(
       return undefined;
     const config = await get(`backends:${adapter.id}`);
     if (!config || !nonempty(config.accountId)) return undefined;
-    if (!('accountId' in job) || job.accountId !== config.accountId) return undefined;
+    if (job.accountId !== config.accountId) return undefined;
     const raw =
       caps.endpointKind === 'fixed' ? adapter.fixedEndpoint : (config.url ?? config.instanceUrl);
     if (!nonempty(raw)) return undefined;
@@ -493,12 +534,13 @@ async function drainLedger(
       if (declaresSdk(backend) && !sdk) continue;
       const account = sdk ? await universalPreflight(sdk, job, row) : undefined;
       if (sdk && !account) continue;
+      if (!sdk && !(await boundAccountMatches(job))) continue;
       // The old route remains only for adapters not yet migrated in Slice 3.
       if (!sdk && !(await hasDataConsent(backend.id === 'webhook' ? 'webhook' : 'tracker')))
         continue;
       const now = time();
       const token = crypto.randomUUID();
-      if (!(await ledger.claim(row.id, backend.id, token, now, force))) continue;
+      if (!(await ledger.claim(row.id, backend.id, token, now, force, job.accountId))) continue;
       const claimed = await ledger.getEvent(row.id);
       if (!claimed) continue;
       if (sdk && account) {
@@ -528,6 +570,17 @@ async function drainLedger(
             lastError: outcome.message,
           });
         }
+        continue;
+      }
+      if (!(await boundAccountMatches(job))) {
+        const at = time();
+        await ledger.settle(row.id, backend.id, token, {
+          outcome: 'retry',
+          outcomeAt: at,
+          nextAttemptAt: at,
+          restoreAttempt: true,
+          lastError: 'Delivery account changed',
+        });
         continue;
       }
       let error: unknown;
@@ -607,7 +660,7 @@ async function drainLedger(
           lastError: INTERRUPTED,
         });
       }
-      if (auth && !disconnected.has(backend.id)) {
+      if (auth && !disconnected.has(backend.id) && (await boundAccountMatches(job))) {
         disconnected.add(backend.id);
         await backend.disconnect().catch(() => {});
       }
