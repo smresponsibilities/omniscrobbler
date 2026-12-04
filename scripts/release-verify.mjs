@@ -1,10 +1,25 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, readdirSync, lstatSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import {
+  readFileSync,
+  writeFileSync,
+  readdirSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+} from 'node:fs';
 import { join, resolve, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SourceMap } from 'node:module';
 import ts from 'typescript';
-import { packExtension, packSource, auditManifest, auditBundle, auditPrivacy, verifyRelease } from '../src/core/release/engine.ts';
+import {
+  packExtension,
+  packSource,
+  auditManifest,
+  auditBundle,
+  auditPrivacy,
+  verifyRelease,
+} from '../src/core/release/engine.ts';
 import { sha256 } from '../src/core/release/verify.ts';
 
 const root = process.cwd();
@@ -24,7 +39,14 @@ function entries(directory, base = directory) {
     const stat = lstatSync(file);
     if (stat.isDirectory()) return entries(file, base);
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Non-regular file: ' + file);
-    return [{ path: relative(base, file), bytes: readFileSync(file), mode: stat.mode, modifiedAt: stat.mtimeMs }];
+    return [
+      {
+        path: relative(base, file),
+        bytes: readFileSync(file),
+        mode: stat.mode,
+        modifiedAt: stat.mtimeMs,
+      },
+    ];
   });
 }
 
@@ -73,7 +95,13 @@ function compilerExceptions(production, mappedDir, checkout) {
     if (!same || !Buffer.from(file.bytes).equals(same.bytes))
       throw new Error('Provenance rebuild changed executable bytes: ' + file.path);
     const text = Buffer.from(file.bytes).toString('utf8');
-    const tree = ts.createSourceFile(file.path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    const tree = ts.createSourceFile(
+      file.path,
+      text,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.JS,
+    );
     const hits = [];
     function walk(node) {
       if (
@@ -86,7 +114,10 @@ function compilerExceptions(production, mappedDir, checkout) {
         const expression = ts.isExpressionStatement(node.parent.parent)
           ? node.parent.parent.getText(tree)
           : node.parent.getText(tree);
-        hits.push({ expression, position: tree.getLineAndCharacterOfPosition(node.name.getStart(tree)) });
+        hits.push({
+          expression,
+          position: tree.getLineAndCharacterOfPosition(node.name.getStart(tree)),
+        });
       }
       ts.forEachChild(node, walk);
     }
@@ -103,7 +134,10 @@ function compilerExceptions(production, mappedDir, checkout) {
       if (!match || !/^(?:template|reconciler)\.js$/.test(match[1]))
         throw new Error('Unreviewed HTML assignment: ' + file.path + ' ' + source);
       const index = raw.sources.findIndex((item) => item === source || source.endsWith(item));
-      const installed = readFileSync(join(checkout, 'node_modules/svelte/src/internal/client/dom', match[1]), 'utf8');
+      const installed = readFileSync(
+        join(checkout, 'node_modules/svelte/src/internal/client/dom', match[1]),
+        'utf8',
+      );
       if (index < 0 || raw.sourcesContent?.[index] !== installed)
         throw new Error('Source-map content does not match installed Svelte source');
       const line = installed.split('\n')[origin.originalLine ?? -1] ?? '';
@@ -113,10 +147,18 @@ function compilerExceptions(production, mappedDir, checkout) {
         throw new Error('Unrecognized compiler assignment expression');
     }
     if (hits.length !== 1) throw new Error('Unexpected compiler assignment count: ' + file.path);
-    exceptions.push({ path: file.path, sha256: sha256(file.bytes), expression: hits[0].expression, occurrences: 1 });
+    exceptions.push({
+      path: file.path,
+      sha256: sha256(file.bytes),
+      expression: hits[0].expression,
+      occurrences: 1,
+    });
   }
   if (exceptions.length !== 1)
-    throw new Error('Expected exactly one reviewed Svelte compiler assignment per target; found ' + exceptions.length);
+    throw new Error(
+      'Expected exactly one reviewed Svelte compiler assignment per target; found ' +
+        exceptions.length,
+    );
   return exceptions;
 }
 
@@ -129,20 +171,36 @@ function destinations(directory) {
   function walk(node) {
     if (ts.isCallExpression(node) && node.expression.getText(tree) === 'registerDestination') {
       const adapter = node.arguments[0]?.getText(tree);
-      const id = adapter?.replace(/^create/, '').replace(/\(\)$/, '').toLowerCase();
+      const id = adapter
+        ?.replace(/^create/, '')
+        .replace(/\(\)$/, '')
+        .toLowerCase();
       const config = node.arguments[2];
       if (!id || !config || !ts.isObjectLiteralExpression(config))
         throw new Error('Unrecognized destination registration');
-      const props = new Map(config.properties.map((p) => [p.name?.getText(tree), p.initializer?.getText(tree).replace(/['"]/g, '')]));
+      const props = new Map(
+        config.properties.map((p) => [
+          p.name?.getText(tree),
+          p.initializer?.getText(tree).replace(/['"]/g, ''),
+        ]),
+      );
       const endpointKind = props.get('endpointKind');
-      if (!['fixed', 'configured'].includes(endpointKind)) throw new Error('Unknown endpoint kind: ' + id);
+      if (!['fixed', 'configured'].includes(endpointKind))
+        throw new Error('Unknown endpoint kind: ' + id);
       const availability = props.get('availability') ?? 'active';
       const connectionAvailability = props.get('connectionAvailability') ?? availability;
       if (![availability, connectionAvailability].every((v) => ['active', 'disabled'].includes(v)))
         throw new Error('Unknown destination availability: ' + id);
       const adapterText = readFileSync(join(directory, 'src/backends', id + '.ts'), 'utf8');
-      if (!adapterText.includes("id: '" + id + "'")) throw new Error('Adapter identity mismatch: ' + id);
-      const origins = [...new Set([...adapterText.matchAll(/https:\/\/[a-z0-9.-]+/gi)].map((match) => new URL(match[0]).origin))];
+      if (!adapterText.includes("id: '" + id + "'"))
+        throw new Error('Adapter identity mismatch: ' + id);
+      const origins = [
+        ...new Set(
+          [...adapterText.matchAll(/https:\/\/[a-z0-9.-]+/gi)].map(
+            (match) => new URL(match[0]).origin,
+          ),
+        ),
+      ];
       result.push({ id, availability, connectionAvailability, endpointKind, origins });
     }
     ts.forEachChild(node, walk);
@@ -180,10 +238,17 @@ try {
     rmSync(bDir, { recursive: true, force: true });
     const mapped = build(second, target, true);
     const exceptions = compilerExceptions(aEntries, mapped, second);
-    const audit = auditBundle(aEntries, exceptions);
+    const archivePath = join(output, 'omniscrobbler-' + target + '.zip');
+    writeFileSync(archivePath, a);
+    const extracted = join(temp, target + '-packaged');
+    mkdirSync(extracted);
+    run('unzip', ['-q', archivePath, '-d', extracted]);
+    const packaged = entries(extracted);
+    if (!Buffer.from(packExtension(target, packaged)).equals(a))
+      throw new Error('Packaged archive round-trip mismatch: ' + target);
+    const audit = auditBundle(packaged, exceptions);
     bundleAudits.push(audit);
     console.log(target + ' bundle audit ' + JSON.stringify(audit));
-    writeFileSync(join(output, 'omniscrobbler-' + target + '.zip'), a);
   }
   // Git archive contains only the pinned commit. Select build inputs before scanning source.
   const sourceDir = join(temp, 'source');
@@ -191,7 +256,8 @@ try {
   execFileSync('tar', ['-xf', '-', '-C', sourceDir], {
     input: run('git', ['archive', '--format=tar', commit]),
   });
-  const required = /^(?:src\/|public\/|scripts\/|store\/|package\.json$|pnpm-lock\.yaml$|wxt\.config\.ts$|tsconfig\.json$|vitest\.config\.ts$|LICENSE$|PRIVACY\.md$|\.npmrc$)/;
+  const required =
+    /^(?:src\/|public\/|scripts\/|store\/|package\.json$|pnpm-lock\.yaml$|wxt\.config\.ts$|app\.config\.ts$|wxt-env\.d\.ts$|tsconfig\.json$|vitest\.config\.ts$|LICENSE$|PRIVACY\.md$|\.npmrc$)/;
   const sourceEntries = entries(sourceDir)
     .filter((entry) => required.test(entry.path))
     .map((entry) => ({ ...entry, tracked: true }));
@@ -224,12 +290,28 @@ try {
       source: { issues: [], reviewerNotes: ['Source extracted and independently rebuilt.'] },
     },
   });
-  const evidence = { ...report, node: process.version, pnpm: run('pnpm', ['--version']).toString().trim(), platform: process.platform + '/' + process.arch, rebuildSha256: { chrome: sha256(builds.chrome[1]), firefox: sha256(builds.firefox[1]), reviewerFirefox: sha256(reviewerFirefox) } };
-  writeFileSync(join(output, 'release-verification.json'), JSON.stringify(evidence, null, 2) + '\n');
+  const evidence = {
+    ...report,
+    node: process.version,
+    pnpm: run('pnpm', ['--version']).toString().trim(),
+    platform: process.platform + '/' + process.arch,
+    rebuildSha256: {
+      chrome: sha256(builds.chrome[1]),
+      firefox: sha256(builds.firefox[1]),
+      reviewerFirefox: sha256(reviewerFirefox),
+    },
+  };
+  writeFileSync(
+    join(output, 'release-verification.json'),
+    JSON.stringify(evidence, null, 2) + '\n',
+  );
   console.log(JSON.stringify(evidence, null, 2));
   process.exitCode = report.exitCode;
 } catch (error) {
-  writeFileSync(join(output, 'release-verification.json'), JSON.stringify({ commit, passed: false, exitCode: 1, error: String(error) }, null, 2) + '\n');
+  writeFileSync(
+    join(output, 'release-verification.json'),
+    JSON.stringify({ commit, passed: false, exitCode: 1, error: String(error) }, null, 2) + '\n',
+  );
   throw error;
 } finally {
   rmSync(temp, { recursive: true, force: true });

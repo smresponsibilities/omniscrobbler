@@ -30,9 +30,9 @@ export function auditPrivacy(input: DisclosureInput): AuditResult {
       fail(path);
     for (const destination of input.destinations) {
       const id = destination.id.toLowerCase();
-      const line = text.split(/(?<=[.!?])\s+|;\s*(?=[a-z]+:)/).find((part) =>
-        part.startsWith(id + ':'),
-      );
+      const line = text
+        .split(/(?<=[.!?])\s+|;\s*(?=[a-z]+:)/)
+        .find((part) => part.startsWith(id + ':'));
       if (!line) {
         fail(path + ':' + id);
         continue;
@@ -41,7 +41,10 @@ export function auditPrivacy(input: DisclosureInput): AuditResult {
         if (!line.includes('disabled')) fail(path + ':' + id);
         continue;
       }
-      if (destination.connectionAvailability === 'disabled' && !line.includes('existing accounts only'))
+      if (
+        destination.connectionAvailability === 'disabled' &&
+        !line.includes('existing accounts only')
+      )
         fail(path + ':' + id);
       if (destination.endpointKind === 'configured' && !line.includes('user-configured endpoint'))
         fail(path + ':' + id);

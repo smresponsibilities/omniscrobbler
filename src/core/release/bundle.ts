@@ -133,6 +133,7 @@ export function auditBundle(
       }
       if (text !== undefined) {
         if (containsNoncharacter(text)) codes.add('noncharacter');
+        if (/sourceMappingURL\s*=/i.test(text)) codes.add('forbidden-file');
         if (/\{@html\b/.test(text)) codes.add('html-sink');
         if (/\.(?:html?|svg)$/i.test(path)) {
           if (

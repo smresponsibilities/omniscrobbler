@@ -15,8 +15,9 @@ export function packSource(
       entry.path.split('/').some((part) => {
         const name = part.toLowerCase();
         return (
-          ['.git', 'node_modules', '.output', '.wxt', '.cache', 'coverage', '_ref'].includes(name) ||
-          name.startsWith('.env')
+          ['.git', 'node_modules', '.output', '.wxt', '.cache', 'coverage', '_ref'].includes(
+            name,
+          ) || name.startsWith('.env')
         );
       }) ||
       /\.(?:pem|key|p12|pfx|zip|tgz|log)$/i.test(entry.path)
@@ -29,7 +30,8 @@ export function packSource(
     }
   }
   for (const path of ['package.json', 'pnpm-lock.yaml', 'wxt.config.ts', 'LICENSE']) {
-    if (!tracked.some((entry) => entry.path === path)) throw new Error('Missing source file: ' + path);
+    if (!tracked.some((entry) => entry.path === path))
+      throw new Error('Missing source file: ' + path);
   }
   const reviewerInstructions = [
     '# AMO source rebuild',
