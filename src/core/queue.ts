@@ -314,6 +314,13 @@ async function drainOwned(candidates: readonly Backend[], time: () => number, fo
       await withQueueState(async () => {
         const event = ((await get('queue')) ?? []).find((e) => e.id === id);
         if (!event || event.status !== 'queued' || settled(event.delivered[backendId])) return;
+        // Cancellation may have committed its history marker after the initial scan,
+        // even if removing the queue row failed. Never claim a marked event.
+        const history = ((await get('history')) ?? []).find((e) => e.id === id);
+        if (history && isCancelledEvent(history)) {
+          await update('queue', (current) => (current ?? []).filter((e) => e.id !== id));
+          return;
+        }
         if (event.delivered[backendId] === 'inflight') return;
         if (!force && (event.undoUntil ?? 0) > now) return;
         if ((event.backendRetry?.[backendId]?.nextAttemptAt ?? 0) > now) return;
@@ -400,7 +407,9 @@ export async function retryEvent(id: string, options?: { acknowledgeUncertain?: 
   let found = false;
   await withQueueState(async () => {
     const queue = (await get('queue')) ?? [];
-    const target = queue.find((e) => e.id === id) ?? ((await get('history')) ?? []).find((e) => e.id === id);
+    const history = ((await get('history')) ?? []).find((e) => e.id === id);
+    if (history && isCancelledEvent(history)) return;
+    const target = queue.find((e) => e.id === id) ?? history;
     if (!target || target.status === 'needs-confirmation' || isCancelledEvent(target)) return;
     if (Object.values(target.delivered).includes('inflight')) return;
     if (hasUncertainDelivery(target) && !options?.acknowledgeUncertain) return;

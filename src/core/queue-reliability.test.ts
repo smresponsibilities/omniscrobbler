@@ -7,12 +7,13 @@ import { get } from './storage';
 
 const { store, fault } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
-  fault: { history: false },
+  fault: { history: false, queue: false },
 }));
 vi.mock('wxt/browser', async () => ({
   browser: { storage: (await import('../test/fake-storage')).fakeStorage(store, {
     beforeSet: (entries) => {
       if (fault.history && 'history' in entries) throw new Error('fixture history write failure');
+      if (fault.queue && 'queue' in entries) throw new Error('fixture queue write failure');
     },
   }) },
 }));
@@ -53,6 +54,7 @@ function deferred() {
 beforeEach(() => {
   store.clear();
   fault.history = false;
+  fault.queue = false;
   store.set('settings', { undoWindowSeconds: 0 });
 });
 
@@ -191,6 +193,41 @@ describe('CS-094 durable delivery', () => {
 });
 
 describe('CS-094 undo and deletion', () => {
+  it('honors a cancellation marker committed after the initial drain scan', async () => {
+    seed(event('one'), event('two'));
+    const a = backend('a');
+    a.send.mockImplementationOnce(async () => {
+      fault.queue = true;
+      try {
+        await expect(cancelEvent('two')).rejects.toThrow('fixture queue write failure');
+        expect(await history('two')).toMatchObject({ lastError: CANCELLED_ERROR });
+        expect(await queued('two')).toBeDefined();
+      } finally {
+        fault.queue = false;
+      }
+    });
+    await drain([a.adapter], NOW);
+    expect(a.send).toHaveBeenCalledTimes(1);
+    expect(await queued('two')).toBeUndefined();
+    expect(await history('two')).toMatchObject({ lastError: CANCELLED_ERROR });
+  });
+
+  it('refuses retry of a stale failed queue row with a cancelled history marker', async () => {
+    seed(event('one', { status: 'failed', delivered: { a: 'failed' } }));
+    fault.queue = true;
+    try {
+      await expect(cancelEvent('one')).rejects.toThrow('fixture queue write failure');
+    } finally {
+      fault.queue = false;
+    }
+    expect(await retryEvent('one')).toBe(false);
+    expect(await retryEvent('one', { acknowledgeUncertain: true })).toBe(false);
+    const a = backend('a');
+    await drain([a.adapter], NOW);
+    expect(a.send).not.toHaveBeenCalled();
+    expect(await queued()).toBeUndefined();
+  });
+
   it('stamps the undo deadline before enqueue becomes visible', async () => {
     store.set('settings', { undoWindowSeconds: 15 });
     const before = Date.now();
