@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaState } from '../types';
 
-type Listener = (message: unknown, sender: unknown) => unknown;
+type Listener = (message: unknown, sender: unknown, respond: (value: unknown) => void) => unknown;
 
-const { heartbeat, drain, reconcile, removed, listener } = vi.hoisted(() => ({
+const { heartbeat, drain, reconcile, removed, listener, cancel, get, allowed } = vi.hoisted(() => ({
   heartbeat: vi.fn(async (_state: unknown, _deps: unknown) => []),
   drain: vi.fn(async () => {}),
   reconcile: vi.fn(async () => {}),
   removed: vi.fn((_callback: (permissions: { origins?: string[] }) => unknown) => {}),
   listener: vi.fn((_callback: Listener) => {}),
+  cancel: vi.fn(async (_id: string) => true),
+  get: vi.fn(async (_key: string): Promise<unknown> => undefined),
+  allowed: vi.fn(async (_url: string) => true),
 }));
 
 vi.mock('./messages', () => ({
@@ -18,20 +21,20 @@ vi.mock('./messages', () => ({
 vi.mock('./tracker', () => ({ migrateSessions: async () => {} }));
 vi.mock('./site-registration', () => ({
   reconcileSiteRegistrations: reconcile,
-  isTrackingAllowed: async () => true,
+  isTrackingAllowed: allowed,
   logRegisteredSites: async () => {},
 }));
 vi.mock('./community-connector-repository', () => ({ purgeCommunityRepository: async () => {} }));
 vi.mock('../backends', () => ({ connectedBackends: async () => [] }));
 vi.mock('./queue', () => ({
-  cancelEvent: async () => true,
+  cancelEvent: cancel,
   queuedEvents: async () => [],
   drain: async () => {},
 }));
 vi.mock('./drain-scheduler', () => ({ drainWhenOnlineOrAlarm: drain }));
 vi.mock('./storage', () => ({
   withStorageLock: async (_key: string, callback: () => Promise<void>) => callback(),
-  get: async () => undefined,
+  get,
 }));
 
 const state: MediaState = {
@@ -48,7 +51,8 @@ const state: MediaState = {
 
 const sender = { id: 'fixture-extension', tab: { id: 11, url: state.url } };
 
-let receive: Listener;
+let rawReceive: Listener;
+let receive: (message: unknown, sender: unknown) => Promise<unknown>;
 
 beforeEach(async () => {
   vi.resetModules();
@@ -57,6 +61,9 @@ beforeEach(async () => {
   reconcile.mockClear();
   removed.mockClear();
   listener.mockClear();
+  cancel.mockClear();
+  get.mockReset().mockResolvedValue(undefined);
+  allowed.mockReset().mockResolvedValue(true);
   vi.stubGlobal('defineBackground', (start: () => void) => {
     start();
     return {};
@@ -79,13 +86,44 @@ beforeEach(async () => {
   });
   await import('../entrypoints/background');
   await vi.waitFor(() => expect(drain).toHaveBeenCalledTimes(1));
-  receive = listener.mock.calls[0]![0];
+  rawReceive = listener.mock.calls[0]![0];
+  receive = (message, sender) =>
+    new Promise((resolve) => {
+      if (rawReceive(message, sender, resolve) !== true) resolve(undefined);
+    });
   drain.mockClear();
 });
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('DEF-016 background message and permission boundary', () => {
+  it('keeps the native message channel open and responds once with the committed event', async () => {
+    const result = [{ id: 'persisted-event', status: 'queued' }];
+    heartbeat.mockResolvedValueOnce(result as never[]);
+    const respond = vi.fn();
+    expect(rawReceive({ type: 'heartbeat', state }, sender, respond)).toBe(true);
+    expect(respond).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith(result));
+  });
+
+  it('does not claim messages from an untrusted sender', () => {
+    const respond = vi.fn();
+    expect(rawReceive({ type: 'heartbeat', state }, { id: 'other' }, respond)).toBeUndefined();
+    expect(respond).not.toHaveBeenCalled();
+  });
+
+  it('settles the native response once when the handler rejects', async () => {
+    heartbeat.mockRejectedValueOnce(new Error('fixture failure'));
+    const respond = vi.fn();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(rawReceive({ type: 'heartbeat', state }, sender, respond)).toBe(true);
+      await vi.waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith(undefined));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('passes a same-origin content heartbeat to its tab session', async () => {
     await receive({ type: 'heartbeat', state }, sender);
     expect(heartbeat).toHaveBeenCalledWith(state, expect.objectContaining({ tabId: 11 }));
@@ -123,10 +161,97 @@ describe('DEF-016 background message and permission boundary', () => {
     expect(drain).toHaveBeenCalledTimes(1);
   });
 
+  it('accepts sync-now from a top-level extension Options tab', async () => {
+    const respond = vi.fn();
+    const url = 'chrome-extension://fixture-extension/options.html#history';
+    expect(
+      rawReceive(
+        { type: 'sync-now' },
+        { id: 'fixture-extension', url, frameId: 0, tab: { id: 12, url } },
+        respond,
+      ),
+    ).toBe(true);
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith(undefined));
+    expect(drain).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    {
+      url: 'chrome-extension://fixture-extension/options.html',
+      frameId: 0,
+      tab: { id: 12, url: 'https://example.com/watch' },
+    },
+    {
+      url: 'chrome-extension://fixture-extension/options.html',
+      frameId: 1,
+    },
+    { url: 'chrome-extension://other-extension/options.html' },
+    { url: 'chrome-extension://fixture-extension/other.html' },
+    { url: 'https://example.com/options.html' },
+  ])('rejects an untrusted UI sender %j', (source) => {
+    const respond = vi.fn();
+    expect(
+      rawReceive({ type: 'sync-now' }, { id: 'fixture-extension', ...source }, respond),
+    ).toBeUndefined();
+    expect(respond).not.toHaveBeenCalled();
+    expect(drain).not.toHaveBeenCalled();
+  });
+
   it('subscribes to permission removal and reconciles registrations', async () => {
     expect(removed).toHaveBeenCalledTimes(1);
     reconcile.mockClear();
     await removed.mock.calls[0]![0]({ origins: ['https://example.com/*'] });
     expect(reconcile).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CS-097b complete privileged message boundary matrix', () => {
+  const root = 'chrome-extension://fixture-extension/';
+  const uiPaths = ['popup.html', 'options.html', 'options.html#history', 'options.html#accounts'];
+  it.each(uiPaths)('authorizes both privileged messages from %s', async (path) => {
+    const url = root + path;
+    const source = { id: 'fixture-extension', url, frameId: 0, tab: { id: 22, url } };
+    await receive({ type: 'sync-now' }, source);
+    expect(drain).toHaveBeenCalledTimes(1);
+    await expect(receive({ type: 'cancel-scrobble', id: 'owned' }, source)).resolves.toBe(true);
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('owned');
+  });
+
+  it.each([
+    { id: 'fixture-extension', url: root + 'options.html', frameId: 1 },
+    { id: 'fixture-extension', url: root + 'options.html', tab: { id: 22, url: state.url } },
+    { id: 'other-extension', url: root + 'popup.html' },
+    { id: 'fixture-extension', url: 'chrome-extension://other-extension/popup.html' },
+    { id: 'fixture-extension', url: root + 'background.html' },
+    { id: 'fixture-extension', url: state.url },
+    sender,
+  ])('rejects both privileged paths from unauthorized sender %j', async (source) => {
+    await receive({ type: 'sync-now' }, source);
+    await receive({ type: 'cancel-scrobble', id: 'owned' }, source);
+    expect(drain).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it('permits content cancellation only for the same origin and owning tab with a live grant', async () => {
+    get.mockImplementation(async (key) => {
+      if (key === 'history') return [{ id: 'owned', state }];
+      if (key === 'sessions') return { one: { tabId: 11, occurrenceId: 'owned' } };
+      return undefined;
+    });
+    await expect(receive({ type: 'cancel-scrobble', id: 'owned' }, sender)).resolves.toBe(true);
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('owned');
+    cancel.mockClear();
+    await expect(
+      receive(
+        { type: 'cancel-scrobble', id: 'owned' },
+        { ...sender, tab: { id: 99, url: state.url } },
+      ),
+    ).resolves.toBe(false);
+    await expect(
+      receive({ type: 'cancel-scrobble', id: 'owned' }, { ...sender, frameId: 1 }),
+    ).resolves.toBe(false);
+    allowed.mockResolvedValue(false);
+    await expect(receive({ type: 'cancel-scrobble', id: 'owned' }, sender)).resolves.toBe(false);
+    expect(cancel).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,98 @@
+name: CS-097b real-browser journeys
+on:
+  pull_request:
+    paths:
+      - 'tests/browser/**'
+      - 'src/**'
+      - 'wxt.config.ts'
+      - '.github/workflows/cs-097b-browser.yml'
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install real media encoder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep libvpx-vp9
+      - name: Build unmodified production artifact
+        run: pnpm build
+      - name: Build isolated loopback transport fixture
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path('src/backends/trakt.ts')
+          s = p.read_text()
+          old = "const BASE = 'https://api.trakt.tv';"
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, "const BASE = 'http://127.0.0.1:18765';"))
+          PY
+          pnpm build
+          git restore src/backends/trakt.ts
+      - name: Install pinned browser runner and generate real media
+        run: |
+          npm install --prefix "$RUNNER_TEMP/e2" --no-audit --no-fund playwright@1.59.0
+          "$RUNNER_TEMP/e2/node_modules/.bin/playwright" install --with-deps chromium
+          ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=480x270:r=15 -t 24 -c:v libvpx-vp9 -b:v 100k -an "$RUNNER_TEMP/e2/fixture.webm"
+      - name: Run Chromium live journeys
+        env:
+          NODE_PATH: ${{ runner.temp }}/e2/node_modules
+          E2_MEDIA: ${{ runner.temp }}/e2/fixture.webm
+        run: node tests/browser/e2-chromium.cjs
+  firefox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install real media encoder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep libvpx-vp9
+      - run: pnpm build:firefox
+      - run: pnpm exec web-ext lint --source-dir .output/firefox-mv3 --output json
+      - name: Install Selenium and locate real Firefox
+        run: |
+          python -m venv "$RUNNER_TEMP/e2-python"
+          "$RUNNER_TEMP/e2-python/bin/pip" install selenium==4.41.0
+          firefox --version
+          ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=480x270:r=15 -t 24 -c:v libvpx-vp9 -b:v 100k -an "$RUNNER_TEMP/fixture.webm"
+      - name: Run GeckoDriver temporary add-on journeys
+        run: |
+          node tests/browser/e2-fixture.cjs 18765 "$RUNNER_TEMP/fixture.webm" > "$RUNNER_TEMP/fixture.log" 2>&1 &
+          fixture_pid=$!
+          trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:18765/evidence >/dev/null; then break; fi
+            sleep 0.25
+          done
+          curl --fail --silent http://127.0.0.1:18765/evidence
+          "$RUNNER_TEMP/e2-python/bin/python" tests/browser/e2-firefox.py
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2-firefox-diagnostics
+          path: geckodriver-e2.log
+          if-no-files-found: ignore

@@ -99,62 +99,79 @@ export default defineBackground(() => {
 
   // Registered at the top level of the worker so the listener exists before any async
   // work and survives MV3 restarts (CS-010).
-  browser.runtime.onMessage.addListener(
-    (message: unknown, sender): Promise<unknown> | undefined => {
-      if (typeof message !== 'object' || message === null) return undefined;
-      const type = (message as { type?: string }).type;
-      if (type === 'heartbeat') {
-        const state = (message as { state?: unknown }).state;
-        if (!validMediaState(state) || !trustedContent(sender, browser.runtime.id, state.url))
-          return undefined;
-        return (async () => {
-          if (usesLedger()) await applicationLedger();
-          if (!(await isTrackingAllowed(state.url))) return [];
-          return handleHeartbeat(state, {
-            tabId: sender.tab?.id,
-            canCapture: () => isTrackingAllowed(state.url),
-          });
-        })().then(async (events) => {
-          // A freshly queued event is delayed by an undo window (CS-078) before drain.
-          if (events.some((event) => event.status === 'queued')) {
-            await scheduleUndoDrain().catch(() => {});
-            void drainQueue();
-          }
-          return events;
+  function handleMessage(
+    message: unknown,
+    sender: Parameters<Parameters<typeof browser.runtime.onMessage.addListener>[0]>[1],
+  ): Promise<unknown> | undefined {
+    if (typeof message !== 'object' || message === null) return undefined;
+    const type = (message as { type?: string }).type;
+    if (type === 'heartbeat') {
+      const state = (message as { state?: unknown }).state;
+      if (!validMediaState(state) || !trustedContent(sender, browser.runtime.id, state.url))
+        return undefined;
+      return (async () => {
+        if (usesLedger()) await applicationLedger();
+        if (!(await isTrackingAllowed(state.url))) return [];
+        return handleHeartbeat(state, {
+          tabId: sender.tab?.id,
+          canCapture: () => isTrackingAllowed(state.url),
         });
-      }
-      // User clicked Cancel in the on-page toast or popup.
-      if (type === 'cancel-scrobble') {
-        const id = (message as { id?: unknown }).id;
-        if (typeof id !== 'string' || id.length > 256) return undefined;
-        if (trustedUi(sender, browser.runtime.id, browser.runtime.getURL('/')))
-          return cancelEvent(id);
-        return (async () => {
-          const row = usesLedger()
-            ? await (await applicationLedger()).getEvent(id)
-            : ((await get('history')) ?? []).find((event) => event.id === id);
-          if (
-            !row ||
-            !trustedContent(sender, browser.runtime.id, row.state.url) ||
-            !(await isTrackingAllowed(row.state.url))
+      })().then(async (events) => {
+        // A freshly queued event is delayed by an undo window (CS-078) before drain.
+        if (events.some((event) => event.status === 'queued')) {
+          await scheduleUndoDrain().catch(() => {});
+          void drainQueue();
+        }
+        return events;
+      });
+    }
+    // User clicked Cancel in the on-page toast or popup.
+    if (type === 'cancel-scrobble') {
+      const id = (message as { id?: unknown }).id;
+      if (typeof id !== 'string' || id.length > 256) return undefined;
+      if (trustedUi(sender, browser.runtime.id, browser.runtime.getURL('/')))
+        return cancelEvent(id);
+      return (async () => {
+        const row = usesLedger()
+          ? await (await applicationLedger()).getEvent(id)
+          : ((await get('history')) ?? []).find((event) => event.id === id);
+        if (
+          !row ||
+          !trustedContent(sender, browser.runtime.id, row.state.url) ||
+          !(await isTrackingAllowed(row.state.url))
+        )
+          return false;
+        const sessions = (await get('sessions')) ?? {};
+        if (
+          !Object.values(sessions).some(
+            (session) => session.tabId === sender.tab?.id && session.occurrenceId === id,
           )
-            return false;
-          const sessions = (await get('sessions')) ?? {};
-          if (
-            !Object.values(sessions).some(
-              (session) => session.tabId === sender.tab?.id && session.occurrenceId === id,
-            )
-          )
-            return false;
-          return cancelEvent(id);
-        })();
-      }
-      // "Sync now" from the popup forces immediate delivery past the undo window.
-      if (type === 'sync-now') {
-        if (!trustedUi(sender, browser.runtime.id, browser.runtime.getURL('/'))) return undefined;
-        return drainQueue(true).then(() => undefined);
-      }
-      return undefined;
-    },
-  );
+        )
+          return false;
+        return cancelEvent(id);
+      })();
+    }
+    // "Sync now" from the popup forces immediate delivery past the undo window.
+    if (type === 'sync-now') {
+      if (!trustedUi(sender, browser.runtime.id, browser.runtime.getURL('/'))) return undefined;
+      return drainQueue(true).then(() => undefined);
+    }
+    return undefined;
+  }
+
+  // Chromium before 148 cannot reliably deliver a returned Promise as the
+  // response. The callback contract also works in Firefox. Only claim messages
+  // that passed our existing trust/type gates; never swallow unrelated messages.
+  browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    const response = handleMessage(message, sender);
+    if (!response) return undefined;
+    void response.then(
+      (value) => sendResponse(value),
+      () => {
+        console.warn('OmniScrobbler background message failed.');
+        sendResponse(undefined);
+      },
+    );
+    return true;
+  });
 });

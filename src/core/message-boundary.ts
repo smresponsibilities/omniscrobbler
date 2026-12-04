@@ -59,15 +59,28 @@ export function trustedContent(sender: SenderBoundary, extensionId: string, href
 }
 
 export function trustedUi(sender: SenderBoundary, extensionId: string, root: string): boolean {
-  if (sender.id !== extensionId || sender.tab || !sender.url) return false;
+  if (sender.id !== extensionId || !sender.url || (sender.frameId ?? 0) !== 0) return false;
   try {
     const source = new URL(sender.url);
     const base = new URL(root);
-    return (
-      source.protocol === base.protocol &&
-      source.host === base.host &&
-      ['/popup.html', '/options.html'].includes(source.pathname)
-    );
+    if (
+      source.protocol !== base.protocol ||
+      source.host !== base.host ||
+      !['/popup.html', '/options.html'].includes(source.pathname)
+    )
+      return false;
+    // Options is a normal extension tab. Its browser-supplied document URL is
+    // authoritative; a tab alone does not make it a content-script sender.
+    if (sender.tab?.url !== undefined) {
+      const tab = new URL(sender.tab.url);
+      if (
+        tab.protocol !== base.protocol ||
+        tab.host !== base.host ||
+        !['/popup.html', '/options.html'].includes(tab.pathname)
+      )
+        return false;
+    }
+    return true;
   } catch {
     return false;
   }
