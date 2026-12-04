@@ -1,4 +1,5 @@
 import { get, update } from './storage';
+import { getUndoWindowMs, hasTakenDelivery, isCancelledEvent, withQueueState } from './queue';
 import { scrobbleEventId } from './id';
 import { saveCorrection, type PositionCorrection } from './confirmation';
 import type { ScrobbleEvent } from '../types';
@@ -68,16 +69,22 @@ export function filterHistory(events: ScrobbleEvent[], query: string): ScrobbleE
 }
 
 /**
- * Local-only delete of one entry. It never un-scrobbles to a backend; delivery state is
- * not consulted or rolled back.
+ * Delete local history and prevent any further claims for this event. An already
+ * dispatched remote request cannot be undone.
  */
 export async function deleteHistoryEntry(id: string): Promise<void> {
-  await update('history', (current) => current?.filter((event) => event.id !== id) ?? []);
+  await withQueueState(async () => {
+    await update('queue', (current) => current?.filter((event) => event.id !== id) ?? []);
+    await update('history', (current) => current?.filter((event) => event.id !== id) ?? []);
+  });
 }
 
 /** Local-only wipe into a valid empty array, so readers never see a missing key. */
 export async function clearHistory(): Promise<void> {
-  await update('history', () => []);
+  await withQueueState(async () => {
+    await update('queue', () => []);
+    await update('history', () => []);
+  });
 }
 
 /**
@@ -89,9 +96,13 @@ export async function correctHistoryEntry(
   id: string,
   correction: PositionCorrection,
 ): Promise<ScrobbleEvent | null> {
+  let result: ScrobbleEvent | null = null;
+  await withQueueState(async () => {
   const history = (await get('history')) ?? [];
   const entry = history.find((e) => e.id === id);
-  if (!entry) return null;
+  if (!entry || isCancelledEvent(entry) || entry.status === 'needs-confirmation') return;
+  const active = ((await get('queue')) ?? []).find((e) => e.id === id);
+  if ((active && hasTakenDelivery(active)) || Object.values(entry.delivered).some((s) => s === 'inflight' || s === 'uncertain')) return;
 
   const correctedState = {
     ...entry.state,
@@ -111,6 +122,7 @@ export async function correctHistoryEntry(
     entry.createdAt,
   );
 
+  if (newId !== id && history.some((e) => e.id === newId)) return;
   await saveCorrection(entry.state.rawTitle, correction);
 
   const wasDelivered = entry.status === 'sent' || Object.values(entry.delivered).includes('ok');
@@ -131,11 +143,15 @@ export async function correctHistoryEntry(
       state: correctedState,
       status: 'queued',
       attempts: 0,
+      delivered: {},
+      backendRetry: {},
+      undoUntil: Date.now() + (await getUndoWindowMs()),
       nextAttemptAt: undefined,
       lastError: undefined,
     };
+    updated.nextAttemptAt = updated.undoUntil;
     await update('queue', (current) => {
-      const q = (current ?? []).filter((e) => e.id !== id);
+      const q = (current ?? []).filter((e) => e.id !== id && e.id !== newId);
       return [...q, updated];
     });
   }
@@ -144,5 +160,7 @@ export async function correctHistoryEntry(
     return (current ?? []).map((e) => (e.id === id ? updated : e));
   });
 
-  return updated;
+  result = updated;
+  });
+  return result;
 }

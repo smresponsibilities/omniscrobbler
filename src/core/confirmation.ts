@@ -1,3 +1,4 @@
+import { enqueue } from './queue';
 import { get, set, update } from './storage';
 import type { ResolvedMedia, ScrobbleEvent } from '../types';
 
@@ -20,11 +21,11 @@ export async function confirmChoice(event: ScrobbleEvent, choice: ResolvedMedia)
   await set(aliasKey(event.state.rawTitle), alias);
   await update('history', (history) => {
     const current = history ?? [];
-    return current.map((entry) => (entry.id === event.id ? { ...entry, status: 'queued' } : entry));
+    return current.map((entry) => (entry.id === event.id && entry.status === 'needs-confirmation' ? { ...entry, status: 'queued', resolved: alias } : entry));
   });
   // Annotated so `status` stays the literal union rather than widening to `string`.
   const requeued: ScrobbleEvent = { ...event, status: 'queued', resolved: alias };
-  await update('queue', (queue) => [...(queue ?? []), requeued]);
+  await enqueue(requeued, undefined, true);
 }
 
 /**

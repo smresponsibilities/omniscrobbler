@@ -37,6 +37,7 @@ export interface ScrobbleEvent {
   delivered: Record<string, 'ok' | 'failed' | 'inflight' | 'uncertain' | undefined>;
   /** Frozen destination intent, until an explicit user retry expands it. */
   destinationIds?: string[];
+  expandDestinations?: boolean;
   undoUntil?: number;
   backendRetry?: Record<string, { attempts: number; nextAttemptAt?: number; lastError?: string; claimedAt?: number }>;
   /** Marked when the user edited position fields after delivery (CS-077). */

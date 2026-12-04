@@ -2,18 +2,48 @@ import { purgeCommunityRepository } from '../core/community-connector-repository
 import { logRegisteredSites, reconcileSiteRegistrations } from '../core/site-registration';
 import { handleHeartbeat } from '../core/messages';
 import { connectedBackends } from '../backends';
-import { cancelEvent, delayFirstAttempt, drain } from '../core/queue';
+import { cancelEvent, drain, queuedEvents } from '../core/queue';
 import { drainWhenOnlineOrAlarm } from '../core/drain-scheduler';
 import type { MediaState } from '../types';
 
 const DRAIN_ALARM = 'queue-drain';
+const UNDO_ALARM = 'queue-undo-drain';
 
-/** Three triggers, one code path (CS-018). */
-function drainQueue(force = false): Promise<void> {
-  return drainWhenOnlineOrAlarm({
+/** A timer for responsiveness, an alarm for suspended worker recovery. */
+let timer: ReturnType<typeof setTimeout> | undefined;
+let timerAt = Infinity;
+async function scheduleUndoDrain(): Promise<void> {
+  const deadlines = (await queuedEvents())
+    .filter((event) => event.status === 'queued' && (event.undoUntil ?? 0) > Date.now())
+    .map((event) => event.undoUntil!);
+  if (!deadlines.length) return;
+  const earliest = Math.min(...deadlines);
+  const now = Date.now();
+  const when = Math.max(earliest + 250, now + 30_000);
+  const existing = await browser.alarms.get(UNDO_ALARM);
+  if (!existing || existing.scheduledTime > when) {
+    await browser.alarms.create(UNDO_ALARM, { when });
+  }
+  const fastAt = Math.max(now, earliest) + 250;
+  if (fastAt < timerAt) {
+    if (timer !== undefined) clearTimeout(timer);
+    timerAt = fastAt;
+    timer = setTimeout(() => {
+      timer = undefined;
+      timerAt = Infinity;
+      void drainQueue();
+    }, Math.max(0, fastAt - Date.now()));
+  }
+}
+
+/** All triggers use the same single-flight queue owner. */
+async function drainQueue(force = false): Promise<void> {
+  await drainWhenOnlineOrAlarm({
     listConnected: () => connectedBackends(),
     drainQueue: (candidates) => drain(candidates, Date.now(), force ? { force: true } : undefined),
   });
+  // Do not spin on consent-paused or disconnected items whose undo has already expired.
+  await scheduleUndoDrain().catch(() => {});
 }
 
 export default defineBackground(() => {
@@ -39,8 +69,10 @@ export default defineBackground(() => {
   // wakes this worker every five minutes even after it has been killed.
   void browser.alarms.create(DRAIN_ALARM, { periodInMinutes: 5 });
   browser.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === DRAIN_ALARM) void drainQueue();
+    if (alarm.name === DRAIN_ALARM || alarm.name === UNDO_ALARM) void drainQueue();
   });
+
+  void scheduleUndoDrain().catch(() => {});
 
   // Back online: drain immediately instead of waiting for the next alarm tick.
   self.addEventListener('online', () => void drainQueue());
@@ -54,12 +86,8 @@ export default defineBackground(() => {
       return handleHeartbeat((message as { state: MediaState }).state).then(async (events) => {
         // A freshly queued event is delayed by an undo window (CS-078) before drain.
         if (events.some((event) => event.status === 'queued')) {
-          const delayMs = await delayFirstAttempt(events);
-          if (delayMs > 0) {
-            setTimeout(() => void drainQueue(), delayMs + 250);
-          } else {
-            void drainQueue();
-          }
+          await scheduleUndoDrain().catch(() => {});
+          void drainQueue();
         }
         return events;
       });

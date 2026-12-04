@@ -10,7 +10,7 @@ import {
   filterHistoryByPeriod,
   newestFirst,
 } from '../../core/history';
-import { isCancelledEvent, retryEvent } from '../../core/queue';
+import { hasUncertainDelivery, isCancelledEvent, retryEvent } from '../../core/queue';
 import { thumbGradient } from '../../ui/cover-tint';
 import { formatRelativeTime, mediaLabel, statusLabel } from '../../ui/format';
 import type { ScrobbleEvent } from '../../types';
@@ -78,7 +78,10 @@ async function refresh() {
 }
 
 async function retryOne(id: string) {
-  await retryEvent(id);
+  const event = all.find((entry) => entry.id === id);
+  const uncertain = event && hasUncertainDelivery(event);
+  if (uncertain && !window.confirm('Delivery may already have succeeded. Retrying can duplicate it. Check the destination first. Retry anyway?')) return;
+  if (!(await retryEvent(id, { acknowledgeUncertain: uncertain === true }))) return;
   // A manual retry should deliver now, not on the next alarm.
   await browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => {});
   await refresh();
@@ -105,6 +108,7 @@ function statusClass(entry: ScrobbleEvent): string {
 
 function statusText(entry: ScrobbleEvent): string {
   if (entry.status === 'failed' && isCancelledEvent(entry)) return 'Void';
+  if (hasUncertainDelivery(entry)) return 'Uncertain';
   return statusLabel(entry.status);
 }
 
@@ -134,7 +138,7 @@ onMount(() => {
     </span>
   </div>
 
-  <p class="alert">Deleting here is local only; it never un-scrobbles from a connected service.</p>
+  <p class="alert">Deleting stops queued delivery, but cannot undo a request already sent or in progress.</p>
 
   <div class="filters">
     <input

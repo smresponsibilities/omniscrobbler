@@ -91,6 +91,6 @@ export async function handleHeartbeat(
     url: event.state.url,
   });
   await appendHistory(queued);
-  await enqueue(queued);
+  await enqueue(queued, undefined, true);
   return [queued];
 }

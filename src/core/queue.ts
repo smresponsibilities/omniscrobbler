@@ -99,10 +99,12 @@ export async function delayFirstAttempt(events: readonly ScrobbleEvent[]): Promi
 }
 
 /** Append with the undo deadline already present before delivery can observe the row. */
-export async function enqueue(event: ScrobbleEvent, delayMs?: number): Promise<void> {
+export async function enqueue(event: ScrobbleEvent, delayMs?: number, requireHistory = false): Promise<void> {
   const windowMs = delayMs ?? (await getUndoWindowMs());
   const undoUntil = event.nextAttemptAt ?? (windowMs > 0 ? Date.now() + windowMs : undefined);
   await withQueueState(async () => {
+    const history = ((await get('history')) ?? []).find((entry) => entry.id === event.id);
+    if ((requireHistory && !history) || (history && isCancelledEvent(history))) return;
     await update('queue', (current) => {
       const list = current ?? [];
       if (list.some((existing) => existing.id === event.id)) return list;
@@ -159,8 +161,8 @@ async function project(event: ScrobbleEvent): Promise<void> {
     if (!current) return [];
     return current.map((entry) => {
       if (entry.id !== event.id || isCancelledEvent(entry)) return entry;
-      const { status, delivered, backendRetry, destinationIds, attempts, nextAttemptAt, lastError, undoUntil } = event;
-      return { ...entry, status, delivered, backendRetry, destinationIds, attempts, nextAttemptAt, lastError, undoUntil };
+      const { status, delivered, backendRetry, destinationIds, attempts, nextAttemptAt, lastError, undoUntil, expandDestinations } = event;
+      return { ...entry, status, delivered, backendRetry, destinationIds, attempts, nextAttemptAt, lastError, undoUntil, expandDestinations };
     });
   });
 }
@@ -244,10 +246,11 @@ async function drainOwned(candidates: readonly Backend[], now: number, force: bo
       const event = structuredClone(original);
       event.backendRetry ??= {};
       // A legacy nextAttemptAt may represent backoff rather than undo. Do not bypass it.
-      if (!event.destinationIds) {
-        const known = Object.keys(event.delivered);
+      if (!event.destinationIds || event.expandDestinations) {
+        const known = [...(event.destinationIds ?? []), ...Object.keys(event.delivered)];
         const supporting = candidates.filter((b) => b.supports.includes(event.state.kind)).map((b) => b.id);
         event.destinationIds = [...new Set([...known, ...supporting])];
+        event.expandDestinations = undefined;
         if (event.nextAttemptAt !== undefined && event.undoUntil === undefined) {
           for (const backendId of event.destinationIds) {
             if (!settled(event.delivered[backendId])) {
@@ -373,7 +376,7 @@ export async function retryEvent(id: string, options?: { acknowledgeUncertain?: 
     const delivered = Object.fromEntries(Object.entries(target.delivered).filter(([, value]) => value === 'ok'));
     const restored: ScrobbleEvent = {
       ...target, status: 'queued', attempts: 0, delivered,
-      backendRetry: {}, destinationIds: undefined, undoUntil: undefined,
+      backendRetry: {}, destinationIds: target.destinationIds ?? Object.keys(target.delivered), expandDestinations: true, undoUntil: undefined,
       nextAttemptAt: undefined, lastError: undefined,
     };
     await update('queue', (current) => [...(current ?? []).filter((e) => e.id !== id), restored]);
