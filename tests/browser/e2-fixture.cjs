@@ -26,9 +26,14 @@ async function startFixture(port, file) {
   function hold(key) {
     assert(!gates.has(key), 'fixture gate already held');
     let release;
-    const promise = new Promise((resolve) => { release = resolve; });
+    const promise = new Promise((resolve) => {
+      release = resolve;
+    });
     gates.set(key, promise);
-    return () => { gates.delete(key); release(); };
+    return () => {
+      gates.delete(key);
+      release();
+    };
   }
   async function waitGate(key) {
     await gates.get(key);
@@ -128,10 +133,11 @@ async function startFixture(port, file) {
     origin: 'http://127.0.0.1:' + port,
     requests,
     hold,
-    close: () => new Promise((resolve) => {
-      server.close(resolve);
-      server.closeAllConnections();
-    }),
+    close: () =>
+      new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections();
+      }),
   };
 }
 module.exports = { startFixture, titles, ids };

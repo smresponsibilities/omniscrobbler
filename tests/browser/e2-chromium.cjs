@@ -373,10 +373,15 @@ async function main() {
       await interruptedWorker.evaluate(() => {
         globalThis.__e2MutationGeneration = 'before-interruption';
       });
-      interruptedSync = history.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }))
-        .then(() => 'resolved', () => 'disconnected');
-      await until('destination received exactly one held mutation', () =>
-        mutations(fixture, titles.uncertain).length === 1,
+      interruptedSync = history
+        .evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }))
+        .then(
+          () => 'resolved',
+          () => 'disconnected',
+        );
+      await until(
+        'destination received exactly one held mutation',
+        () => mutations(fixture, titles.uncertain).length === 1,
         10000,
       );
       const active = await snapshot(history);
@@ -391,11 +396,22 @@ async function main() {
       assert.equal(await restarted.evaluate(() => globalThis.__e2MutationGeneration), undefined);
       await until('abandoned claim recovered as uncertain', async () => {
         const state = await snapshot(history);
-        return entry(state, titles.uncertain)?.delivered.trakt === 'uncertain' &&
-          state.receipts.some((row) => row.eventId === uncertain.id && row.backendId === 'trakt' && row.outcome === 'uncertain') &&
-          !state.queue.some((row) => row.eventId === uncertain.id);
+        return (
+          entry(state, titles.uncertain)?.delivered.trakt === 'uncertain' &&
+          state.receipts.some(
+            (row) =>
+              row.eventId === uncertain.id &&
+              row.backendId === 'trakt' &&
+              row.outcome === 'uncertain',
+          ) &&
+          !state.queue.some((row) => row.eventId === uncertain.id)
+        );
       });
-      await accounts.getByText('Delivery outcome uncertain; check the destination before retrying.', { exact: true }).waitFor({ timeout });
+      await accounts
+        .getByText('Delivery outcome uncertain; check the destination before retrying.', {
+          exact: true,
+        })
+        .waitFor({ timeout });
       assert.equal(mutations(fixture, titles.uncertain).length, 1);
     } finally {
       releaseMutation();
@@ -410,7 +426,10 @@ async function main() {
     assert.equal(entry(recovered, titles.uncertain).delivered.trakt, 'uncertain');
     assert.equal(recovered.receipts.filter((row) => row.eventId === uncertain.id).length, 1);
     assert.equal(mutations(fixture, titles.uncertain).length, 1);
-    console.log('PASS E2-04 actual MV3 interruption after POST, uncertain receipt, Accounts warning and no replay', uncertain.id);
+    console.log(
+      'PASS E2-04 actual MV3 interruption after POST, uncertain receipt, Accounts warning and no replay',
+      uncertain.id,
+    );
 
     // E2-05: hold the earlier resolver response, then navigate within the same DOM
     // to a distinct media identity. Observe actual toast transitions after navigation.
@@ -419,43 +438,53 @@ async function main() {
     let oldOccurrence;
     try {
       await media.getByRole('button', { name: 'Play fixture' }).click();
-      await until('old route resolver request held', () =>
-        fixture.requests.some((req) => req.type === 'search' && req.query === titles.spaOld),
+      await until(
+        'old route resolver request held',
+        () => fixture.requests.some((req) => req.type === 'search' && req.query === titles.spaOld),
         40000,
       );
       oldOccurrence = entry(await snapshot(history), titles.spaOld);
       assert(oldOccurrence?.status === 'pending' && oldOccurrence.resolutionPending);
-      await media.evaluate(({ title }) => {
-        globalThis.__e2SpaDocument = 'same-document';
-        globalThis.__e2SpaToasts = [];
-        const root = document.getElementById('omniscrobbler-toast-root');
-        const record = () => {
-          const card = root?.shadowRoot?.querySelector('.card');
-          if (root?.getAttribute('data-visible') === 'true' && card) {
-            globalThis.__e2SpaToasts.push({
-              state: card.getAttribute('data-state'),
-              title: card.querySelector('.title')?.textContent,
-            });
-          }
-        };
-        const observer = new MutationObserver(record);
-        observer.observe(root, { attributes: true });
-        observer.observe(root.shadowRoot, { attributes: true, childList: true, subtree: true, characterData: true });
-        history.pushState({}, '', '/spaNew');
-        document.title = title;
-        document.querySelector('meta[property="og:title"]').content = title;
-        document.querySelector('h1').textContent = title;
-        const video = document.querySelector('video');
-        video.pause();
-        video.currentTime = 0;
-        window.dispatchEvent(new PopStateEvent('popstate'));
-      }, { title: titles.spaNew });
+      await media.evaluate(
+        ({ title }) => {
+          globalThis.__e2SpaDocument = 'same-document';
+          globalThis.__e2SpaToasts = [];
+          const root = document.getElementById('omniscrobbler-toast-root');
+          const record = () => {
+            const card = root?.shadowRoot?.querySelector('.card');
+            if (root?.getAttribute('data-visible') === 'true' && card) {
+              globalThis.__e2SpaToasts.push({
+                state: card.getAttribute('data-state'),
+                title: card.querySelector('.title')?.textContent,
+              });
+            }
+          };
+          const observer = new MutationObserver(record);
+          observer.observe(root, { attributes: true });
+          observer.observe(root.shadowRoot, {
+            attributes: true,
+            childList: true,
+            subtree: true,
+            characterData: true,
+          });
+          history.pushState({}, '', '/spaNew');
+          document.title = title;
+          document.querySelector('meta[property="og:title"]').content = title;
+          document.querySelector('h1').textContent = title;
+          const video = document.querySelector('video');
+          video.pause();
+          video.currentTime = 0;
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        },
+        { title: titles.spaNew },
+      );
       await media.getByRole('button', { name: 'Play fixture' }).click();
       await toast(media).getByText(titles.spaNew, { exact: true }).waitFor({ timeout: 8000 });
       assert.equal(await media.evaluate(() => globalThis.__e2SpaDocument), 'same-document');
       releaseSearch();
-      await until('old response committed after route change', async () =>
-        entry(await snapshot(history), titles.spaOld)?.status === 'queued',
+      await until(
+        'old response committed after route change',
+        async () => entry(await snapshot(history), titles.spaOld)?.status === 'queued',
         10000,
       );
       // The previous response really completed; the next real occurrence must own Cancel.
@@ -465,20 +494,38 @@ async function main() {
       assert(newOccurrence?.status === 'queued' && newOccurrence.id !== oldOccurrence.id);
       const transitions = await media.evaluate(() => globalThis.__e2SpaToasts);
       assert(transitions.some((row) => row.state === 'scrobbling' && row.title === titles.spaNew));
-      assert(!transitions.some((row) => row.state === 'scrobbling' && row.title === titles.spaOld), JSON.stringify(transitions));
+      assert(
+        !transitions.some((row) => row.state === 'scrobbling' && row.title === titles.spaOld),
+        JSON.stringify(transitions),
+      );
       await toast(media).getByRole('button', { name: 'Cancel', exact: true }).click();
-      await until('new-route Cancel applied only to new occurrence', async () =>
-        entry(await snapshot(history), titles.spaNew)?.lastError === 'Cancelled by user',
+      await until(
+        'new-route Cancel applied only to new occurrence',
+        async () =>
+          entry(await snapshot(history), titles.spaNew)?.lastError === 'Cancelled by user',
       );
       const beforeCleanup = await snapshot(history);
       assert.equal(entry(beforeCleanup, titles.spaOld).status, 'queued');
       assert.equal(entry(beforeCleanup, titles.spaOld).id, oldOccurrence.id);
       assert(!beforeCleanup.queue.some((job) => job.eventId === newOccurrence.id));
       assert(beforeCleanup.queue.some((job) => job.eventId === oldOccurrence.id));
-      assert.equal(await history.evaluate((id) => chrome.runtime.sendMessage({ type: 'cancel-scrobble', id }), oldOccurrence.id), true);
+      assert.equal(
+        await history.evaluate(
+          (id) => chrome.runtime.sendMessage({ type: 'cancel-scrobble', id }),
+          oldOccurrence.id,
+        ),
+        true,
+      );
       await history.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }));
-      assert.equal(mutations(fixture, titles.spaOld).length + mutations(fixture, titles.spaNew).length, 0);
-      console.log('PASS E2-05 same-document late response suppressed; Cancel binds only new occurrence', oldOccurrence.id, newOccurrence.id);
+      assert.equal(
+        mutations(fixture, titles.spaOld).length + mutations(fixture, titles.spaNew).length,
+        0,
+      );
+      console.log(
+        'PASS E2-05 same-document late response suppressed; Cancel binds only new occurrence',
+        oldOccurrence.id,
+        newOccurrence.id,
+      );
     } finally {
       releaseSearch();
     }

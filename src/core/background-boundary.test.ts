@@ -241,8 +241,15 @@ describe('CS-097b complete privileged message boundary matrix', () => {
     await expect(receive({ type: 'cancel-scrobble', id: 'owned' }, sender)).resolves.toBe(true);
     expect(cancel).toHaveBeenCalledExactlyOnceWith('owned');
     cancel.mockClear();
-    await expect(receive({ type: 'cancel-scrobble', id: 'owned' }, { ...sender, tab: { id: 99, url: state.url } })).resolves.toBe(false);
-    await expect(receive({ type: 'cancel-scrobble', id: 'owned' }, { ...sender, frameId: 1 })).resolves.toBe(false);
+    await expect(
+      receive(
+        { type: 'cancel-scrobble', id: 'owned' },
+        { ...sender, tab: { id: 99, url: state.url } },
+      ),
+    ).resolves.toBe(false);
+    await expect(
+      receive({ type: 'cancel-scrobble', id: 'owned' }, { ...sender, frameId: 1 }),
+    ).resolves.toBe(false);
     allowed.mockResolvedValue(false);
     await expect(receive({ type: 'cancel-scrobble', id: 'owned' }, sender)).resolves.toBe(false);
     expect(cancel).not.toHaveBeenCalled();
