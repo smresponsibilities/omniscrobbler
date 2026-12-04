@@ -1344,14 +1344,15 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
 
 #### CS-094: Delivery state and cancellation
 
-- [ ] DEF-009: persist partial delivery outcomes. PR #19 already makes success updates
-  immutable and persists receipts in the consent-held path; retain coverage for ordinary partial
-  success, terminal failure, and history/queue divergence. The clone-safe migration did not
-  break the existing queue tests, which do not establish crash-safe or concurrent delivery.
-- [ ] DEF-010: single-flight drain, durable claims, uncertain outcomes and scheduler errors.
-- [ ] DEF-011: classify auth vs forbidden/throttled without wiping configuration.
-- [ ] DEF-012: terminal failures, explicit retry and per-destination backoff.
-- [ ] DEF-013: undo deadline, cancellation/deletion, late receipts and toast/scheduler agreement.
+- [x] DEF-009: persist partial delivery outcomes and repair lagging history projection.
+- [x] DEF-010: single-flight drain, durable claims, uncertain outcomes and scheduler recovery.
+- [x] DEF-011: classify auth vs forbidden/throttled without wiping configuration.
+- [x] DEF-012: terminal failures, explicit retry and per-destination backoff.
+- [x] DEF-013: undo deadline, cancellation/deletion, late receipts and toast/scheduler agreement within the CS-094 scope.
+- **Verification:** PR #22 implementation at `1890d4c`: [permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47288706415),
+  [850 regression tests](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47288706345), [real Chromium worker recovery](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47288707374).
+  Final cleanup-head CI and merge are still required. Account-scoped receipts, atomic ledger and
+  real content-script toast/Cancel response verification remain E1/E3 and CS-097a/E2 gates.
 - **Gate:** deterministic overlapping drains and partial failures do not duplicate sends; pending
   deletion/cancel prevents new sends; unknown outcomes are held for reconciliation.
 

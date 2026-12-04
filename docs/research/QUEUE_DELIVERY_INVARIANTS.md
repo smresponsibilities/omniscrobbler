@@ -15,3 +15,13 @@ Baseline bd3518d. Scope DEF-009 through DEF-013; no provider schema, resolver, o
 ## Deferred real-content-script verification (CS-097a / E2)
 
 The temporary Chromium probe observed an undefined heartbeat response from an extension-page context, despite the background listener returning a promise. Do not infer that real content-script messaging is broken from this alone. E2 must run the actual content script against a local video fixture, verify the heartbeat response includes the persisted event ID, confirm the on-page scrobbling toast appears, and click Cancel to prove that activeEventByKey binds the same event ID and no remote delivery occurs after cancellation. If Chromium loses the asynchronous response, investigate explicit sendResponse/return true compatibility during CS-097a. Retain a pinned Ubuntu/Playwright compatibility matrix for permanent E2; no release claim until the real browser checks pass.
+
+## Exact-head verification and temporary probe cleanup
+
+Verified implementation: `1890d4c09720ebec58a0cc5a4136f7f9a2c0a564` (PR #22, 2026-12-04).
+
+- [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47288706415): lint, type checking, tests, Chrome and Firefox builds, built Firefox extension lint and HTML sink inspection passed.
+- [Queue regression verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47288706345): unchanged checkout; 850 tests across 76 files, zero Svelte errors/warnings.
+- [Real Chromium worker termination](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47288707374): Ubuntu 24.04, Playwright 1.52.0, Chromium 136.0.7103.25; actual target termination twice, changed boot nonce twice, orphan claim becomes uncertain with zero blind replays and one acknowledged retry, earliest undo alarm retained and both events delivered once after their own deadlines.
+
+The nonce was generated at startup by instrumentation in the disposable build artifact; production source was not modified. Chromium reused the same target ID across restarts, so the fresh boot nonce supplies the independent realm proof. These controlled results do not establish provider-level exactly-once delivery or certify the deferred content-script UX. Temporary queue regression and Chromium probe workflows are removed after this verification; their run logs and the verified commit retain the evidence. Permanent CI must pass on the cleanup head before merge.
