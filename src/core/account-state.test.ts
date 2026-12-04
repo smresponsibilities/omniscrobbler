@@ -87,3 +87,44 @@ describe('accountRows', () => {
     expect(rows[0]?.accountName).toBe('sarah');
   });
 });
+
+describe('DEF-023 account outcome contract-shape verification', () => {
+  it('surfaces a newer failure even while connected after a previous success', async () => {
+    const rows = await accountRows(
+      [backend('trakt', true)],
+      [evt(1, { trakt: 'ok' }), evt(2, { trakt: 'failed' }, 'Remote refused')],
+    );
+    expect(rows[0]).toMatchObject({ lastDeliveryAt: 1000, lastError: 'Remote refused' });
+  });
+
+  it('orders by timestamps rather than array position', async () => {
+    const rows = await accountRows(
+      [backend('trakt', true)],
+      [evt(3, { trakt: 'ok' }), evt(1, { trakt: 'ok' })],
+    );
+    expect(rows[0]?.lastDeliveryAt).toBe(3000);
+  });
+
+  it('does not show an older uncertain failure as the latest account outcome', async () => {
+    const old = evt(1, {});
+    old.delivered.trakt = 'uncertain';
+    const rows = await accountRows([backend('trakt', true)], [old, evt(2, { trakt: 'ok' })]);
+    expect(rows[0]?.lastError).toBeUndefined();
+  });
+
+  it('shows a newer uncertain failure', async () => {
+    const recent = evt(2, {});
+    recent.delivered.trakt = 'uncertain';
+    const rows = await accountRows([backend('trakt', true)], [evt(1, { trakt: 'ok' }), recent]);
+    expect(rows[0]?.lastError).toMatch(/uncertain/i);
+  });
+});
+
+it('uses per-backend outcome times rather than occurrence times for newer retries', async () => {
+  const earlier = evt(1, { trakt: 'failed' }, 'Late retry failed');
+  earlier.backendRetry = { trakt: { attempts: 2, outcomeAt: 5000 } };
+  const later = evt(2, { trakt: 'ok' });
+  later.backendRetry = { trakt: { attempts: 0, outcomeAt: 4000 } };
+  const rows = await accountRows([backend('trakt', true)], [earlier, later]);
+  expect(rows[0]).toMatchObject({ lastDeliveryAt: 4000, lastError: 'Late retry failed' });
+});

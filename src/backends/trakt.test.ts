@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { appConfig } from '../../app.config';
 
 const { store } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
@@ -114,7 +115,11 @@ function event(kind: 'movie' | 'show'): ScrobbleEvent {
   };
 }
 
-beforeEach(() => store.clear());
+beforeEach(() => {
+  store.clear();
+  appConfig.clients.trakt.clientId = 'fixture-trakt';
+  appConfig.clients.trakt.clientSecret = 'fixture-trakt-secret';
+});
 
 describe('connect (device code flow)', () => {
   it('surfaces the user code, then polls until tokens arrive and stores them', async () => {
@@ -162,7 +167,7 @@ describe('connect (device code flow)', () => {
     await trakt.connect();
     const code = callAt(deps.calls, 0);
     expect(code.init.method).toBe('POST');
-    expect(JSON.parse(String(code.init.body))).toEqual({ client_id: 'REPLACE_ME' });
+    expect(JSON.parse(String(code.init.body))).toEqual({ client_id: 'fixture-trakt' });
   });
 });
 
@@ -208,7 +213,7 @@ describe('scrobble', () => {
     ]);
     const headers = call.init.headers as Record<string, string>;
     expect(headers['trakt-api-version']).toBe('2');
-    expect(headers['trakt-api-key']).toBe('REPLACE_ME');
+    expect(headers['trakt-api-key']).toBe('fixture-trakt');
     expect(headers.Authorization).toBe('Bearer at_1');
   });
 
@@ -257,8 +262,8 @@ describe('scrobble', () => {
     expect(callAt(deps.calls, 1).url).toBe('https://auth.trakt.tv/oauth/token');
     expect(JSON.parse(String(callAt(deps.calls, 1).init.body))).toEqual({
       refresh_token: 'rt_old',
-      client_id: 'REPLACE_ME',
-      client_secret: 'REPLACE_ME',
+      client_id: 'fixture-trakt',
+      client_secret: 'fixture-trakt-secret',
       grant_type: 'refresh_token',
     });
     expect(store.get('backends:trakt')).toMatchObject({ accessToken: 'at_2' });

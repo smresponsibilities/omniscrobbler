@@ -1,18 +1,53 @@
-import { endpointBase, fetchWithTimeout } from '../core/net';
-import { consentFetch } from '../core/data-consent';
+import { endpointBase } from '../core/net';
+import { BeforeMediaMutationError, consentFetch } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { get, set } from '../core/storage';
-import { HttpError } from '../core/queue';
+import { HttpError, parseRetryAfter } from '../core/queue';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
 export const KOSYNC_CONFIG_KEY = 'backends:kosync';
 export const DEFAULT_KOSYNC_URL = 'https://sync.koreader.rocks';
+
+export type DocumentMappings = Record<
+  string,
+  { digest: string; positions: Record<string, string> }
+>;
+
+export function parseDocumentMappings(raw: string): DocumentMappings {
+  const parsed: unknown = JSON.parse(raw || '{}');
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+    throw new Error('Document mappings must be a JSON object.');
+  const entries: Array<[string, DocumentMappings[string]]> = [];
+  for (const [url, candidate] of Object.entries(parsed)) {
+    const source = new URL(url);
+    if (!['http:', 'https:'].includes(source.protocol) || source.username || source.password)
+      throw new Error('Mapping requires an HTTP(S) source URL without credentials.');
+    source.search = '';
+    source.hash = '';
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate))
+      throw new Error('Invalid document mapping.');
+    const { digest, positions } = candidate as Partial<DocumentMappings[string]>;
+    if (typeof digest !== 'string' || !/^[a-f0-9]{32}$/i.test(digest))
+      throw new Error('Each document requires a real 32-character MD5 digest.');
+    if (!positions || typeof positions !== 'object' || Array.isArray(positions))
+      throw new Error('Each document requires native position mappings.');
+    for (const [key, value] of Object.entries(positions)) {
+      if (!/^(chapter|volume):\d+(\.\d+)?$/.test(key) || typeof value !== 'string' || !value.trim())
+        throw new Error('Map a chapter or volume to a nonempty native reading position.');
+    }
+    entries.push([source.href, { digest: digest.toLowerCase(), positions }]);
+  }
+  if (new Set(entries.map(([url]) => url)).size !== entries.length)
+    throw new Error('Duplicate canonical document mapping.');
+  return Object.fromEntries(entries);
+}
 
 export interface KOSyncConfig {
   url: string;
   username: string;
   userkey: string;
   allowLocalNetwork?: boolean;
+  documentMappings?: DocumentMappings;
 }
 
 export function createKOSync(
@@ -56,36 +91,70 @@ export function createKOSync(
         }
 
         const baseUrl = endpointBase(cfg.url, cfg);
-        const docTitle = event.resolved?.title ?? event.state.rawTitle;
-        const progressLabel =
+        const source = new URL(event.state.url);
+        source.search = '';
+        source.hash = '';
+        const mapping = cfg.documentMappings?.[source.href];
+        const key =
           event.state.chapter !== undefined
-            ? `Chapter ${event.state.chapter}`
-            : event.state.volume !== undefined
-              ? `Volume ${event.state.volume}`
-              : `${Math.round(event.state.progress * 100)}%`;
-
-        const body = {
-          document: docTitle,
-          progress: progressLabel,
-          percentage: Number(event.state.progress.toFixed(4)),
-          device: 'omniscrobbler',
-          device_id: 'omniscrobbler-web',
-          timestamp: Math.floor((event.state.capturedAt || Date.now()) / 1000),
+            ? `chapter:${event.state.chapter}`
+            : `volume:${event.state.volume}`;
+        const position = mapping?.positions[key];
+        if (!mapping || !/^[a-f0-9]{32}$/i.test(mapping.digest) || !position)
+          throw new HttpError(400, 'KOSync requires a mapped document digest and native position');
+        if (!/^[a-f0-9]{32}$/i.test(cfg.userkey))
+          throw new HttpError(400, 'KOSync requires an MD5 authentication key');
+        const headers = {
+          Accept: 'application/vnd.koreader.v1+json',
+          'Content-Type': 'application/json',
+          'x-auth-user': cfg.username,
+          'x-auth-key': cfg.userkey,
         };
-
-        const response = await fetchWithTimeout(doFetch, `${baseUrl}/syncs/progress`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-auth-user': cfg.username,
-            'x-auth-key': cfg.userkey,
-          },
-          body: JSON.stringify(body),
-        });
-
-        if (!response.ok) {
-          throw new HttpError(response.status, `kosync returned ${response.status}`);
+        const { response: read, body: remote } = await doFetch.json(
+          `${baseUrl}/syncs/progress/${mapping.digest}`,
+          { method: 'GET', headers },
+        );
+        if (read.status === 429)
+          throw new HttpError(
+            429,
+            'KOSync rate limited',
+            parseRetryAfter(read.headers.get('Retry-After')),
+          );
+        if (read.status >= 500)
+          throw new BeforeMediaMutationError(new HttpError(read.status, 'KOSync preflight failed'));
+        if (!read.ok && read.status !== 404)
+          throw new HttpError(read.status, `kosync returned ${read.status}`);
+        if (read.ok) {
+          const entry = remote as { document?: string; percentage?: number } | null;
+          if (!entry || typeof entry !== 'object')
+            throw new BeforeMediaMutationError(new Error('Invalid KOSync response'));
+          if (Object.keys(entry).length) {
+            if (
+              entry.document !== mapping.digest ||
+              typeof entry.percentage !== 'number' ||
+              !Number.isFinite(entry.percentage)
+            )
+              throw new BeforeMediaMutationError(new Error('Invalid KOSync progress'));
+            if (entry.percentage >= event.state.progress) return;
+          }
         }
+        const response = await doFetch(`${baseUrl}/syncs/progress`, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({
+            document: mapping.digest,
+            progress: position,
+            percentage: Number(event.state.progress.toFixed(4)),
+            device: 'omniscrobbler',
+            device_id: 'omniscrobbler-web',
+          }),
+        });
+        if (!response.ok)
+          throw new HttpError(
+            response.status,
+            `kosync returned ${response.status}`,
+            parseRetryAfter(response.headers.get('Retry-After')),
+          );
       });
     },
   };
@@ -97,5 +166,8 @@ export async function saveKOSyncConfig(config: KOSyncConfig): Promise<void> {
     allowLocalNetwork: config.allowLocalNetwork === true,
     username: config.username.trim(),
     userkey: config.userkey.trim(),
+    ...(config.documentMappings
+      ? { documentMappings: parseDocumentMappings(JSON.stringify(config.documentMappings)) }
+      : {}),
   });
 }

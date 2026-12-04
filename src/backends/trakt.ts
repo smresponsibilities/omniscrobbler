@@ -1,5 +1,5 @@
 import { consentFetch } from '../core/data-consent';
-import { appConfig } from '../../app.config';
+import { appConfig, requireOAuthClient } from '../../app.config';
 import { HttpError, parseRetryAfter } from '../core/queue';
 import { connected, tokenLifecycle, tokenResponse } from './token-lifecycle';
 import { verifyHistoryReceipt } from './history-receipt';
@@ -100,6 +100,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
       return connected(await tokens.read(), now());
     },
     async connect(onUserCode?: (info: DeviceCodeInfo) => void, signal?: AbortSignal) {
+      requireOAuthClient(appConfig.clients.trakt);
       signal?.throwIfAborted();
       const result = await authPost(
         '/oauth/device/code',

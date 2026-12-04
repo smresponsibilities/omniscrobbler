@@ -604,3 +604,54 @@ describe('undo window and cancelEvent (CS-078)', () => {
     expect(hist.find((x) => x.id === 'local-pending-1')?.lastError).toBe('Cancelled by user');
   });
 });
+
+describe('DEF-021 queue delivery boundary (mocked Hardcover contract-shape verification)', () => {
+  it.each(['preflight-timeout', 'preflight-503', 'mutation-timeout', 'mutation-503', 'capacity'])(
+    'classifies %s without replaying ambiguous writes or capacity errors',
+    async (failure) => {
+      const { createHardcover, HARDCOVER_TOKEN_KEY } = await import('../backends/hardcover');
+      store.set(HARDCOVER_TOKEN_KEY, { token: 'fixture' });
+      const e = event();
+      e.state.kind = 'novel';
+      e.resolved = {
+        kind: 'novel',
+        title: 'Fixture',
+        ids: { hardcover: 1042 },
+        confidence: 1,
+        source: 'cache',
+      };
+      const transport = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        const { query } = JSON.parse(String(init?.body));
+        if (failure === 'capacity') {
+          return new Response(JSON.stringify({ errors: ['request_exceeds_capacity'] }), {
+            status: 403,
+          });
+        }
+        if (!/mutation\s/i.test(query) && failure.startsWith('mutation')) {
+          return new Response(JSON.stringify({ data: { me: [{ id: 7 }], user_books: [] } }), {
+            status: 200,
+          });
+        }
+        if (failure.endsWith('timeout')) throw new DOMException('Fixture deadline', 'AbortError');
+        return new Response('{}', { status: 503 });
+      });
+      await enqueue(e);
+      store.set('history', [e]);
+      const adapter = createHardcover({ fetchImpl: transport });
+      await drain([adapter], clock);
+      const stored = await firstQueued();
+      if (failure.startsWith('preflight')) {
+        expect(stored.delivered.hardcover).toBeUndefined();
+        expect(stored.backendRetry?.hardcover?.nextAttemptAt).toBe(clock + 60_000);
+        expect(transport).toHaveBeenCalledTimes(1);
+      } else {
+        expect(stored.delivered.hardcover).toBe(failure === 'capacity' ? 'failed' : 'uncertain');
+        expect(stored.backendRetry?.hardcover?.nextAttemptAt).toBeUndefined();
+        expect(store.has(HARDCOVER_TOKEN_KEY)).toBe(true);
+        const count = transport.mock.calls.length;
+        await drain([adapter], clock + 120_000);
+        expect(transport).toHaveBeenCalledTimes(count);
+      }
+    },
+  );
+});

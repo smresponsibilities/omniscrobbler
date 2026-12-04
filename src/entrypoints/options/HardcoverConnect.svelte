@@ -46,6 +46,8 @@ async function connect(e: Event) {
       throw new Error(payload.errors[0].message);
     }
 
+    if (!Array.isArray(payload.data?.me) || !Number.isSafeInteger(payload.data.me[0]?.id))
+      throw new Error('Hardcover account could not be verified.');
     await saveHardcoverToken(token);
     token = '';
     status = 'Successfully connected!';

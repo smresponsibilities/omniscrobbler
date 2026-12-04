@@ -111,8 +111,15 @@ export function consentFetch(
     /** Explicit token exchange/refresh preflight: never a media mutation. */
     preflight: (url: string | URL, init?: RequestInit) =>
       dispatch(init, true, () => fetchWithTimeout(transport, url, init)),
-    json: (url: string | URL, init?: RequestInit, preflight = false) =>
-      dispatch(init, preflight, () => fetchJsonWithTimeout(transport, url, init)),
+    json: (
+      url: string | URL,
+      init?: RequestInit,
+      preflight = false,
+      errorBodyStatuses: readonly number[] = [],
+    ) =>
+      dispatch(init, preflight, () =>
+        fetchJsonWithTimeout(transport, url, init, undefined, errorBodyStatuses),
+      ),
     async withDelivery<T>(work: () => Promise<T>): Promise<T> {
       const attempt = { mutationDispatched: false };
       attempts.add(attempt);

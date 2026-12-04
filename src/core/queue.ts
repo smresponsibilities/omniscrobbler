@@ -13,13 +13,15 @@ export class HttpError extends Error {
     message: string,
     /** Retry-After in seconds, as sent by the service. */
     public retryAfter?: number,
-    options?: { authFailed?: boolean },
+    options?: { authFailed?: boolean; retryable?: boolean },
   ) {
     super(message);
     this.authFailed = options?.authFailed === true || status === 401;
+    this.retryable = options?.retryable;
   }
 
   readonly authFailed: boolean;
+  readonly retryable?: boolean;
 }
 
 /** Minutes between attempts: 1, 2, 4, 8, 16, 32. */
@@ -344,7 +346,7 @@ async function drainOwned(
             nextAttemptAt: _due,
             ...retry
           } = event.backendRetry[backendId] ?? { attempts: 1 };
-          event.backendRetry[backendId] = { ...retry, lastError: INTERRUPTED };
+          event.backendRetry[backendId] = { ...retry, lastError: INTERRUPTED, outcomeAt: now };
         }
       }
       if (original.status === 'failed' && !recovered) {
@@ -394,7 +396,11 @@ async function drainOwned(
                 delivered: { ...event.delivered, [backendId]: 'failed' },
                 backendRetry: {
                   ...event.backendRetry,
-                  [backendId]: { attempts: 0, lastError: 'Authentication required' },
+                  [backendId]: {
+                    attempts: 0,
+                    lastError: 'Authentication required',
+                    outcomeAt: now,
+                  },
                 },
               },
               now,
@@ -457,6 +463,7 @@ async function drainOwned(
           backendRetry[backendId] = { attempts: retry.attempts, lastError: INTERRUPTED };
         } else if (
           auth ||
+          http?.retryable === false ||
           (http &&
             http.status >= 400 &&
             http.status < 500 &&
@@ -487,6 +494,10 @@ async function drainOwned(
         } else {
           delivered[backendId] = 'uncertain';
           backendRetry[backendId] = { attempts: retry.attempts, lastError: INTERRUPTED };
+        }
+        if (!(error instanceof ConsentRequiredError && error.beforeMutation)) {
+          const outcome = backendRetry[backendId];
+          if (outcome) outcome.outcomeAt = time();
         }
         await persist(summarize({ ...event, delivered, backendRetry }, time()));
       });

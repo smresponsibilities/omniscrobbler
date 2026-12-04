@@ -99,10 +99,15 @@ export async function fetchJsonWithTimeout(
   url: string | URL,
   init: RequestInit = {},
   timeoutMs = 15_000,
+  errorBodyStatuses: readonly number[] = [],
 ): Promise<{ response: Response; body: unknown }> {
   return withTimeout(transport, url, init, timeoutMs, async (response) => ({
     response,
-    body: response.ok ? await response.json() : undefined,
+    body: response.ok
+      ? await response.json()
+      : errorBodyStatuses.includes(response.status)
+        ? await response.json().catch(() => undefined)
+        : undefined,
   }));
 }
 

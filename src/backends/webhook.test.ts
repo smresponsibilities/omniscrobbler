@@ -98,14 +98,15 @@ describe('webhook backend', () => {
     expect(await webhook.isConnected()).toBe(false);
   });
 
-  it('POSTs the ScrobbleEvent as JSON including its idempotent id', async () => {
+  it('POSTs the versioned event envelope including its idempotent id', async () => {
     store.set('backends:webhook', { url: server!.url, allowLocalNetwork: true });
     const webhook = createWebhook();
     await webhook.scrobble(makeEvent('evt-1'));
     expect(server!.requests).toHaveLength(1);
     const req = firstRequest();
     expect(req.headers['content-type']).toBe('application/json');
-    expect(req.body).toMatchObject({ id: 'evt-1', state: { kind: 'movie' } });
+    expect(req.headers['idempotency-key']).toBe('evt-1');
+    expect(req.body).toMatchObject({ schemaVersion: 1, id: 'evt-1', state: { kind: 'movie' } });
   });
 
   it('sends user-supplied custom headers', async () => {
@@ -121,7 +122,7 @@ describe('webhook backend', () => {
     expect(req.headers.authorization).toBe('Bearer tok');
   });
 
-  it('throws a 500 response into the backoff path', async () => {
+  it('rejects a 500 response for uncertain-delivery classification', async () => {
     store.set('backends:webhook', { url: server!.url, allowLocalNetwork: true });
     server!.setStatus(500);
     const webhook = createWebhook();
@@ -142,4 +143,75 @@ it('rejects unsafe saved webhook URLs before changing configuration', async () =
   store.set('backends:webhook', original);
   await expect(saveWebhookConfig({ url: 'http://example.com/hook' })).rejects.toThrow();
   expect(store.get('backends:webhook')).toEqual(original);
+});
+
+describe('DEF-022 webhook contract-shape verification (mocked transport)', () => {
+  it('uses a versioned allowlisted payload with a stable idempotency header', async () => {
+    store.set('backends:webhook', { url: 'https://example.com/hook' });
+    const e = makeEvent('evt-private');
+    e.state.url = 'https://example.com/watch?token=private#secret';
+    e.lastError = 'private internal error';
+    const transport = vi.fn(
+      async (_url: string | URL, _init?: RequestInit) => new Response('{}', { status: 200 }),
+    );
+    await createWebhook({ fetchImpl: transport }).scrobble(e);
+    const init = transport.mock.calls[0]?.[1];
+    expect(new Headers(init?.headers).get('idempotency-key')).toBe(e.id);
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      schemaVersion: 1,
+      id: e.id,
+      state: { url: 'https://example.com/watch' },
+    });
+    expect(String(init?.body)).not.toMatch(/token=|#secret|private internal error/);
+  });
+
+  it('prevents reserved header overrides regardless of case', async () => {
+    store.set('backends:webhook', {
+      url: 'https://example.com/hook',
+      headers: { 'content-type': 'text/plain', 'IDEMPOTENCY-KEY': 'wrong', 'X-Custom': 'fixture' },
+    });
+    const transport = vi.fn(
+      async (_url: string | URL, _init?: RequestInit) => new Response('{}', { status: 200 }),
+    );
+    await createWebhook({ fetchImpl: transport }).scrobble(makeEvent('evt-reserved'));
+    const headers = new Headers(transport.mock.calls[0]?.[1]?.headers);
+    expect(headers.get('content-type')).toBe('application/json');
+    expect(headers.get('idempotency-key')).toBe('evt-reserved');
+    expect(headers.get('x-custom')).toBe('fixture');
+  });
+
+  it('propagates Retry-After on 429', async () => {
+    store.set('backends:webhook', { url: 'https://example.com/hook' });
+    const transport = vi.fn(
+      async () => new Response('{}', { status: 429, headers: { 'Retry-After': '120' } }),
+    );
+    await expect(
+      createWebhook({ fetchImpl: transport }).scrobble(makeEvent('evt-throttle')),
+    ).rejects.toMatchObject({
+      status: 429,
+      retryAfter: 120,
+    });
+  });
+});
+
+describe('DEF-022 webhook HTTP-date throttling (contract-shape verification)', () => {
+  it('propagates an HTTP-date Retry-After as seconds', async () => {
+    store.set('backends:webhook', { url: 'https://example.com/hook' });
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const transport = vi.fn(
+        async () =>
+          new Response('{}', {
+            status: 429,
+            headers: { 'Retry-After': new Date(now + 120_000).toUTCString() },
+          }),
+      );
+      await expect(
+        createWebhook({ fetchImpl: transport }).scrobble(makeEvent('evt-date-throttle')),
+      ).rejects.toMatchObject({ status: 429, retryAfter: 120 });
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });

@@ -4,17 +4,6 @@ import type { ScrobbleEvent } from '../types';
 
 const { storageStore } = vi.hoisted(() => ({ storageStore: new Map<string, unknown>() }));
 
-vi.mock('../core/queue', () => ({
-  HttpError: class HttpError extends Error {
-    constructor(
-      public status: number,
-      message: string,
-    ) {
-      super(message);
-    }
-  },
-}));
-
 vi.mock('wxt/browser', async () => ({
   browser: {
     storage: (await import('../test/fake-storage')).fakeStorage(storageStore),
@@ -90,7 +79,17 @@ describe('neodb backend', () => {
 
   describe('search', () => {
     it('searches against the connected instance', async () => {
-      const deps = makeDeps([jsonResponse(200, { data: [{ id: '123', title: 'Test Movie' }] })]);
+      const deps = makeDeps([
+        jsonResponse(200, {
+          data: [
+            {
+              id: 'https://custom.neodb/movie/4upSY7ttUqa5kjvcnXflWt',
+              uuid: '4upSY7ttUqa5kjvcnXflWt',
+              title: 'Test Movie',
+            },
+          ],
+        }),
+      ]);
       const neodb = createNeoDB({ ...deps });
       storageStore.set('backends:neodb', {
         instanceUrl: 'https://custom.neodb',
@@ -99,24 +98,26 @@ describe('neodb backend', () => {
 
       const results = await neodb.search('test', 'movie');
       expect(deps.calls[0]?.url).toContain('https://custom.neodb/api/catalog/search');
-      expect(results[0]?.ids.neodb).toBe('https://custom.neodb|123');
+      expect(results[0]?.ids.neodb).toBe('https://custom.neodb|4upSY7ttUqa5kjvcnXflWt');
     });
   });
 
   describe('scrobble', () => {
-    it('sends POST to /api/me/shelf/mark', async () => {
-      const deps = makeDeps([jsonResponse(200, {})]);
+    it('reads then posts to item-addressed shelf with private visibility', async () => {
+      const deps = makeDeps([jsonResponse(404, {}), jsonResponse(200, {})]);
       const neodb = createNeoDB({ ...deps });
       storageStore.set('backends:neodb', {
         instanceUrl: 'https://custom.neodb',
         accessToken: 'token',
       });
 
-      await neodb.scrobble(makeEvent('https://custom.neodb|123'));
-      const call = callAt(deps.calls, 0);
-      expect(call.url).toBe('https://custom.neodb/api/me/shelf/mark');
+      await neodb.scrobble(makeEvent('https://custom.neodb|4upSY7ttUqa5kjvcnXflWt'));
+      const call = callAt(deps.calls, 1);
+      expect(deps.calls).toHaveLength(2);
+      expect(callAt(deps.calls, 0).init.method ?? 'GET').toBe('GET');
+      expect(call.url).toBe('https://custom.neodb/api/me/shelf/item/4upSY7ttUqa5kjvcnXflWt');
       expect(call.init.method).toBe('POST');
-      expect(JSON.parse(String(call.init.body)).item_id).toBe('123');
+      expect(JSON.parse(String(call.init.body)).visibility).toBe(2);
       expect(JSON.parse(String(call.init.body)).shelf_type).toBe('complete');
     });
 
@@ -144,4 +145,75 @@ it('rejects unsafe legacy NeoDB endpoints before every request', async () => {
   await expect(backend.scrobble(makeEvent(instanceUrl + '|123'))).rejects.toThrow();
   await expect(backend.exchangeCode(instanceUrl, 'fixture')).rejects.toThrow();
   expect(deps.calls).toHaveLength(0);
+});
+
+describe('DEF-022 NeoDB contract-shape verification (mocked transport)', () => {
+  it('uses item-addressed shelf writes and preserves existing metadata and visibility', async () => {
+    const id = '4upSY7ttUqa5kjvcnXflWt';
+    storageStore.set('backends:neodb', {
+      instanceUrl: 'https://CUSTOM.neodb/',
+      accessToken: 'fixture',
+    });
+    const deps = makeDeps([
+      jsonResponse(200, {
+        shelf_type: 'progress',
+        visibility: 2,
+        rating_grade: 8,
+        comment_text: 'Keep',
+        tags: ['Keep'],
+      }),
+      jsonResponse(200, { message: 'OK' }),
+    ]);
+    await createNeoDB(deps).scrobble(makeEvent('https://custom.neodb|' + id));
+    expect(deps.calls).toHaveLength(2);
+    const read = callAt(deps.calls, 0);
+    const write = callAt(deps.calls, 1);
+    expect(read.url).toBe('https://custom.neodb/api/me/shelf/item/' + id);
+    expect(read.init.method ?? 'GET').toBe('GET');
+    expect(write.url).toBe(read.url);
+    expect(write.init.method).toBe('POST');
+    expect(JSON.parse(String(write.init.body))).toMatchObject({
+      shelf_type: 'complete',
+      visibility: 2,
+      rating_grade: 8,
+      comment_text: 'Keep',
+      tags: ['Keep'],
+    });
+  });
+
+  it('does not execute the insecure OOB code exchange when PKCE is unverified', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, { client_id: 'fixture', client_secret: 'fixture' }),
+      jsonResponse(200, { access_token: 'fixture' }),
+    ]);
+    await expect(
+      createNeoDB(deps).exchangeCode('https://custom.neodb/', 'legacy-code'),
+    ).rejects.toThrow();
+    expect(deps.calls).toHaveLength(0);
+    expect(storageStore.has('backends:neodb')).toBe(false);
+  });
+});
+
+it('DEF-022 routes reading position to the separate NeoDB progress endpoint', async () => {
+  const uuid = '4upSY7ttUqa5kjvcnXflWt';
+  storageStore.set('backends:neodb', {
+    instanceUrl: 'https://custom.neodb',
+    accessToken: 'fixture',
+  });
+  const deps = makeDeps([jsonResponse(404, {}), jsonResponse(200, {}), jsonResponse(200, {})]);
+  const event = makeEvent('https://custom.neodb|' + uuid);
+  event.state.kind = 'novel';
+  event.state.chapter = 4;
+  event.state.progress = 0.5;
+  await createNeoDB(deps).scrobble(event);
+  expect(deps.calls).toHaveLength(3);
+  const shelf = callAt(deps.calls, 1);
+  expect(JSON.parse(String(shelf.init.body))).toMatchObject({
+    shelf_type: 'progress',
+    visibility: 2,
+  });
+  const progress = callAt(deps.calls, 2);
+  expect(progress.url).toBe(shelf.url + '/progress');
+  expect(progress.init.method).toBe('POST');
+  expect(JSON.parse(String(progress.init.body))).toEqual({ type: 'chapter', value: '4' });
 });

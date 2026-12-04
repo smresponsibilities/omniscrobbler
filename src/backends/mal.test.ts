@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { storageStore } = vi.hoisted(() => ({ storageStore: new Map<string, unknown>() }));
 
-vi.mock('../../app.config', () => ({
+vi.mock('../../app.config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../app.config')>()),
   appConfig: { clients: { mal: { clientId: 'mal-client-id' } } },
 }));
 

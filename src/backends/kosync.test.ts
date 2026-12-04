@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createKOSync, KOSYNC_CONFIG_KEY, saveKOSyncConfig } from './kosync';
+import { createKOSync, KOSYNC_CONFIG_KEY, parseDocumentMappings, saveKOSyncConfig } from './kosync';
 import type { ScrobbleEvent } from '../types';
 
 const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
@@ -43,7 +43,13 @@ describe('kosync backend', () => {
     store.set(KOSYNC_CONFIG_KEY, {
       url: 'https://sync.koreader.rocks',
       username: 'alice',
-      userkey: 'secret123',
+      userkey: '0123456789abcdef0123456789abcdef',
+      documentMappings: {
+        'https://example.com/books/three-body-problem': {
+          digest: '0123456789abcdef0123456789abcdef',
+          positions: { 'chapter:14': '56' },
+        },
+      },
     });
     expect(await backend.isConnected()).toBe(true);
   });
@@ -58,7 +64,13 @@ describe('kosync backend', () => {
     store.set(KOSYNC_CONFIG_KEY, {
       url: 'https://sync.koreader.rocks',
       username: 'alice',
-      userkey: 'secret123',
+      userkey: '0123456789abcdef0123456789abcdef',
+      documentMappings: {
+        'https://example.com/books/three-body-problem': {
+          digest: '0123456789abcdef0123456789abcdef',
+          positions: { 'chapter:14': '56' },
+        },
+      },
     });
 
     let capturedUrl: string | undefined;
@@ -70,25 +82,25 @@ describe('kosync backend', () => {
       return {
         ok: true,
         status: 200,
-        json: async () => ({ document: 'The Three-Body Problem', timestamp: 1700000000 }),
+        json: async () => ({}),
       };
     });
 
     const backend = createKOSync({ fetchImpl: fetchMock });
     await backend.scrobble(fakeEvent());
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(capturedUrl).toBe('https://sync.koreader.rocks/syncs/progress');
     expect(capturedInit?.method).toBe('PUT');
 
     const headers = capturedInit?.headers as Record<string, string>;
     expect(headers['x-auth-user']).toBe('alice');
-    expect(headers['x-auth-key']).toBe('secret123');
+    expect(headers['x-auth-key']).toBe('0123456789abcdef0123456789abcdef');
 
     const body = JSON.parse(String(capturedInit?.body));
-    expect(body.document).toBe('The Three-Body Problem');
+    expect(body.document).toBe('0123456789abcdef0123456789abcdef');
     expect(body.percentage).toBe(0.85);
-    expect(body.progress).toBe('Chapter 14');
+    expect(body.progress).toBe('56');
     expect(body.device).toBe('omniscrobbler');
   });
 
@@ -96,7 +108,13 @@ describe('kosync backend', () => {
     store.set(KOSYNC_CONFIG_KEY, {
       url: 'https://sync.koreader.rocks',
       username: 'alice',
-      userkey: 'badkey',
+      userkey: '0123456789abcdef0123456789abcdef',
+      documentMappings: {
+        'https://example.com/books/three-body-problem': {
+          digest: '0123456789abcdef0123456789abcdef',
+          positions: { 'chapter:14': '56' },
+        },
+      },
     });
 
     const fetchMock = vi.fn().mockResolvedValue({
@@ -114,7 +132,13 @@ describe('kosync backend', () => {
     store.set(KOSYNC_CONFIG_KEY, {
       url: 'https://sync.koreader.rocks',
       username: 'alice',
-      userkey: 'secret123',
+      userkey: '0123456789abcdef0123456789abcdef',
+      documentMappings: {
+        'https://example.com/books/three-body-problem': {
+          digest: '0123456789abcdef0123456789abcdef',
+          positions: { 'chapter:14': '56' },
+        },
+      },
     });
     const backend = createKOSync();
     await backend.disconnect();
@@ -136,14 +160,178 @@ it('allows an explicitly configured local KOSync server without following redire
   const cfg = {
     url: 'http://127.0.0.1:8080/',
     username: 'fixture',
-    userkey: 'fixture',
+    userkey: '0123456789abcdef0123456789abcdef',
+    documentMappings: {
+      'https://example.com/books/three-body-problem': {
+        digest: '0123456789abcdef0123456789abcdef',
+        positions: { 'chapter:14': '56' },
+      },
+    },
     allowLocalNetwork: true,
   };
   await saveKOSyncConfig(cfg);
-  const fetchImpl = vi.fn().mockResolvedValue(new Response('{}'));
+  const fetchImpl = vi.fn().mockImplementation(async () => new Response('{}'));
   await createKOSync({ fetchImpl }).scrobble(fakeEvent());
   expect(fetchImpl).toHaveBeenCalledWith(
     'http://127.0.0.1:8080/syncs/progress',
     expect.objectContaining({ redirect: 'error', credentials: 'omit' }),
   );
+});
+
+describe('DEF-022 KOReader contract-shape verification (mocked transport)', () => {
+  const digest = '0123456789abcdef0123456789abcdef';
+  const url = 'https://example.com/books/three-body-problem';
+
+  beforeEach(() => {
+    store.clear();
+    store.set(KOSYNC_CONFIG_KEY, {
+      url: 'https://sync.koreader.rocks',
+      username: 'fixture',
+      userkey: '0123456789abcdef0123456789abcdef',
+      documentMappings: { [url]: { digest, positions: { 'chapter:14': '56' } } },
+    });
+  });
+
+  it('uses the actual mapped digest and reads remote progress before PUT', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const transport = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(JSON.stringify({ document: digest, percentage: 0.3 }), { status: 200 });
+    });
+    await createKOSync({ fetchImpl: transport }).scrobble(fakeEvent());
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.url).toBe('https://sync.koreader.rocks/syncs/progress/' + digest);
+    expect(calls[0]?.init.method ?? 'GET').toBe('GET');
+    expect(new Headers(calls[0]?.init.headers).get('accept')).toBe(
+      'application/vnd.koreader.v1+json',
+    );
+    expect(calls[1]?.init.method).toBe('PUT');
+    expect(JSON.parse(String(calls[1]?.init.body))).toMatchObject({
+      document: digest,
+      progress: '56',
+    });
+  });
+
+  it('does not regress remote reading progress', async () => {
+    const transport = vi.fn(
+      async (_url: string | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ document: digest, percentage: 0.95 }), { status: 200 }),
+    );
+    await createKOSync({ fetchImpl: transport }).scrobble(fakeEvent());
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(transport.mock.calls[0]?.[0]).toBe(
+      'https://sync.koreader.rocks/syncs/progress/' + digest,
+    );
+    expect(transport.mock.calls[0]?.[1]?.method ?? 'GET').toBe('GET');
+  });
+
+  it('does not invent a document identity from a title when mapping is absent', async () => {
+    store.set(KOSYNC_CONFIG_KEY, {
+      url: 'https://sync.koreader.rocks',
+      username: 'fixture',
+      userkey: '0123456789abcdef0123456789abcdef',
+    });
+    const transport = vi.fn(async () => new Response('{}', { status: 200 }));
+    await expect(
+      createKOSync({ fetchImpl: transport }).scrobble(fakeEvent()),
+    ).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(transport).not.toHaveBeenCalled();
+  });
+});
+
+describe('DEF-022 KOSync fail-closed contract-shape verification (mocked transport)', () => {
+  it.each(['timeout', 'network', '429', '503'])(
+    'aborts before mutation on preflight %s',
+    async (failure) => {
+      store.clear();
+      store.set(KOSYNC_CONFIG_KEY, {
+        url: 'https://sync.koreader.rocks',
+        username: 'fixture',
+        userkey: '0123456789abcdef0123456789abcdef',
+        documentMappings: {
+          'https://example.com/books/three-body-problem': {
+            digest: '0123456789abcdef0123456789abcdef',
+            positions: { 'chapter:14': '56' },
+          },
+        },
+      });
+      const transport = vi.fn(async (_url: string | URL, _init?: RequestInit) => {
+        if (failure === 'timeout') throw new DOMException('Fixture deadline', 'AbortError');
+        if (failure === 'network') throw new TypeError('Fixture network failure');
+        return new Response('{}', {
+          status: Number(failure),
+          headers: { 'Retry-After': '120' },
+        });
+      });
+      const result = await createKOSync({ fetchImpl: transport })
+        .scrobble(fakeEvent())
+        .catch((error: unknown) => error);
+      expect(transport).toHaveBeenCalledTimes(1);
+      expect(transport.mock.calls[0]?.[1]?.method ?? 'GET').toBe('GET');
+      if (failure === '429') {
+        expect(result).toMatchObject({ status: 429, retryAfter: 120 });
+      } else {
+        expect(result).toMatchObject({ name: 'BeforeMediaMutationError' });
+      }
+    },
+  );
+});
+
+describe('DEF-022 KOSync absent remote progress (contract-shape verification)', () => {
+  it.each([404, 200])('allows a PUT after absent-document HTTP %i', async (status) => {
+    store.clear();
+    store.set(KOSYNC_CONFIG_KEY, {
+      url: 'https://sync.koreader.rocks',
+      username: 'fixture',
+      userkey: '0123456789abcdef0123456789abcdef',
+      documentMappings: {
+        'https://example.com/books/three-body-problem': {
+          digest: '0123456789abcdef0123456789abcdef',
+          positions: { 'chapter:14': '56' },
+        },
+      },
+    });
+    const transport = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') return new Response('{}', { status: 200 });
+      return new Response('{}', { status });
+    });
+    await createKOSync({ fetchImpl: transport }).scrobble(fakeEvent());
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(transport.mock.calls[0]?.[1]?.method ?? 'GET').toBe('GET');
+    expect(transport.mock.calls[1]?.[1]?.method).toBe('PUT');
+    expect(JSON.parse(String(transport.mock.calls[1]?.[1]?.body))).toMatchObject({
+      document: '0123456789abcdef0123456789abcdef',
+      progress: '56',
+    });
+  });
+});
+
+describe('DEF-022 KOSync explicit document mappings', () => {
+  it('normalizes source URLs and requires genuine digest-shaped values', () => {
+    const digest = '0123456789ABCDEF0123456789ABCDEF';
+    expect(
+      parseDocumentMappings(
+        JSON.stringify({
+          'https://example.com/book?private=1#chapter': {
+            digest,
+            positions: { 'chapter:1': '56' },
+          },
+        }),
+      ),
+    ).toEqual({
+      'https://example.com/book': {
+        digest: digest.toLowerCase(),
+        positions: { 'chapter:1': '56' },
+      },
+    });
+    expect(() =>
+      parseDocumentMappings(
+        JSON.stringify({
+          'https://example.com/book': { digest: 'Book title', positions: { 'chapter:1': '56' } },
+        }),
+      ),
+    ).toThrow();
+  });
 });
