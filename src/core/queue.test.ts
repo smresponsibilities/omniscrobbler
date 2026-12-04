@@ -628,10 +628,9 @@ describe('DEF-021 queue delivery boundary (mocked Hardcover contract-shape verif
           });
         }
         if (!/mutation\s/i.test(query) && failure.startsWith('mutation')) {
-          return new Response(
-            JSON.stringify({ data: { me: [{ id: 7 }], user_books: [] } }),
-            { status: 200 },
-          );
+          return new Response(JSON.stringify({ data: { me: [{ id: 7 }], user_books: [] } }), {
+            status: 200,
+          });
         }
         if (failure.endsWith('timeout')) throw new DOMException('Fixture deadline', 'AbortError');
         return new Response('{}', { status: 503 });
