@@ -1,0 +1,162 @@
+name: Chromium queue worker termination
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - '.github/workflows/queue-worker-probe.yml'
+permissions:
+  contents: read
+jobs:
+  worker-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build temporary test entrypoint
+        run: |
+          mkdir -p src/entrypoints/queue-worker-probe
+          cat > src/entrypoints/queue-worker-probe/index.html <<'HTML'
+          <!doctype html><html><head><title>Queue probe</title></head><body><script type="module" src="./main.ts"></script></body></html>
+          HTML
+          cat > src/entrypoints/queue-worker-probe/main.ts <<'TS'
+          import { enqueue, retryEvent } from '../../core/queue';
+          Object.assign(window, { probe: { enqueue, retryEvent } });
+          TS
+          pnpm build
+      - name: Kill and wake the production worker
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/queue-tools" --no-save playwright
+          "$RUNNER_TEMP/queue-tools/node_modules/.bin/playwright" install chromium
+          cat > "$RUNNER_TEMP/queue-tools/probe.cjs" <<'JS'
+          const { chromium } = require('playwright');
+          const assert = require('node:assert/strict');
+          const http = require('node:http');
+          const path = require('node:path');
+          const fs = require('node:fs');
+          const requests = [];
+          let hang = true;
+          const server = http.createServer((req, res) => {
+            let body = '';
+            req.on('data', chunk => body += chunk);
+            req.on('end', () => {
+              const event = JSON.parse(body);
+              requests.push({ id: event.id, at: Date.now() });
+              if (hang) { hang = false; return; }
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end('{}');
+            });
+          });
+          const sleep = ms => new Promise(r => setTimeout(r, ms));
+          async function poll(fn, label, timeout = 15000) {
+            const end = Date.now() + timeout;
+            while (Date.now() < end) {
+              const result = await fn();
+              if (result) return result;
+              await sleep(100);
+            }
+            throw Error('Timed out: ' + label + '; requests=' + JSON.stringify(requests));
+          }
+          (async () => {
+            await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+            const url = 'http://127.0.0.1:' + server.address().port + '/fixture';
+            const extension = path.resolve('.output/chrome-mv3');
+            const manifestPath = path.join(extension, 'manifest.json');
+            const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+            // Test fixture only: grant the local server, never grant all hosts.
+            manifest.host_permissions = [...(manifest.host_permissions || []), 'http://127.0.0.1/*'];
+            fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+            const ctx = await chromium.launchPersistentContext('', { channel: 'chromium', headless: true,
+              args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension] });
+            try {
+              const worker = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
+              const id = new URL(worker.url()).host;
+              const page = await ctx.newPage();
+              await page.goto('chrome-extension://' + id + '/queue-worker-probe.html');
+              await page.waitForFunction(() => !!window.probe);
+              const cdp = await ctx.newCDPSession(page);
+              await cdp.send('ServiceWorker.enable');
+              const state = () => page.evaluate(() => chrome.storage.local.get(['queue','history']));
+              const sync = () => page.evaluate(() => { void chrome.runtime.sendMessage({ type: 'sync-now' }).catch(() => {}); });
+              const kill = async () => {
+                const active = ctx.serviceWorkers();
+                assert(active.length > 0, 'No worker to terminate');
+                const stopped = Promise.all(active.map(w => new Promise(resolve => w.once('close', resolve))));
+                await cdp.send('ServiceWorker.stopAllWorkers');
+                await Promise.race([stopped, sleep(5000).then(() => { throw Error('worker close not observed'); })]);
+                console.log('Observed actual worker termination');
+              };
+              const event = (id) => ({ id, status: 'queued', attempts: 0, delivered: {}, destinationIds: ['webhook'],
+                createdAt: Date.now(), state: { connectorId: 'fixture', kind: 'movie', rawTitle: id,
+                url: 'https://example.com/watch', progress: 1, paused: false, capturedAt: Date.now() } });
+              const first = event('orphan-probe');
+              await page.evaluate(async ({ url, first }) => {
+                await chrome.storage.local.set({settings: {undoWindowSeconds: 0}, 'backends:webhook': {url, allowLocalNetwork: true}, history: [first], queue: []});
+                await window.probe.enqueue(first, 0, true);
+              }, {url, first});
+              await sync();
+              await poll(async () => requests.length === 1 && (await state()).queue?.[0]?.delivered.webhook === 'inflight', 'claimed request reached server');
+              await kill();
+              await sync();
+              await poll(async () => (await state()).queue?.[0]?.delivered.webhook === 'uncertain', 'orphan becomes uncertain');
+              assert.equal(requests.length, 1);
+              assert.equal(await page.evaluate(() => window.probe.retryEvent('orphan-probe')), false);
+              assert.equal(await page.evaluate(() => window.probe.retryEvent('orphan-probe', {acknowledgeUncertain: true})), true);
+              await sync();
+              await poll(async () => (await state()).history?.[0]?.status === 'sent', 'acknowledged retry accepted');
+              assert.equal(requests.filter(x => x.id === first.id).length, 2);
+              console.log('PASS orphan: no blind replay, one explicitly acknowledged retry');
+          
+              // Send real heartbeat messages to exercise production undo scheduler.
+              await page.evaluate(async () => {
+                await chrome.storage.local.remove(['session','queue','history']);
+                await chrome.storage.local.set({settings: {undoWindowSeconds: 15}});
+              });
+              const heartbeat = async (title) => page.evaluate(async (title) => {
+                const now = Date.now();
+                const base = { connectorId: 'fixture', kind: 'movie', rawTitle: title, url: 'https://example.com/' + title,
+                  duration: 1200, paused: false };
+                await chrome.runtime.sendMessage({type:'heartbeat', state: {...base, progress: .2, capturedAt: now - 20000}});
+                return chrome.runtime.sendMessage({type:'heartbeat', state: {...base, progress: .95, capturedAt: now}});
+              }, title);
+              const firstEvents = await heartbeat('undo-first');
+              assert.equal(firstEvents.length, 1);
+              const one = firstEvents[0];
+              const alarm = () => page.evaluate(() => chrome.alarms.get('queue-undo-drain'));
+              const initial = await poll(alarm, 'earliest undo alarm');
+              await sleep(10000);
+              const secondEvents = await heartbeat('undo-second');
+              assert.equal(secondEvents.length, 1);
+              const two = secondEvents[0];
+              assert(two.undoUntil > one.undoUntil);
+              const after = await alarm();
+              assert(after.scheduledTime <= initial.scheduledTime + 100, 'later enqueue postponed the alarm');
+              assert(Date.now() < one.undoUntil, 'first deadline elapsed before kill');
+              assert.equal(requests.length, 2);
+              await kill();
+              const persisted = await alarm();
+              assert(persisted && persisted.scheduledTime <= initial.scheduledTime + 100, 'alarm lost after kill');
+              await poll(async () => requests.filter(x => x.id === one.id || x.id === two.id).length === 2, 'alarm wakes worker and drains both', 55000);
+              await poll(async () => (await state()).history?.filter(e => e.status === 'sent').length === 2, 'both history receipts');
+              for (const e of [one,two]) {
+                const sends = requests.filter(x => x.id === e.id);
+                assert.equal(sends.length, 1);
+                assert(sends[0].at >= e.undoUntil, 'sent before undo deadline');
+              }
+              console.log('PASS undo: earliest alarm retained, real worker killed, both events sent once after deadlines');
+            } finally {
+              await ctx.close();
+              server.closeAllConnections();
+              server.close();
+            }
+          })().catch(e => { console.error(e); server.closeAllConnections(); server.close(); process.exitCode = 1; });
+          JS
+          node "$RUNNER_TEMP/queue-tools/probe.cjs"
