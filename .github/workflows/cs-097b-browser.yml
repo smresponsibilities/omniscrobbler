@@ -22,6 +22,17 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Install real media encoder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep libvpx-vp9
+      - name: Report exact harness formatting differences
+        run: |
+          pnpm exec prettier --write tests/browser/e2-chromium.cjs tests/browser/e2-fixture.cjs
+          git diff -- tests/browser/e2-chromium.cjs tests/browser/e2-fixture.cjs
+          git restore -- tests/browser/e2-chromium.cjs tests/browser/e2-fixture.cjs
       - name: Build unmodified production artifact
         run: pnpm build
       - name: Build isolated loopback transport fixture
@@ -59,6 +70,12 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Install real media encoder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep libvpx-vp9
       - run: pnpm build:firefox
       - run: pnpm exec web-ext lint --source-dir .output/firefox-mv3 --output json
       - name: Install Selenium and locate real Firefox
