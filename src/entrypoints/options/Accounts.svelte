@@ -1,6 +1,8 @@
 <script lang="ts">
 import { hasDataConsent, onDataConsentChange, requestDataConsent } from '../../core/data-consent';
 import { onMount } from 'svelte';
+import type { DeviceCodeInfo } from '../../types';
+import TraktDeviceCode from './TraktDeviceCode.svelte';
 import { get } from '../../core/storage';
 import { accountRows, type AccountRow } from '../../core/account-state';
 import { registry } from '../../backends';
@@ -20,6 +22,8 @@ let busy = $state<string | null>(null);
 let openForm = $state<string | null>(null);
 let consentById = $state<Record<string, boolean>>({});
 let connectionError = $state('');
+let deviceCode = $state<DeviceCodeInfo | null>(null);
+let controller: AbortController | undefined;
 
 async function refresh() {
   const history = (await get('history')) ?? [];
@@ -39,14 +43,31 @@ function supports(id: string): string {
 }
 
 async function connect(id: string) {
+  if (busy) return;
   busy = id;
   connectionError = '';
+  const attempt = new AbortController();
+  controller = attempt;
   try {
     if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
-    await registry.find((backend) => backend.id === id)?.connect();
+    attempt.signal.throwIfAborted();
+    await registry
+      .find((backend) => backend.id === id)
+      ?.connect(
+        id === 'trakt'
+          ? (info) => {
+              if (!attempt.signal.aborted) deviceCode = info;
+            }
+          : undefined,
+        attempt.signal,
+      );
   } catch (error) {
-    connectionError = error instanceof Error ? error.message : String(error);
+    if (!attempt.signal.aborted)
+      connectionError = error instanceof Error ? error.message : String(error);
   } finally {
+    attempt.abort();
+    controller = undefined;
+    deviceCode = null;
     busy = null;
     await refresh();
   }
@@ -72,7 +93,11 @@ async function allowTransmission(id: string) {
 
 onMount(() => {
   void refresh();
-  return onDataConsentChange(() => void refresh());
+  const unsubscribe = onDataConsentChange(() => void refresh());
+  return () => {
+    controller?.abort();
+    unsubscribe();
+  };
 });
 </script>
 
@@ -137,6 +162,15 @@ onMount(() => {
             {/if}
           </div>
 
+          {#if entry.id === 'trakt' && busy === 'trakt'}
+            <TraktDeviceCode
+              info={deviceCode}
+              oncancel={() => {
+                deviceCode = null;
+                controller?.abort();
+              }}
+            />
+          {/if}
           {#if entry.connected && consentById[entry.id] === false}
             <p class="muted">Data transmission paused.</p>
             <button onclick={() => allowTransmission(entry.id)}>Allow data transmission</button>

@@ -1,20 +1,15 @@
 import { consentFetch, requireDataConsent } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { appConfig } from '../../app.config';
-import { get, set } from '../core/storage';
-import { HttpError } from '../core/queue';
+import { HttpError, parseRetryAfter } from '../core/queue';
 import { codeChallengeS256, generateCodeVerifier, randomState } from '../core/pkce';
+import { connected, tokenLifecycle, tokenResponse } from './token-lifecycle';
+import { verifyHistoryReceipt } from './history-receipt';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
 const BASE = 'https://api.simkl.com';
-const TOKEN_KEY = 'backends:simkl';
-const APP_NAME = 'omniscrobbler';
-
-interface SimklTokens {
-  accessToken: string;
-  refreshToken?: string;
-  expiresAt?: number;
-}
+const ISSUER = 'https://simkl.com';
+const SCOPE = 'media:read media:write';
 
 interface SimklDeps {
   launchWebAuthFlowImpl: (options: { url: string; interactive: boolean }) => Promise<string>;
@@ -23,150 +18,195 @@ interface SimklDeps {
   generateState?: () => string;
 }
 
-function simklParams(): URLSearchParams {
-  return new URLSearchParams({
-    client_id: appConfig.clients.simkl.clientId,
-    'app-name': APP_NAME,
-    'app-version': '1.0',
-  });
+function urlFor(path: string): URL {
+  const url = new URL(path, BASE);
+  url.searchParams.set('client_id', appConfig.clients.simkl.clientId);
+  url.searchParams.set('app-name', 'omniscrobbler');
+  url.searchParams.set('app-version', '1.0');
+  return url;
 }
 
-function simklHeaders(accessToken?: string): Record<string, string> {
-  return {
-    'Content-Type': 'application/json',
-    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-    'User-Agent': `${APP_NAME}/1.0`,
-  };
-}
-
-async function tokens(): Promise<SimklTokens | undefined> {
-  return (await get(TOKEN_KEY)) as SimklTokens | undefined;
+function check(response: Response): void {
+  if (!response.ok)
+    throw new HttpError(
+      response.status,
+      'Simkl request failed',
+      parseRetryAfter(response.headers.get('Retry-After')),
+    );
 }
 
 export function createSimkl(deps: Partial<SimklDeps> = {}) {
-  const doFetch = consentFetch('tracker', deps.fetchImpl);
-  const launchFlow =
-    deps.launchWebAuthFlowImpl ?? ((options) => browser.identity.launchWebAuthFlow(options));
+  const send = consentFetch('tracker', deps.fetchImpl);
   const now = deps.nowImpl ?? Date.now;
+  const launch =
+    deps.launchWebAuthFlowImpl ?? ((options) => browser.identity.launchWebAuthFlow(options));
+  async function exchange(form: Record<string, string>) {
+    const result = await send.json(
+      urlFor('/oauth2/token').href,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ ...form, client_id: appConfig.clients.simkl.clientId }),
+      },
+      true,
+    );
+    check(result.response);
+    return result.body;
+  }
+  const tokens = tokenLifecycle('backends:simkl', now, async (current) =>
+    tokenResponse(
+      await exchange({ grant_type: 'refresh_token', refresh_token: current.refreshToken! }),
+      now(),
+      current,
+    ),
+  );
 
-  async function request(path: string, init: RequestInit): Promise<Response> {
-    const url = new URL(path, BASE);
-    url.search = simklParams().toString();
-    const headers: Record<string, string> = {
-      ...simklHeaders(),
-      ...(init.headers as Record<string, string>),
+  function headers(access?: string, write = false): Record<string, string> {
+    return {
+      'simkl-api-key': appConfig.clients.simkl.clientId,
+      ...(access ? { Authorization: `Bearer ${access}` } : {}),
+      ...(write ? { 'Content-Type': 'application/json' } : {}),
     };
-    return doFetch(url.toString(), { ...init, headers });
   }
 
   return {
     id: 'simkl',
     supports: ['movie', 'show', 'anime'] as MediaKind[],
-
-    async isConnected(): Promise<boolean> {
-      const t = await tokens();
-      return t !== undefined && (t.expiresAt === undefined || t.expiresAt > now());
+    async isConnected() {
+      return connected(await tokens.read(), now());
     },
-
-    async connect(): Promise<void> {
-      const redirectUri = browser.identity.getRedirectURL();
+    async connect() {
+      const redirect = browser.identity.getRedirectURL();
       const verifier = generateCodeVerifier();
-      const challenge = await codeChallengeS256(verifier);
       const state = deps.generateState?.() ?? randomState();
-
-      const authorizeUrl =
-        `https://simkl.com/oauth/authorize` +
-        `?client_id=${encodeURIComponent(appConfig.clients.simkl.clientId)}` +
-        `&response_type=code` +
-        `&redirect_uri=${encodeURIComponent(redirectUri)}` +
-        `&code_challenge=${encodeURIComponent(challenge)}` +
-        `&code_challenge_method=S256` +
-        `&state=${encodeURIComponent(state)}`;
-
+      const url = new URL('/oauth2/authorize', ISSUER);
+      url.search = new URLSearchParams({
+        client_id: appConfig.clients.simkl.clientId,
+        response_type: 'code',
+        redirect_uri: redirect,
+        code_challenge: await codeChallengeS256(verifier),
+        code_challenge_method: 'S256',
+        state,
+        scope: SCOPE,
+      }).toString();
       await requireDataConsent('tracker');
-      const finalUrl = await launchFlow({ url: authorizeUrl, interactive: true });
-      // launchWebAuthFlow resolves with undefined when the user closes the window.
-      if (!finalUrl) throw new Error('Authorization was cancelled before it completed.');
-      const url = new URL(finalUrl);
-      const code = url.searchParams.get('code');
-      const returnedState = url.searchParams.get('state');
-      if (!code || returnedState !== state) throw new Error('authorization did not return a code');
-
-      const response = await doFetch(`${BASE}/oauth/token?${simklParams()}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code,
-          client_id: appConfig.clients.simkl.clientId,
-          redirect_uri: redirectUri,
-          code_verifier: verifier,
-          grant_type: 'authorization_code',
-        }),
+      const final = await launch({ url: url.href, interactive: true });
+      if (!final) throw new Error('Authorization cancelled');
+      const callback = new URL(final);
+      const expected = new URL(redirect);
+      const issuer = callback.searchParams.get('iss');
+      const code = callback.searchParams.get('code');
+      if (
+        callback.origin !== expected.origin ||
+        callback.pathname !== expected.pathname ||
+        !code ||
+        callback.searchParams.get('state') !== state ||
+        (issuer !== null && issuer !== ISSUER)
+      ) {
+        throw new Error('Invalid authorization callback');
+      }
+      const body = await exchange({
+        code,
+        redirect_uri: redirect,
+        code_verifier: verifier,
+        grant_type: 'authorization_code',
       });
-      if (!response.ok) throw new HttpError(response.status, 'token exchange failed');
-      const body = (await response.json()) as {
-        access_token: string;
-        refresh_token?: string;
-        expires_in?: number;
-      };
-      await set(TOKEN_KEY, {
-        accessToken: body.access_token,
-        refreshToken: body.refresh_token,
-        expiresAt: body.expires_in ? now() + body.expires_in * 1000 : undefined,
-      });
+      await tokens.save(tokenResponse(body, now()));
     },
-
-    async disconnect(): Promise<void> {
-      await browser.storage.local.remove(TOKEN_KEY);
-    },
-
-    async search(query: string, kind: MediaKind): Promise<ResolvedMedia[]> {
-      const type = kind === 'show' ? 'tv' : kind;
-      const url = new URL(`/search/${type}`, BASE);
-      url.searchParams.set('client_id', appConfig.clients.simkl.clientId);
-      url.searchParams.set('app-name', APP_NAME);
-      url.searchParams.set('app-version', '1.0');
-      url.searchParams.set('query', query);
-      const response = await doFetch(url.toString(), {
-        headers: simklHeaders(),
-      });
-      if (!response.ok) return [];
-      type Entry = { ids: Record<string, string | number>; title: string; year?: number };
-      const entries = (await response.json()) as Entry[];
-      return entries.map((e) => ({
-        kind,
-        title: e.title,
-        year: e.year,
-        ids: e.ids as ResolvedMedia['ids'],
-        confidence: 0.8,
-        source: 'search' as const,
-      }));
-    },
-
-    async scrobble(event: ScrobbleEvent): Promise<void> {
-      return doFetch.withDelivery(async () => {
-        const kind = event.state.kind;
-        const watchedAt = new Date(event.state.capturedAt).toISOString();
-        const ids = event.resolved?.ids ?? {};
-
-        let body: Record<string, unknown>;
-        if (kind === 'show') {
-          const episode = { number: event.state.episode };
-          const season = { number: event.state.season, episodes: [episode] };
-          body = { shows: [{ ids, watched_at: watchedAt, seasons: [season] }] };
-        } else {
-          body = { movies: [{ ids, watched_at: watchedAt }] };
+    async disconnect() {
+      const current = await tokens.read();
+      // Local disconnect must succeed even if consent was withdrawn or revocation fails.
+      try {
+        if (current?.accessToken) {
+          await send.preflight(urlFor('/oauth2/revoke').href, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              token: current.refreshToken ?? current.accessToken,
+              client_id: appConfig.clients.simkl.clientId,
+            }),
+          });
         }
-
-        const response = await request('/sync/history', {
+      } finally {
+        await tokens.clear();
+      }
+    },
+    async search(query: string, kind: MediaKind): Promise<ResolvedMedia[]> {
+      if (!['movie', 'show', 'anime'].includes(kind)) return [];
+      const url = urlFor('/search/' + (kind === 'show' ? 'tv' : kind));
+      url.searchParams.set('q', query);
+      const current = await tokens.read();
+      const auth = current ? await tokens.authorize() : undefined;
+      const { response, body } = await send.json(url.href, { headers: headers(auth?.accessToken) });
+      check(response);
+      if (!Array.isArray(body)) throw new Error('Invalid Simkl search response');
+      return body
+        .filter(
+          (entry) => typeof entry?.title === 'string' && entry.ids && typeof entry.ids === 'object',
+        )
+        .map((entry) => {
+          const { simkl_id, ...ids } = entry.ids;
+          return {
+            kind,
+            title: entry.title,
+            year: entry.year,
+            ids: { ...ids, ...(simkl_id !== undefined ? { simkl: simkl_id } : {}) },
+            confidence: 0.8,
+            source: 'search' as const,
+          };
+        });
+    },
+    async scrobble(event: ScrobbleEvent) {
+      return send.withDelivery(async () => {
+        const { kind, season, episode } = event.state;
+        const ids = event.resolved?.ids ?? {};
+        const watched_at = new Date(event.createdAt).toISOString();
+        const pick = (keys: (keyof typeof ids)[]) => {
+          const selected = Object.fromEntries(
+            keys.flatMap((key) => {
+              const value = ids[key];
+              return (typeof value === 'number' && Number.isFinite(value) && value > 0) ||
+                (typeof value === 'string' && value.trim().length > 0)
+                ? [[key, value]]
+                : [];
+            }),
+          );
+          if (!Object.keys(selected).length) throw new HttpError(400, 'Missing provider identity');
+          return selected;
+        };
+        let body: Record<string, unknown>;
+        if (kind === 'movie') {
+          body = { movies: [{ ids: pick(['simkl', 'imdb', 'tmdb']), watched_at }] };
+        } else {
+          if (!Number.isInteger(episode) || (episode ?? 0) < 1)
+            throw new HttpError(400, 'Missing episode number');
+          const ep = { number: episode, watched_at };
+          if (kind === 'anime' && (ids.simkl || ids.mal || ids.anilist)) {
+            body = { anime: [{ ids: pick(['simkl', 'mal', 'anilist']), episodes: [ep] }] };
+          } else if (kind === 'show' || kind === 'anime') {
+            if (!Number.isInteger(season) || (season ?? -1) < 0)
+              throw new HttpError(400, 'Missing season number');
+            body = {
+              shows: [
+                {
+                  ids: pick(['simkl', 'tvdb', 'imdb', 'tmdb']),
+                  ...(kind === 'anime' ? { use_tvdb_anime_seasons: true } : {}),
+                  seasons: [{ number: season, episodes: [ep] }],
+                },
+              ],
+            };
+          } else throw new HttpError(400, 'Unsupported Simkl media');
+        }
+        const auth = await tokens.authorize();
+        const { response, body: receipt } = await send.json(urlFor('/sync/history').href, {
           method: 'POST',
+          headers: headers(auth.accessToken, true),
           body: JSON.stringify(body),
         });
-        if (!response.ok)
-          throw new HttpError(response.status, `history add failed: ${response.status}`);
+        check(response);
+        verifyHistoryReceipt(receipt, kind === 'movie' ? 'movies' : 'episodes', true);
       });
     },
   };
 }
-
-export const simkl: Backend = createSimkl({});
+export const simkl: Backend = createSimkl();

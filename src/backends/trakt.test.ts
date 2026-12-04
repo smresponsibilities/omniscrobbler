@@ -131,9 +131,9 @@ describe('connect (device code flow)', () => {
     ]);
     // code request, one pending poll, one success poll
     expect(deps.calls.map((c) => c.url)).toEqual([
-      'https://api.trakt.tv/oauth/device/code',
-      'https://api.trakt.tv/oauth/device/token',
-      'https://api.trakt.tv/oauth/device/token',
+      'https://auth.trakt.tv/oauth/device/code',
+      'https://auth.trakt.tv/oauth/device/token',
+      'https://auth.trakt.tv/oauth/device/token',
     ]);
     expect(store.get('backends:trakt')).toMatchObject({
       accessToken: 'at_1',
@@ -190,28 +190,29 @@ describe('search', () => {
 });
 
 describe('scrobble', () => {
-  it('posts exactly one /scrobble/stop with progress 100 and movie ids', async () => {
+  it('posts exactly one /sync/history with occurrence timestamp and movie ids', async () => {
     store.set('backends:trakt', {
       accessToken: 'at_1',
       refreshToken: 'rt_1',
       expiresAt: Date.now() + 86_400_000,
     });
-    const deps = makeDeps([jsonResponse(201, {})]);
+    const deps = makeDeps([jsonResponse(201, { added: { movies: 1 } })]);
     const trakt = createTrakt({ ...deps });
     await trakt.scrobble(event('movie'));
     expect(deps.calls).toHaveLength(1);
     const call = callAt(deps.calls, 0);
-    expect(call.url).toBe('https://api.trakt.tv/scrobble/stop');
+    expect(call.url).toBe('https://api.trakt.tv/sync/history');
     const body = JSON.parse(String(call.init.body));
-    expect(body.progress).toBe(100);
-    expect(body.movie.ids).toEqual({ imdb: 'tt0000001', tmdb: 200, trakt: 100 });
+    expect(body.movies).toEqual([
+      { ids: { imdb: 'tt0000001', tmdb: 200, trakt: 100 }, watched_at: new Date(1).toISOString() },
+    ]);
     const headers = call.init.headers as Record<string, string>;
     expect(headers['trakt-api-version']).toBe('2');
     expect(headers['trakt-api-key']).toBe('REPLACE_ME');
     expect(headers.Authorization).toBe('Bearer at_1');
   });
 
-  it('uses episode ids for shows', async () => {
+  it('uses parent show ids with explicit episode coordinates', async () => {
     store.set('backends:trakt', {
       accessToken: 'at_1',
       refreshToken: 'rt_1',
@@ -227,12 +228,17 @@ describe('scrobble', () => {
     };
     e.state.season = 1;
     e.state.episode = 2;
-    const deps = makeDeps([jsonResponse(201, {})]);
+    const deps = makeDeps([jsonResponse(201, { added: { episodes: 1 } })]);
     const trakt = createTrakt({ ...deps });
     await trakt.scrobble(e);
     const body = JSON.parse(String(callAt(deps.calls, 0).init.body));
-    expect(body.movie).toBeUndefined();
-    expect(body.episode.ids).toEqual({ tvdb: 555, trakt: 300 });
+    expect(body.movies).toBeUndefined();
+    expect(body.shows).toEqual([
+      {
+        ids: { tvdb: 555, trakt: 300 },
+        seasons: [{ number: 1, episodes: [{ number: 2, watched_at: new Date(1).toISOString() }] }],
+      },
+    ]);
   });
 
   it('refreshes once on 401 and retries; a second 401 disconnects', async () => {
@@ -244,11 +250,11 @@ describe('scrobble', () => {
     const deps = makeDeps([
       jsonResponse(401, {}),
       jsonResponse(200, FIXTURES.refreshed),
-      jsonResponse(201, {}),
+      jsonResponse(201, { added: { movies: 1 } }),
     ]);
     const trakt = createTrakt({ ...deps });
     await trakt.scrobble(event('movie'));
-    expect(callAt(deps.calls, 1).url).toBe('https://api.trakt.tv/oauth/token');
+    expect(callAt(deps.calls, 1).url).toBe('https://auth.trakt.tv/oauth/token');
     expect(JSON.parse(String(callAt(deps.calls, 1).init.body))).toEqual({
       refresh_token: 'rt_old',
       client_id: 'REPLACE_ME',
@@ -277,5 +283,203 @@ describe('scrobble', () => {
       retryAfter: 120,
     });
     expect(deps.calls).toHaveLength(1); // no internal retry
+  });
+});
+
+describe('DEF-020 Trakt contract-shape verification (mocked transport)', () => {
+  it('uses the current auth host for device code and poll, surfacing the supplied URL', async () => {
+    const code = { ...FIXTURES.deviceCode, verification_url: 'https://auth.trakt.tv/activate' };
+    const deps = makeDeps([jsonResponse(200, code), jsonResponse(200, FIXTURES.tokenSuccess)]);
+    const onUserCode = vi.fn();
+    await createTrakt(deps).connect(onUserCode);
+    expect(onUserCode).toHaveBeenCalledWith({
+      user_code: code.user_code,
+      verification_url: code.verification_url,
+    });
+    expect(deps.calls.map((call) => call.url)).toEqual([
+      'https://auth.trakt.tv/oauth/device/code',
+      'https://auth.trakt.tv/oauth/device/token',
+    ]);
+  });
+
+  it('adds a movie to history with the durable occurrence timestamp', async () => {
+    store.set('backends:trakt', { accessToken: 'at_fixture' });
+    const deps = makeDeps([jsonResponse(201, { added: { movies: 1, episodes: 0 } })]);
+    const e = event('movie');
+    e.createdAt = 1_700_000_000_000;
+    await createTrakt(deps).scrobble(e);
+    const call = callAt(deps.calls, 0);
+    expect(call.url).toBe('https://api.trakt.tv/sync/history');
+    expect(call.init.method).toBe('POST');
+    expect(JSON.parse(String(call.init.body))).toMatchObject({
+      movies: [{ ids: e.resolved?.ids, watched_at: new Date(e.createdAt).toISOString() }],
+    });
+  });
+
+  it('uses parent show IDs and explicit season and episode coordinates', async () => {
+    store.set('backends:trakt', { accessToken: 'at_fixture' });
+    const deps = makeDeps([jsonResponse(201, { added: { movies: 0, episodes: 1 } })]);
+    const e = event('show');
+    e.state.season = 2;
+    e.state.episode = 4;
+    e.createdAt = 1_700_000_000_000;
+    e.resolved = { ...e.resolved!, ids: { trakt: 300, tvdb: 555 } };
+    await createTrakt(deps).scrobble(e);
+    const call = callAt(deps.calls, 0);
+    expect(call.url).toBe('https://api.trakt.tv/sync/history');
+    expect(JSON.parse(String(call.init.body))).toMatchObject({
+      shows: [
+        {
+          ids: { trakt: 300, tvdb: 555 },
+          seasons: [
+            {
+              number: 2,
+              episodes: [{ number: 4, watched_at: new Date(e.createdAt).toISOString() }],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('does not send a history mutation for an ambiguous missing season', async () => {
+    store.set('backends:trakt', { accessToken: 'at_fixture' });
+    const deps = makeDeps([jsonResponse(201, { added: { movies: 1 } })]);
+    const e = event('show');
+    e.state.episode = 4;
+    await createTrakt(deps)
+      .scrobble(e)
+      .catch((error: unknown) => expect(error).toMatchObject({ status: 400 }));
+    expect(deps.calls).toHaveLength(0);
+  });
+
+  it('remains connected with an expired access token and usable refresh token', async () => {
+    const deps = makeDeps([]);
+    store.set('backends:trakt', {
+      accessToken: 'at_old',
+      refreshToken: 'rt_old',
+      expiresAt: deps.nowImpl() - 1,
+    });
+    expect(await createTrakt(deps).isConnected()).toBe(true);
+  });
+
+  it('refreshes on the auth host and persists provider-issued expiry and rotation', async () => {
+    const deps = makeDeps([
+      jsonResponse(401, {}),
+      jsonResponse(200, { ...FIXTURES.refreshed, created_at: 1700000100, expires_in: 604800 }),
+      jsonResponse(201, { added: { movies: 1, episodes: 0 } }),
+    ]);
+    store.set('backends:trakt', {
+      accessToken: 'at_old',
+      refreshToken: 'rt_old',
+      expiresAt: deps.nowImpl() + 1000,
+    });
+    await createTrakt(deps).scrobble(event('movie'));
+    expect(deps.calls).toHaveLength(3);
+    expect(callAt(deps.calls, 1).url).toBe('https://auth.trakt.tv/oauth/token');
+    expect(store.get('backends:trakt')).toMatchObject({
+      accessToken: 'at_2',
+      refreshToken: 'rt_2',
+      expiresAt: (1700000100 + 604800) * 1000,
+    });
+  });
+
+  it('does not erase credentials when refresh itself is throttled', async () => {
+    const deps = makeDeps([jsonResponse(401, {}), jsonResponse(429, {}, { 'Retry-After': '120' })]);
+    const credentials = {
+      accessToken: 'at_old',
+      refreshToken: 'rt_old',
+      expiresAt: deps.nowImpl() + 1000,
+    };
+    store.set('backends:trakt', credentials);
+    await expect(createTrakt(deps).scrobble(event('movie'))).rejects.toMatchObject({
+      status: 429,
+      retryAfter: 120,
+    });
+    expect(store.get('backends:trakt')).toEqual(credentials);
+  });
+
+  it('stops before polling if the user cancels after the device code appears', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, FIXTURES.deviceCode),
+      jsonResponse(200, FIXTURES.tokenSuccess),
+    ]);
+    const adapter = createTrakt(deps);
+    const controller = new AbortController();
+    // Invoke the existing method with an optional signal for the intended public contract.
+    // Reflect.apply keeps the red test compilable before the optional parameter is implemented.
+    const connect = Reflect.apply(adapter.connect, adapter, [
+      () => controller.abort(),
+      controller.signal,
+    ]) as Promise<void>;
+    await expect(connect).rejects.toThrow(/cancel|abort/i);
+    expect(deps.calls).toHaveLength(1);
+    expect(store.has('backends:trakt')).toBe(false);
+  });
+});
+
+describe('Trakt token concurrency and cancellation (contract-shape verification)', () => {
+  it('serializes a single-use refresh across two adapter instances', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, { ...FIXTURES.refreshed, created_at: 1700000000, expires_in: 604800 }),
+      jsonResponse(200, []),
+      jsonResponse(200, []),
+    ]);
+    store.set('backends:trakt', {
+      accessToken: 'at_old',
+      refreshToken: 'rt_old',
+      expiresAt: deps.nowImpl() - 1,
+    });
+    await Promise.all([
+      createTrakt(deps).search('Fixture A', 'movie'),
+      createTrakt(deps).search('Fixture B', 'movie'),
+    ]);
+    expect(
+      deps.calls.filter((call) => call.url === 'https://auth.trakt.tv/oauth/token'),
+    ).toHaveLength(1);
+    expect(
+      deps.calls.slice(1).map((call) => new Headers(call.init.headers).get('authorization')),
+    ).toEqual(['Bearer at_2', 'Bearer at_2']);
+    expect(store.get('backends:trakt')).toMatchObject({
+      refreshToken: 'rt_2',
+      expiresAt: (1700000000 + 604800) * 1000,
+    });
+  });
+
+  it('rejects a late successful device response after cancellation without storing tokens', async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn(async (url: string | URL) => {
+      if (String(url).endsWith('/device/code')) return jsonResponse(200, FIXTURES.deviceCode);
+      controller.abort();
+      return jsonResponse(200, FIXTURES.tokenSuccess);
+    });
+    await expect(
+      createTrakt({ fetchImpl, sleepImpl: async () => {} }).connect(() => {}, controller.signal),
+    ).rejects.toThrow(/abort/i);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(store.has('backends:trakt')).toBe(false);
+  });
+});
+
+describe('Trakt history acknowledgement contract', () => {
+  it.each([{}, { added: { movies: 0 } }])(
+    'does not acknowledge an ambiguous 2xx body %j',
+    async (receipt) => {
+      store.set('backends:trakt', { accessToken: 'fixture' });
+      const deps = makeDeps([jsonResponse(201, receipt)]);
+      await expect(createTrakt(deps).scrobble(event('movie'))).rejects.toThrow(/unconfirmed/i);
+    },
+  );
+
+  it('acknowledges a confirmed update and rejects an unmatched movie', async () => {
+    store.set('backends:trakt', { accessToken: 'fixture' });
+    const missing = makeDeps([
+      jsonResponse(201, { added: { movies: 0 }, not_found: { movies: [{}] } }),
+    ]);
+    await expect(createTrakt(missing).scrobble(event('movie'))).rejects.toMatchObject({
+      status: 400,
+    });
+    const updated = makeDeps([jsonResponse(201, { added: { movies: 0 }, updated: { movies: 1 } })]);
+    await expect(createTrakt(updated).scrobble(event('movie'))).resolves.toBeUndefined();
   });
 });

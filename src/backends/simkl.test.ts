@@ -67,7 +67,7 @@ function event(kind: 'movie' | 'show'): ScrobbleEvent {
     status: 'queued',
     attempts: 0,
     delivered: {},
-    createdAt: 1,
+    createdAt: 1_700_000_000_000,
     resolved: {
       kind,
       title: 'Some Movie',
@@ -96,7 +96,10 @@ describe('simkl backend', () => {
     });
 
     it('CS-033: connects and disconnects from the accounts UI', async () => {
-      const deps = makeDeps([jsonResponse(200, { access_token: 'at_1', expires_in: 31536000 })]);
+      const deps = makeDeps([
+        jsonResponse(200, { access_token: 'at_1', expires_in: 604800 }),
+        jsonResponse(200, {}),
+      ]);
       const simkl = createSimkl({ ...deps });
       await simkl.connect();
       expect(await simkl.isConnected()).toBe(true);
@@ -144,7 +147,7 @@ describe('simkl backend', () => {
 
   describe('scrobble', () => {
     it('POSTs /sync/history with movies array', async () => {
-      const deps = makeDeps([jsonResponse(200, { ok: true })]);
+      const deps = makeDeps([jsonResponse(200, { added: { movies: 1 } })]);
       const simkl = createSimkl({ ...deps });
       store.set('backends:simkl', { accessToken: 'at_1' });
       await simkl.scrobble(event('movie'));
@@ -156,7 +159,7 @@ describe('simkl backend', () => {
     });
 
     it('POSTs /sync/history with shows array for episodes', async () => {
-      const deps = makeDeps([jsonResponse(200, { ok: true })]);
+      const deps = makeDeps([jsonResponse(200, { added: { episodes: 1 } })]);
       const simkl = createSimkl({ ...deps });
       store.set('backends:simkl', { accessToken: 'at_1' });
       const e = event('show');
@@ -169,7 +172,7 @@ describe('simkl backend', () => {
     });
 
     it('sends client_id, app-name, app-version query params on every request', async () => {
-      const deps = makeDeps([jsonResponse(200, { ok: true })]);
+      const deps = makeDeps([jsonResponse(200, { added: { movies: 1 } })]);
       const simkl = createSimkl({ ...deps });
       store.set('backends:simkl', { accessToken: 'at_1' });
       await simkl.scrobble(event('movie'));
@@ -180,11 +183,266 @@ describe('simkl backend', () => {
     });
 
     it('does not call /scrobble/start', async () => {
-      const deps = makeDeps([jsonResponse(200, { ok: true })]);
+      const deps = makeDeps([jsonResponse(200, { added: { movies: 1 } })]);
       const simkl = createSimkl({ ...deps });
       store.set('backends:simkl', { accessToken: 'at_1' });
       await simkl.scrobble(event('movie'));
       expect(deps.calls.every((c) => !c.url.includes('/scrobble/start'))).toBe(true);
     });
+  });
+});
+
+describe('DEF-018 Simkl AUTH V2 contract-shape verification (mocked transport)', () => {
+  it('uses the V2 consent page, S256, explicit scopes and form-encoded exchange', async () => {
+    const deps = makeDeps(
+      [
+        jsonResponse(200, {
+          access_token: 'simkl_at_fixture',
+          refresh_token: 'simkl_rt_fixture',
+          expires_in: 604800,
+          scope: 'media:read media:write',
+        }),
+      ],
+      'https://ext-id.chromiumapp.org/?code=auth_code_1&state=state_1&iss=https%3A%2F%2Fsimkl.com',
+    );
+    await createSimkl(deps).connect();
+    const authorize = new URL(deps.launchWebAuthFlowImpl.mock.calls[0]![0].url);
+    expect(authorize.origin + authorize.pathname).toBe('https://simkl.com/oauth2/authorize');
+    expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(authorize.searchParams.get('scope')).toBe('media:read media:write');
+    const exchange = callAt(deps.calls, 0);
+    expect(new URL(exchange.url).origin + new URL(exchange.url).pathname).toBe(
+      'https://api.simkl.com/oauth2/token',
+    );
+    expect(new Headers(exchange.init.headers).get('content-type')).toMatch(
+      /^application\/x-www-form-urlencoded/,
+    );
+    const form = new URLSearchParams(String(exchange.init.body));
+    expect(form.get('grant_type')).toBe('authorization_code');
+    expect(form.get('redirect_uri')).toBe(authorize.searchParams.get('redirect_uri'));
+    expect(form.get('code_verifier')).not.toBe(authorize.searchParams.get('code_challenge'));
+    expect(store.get('backends:simkl')).toMatchObject({
+      accessToken: 'simkl_at_fixture',
+      refreshToken: 'simkl_rt_fixture',
+      expiresAt: deps.nowImpl() + 604800000,
+    });
+  });
+
+  it('rejects an authorization response from a different issuer before token exchange', async () => {
+    const deps = makeDeps(
+      [jsonResponse(200, { access_token: 'at_wrong_issuer' })],
+      'https://ext-id.chromiumapp.org/?code=auth_code_1&state=state_1&iss=https%3A%2F%2Fevil.example',
+    );
+    await expect(createSimkl(deps).connect()).rejects.toThrow();
+    expect(deps.calls).toHaveLength(0);
+    expect(store.has('backends:simkl')).toBe(false);
+  });
+
+  it('refreshes expired credentials before history and persists the rotated pair', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, {
+        access_token: 'simkl_at_new',
+        refresh_token: 'simkl_rt_new',
+        expires_in: 604800,
+        scope: 'media:read media:write',
+      }),
+      jsonResponse(200, { added: { movies: 1, episodes: 0 } }),
+    ]);
+    store.set('backends:simkl', {
+      accessToken: 'simkl_at_old',
+      refreshToken: 'simkl_rt_old',
+      expiresAt: deps.nowImpl() - 1,
+    });
+    const adapter = createSimkl(deps);
+    expect(await adapter.isConnected()).toBe(true);
+    await adapter.scrobble(event('movie'));
+    expect(deps.calls).toHaveLength(2);
+    const refresh = callAt(deps.calls, 0);
+    expect(new URL(refresh.url).pathname).toBe('/oauth2/token');
+    const form = new URLSearchParams(String(refresh.init.body));
+    expect(form.get('grant_type')).toBe('refresh_token');
+    expect(form.get('refresh_token')).toBe('simkl_rt_old');
+    expect(store.get('backends:simkl')).toMatchObject({
+      accessToken: 'simkl_at_new',
+      refreshToken: 'simkl_rt_new',
+      expiresAt: deps.nowImpl() + 604800000,
+    });
+    expect(new Headers(callAt(deps.calls, 1).init.headers).get('authorization')).toBe(
+      'Bearer simkl_at_new',
+    );
+  });
+
+  it('revokes a V2 token on explicit disconnect', async () => {
+    const deps = makeDeps([jsonResponse(200, {})]);
+    store.set('backends:simkl', {
+      accessToken: 'simkl_at_fixture',
+      refreshToken: 'simkl_rt_fixture',
+    });
+    await createSimkl(deps).disconnect();
+    expect(deps.calls).toHaveLength(1);
+    const revoke = callAt(deps.calls, 0);
+    expect(new URL(revoke.url).pathname).toBe('/oauth2/revoke');
+    expect(revoke.init.method).toBe('POST');
+    expect(['simkl_at_fixture', 'simkl_rt_fixture']).toContain(
+      new URLSearchParams(String(revoke.init.body)).get('token'),
+    );
+    expect(store.has('backends:simkl')).toBe(false);
+  });
+
+  it('uses q and maps the documented simkl_id search response', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, [
+        { ids: { simkl_id: 42 }, title: 'Fixture', year: 2020, endpoint_type: 'anime' },
+      ]),
+    ]);
+    const results = await createSimkl(deps).search('Fixture', 'anime');
+    const call = callAt(deps.calls, 0);
+    const url = new URL(call.url);
+    expect(url.pathname).toBe('/search/anime');
+    expect(url.searchParams.get('q')).toBe('Fixture');
+    expect(url.searchParams.has('query')).toBe(false);
+    expect(results[0]?.ids.simkl).toBe(42);
+  });
+
+  it('does not attach a JSON content type or override browser User-Agent on GET', async () => {
+    const deps = makeDeps([jsonResponse(200, [])]);
+    await createSimkl(deps).search('Fixture', 'movie');
+    const headers = new Headers(callAt(deps.calls, 0).init.headers);
+    expect(headers.has('content-type')).toBe(false);
+    expect(headers.has('user-agent')).toBe(false);
+  });
+
+  it('authenticates history with the stored token and identifies the app', async () => {
+    const deps = makeDeps([jsonResponse(200, { added: { movies: 1 } })]);
+    store.set('backends:simkl', { accessToken: 'simkl_at_fixture' });
+    await createSimkl(deps).scrobble(event('movie'));
+    const call = callAt(deps.calls, 0);
+    const headers = new Headers(call.init.headers);
+    expect(headers.get('authorization')).toBe('Bearer simkl_at_fixture');
+    expect(headers.get('simkl-api-key') ?? new URL(call.url).searchParams.get('client_id')).toBe(
+      'REPLACE_ME',
+    );
+  });
+
+  it('uses the native anime episode envelope for a MAL identity', async () => {
+    const deps = makeDeps([jsonResponse(200, { added: { episodes: 1 } })]);
+    store.set('backends:simkl', { accessToken: 'simkl_at_fixture' });
+    const e = event('show');
+    e.state.kind = 'anime';
+    e.state.episode = 4;
+    e.resolved = { ...e.resolved!, kind: 'anime', ids: { mal: 25777 } };
+    await createSimkl(deps).scrobble(e);
+    const body = JSON.parse(String(callAt(deps.calls, 0).init.body));
+    expect(body.movies).toBeUndefined();
+    expect(body.anime).toMatchObject([{ ids: { mal: 25777 }, episodes: [{ number: 4 }] }]);
+  });
+
+  it('uses mapped show coordinates for anime identified by TMDB', async () => {
+    const deps = makeDeps([jsonResponse(200, { added: { episodes: 1 } })]);
+    store.set('backends:simkl', { accessToken: 'simkl_at_fixture' });
+    const e = event('show');
+    e.state.kind = 'anime';
+    e.state.season = 2;
+    e.state.episode = 4;
+    e.resolved = { ...e.resolved!, kind: 'anime', ids: { tmdb: 1429 } };
+    await createSimkl(deps).scrobble(e);
+    const body = JSON.parse(String(callAt(deps.calls, 0).init.body));
+    expect(body.movies).toBeUndefined();
+    expect(body.shows).toMatchObject([
+      {
+        ids: { tmdb: 1429 },
+        use_tvdb_anime_seasons: true,
+        seasons: [{ number: 2, episodes: [{ number: 4 }] }],
+      },
+    ]);
+  });
+
+  it('preserves credentials and Retry-After on a daily quota refusal', async () => {
+    const credentials = { accessToken: 'simkl_at_fixture', refreshToken: 'simkl_rt_fixture' };
+    store.set('backends:simkl', credentials);
+    const deps = makeDeps([
+      jsonResponse(429, { error: 'user_limit_exceeded' }, { 'Retry-After': '120' }),
+    ]);
+    await expect(createSimkl(deps).scrobble(event('movie'))).rejects.toMatchObject({
+      status: 429,
+      retryAfter: 120,
+      authFailed: false,
+    });
+    expect(store.get('backends:simkl')).toEqual(credentials);
+  });
+
+  it('classifies a terminal 401 as an authentication failure', async () => {
+    store.set('backends:simkl', { accessToken: 'simkl_at_expired' });
+    const deps = makeDeps([jsonResponse(401, { error: 'invalid_token' })]);
+    await expect(createSimkl(deps).scrobble(event('movie'))).rejects.toMatchObject({
+      status: 401,
+      authFailed: true,
+    });
+  });
+});
+
+describe('Simkl token concurrency (contract-shape verification)', () => {
+  it('uses a single refresh across separate adapter instances and then the rotated token', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, {
+        access_token: 'at_rotated',
+        refresh_token: 'rt_rotated',
+        expires_in: 604800,
+      }),
+      jsonResponse(200, []),
+      jsonResponse(200, []),
+    ]);
+    store.set('backends:simkl', {
+      accessToken: 'at_old',
+      refreshToken: 'rt_old',
+      expiresAt: deps.nowImpl() - 1,
+    });
+    await Promise.all([
+      createSimkl(deps).search('Fixture A', 'movie'),
+      createSimkl(deps).search('Fixture B', 'movie'),
+    ]);
+    expect(
+      deps.calls.filter((call) => new URL(call.url).pathname === '/oauth2/token'),
+    ).toHaveLength(1);
+    expect(
+      deps.calls.slice(1).map((call) => new Headers(call.init.headers).get('authorization')),
+    ).toEqual(['Bearer at_rotated', 'Bearer at_rotated']);
+    expect(store.get('backends:simkl')).toMatchObject({ refreshToken: 'rt_rotated' });
+    for (const call of deps.calls) {
+      expect(call.init.redirect).toBe('error');
+      expect(call.init.credentials).toBe('omit');
+      expect(call.init.signal).toBeInstanceOf(AbortSignal);
+    }
+  });
+});
+
+describe('Simkl history acknowledgement contract', () => {
+  it.each([{}, { added: { movies: 0 } }])(
+    'does not acknowledge an ambiguous 2xx body %j',
+    async (receipt) => {
+      store.set('backends:simkl', { accessToken: 'fixture' });
+      const deps = makeDeps([jsonResponse(201, receipt)]);
+      await expect(createSimkl(deps).scrobble(event('movie'))).rejects.toThrow(/unconfirmed/i);
+    },
+  );
+
+  it('rejects an explicit unmatched movie but accepts a documented no-op', async () => {
+    store.set('backends:simkl', { accessToken: 'fixture' });
+    const missing = makeDeps([
+      jsonResponse(201, {
+        added: { movies: 0 },
+        not_found: { movies: [{}], shows: [], episodes: [] },
+      }),
+    ]);
+    await expect(createSimkl(missing).scrobble(event('movie'))).rejects.toMatchObject({
+      status: 400,
+    });
+    const noop = makeDeps([
+      jsonResponse(201, {
+        added: { movies: 0 },
+        not_found: { movies: [], shows: [], episodes: [] },
+      }),
+    ]);
+    await expect(createSimkl(noop).scrobble(event('movie'))).resolves.toBeUndefined();
   });
 });

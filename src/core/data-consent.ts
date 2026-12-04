@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { fetchWithTimeout, fetchJsonWithTimeout } from './net';
 
 export type ConsentFeature = 'tracker' | 'llm' | 'webhook';
 type ConsentRequest = { data_collection: string[] };
@@ -64,6 +65,14 @@ export async function requireDataConsent(feature: ConsentFeature): Promise<void>
   if (!(await hasDataConsent(feature))) throw new ConsentRequiredError();
 }
 
+/** Only raised when an active delivery has affirmative proof that no media write started. */
+export class BeforeMediaMutationError extends Error {
+  constructor(cause: unknown) {
+    super('Request failed before media mutation', { cause });
+    this.name = 'BeforeMediaMutationError';
+  }
+}
+
 /** Recheck grants for each outbound request, including refreshes and device polling. */
 export function consentFetch(
   feature: ConsentFeature,
@@ -72,21 +81,38 @@ export function consentFetch(
   // Track potentially mutating calls within this adapter instance. Concurrent requests
   // can make the result more conservative, never erase evidence of a dispatch.
   const attempts = new Set<{ mutationDispatched: boolean }>();
-  const send = async (url: string | URL, init?: RequestInit): Promise<Response> => {
+  async function dispatch<T>(
+    init: RequestInit | undefined,
+    preflight: boolean,
+    perform: () => Promise<T>,
+  ): Promise<T> {
     if (!(await hasDataConsent(feature))) {
       const beforeMutation =
         attempts.size === 1 && [...attempts].every((a) => !a.mutationDispatched);
       throw new ConsentRequiredError(beforeMutation);
     }
     const method = (init?.method ?? 'GET').toUpperCase();
-    // Treat POST-based preflight (including GraphQL and token refresh) conservatively
-    // until adapter-specific contracts can distinguish it from media mutation.
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const readOnly = preflight || ['GET', 'HEAD', 'OPTIONS'].includes(method);
+    if (!readOnly) {
       for (const attempt of attempts) attempt.mutationDispatched = true;
     }
-    return transport(url, init);
-  };
+    try {
+      return await perform();
+    } catch (error) {
+      if (readOnly && attempts.size === 1 && [...attempts].every((a) => !a.mutationDispatched)) {
+        throw new BeforeMediaMutationError(error);
+      }
+      throw error;
+    }
+  }
+  const send = (url: string | URL, init?: RequestInit) =>
+    dispatch(init, false, () => fetchWithTimeout(transport, url, init));
   return Object.assign(send, {
+    /** Explicit token exchange/refresh preflight: never a media mutation. */
+    preflight: (url: string | URL, init?: RequestInit) =>
+      dispatch(init, true, () => fetchWithTimeout(transport, url, init)),
+    json: (url: string | URL, init?: RequestInit, preflight = false) =>
+      dispatch(init, preflight, () => fetchJsonWithTimeout(transport, url, init)),
     async withDelivery<T>(work: () => Promise<T>): Promise<T> {
       const attempt = { mutationDispatched: false };
       attempts.add(attempt);
