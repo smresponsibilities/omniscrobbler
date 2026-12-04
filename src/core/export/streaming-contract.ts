@@ -91,18 +91,12 @@ export interface StreamingAnalytics {
 
 /** The implementation is deliberately absent at the red-first checkpoint. */
 export interface StreamingImplementation {
-  streamOccurrences(
-    database: LedgerDatabase,
-    options?: StreamOptions,
-  ): AsyncIterable<StreamRecord>;
+  streamOccurrences(database: LedgerDatabase, options?: StreamOptions): AsyncIterable<StreamRecord>;
   exportHistory(
     database: LedgerDatabase,
     format: StreamFormat,
     sink: ExportSink,
     options?: StreamOptions,
   ): Promise<StreamManifest>;
-  analyzeHistory(
-    database: LedgerDatabase,
-    options: AnalyticsOptions,
-  ): Promise<StreamingAnalytics>;
+  analyzeHistory(database: LedgerDatabase, options: AnalyticsOptions): Promise<StreamingAnalytics>;
 }

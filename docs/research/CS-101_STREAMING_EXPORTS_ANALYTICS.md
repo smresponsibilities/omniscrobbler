@@ -1,6 +1,6 @@
 # CS-101: Unbounded cursor-streamed exports and analytics
 
-Status: red-first contract, acceptance suite and specification only. No production implementation or UI changes.
+Status: Slice 1 reader, filters and encoders implemented; exact-head CI pending. Analytics and UI integration remain unimplemented.
 
 Base: [CS-100 squash](https://github.com/smresponsibilities/OmniScrobbler/commit/c41639bb64dd12194587ad9acebe106939d275fc). E3 automated acceptance: 1,238 tests, Chromium 5/5, Firefox 2/2, Trakt 3/3. CS-102 inspector/uncertain triage, CS-103 store builds/privacy and the manual E4 release gates remain separate.
 
@@ -36,3 +36,11 @@ Aggregate in one cursor pass without retaining occurrence arrays. Total and medi
 4. Preserve CS-102/103 and manual E4 obligations. Firefox interrupted-mutation/Accounts parity and broader reading/self-hosted fixtures remain open browser-boundary work. No live provider requests or store publication in CS-101 red-first.
 
 The new suite intentionally imports a future streaming.ts via Vite glob. Initial red confirms the missing entrypoint, not production behavior. No existing production files or baseline tests change in this checkpoint.
+
+## Slice 1 checkpoint
+
+The original red-first HEAD `3fba585d872646e5578b0c5c411dab099eb3cc0c` passed all 1,238 existing tests, Oxlint (0 errors, 3 existing warnings) and type checking (0 errors/warnings); all 44 new tests failed at the deliberately missing streaming.ts entrypoint. [Independent evidence](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47389451123). [Permanent CI](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47389450776) stopped at Prettier; both exact formatter hunks were reconstructed and verified against the runner's Git blob hashes, with no assertion changes. [Browser journeys](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47389451347) passed Chromium 5/5 and Firefox 2/2. [Trakt](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47389451052) passed 3/3.
+
+The reader uses bounded ascending compound-index pages, readonly per-occurrence evidence cursors (primary receipts, CS-100 archived receipts and queue jobs), an inclusive date range with an array upper key, and the migration/revision fence. The account generation is internal to filtering and distinct delivery identities. Encoders project only explicit portable fields, sanitize text using numeric Unicode code-point checks, and await each sink write. The core reader and writer necessarily include cancellation checks, failure cleanup and a final revision check because the same entrypoints serve both acceptance groups. They never publish a known incomplete export just to keep a prescribed number of red tests. The planned 32-test reader/filter/encoder scope therefore overlaps cancellation tests; actual passing/red counts must come from CI, not from an assumed 32/12 split. Analytics explicitly throws an unimplemented error; a rejection-only analytics test may pass for that reason and is not behavioral cancellation certification.
+
+No production caller or UI has migrated yet. The old export/statistics limits and separate import safeguards remain unchanged. Browser-specific staged download, actual export and Stats UI journeys, and exact local analytics remain Slice 2 work. No test assertions, baseline tests, schema or master changes.

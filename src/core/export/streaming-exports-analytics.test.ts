@@ -535,10 +535,12 @@ describe('CS-101 cancellation and staged publication', () => {
   it('aborts an iterator mid-stream and releases the ledger for subsequent writes', async () => {
     await seed([occurrence('a'), occurrence('b')]);
     const controller = new AbortController();
-    const iterator = implementation().streamOccurrences(database, {
-      pageSize: 1,
-      signal: controller.signal,
-    })[Symbol.asyncIterator]();
+    const iterator = implementation()
+      .streamOccurrences(database, {
+        pageSize: 1,
+        signal: controller.signal,
+      })
+      [Symbol.asyncIterator]();
     try {
       expect((await iterator.next()).done).toBe(false);
       controller.abort();
