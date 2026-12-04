@@ -79,10 +79,8 @@ describe('DEF-014 durable occurrence capture', () => {
     const a = { tabId: 11, candidates: [] };
     const b = { tabId: 12, candidates: [] };
     for (let i = 1; i <= 9; i++) {
-      await Promise.all([
-        handleHeartbeat(beat('Fixture Film', i / 10), a),
-        handleHeartbeat(beat('Fixture Film', i / 10), b),
-      ]);
+      const state = beat('Fixture Film', i / 10);
+      await Promise.all([handleHeartbeat(state, a), handleHeartbeat({ ...state }, b)]);
     }
     const rows = history();
     expect(rows).toHaveLength(2);
@@ -92,13 +90,16 @@ describe('DEF-014 durable occurrence capture', () => {
 
   it('uses distinct UUIDv7 occurrence IDs for a same-day rewatch', async () => {
     await watch('Fixture Film', 11);
-    await handleHeartbeat(beat('Intermission', 0.1), { candidates: [] });
+    const context = { tabId: 11, candidates: [] };
+    await handleHeartbeat(beat('Intermission', 0.1), context);
     await watch('Fixture Film', 11);
     const rows = history().filter((row) => row.state.rawTitle === 'Fixture Film');
     expect(rows).toHaveLength(2);
     expect(new Set(rows.map((row) => row.id)).size).toBe(2);
     for (const row of rows) {
-      expect(row.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+      expect(row.id).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+      );
     }
   });
 
