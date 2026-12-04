@@ -291,3 +291,33 @@ describe('scrobble', () => {
     expect(deps.calls).toHaveLength(1);
   });
 });
+
+describe('DEF-022 AniList contract-shape verification (mocked transport)', () => {
+  it('checks the live list progress before any mutation', async () => {
+    store.set('backends:anilist', { accessToken: 'fixture' });
+    const deps = makeDeps([
+      jsonResponse(200, { data: { Media: { mediaListEntry: { progress: 12, status: 'CURRENT' } } } }),
+    ]);
+    await createAnilist(deps).scrobble(event(21, 3));
+    expect(deps.calls).toHaveLength(1);
+    const body = JSON.parse(String(callAt(deps.calls, 0).init.body));
+    expect(body.query).toContain('mediaListEntry');
+    expect(body.query).not.toContain('SaveMediaListEntry');
+  });
+
+  it('clears account-local progress on disconnect', async () => {
+    store.set('backends:anilist', { accessToken: 'fixture' });
+    store.set('backends:anilist:progress', { 21: 99 });
+    await createAnilist().disconnect();
+    expect(store.has('backends:anilist:progress')).toBe(false);
+  });
+
+  it('never fabricates an episode from a completion percentage', async () => {
+    store.set('backends:anilist', { accessToken: 'fixture' });
+    const e = event(21, 12);
+    delete e.state.episode;
+    const deps = makeDeps([jsonResponse(200, FIXTURES.saveEntry)]);
+    await expect(createAnilist(deps).scrobble(e)).rejects.toMatchObject({ status: 400 });
+    expect(deps.calls).toHaveLength(0);
+  });
+});

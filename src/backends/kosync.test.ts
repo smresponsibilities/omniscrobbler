@@ -147,3 +147,54 @@ it('allows an explicitly configured local KOSync server without following redire
     expect.objectContaining({ redirect: 'error', credentials: 'omit' }),
   );
 });
+
+describe('DEF-022 KOReader contract-shape verification (mocked transport)', () => {
+  const digest = '0123456789abcdef0123456789abcdef';
+  const url = 'https://example.com/books/three-body-problem';
+
+  beforeEach(() => {
+    store.clear();
+    store.set(KOSYNC_CONFIG_KEY, {
+      url: 'https://sync.koreader.rocks',
+      username: 'fixture',
+      userkey: '0123456789abcdef0123456789abcdef',
+      documentMappings: { [url]: { digest, positions: { 'chapter:14': '56' } } },
+    });
+  });
+
+  it('uses the actual mapped digest and reads remote progress before PUT', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const transport = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(JSON.stringify({ document: digest, percentage: 0.3 }), { status: 200 });
+    });
+    await createKOSync({ fetchImpl: transport }).scrobble(fakeEvent());
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.url).toBe('https://sync.koreader.rocks/syncs/progress/' + digest);
+    expect(calls[0]?.init.method ?? 'GET').toBe('GET');
+    expect(new Headers(calls[0]?.init.headers).get('accept')).toBe('application/vnd.koreader.v1+json');
+    expect(calls[1]?.init.method).toBe('PUT');
+    expect(JSON.parse(String(calls[1]?.init.body))).toMatchObject({ document: digest, progress: '56' });
+  });
+
+  it('does not regress remote reading progress', async () => {
+    const transport = vi.fn(async () =>
+      new Response(JSON.stringify({ document: digest, percentage: 0.95 }), { status: 200 }),
+    );
+    await createKOSync({ fetchImpl: transport }).scrobble(fakeEvent());
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not invent a document identity from a title when mapping is absent', async () => {
+    store.set(KOSYNC_CONFIG_KEY, {
+      url: 'https://sync.koreader.rocks',
+      username: 'fixture',
+      userkey: '0123456789abcdef0123456789abcdef',
+    });
+    const transport = vi.fn(async () => new Response('{}', { status: 200 }));
+    await expect(createKOSync({ fetchImpl: transport }).scrobble(fakeEvent())).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(transport).not.toHaveBeenCalled();
+  });
+});

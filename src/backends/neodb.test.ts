@@ -145,3 +145,42 @@ it('rejects unsafe legacy NeoDB endpoints before every request', async () => {
   await expect(backend.exchangeCode(instanceUrl, 'fixture')).rejects.toThrow();
   expect(deps.calls).toHaveLength(0);
 });
+
+describe('DEF-022 NeoDB contract-shape verification (mocked transport)', () => {
+  it('uses item-addressed shelf writes and preserves existing metadata and visibility', async () => {
+    const id = '01234567-89ab-4def-8123-456789abcdef';
+    storageStore.set('backends:neodb', {
+      instanceUrl: 'https://CUSTOM.neodb/',
+      accessToken: 'fixture',
+    });
+    const deps = makeDeps([
+      jsonResponse(200, { shelf_type: 'progress', visibility: 2, rating_grade: 8, comment_text: 'Keep', tags: ['Keep'] }),
+      jsonResponse(200, { message: 'OK' }),
+    ]);
+    await createNeoDB(deps).scrobble(makeEvent('https://custom.neodb|' + id));
+    expect(deps.calls).toHaveLength(2);
+    const read = callAt(deps.calls, 0);
+    const write = callAt(deps.calls, 1);
+    expect(read.url).toBe('https://custom.neodb/api/me/shelf/item/' + id);
+    expect(read.init.method ?? 'GET').toBe('GET');
+    expect(write.url).toBe(read.url);
+    expect(write.init.method).toBe('POST');
+    expect(JSON.parse(String(write.init.body))).toMatchObject({
+      shelf_type: 'complete',
+      visibility: 2,
+      rating_grade: 8,
+      comment_text: 'Keep',
+      tags: ['Keep'],
+    });
+  });
+
+  it('does not execute the insecure OOB code exchange when PKCE is unverified', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, { client_id: 'fixture', client_secret: 'fixture' }),
+      jsonResponse(200, { access_token: 'fixture' }),
+    ]);
+    await expect(createNeoDB(deps).exchangeCode('https://custom.neodb/', 'legacy-code')).rejects.toThrow();
+    expect(deps.calls).toHaveLength(0);
+    expect(storageStore.has('backends:neodb')).toBe(false);
+  });
+});

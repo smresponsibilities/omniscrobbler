@@ -133,3 +133,20 @@ describe('kitsu backend', () => {
     });
   });
 });
+
+describe('DEF-022 Kitsu unsupported authorization boundary (contract-shape verification)', () => {
+  it('does not treat a legacy password-grant token as a supported connection', async () => {
+    const deps = makeDeps([]);
+    storageStore.set('backends:kitsu', { accessToken: 'old', expiresAt: deps.nowImpl() + 10000 });
+    expect(await createKitsu(deps).isConnected()).toBe(false);
+    expect(deps.calls).toHaveLength(0);
+  });
+
+  it('never transmits a delivery with legacy credentials after the integration is disabled', async () => {
+    const deps = makeDeps([jsonResponse(200, { data: { id: '42' } })]);
+    storageStore.set('backends:kitsu', { accessToken: 'old', expiresAt: deps.nowImpl() + 10000 });
+    const backend = createKitsu(deps);
+    await expect(backend.scrobble(makeEvent('anime', '42', 1, 12))).rejects.toThrow();
+    expect(deps.calls).toHaveLength(0);
+  });
+});
