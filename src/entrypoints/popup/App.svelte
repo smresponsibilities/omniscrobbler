@@ -4,7 +4,13 @@ import { onMount } from 'svelte';
 import { connectedBackends } from '../../backends';
 import { correctHistoryEntry } from '../../core/history';
 import { get, onLocalChange, set } from '../../core/storage';
-import { cancelEvent, hasTakenDelivery, queueSummary, queuedEvents, type QueueSummary } from '../../core/queue';
+import {
+  cancelEvent,
+  hasTakenDelivery,
+  queueSummary,
+  queuedEvents,
+  type QueueSummary,
+} from '../../core/queue';
 import { disableSite, enableSite, originPattern, trackedSites } from '../../core/site-toggle';
 import { connectorLabel } from '../../ui/connector-groups';
 import { matchPattern } from '../../connectors';

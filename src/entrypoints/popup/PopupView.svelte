@@ -254,12 +254,13 @@ function rowMeta(event: ScrobbleEvent): string {
           </button>
         </div>
         {#if (queue.uncertain ?? 0) > 0}
-          <p class="muted">{queue.uncertain} event(s) have an uncertain delivery outcome. Check History before retrying.</p>
+          <p class="muted">
+            {queue.uncertain} event(s) have an uncertain delivery outcome. Check History before retrying.
+          </p>
         {/if}
         {#if queue.failed > 0}
           <p class="alert danger" role="alert">
-            {queue.failed} event{queue.failed === 1 ? '' : 's'} need attention. Check the accounts
-            page.
+            {queue.failed} event{queue.failed === 1 ? '' : 's'} need attention. Check the accounts page.
           </p>
         {:else if queue.pending > 0}
           <p class="muted">

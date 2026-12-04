@@ -273,15 +273,22 @@ export function createPageToast(doc: Document): PageToast {
       }
       const finish = (accepted: boolean) => {
         if (currentOpts !== opts) return;
-        if (cardEl) cardEl.setAttribute('data-state', accepted ? 'cancelled' : 'cancel-unavailable');
-        if (eyebrowEl) eyebrowEl.textContent = accepted ? statusLabel('cancelled') : 'Cancellation not confirmed';
+        if (cardEl)
+          cardEl.setAttribute('data-state', accepted ? 'cancelled' : 'cancel-unavailable');
+        if (eyebrowEl)
+          eyebrowEl.textContent = accepted
+            ? statusLabel('cancelled')
+            : 'Cancellation not confirmed';
         timer = setTimeout(() => hide(), 2500);
       };
       try {
         const result = opts.onCancel();
         if (result instanceof Promise) {
           if (eyebrowEl) eyebrowEl.textContent = 'Cancelling…';
-          void result.then((accepted) => finish(accepted !== false), () => finish(false));
+          void result.then(
+            (accepted) => finish(accepted !== false),
+            () => finish(false),
+          );
         } else {
           finish(result !== false);
         }
@@ -366,8 +373,10 @@ export function createPageToast(doc: Document): PageToast {
     );
 
     cardEl.setAttribute('data-state', opts.mode);
-    const remaining = opts.undoUntil === undefined ? 15_000 : Math.max(0, opts.undoUntil - Date.now());
-    cancelBtn.style.display = opts.mode === 'scrobbling' && remaining === 0 ? 'none' : 'inline-block';
+    const remaining =
+      opts.undoUntil === undefined ? 15_000 : Math.max(0, opts.undoUntil - Date.now());
+    cancelBtn.style.display =
+      opts.mode === 'scrobbling' && remaining === 0 ? 'none' : 'inline-block';
 
     if (opts.mode === 'scrobbling' && remaining > 0) {
       countdownEl.setAttribute('data-countdown', 'active');

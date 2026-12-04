@@ -15,27 +15,30 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let timerAt = Infinity;
 async function scheduleUndoDrain(): Promise<void> {
   await withStorageLock('undo-alarm', async () => {
-  const deadlines = (await queuedEvents())
-    .filter((event) => event.status === 'queued' && (event.undoUntil ?? 0) > Date.now())
-    .map((event) => event.undoUntil!);
-  if (!deadlines.length) return;
-  const earliest = Math.min(...deadlines);
-  const now = Date.now();
-  const when = Math.max(earliest + 250, now + 30_000);
-  const existing = await browser.alarms.get(UNDO_ALARM);
-  if (!existing || existing.scheduledTime > when) {
-    await browser.alarms.create(UNDO_ALARM, { when });
-  }
-  const fastAt = Math.max(now, earliest) + 250;
-  if (fastAt < timerAt) {
-    if (timer !== undefined) clearTimeout(timer);
-    timerAt = fastAt;
-    timer = setTimeout(() => {
-      timer = undefined;
-      timerAt = Infinity;
-      void drainQueue();
-    }, Math.max(0, fastAt - Date.now()));
-  }
+    const deadlines = (await queuedEvents())
+      .filter((event) => event.status === 'queued' && (event.undoUntil ?? 0) > Date.now())
+      .map((event) => event.undoUntil!);
+    if (!deadlines.length) return;
+    const earliest = Math.min(...deadlines);
+    const now = Date.now();
+    const when = Math.max(earliest + 250, now + 30_000);
+    const existing = await browser.alarms.get(UNDO_ALARM);
+    if (!existing || existing.scheduledTime > when) {
+      await browser.alarms.create(UNDO_ALARM, { when });
+    }
+    const fastAt = Math.max(now, earliest) + 250;
+    if (fastAt < timerAt) {
+      if (timer !== undefined) clearTimeout(timer);
+      timerAt = fastAt;
+      timer = setTimeout(
+        () => {
+          timer = undefined;
+          timerAt = Infinity;
+          void drainQueue();
+        },
+        Math.max(0, fastAt - Date.now()),
+      );
+    }
   });
 }
 

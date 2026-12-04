@@ -127,7 +127,9 @@ describe('persisted undo state', () => {
       const toast = createPageToast(doc);
       toast.show({ mode: 'scrobbling', title: 'Fixture', undoUntil: 6000, onCancel: () => true });
       const root = rootOf(doc).root;
-      expect((root.querySelector('.countdown') as HTMLElement).style.animationDuration).toBe('5000ms');
+      expect((root.querySelector('.countdown') as HTMLElement).style.animationDuration).toBe(
+        '5000ms',
+      );
       toast.show({ mode: 'scrobbling', title: 'Fixture', undoUntil: 1000, onCancel: () => false });
       expect((root.querySelector('.cancel') as HTMLElement).style.display).toBe('none');
       expect(root.querySelector('.countdown')?.getAttribute('data-countdown')).toBe('idle');
@@ -143,7 +145,9 @@ describe('persisted undo state', () => {
     toast.show({ mode: 'scrobbling', title: 'Fixture', onCancel: async () => false });
     click(rootOf(doc).root.querySelector('.cancel'), doc);
     await Promise.resolve();
-    expect(rootOf(doc).root.querySelector('[role="status"]')?.textContent).toContain('Cancellation not confirmed');
+    expect(rootOf(doc).root.querySelector('[role="status"]')?.textContent).toContain(
+      'Cancellation not confirmed',
+    );
     toast.hide();
   });
 });

@@ -30,8 +30,13 @@ function backend(id: string) {
   const send = vi.fn<Backend['scrobble']>().mockResolvedValue(undefined);
   const disconnect = vi.fn(async () => {});
   const adapter: Backend = {
-    id, supports: ['movie'], isConnected: async () => true, connect: async () => {},
-    disconnect, search: async () => [], scrobble: send,
+    id,
+    supports: ['movie'],
+    isConnected: async () => true,
+    connect: async () => {},
+    disconnect,
+    search: async () => [],
+    scrobble: send,
   };
   return { adapter, send, disconnect };
 }
@@ -40,14 +45,16 @@ function seed(...events: ScrobbleEvent[]) {
   store.set('history', structuredClone(events));
 }
 async function queued(id = 'one') {
-  return (await get('queue'))?.find(e => e.id === id);
+  return (await get('queue'))?.find((e) => e.id === id);
 }
 async function history(id = 'one') {
-  return (await get('history'))?.find(e => e.id === id);
+  return (await get('history'))?.find((e) => e.id === id);
 }
 function deferred() {
   let resolve!: () => void;
-  const promise = new Promise<void>(done => { resolve = done; });
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 
@@ -61,10 +68,14 @@ beforeEach(() => {
 describe('CS-094 durable delivery', () => {
   it('persists partial success when another destination already failed', async () => {
     seed(event('one', { delivered: { b: 'failed' } }));
-    const a = backend('a'), b = backend('b');
+    const a = backend('a'),
+      b = backend('b');
     await drain([a.adapter, b.adapter], NOW);
     expect(await queued()).toMatchObject({ status: 'failed', delivered: { a: 'ok', b: 'failed' } });
-    expect(await history()).toMatchObject({ status: 'failed', delivered: { a: 'ok', b: 'failed' } });
+    expect(await history()).toMatchObject({
+      status: 'failed',
+      delivered: { a: 'ok', b: 'failed' },
+    });
     await drain([a.adapter, b.adapter], NOW + 600_000);
     expect(a.send).toHaveBeenCalledTimes(1);
     expect(b.send).not.toHaveBeenCalled();
@@ -73,7 +84,8 @@ describe('CS-094 durable delivery', () => {
   it('claims before dispatch and refuses overlapping drains', async () => {
     seed(event());
     const a = backend('a');
-    const started = deferred(), release = deferred();
+    const started = deferred(),
+      release = deferred();
     a.send.mockImplementation(async () => {
       started.resolve();
       await release.promise;
@@ -101,22 +113,26 @@ describe('CS-094 durable delivery', () => {
     expect(a.send).not.toHaveBeenCalled();
   });
 
-  it.each([new DOMException('timeout', 'AbortError'), new TypeError('transport drop'), new HttpError(504, 'gateway timeout')])(
-    'holds unknown outcome %s without an automatic retry', async (error) => {
-      seed(event());
-      const a = backend('a');
-      a.send.mockRejectedValueOnce(error);
-      await drain([a.adapter], NOW);
-      expect(await history()).toMatchObject({ status: 'failed', delivered: { a: 'uncertain' } });
-      await drain([a.adapter], NOW + 600_000, { force: true });
-      expect(a.send).toHaveBeenCalledTimes(1);
-    },
-  );
+  it.each([
+    new DOMException('timeout', 'AbortError'),
+    new TypeError('transport drop'),
+    new HttpError(504, 'gateway timeout'),
+  ])('holds unknown outcome %s without an automatic retry', async (error) => {
+    seed(event());
+    const a = backend('a');
+    a.send.mockRejectedValueOnce(error);
+    await drain([a.adapter], NOW);
+    expect(await history()).toMatchObject({ status: 'failed', delivered: { a: 'uncertain' } });
+    await drain([a.adapter], NOW + 600_000, { force: true });
+    expect(a.send).toHaveBeenCalledTimes(1);
+  });
 
   it('repairs a failed history projection without repeating an accepted request', async () => {
     seed(event());
     const a = backend('a');
-    a.send.mockImplementationOnce(async () => { fault.history = true; });
+    a.send.mockImplementationOnce(async () => {
+      fault.history = true;
+    });
     await expect(drain([a.adapter], NOW)).rejects.toThrow();
     fault.history = false;
     await drain([a.adapter], NOW + 60_000);
@@ -126,23 +142,34 @@ describe('CS-094 durable delivery', () => {
 
   it('does not disconnect on a generic 403 and settles 401 immediately', async () => {
     seed(event());
-    const a = backend('a'), b = backend('b');
+    const a = backend('a'),
+      b = backend('b');
     a.send.mockRejectedValueOnce(new HttpError(403, 'request_exceeds_capacity', 120));
     b.send.mockRejectedValueOnce(new HttpError(401, 'expired'));
     await drain([a.adapter, b.adapter], NOW);
     expect(a.disconnect).not.toHaveBeenCalled();
     expect(b.disconnect).toHaveBeenCalledTimes(1);
-    expect(await queued()).toMatchObject({ delivered: { b: 'failed' }, nextAttemptAt: NOW + 120_000 });
+    expect(await queued()).toMatchObject({
+      delivered: { b: 'failed' },
+      nextAttemptAt: NOW + 120_000,
+    });
     await drain([a.adapter], NOW + 120_000);
-    expect(await history()).toMatchObject({ status: 'failed', delivered: { a: 'ok', b: 'failed' } });
+    expect(await history()).toMatchObject({
+      status: 'failed',
+      delivered: { a: 'ok', b: 'failed' },
+    });
   });
 
   it('settles a single auth failure and retries only the missing receipt', async () => {
     seed(event('one', { delivered: { a: 'ok' } }));
-    const a = backend('a'), b = backend('b');
+    const a = backend('a'),
+      b = backend('b');
     b.send.mockRejectedValueOnce(new HttpError(401, 'expired'));
     await drain([a.adapter, b.adapter], NOW);
-    expect(await history()).toMatchObject({ status: 'failed', delivered: { a: 'ok', b: 'failed' } });
+    expect(await history()).toMatchObject({
+      status: 'failed',
+      delivered: { a: 'ok', b: 'failed' },
+    });
     expect(await retryEvent('one')).toBe(true);
     await drain([a.adapter, b.adapter], NOW + 1000);
     expect(a.send).not.toHaveBeenCalled();
@@ -263,8 +290,11 @@ describe('CS-094 undo and deletion', () => {
 
   it('deletion during A prevents B and does not resurrect history', async () => {
     seed(event());
-    const a = backend('a'), b = backend('b');
-    a.send.mockImplementationOnce(async () => { await deleteHistoryEntry('one'); });
+    const a = backend('a'),
+      b = backend('b');
+    a.send.mockImplementationOnce(async () => {
+      await deleteHistoryEntry('one');
+    });
     await drain([a.adapter, b.adapter], NOW);
     expect(b.send).not.toHaveBeenCalled();
     expect(await queued()).toBeUndefined();
@@ -284,7 +314,9 @@ describe('CS-094 undo and deletion', () => {
   it('exports orphan claims as inactive uncertainty, never a live queue', async () => {
     seed(event('one', { delivered: { a: 'inflight', b: 'ok' } }));
     const backup = await exportStore();
-    expect(backup.store.history).toEqual([expect.objectContaining({ delivered: { a: 'uncertain', b: 'ok' } })]);
+    expect(backup.store.history).toEqual([
+      expect.objectContaining({ delivered: { a: 'uncertain', b: 'ok' } }),
+    ]);
     expect(JSON.stringify(backup)).not.toContain('inflight');
     store.clear();
     await importStore(backup);
@@ -298,7 +330,8 @@ describe('CS-094 additional state boundaries', () => {
     seed(event('one', { status: 'failed', delivered: { a: 'ok', b: 'uncertain' } }));
     expect(await retryEvent('one')).toBe(false);
     expect(await retryEvent('one', { acknowledgeUncertain: true })).toBe(true);
-    const a = backend('a'), b = backend('b');
+    const a = backend('a'),
+      b = backend('b');
     await drain([a.adapter, b.adapter], NOW);
     expect(a.send).not.toHaveBeenCalled();
     expect(b.send).toHaveBeenCalledTimes(1);
@@ -306,19 +339,30 @@ describe('CS-094 additional state boundaries', () => {
 
   it('distinguishes explicit auth failure from generic 403 and permanent payload errors', async () => {
     seed(event());
-    const a = backend('a'), b = backend('b');
+    const a = backend('a'),
+      b = backend('b');
     a.send.mockRejectedValueOnce(new HttpError(403, 'revoked', undefined, { authFailed: true }));
     b.send.mockRejectedValueOnce(new HttpError(422, 'invalid payload'));
     await drain([a.adapter, b.adapter], NOW);
     expect(a.disconnect).toHaveBeenCalledTimes(1);
     expect(b.disconnect).not.toHaveBeenCalled();
-    expect(await history()).toMatchObject({ status: 'failed', delivered: { a: 'failed', b: 'failed' } });
+    expect(await history()).toMatchObject({
+      status: 'failed',
+      delivered: { a: 'failed', b: 'failed' },
+    });
   });
 
   it('retains an intended failed destination through explicit retry while disconnected', async () => {
-    seed(event('one', { status: 'failed', destinationIds: ['a', 'b'], delivered: { a: 'ok', b: 'failed' } }));
+    seed(
+      event('one', {
+        status: 'failed',
+        destinationIds: ['a', 'b'],
+        delivered: { a: 'ok', b: 'failed' },
+      }),
+    );
     expect(await retryEvent('one')).toBe(true);
-    const a = backend('a'), b = backend('b');
+    const a = backend('a'),
+      b = backend('b');
     await drain([a.adapter], NOW);
     expect(await queued()).toMatchObject({ status: 'queued', destinationIds: ['a', 'b'] });
     await drain([a.adapter, b.adapter], NOW);

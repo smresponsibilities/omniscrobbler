@@ -166,7 +166,10 @@ function portableEvent(value: unknown): ScrobbleEvent | undefined {
   const delivered: ScrobbleEvent['delivered'] = {};
   if (isRecord(value.delivered)) {
     for (const [key, result] of Object.entries(value.delivered)) {
-      if (/^[a-z][a-z0-9-]{0,63}$/.test(key) && (result === 'ok' || result === 'failed' || result === 'uncertain' || result === 'inflight')) {
+      if (
+        /^[a-z][a-z0-9-]{0,63}$/.test(key) &&
+        (result === 'ok' || result === 'failed' || result === 'uncertain' || result === 'inflight')
+      ) {
         delivered[key] = result === 'inflight' ? 'uncertain' : result;
       }
     }
@@ -204,7 +207,11 @@ function mergePortable(store: Record<string, unknown>) {
       const prior = records.get(event.id);
       if (prior) {
         for (const [backend, result] of Object.entries(prior.delivered)) {
-          if (result === 'ok' || (result === 'uncertain' && event.delivered[backend] !== 'ok') || event.delivered[backend] === undefined) {
+          if (
+            result === 'ok' ||
+            (result === 'uncertain' && event.delivered[backend] !== 'ok') ||
+            event.delivered[backend] === undefined
+          ) {
             event.delivered[backend] = result;
           }
         }

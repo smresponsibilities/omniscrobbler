@@ -185,10 +185,13 @@ export default defineContentScript({
             cancelledKeys.add(key);
             return true;
           }
-          return browser.runtime.sendMessage({ type: 'cancel-scrobble', id }).then((accepted) => {
-            if (accepted === true) cancelledKeys.add(key);
-            return accepted === true;
-          }, () => false);
+          return browser.runtime.sendMessage({ type: 'cancel-scrobble', id }).then(
+            (accepted) => {
+              if (accepted === true) cancelledKeys.add(key);
+              return accepted === true;
+            },
+            () => false,
+          );
         };
 
         const palette = coverPalette(state.kind, state.rawTitle);

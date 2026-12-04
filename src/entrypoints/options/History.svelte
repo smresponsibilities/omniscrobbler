@@ -80,7 +80,13 @@ async function refresh() {
 async function retryOne(id: string) {
   const event = all.find((entry) => entry.id === id);
   const uncertain = event && hasUncertainDelivery(event);
-  if (uncertain && !window.confirm('Delivery may already have succeeded. Retrying can duplicate it. Check the destination first. Retry anyway?')) return;
+  if (
+    uncertain &&
+    !window.confirm(
+      'Delivery may already have succeeded. Retrying can duplicate it. Check the destination first. Retry anyway?',
+    )
+  )
+    return;
   if (!(await retryEvent(id, { acknowledgeUncertain: uncertain === true }))) return;
   // A manual retry should deliver now, not on the next alarm.
   await browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => {});
@@ -138,7 +144,9 @@ onMount(() => {
     </span>
   </div>
 
-  <p class="alert">Deleting stops queued delivery, but cannot undo a request already sent or in progress.</p>
+  <p class="alert">
+    Deleting stops queued delivery, but cannot undo a request already sent or in progress.
+  </p>
 
   <div class="filters">
     <input
