@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   barHeights,
   comparePeriods,
@@ -153,5 +153,26 @@ describe('comparePeriods (CS-076)', () => {
     const resUndef = comparePeriods(evts1, undefined);
     expect(resUndef.previousCount).toBe(0);
     expect(resUndef.delta).toBe(0);
+  });
+});
+
+describe('DEF-027 UTC calendar boundaries', () => {
+  it('produces distinct consecutive month buckets at leap-year March 31', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2024-03-31T12:00:00Z'));
+      const events = [
+        event('January', Date.parse('2024-01-31T12:00:00Z')),
+        event('February', Date.parse('2024-02-29T12:00:00Z')),
+        event('March', Date.parse('2024-03-31T12:00:00Z')),
+      ];
+      expect(monthlyCounts(events, 3)).toEqual([
+        { month: '2024-01', count: 1 },
+        { month: '2024-02', count: 1 },
+        { month: '2024-03', count: 1 },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
