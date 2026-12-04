@@ -183,8 +183,9 @@ describe('DEF-022 KOReader contract-shape verification (mocked transport)', () =
   });
 
   it('does not regress remote reading progress', async () => {
-    const transport = vi.fn(async (_url: string | URL, _init?: RequestInit) =>
-      new Response(JSON.stringify({ document: digest, percentage: 0.95 }), { status: 200 }),
+    const transport = vi.fn(
+      async (_url: string | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ document: digest, percentage: 0.95 }), { status: 200 }),
     );
     await createKOSync({ fetchImpl: transport }).scrobble(fakeEvent());
     expect(transport).toHaveBeenCalledTimes(1);
