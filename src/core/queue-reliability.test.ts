@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Backend, ScrobbleEvent } from '../types';
-import { CANCELLED_ERROR, HttpError, cancelEvent, drain, enqueue, queueSummary, retryEvent } from './queue';
+import {
+  CANCELLED_ERROR,
+  HttpError,
+  cancelEvent,
+  drain,
+  enqueue,
+  queueSummary,
+  retryEvent,
+} from './queue';
 import { clearHistory, correctHistoryEntry, deleteHistoryEntry } from './history';
 import { exportStore, importStore } from './backup';
 import { get } from './storage';
@@ -10,19 +18,33 @@ const { store, fault } = vi.hoisted(() => ({
   fault: { history: false, queue: false },
 }));
 vi.mock('wxt/browser', async () => ({
-  browser: { storage: (await import('../test/fake-storage')).fakeStorage(store, {
-    beforeSet: (entries) => {
-      if (fault.history && 'history' in entries) throw new Error('fixture history write failure');
-      if (fault.queue && 'queue' in entries) throw new Error('fixture queue write failure');
-    },
-  }) },
+  browser: {
+    storage: (await import('../test/fake-storage')).fakeStorage(store, {
+      beforeSet: (entries) => {
+        if (fault.history && 'history' in entries) throw new Error('fixture history write failure');
+        if (fault.queue && 'queue' in entries) throw new Error('fixture queue write failure');
+      },
+    }),
+  },
 }));
 
 const NOW = 1_800_000_000_000;
 function event(id = 'one', extra: Partial<ScrobbleEvent> = {}): ScrobbleEvent {
   return {
-    id, createdAt: NOW, status: 'queued', attempts: 0, delivered: {},
-    state: { connectorId: 'fixture', kind: 'movie', rawTitle: id, url: 'https://example.com/watch', progress: 1, paused: false, capturedAt: NOW },
+    id,
+    createdAt: NOW,
+    status: 'queued',
+    attempts: 0,
+    delivered: {},
+    state: {
+      connectorId: 'fixture',
+      kind: 'movie',
+      rawTitle: id,
+      url: 'https://example.com/watch',
+      progress: 1,
+      paused: false,
+      capturedAt: NOW,
+    },
     ...extra,
   };
 }
@@ -179,7 +201,8 @@ describe('CS-094 durable delivery', () => {
 
   it('keeps retry clocks independent and does not bypass Retry-After with force', async () => {
     seed(event());
-    const a = backend('a'), b = backend('b');
+    const a = backend('a'),
+      b = backend('b');
     a.send.mockRejectedValueOnce(new HttpError(429, 'limited', 600));
     b.send.mockRejectedValueOnce(new HttpError(429, 'limited'));
     await drain([a.adapter, b.adapter], NOW);
@@ -195,7 +218,8 @@ describe('CS-094 durable delivery', () => {
 
   it('does not turn absence of a previously intended destination into success', async () => {
     seed(event());
-    const a = backend('a'), b = backend('b');
+    const a = backend('a'),
+      b = backend('b');
     b.send.mockRejectedValueOnce(new HttpError(429, 'limited'));
     await drain([a.adapter, b.adapter], NOW);
     await drain([a.adapter], NOW + 60_000);

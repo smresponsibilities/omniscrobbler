@@ -447,16 +447,28 @@ async function drainOwned(
           // check failed. Without adapter-provided proof of non-dispatch, retain uncertainty.
           delivered[backendId] = 'uncertain';
           backendRetry[backendId] = { attempts: retry.attempts, lastError: INTERRUPTED };
-        } else if (auth || (http && http.status >= 400 && http.status < 500 && ![403, 408, 429].includes(http.status))) {
+        } else if (
+          auth ||
+          (http &&
+            http.status >= 400 &&
+            http.status < 500 &&
+            ![403, 408, 429].includes(http.status))
+        ) {
           delivered[backendId] = 'failed';
-          backendRetry[backendId] = { attempts: retry.attempts, lastError: auth ? 'Authentication required' : `HTTP ${http?.status}` };
+          backendRetry[backendId] = {
+            attempts: retry.attempts,
+            lastError: auth ? 'Authentication required' : `HTTP ${http?.status}`,
+          };
         } else if (http && [403, 429].includes(http.status)) {
           if (retry.attempts >= MAX_ATTEMPTS) delivered[backendId] = 'failed';
           else delete delivered[backendId];
-          const wait = Math.max(backoffMinutes(retry.attempts) * MINUTE_MS,
-            Number.isFinite(http.retryAfter) ? Math.max(0, http.retryAfter ?? 0) * 1000 : 0);
+          const wait = Math.max(
+            backoffMinutes(retry.attempts) * MINUTE_MS,
+            Number.isFinite(http.retryAfter) ? Math.max(0, http.retryAfter ?? 0) * 1000 : 0,
+          );
           backendRetry[backendId] = {
-            attempts: retry.attempts, lastError: `HTTP ${http.status}`,
+            attempts: retry.attempts,
+            lastError: `HTTP ${http.status}`,
             ...(delivered[backendId] === 'failed' ? {} : { nextAttemptAt: time() + wait }),
           };
         } else {
@@ -474,7 +486,10 @@ async function drainOwned(
 }
 
 /** A retry is explicit. Unknown remote outcomes additionally require duplicate-risk confirmation. */
-export async function retryEvent(id: string, options?: { acknowledgeUncertain?: boolean }): Promise<boolean> {
+export async function retryEvent(
+  id: string,
+  options?: { acknowledgeUncertain?: boolean },
+): Promise<boolean> {
   let found = false;
   await withQueueState(async () => {
     const queue = (await get('queue')) ?? [];
@@ -486,11 +501,20 @@ export async function retryEvent(id: string, options?: { acknowledgeUncertain?: 
     if (hasUncertainDelivery(target) && !options?.acknowledgeUncertain) return;
     // A double-click on an already active row cannot reset an in-progress retry schedule.
     if (queue.some((e) => e.id === id && e.status === 'queued')) return;
-    const delivered = Object.fromEntries(Object.entries(target.delivered).filter(([, value]) => value === 'ok'));
+    const delivered = Object.fromEntries(
+      Object.entries(target.delivered).filter(([, value]) => value === 'ok'),
+    );
     const restored: ScrobbleEvent = {
-      ...target, status: 'queued', attempts: 0, delivered,
-      backendRetry: {}, destinationIds: target.destinationIds ?? Object.keys(target.delivered), expandDestinations: true, undoUntil: undefined,
-      nextAttemptAt: undefined, lastError: undefined,
+      ...target,
+      status: 'queued',
+      attempts: 0,
+      delivered,
+      backendRetry: {},
+      destinationIds: target.destinationIds ?? Object.keys(target.delivered),
+      expandDestinations: true,
+      undoUntil: undefined,
+      nextAttemptAt: undefined,
+      lastError: undefined,
     };
     await update('queue', (current) => [...(current ?? []).filter((e) => e.id !== id), restored]);
     await project(restored);
