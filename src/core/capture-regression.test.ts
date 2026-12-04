@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Backend, MediaState, ResolvedMedia, ScrobbleEvent } from '../types';
-import { handleHeartbeat } from './messages';
-import { step } from './tracker';
+import { handleHeartbeat, resumePendingCaptures } from './messages';
+import { step, trackHeartbeat } from './tracker';
+import { cancelEvent, isCancelledEvent } from './queue';
+import { deleteHistoryEntry } from './history';
 
 const { store, fault } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
-  fault: { history: false },
+  fault: { history: false, sessionAfterCapture: false },
 }));
 
 vi.mock('wxt/browser', async () => ({
@@ -13,6 +15,9 @@ vi.mock('wxt/browser', async () => ({
     storage: (await import('../test/fake-storage')).fakeStorage(store, {
       beforeSet: (entries) => {
         if (fault.history && 'history' in entries) throw new Error('fixture history failure');
+        if (fault.sessionAfterCapture && 'sessions' in entries && store.has('history')) {
+          throw new Error('fixture worker died after history commit');
+        }
       },
     }),
   },
@@ -71,6 +76,7 @@ async function watch(title: string, tabId: number, candidates: Backend[] = []) {
 beforeEach(() => {
   store.clear();
   fault.history = false;
+  fault.sessionAfterCapture = false;
   clock = NOW;
 });
 
@@ -152,5 +158,103 @@ describe('DEF-014 durable occurrence capture', () => {
     await watch('Fixture Film', 11);
     expect(history()).toHaveLength(1);
     expect(store.get('queue') ?? []).toEqual([]);
+  });
+});
+
+async function crashAfterHistory(): Promise<ScrobbleEvent> {
+  for (let i = 1; i < 8; i++) {
+    await trackHeartbeat(beat('Fixture Film', i / 10), 11);
+  }
+  fault.sessionAfterCapture = true;
+  try {
+    await expect(trackHeartbeat(beat('Fixture Film', 0.85), 11)).rejects.toThrow(
+      'fixture worker died after history commit',
+    );
+  } finally {
+    fault.sessionAfterCapture = false;
+  }
+  expect(history()).toHaveLength(1);
+  expect(history()[0]).toMatchObject({ status: 'pending', resolutionPending: true });
+  expect(store.has('queue')).toBe(false);
+  return history()[0]!;
+}
+
+describe('DEF-014 pending capture restart boundaries', () => {
+  it('recovers a persisted capture once across two concurrent sweeps and another heartbeat', async () => {
+    const captured = await crashAfterHistory();
+    const search = vi.fn(async () => [candidate]);
+    const deps = { tabId: 11, candidates: [backend(search)] };
+    await Promise.all([resumePendingCaptures(deps), resumePendingCaptures(deps)]);
+    await handleHeartbeat(beat('Fixture Film', 0.95), deps);
+    await resumePendingCaptures(deps);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(store.get('queue')).toEqual([
+      expect.objectContaining({ id: captured.id, status: 'queued', resolutionPending: false }),
+    ]);
+    expect(history()).toEqual([
+      expect.objectContaining({ id: captured.id, status: 'queued', resolutionPending: false }),
+    ]);
+  });
+
+  it.each(['cancel', 'delete'] as const)(
+    'never resurrects a capture after %s before the sweep',
+    async (action) => {
+      const captured = await crashAfterHistory();
+      if (action === 'cancel') {
+        expect(await cancelEvent(captured.id)).toBe(true);
+      } else {
+        await deleteHistoryEntry(captured.id);
+      }
+      const search = vi.fn(async () => [candidate]);
+      const deps = { tabId: 11, candidates: [backend(search)] };
+      await Promise.all([resumePendingCaptures(deps), resumePendingCaptures(deps)]);
+      await handleHeartbeat(beat('Fixture Film', 0.95), deps);
+      expect(search).not.toHaveBeenCalled();
+      expect(store.get('queue') ?? []).toEqual([]);
+      if (action === 'cancel') {
+        expect(history()).toHaveLength(1);
+        expect(isCancelledEvent(history()[0]!)).toBe(true);
+      } else {
+        expect(history()).toEqual([]);
+      }
+    },
+  );
+
+  it.each(['cancel', 'delete'] as const)(
+    'does not enqueue a capture after %s during an outstanding search',
+    async (action) => {
+      const captured = await crashAfterHistory();
+      const search = vi.fn(async () => {
+        if (action === 'cancel') await cancelEvent(captured.id);
+        else await deleteHistoryEntry(captured.id);
+        return [candidate];
+      });
+      await resumePendingCaptures({ candidates: [backend(search)] });
+      expect(search).toHaveBeenCalledTimes(1);
+      expect(store.get('queue') ?? []).toEqual([]);
+      if (action === 'cancel') {
+        expect(history()).toHaveLength(1);
+        expect(isCancelledEvent(history()[0]!)).toBe(true);
+      } else {
+        expect(history()).toEqual([]);
+      }
+    },
+  );
+
+  it('ignores old local-only rows and non-pending statuses even with a stale recovery marker', async () => {
+    const captured = await crashAfterHistory();
+    store.set('history', [
+      { ...captured, id: 'legacy-local', resolutionPending: undefined },
+      ...(['queued', 'sent', 'failed', 'needs-confirmation'] as const).map((status) => ({
+        ...captured,
+        id: status,
+        status,
+      })),
+    ]);
+    const search = vi.fn(async () => [candidate]);
+    await resumePendingCaptures({ candidates: [backend(search)] });
+    expect(search).not.toHaveBeenCalled();
+    expect(store.get('queue') ?? []).toEqual([]);
+    expect(history()).toHaveLength(5);
   });
 });

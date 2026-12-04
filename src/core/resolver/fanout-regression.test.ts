@@ -5,6 +5,7 @@ import { deleteHistoryEntry } from '../history';
 import { resolveEvent } from './index';
 import { bestScore } from './score';
 import { cleanTitle } from './clean';
+import { CACHE_LIMIT, CACHE_TTL_MS, readCache, resolutionKey, writeCache } from './cache';
 
 const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
 
@@ -177,5 +178,59 @@ describe('DEF-015 resolver identity and precedence', () => {
     await resolveEvent(entry, { candidates: [a.adapter] });
     expect(store.get('history')).toEqual([]);
     expect(store.get('queue')).toEqual([]);
+  });
+});
+
+describe('DEF-015 cache boundaries', () => {
+  it('hits before the TTL and searches again just after expiry, regardless of recent access', async () => {
+    const entry = event();
+    const old = result({ anilist: 21 });
+    const fresh = result({ anilist: 99 });
+    const key = resolutionKey(entry.state);
+    store.set('resolveCache', { [key]: { media: old, cachedAt: 0, accessedAt: 0 } });
+    const a = backend('anilist', [fresh]);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(CACHE_TTL_MS - 1);
+    try {
+      expect((await resolveEvent(entry, { candidates: [a.adapter] })).resolved).toEqual(old);
+      expect(a.search).not.toHaveBeenCalled();
+      now.mockReturnValue(CACHE_TTL_MS + 1);
+      expect((await resolveEvent(entry, { candidates: [a.adapter] })).resolved?.ids).toEqual({
+        anilist: 99,
+      });
+      expect(a.search).toHaveBeenCalledTimes(1);
+      expect(store.get('resolveCache')).toMatchObject({
+        [key]: { media: fresh, cachedAt: CACHE_TTL_MS + 1, accessedAt: CACHE_TTL_MS + 1 },
+      });
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('expires at the exact TTL boundary', async () => {
+    const state = event().state;
+    await writeCache(state, result({ anilist: 21 }), 0);
+    expect(await readCache(state, CACHE_TTL_MS)).toBeUndefined();
+    expect(store.get('resolveCache')).toEqual({});
+  });
+
+  it('evicts the second-oldest entry when the oldest was just accessed', async () => {
+    const states = Array.from({ length: CACHE_LIMIT + 1 }, (_, i) => event('Work ' + i).state);
+    const media = result({ anilist: 21 });
+    store.set(
+      'resolveCache',
+      Object.fromEntries(
+        states.slice(0, CACHE_LIMIT).map((state, i) => [
+          resolutionKey(state),
+          { media, cachedAt: i, accessedAt: i },
+        ]),
+      ),
+    );
+    expect(await readCache(states[0]!, CACHE_LIMIT)).toEqual(media);
+    await writeCache(states[CACHE_LIMIT]!, media, CACHE_LIMIT + 1);
+    const stored = store.get('resolveCache') as Record<string, unknown>;
+    expect(Object.keys(stored)).toHaveLength(1000);
+    expect(stored[resolutionKey(states[0]!)]).toBeDefined();
+    expect(stored[resolutionKey(states[1]!)]).toBeUndefined();
+    expect(stored[resolutionKey(states[CACHE_LIMIT]!)]).toBeDefined();
   });
 });
