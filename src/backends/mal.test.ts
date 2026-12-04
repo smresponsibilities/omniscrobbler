@@ -180,3 +180,144 @@ describe('mal backend', () => {
     });
   });
 });
+
+describe('DEF-019 MAL v2 contract-shape verification (mocked transport; corroborated docs)', () => {
+  it('uses the v1 OAuth host and form exchange with plain PKCE', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, { access_token: 'at_new', refresh_token: 'rt_new', expires_in: 3600 }),
+    ]);
+    await createMal({ ...deps, generateState: () => 'state_1' }).connect();
+    const authorize = new URL(launchedUrl(deps.launchWebAuthFlowImpl));
+    expect(authorize.origin + authorize.pathname).toBe(
+      'https://myanimelist.net/v1/oauth2/authorize',
+    );
+    expect(authorize.searchParams.get('code_challenge_method')).toBe('plain');
+    const exchange = callAt(deps.calls, 0);
+    expect(exchange.url).toBe('https://myanimelist.net/v1/oauth2/token');
+    expect(new Headers(exchange.init.headers).get('content-type')).toMatch(
+      /^application\/x-www-form-urlencoded/,
+    );
+    expect(new URLSearchParams(String(exchange.init.body)).get('code_verifier')).toBe(
+      authorize.searchParams.get('code_challenge'),
+    );
+  });
+
+  it('parses search data nodes with alternate titles and premiere year', async () => {
+    storageStore.set('backends:mal', { accessToken: 'at_fixture' });
+    const deps = makeDeps([
+      jsonResponse(200, {
+        data: [
+          {
+            node: {
+              id: 42,
+              title: 'Fixture',
+              alternative_titles: { en: 'Fixture English', synonyms: ['Fixture Alias'] },
+              start_date: '2020-04-01',
+              num_episodes: 24,
+            },
+          },
+        ],
+      }),
+    ]);
+    // Assert a normal result rather than letting a missing node produce a fixture TypeError.
+    const results = await createMal(deps).search('Fixture', 'anime').catch(() => []);
+    const url = new URL(callAt(deps.calls, 0).url);
+    expect(url.origin + url.pathname).toBe('https://api.myanimelist.net/v2/anime');
+    expect(url.searchParams.get('q')).toBe('Fixture');
+    expect(results).toMatchObject([{ title: 'Fixture', year: 2020, ids: { mal: 42 } }]);
+    expect(results[0]?.synonyms).toEqual(expect.arrayContaining(['Fixture Alias']));
+  });
+
+  it('retains connection and refreshes before a request using form encoding', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, { access_token: 'at_new', refresh_token: 'rt_new', expires_in: 3600 }),
+      jsonResponse(200, { data: [] }),
+    ]);
+    storageStore.set('backends:mal', {
+      accessToken: 'at_old',
+      refreshToken: 'rt_old',
+      expiresAt: deps.nowImpl() - 1,
+    });
+    const adapter = createMal(deps);
+    expect(await adapter.isConnected()).toBe(true);
+    await adapter.search('Fixture', 'anime');
+    expect(deps.calls).toHaveLength(2);
+    const refresh = callAt(deps.calls, 0);
+    expect(refresh.url).toBe('https://myanimelist.net/v1/oauth2/token');
+    expect(new Headers(refresh.init.headers).get('content-type')).toMatch(
+      /^application\/x-www-form-urlencoded/,
+    );
+    expect(new URLSearchParams(String(refresh.init.body)).get('refresh_token')).toBe('rt_old');
+    expect(new Headers(callAt(deps.calls, 1).init.headers).get('authorization')).toBe(
+      'Bearer at_new',
+    );
+    expect(storageStore.get('backends:mal')).toMatchObject({
+      accessToken: 'at_new',
+      refreshToken: 'rt_new',
+      expiresAt: deps.nowImpl() + 3600000,
+    });
+  });
+
+  it.each(['anime', 'manga'] as const)(
+    'reads remote %s progress before a form-encoded update',
+    async (kind) => {
+      storageStore.set('backends:mal', { accessToken: 'at_fixture' });
+      const deps = makeDeps([
+        jsonResponse(200, { my_list_status: { num_episodes_watched: 2, num_chapters_read: 2 } }),
+        jsonResponse(200, { num_episodes_watched: 12, num_chapters_read: 12 }),
+      ]);
+      await createMal(deps).scrobble(makeEvent(kind, 42, 0.9, 12, 12));
+      expect(deps.calls).toHaveLength(2);
+      const read = callAt(deps.calls, 0);
+      expect(new URL(read.url).origin + new URL(read.url).pathname).toBe(
+        'https://api.myanimelist.net/v2/' + kind + '/42',
+      );
+      expect(new URL(read.url).searchParams.get('fields')?.split(',')).toContain('my_list_status');
+      expect(read.init.method ?? 'GET').toBe('GET');
+      const write = callAt(deps.calls, 1);
+      expect(write.url).toBe('https://api.myanimelist.net/v2/' + kind + '/42/my_list_status');
+      expect(write.init.method).toBe('PATCH');
+      expect(new Headers(write.init.headers).get('content-type')).toMatch(
+        /^application\/x-www-form-urlencoded/,
+      );
+      expect(
+        new URLSearchParams(String(write.init.body)).get(
+          kind === 'anime' ? 'num_watched_episodes' : 'num_chapters_read',
+        ),
+      ).toBe('12');
+    },
+  );
+
+  it.each(['anime', 'manga'] as const)('never regresses remote %s progress 12 to 3', async (kind) => {
+    storageStore.set('backends:mal', { accessToken: 'at_fixture' });
+    const deps = makeDeps([
+      jsonResponse(200, { my_list_status: { num_episodes_watched: 12, num_chapters_read: 12 } }),
+    ]);
+    await createMal(deps).scrobble(makeEvent(kind, 42, 0.9, 3, 3));
+    expect(deps.calls).toHaveLength(1);
+    expect(callAt(deps.calls, 0).init.method ?? 'GET').toBe('GET');
+    expect(deps.calls.some((call) => call.init.method === 'PATCH')).toBe(false);
+  });
+
+  it.each(['anime', 'manga'] as const)('never fabricates missing %s numbering', async (kind) => {
+    storageStore.set('backends:mal', { accessToken: 'at_fixture' });
+    const deps = makeDeps([jsonResponse(200, {})]);
+    await createMal(deps)
+      .scrobble(makeEvent(kind, 42, 0.9))
+      .catch((error: unknown) => expect(error).toMatchObject({ status: 400 }));
+    expect(deps.calls.some((call) => call.init.method === 'PATCH')).toBe(false);
+  });
+
+  it('preserves tokens and exposes Retry-After on a refused high-water read or update', async () => {
+    const credentials = { accessToken: 'at_fixture', refreshToken: 'rt_fixture' };
+    storageStore.set('backends:mal', credentials);
+    const deps = makeDeps([
+      new Response('{}', { status: 429, headers: { 'Retry-After': '120' } }),
+    ]);
+    await expect(createMal(deps).scrobble(makeEvent('anime', 42, 0.9, 12))).rejects.toMatchObject({
+      status: 429,
+      retryAfter: 120,
+    });
+    expect(storageStore.get('backends:mal')).toEqual(credentials);
+  });
+});

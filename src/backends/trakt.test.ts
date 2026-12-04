@@ -279,3 +279,138 @@ describe('scrobble', () => {
     expect(deps.calls).toHaveLength(1); // no internal retry
   });
 });
+
+describe('DEF-020 Trakt contract-shape verification (mocked transport)', () => {
+  it('uses the current auth host for device code and poll, surfacing the supplied URL', async () => {
+    const code = { ...FIXTURES.deviceCode, verification_url: 'https://auth.trakt.tv/activate' };
+    const deps = makeDeps([jsonResponse(200, code), jsonResponse(200, FIXTURES.tokenSuccess)]);
+    const onUserCode = vi.fn();
+    await createTrakt(deps).connect(onUserCode);
+    expect(onUserCode).toHaveBeenCalledWith({
+      user_code: code.user_code,
+      verification_url: code.verification_url,
+    });
+    expect(deps.calls.map((call) => call.url)).toEqual([
+      'https://auth.trakt.tv/oauth/device/code',
+      'https://auth.trakt.tv/oauth/device/token',
+    ]);
+  });
+
+  it('adds a movie to history with the durable occurrence timestamp', async () => {
+    store.set('backends:trakt', { accessToken: 'at_fixture' });
+    const deps = makeDeps([jsonResponse(201, { added: { movies: 1, episodes: 0 } })]);
+    const e = event('movie');
+    e.createdAt = 1_700_000_000_000;
+    await createTrakt(deps).scrobble(e);
+    const call = callAt(deps.calls, 0);
+    expect(call.url).toBe('https://api.trakt.tv/sync/history');
+    expect(call.init.method).toBe('POST');
+    expect(JSON.parse(String(call.init.body))).toMatchObject({
+      movies: [{ ids: e.resolved?.ids, watched_at: new Date(e.createdAt).toISOString() }],
+    });
+  });
+
+  it('uses parent show IDs and explicit season and episode coordinates', async () => {
+    store.set('backends:trakt', { accessToken: 'at_fixture' });
+    const deps = makeDeps([jsonResponse(201, { added: { movies: 0, episodes: 1 } })]);
+    const e = event('show');
+    e.state.season = 2;
+    e.state.episode = 4;
+    e.createdAt = 1_700_000_000_000;
+    e.resolved = { ...e.resolved!, ids: { trakt: 300, tvdb: 555 } };
+    await createTrakt(deps).scrobble(e);
+    const call = callAt(deps.calls, 0);
+    expect(call.url).toBe('https://api.trakt.tv/sync/history');
+    expect(JSON.parse(String(call.init.body))).toMatchObject({
+      shows: [
+        {
+          ids: { trakt: 300, tvdb: 555 },
+          seasons: [
+            {
+              number: 2,
+              episodes: [{ number: 4, watched_at: new Date(e.createdAt).toISOString() }],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('does not send a history mutation for an ambiguous missing season', async () => {
+    store.set('backends:trakt', { accessToken: 'at_fixture' });
+    const deps = makeDeps([jsonResponse(201, {})]);
+    const e = event('show');
+    e.state.episode = 4;
+    await createTrakt(deps)
+      .scrobble(e)
+      .catch((error: unknown) => expect(error).toMatchObject({ status: 400 }));
+    expect(deps.calls).toHaveLength(0);
+  });
+
+  it('remains connected with an expired access token and usable refresh token', async () => {
+    const deps = makeDeps([]);
+    store.set('backends:trakt', {
+      accessToken: 'at_old',
+      refreshToken: 'rt_old',
+      expiresAt: deps.nowImpl() - 1,
+    });
+    expect(await createTrakt(deps).isConnected()).toBe(true);
+  });
+
+  it('refreshes on the auth host and persists provider-issued expiry and rotation', async () => {
+    const deps = makeDeps([
+      jsonResponse(401, {}),
+      jsonResponse(200, { ...FIXTURES.refreshed, created_at: 1700000100, expires_in: 604800 }),
+      jsonResponse(201, { added: { movies: 1, episodes: 0 } }),
+    ]);
+    store.set('backends:trakt', {
+      accessToken: 'at_old',
+      refreshToken: 'rt_old',
+      expiresAt: deps.nowImpl() + 1000,
+    });
+    await createTrakt(deps).scrobble(event('movie'));
+    expect(deps.calls).toHaveLength(3);
+    expect(callAt(deps.calls, 1).url).toBe('https://auth.trakt.tv/oauth/token');
+    expect(store.get('backends:trakt')).toMatchObject({
+      accessToken: 'at_2',
+      refreshToken: 'rt_2',
+      expiresAt: (1700000100 + 604800) * 1000,
+    });
+  });
+
+  it('does not erase credentials when refresh itself is throttled', async () => {
+    const deps = makeDeps([
+      jsonResponse(401, {}),
+      jsonResponse(429, {}, { 'Retry-After': '120' }),
+    ]);
+    const credentials = {
+      accessToken: 'at_old',
+      refreshToken: 'rt_old',
+      expiresAt: deps.nowImpl() + 1000,
+    };
+    store.set('backends:trakt', credentials);
+    await expect(createTrakt(deps).scrobble(event('movie'))).rejects.toMatchObject({
+      status: 429,
+      retryAfter: 120,
+    });
+    expect(store.get('backends:trakt')).toEqual(credentials);
+  });
+
+  it('stops before polling if the user cancels after the device code appears', async () => {
+    const deps = makeDeps([
+      jsonResponse(200, FIXTURES.deviceCode),
+      jsonResponse(200, FIXTURES.tokenSuccess),
+    ]);
+    const adapter = createTrakt(deps);
+    const controller = new AbortController();
+    // Invoke the existing method with an optional signal for the intended public contract.
+    // Reflect.apply keeps the red test compilable before the optional parameter is implemented.
+    const connect = Reflect.apply(adapter.connect, adapter, [
+      () => controller.abort(),
+      controller.signal,
+    ]) as Promise<void>;
+    await expect(connect).rejects.toThrow(/cancel|abort/i);
+    expect(deps.calls).toHaveLength(1);
+    expect(store.has('backends:trakt')).toBe(false);
+  });
+});

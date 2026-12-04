@@ -1,0 +1,37 @@
+name: Provider contract-shape verification
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - '.github/workflows/provider-contract-probe.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - name: Print formatter diffs without changing checkout
+        if: failure()
+        run: |
+          set -euo pipefail
+          git diff --name-only '19cc7d05384f877c25fbcad196aa5ddcf0e973ed' HEAD -- src > "$RUNNER_TEMP/changed-source"
+          while IFS= read -r file; do
+            [ -f "$file" ] || continue
+            pnpm exec prettier "$file" > "$RUNNER_TEMP/formatter-output"
+            diff -u --label "a/$file" --label "b/$file" "$file" "$RUNNER_TEMP/formatter-output" || test "$?" -eq 1
+          done < "$RUNNER_TEMP/changed-source"
+      - run: pnpm check
+        if: always()
+      - run: pnpm test
+        if: always()
