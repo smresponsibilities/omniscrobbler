@@ -36,9 +36,9 @@ export function createHardcover(
       },
       body: JSON.stringify({ query, variables }),
     };
-    const response = preflight
-      ? await doFetch.preflight(HARDCOVER_GRAPHQL_ENDPOINT, init)
-      : await doFetch(HARDCOVER_GRAPHQL_ENDPOINT, init);
+    const { response, body } = await doFetch.json(HARDCOVER_GRAPHQL_ENDPOINT, init, preflight, [
+      403,
+    ]);
     if (response.status === 401) {
       await browser.storage.local.remove(HARDCOVER_TOKEN_KEY);
       throw new HttpError(401, 'hardcover error: 401');
@@ -54,19 +54,16 @@ export function createHardcover(
         new HttpError(response.status, 'Hardcover preflight failed'),
       );
     if (response.status === 403) {
-      const body = await response.json().catch(() => undefined);
       if (JSON.stringify(body)?.includes('request_exceeds_capacity'))
         throw new HttpError(403, 'Hardcover request exceeds capacity', undefined, {
           retryable: false,
         });
     }
     if (!response.ok) throw new HttpError(response.status, `hardcover error: ${response.status}`);
-    let payload: { data?: T; errors?: unknown[] };
-    try {
-      payload = await response.json();
-    } catch (error) {
-      if (preflight) throw new BeforeMediaMutationError(error);
-      throw error;
+    const payload = body as { data?: T; errors?: unknown[] } | null;
+    if (!payload || typeof payload !== 'object') {
+      if (preflight) throw new BeforeMediaMutationError(new Error('Invalid Hardcover response'));
+      throw new Error('Invalid Hardcover action receipt');
     }
     if (payload.errors?.length) {
       if (JSON.stringify(payload.errors).includes('request_exceeds_capacity'))

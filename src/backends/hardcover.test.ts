@@ -318,3 +318,18 @@ describe('DEF-021 Hardcover fail-closed contract-shape verification (mocked tran
     },
   );
 });
+
+it('DEF-021 a response-body abort during preflight cannot dispatch a mutation', async () => {
+  store.clear();
+  store.set(HARDCOVER_TOKEN_KEY, { token: 'fixture' });
+  const transport = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+    expect(JSON.parse(String(init?.body)).query).not.toMatch(/mutation\s/i);
+    const response = new Response('{}');
+    vi.spyOn(response, 'json').mockRejectedValue(new DOMException('Body deadline', 'AbortError'));
+    return response;
+  });
+  await expect(
+    createHardcover({ fetchImpl: transport }).scrobble(fakeEvent()),
+  ).rejects.toMatchObject({ name: 'BeforeMediaMutationError' });
+  expect(transport).toHaveBeenCalledTimes(1);
+});

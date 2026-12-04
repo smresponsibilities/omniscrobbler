@@ -69,8 +69,16 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
         new HttpError(response.status, 'AniList preflight failed'),
       );
     if (!response.ok) throw new HttpError(response.status, `request failed: ${response.status}`);
-    const body = payload as { data: T; errors?: Array<{ message: string }> };
+    const body = payload as { data?: T; errors?: Array<{ message: string }> } | null;
+    if (!body || typeof body !== 'object') {
+      if (preflight) throw new BeforeMediaMutationError(new Error('Invalid AniList response'));
+      throw new Error('Invalid AniList mutation response');
+    }
     if (body.errors?.length) throw new HttpError(400, body.errors[0]?.message ?? 'GraphQL error');
+    if (!body.data) {
+      if (preflight) throw new BeforeMediaMutationError(new Error('Missing AniList data'));
+      throw new Error('Missing AniList mutation data');
+    }
     return body.data;
   }
 
