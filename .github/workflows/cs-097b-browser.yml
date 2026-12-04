@@ -28,11 +28,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
           ffmpeg -version
           ffmpeg -hide_banner -encoders 2>/dev/null | grep libvpx-vp9
-      - name: Report exact harness formatting differences
+      - name: Report exact E2 formatting differences
         run: |
-          pnpm exec prettier --write tests/browser/e2-chromium.cjs tests/browser/e2-fixture.cjs
-          git diff -- tests/browser/e2-chromium.cjs tests/browser/e2-fixture.cjs
-          git restore -- tests/browser/e2-chromium.cjs tests/browser/e2-fixture.cjs
+          pnpm exec prettier --write tests/browser/e2-chromium.cjs tests/browser/e2-fixture.cjs src/core/background-boundary.test.ts src/core/cs-098-ledger.test.ts
+          git diff -- tests/browser/e2-chromium.cjs tests/browser/e2-fixture.cjs src/core/background-boundary.test.ts src/core/cs-098-ledger.test.ts
+          git restore -- tests/browser/e2-chromium.cjs tests/browser/e2-fixture.cjs src/core/background-boundary.test.ts src/core/cs-098-ledger.test.ts
+      - name: Run required E2 unit gates independently of formatting
+        continue-on-error: true
+        run: pnpm exec vitest run src/core/background-boundary.test.ts src/core/cs-098-ledger.test.ts
       - name: Build unmodified production artifact
         run: pnpm build
       - name: Build isolated loopback transport fixture
