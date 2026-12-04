@@ -4,7 +4,10 @@ import { browser } from 'wxt/browser';
 import { HttpError, parseRetryAfter } from '../core/queue';
 import type { Backend, ScrobbleEvent } from '../types';
 
-export function webhookHeaders(custom: Record<string, string> | undefined, id: string): Record<string, string> {
+export function webhookHeaders(
+  custom: Record<string, string> | undefined,
+  id: string,
+): Record<string, string> {
   const headers = new Headers(custom);
   headers.set('Content-Type', 'application/json');
   headers.set('Idempotency-Key', id);
@@ -89,7 +92,11 @@ export function createWebhook(
         });
 
         if (!response.ok) {
-          throw new HttpError(response.status, `webhook returned ${response.status}`, parseRetryAfter(response.headers.get('Retry-After')));
+          throw new HttpError(
+            response.status,
+            `webhook returned ${response.status}`,
+            parseRetryAfter(response.headers.get('Retry-After')),
+          );
         }
       });
     },

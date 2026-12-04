@@ -217,7 +217,10 @@ describe('scrobble', () => {
   }
 
   it('sends SaveMediaListEntry with mediaId and progress', async () => {
-    const deps = makeDeps([jsonResponse(200, { data: { Media: { mediaListEntry: null } } }), jsonResponse(200, FIXTURES.saveEntry)]);
+    const deps = makeDeps([
+      jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
+      jsonResponse(200, FIXTURES.saveEntry),
+    ]);
     const anilist = await connected(deps);
     await anilist.scrobble(event(21, 12));
     expect(deps.calls).toHaveLength(2);
@@ -232,7 +235,9 @@ describe('scrobble', () => {
     const deps = makeDeps([
       jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
       jsonResponse(200, FIXTURES.saveEntry),
-      jsonResponse(200, { data: { Media: { mediaListEntry: { progress: 12, status: 'CURRENT' } } } }),
+      jsonResponse(200, {
+        data: { Media: { mediaListEntry: { progress: 12, status: 'CURRENT' } } },
+      }),
     ]);
     const anilist = await connected(deps);
     await anilist.scrobble(event(21, 12));
@@ -278,7 +283,9 @@ describe('scrobble', () => {
     const deps = makeDeps([
       jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
       jsonResponse(200, { data: { SaveMediaListEntry: { id: 987, progress: 5 } } }),
-      jsonResponse(200, { data: { Media: { mediaListEntry: { progress: 5, status: 'CURRENT' } } } }),
+      jsonResponse(200, {
+        data: { Media: { mediaListEntry: { progress: 5, status: 'CURRENT' } } },
+      }),
     ]);
     const anilist = await connected(deps);
     await anilist.scrobble(mangaEvent(300, 5));
@@ -292,7 +299,9 @@ describe('scrobble', () => {
     const deps = makeDeps([
       jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
       jsonResponse(200, { data: { SaveMediaListEntry: { id: 987, progress: 5 } } }),
-      jsonResponse(200, { data: { Media: { mediaListEntry: { progress: 5, status: 'CURRENT' } } } }),
+      jsonResponse(200, {
+        data: { Media: { mediaListEntry: { progress: 5, status: 'CURRENT' } } },
+      }),
     ]);
     const anilist = await connected(deps);
     await anilist.scrobble(mangaEvent(300, 5));

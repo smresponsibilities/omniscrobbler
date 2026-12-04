@@ -30,9 +30,7 @@ export function createKitsu(
     },
 
     async connect(): Promise<void> {
-      throw new Error(
-        'Kitsu authorization is disabled until a secure grant is supported.',
-      );
+      throw new Error('Kitsu authorization is disabled until a secure grant is supported.');
     },
 
     async disconnect(): Promise<void> {

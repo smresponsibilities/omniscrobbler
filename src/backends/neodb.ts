@@ -88,7 +88,10 @@ export function createNeoDB(
           throw new HttpError(400, 'item id belongs to a different NeoDB instance');
         }
 
-        if (!itemId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId))
+        if (
+          !itemId ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId)
+        )
           throw new HttpError(400, 'Invalid NeoDB item UUID');
         const endpoint = `${base}/api/me/shelf/item/${itemId}`;
         const headers = {
@@ -96,9 +99,19 @@ export function createNeoDB(
           Authorization: `Bearer ${t.accessToken}`,
         };
         const { response: read, body } = await doFetch.json(endpoint, { headers });
-        if (read.status >= 500) throw new BeforeMediaMutationError(new Error('NeoDB shelf read failed'));
-        if (!read.ok && read.status !== 404) throw new HttpError(read.status, 'NeoDB shelf read failed');
-        const existing = body as { shelf_type?: string; visibility?: number; rating_grade?: number; comment_text?: string; tags?: string[] } | undefined;
+        if (read.status >= 500)
+          throw new BeforeMediaMutationError(new Error('NeoDB shelf read failed'));
+        if (!read.ok && read.status !== 404)
+          throw new HttpError(read.status, 'NeoDB shelf read failed');
+        const existing = body as
+          | {
+              shelf_type?: string;
+              visibility?: number;
+              rating_grade?: number;
+              comment_text?: string;
+              tags?: string[];
+            }
+          | undefined;
         if (read.ok && (!existing || !Number.isInteger(existing.visibility)))
           throw new BeforeMediaMutationError(new Error('Invalid NeoDB shelf metadata'));
         const complete = event.state.progress >= 0.95;
@@ -114,7 +127,8 @@ export function createNeoDB(
             tags: existing?.tags ?? [],
           }),
         });
-        if (!response.ok) throw new HttpError(response.status, `history add failed: ${response.status}`);
+        if (!response.ok)
+          throw new HttpError(response.status, `history add failed: ${response.status}`);
         if (event.state.kind === 'novel' || event.state.kind === 'manga') {
           const chapter = event.state.chapter;
           if (chapter !== undefined && Number.isFinite(chapter) && chapter >= 0) {
@@ -123,7 +137,8 @@ export function createNeoDB(
               headers,
               body: JSON.stringify({ type: 'chapter', value: String(chapter) }),
             });
-            if (!progress.ok) throw new Error(`NeoDB shelf saved, progress unconfirmed: ${progress.status}`);
+            if (!progress.ok)
+              throw new Error(`NeoDB shelf saved, progress unconfirmed: ${progress.status}`);
           }
         }
       });

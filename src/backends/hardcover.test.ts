@@ -59,7 +59,9 @@ describe('hardcover backend', () => {
       status: 200,
       json: async () => ({
         data: {
-          search: { results: { hits: [{ document: { id: '1042', title: 'Dune', release_year: 1965 } }] } },
+          search: {
+            results: { hits: [{ document: { id: '1042', title: 'Dune', release_year: 1965 } }] },
+          },
         },
       }),
     });

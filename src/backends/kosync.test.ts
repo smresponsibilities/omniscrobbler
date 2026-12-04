@@ -44,7 +44,12 @@ describe('kosync backend', () => {
       url: 'https://sync.koreader.rocks',
       username: 'alice',
       userkey: '0123456789abcdef0123456789abcdef',
-      documentMappings: { 'https://example.com/books/three-body-problem': { digest: '0123456789abcdef0123456789abcdef', positions: { 'chapter:14': '56' } } },
+      documentMappings: {
+        'https://example.com/books/three-body-problem': {
+          digest: '0123456789abcdef0123456789abcdef',
+          positions: { 'chapter:14': '56' },
+        },
+      },
     });
     expect(await backend.isConnected()).toBe(true);
   });
@@ -60,7 +65,12 @@ describe('kosync backend', () => {
       url: 'https://sync.koreader.rocks',
       username: 'alice',
       userkey: '0123456789abcdef0123456789abcdef',
-      documentMappings: { 'https://example.com/books/three-body-problem': { digest: '0123456789abcdef0123456789abcdef', positions: { 'chapter:14': '56' } } },
+      documentMappings: {
+        'https://example.com/books/three-body-problem': {
+          digest: '0123456789abcdef0123456789abcdef',
+          positions: { 'chapter:14': '56' },
+        },
+      },
     });
 
     let capturedUrl: string | undefined;
@@ -99,7 +109,12 @@ describe('kosync backend', () => {
       url: 'https://sync.koreader.rocks',
       username: 'alice',
       userkey: '0123456789abcdef0123456789abcdef',
-      documentMappings: { 'https://example.com/books/three-body-problem': { digest: '0123456789abcdef0123456789abcdef', positions: { 'chapter:14': '56' } } },
+      documentMappings: {
+        'https://example.com/books/three-body-problem': {
+          digest: '0123456789abcdef0123456789abcdef',
+          positions: { 'chapter:14': '56' },
+        },
+      },
     });
 
     const fetchMock = vi.fn().mockResolvedValue({
@@ -118,7 +133,12 @@ describe('kosync backend', () => {
       url: 'https://sync.koreader.rocks',
       username: 'alice',
       userkey: '0123456789abcdef0123456789abcdef',
-      documentMappings: { 'https://example.com/books/three-body-problem': { digest: '0123456789abcdef0123456789abcdef', positions: { 'chapter:14': '56' } } },
+      documentMappings: {
+        'https://example.com/books/three-body-problem': {
+          digest: '0123456789abcdef0123456789abcdef',
+          positions: { 'chapter:14': '56' },
+        },
+      },
     });
     const backend = createKOSync();
     await backend.disconnect();
@@ -141,7 +161,12 @@ it('allows an explicitly configured local KOSync server without following redire
     url: 'http://127.0.0.1:8080/',
     username: 'fixture',
     userkey: '0123456789abcdef0123456789abcdef',
-    documentMappings: { 'https://example.com/books/three-body-problem': { digest: '0123456789abcdef0123456789abcdef', positions: { 'chapter:14': '56' } } },
+    documentMappings: {
+      'https://example.com/books/three-body-problem': {
+        digest: '0123456789abcdef0123456789abcdef',
+        positions: { 'chapter:14': '56' },
+      },
+    },
     allowLocalNetwork: true,
   };
   await saveKOSyncConfig(cfg);

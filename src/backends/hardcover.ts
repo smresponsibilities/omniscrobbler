@@ -44,13 +44,21 @@ export function createHardcover(
       throw new HttpError(401, 'hardcover error: 401');
     }
     if (response.status === 429)
-      throw new HttpError(429, 'hardcover rate limited', parseRetryAfter(response.headers.get('Retry-After')));
+      throw new HttpError(
+        429,
+        'hardcover rate limited',
+        parseRetryAfter(response.headers.get('Retry-After')),
+      );
     if (preflight && response.status >= 500)
-      throw new BeforeMediaMutationError(new HttpError(response.status, 'Hardcover preflight failed'));
+      throw new BeforeMediaMutationError(
+        new HttpError(response.status, 'Hardcover preflight failed'),
+      );
     if (response.status === 403) {
       const body = await response.json().catch(() => undefined);
       if (JSON.stringify(body)?.includes('request_exceeds_capacity'))
-        throw new HttpError(403, 'Hardcover request exceeds capacity', undefined, { retryable: false });
+        throw new HttpError(403, 'Hardcover request exceeds capacity', undefined, {
+          retryable: false,
+        });
     }
     if (!response.ok) throw new HttpError(response.status, `hardcover error: ${response.status}`);
     let payload: { data?: T; errors?: unknown[] };
@@ -62,7 +70,9 @@ export function createHardcover(
     }
     if (payload.errors?.length) {
       if (JSON.stringify(payload.errors).includes('request_exceeds_capacity'))
-        throw new HttpError(403, 'Hardcover request exceeds capacity', undefined, { retryable: false });
+        throw new HttpError(403, 'Hardcover request exceeds capacity', undefined, {
+          retryable: false,
+        });
       throw new HttpError(400, 'Hardcover GraphQL error');
     }
     if (!payload.data) {
@@ -97,7 +107,9 @@ export function createHardcover(
       const data = await executeGraphQL<{
         search?: {
           error?: string;
-          results?: { hits?: Array<{ document?: { id: string; title: string; release_year?: number } }> };
+          results?: {
+            hits?: Array<{ document?: { id: string; title: string; release_year?: number } }>;
+          };
         };
       }>(
         'query Search($query: String!) { search(query: $query, query_type: "book", page: 1, per_page: 5) { results error } }',
@@ -107,14 +119,16 @@ export function createHardcover(
       if (data.search?.error) throw new HttpError(400, 'Hardcover search error');
       return (data.search?.results?.hits ?? []).flatMap(({ document: book }) =>
         book && Number.isSafeInteger(Number(book.id)) && Number(book.id) > 0 && book.title
-          ? [{
-              kind: 'novel' as const,
-              title: book.title,
-              year: book.release_year,
-              ids: { hardcover: Number(book.id) },
-              confidence: 1,
-              source: 'search' as const,
-            }]
+          ? [
+              {
+                kind: 'novel' as const,
+                title: book.title,
+                year: book.release_year,
+                ids: { hardcover: Number(book.id) },
+                confidence: 1,
+                source: 'search' as const,
+              },
+            ]
           : [],
       );
     },
@@ -141,7 +155,9 @@ export function createHardcover(
           await browser.storage.local.remove(HARDCOVER_TOKEN_KEY);
           throw new HttpError(401, 'Hardcover account unavailable');
         }
-        const library = await executeGraphQL<{ user_books: Array<{ id: number; status_id: number }> }>(
+        const library = await executeGraphQL<{
+          user_books: Array<{ id: number; status_id: number }>;
+        }>(
           'query Library($userId: Int!, $bookId: Int!) { user_books(where: { user_id: { _eq: $userId }, book_id: { _eq: $bookId } }, limit: 1) { id status_id } }',
           { userId, bookId: Number(bookId) },
           tokens.token,
@@ -155,7 +171,9 @@ export function createHardcover(
         const mutation = existing
           ? 'mutation Update($id: Int!, $object: UserBookUpdateInput!) { update_user_book(id: $id, object: $object) { id error } }'
           : 'mutation Insert($object: UserBookCreateInput!) { insert_user_book(object: $object) { id error } }';
-        const data = await executeGraphQL<Record<string, { id: number | null; error: string | null }>>(
+        const data = await executeGraphQL<
+          Record<string, { id: number | null; error: string | null }>
+        >(
           mutation,
           existing
             ? { id: existing.id, object: { status_id: statusId } }
@@ -166,7 +184,6 @@ export function createHardcover(
         const receipt = data[action];
         if (receipt?.error) throw new HttpError(400, 'Hardcover action rejected');
         if (!receipt?.id) throw new Error('Hardcover action receipt missing');
-
       });
     },
   };

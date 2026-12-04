@@ -41,7 +41,13 @@ export interface ScrobbleEvent {
   undoUntil?: number;
   backendRetry?: Record<
     string,
-    { attempts: number; nextAttemptAt?: number; lastError?: string; claimedAt?: number; outcomeAt?: number }
+    {
+      attempts: number;
+      nextAttemptAt?: number;
+      lastError?: string;
+      claimedAt?: number;
+      outcomeAt?: number;
+    }
   >;
   /** Marked when the user edited position fields after delivery (CS-077). */
   corrected?: boolean;

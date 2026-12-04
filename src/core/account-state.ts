@@ -23,15 +23,22 @@ export async function accountRows(
     backends.map(async (backend) => {
       const connected = await backend.isConnected().catch(() => false);
       const tokens = await get(`backends:${backend.id}`);
-      const at = (event: ScrobbleEvent) => event.backendRetry?.[backend.id]?.outcomeAt ?? event.createdAt;
-      const delivered = history.filter((event) => event.delivered[backend.id] !== undefined || event.backendRetry?.[backend.id]?.lastError).sort((a, b) => at(b) - at(a));
-      const lastDelivery = delivered
-        .find((event) => event.delivered[backend.id] === 'ok');
-      const lastFailure = delivered
-        .find(
+      const at = (event: ScrobbleEvent) =>
+        event.backendRetry?.[backend.id]?.outcomeAt ?? event.createdAt;
+      const delivered = history
+        .filter(
           (event) =>
-            event.delivered[backend.id] === 'failed' || event.delivered[backend.id] === 'uncertain' || Boolean(event.backendRetry?.[backend.id]?.lastError),
-        );
+            event.delivered[backend.id] !== undefined ||
+            event.backendRetry?.[backend.id]?.lastError,
+        )
+        .sort((a, b) => at(b) - at(a));
+      const lastDelivery = delivered.find((event) => event.delivered[backend.id] === 'ok');
+      const lastFailure = delivered.find(
+        (event) =>
+          event.delivered[backend.id] === 'failed' ||
+          event.delivered[backend.id] === 'uncertain' ||
+          Boolean(event.backendRetry?.[backend.id]?.lastError),
+      );
       return {
         id: backend.id,
         connected,

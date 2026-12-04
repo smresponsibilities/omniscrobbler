@@ -61,7 +61,10 @@ export function createKOSync(
         source.search = '';
         source.hash = '';
         const mapping = cfg.documentMappings?.[source.href];
-        const key = event.state.chapter !== undefined ? `chapter:${event.state.chapter}` : `volume:${event.state.volume}`;
+        const key =
+          event.state.chapter !== undefined
+            ? `chapter:${event.state.chapter}`
+            : `volume:${event.state.volume}`;
         const position = mapping?.positions[key];
         if (!mapping || !/^[a-f0-9]{32}$/i.test(mapping.digest) || !position)
           throw new HttpError(400, 'KOSync requires a mapped document digest and native position');
@@ -78,7 +81,11 @@ export function createKOSync(
           { method: 'GET', headers },
         );
         if (read.status === 429)
-          throw new HttpError(429, 'KOSync rate limited', parseRetryAfter(read.headers.get('Retry-After')));
+          throw new HttpError(
+            429,
+            'KOSync rate limited',
+            parseRetryAfter(read.headers.get('Retry-After')),
+          );
         if (read.status >= 500)
           throw new BeforeMediaMutationError(new HttpError(read.status, 'KOSync preflight failed'));
         if (!read.ok && read.status !== 404)
@@ -88,7 +95,11 @@ export function createKOSync(
           if (!entry || typeof entry !== 'object')
             throw new BeforeMediaMutationError(new Error('Invalid KOSync response'));
           if (Object.keys(entry).length) {
-            if (entry.document !== mapping.digest || typeof entry.percentage !== 'number' || !Number.isFinite(entry.percentage))
+            if (
+              entry.document !== mapping.digest ||
+              typeof entry.percentage !== 'number' ||
+              !Number.isFinite(entry.percentage)
+            )
               throw new BeforeMediaMutationError(new Error('Invalid KOSync progress'));
             if (entry.percentage >= event.state.progress) return;
           }
@@ -105,7 +116,11 @@ export function createKOSync(
           }),
         });
         if (!response.ok)
-          throw new HttpError(response.status, `kosync returned ${response.status}`, parseRetryAfter(response.headers.get('Retry-After')));
+          throw new HttpError(
+            response.status,
+            `kosync returned ${response.status}`,
+            parseRetryAfter(response.headers.get('Retry-After')),
+          );
       });
     },
   };

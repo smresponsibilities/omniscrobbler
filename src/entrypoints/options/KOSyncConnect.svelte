@@ -23,7 +23,8 @@ async function connect(e: Event) {
 
   try {
     if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
-    if (!/^[a-f0-9]{32}$/i.test(userkey.trim())) throw new Error('Enter the MD5 authentication key.');
+    if (!/^[a-f0-9]{32}$/i.test(userkey.trim()))
+      throw new Error('Enter the MD5 authentication key.');
     const cleanUrl = endpointBase(url, { allowLocalNetwork });
     const res = await fetchWithTimeout(consentFetch('tracker'), `${cleanUrl}/users/auth`, {
       method: 'GET',

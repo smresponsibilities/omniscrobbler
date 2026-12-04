@@ -116,7 +116,9 @@ describe('neodb backend', () => {
       const call = callAt(deps.calls, 1);
       expect(deps.calls).toHaveLength(2);
       expect(callAt(deps.calls, 0).init.method ?? 'GET').toBe('GET');
-      expect(call.url).toBe('https://custom.neodb/api/me/shelf/item/01234567-89ab-4def-8123-456789abcdef');
+      expect(call.url).toBe(
+        'https://custom.neodb/api/me/shelf/item/01234567-89ab-4def-8123-456789abcdef',
+      );
       expect(call.init.method).toBe('POST');
       expect(JSON.parse(String(call.init.body)).visibility).toBe(2);
       expect(JSON.parse(String(call.init.body)).shelf_type).toBe('complete');

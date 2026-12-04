@@ -108,7 +108,9 @@ describe('kitsu backend', () => {
       const deps = makeDeps([jsonResponse(200, { data: { id: '42' } })]);
       const kitsu = createKitsu({ ...deps });
       storageStore.set('backends:kitsu', { accessToken: 'at_1', expiresAt: Date.now() + 86400000 });
-      await expect(kitsu.scrobble(makeEvent('anime', '42', 75, 12))).rejects.toMatchObject({ status: 401 });
+      await expect(kitsu.scrobble(makeEvent('anime', '42', 75, 12))).rejects.toMatchObject({
+        status: 401,
+      });
       expect(deps.calls).toHaveLength(0);
       expect(storageStore.has('backends:kitsu')).toBe(false);
     });

@@ -263,7 +263,7 @@ describe('scrobble', () => {
     expect(JSON.parse(String(callAt(deps.calls, 1).init.body))).toEqual({
       refresh_token: 'rt_old',
       client_id: 'fixture-trakt',
-      client_secret: 'fixture-trakt',
+      client_secret: 'fixture-trakt-secret',
       grant_type: 'refresh_token',
     });
     expect(store.get('backends:trakt')).toMatchObject({ accessToken: 'at_2' });

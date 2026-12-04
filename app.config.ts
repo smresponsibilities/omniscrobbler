@@ -28,6 +28,10 @@ export const appConfig = { clients } as const;
 
 /** Public OAuth registration must be supplied before opening an authorization flow. */
 export function requireOAuthClient(client: OAuthClient): void {
-  if (!client.clientId.trim() || client.clientId.trim() === 'REPLACE_ME' || client.clientSecret === 'REPLACE_ME')
+  if (
+    !client.clientId.trim() ||
+    client.clientId.trim() === 'REPLACE_ME' ||
+    client.clientSecret === 'REPLACE_ME'
+  )
     throw new Error('OAuth client registration is not configured.');
 }
