@@ -327,3 +327,13 @@ describe('CS-094 projection and stale actions', () => {
     expect(payload?.delivered.a).toBeUndefined();
   });
 });
+
+it('recovers later orphan claims before the first network call', async () => {
+  seed(event('one'), event('two', { delivered: { a: 'inflight' } }));
+  const a = backend('a');
+  a.send.mockImplementationOnce(async () => {
+    expect((await queued('two'))?.delivered.a).toBe('uncertain');
+  });
+  await drain([a.adapter], NOW);
+  expect(a.send).toHaveBeenCalledTimes(1);
+});

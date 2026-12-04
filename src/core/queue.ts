@@ -245,6 +245,8 @@ export async function drain(
 async function drainOwned(candidates: readonly Backend[], time: () => number, force: boolean): Promise<void> {
   const disconnected = new Set<string>();
   const ids = [...new Set(((await get('queue')) ?? []).map((e) => e.id))];
+  const targets = new Map<string, string[]>();
+  // Recover every orphan before any network I/O, not only the next eligible event.
   for (const id of ids) {
     const now = time();
     let targetIds: string[] = [];
@@ -298,6 +300,10 @@ async function drainOwned(candidates: readonly Backend[], time: () => number, fo
       if (current.status === 'queued') targetIds = current.destinationIds ?? [];
     });
 
+    if (targetIds.length) targets.set(id, targetIds);
+  }
+
+  for (const [id, targetIds] of targets) {
     for (const backendId of targetIds) {
       const backend = candidates.find((b) => b.id === backendId);
       if (!backend) continue;
