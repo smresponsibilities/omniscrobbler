@@ -166,14 +166,25 @@ export function pickConnector(
   }
   for (const site of sites) {
     if (
-      !site || typeof site.id !== 'string' || !site.id.trim() ||
-      counts.get(site.id) !== 1 || !Array.isArray(site.matches) ||
+      !site ||
+      typeof site.id !== 'string' ||
+      !site.id.trim() ||
+      counts.get(site.id) !== 1 ||
+      !Array.isArray(site.matches) ||
       typeof site.read !== 'function'
-    ) continue;
+    )
+      continue;
     if (site.matches.some((pattern) => matchConnectorPattern(pattern, href))) {
-      if (site.id === 'dynamic' && !hasLongVideo(doc) && looksReadable(doc) &&
-          SITE_CATALOG.some((entry) => ['manga', 'webtoons', 'books-novels'].includes(entry.category) &&
-            entry.patterns.some((pattern) => matchConnectorPattern(pattern, href)))) {
+      if (
+        site.id === 'dynamic' &&
+        !hasLongVideo(doc) &&
+        looksReadable(doc) &&
+        SITE_CATALOG.some(
+          (entry) =>
+            ['manga', 'webtoons', 'books-novels'].includes(entry.category) &&
+            entry.patterns.some((pattern) => matchConnectorPattern(pattern, href)),
+        )
+      ) {
         return genericReading;
       }
       return site;

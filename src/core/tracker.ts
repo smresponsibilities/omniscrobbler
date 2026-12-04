@@ -251,8 +251,14 @@ export function step(
   // Video content must have a valid finite duration >= minDurationSeconds; reading has no
   // duration field (progress is scroll depth 0..1).
   const isReading = state.kind === 'novel' || state.kind === 'manga';
-  if (!Number.isFinite(state.progress) || state.progress < 0 || state.progress > 1 ||
-      !Number.isSafeInteger(state.capturedAt) || state.capturedAt < 0 || !state.rawTitle.trim()) {
+  if (
+    !Number.isFinite(state.progress) ||
+    state.progress < 0 ||
+    state.progress > 1 ||
+    !Number.isSafeInteger(state.capturedAt) ||
+    state.capturedAt < 0 ||
+    !state.rawTitle.trim()
+  ) {
     return { session: previous ?? null, event: null };
   }
 
@@ -278,7 +284,8 @@ export function step(
     state.chapter > previous.chapter &&
     !previous.scrobbled &&
     previous.bestProgress >= 0.5 &&
-    !state.paused && !previous.lastPaused &&
+    !state.paused &&
+    !previous.lastPaused &&
     (previous.readingDwellMs ?? 0) + activeReadingInterval(previous, state) >= 10_000
   ) {
     const session = state.paused || state.progress <= 0 ? null : freshSession(state);
@@ -310,7 +317,12 @@ export function step(
     bestProgress: Math.max(prior.bestProgress, state.progress),
     lastSeenAt: state.capturedAt,
     ...(!isReading && continuing ? observedPlayback(prior, state) : {}),
-    ...(isReading ? { readingDwellMs: (prior.readingDwellMs ?? 0) + (continuing ? activeReadingInterval(prior, state) : 0) } : {}),
+    ...(isReading
+      ? {
+          readingDwellMs:
+            (prior.readingDwellMs ?? 0) + (continuing ? activeReadingInterval(prior, state) : 0),
+        }
+      : {}),
     lastProgress: state.progress,
     lastPaused: state.paused,
   };

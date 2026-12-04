@@ -134,7 +134,9 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
   // Determine kind: JSON-LD type first, then og:video:tag, then data-type, then default to movie
   let kind: MediaState['kind'] = 'movie';
   if (
-    (Array.isArray(entity?.['@type']) ? entity['@type'] : [entity?.['@type']]).includes('TVEpisode') ||
+    (Array.isArray(entity?.['@type']) ? entity['@type'] : [entity?.['@type']]).includes(
+      'TVEpisode',
+    ) ||
     ogTag === 'episode' ||
     ogTag === 'series' ||
     videoType === 'episode'

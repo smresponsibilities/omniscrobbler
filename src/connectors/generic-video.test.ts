@@ -252,9 +252,7 @@ describe('readStreamingVideoState', () => {
 });
 
 describe('bounded playback progress', () => {
-  it.each([
-    [1201, 1],
-  ])('clamps position %s to progress %s', (currentTime, progress) => {
+  it.each([[1201, 1]])('clamps position %s to progress %s', (currentTime, progress) => {
     const { doc, videos } = loadFixture('bare-video.html');
     playing(videos[0], { duration: 1200, currentTime });
     expect(readVideoState(doc, 'https://example.com/watch', 0)?.progress).toBe(progress);

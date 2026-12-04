@@ -10,7 +10,8 @@ export function permissionPattern(pattern: string): string {
   try {
     const url = new URL('http://' + hostPort);
     const host = url.hostname.replace(/\.$/, '');
-    if (!host || host.includes('..') || (wildcard && (!host.includes('.') || /^\d|^\[/.test(host)))) return '';
+    if (!host || host.includes('..') || (wildcard && (!host.includes('.') || /^\d|^\[/.test(host))))
+      return '';
     if (wildcard && /^[a-z]{2,3}\.[a-z]{2}$/.test(host)) return '';
     return scheme + '://' + (wildcard ? '*.' : '') + host + '/*';
   } catch {
@@ -73,7 +74,12 @@ export function matchConnectorPattern(pattern: string, href: string): boolean {
     const segments = glob.split(/\*+/);
     const first = segments.shift() ?? '';
     const last = segments.pop() ?? '';
-    if (!target.startsWith(first) || !target.endsWith(last) || first.length + last.length > target.length) return false;
+    if (
+      !target.startsWith(first) ||
+      !target.endsWith(last) ||
+      first.length + last.length > target.length
+    )
+      return false;
     let offset = first.length;
     const limit = target.length - last.length;
     for (const segment of segments) {

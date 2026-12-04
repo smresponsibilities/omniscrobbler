@@ -72,7 +72,10 @@ function discard(event: ScrobbleEvent) {
 
 onMount(() => {
   void refresh();
-  const unsubscribe = onLocalChange(() => void refresh(), (key) => key === 'history' || key.startsWith('backends:'));
+  const unsubscribe = onLocalChange(
+    () => void refresh(),
+    (key) => key === 'history' || key.startsWith('backends:'),
+  );
   return () => {
     disposed = true;
     revision++;

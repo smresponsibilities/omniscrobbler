@@ -44,7 +44,14 @@ export function readReadingState(
   now: number,
   scrollDepth: number,
 ): MediaState | null {
-  if (!Number.isSafeInteger(now) || now < 0 || !Number.isFinite(scrollDepth) || scrollDepth < 0 || scrollDepth > 1) return null;
+  if (
+    !Number.isSafeInteger(now) ||
+    now < 0 ||
+    !Number.isFinite(scrollDepth) ||
+    scrollDepth < 0 ||
+    scrollDepth > 1
+  )
+    return null;
   const ogTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute?.('content') ?? null;
   const heading = doc.querySelector('h1')?.textContent?.trim() ?? null;
   const rawTitle = [ogTitle, heading, doc.title].find((title) => title?.trim())?.trim();

@@ -329,11 +329,19 @@ function metadataFromJson(node: unknown): { title: string; kind?: string; date?:
   const item = node as Record<string, unknown>;
   const graph = metadataFromJson(item['@graph']);
   if (graph) return graph;
-  const title = [item.name, item.title].find((v): v is string => typeof v === 'string' && !!v.trim());
+  const title = [item.name, item.title].find(
+    (v): v is string => typeof v === 'string' && !!v.trim(),
+  );
   if (!title) return null;
   const types = Array.isArray(item['@type']) ? item['@type'] : [item['@type']];
-  const kind = types.find((v): v is string => typeof v === 'string' && ['Movie', 'TVEpisode', 'VideoObject'].includes(v));
-  return { title, ...(kind ? { kind } : {}), ...(typeof item.datePublished === 'string' ? { date: item.datePublished } : {}) };
+  const kind = types.find(
+    (v): v is string => typeof v === 'string' && ['Movie', 'TVEpisode', 'VideoObject'].includes(v),
+  );
+  return {
+    title,
+    ...(kind ? { kind } : {}),
+    ...(typeof item.datePublished === 'string' ? { date: item.datePublished } : {}),
+  };
 }
 
 /**
@@ -402,7 +410,12 @@ export interface DynamicPage {
  * the player, this only owns the title on domains it recognises.
  */
 export function readDynamicState(page: DynamicPage): MediaState | null {
-  if (!matchesDynamicDomain(page.url) || !Number.isSafeInteger(page.now ?? Date.now()) || (page.now ?? 0) < 0) return null;
+  if (
+    !matchesDynamicDomain(page.url) ||
+    !Number.isSafeInteger(page.now ?? Date.now()) ||
+    (page.now ?? 0) < 0
+  )
+    return null;
   const metadata = extractMetadata(page.html);
   const rawTitle = metadata?.title?.trim();
   if (!rawTitle) return null;
@@ -472,9 +485,21 @@ export const dynamic: Connector = {
         // Malformed metadata is not a title.
       }
     }
-    const title = (metadata?.title ?? doc.querySelector('meta[property="og:title"]')?.getAttribute('content') ?? doc.title).trim();
+    const title = (
+      metadata?.title ??
+      doc.querySelector('meta[property="og:title"]')?.getAttribute('content') ??
+      doc.title
+    ).trim();
     if (!title) return null;
-    return { connectorId: 'dynamic', kind: metadata?.kind === 'TVEpisode' ? 'show' : 'movie', url, rawTitle: title, progress: 0, paused: false, capturedAt: now };
+    return {
+      connectorId: 'dynamic',
+      kind: metadata?.kind === 'TVEpisode' ? 'show' : 'movie',
+      url,
+      rawTitle: title,
+      progress: 0,
+      paused: false,
+      capturedAt: now,
+    };
   },
 };
 

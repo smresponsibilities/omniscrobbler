@@ -1331,10 +1331,16 @@ export function groupSiteCatalog(
 ): SiteCategoryGroup[] {
   const counts = new Map<string, number>();
   for (const entry of entries) counts.set(entry.id, (counts.get(entry.id) ?? 0) + 1);
-  const valid = entries.filter((entry) =>
-    typeof entry.id === 'string' && entry.id.trim() && counts.get(entry.id) === 1 &&
-    Array.isArray(entry.patterns) && entry.patterns.length > 0 &&
-    entry.patterns.every((pattern) => typeof pattern === 'string' && permissionPattern(pattern) === pattern),
+  const valid = entries.filter(
+    (entry) =>
+      typeof entry.id === 'string' &&
+      entry.id.trim() &&
+      counts.get(entry.id) === 1 &&
+      Array.isArray(entry.patterns) &&
+      entry.patterns.length > 0 &&
+      entry.patterns.every(
+        (pattern) => typeof pattern === 'string' && permissionPattern(pattern) === pattern,
+      ),
   );
   return SITE_CATEGORIES.map((category) => ({
     id: category.id,

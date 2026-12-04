@@ -399,9 +399,11 @@ describe('DEF-028 active-tab session selection', () => {
 
 describe('DEF-026 active reading dwell', () => {
   it('does not count hidden time or a suspended gap toward reading completion', async () => {
-    const a = readingBeat({ progress: 1 });
+    const a = beat({ kind: 'novel', chapter: 1, progress: 1, duration: undefined });
     expect(await trackHeartbeat(a)).toBeNull();
-    expect(await trackHeartbeat({ ...a, paused: true, capturedAt: a.capturedAt + 1000 })).toBeNull();
+    expect(
+      await trackHeartbeat({ ...a, paused: true, capturedAt: a.capturedAt + 1000 }),
+    ).toBeNull();
     expect(await trackHeartbeat({ ...a, capturedAt: a.capturedAt + 360000 })).toBeNull();
     expect(await trackHeartbeat({ ...a, capturedAt: a.capturedAt + 370000 })).toBeNull();
     expect(await trackHeartbeat({ ...a, capturedAt: a.capturedAt + 380000 })).toBeNull();

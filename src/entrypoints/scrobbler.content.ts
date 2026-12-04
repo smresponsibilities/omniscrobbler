@@ -194,7 +194,12 @@ export default defineContentScript({
         generation++;
         toast.hide();
       }
-      return pickConnector(location.href, document as unknown as DocumentLike, undefined, pageGlobals());
+      return pickConnector(
+        location.href,
+        document as unknown as DocumentLike,
+        undefined,
+        pageGlobals(),
+      );
     });
     const stop = startHeartbeats({
       connector,

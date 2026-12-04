@@ -47,8 +47,13 @@ export function barHeights(counts: readonly number[], maxHeight: number, minHeig
 }
 
 function eligibleActivity(event: ScrobbleEvent): boolean {
-  return Number.isFinite(event.createdAt) && event.createdAt >= 0 &&
-    !isCancelledEvent(event) && event.status !== 'needs-confirmation' && !event.resolutionPending;
+  return (
+    Number.isFinite(event.createdAt) &&
+    event.createdAt >= 0 &&
+    !isCancelledEvent(event) &&
+    event.status !== 'needs-confirmation' &&
+    !event.resolutionPending
+  );
 }
 
 export function weeklyCounts(events: ScrobbleEvent[], weeks = 12): WeekCount[] {
@@ -152,9 +157,14 @@ export function comparePeriods(
   current: number | readonly ScrobbleEvent[],
   previous?: number | readonly ScrobbleEvent[],
 ): PeriodComparison {
-  const currentCount = typeof current === 'number' ? current : current.filter(eligibleActivity).length;
+  const currentCount =
+    typeof current === 'number' ? current : current.filter(eligibleActivity).length;
   const previousCount =
-    previous === undefined ? 0 : typeof previous === 'number' ? previous : previous.filter(eligibleActivity).length;
+    previous === undefined
+      ? 0
+      : typeof previous === 'number'
+        ? previous
+        : previous.filter(eligibleActivity).length;
   const delta =
     previousCount === 0 ? 0 : Math.round(((currentCount - previousCount) / previousCount) * 100);
   const countDelta = currentCount - previousCount;

@@ -94,7 +94,11 @@ const showDelivery = $derived(queue.failed > 0 || queue.pending > 0 || Boolean(s
 
 function formatRetryDelay(at: number): string {
   const seconds = Math.max(0, Math.ceil((at - Date.now()) / 1000));
-  return seconds === 0 ? 'now' : seconds < 60 ? 'in ' + seconds + 's' : 'in ' + Math.ceil(seconds / 60) + ' min';
+  return seconds === 0
+    ? 'now'
+    : seconds < 60
+      ? 'in ' + seconds + 's'
+      : 'in ' + Math.ceil(seconds / 60) + ' min';
 }
 
 function stampFor(event: ScrobbleEvent): { text: string; cls: string } {

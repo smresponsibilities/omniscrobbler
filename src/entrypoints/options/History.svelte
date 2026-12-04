@@ -46,26 +46,26 @@ function cancelEdit() {
 async function saveEdit(id: string) {
   actionError = null;
   try {
-  const corrected = await correctHistoryEntry(id, {
-    season:
-      editSeason !== undefined && !Number.isNaN(Number(editSeason))
-        ? Number(editSeason)
-        : undefined,
-    episode:
-      editEpisode !== undefined && !Number.isNaN(Number(editEpisode))
-        ? Number(editEpisode)
-        : undefined,
-    chapter:
-      editChapter !== undefined && !Number.isNaN(Number(editChapter))
-        ? Number(editChapter)
-        : undefined,
-  });
-  if (!corrected) {
-    actionError = 'This occurrence is no longer editable. Refresh and try again.';
-    return;
-  }
-  editingId = null;
-  await refresh();
+    const corrected = await correctHistoryEntry(id, {
+      season:
+        editSeason !== undefined && !Number.isNaN(Number(editSeason))
+          ? Number(editSeason)
+          : undefined,
+      episode:
+        editEpisode !== undefined && !Number.isNaN(Number(editEpisode))
+          ? Number(editEpisode)
+          : undefined,
+      chapter:
+        editChapter !== undefined && !Number.isNaN(Number(editChapter))
+          ? Number(editChapter)
+          : undefined,
+    });
+    if (!corrected) {
+      actionError = 'This occurrence is no longer editable. Refresh and try again.';
+      return;
+    }
+    editingId = null;
+    await refresh();
   } catch {
     actionError = 'Unable to save the correction.';
   }
@@ -161,8 +161,15 @@ function clearFilters() {
 onMount(() => {
   void refresh();
   // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
-  const unsubscribe = onLocalChange(() => void refresh(), (key) => key === 'history');
-  return () => { disposed = true; refreshVersion++; unsubscribe(); };
+  const unsubscribe = onLocalChange(
+    () => void refresh(),
+    (key) => key === 'history',
+  );
+  return () => {
+    disposed = true;
+    refreshVersion++;
+    unsubscribe();
+  };
 });
 </script>
 
