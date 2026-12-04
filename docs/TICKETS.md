@@ -1333,9 +1333,12 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
   See [storage verification](research/STORAGE_FOUNDATION_VERIFICATION.md). Direct writes and
   multi-key transactions are not protected by per-key update locks; worker/page lifecycle and
   queue claims remain separate gates.
-- [ ] DEF-007: endpoint policy, timeout, credential migration and connect/test validation.
-- [ ] DEF-008: disable unsafe community feeds/cached definitions until authenticated full-payload
+- [x] DEF-007: endpoint policy, timeout, credential migration and connect/test validation.
+- [x] DEF-008: disable unsafe community feeds/cached definitions until authenticated full-payload
   signing and schema validation exist.
+  Verification: [809 tests, 75 files](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47235554128) at 72fc47d; [endpoint and feed security notes](research/ENDPOINT_FEED_SECURITY.md).
+  CS-093 implementation slices complete, subject to final exact-head CI. DEF-004 human release
+  gates remain open. No live provider contract verification or store approval claimed.
 - **Gate:** no lost concurrent settings updates, no untrusted feed execution; actual browser
   lock/permission tests, accurate manifest. No unverified signing or SSRF guarantees.
 

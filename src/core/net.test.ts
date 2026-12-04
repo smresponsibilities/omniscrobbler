@@ -97,15 +97,18 @@ describe('request and base URL boundaries', () => {
   it('keeps the deadline active while consuming a JSON response body', async () => {
     vi.useFakeTimers();
     try {
-      const transport = vi.fn(async (_url: string | URL, init?: RequestInit) => ({
-        ok: true,
-        json: () =>
-          new Promise((_resolve, reject) => {
-            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
-              once: true,
-            });
-          }),
-      }) as Response);
+      const transport = vi.fn(
+        async (_url: string | URL, init?: RequestInit) =>
+          ({
+            ok: true,
+            json: () =>
+              new Promise((_resolve, reject) => {
+                init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
+                  once: true,
+                });
+              }),
+          }) as Response,
+      );
       const request = fetchJsonWithTimeout(transport, 'https://example.com', {}, 50);
       const rejected = expect(request).rejects.toThrow();
       await vi.advanceTimersByTimeAsync(51);
