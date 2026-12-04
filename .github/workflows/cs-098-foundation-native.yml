@@ -127,6 +127,7 @@ jobs:
               assert.deepEqual(crash.ids,['b','a']);
               assert.deepEqual(crash.outcomes,[{trakt:'uncertain'},{}]);
               console.log('PASS dedicated worker termination mid-migration; atomic rollback and restart',JSON.stringify(crash));
+              let quotaVerified = false;
               const cdp = await page.context().newCDPSession(page);
               await page.evaluate(async () => {
                 globalThis.quotaDb = new OmniLedger.LedgerDatabase(indexedDB,'quota');
@@ -147,8 +148,14 @@ jobs:
                   return {error,prior,after:await quotaLedger.historyPage()};
                 });
               } finally { await cdp.send('Storage.overrideQuotaForOrigin',{origin}); }
-              assert.equal(quota.error,'QuotaExceededError');
-              assert.deepEqual(quota.prior,quota.after);
+              if (quota.error === 'QuotaExceededError') {
+                assert.deepEqual(quota.prior,quota.after);
+                quotaVerified = true;
+              } else {
+                console.error('UNVERIFIED native quota: override did not cause expected rejection', quota.error);
+                // The isolated probe may have committed a fixture; remove it before measuring recovery.
+                await page.evaluate(() => quotaLedger.delete('quota'));
+              }
               const recovered = await page.evaluate(async () => {
                 const added = await quotaLedger.importHistory([{id:'recovered',createdAt:100,status:'pending',attempts:0,delivered:{},state:{
                   connectorId:'fixture',kind:'movie',rawTitle:'Recovered',url:'https://example.test/',progress:1,paused:false,capturedAt:100
@@ -157,7 +164,7 @@ jobs:
                 return added;
               });
               assert.equal(recovered,1);
-              console.log('PASS native quota override produced QuotaExceededError and recovery',JSON.stringify(quota));
+              console.log('QUOTA',JSON.stringify({verified:quotaVerified,error:quota.error,recovered}));
               const metrics = [];
               for (const count of [10000,100000,1000000]) {
                 const result = await page.evaluate(async count => {
@@ -205,7 +212,8 @@ jobs:
                 metrics.push(result);
                 console.log('SCALE',JSON.stringify(result));
               }
-              await fs.writeFile(path.join(__dirname,'results.json'),JSON.stringify({browser:browser.version(),metrics},null,2));
+              await fs.writeFile(path.join(__dirname,'results.json'),JSON.stringify({browser:browser.version(),quotaVerified,metrics},null,2));
+              if (!quotaVerified) process.exitCode = 1;
             } finally { await browser.close(); }
           })().catch(error=>{console.error(error);process.exitCode=1;});
           JS
