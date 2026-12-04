@@ -219,12 +219,15 @@ describe('disableSite', () => {
 });
 
 describe('DEF-016 permission and session boundaries', () => {
-  it.each(['<all_urls>', '*://*/*', '*://*.com/*'])('rejects broad permission %s', async (pattern) => {
-    expect(normalizeCustomSitePattern(pattern)).toBeNull();
-    expect(await enableSite(pattern)).toBe(false);
-    expect(granted.size).toBe(0);
-    expect(registered.size).toBe(0);
-  });
+  it.each(['<all_urls>', '*://*/*', '*://*.com/*'])(
+    'rejects broad permission %s',
+    async (pattern) => {
+      expect(normalizeCustomSitePattern(pattern)).toBeNull();
+      expect(await enableSite(pattern)).toBe(false);
+      expect(granted.size).toBe(0);
+      expect(registered.size).toBe(0);
+    },
+  );
 
   it('normalizes uppercase hosts and strips ports for popup permissions', () => {
     expect(normalizeCustomSitePattern('HTTPS://Example.COM/watch')).toBe('https://example.com/*');
@@ -239,12 +242,16 @@ describe('DEF-016 permission and session boundaries', () => {
 
   it('unregisters revoked sites and prunes only matching sessions', async () => {
     const a = 'https://a.example.com/*';
-    const b = 'https://b.example.com/*';
+    const b = 'https://a.example.com.evil.com/*';
     await enableSites([a, b]);
     const keyA = '11:https://a.example.com:fixture';
-    const keyB = '12:https://b.example.com:fixture';
+    const keyB = '12:https://a.example.com.evil.com:fixture';
     const sessionA = { url: 'https://a.example.com/watch', tabId: 11, connectorId: 'fixture' };
-    const sessionB = { url: 'https://b.example.com/watch', tabId: 12, connectorId: 'fixture' };
+    const sessionB = {
+      url: 'https://a.example.com.evil.com/watch',
+      tabId: 12,
+      connectorId: 'fixture',
+    };
     store.set('sessions', { [keyA]: sessionA, [keyB]: sessionB });
     granted.delete(a);
     await Promise.all([reconcileSiteRegistrations(), reconcileSiteRegistrations()]);

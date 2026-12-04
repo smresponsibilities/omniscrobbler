@@ -76,8 +76,7 @@ beforeEach(async () => {
     },
   });
   await import('../entrypoints/background');
-  await Promise.resolve();
-  await Promise.resolve();
+  await vi.waitFor(() => expect(drain).toHaveBeenCalledTimes(1));
   receive = listener.mock.calls[0]![0];
   drain.mockClear();
 });
