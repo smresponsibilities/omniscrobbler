@@ -18,7 +18,11 @@ vi.mock('wxt/browser', async () => ({
   browser: {
     storage: (await import('../test/fake-storage')).fakeStorage(store),
     permissions: {
-      contains: async ({ origins }: { origins: string[] }) => origins.every((origin) => origin === '*://example.com/*' || (store.get('grants') as string[]).includes(origin)),
+      contains: async ({ origins }: { origins: string[] }) =>
+        origins.every(
+          (origin) =>
+            origin === '*://example.com/*' || (store.get('grants') as string[]).includes(origin),
+        ),
       getAll: getAllPermissions,
     },
     scripting: {

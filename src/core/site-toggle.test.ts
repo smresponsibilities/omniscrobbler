@@ -170,7 +170,7 @@ describe('enableSite', () => {
   it('injects immediately into already-open matching tabs', async () => {
     openTabs.push({ id: 7, url: 'https://example.com/watch/1' });
     expect(await enableSite('https://example.com/*')).toBe(true);
-    expect(executeCalls).toEqual([{ tabId: 7, files: ['content-scripts/scrobbler.js'] }]);
+    expect(executeCalls).toEqual([{ tabId: 7, files: ['/content-scripts/scrobbler.js'] }]);
   });
 });
 

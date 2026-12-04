@@ -28,7 +28,9 @@ export function originPattern(href: string): string {
 export function normalizeCustomSitePattern(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  return permissionPattern(/^(?:\*|https?):\/\//i.test(trimmed) ? trimmed : '*://' + trimmed) || null;
+  return (
+    permissionPattern(/^(?:\*|https?):\/\//i.test(trimmed) ? trimmed : '*://' + trimmed) || null
+  );
 }
 
 /** Match parsed host and scheme, never a string prefix. Permission patterns ignore ports. */

@@ -160,7 +160,10 @@ onMount(() => {
   })();
   // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
   const unsubscribe = onLocalChange(() => void refresh());
-  const onRemoved = () => void reconcileSiteRegistrations().then(refresh).catch(() => {});
+  const onRemoved = () =>
+    void reconcileSiteRegistrations()
+      .then(refresh)
+      .catch(() => {});
   browser.permissions.onRemoved.addListener(onRemoved);
   return () => {
     unsubscribe();

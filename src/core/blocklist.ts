@@ -68,7 +68,12 @@ export function siteBlocked(url: string, blocklist: Blocklist): boolean {
       return parsed.hostname === host || parsed.hostname.endsWith('.' + host);
     }
     const scheme = pattern[1]!.toLowerCase();
-    if (scheme === '*' ? !['http:', 'https:'].includes(parsed.protocol) : parsed.protocol !== scheme + ':') return false;
+    if (
+      scheme === '*'
+        ? !['http:', 'https:'].includes(parsed.protocol)
+        : parsed.protocol !== scheme + ':'
+    )
+      return false;
     const authority = pattern[2]!.toLowerCase();
     const wildcard = authority.startsWith('*.');
     const raw = wildcard ? authority.slice(2) : authority;
@@ -79,7 +84,12 @@ export function siteBlocked(url: string, blocklist: Blocklist): boolean {
       return false;
     }
     if (target.username || target.password) return false;
-    if (wildcard ? parsed.hostname !== target.hostname && !parsed.hostname.endsWith('.' + target.hostname) : parsed.hostname !== target.hostname) return false;
+    if (
+      wildcard
+        ? parsed.hostname !== target.hostname && !parsed.hostname.endsWith('.' + target.hostname)
+        : parsed.hostname !== target.hostname
+    )
+      return false;
     if (/(?:\]:|[^:]:)\d+$/.test(raw) && parsed.port !== target.port) return false;
     return globPath(pattern[3] ?? '/*', parsed.pathname);
   });
@@ -113,7 +123,10 @@ export function isBlocked(state: MediaState, blocklist: Blocklist): boolean {
 }
 
 export function eventBlocked(event: ScrobbleEvent, list: Blocklist): boolean {
-  return isBlocked(event.state, list) || Boolean(event.resolved && titleBlocked(event.resolved.title, list));
+  return (
+    isBlocked(event.state, list) ||
+    Boolean(event.resolved && titleBlocked(event.resolved.title, list))
+  );
 }
 
 /** One list per line, the shape the options text area edits. */

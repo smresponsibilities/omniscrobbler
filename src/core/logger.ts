@@ -64,7 +64,9 @@ export async function getLogs(): Promise<LogEntry[]> {
     const res = await browser.storage.session.get(SESSION_LOG_KEY);
     const entries = res[SESSION_LOG_KEY];
     const config = await getLogConfig();
-    return Array.isArray(entries) ? (entries as LogEntry[]).map((entry) => sanitizeEntry(entry, config.logUrls)) : [];
+    return Array.isArray(entries)
+      ? (entries as LogEntry[]).map((entry) => sanitizeEntry(entry, config.logUrls))
+      : [];
   } catch {
     return [];
   }
@@ -96,13 +98,16 @@ function sanitizeEntry(entry: LogEntry, includeUrl: boolean): LogEntry {
   for (const key of ['connectorId', 'backendId', 'status', 'count']) {
     const value = details?.[key];
     if (typeof value === 'number' && Number.isFinite(value)) safeDetails[key] = value;
-    else if (typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)) safeDetails[key] = value;
+    else if (typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value))
+      safeDetails[key] = value;
   }
   return {
     timestamp: entry.timestamp,
     level: entry.level,
     tag: entry.tag,
-    message: entry.message.replace(/https?:\/\/[^\s]+/gi, (value) => includeUrl ? safeUrl(value) ?? '[URL]' : '[URL]'),
+    message: entry.message.replace(/https?:\/\/[^\s]+/gi, (value) =>
+      includeUrl ? (safeUrl(value) ?? '[URL]') : '[URL]',
+    ),
     ...(Object.keys(safeDetails).length ? { details: safeDetails } : {}),
     ...(url ? { url } : {}),
   };
@@ -126,14 +131,17 @@ export async function logDecision(params: {
   const currentSeverity = LOG_LEVEL_SEVERITY[params.level] ?? 20;
   if (currentSeverity < minSeverity) return;
 
-  const entry = sanitizeEntry({
-    timestamp: Date.now(),
-    level: params.level,
-    tag: params.tag,
-    message: params.message,
-    ...(params.details ? { details: params.details } : {}),
-    ...(config.logUrls && params.url ? { url: params.url } : {}),
-  }, config.logUrls);
+  const entry = sanitizeEntry(
+    {
+      timestamp: Date.now(),
+      level: params.level,
+      tag: params.tag,
+      message: params.message,
+      ...(params.details ? { details: params.details } : {}),
+      ...(config.logUrls && params.url ? { url: params.url } : {}),
+    },
+    config.logUrls,
+  );
 
   try {
     await withStorageLock(SESSION_LOG_KEY, async () => {

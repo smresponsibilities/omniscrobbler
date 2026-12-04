@@ -50,7 +50,10 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       candidates: supporting,
       requirePending: true,
     });
-    if (resolution.notMedia || eventBlocked({ ...current, resolved: resolution.resolved }, await blocklist())) {
+    if (
+      resolution.notMedia ||
+      eventBlocked({ ...current, resolved: resolution.resolved }, await blocklist())
+    ) {
       await withQueueState(async () => {
         await update('history', (history) =>
           (history ?? []).filter(

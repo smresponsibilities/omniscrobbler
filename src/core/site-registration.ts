@@ -2,14 +2,21 @@ import { browser } from 'wxt/browser';
 import { get, set, update, withStorageLock } from './storage';
 import { matchesSite, originPattern, permissionPattern } from './site-pattern';
 
-export const CONTENT_SCRIPT_PATH = 'content-scripts/scrobbler.js';
+export const CONTENT_SCRIPT_PATH = '/content-scripts/scrobbler.js' as const;
 const INTENT = 'trackedSiteIntent';
 const LOCK = 'site-registrations';
 
 async function intent(): Promise<string[]> {
   const raw = await get(INTENT);
   return Array.isArray(raw)
-    ? [...new Set(raw.filter((item): item is string => typeof item === 'string').map(permissionPattern).filter(Boolean))]
+    ? [
+        ...new Set(
+          raw
+            .filter((item): item is string => typeof item === 'string')
+            .map(permissionPattern)
+            .filter(Boolean),
+        ),
+      ]
     : [];
 }
 
@@ -26,7 +33,7 @@ async function register(pattern: string): Promise<void> {
     {
       id: pattern,
       matches: [pattern],
-      js: [CONTENT_SCRIPT_PATH],
+      js: [CONTENT_SCRIPT_PATH.slice(1)],
       runAt: 'document_idle',
       persistAcrossSessions: true,
     },
@@ -37,7 +44,11 @@ async function unregister(pattern: string): Promise<void> {
   try {
     await browser.scripting.unregisterContentScripts({ ids: [pattern] });
   } catch (error) {
-    if ((await browser.scripting.getRegisteredContentScripts()).some((script) => script.id === pattern)) {
+    if (
+      (await browser.scripting.getRegisteredContentScripts()).some(
+        (script) => script.id === pattern,
+      )
+    ) {
       throw error;
     }
   }
@@ -50,7 +61,11 @@ export async function registerSite(origin: string): Promise<void> {
   await withStorageLock(LOCK, async () => {
     if (!(await granted(pattern))) throw new Error('Site permission not granted');
     await set(INTENT, [...new Set([...(await intent()), pattern])]);
-    if (!(await browser.scripting.getRegisteredContentScripts()).some((script) => script.id === pattern)) {
+    if (
+      !(await browser.scripting.getRegisteredContentScripts()).some(
+        (script) => script.id === pattern,
+      )
+    ) {
       await register(pattern);
     }
   });
@@ -60,8 +75,15 @@ export async function unregisterSite(origin: string): Promise<void> {
   const pattern = permissionPattern(origin);
   if (!pattern) return;
   await withStorageLock(LOCK, async () => {
-    await set(INTENT, (await intent()).filter((item) => item !== pattern));
-    if ((await browser.scripting.getRegisteredContentScripts()).some((script) => script.id === pattern)) {
+    await set(
+      INTENT,
+      (await intent()).filter((item) => item !== pattern),
+    );
+    if (
+      (await browser.scripting.getRegisteredContentScripts()).some(
+        (script) => script.id === pattern,
+      )
+    ) {
       await unregister(pattern);
     }
     await pruneSessions([pattern]);
@@ -71,16 +93,18 @@ export async function unregisterSite(origin: string): Promise<void> {
 async function pruneSessions(patterns: string[]): Promise<void> {
   if (!patterns.length) return;
   await update('sessions', (sessions) =>
-    Object.fromEntries(Object.entries(sessions ?? {}).filter(
-      ([, session]) => !patterns.some((pattern) => matchesSite(pattern, session.url)),
-    )),
+    Object.fromEntries(
+      Object.entries(sessions ?? {}).filter(
+        ([, session]) => !patterns.some((pattern) => matchesSite(pattern, session.url)),
+      ),
+    ),
   );
 }
 
 export async function isTrackingAllowed(href: string): Promise<boolean> {
   try {
     const pattern = originPattern(href);
-    return (await intent()).some((site) => matchesSite(site, href)) && await granted(pattern);
+    return (await intent()).some((site) => matchesSite(site, href)) && (await granted(pattern));
   } catch {
     return false;
   }
