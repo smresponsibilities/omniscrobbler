@@ -186,7 +186,11 @@ describe('DEF-021 Hardcover contract-shape verification (mocked transport)', () 
 
   it('uses search rather than the blocked _ilike filter', async () => {
     const transport = vi.fn(async () =>
-      reply({ search: { results: { hits: [{ document: { id: '1042', title: 'Dune', release_year: 1965 } }] } } }),
+      reply({
+        search: {
+          results: { hits: [{ document: { id: '1042', title: 'Dune', release_year: 1965 } }] },
+        },
+      }),
     );
     const rows = await createHardcover({ fetchImpl: transport }).search('Dune', 'novel');
     expect(rows).toMatchObject([{ title: 'Dune', ids: { hardcover: 1042 }, year: 1965 }]);
@@ -212,17 +216,22 @@ describe('DEF-021 Hardcover contract-shape verification (mocked transport)', () 
 
   it('rejects null me before a media mutation', async () => {
     const transport = vi.fn(async () => reply({ me: null }));
-    await expect(createHardcover({ fetchImpl: transport }).scrobble(fakeEvent())).rejects.toMatchObject({
+    await expect(
+      createHardcover({ fetchImpl: transport }).scrobble(fakeEvent()),
+    ).rejects.toMatchObject({
       status: 401,
     });
     expect(transport).toHaveBeenCalledTimes(1);
   });
 
   it('preserves credentials on capacity refusal and reports its distinct cause', async () => {
-    const transport = vi.fn(async () =>
-      new Response(JSON.stringify({ errors: ['request_exceeds_capacity'] }), { status: 403 }),
+    const transport = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ errors: ['request_exceeds_capacity'] }), { status: 403 }),
     );
-    await expect(createHardcover({ fetchImpl: transport }).scrobble(fakeEvent())).rejects.toMatchObject({
+    await expect(
+      createHardcover({ fetchImpl: transport }).scrobble(fakeEvent()),
+    ).rejects.toMatchObject({
       status: 403,
       authFailed: false,
       message: expect.stringContaining('capacity'),
@@ -232,7 +241,9 @@ describe('DEF-021 Hardcover contract-shape verification (mocked transport)', () 
 
   it('disconnects on a definitive 401', async () => {
     const transport = vi.fn(async () => new Response('{}', { status: 401 }));
-    await expect(createHardcover({ fetchImpl: transport }).scrobble(fakeEvent())).rejects.toMatchObject({
+    await expect(
+      createHardcover({ fetchImpl: transport }).scrobble(fakeEvent()),
+    ).rejects.toMatchObject({
       status: 401,
       authFailed: true,
     });
@@ -240,10 +251,12 @@ describe('DEF-021 Hardcover contract-shape verification (mocked transport)', () 
   });
 
   it('exposes a rate-limit retry delay without dropping credentials', async () => {
-    const transport = vi.fn(async () =>
-      new Response('{}', { status: 429, headers: { 'Retry-After': '120' } }),
+    const transport = vi.fn(
+      async () => new Response('{}', { status: 429, headers: { 'Retry-After': '120' } }),
     );
-    await expect(createHardcover({ fetchImpl: transport }).scrobble(fakeEvent())).rejects.toMatchObject({
+    await expect(
+      createHardcover({ fetchImpl: transport }).scrobble(fakeEvent()),
+    ).rejects.toMatchObject({
       status: 429,
       retryAfter: 120,
     });
@@ -254,7 +267,9 @@ describe('DEF-021 Hardcover contract-shape verification (mocked transport)', () 
     const transport = vi.fn(async () => {
       throw new DOMException('Fixture deadline', 'AbortError');
     });
-    await expect(createHardcover({ fetchImpl: transport }).scrobble(fakeEvent())).rejects.toMatchObject({
+    await expect(
+      createHardcover({ fetchImpl: transport }).scrobble(fakeEvent()),
+    ).rejects.toMatchObject({
       name: 'BeforeMediaMutationError',
     });
   });

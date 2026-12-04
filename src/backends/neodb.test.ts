@@ -154,7 +154,13 @@ describe('DEF-022 NeoDB contract-shape verification (mocked transport)', () => {
       accessToken: 'fixture',
     });
     const deps = makeDeps([
-      jsonResponse(200, { shelf_type: 'progress', visibility: 2, rating_grade: 8, comment_text: 'Keep', tags: ['Keep'] }),
+      jsonResponse(200, {
+        shelf_type: 'progress',
+        visibility: 2,
+        rating_grade: 8,
+        comment_text: 'Keep',
+        tags: ['Keep'],
+      }),
       jsonResponse(200, { message: 'OK' }),
     ]);
     await createNeoDB(deps).scrobble(makeEvent('https://custom.neodb|' + id));
@@ -179,7 +185,9 @@ describe('DEF-022 NeoDB contract-shape verification (mocked transport)', () => {
       jsonResponse(200, { client_id: 'fixture', client_secret: 'fixture' }),
       jsonResponse(200, { access_token: 'fixture' }),
     ]);
-    await expect(createNeoDB(deps).exchangeCode('https://custom.neodb/', 'legacy-code')).rejects.toThrow();
+    await expect(
+      createNeoDB(deps).exchangeCode('https://custom.neodb/', 'legacy-code'),
+    ).rejects.toThrow();
     expect(deps.calls).toHaveLength(0);
     expect(storageStore.has('backends:neodb')).toBe(false);
   });

@@ -90,18 +90,18 @@ describe('accountRows', () => {
 
 describe('DEF-023 account outcome contract-shape verification', () => {
   it('surfaces a newer failure even while connected after a previous success', async () => {
-    const rows = await accountRows([backend('trakt', true)], [
-      evt(1, { trakt: 'ok' }),
-      evt(2, { trakt: 'failed' }, 'Remote refused'),
-    ]);
+    const rows = await accountRows(
+      [backend('trakt', true)],
+      [evt(1, { trakt: 'ok' }), evt(2, { trakt: 'failed' }, 'Remote refused')],
+    );
     expect(rows[0]).toMatchObject({ lastDeliveryAt: 1000, lastError: 'Remote refused' });
   });
 
   it('orders by timestamps rather than array position', async () => {
-    const rows = await accountRows([backend('trakt', true)], [
-      evt(3, { trakt: 'ok' }),
-      evt(1, { trakt: 'ok' }),
-    ]);
+    const rows = await accountRows(
+      [backend('trakt', true)],
+      [evt(3, { trakt: 'ok' }), evt(1, { trakt: 'ok' })],
+    );
     expect(rows[0]?.lastDeliveryAt).toBe(3000);
   });
 

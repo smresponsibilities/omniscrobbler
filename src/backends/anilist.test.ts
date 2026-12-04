@@ -296,7 +296,9 @@ describe('DEF-022 AniList contract-shape verification (mocked transport)', () =>
   it('checks the live list progress before any mutation', async () => {
     store.set('backends:anilist', { accessToken: 'fixture' });
     const deps = makeDeps([
-      jsonResponse(200, { data: { Media: { mediaListEntry: { progress: 12, status: 'CURRENT' } } } }),
+      jsonResponse(200, {
+        data: { Media: { mediaListEntry: { progress: 12, status: 'CURRENT' } } },
+      }),
     ]);
     await createAnilist(deps).scrobble(event(21, 3));
     expect(deps.calls).toHaveLength(1);

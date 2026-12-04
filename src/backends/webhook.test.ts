@@ -150,8 +150,8 @@ describe('DEF-022 webhook contract-shape verification (mocked transport)', () =>
     const e = makeEvent('evt-private');
     e.state.url = 'https://example.com/watch?token=private#secret';
     e.lastError = 'private internal error';
-    const transport = vi.fn(async (_url: string | URL, _init?: RequestInit) =>
-      new Response('{}', { status: 200 }),
+    const transport = vi.fn(
+      async (_url: string | URL, _init?: RequestInit) => new Response('{}', { status: 200 }),
     );
     await createWebhook({ fetchImpl: transport }).scrobble(e);
     const init = transport.mock.calls[0]?.[1];
@@ -169,8 +169,8 @@ describe('DEF-022 webhook contract-shape verification (mocked transport)', () =>
       url: 'https://example.com/hook',
       headers: { 'content-type': 'text/plain', 'IDEMPOTENCY-KEY': 'wrong', 'X-Custom': 'fixture' },
     });
-    const transport = vi.fn(async (_url: string | URL, _init?: RequestInit) =>
-      new Response('{}', { status: 200 }),
+    const transport = vi.fn(
+      async (_url: string | URL, _init?: RequestInit) => new Response('{}', { status: 200 }),
     );
     await createWebhook({ fetchImpl: transport }).scrobble(makeEvent('evt-reserved'));
     const headers = new Headers(transport.mock.calls[0]?.[1]?.headers);
@@ -181,10 +181,12 @@ describe('DEF-022 webhook contract-shape verification (mocked transport)', () =>
 
   it('propagates Retry-After on 429', async () => {
     store.set('backends:webhook', { url: 'https://example.com/hook' });
-    const transport = vi.fn(async () =>
-      new Response('{}', { status: 429, headers: { 'Retry-After': '120' } }),
+    const transport = vi.fn(
+      async () => new Response('{}', { status: 429, headers: { 'Retry-After': '120' } }),
     );
-    await expect(createWebhook({ fetchImpl: transport }).scrobble(makeEvent('evt-throttle'))).rejects.toMatchObject({
+    await expect(
+      createWebhook({ fetchImpl: transport }).scrobble(makeEvent('evt-throttle')),
+    ).rejects.toMatchObject({
       status: 429,
       retryAfter: 120,
     });
