@@ -13,6 +13,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
@@ -24,11 +25,12 @@ jobs:
         if: failure()
         run: |
           set -euo pipefail
+          git diff --name-only 'b7fa1508e4f36e1cd400932302ce13256642bf17' HEAD -- src > "$RUNNER_TEMP/changed-source"
           while IFS= read -r file; do
             [ -f "$file" ] || continue
             pnpm exec prettier "$file" > "$RUNNER_TEMP/formatter-output"
             diff -u --label "a/$file" --label "b/$file" "$file" "$RUNNER_TEMP/formatter-output" || test "$?" -eq 1
-          done < <(git diff --name-only 'b7fa1508e4f36e1cd400932302ce13256642bf17' HEAD -- src)
+          done < "$RUNNER_TEMP/changed-source"
       - run: pnpm check
         if: always()
       - run: pnpm test

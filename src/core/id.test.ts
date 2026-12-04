@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scrobbleEventId } from './id';
+import { generateOccurrenceId, scrobbleEventId } from './id';
 
 const identity = { kind: 'show' as const, title: 'Series X', season: 1, episode: 2 };
 
@@ -50,5 +50,21 @@ describe('scrobbleEventId', () => {
   it('returns a 64-character lowercase hex SHA-256 digest', async () => {
     const id = await scrobbleEventId(identity, 0);
     expect(id).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('generateOccurrenceId (RFC 9562 UUIDv7)', () => {
+  it('encodes the full 48-bit timestamp, version and RFC variant', () => {
+    const timestamp = Date.UTC(2026, 11, 4);
+    const id = generateOccurrenceId(timestamp);
+    expect(id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
+    expect(Number.parseInt(id.replaceAll('-', '').slice(0, 12), 16)).toBe(timestamp);
+  });
+
+  it('produces distinct IDs at the same millisecond', () => {
+    const ids = Array.from({ length: 1000 }, () => generateOccurrenceId(1796342400000));
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });

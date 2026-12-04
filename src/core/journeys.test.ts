@@ -25,7 +25,7 @@ function beat(progress: number, overrides: Partial<MediaState> = {}): MediaState
     kind: 'movie',
     rawTitle: 'Example Film',
     url: 'https://example.com/watch',
-    duration: 1200,
+    duration: 100,
     progress,
     paused: false,
     capturedAt: clock,
@@ -49,7 +49,7 @@ function destination(id: string) {
 }
 
 async function complete(candidates: Backend[] = []): Promise<ScrobbleEvent> {
-  await handleHeartbeat(beat(0.2), { candidates });
+  await handleHeartbeat(beat(0.7), { candidates });
   const [event] = await handleHeartbeat(beat(0.9), { candidates });
   if (!event) throw new Error('Expected a completed event');
   return event;
