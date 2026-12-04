@@ -165,3 +165,29 @@ describe('getMany', () => {
     expect(result.session).toBeUndefined();
   });
 });
+
+describe('Web Locks', () => {
+  it('serializes updates and releases the lock after rejection', async () => {
+    let chain = Promise.resolve();
+    const request = vi.fn((name: string, callback: () => Promise<void>) => {
+      expect(name).toBe('omni:storage:settings');
+      const next = chain.then(callback);
+      chain = next.catch(() => {});
+      return next;
+    });
+    vi.stubGlobal('navigator', { locks: { request } });
+    try {
+      await Promise.all([
+        update('settings', (current) => ({ ...current, a: 1 })),
+        update('settings', (current) => ({ ...current, b: 2 })),
+      ]);
+      await expect(update('settings', () => { throw new Error('boom'); })).rejects.toThrow('boom');
+      await update('settings', (current) => ({ ...current, c: 3 }));
+      expect(await get('settings')).toEqual({ a: 1, b: 2, c: 3 });
+      expect(request).toHaveBeenCalledTimes(4);
+      expect(activeChainsCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

@@ -1,7 +1,8 @@
 <script lang="ts">
 import { hasDataConsent, onDataConsentChange, requestDataConsent } from '../../core/data-consent';
 import { onMount } from 'svelte';
-import { get, set } from '../../core/storage';
+import { get } from '../../core/storage';
+import { saveLlmSettings } from '../../core/resolver/llm';
 
 /**
  * Settings for the optional tie-breaker (CS-043). Nothing here is required to scrobble: the
@@ -30,11 +31,7 @@ async function save() {
     return;
   }
   transmissionAllowed = await hasDataConsent('llm');
-  const settings = ((await get('settings')) ?? {}) as Record<string, unknown>;
-  await set('settings', {
-    ...settings,
-    llm: { enabled, baseUrl: baseUrl.trim(), model: model.trim(), apiKey },
-  });
+  await saveLlmSettings({ enabled, baseUrl: baseUrl.trim(), model: model.trim(), apiKey });
   status = enabled
     ? 'Saved. Low-confidence titles will ask the model to rank its candidates.'
     : 'Saved. Off.';

@@ -1,5 +1,5 @@
 import { cleanTitle, defaultRules, type CleanRule } from './resolver/clean';
-import { get } from './storage';
+import { get, update } from './storage';
 
 /** Serialized form of a rule as it crosses storage and the editor UI. */
 export interface RuleInput {
@@ -74,7 +74,10 @@ async function readSettings(): Promise<Settings> {
 }
 
 export async function userRules(): Promise<CleanRule[]> {
-  const settings = await readSettings();
+  return parseStoredRules(await readSettings());
+}
+
+function parseStoredRules(settings: Settings): CleanRule[] {
   const stored = settings.cleanupRules ?? [];
   // Skip anything unparseable rather than poisoning the whole chain.
   return stored
@@ -82,37 +85,49 @@ export async function userRules(): Promise<CleanRule[]> {
     .filter((rule): rule is CleanRule => rule !== undefined);
 }
 
-async function writeSettings(rules: Settings['cleanupRules']): Promise<void> {
-  const current = await readSettings();
-  const next = { ...current, [RULES_FIELD]: rules };
-  await import('./storage').then((storage) => storage.set(SETTINGS_KEY, next));
+async function editRules(edit: (rules: CleanRule[]) => CleanRule[]): Promise<void> {
+  await update(SETTINGS_KEY, (current) => {
+    const rules = edit(parseStoredRules(current ?? {}));
+    return {
+      ...current,
+      [RULES_FIELD]: rules.map((rule) => ({
+        name: rule.name,
+        source: rule.pattern.source,
+        flags: rule.pattern.flags,
+        replacement: rule.replacement,
+        enabled: rule.enabled,
+      })),
+    };
+  });
 }
 
 /** Validate then persist one user rule. Invalid regexes are rejected, never saved. */
 export async function saveRule(input: RuleInput): Promise<ParseResult> {
   const parsed = parseRule(input);
-  if (!parsed.rule) return parsed;
-  const rules = await userRules();
-  const existing = rules.findIndex((rule) => rule.name === parsed.rule!.name);
-  if (existing === -1) rules.push(parsed.rule);
-  else rules[existing] = parsed.rule;
-  await persist(rules);
+  const rule = parsed.rule;
+  if (!rule) return parsed;
+  await editRules((rules) => {
+    const existing = rules.findIndex((entry) => entry.name === rule.name);
+    if (existing === -1) rules.push(rule);
+    else rules[existing] = rule;
+    return rules;
+  });
   return parsed;
 }
 
 export async function deleteRule(name: string): Promise<void> {
-  await persist((await userRules()).filter((rule) => rule.name !== name));
+  await editRules((rules) => rules.filter((rule) => rule.name !== name));
 }
 
 /** Move a user rule by -1/+1 within the user list (user rules always run after defaults). */
 export async function moveRule(name: string, direction: number): Promise<void> {
-  const rules = await userRules();
-  const from = rules.findIndex((rule) => rule.name === name);
-  const to = from + direction;
-  if (from === -1 || to < 0 || to >= rules.length) return;
-  const reordered = [...rules];
-  reordered.splice(to, 0, ...reordered.splice(from, 1));
-  await persist(reordered);
+  await editRules((rules) => {
+    const from = rules.findIndex((rule) => rule.name === name);
+    const to = from + direction;
+    if (from === -1 || to < 0 || to >= rules.length) return rules;
+    rules.splice(to, 0, ...rules.splice(from, 1));
+    return rules;
+  });
 }
 
 /**
@@ -124,14 +139,3 @@ export async function effectiveRules(): Promise<CleanRule[]> {
   return [...defaultRules.map((rule) => ({ ...rule })), ...(await userRules())];
 }
 
-async function persist(rules: CleanRule[]): Promise<void> {
-  await writeSettings(
-    rules.map((rule) => ({
-      name: rule.name,
-      source: rule.pattern.source,
-      flags: rule.pattern.flags,
-      replacement: rule.replacement,
-      enabled: rule.enabled,
-    })),
-  );
-}

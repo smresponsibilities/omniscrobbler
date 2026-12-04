@@ -1,4 +1,4 @@
-import { get } from './storage';
+import { get, update } from './storage';
 import type { MediaState } from '../types';
 
 /**
@@ -84,4 +84,9 @@ export function parseList(text: string): string[] {
 
 export function formatList(list: readonly string[]): string {
   return list.join('\n');
+}
+
+/** Replace only the blocklist field, preserving unrelated settings. */
+export async function saveBlocklist(blocklist: Blocklist): Promise<void> {
+  await update('settings', (current) => ({ ...current, blocklist }));
 }
