@@ -37,8 +37,11 @@ jobs:
       - name: Verify unchanged baseline
         if: always() && steps.install.outcome == 'success'
         run: |
-          pnpm exec vitest run --exclude src/core/cs-098-ledger.test.ts --reporter=json --outputFile="$RUNNER_TEMP/baseline.json"
+          pnpm exec vitest run --exclude src/core/cs-098-ledger.test.ts --exclude 'src/core/ledger/**' --reporter=json --outputFile="$RUNNER_TEMP/baseline.json"
           node -e 'const r=require(process.env.RUNNER_TEMP+"/baseline.json"); console.log("BASELINE",r.numPassedTests,r.numFailedTests); if(r.numPassedTests!==1087 || r.numFailedTests!==0) process.exit(1)'
+      - name: Verify native ledger foundation
+        if: always() && steps.install.outcome == 'success'
+        run: pnpm exec vitest run src/core/ledger/ledger.test.ts
       - name: Verify ledger behavioral red
         if: always() && steps.install.outcome == 'success'
         run: |
