@@ -1,13 +1,25 @@
-OmniScrobbler automatically notes what you watch and read, and optionally syncs that history to the tracking services you already use.
+OmniScrobbler logs supported video playback and reading progress locally and optionally syncs to connected tracking services. Site compatibility varies; generic detection is not a guarantee for every site.
 
-It watches video playback on streaming sites for movies, series, and anime, and tracks reading progress on manga, manhwa, webtoons, and web novel readers. Every feature works with zero accounts connected � your history stays on your own machine unless you choose to sync it.
+No telemetry or analytics. Local IndexedDB history and browser.storage.local settings, connection credentials and bounded diagnostic evidence stay on the device by default. No data leaves your browser except with explicit consent to connected services or separately enabled optional lookup services. No developer-operated proxy or account is required for local history.
 
-Supported backends include Trakt, AniList, Simkl, MyAnimeList, Kitsu, NeoDB, and any generic webhook endpoint.
+Permissions:
+- storage: local settings and connections.
+- alarms: scheduled delivery.
+- scripting: opt-in injection.
+- identity: OAuth authentication.
+- activeTab: user-initiated access to the current tab.
 
-Privacy policy: your data never leaves your browser except to services you explicitly connect. There is no telemetry, no analytics, and no account requirement.
+Optional host access per origin; no default granted sites. The optional wildcard permits a request for an individual origin, not automatic access to every site. Revocation stops tracking on the revoked site.
 
-Permissions used:
-- storage: to persist your scrobble queue, history, and settings locally
-- alarms: to drain the scrobble queue on a schedule
-- scripting: to inject content scripts into sites you opt into
-- identity: to authenticate with AniList, Simkl, MyAnimeList, and NeoDB via OAuth
+Trakt: https://api.trakt.tv and https://auth.trakt.tv; authentication and media history.
+Simkl: https://api.simkl.com and https://simkl.com; authentication and media history.
+AniList: https://graphql.anilist.co and https://anilist.co; authentication and progress.
+MAL: https://api.myanimelist.net and https://myanimelist.net; authentication and list progress (MyAnimeList).
+Kitsu: disabled.
+NeoDB: existing accounts only; user-configured endpoint.
+Hardcover: https://api.hardcover.app; book lookup and progress using a personal token.
+KOSync: user-configured endpoint, default https://sync.koreader.rocks; reader identity and progress.
+Webhook: user-configured endpoint, consent and optional local network access.
+Ryot: user-configured endpoint; API token, media lookup and history.
+
+Connected destinations may receive media titles or identifiers, progress, timestamps and authentication material needed for the selected service. Separately enabled optional LLM matching sends title/metadata queries to the user-selected endpoint with the user's key, not automatically to a developer server. Self-hosted local network access requires explicit approval where supported. No promise of browser-level encryption is made; protect your browser profile. Local history is retained until deleted or cleared; export contains portable history, not credentials. Import is inert and does not automatically replay imported history. Ambiguous delivery remains uncertain unless explicitly resolved. Disconnecting a destination does not delete its remote records.
