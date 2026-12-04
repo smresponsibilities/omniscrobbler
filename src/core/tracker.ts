@@ -146,7 +146,10 @@ export async function migrateSessions(): Promise<void> {
  * before the session is marked completed. A restart reuses the reserved ID, never
  * a title/date digest. Network work is outside both locks.
  */
-export async function trackHeartbeat(state: MediaState, tabId?: number): Promise<ScrobbleEvent | null> {
+export async function trackHeartbeat(
+  state: MediaState,
+  tabId?: number,
+): Promise<ScrobbleEvent | null> {
   await migrateSessions();
   const thresholds = await getThresholds();
   const key = sessionKey(state, tabId);
@@ -175,7 +178,9 @@ export async function trackHeartbeat(state: MediaState, tabId?: number): Promise
         ? (previous.occurrenceId ?? generateOccurrenceId(previous.startedAt))
         : generateOccurrenceId(state.capturedAt);
     if (next.session) {
-      next.session.occurrenceId = continuing ? occurrenceId : generateOccurrenceId(state.capturedAt);
+      next.session.occurrenceId = continuing
+        ? occurrenceId
+        : generateOccurrenceId(state.capturedAt);
       next.session.tabId = tabId;
     }
     if (next.event) {
@@ -210,8 +215,14 @@ function observedPlayback(
   const from = (previous.lastProgress ?? previous.bestProgress) * duration;
   const to = state.progress * duration;
   // Only plausible forward playback between adjacent active samples contributes.
-  if (!previous.lastPaused && !state.paused && elapsed > 0 && elapsed <= 30 &&
-      to > from && to - from <= elapsed * 2 + 2) {
+  if (
+    !previous.lastPaused &&
+    !state.paused &&
+    elapsed > 0 &&
+    elapsed <= 30 &&
+    to > from &&
+    to - from <= elapsed * 2 + 2
+  ) {
     intervals.push([from, to]);
   }
   const merged: Array<[number, number]> = [];

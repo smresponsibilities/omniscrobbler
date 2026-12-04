@@ -36,7 +36,10 @@ export async function isNotMedia(state: MediaState): Promise<boolean> {
   );
 }
 
-export async function readCache(state: MediaState, now = Date.now()): Promise<ResolvedMedia | undefined> {
+export async function readCache(
+  state: MediaState,
+  now = Date.now(),
+): Promise<ResolvedMedia | undefined> {
   const key = resolutionKey(state);
   let result: ResolvedMedia | undefined;
   await update('resolveCache', (raw) => {
@@ -54,7 +57,11 @@ export async function readCache(state: MediaState, now = Date.now()): Promise<Re
   return result;
 }
 
-export async function writeCache(state: MediaState, media: ResolvedMedia, now = Date.now()): Promise<void> {
+export async function writeCache(
+  state: MediaState,
+  media: ResolvedMedia,
+  now = Date.now(),
+): Promise<void> {
   const key = resolutionKey(state);
   await update('resolveCache', (raw) => {
     const cache = (raw as Cache | undefined) ?? {};

@@ -138,7 +138,11 @@ async function stepSession(delta: number) {
   await update('sessions', (current) => {
     const sessions = current ?? {};
     const latest = sessions[key];
-    if (!latest || latest.occurrenceId !== next.occurrenceId || latest.startedAt !== next.startedAt) {
+    if (
+      !latest ||
+      latest.occurrenceId !== next.occurrenceId ||
+      latest.startedAt !== next.startedAt
+    ) {
       return sessions;
     }
     return { ...sessions, [key]: { ...latest, episode: next.episode, chapter: next.chapter } };

@@ -203,7 +203,9 @@ async function project(event: ScrobbleEvent): Promise<void> {
       return {
         ...entry,
         ...(event.resolved ? { resolved: event.resolved } : {}),
-        ...(event.resolutionPending !== undefined ? { resolutionPending: event.resolutionPending } : {}),
+        ...(event.resolutionPending !== undefined
+          ? { resolutionPending: event.resolutionPending }
+          : {}),
         status,
         delivered,
         backendRetry,

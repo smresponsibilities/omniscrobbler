@@ -28,18 +28,30 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
   const result: { events: ScrobbleEvent[] } = { events: [] };
   await withStorageLock(`resolve-occurrence:${event.id}`, async () => {
     const current = ((await get('history')) ?? []).find((row) => row.id === event.id);
-    if (!current || current.status !== 'pending' || !current.resolutionPending ||
-        isCancelledEvent(current)) return;
+    if (
+      !current ||
+      current.status !== 'pending' ||
+      !current.resolutionPending ||
+      isCancelledEvent(current)
+    )
+      return;
     // A durable queue row may precede its history projection after a storage interruption.
     if (((await get('queue')) ?? []).some((row) => row.id === event.id)) return;
     const candidates = await connectedBackends(deps.candidates);
-    const supporting = candidates.filter((backend) => backend.supports.includes(current.state.kind));
-    const resolution = await resolveEvent(current, { candidates: supporting, requirePending: true });
+    const supporting = candidates.filter((backend) =>
+      backend.supports.includes(current.state.kind),
+    );
+    const resolution = await resolveEvent(current, {
+      candidates: supporting,
+      requirePending: true,
+    });
     if (resolution.notMedia) {
       await withQueueState(async () => {
-        await update('history', (history) => (history ?? []).filter(
-          (row) => row.id !== current.id || row.status !== 'pending' || isCancelledEvent(row),
-        ));
+        await update('history', (history) =>
+          (history ?? []).filter(
+            (row) => row.id !== current.id || row.status !== 'pending' || isCancelledEvent(row),
+          ),
+        );
       });
       return;
     }
@@ -47,9 +59,10 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       result.events = [current];
       return;
     }
-    const targets = supporting.filter((backend) =>
-      backend.needsResolution === false ||
-      (resolution.resolved !== undefined && hasUsableId(backend, resolution.resolved)),
+    const targets = supporting.filter(
+      (backend) =>
+        backend.needsResolution === false ||
+        (resolution.resolved !== undefined && hasUsableId(backend, resolution.resolved)),
     );
     if (!targets.length) {
       // A previously captured local-only row must not become an unsolicited send

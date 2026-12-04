@@ -309,7 +309,11 @@ describe('tracker: configurable scrobble thresholds (CS-075)', () => {
     expect(defaultRes.event).toBeNull(); // rejected because duration < 60s and progress < 0.8
 
     const initial = step(undefined, { ...videoBeat, progress: 0.35 }, custom);
-    const customRes = step(initial.session ?? undefined, { ...videoBeat, capturedAt: 11000 }, custom);
+    const customRes = step(
+      initial.session ?? undefined,
+      { ...videoBeat, capturedAt: 11000 },
+      custom,
+    );
     expect(customRes.event).not.toBeNull();
   });
 

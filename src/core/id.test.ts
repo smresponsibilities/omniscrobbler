@@ -57,9 +57,7 @@ describe('generateOccurrenceId (RFC 9562 UUIDv7)', () => {
   it('encodes the full 48-bit timestamp, version and RFC variant', () => {
     const timestamp = Date.UTC(2026, 11, 4);
     const id = generateOccurrenceId(timestamp);
-    expect(id).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-    );
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
     expect(Number.parseInt(id.replaceAll('-', '').slice(0, 12), 16)).toBe(timestamp);
   });
 

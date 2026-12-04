@@ -53,7 +53,10 @@ export function hasUsableId(backend: Backend, media: ResolvedMedia): boolean {
 function agree(a: ResolvedMedia, b: ResolvedMedia): boolean {
   if (a.kind !== b.kind || (a.year != null && b.year != null && a.year !== b.year)) return false;
   const normalize = (title: string) =>
-    title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    title
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
   const titles = new Set([a.title, ...(a.synonyms ?? [])].map(normalize));
   if (![b.title, ...(b.synonyms ?? [])].some((title) => titles.has(normalize(title)))) {
     return false;
@@ -83,7 +86,10 @@ export async function resolveEvent(
     if (!backend.supports.includes(state.kind) || backend.needsResolution === false) continue;
     if (await backend.isConnected().catch(() => false)) connected.push(backend);
   }
-  if (!connected.length || connected.every((backend) => resolved && hasUsableId(backend, resolved))) {
+  if (
+    !connected.length ||
+    connected.every((backend) => resolved && hasUsableId(backend, resolved))
+  ) {
     return { resolved, needsConfirmation: false };
   }
 
@@ -102,13 +108,17 @@ export async function resolveEvent(
     }
     const ranked = rows
       .filter((media) => media.kind === state.kind)
-      .map((media) => ({ media, score: bestScore(resolved?.title ?? query, media, {
-        year: state.year ?? resolved?.year,
-      }).score }))
+      .map((media) => ({
+        media,
+        score: bestScore(resolved?.title ?? query, media, {
+          year: state.year ?? resolved?.year,
+        }).score,
+      }))
       .sort((a, b) => b.score - a.score);
     results.push(...ranked.map(({ media }) => media));
-    const match = ranked.find(({ media, score }) => score >= CONFIDENCE_BAR &&
-      (!resolved || agree(resolved, media)));
+    const match = ranked.find(
+      ({ media, score }) => score >= CONFIDENCE_BAR && (!resolved || agree(resolved, media)),
+    );
     if (!match) continue;
     if (!resolved) {
       resolved = { ...match.media, confidence: match.score };
@@ -134,9 +144,14 @@ export async function resolveEvent(
       const existing = current.find((row) => row.id === event.id);
       if (!existing && (initial || deps.requirePending)) return current;
       if (deps.requirePending && !existing?.resolutionPending) return current;
-      if (existing && (isCancelledEvent(existing) ||
-        (existing.status !== 'pending' && existing.status !== 'needs-confirmation' &&
-         (deps.requirePending || existing.status !== 'queued')))) return current;
+      if (
+        existing &&
+        (isCancelledEvent(existing) ||
+          (existing.status !== 'pending' &&
+            existing.status !== 'needs-confirmation' &&
+            (deps.requirePending || existing.status !== 'queued')))
+      )
+        return current;
       const row: ScrobbleEvent = {
         ...(existing ?? event),
         status: 'needs-confirmation',
@@ -145,7 +160,7 @@ export async function resolveEvent(
       };
       marked = true;
       return existing
-        ? current.map((entry) => entry.id === row.id ? row : entry)
+        ? current.map((entry) => (entry.id === row.id ? row : entry))
         : capHistory([...current, row]);
     });
   });
