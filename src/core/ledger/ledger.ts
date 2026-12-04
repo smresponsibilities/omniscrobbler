@@ -911,7 +911,9 @@ export class Ledger {
       const store = tx.objectStore('events');
       readRequest(tx, store.count(), (count) => {
         if (count > max)
-          throw new Error('Complete export exceeds the 25,000-record limit. No archive was written; all records remain in History.');
+          throw new Error(
+            'Complete export exceeds the 25,000-record limit. No archive was written; all records remain in History.',
+          );
         scan(tx, store.index('byCreatedAt'), null, 'next', max + 1, finish);
       });
     });

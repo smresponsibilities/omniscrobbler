@@ -83,7 +83,10 @@ async function refresh() {
 
 onMount(() => {
   void refresh();
-  const unsubscribe = onLocalChange(() => void refresh(), (key) => key === 'history');
+  const unsubscribe = onLocalChange(
+    () => void refresh(),
+    (key) => key === 'history',
+  );
   return () => {
     disposed = true;
     revision++;
@@ -99,8 +102,8 @@ onMount(() => {
   {/if}
   {#if total > events.length}
     <p class="alert" role="status">
-      Statistics use only the newest 25,000 of {total.toLocaleString()} records.
-      Charts and top titles are partial. All records remain available in History.
+      Statistics use only the newest 25,000 of {total.toLocaleString()} records. Charts and top titles
+      are partial. All records remain available in History.
     </p>
   {/if}
   <div class="tiles">

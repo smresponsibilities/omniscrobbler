@@ -59,7 +59,10 @@ export async function applicationLedger(): Promise<Ledger> {
 }
 
 /** Bounded compatibility snapshot only for legacy archive consumers. No silent truncation. */
-export async function historySnapshot(ledger: Ledger, max = HISTORY_SNAPSHOT_LIMIT): Promise<ScrobbleEvent[]> {
+export async function historySnapshot(
+  ledger: Ledger,
+  max = HISTORY_SNAPSHOT_LIMIT,
+): Promise<ScrobbleEvent[]> {
   return ledger.historySnapshot(max);
 }
 
