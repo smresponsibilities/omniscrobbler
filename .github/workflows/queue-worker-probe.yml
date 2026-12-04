@@ -34,7 +34,7 @@ jobs:
       - name: Kill and wake the production worker
         run: |
           set -euo pipefail
-          npm install --prefix "$RUNNER_TEMP/queue-tools" --no-save playwright
+          npm install --prefix "$RUNNER_TEMP/queue-tools" --no-save playwright@1.52.0
           "$RUNNER_TEMP/queue-tools/node_modules/.bin/playwright" install chromium
           cat > "$RUNNER_TEMP/queue-tools/probe.cjs" <<'JS'
           const { chromium } = require('playwright');

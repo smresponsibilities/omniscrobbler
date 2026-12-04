@@ -19,10 +19,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Format source for verification
-        run: |
-          pnpm exec prettier --write src
-          git diff
+      - name: Lint committed source without rewriting
+        run: pnpm lint
       - run: pnpm test
+        if: always()
       - run: pnpm check
         if: always()
