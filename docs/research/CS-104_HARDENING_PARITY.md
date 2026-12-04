@@ -116,3 +116,21 @@ Slice 3: trusted destination diagnostics and real browser parity.
 Keep old tests unchanged; record exact-head automated evidence and remove the
 temporary workflow only after independent green verification. No master, tag or
 store publication changes in this ticket's red-first commit.
+
+## Slice 1 implementation checkpoint
+
+The scratch registry stores monotonic epochs in ledger meta and registers names before
+creation. Export staging holds a cross-context Web Lock through publication and part
+reads; startup sweeps are asynchronous and retain a deletion tombstone on blockage.
+Unknown legacy scratch databases are not deleted automatically. Multipart manifests
+now carry the ordered SHA-256 chain. Restore stages bounded sanitized parts in a
+private ledger meta namespace under a scratch lease, then publishes all new events,
+historical receipts and one revision in a single IndexedDB transaction. Existing
+records are preserved and no delivery jobs are created. Browser quota and transaction
+limits can reject the complete restore without partial publication. Existing single-file
+import is unchanged. Backup UI for selecting an ordered manifest and parts, real
+process-kill evidence and actual browser parity remain for the subsequent integration
+slice. Destination diagnostics intentionally remain unimplemented. Fixture setup now
+installs IndexedDB key ranges and the real migration marker; no test assertions changed.
+The independent gate requires exactly 20 passing and 10 explicit diagnostic reds,
+or all 30 passing once implemented. Exact results await CI.

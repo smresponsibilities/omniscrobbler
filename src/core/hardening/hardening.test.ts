@@ -1,8 +1,10 @@
+import 'fake-indexeddb/auto';
 import { createHash } from 'node:crypto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScrobbleEvent } from '../../types';
 import { LedgerDatabase, readRequest, type LedgerStore } from '../ledger/database';
+import { Ledger } from '../ledger/ledger';
 import type {
   ArchiveFile,
   ArchiveManifest,
@@ -10,6 +12,11 @@ import type {
   DestinationEvidence,
   HardeningImplementation,
 } from './hardening-contract';
+
+const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
+vi.mock('wxt/browser', async () => ({
+  browser: { storage: (await import('../../test/fake-storage')).fakeStorage(store) },
+}));
 
 const implementations = import.meta.glob<HardeningImplementation>('./engine.ts', { eager: true });
 const NOW = 1_800_000_000_000;
@@ -25,11 +32,13 @@ function engine() {
   return module.createHardeningEngine({ database, factory, now: () => clock, leaseMs: LEASE });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  store.clear();
   factory = new IDBFactory();
   vi.stubGlobal('indexedDB', factory);
   database = new LedgerDatabase(factory);
   clock = NOW;
+  await new Ledger(database).migrate(async () => ({}));
 });
 
 afterEach(() => {

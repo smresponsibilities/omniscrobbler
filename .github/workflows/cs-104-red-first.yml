@@ -44,11 +44,13 @@ jobs:
           if int(sys.argv[1]) == 0:
               assert red['numPassedTests'] == 30 and red['numFailedTests'] == 0, red
           else:
-              assert red['numFailedTests'] == 30 and red['numPassedTests'] == 0, red
+              assert red['numFailedTests'] == 10 and red['numPassedTests'] == 20, red
               for row in rows:
-                  assert row['status'] == 'failed', row
-                  assert any('CS-104 red-first: missing hardening engine.ts' in message
-                             for message in row['failureMessages']), row
+                  diagnostic = 'CS-104 destination diagnostic evidence' in row['fullName']
+                  assert row['status'] == ('failed' if diagnostic else 'passed'), row
+                  if diagnostic:
+                      assert any('CS-104 Slice 2: destination diagnostics unimplemented' in message
+                                 for message in row['failureMessages']), row
           PY
       - uses: actions/upload-artifact@v7
         if: always()

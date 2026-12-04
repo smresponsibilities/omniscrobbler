@@ -3,6 +3,7 @@ import type { ScrobbleEvent } from '../../types';
 import { LedgerDatabase } from './database';
 import { Ledger, type LegacyLedgerSnapshot } from './ledger';
 import { publishLedgerRevision } from './revision';
+import { createScratchRegistry, SCRATCH_TTL } from '../hardening/scratch';
 
 /** Historical storage-only unit fixtures do not supply IndexedDB. Production never falls back. */
 export function usesLedger(): boolean {
@@ -16,6 +17,7 @@ let factory: IDBFactory | undefined;
 let instance: Ledger | undefined;
 let database: LedgerDatabase | undefined;
 let ready: Promise<void> | undefined;
+let lastScratchSweep = 0;
 
 /** Every trusted extension context awaits the same persisted migration fence. */
 export async function applicationLedger(): Promise<Ledger> {
@@ -28,6 +30,7 @@ export async function applicationLedger(): Promise<Ledger> {
     database = new LedgerDatabase(current);
     instance = new Ledger(database, publishLedgerRevision);
     ready = undefined;
+    lastScratchSweep = 0;
   }
   const ledger = instance;
   if (!ready) {
@@ -55,6 +58,24 @@ export async function applicationLedger(): Promise<Ledger> {
     });
   }
   await ready;
+  const source = database;
+  const at = Date.now();
+  if (
+    source &&
+    import.meta.env.MODE !== 'test' &&
+    (at < lastScratchSweep || at - lastScratchSweep >= 60_000)
+  ) {
+    lastScratchSweep = at;
+    // Startup and subsequent ledger use retry expired scratch cleanup without blocking readiness.
+    void createScratchRegistry({
+      database: source,
+      factory: current,
+      now: Date.now,
+      leaseMs: SCRATCH_TTL,
+    })
+      .sweepScratch()
+      .catch(() => {});
+  }
   return ledger;
 }
 
