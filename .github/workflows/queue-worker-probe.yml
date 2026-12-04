@@ -85,17 +85,24 @@ jobs:
               const cdp = await ctx.newCDPSession(page);
               const state = () => page.evaluate(() => chrome.storage.local.get(['queue','history']));
               const sync = () => page.evaluate(() => { void chrome.runtime.sendMessage({ type: 'sync-now' }).catch(() => {}); });
+              const targets = async () => (await cdp.send('Target.getTargets')).targetInfos;
+              const extensionWorkers = async () => (await targets()).filter(t => t.type === 'service_worker' && t.url === worker.url());
+              const freshWorker = async oldId => {
+                const fresh = await poll(async () => (await extensionWorkers()).find(t => t.targetId !== oldId), 'fresh extension worker', 15000);
+                assert.notEqual(fresh.targetId, oldId);
+                console.log('Observed fresh worker target: ' + fresh.targetId);
+              };
               const kill = async () => {
                 // Playwright may retain its Worker object across MV3 suspension.
                 // Close the exact Chromium target and require its disappearance.
-                const targets = async () => (await cdp.send('Target.getTargets')).targetInfos;
-                const active = (await targets()).filter(t => t.type === 'service_worker' && t.url === worker.url());
+                const active = await extensionWorkers();
                 assert.equal(active.length, 1, 'Expected exactly one extension worker target');
                 const targetId = active[0].targetId;
                 const closed = await cdp.send('Target.closeTarget', { targetId });
                 assert.equal(closed.success, true, 'Chromium refused worker target closure');
                 await poll(async () => !(await targets()).some(t => t.targetId === targetId), 'worker target disappeared', 10000);
                 console.log('Observed actual worker termination: ' + targetId);
+                return targetId;
               };
               const event = (id) => ({ id, status: 'queued', attempts: 0, delivered: {}, destinationIds: ['webhook'],
                 createdAt: Date.now(), state: { connectorId: 'fixture', kind: 'movie', rawTitle: id,
@@ -107,8 +114,9 @@ jobs:
               }, {url, first});
               await sync();
               await poll(async () => requests.length === 1 && (await state()).queue?.[0]?.delivered.webhook === 'inflight', 'claimed request reached server');
-              await kill();
+              const orphanTarget = await kill();
               await sync();
+              await freshWorker(orphanTarget);
               await poll(async () => (await state()).queue?.[0]?.delivered.webhook === 'uncertain', 'orphan becomes uncertain');
               assert.equal(requests.length, 1);
               assert.equal(await page.evaluate(() => window.probe.retryEvent('orphan-probe')), false);
@@ -123,13 +131,25 @@ jobs:
                 await chrome.storage.local.remove(['session','queue','history']);
                 await chrome.storage.local.set({settings: {undoWindowSeconds: 15}});
               });
-              const heartbeat = async (title) => page.evaluate(async (title) => {
+              const heartbeat = async title => {
                 const now = Date.now();
                 const base = { connectorId: 'fixture', kind: 'movie', rawTitle: title, url: 'https://example.com/' + title,
                   duration: 1200, paused: false };
-                await chrome.runtime.sendMessage({type:'heartbeat', state: {...base, progress: .2, capturedAt: now - 20000}});
-                return chrome.runtime.sendMessage({type:'heartbeat', state: {...base, progress: .95, capturedAt: now}});
-              }, title);
+                const beat = state => page.evaluate(state => chrome.runtime.sendMessage({type:'heartbeat', state}), state);
+                await beat({...base, progress: .2, capturedAt: now - 20000});
+                await poll(async () => {
+                  const { session } = await page.evaluate(() => chrome.storage.local.get('session'));
+                  return session?.rawTitle === title && session.bestProgress === .2;
+                }, 'initial heartbeat persisted: ' + title);
+                await beat({...base, progress: .95, capturedAt: now});
+                // Older Chromium may not return the listener's promise result.
+                // Require production history and queue writes, not a synthetic event.
+                return poll(async () => {
+                  const { queue, history } = await state();
+                  const entry = queue?.find(e => e.state.rawTitle === title && e.status === 'queued');
+                  return entry && history?.some(e => e.id === entry.id && e.status === 'queued' && e.undoUntil === entry.undoUntil) ? [entry] : false;
+                }, 'completed heartbeat durably queued: ' + title);
+              };
               const firstEvents = await heartbeat('undo-first');
               assert.equal(firstEvents.length, 1);
               const one = firstEvents[0];
@@ -144,10 +164,11 @@ jobs:
               assert(after.scheduledTime <= initial.scheduledTime + 100, 'later enqueue postponed the alarm');
               assert(Date.now() < one.undoUntil, 'first deadline elapsed before kill');
               assert.equal(requests.length, 2);
-              await kill();
+              const undoTarget = await kill();
               const persisted = await alarm();
               assert(persisted && persisted.scheduledTime <= initial.scheduledTime + 100, 'alarm lost after kill');
               await poll(async () => requests.filter(x => x.id === one.id || x.id === two.id).length === 2, 'alarm wakes worker and drains both', 55000);
+              await freshWorker(undoTarget);
               await poll(async () => (await state()).history?.filter(e => e.status === 'sent').length === 2, 'both history receipts');
               for (const e of [one,two]) {
                 const sends = requests.filter(x => x.id === e.id);

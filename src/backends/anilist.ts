@@ -172,13 +172,13 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
 
         await graphql(
           `
-          mutation ($mediaId: Int, $progress: Int) {
-            SaveMediaListEntry(mediaId: $mediaId, progress: $progress) {
-              id
-              progress
+            mutation ($mediaId: Int, $progress: Int) {
+              SaveMediaListEntry(mediaId: $mediaId, progress: $progress) {
+                id
+                progress
+              }
             }
-          }
-        `,
+          `,
           { mediaId, progress },
         );
         await recordSent(mediaId, progress);
