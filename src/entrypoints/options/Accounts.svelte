@@ -16,7 +16,21 @@ import KOSyncConnect from './KOSyncConnect.svelte';
 import WebhookConnect from './WebhookConnect.svelte';
 
 // Backends whose connect flow needs its own form instead of a single button.
-const INLINE_FORMS = new Set(['kitsu', 'neodb', 'hardcover', 'kosync', 'webhook']);
+const INLINE_FORMS = new Set([
+  'disabled',
+  'instance-oauth',
+  'personal-access-token',
+  'kosync-userkey',
+  'webhook-config',
+]);
+
+function capability(id: string) {
+  return registry.find((entry) => entry.id === id)?.capabilities;
+}
+
+function inlineForm(id: string): boolean {
+  return INLINE_FORMS.has(capability(id)?.uiAuthKind ?? '');
+}
 
 let rows = $state<AccountRow[]>([]);
 let busy = $state<string | null>(null);
@@ -39,7 +53,7 @@ async function refresh() {
   const nextRows = await accountRows(registry, history);
   const permissions = await Promise.all(
     registry.map(async (backend) => {
-      const feature = backend.id === 'webhook' ? 'webhook' : 'tracker';
+      const feature = backend.capabilities.consentFeature;
       return [backend.id, await hasDataConsent(feature)] as const;
     }),
   );
@@ -65,12 +79,15 @@ async function connect(id: string) {
   const attempt = new AbortController();
   controller = attempt;
   try {
-    if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
+    const caps = capability(id);
+    if (!caps || caps.connectionAvailability !== 'active') throw new Error('Connection disabled.');
+    if (!(await requestDataConsent(caps.consentFeature)))
+      throw new Error('Data transmission not allowed.');
     attempt.signal.throwIfAborted();
     await registry
       .find((backend) => backend.id === id)
       ?.connect(
-        id === 'trakt'
+        caps.uiAuthKind === 'device-code'
           ? (info) => {
               if (!attempt.signal.aborted) deviceCode = info;
             }
@@ -101,7 +118,8 @@ async function disconnect(id: string) {
 
 async function allowTransmission(id: string) {
   connectionError = '';
-  if (!(await requestDataConsent(id === 'webhook' ? 'webhook' : 'tracker'))) {
+  const caps = capability(id);
+  if (!caps || !(await requestDataConsent(caps.consentFeature))) {
     connectionError = 'Data transmission remains paused.';
   }
   await refresh();
@@ -144,7 +162,7 @@ onMount(() => {
                 ? `last delivery ${formatRelativeTime(entry.lastDeliveryAt)}`
                 : 'no deliveries yet'}
             </span>
-            {#if entry.connected && INLINE_FORMS.has(entry.id)}
+            {#if entry.connected && inlineForm(entry.id)}
               <button
                 class="ghost"
                 disabled={busy === entry.id}
@@ -162,7 +180,7 @@ onMount(() => {
               <button disabled={busy === entry.id} onclick={() => disconnect(entry.id)}>
                 Disconnect
               </button>
-            {:else if !INLINE_FORMS.has(entry.id)}
+            {:else if !inlineForm(entry.id)}
               <button
                 class="primary"
                 disabled={busy === entry.id}
@@ -180,7 +198,7 @@ onMount(() => {
             {/if}
           </div>
 
-          {#if entry.id === 'trakt' && busy === 'trakt'}
+          {#if capability(entry.id)?.uiAuthKind === 'device-code' && busy === entry.id}
             <TraktDeviceCode
               info={deviceCode}
               oncancel={() => {
@@ -200,15 +218,15 @@ onMount(() => {
           {/if}
 
           {#if openForm === entry.id}
-            {#if entry.id === 'kitsu'}
+            {#if capability(entry.id)?.uiAuthKind === 'disabled'}
               <KitsuConnect onsuccess={connectedForm} />
-            {:else if entry.id === 'neodb'}
+            {:else if capability(entry.id)?.uiAuthKind === 'instance-oauth'}
               <NeoDBConnect onsuccess={connectedForm} />
-            {:else if entry.id === 'hardcover'}
+            {:else if capability(entry.id)?.uiAuthKind === 'personal-access-token'}
               <HardcoverConnect onsuccess={connectedForm} />
-            {:else if entry.id === 'kosync'}
+            {:else if capability(entry.id)?.uiAuthKind === 'kosync-userkey'}
               <KOSyncConnect onsuccess={connectedForm} />
-            {:else if entry.id === 'webhook'}
+            {:else if capability(entry.id)?.uiAuthKind === 'webhook-config'}
               <WebhookConnect onsuccess={connectedForm} />
             {/if}
           {/if}

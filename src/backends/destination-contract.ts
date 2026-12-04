@@ -103,6 +103,7 @@ export interface DestinationReadContext {
  */
 export interface DestinationDeliveryContext extends DestinationReadContext {
   mutate(request: DestinationMutation): Promise<Response>;
+  request(url: string | URL, init?: RequestInit): Promise<Response>;
 }
 
 /** Provider-specific checks only (e.g. remote high-water or a real KOSync digest).
@@ -123,4 +124,12 @@ export interface CapabilityDestination extends Backend {
   encode?(event: Readonly<ScrobbleEvent>): DestinationMutation;
   /** Pinned exact endpoint for a fixed-endpoint adapter. */
   readonly fixedEndpoint?: string;
+  readonly requestPolicy?: DestinationRequestPolicy;
 }
+
+/** Registered provider operations allowed through the scoped delivery transport. */
+export type DestinationRequestPolicy = (
+  endpoint: URL,
+  request: URL,
+  init: RequestInit,
+) => 'read' | 'auth' | 'mutation' | undefined;

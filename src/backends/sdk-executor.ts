@@ -1,5 +1,6 @@
 import type { ScrobbleEvent } from '../types';
-import { fetchWithTimeout } from '../core/net';
+import { fetchWithTimeout, validateEndpointUrl } from '../core/net';
+import { BeforeMediaMutationError, ConsentRequiredError } from '../core/data-consent';
 import type {
   CapabilityDestination,
   DeliveryDisposition,
@@ -12,6 +13,8 @@ export interface SdkAccount {
   readonly accountId: string;
   readonly endpoint: string;
   readonly headers: Readonly<Record<string, string>>;
+  readonly refreshToken?: string;
+  readonly allowLocalNetwork?: boolean;
 }
 
 export type SdkOutcome =
@@ -49,12 +52,60 @@ export async function executeDestination(
   adapter: CapabilityDestination,
   event: Readonly<ScrobbleEvent>,
   account: SdkAccount,
-  authorize: () => Promise<boolean>,
+  authorize: () => Promise<SdkAccount | undefined>,
 ): Promise<SdkOutcome> {
   let dispatched = false;
   let acknowledged = false;
+  let mutations = 0;
+  async function currentAccount(): Promise<SdkAccount> {
+    const current = await authorize();
+    if (!current || current.accountId !== account.accountId || current.endpoint !== account.endpoint)
+      throw new GateClosed();
+    return current;
+  }
+
   async function check(url: string): Promise<void> {
-    if (!(await authorize()) || url !== account.endpoint) throw new GateClosed();
+    await currentAccount();
+    if (url !== account.endpoint) throw new GateClosed();
+  }
+
+  async function request(raw: string | URL, init: RequestInit = {}): Promise<Response> {
+    const current = await currentAccount();
+    const url = validateEndpointUrl(String(raw), {
+      allowLocalNetwork: current.allowLocalNetwork,
+    });
+    const phase = adapter.requestPolicy?.(new URL(current.endpoint), url, init);
+    if (!phase) throw new GateClosed();
+    const actual = new Headers(init.headers);
+    const expected = new Headers(current.headers);
+    if (phase === 'auth') {
+      const body = init.body;
+      let refresh: unknown;
+      if (body instanceof URLSearchParams) refresh = body.get('refresh_token');
+      else if (typeof body === 'string') {
+        try {
+          refresh = JSON.parse(body).refresh_token;
+        } catch {
+          refresh = new URLSearchParams(body).get('refresh_token');
+        }
+      }
+      if (!current.refreshToken || refresh !== current.refreshToken) throw new GateClosed();
+    } else {
+      for (const [name, value] of expected.entries()) {
+        if (name === 'content-type' || name === 'idempotency-key') continue;
+        if (actual.get(name) !== value) throw new GateClosed();
+      }
+      for (const name of ['authorization', 'x-auth-user', 'x-auth-key']) {
+        if (actual.get(name) !== expected.get(name)) throw new GateClosed();
+      }
+    }
+    if (phase === 'mutation') {
+      dispatched = true;
+      mutations += 1;
+    }
+    const response = await fetchWithTimeout(fetch, url.href, init);
+    if (phase === 'mutation' && response.ok) acknowledged = true;
+    return response;
   }
   const read: DestinationReadContext = {
     async read(url) {
@@ -101,19 +152,40 @@ export async function executeDestination(
       await mutate(adapter.encode(event));
     } else {
       // Multi-stage providers serialize each request once at the mutation boundary.
-      await adapter.boundary.deliver(event, Object.freeze({ ...read, mutate }));
+      await adapter.boundary.deliver(event, Object.freeze({ ...read, mutate, request }));
     }
     return { outcome: 'ok' };
   } catch (cause) {
-    if (cause instanceof GateClosed) {
+    if (
+      cause instanceof GateClosed ||
+      (cause instanceof BeforeMediaMutationError && cause.cause instanceof GateClosed) ||
+      cause instanceof ConsentRequiredError
+    ) {
       return dispatched
         ? { outcome: 'uncertain', message: 'Delivery outcome uncertain', restoreAttempt: false }
         : { outcome: 'paused', message: 'Delivery authorization changed', restoreAttempt: true };
     }
+    const http =
+      cause instanceof Error && 'status' in cause && typeof cause.status === 'number'
+        ? (cause as Error & { status: number; retryable?: boolean; authFailed?: boolean })
+        : undefined;
+    const capacity = http?.status === 403 && http.retryable === false && !http.authFailed;
+    if (capacity && mutations <= 1) {
+      classify(adapter, { kind: 'capacity' }, dispatched);
+      return { outcome: 'failed', message: 'HTTP 403', restoreAttempt: false };
+    }
+    if (http && !acknowledged && (http.status === 403 || http.status === 429)) {
+      classify(adapter, { kind: 'network', phase: 'before-mutation' }, false);
+      return { outcome: 'retry', message: `HTTP ${http.status}`, restoreAttempt: false };
+    }
     const failure: DestinationFailure =
       cause instanceof Rejected
         ? cause.failure
-        : { kind: 'network', phase: dispatched ? 'possibly-dispatched' : 'before-mutation' };
+        : http?.authFailed && !acknowledged
+          ? { kind: 'authentication' }
+          : http && http.status >= 400 && http.status < 500 && !acknowledged
+            ? { kind: 'invalid-payload' }
+            : { kind: 'network', phase: dispatched ? 'possibly-dispatched' : 'before-mutation' };
     const outcome = classify(adapter, failure, dispatched);
     const message = outcome === 'uncertain' ? 'Delivery outcome uncertain' : 'Destination failed';
     return {

@@ -7,6 +7,8 @@ import type { Backend, ScrobbleEvent } from '../types';
 import type { CapabilityDestination } from '../backends/destination-contract';
 import { executeDestination, type SdkAccount } from '../backends/sdk-executor';
 import { validateEndpointUrl } from './net';
+import { accountIdentityFor } from './account-identity';
+import { legacyConsentFeature } from '../backends/destination-registration';
 
 /**
  * HTTP failure a backend adapter raises so the queue can classify it: 429 honours
@@ -386,18 +388,7 @@ function nonempty(value: unknown): value is string {
  * A refresh or config change may conservatively pause these jobs; never rebind them implicitly.
  */
 async function accountIdentity(backendId: string): Promise<string | undefined> {
-  const config = await get(`backends:${backendId}`);
-  if (!config || !Object.keys(config).length) return undefined;
-  if (nonempty(config.accountId)) return config.accountId;
-  const sorted = Object.fromEntries(
-    Object.entries(config).sort(([left], [right]) => left.localeCompare(right)),
-  );
-  const data = new TextEncoder().encode(JSON.stringify(sorted));
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(
-    '',
-  );
-  return `legacy:${hex}`;
+  return accountIdentityFor(await get(`backends:${backendId}`));
 }
 
 async function enqueueAccountIds(ids: readonly string[]): Promise<Record<string, string>> {
@@ -437,8 +428,8 @@ async function universalPreflight(
     )
       return undefined;
     const config = await get(`backends:${adapter.id}`);
-    if (!config || !nonempty(config.accountId)) return undefined;
-    if (job.accountId !== config.accountId) return undefined;
+    const accountId = await accountIdentityFor(config);
+    if (!config || !accountId || job.accountId !== accountId) return undefined;
     const raw =
       caps.endpointKind === 'fixed' ? adapter.fixedEndpoint : (config.url ?? config.instanceUrl);
     if (!nonempty(raw)) return undefined;
@@ -449,7 +440,14 @@ async function universalPreflight(
     const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
       byte.toString(16).padStart(2, '0'),
     ).join('');
-    if (config.approvedEndpointFingerprint !== fingerprint) return undefined;
+    if (
+      (config.approvedEndpointFingerprint !== undefined &&
+        config.approvedEndpointFingerprint !== fingerprint) ||
+      (caps.endpointKind === 'configured' &&
+        nonempty(config.accountId) &&
+        config.approvedEndpointFingerprint !== fingerprint)
+    )
+      return undefined;
     if (!(await adapter.isConnected())) return undefined;
     const headers = new Headers();
     if (['oauth-device', 'oauth-redirect', 'api-token'].includes(caps.authMode)) {
@@ -471,22 +469,15 @@ async function universalPreflight(
       }
     }
     return {
-      accountId: config.accountId,
+      accountId,
       endpoint,
       headers: Object.fromEntries(headers.entries()),
+      refreshToken: nonempty(config.refreshToken) ? config.refreshToken : undefined,
+      allowLocalNetwork: caps.endpointKind === 'configured' && config.allowLocalNetwork === true,
     };
   } catch {
     return undefined;
   }
-}
-
-function sameAccount(previous: SdkAccount, current: SdkAccount | undefined): boolean {
-  return (
-    current !== undefined &&
-    previous.accountId === current.accountId &&
-    previous.endpoint === current.endpoint &&
-    JSON.stringify(previous.headers) === JSON.stringify(current.headers)
-  );
 }
 
 /** Native delivery owner: only committed claims can cross the adapter boundary. */
@@ -536,7 +527,7 @@ async function drainLedger(
       if (sdk && !account) continue;
       if (!sdk && !(await boundAccountMatches(job))) continue;
       // The old route remains only for adapters not yet migrated in Slice 3.
-      if (!sdk && !(await hasDataConsent(backend.id === 'webhook' ? 'webhook' : 'tracker')))
+      if (!sdk && !(await hasDataConsent(legacyConsentFeature(backend.id))))
         continue;
       const now = time();
       const token = crypto.randomUUID();
@@ -545,7 +536,7 @@ async function drainLedger(
       if (!claimed) continue;
       if (sdk && account) {
         const outcome = await executeDestination(sdk, claimed, account, async () =>
-          sameAccount(account, await universalPreflight(sdk, job, claimed)),
+          universalPreflight(sdk, job, claimed),
         );
         const at = time();
         if (outcome.outcome === 'ok') {
@@ -750,7 +741,7 @@ async function drainOwned(
       // The storage-only compatibility path cannot prove a durable SDK account binding.
       if (!backend || declaresSdk(backend)) continue;
       const now = time();
-      const consent = backendId === 'webhook' ? 'webhook' : 'tracker';
+      const consent = legacyConsentFeature(backendId);
       if (!(await hasDataConsent(consent))) continue;
       let claimed: ScrobbleEvent | undefined;
       await withQueueState(async () => {
