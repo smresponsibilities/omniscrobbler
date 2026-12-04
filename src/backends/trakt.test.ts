@@ -131,9 +131,9 @@ describe('connect (device code flow)', () => {
     ]);
     // code request, one pending poll, one success poll
     expect(deps.calls.map((c) => c.url)).toEqual([
-      'https://api.trakt.tv/oauth/device/code',
-      'https://api.trakt.tv/oauth/device/token',
-      'https://api.trakt.tv/oauth/device/token',
+      'https://auth.trakt.tv/oauth/device/code',
+      'https://auth.trakt.tv/oauth/device/token',
+      'https://auth.trakt.tv/oauth/device/token',
     ]);
     expect(store.get('backends:trakt')).toMatchObject({
       accessToken: 'at_1',
@@ -190,7 +190,7 @@ describe('search', () => {
 });
 
 describe('scrobble', () => {
-  it('posts exactly one /scrobble/stop with progress 100 and movie ids', async () => {
+  it('posts exactly one /sync/history with occurrence timestamp and movie ids', async () => {
     store.set('backends:trakt', {
       accessToken: 'at_1',
       refreshToken: 'rt_1',
@@ -201,17 +201,18 @@ describe('scrobble', () => {
     await trakt.scrobble(event('movie'));
     expect(deps.calls).toHaveLength(1);
     const call = callAt(deps.calls, 0);
-    expect(call.url).toBe('https://api.trakt.tv/scrobble/stop');
+    expect(call.url).toBe('https://api.trakt.tv/sync/history');
     const body = JSON.parse(String(call.init.body));
-    expect(body.progress).toBe(100);
-    expect(body.movie.ids).toEqual({ imdb: 'tt0000001', tmdb: 200, trakt: 100 });
+    expect(body.movies).toEqual([
+      { ids: { imdb: 'tt0000001', tmdb: 200, trakt: 100 }, watched_at: new Date(1).toISOString() },
+    ]);
     const headers = call.init.headers as Record<string, string>;
     expect(headers['trakt-api-version']).toBe('2');
     expect(headers['trakt-api-key']).toBe('REPLACE_ME');
     expect(headers.Authorization).toBe('Bearer at_1');
   });
 
-  it('uses episode ids for shows', async () => {
+  it('uses parent show ids with explicit episode coordinates', async () => {
     store.set('backends:trakt', {
       accessToken: 'at_1',
       refreshToken: 'rt_1',
@@ -231,8 +232,13 @@ describe('scrobble', () => {
     const trakt = createTrakt({ ...deps });
     await trakt.scrobble(e);
     const body = JSON.parse(String(callAt(deps.calls, 0).init.body));
-    expect(body.movie).toBeUndefined();
-    expect(body.episode.ids).toEqual({ tvdb: 555, trakt: 300 });
+    expect(body.movies).toBeUndefined();
+    expect(body.shows).toEqual([
+      {
+        ids: { tvdb: 555, trakt: 300 },
+        seasons: [{ number: 1, episodes: [{ number: 2, watched_at: new Date(1).toISOString() }] }],
+      },
+    ]);
   });
 
   it('refreshes once on 401 and retries; a second 401 disconnects', async () => {
@@ -248,7 +254,7 @@ describe('scrobble', () => {
     ]);
     const trakt = createTrakt({ ...deps });
     await trakt.scrobble(event('movie'));
-    expect(callAt(deps.calls, 1).url).toBe('https://api.trakt.tv/oauth/token');
+    expect(callAt(deps.calls, 1).url).toBe('https://auth.trakt.tv/oauth/token');
     expect(JSON.parse(String(callAt(deps.calls, 1).init.body))).toEqual({
       refresh_token: 'rt_old',
       client_id: 'REPLACE_ME',

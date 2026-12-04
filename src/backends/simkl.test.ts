@@ -67,7 +67,7 @@ function event(kind: 'movie' | 'show'): ScrobbleEvent {
     status: 'queued',
     attempts: 0,
     delivered: {},
-    createdAt: 1,
+    createdAt: 1_700_000_000_000,
     resolved: {
       kind,
       title: 'Some Movie',
@@ -96,7 +96,10 @@ describe('simkl backend', () => {
     });
 
     it('CS-033: connects and disconnects from the accounts UI', async () => {
-      const deps = makeDeps([jsonResponse(200, { access_token: 'at_1', expires_in: 31536000 })]);
+      const deps = makeDeps([
+        jsonResponse(200, { access_token: 'at_1', expires_in: 604800 }),
+        jsonResponse(200, {}),
+      ]);
       const simkl = createSimkl({ ...deps });
       await simkl.connect();
       expect(await simkl.isConnected()).toBe(true);

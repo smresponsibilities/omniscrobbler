@@ -58,7 +58,14 @@ export function tokenLifecycle(
         return;
       }
       if (!current.refreshToken) throw new HttpError(401, 'Reconnect required');
-      result = await refresh(current);
+      try {
+        result = await refresh(current);
+      } catch (error) {
+        if (error instanceof HttpError && error.authFailed) {
+          await browser.storage.local.remove(key);
+        }
+        throw error;
+      }
       await save(result);
     });
     return result!;

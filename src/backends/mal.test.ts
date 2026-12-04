@@ -13,18 +13,6 @@ vi.mock('wxt/browser', async () => ({
   },
 }));
 
-vi.mock('../core/queue', () => ({
-  HttpError: class HttpError extends Error {
-    constructor(
-      public status: number,
-      message: string,
-      public retryAfter?: number,
-    ) {
-      super(message);
-    }
-  },
-}));
-
 import { createMal } from './mal';
 import type { ScrobbleEvent } from '../types';
 
@@ -146,31 +134,38 @@ describe('mal backend', () => {
 
   describe('scrobble', () => {
     it('sends PATCH to /v2/anime/{id}/my_list_status for anime', async () => {
-      const deps = makeDeps([jsonResponse(200, { id: 1 })]);
+      const deps = makeDeps([
+        jsonResponse(200, { my_list_status: { num_episodes_watched: 2 } }),
+        jsonResponse(200, { num_episodes_watched: 12 }),
+      ]);
       const mal = createMal({ ...deps });
       storageStore.set('backends:mal', { accessToken: 'at_1', expiresAt: Date.now() + 86400000 });
-      await mal.scrobble(makeEvent('anime', 42, 75, 12));
-      const call = callAt(deps.calls, 0);
+      await mal.scrobble(makeEvent('anime', 42, 0.75, 12));
+      const call = callAt(deps.calls, 1);
       expect(call.url).toContain('/v2/anime/42/my_list_status');
       expect(call.init.method).toBe('PATCH');
-      expect(JSON.parse(String(call.init.body)).num_watched_episodes).toBe(12);
+      expect(new URLSearchParams(String(call.init.body)).get('num_watched_episodes')).toBe('12');
     });
     it('sends PATCH to /v2/manga/{id}/my_list_status for manga', async () => {
-      const deps = makeDeps([jsonResponse(200, { id: 1 })]);
+      const deps = makeDeps([
+        jsonResponse(200, { my_list_status: { num_chapters_read: 2 } }),
+        jsonResponse(200, { num_chapters_read: 5 }),
+      ]);
       const mal = createMal({ ...deps });
       storageStore.set('backends:mal', { accessToken: 'at_1', expiresAt: Date.now() + 86400000 });
-      await mal.scrobble(makeEvent('manga', 42, 50, undefined, 5));
-      expect(callAt(deps.calls, 0).url).toContain('/v2/manga/42/my_list_status');
+      await mal.scrobble(makeEvent('manga', 42, 0.5, undefined, 5));
+      expect(callAt(deps.calls, 1).url).toContain('/v2/manga/42/my_list_status');
     });
     it('does not send lower progress than already recorded', async () => {
-      const deps = makeDeps([]);
+      const deps = makeDeps([
+        jsonResponse(200, { my_list_status: { num_episodes_watched: 10 } }),
+      ]);
       const mal = createMal({ ...deps });
-      storageStore.set('backends:mal:progress', { 42: 10 });
       storageStore.set('backends:mal', { accessToken: 'at_1', expiresAt: Date.now() + 86400000 });
       await mal.scrobble(makeEvent('anime', 42, 75, 5));
       expect(deps.calls.filter((c) => c.url.includes('/my_list_status'))).toHaveLength(0);
     });
-    it('throws HttpError(401) on auth failure and clears credentials', async () => {
+    it('throws HttpError(401) on auth failure for queue classification', async () => {
       const deps = makeDeps([jsonResponse(401, {})]);
       const mal = createMal({ ...deps });
       storageStore.set('backends:mal', { accessToken: 'stale', expiresAt: Date.now() - 1000 });
