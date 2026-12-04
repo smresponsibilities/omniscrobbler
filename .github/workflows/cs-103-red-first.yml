@@ -11,7 +11,7 @@ permissions:
 jobs:
   evidence:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,3 +42,12 @@ jobs:
       - name: Execute CS-103 acceptance tests
         if: always()
         run: pnpm exec vitest run src/core/release/release-audit.test.ts
+      - name: Verify real clean rebuilds and reviewer provenance
+        if: always()
+        run: pnpm release-verify
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cs-103-release-evidence
+          path: .output/release-verified/
+          if-no-files-found: error

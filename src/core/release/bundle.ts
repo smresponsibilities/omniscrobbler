@@ -10,10 +10,7 @@ import type {
 } from './release-contract';
 
 function noncharacter(point: number): boolean {
-  return (
-    point <= 0x10ffff &&
-    ((point >= 0xfdd0 && point <= 0xfdef) || (point & 0xffff) >= 0xfffe)
-  );
+  return point <= 0x10ffff && ((point >= 0xfdd0 && point <= 0xfdef) || (point & 0xffff) >= 0xfffe);
 }
 
 function containsNoncharacter(text: string): boolean {

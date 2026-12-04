@@ -22,12 +22,20 @@ jobs:
       - run: pnpm test
       # The tag must never ship an untested or unformatted tree.
       - run: pnpm check
-      - run: pnpm zip
-      - run: pnpm zip:firefox
+      - run: pnpm release-verify
+      - name: Select only certified store archives
+        run: |
+          cp .output/release-verified/omniscrobbler-chrome.zip .output/
+          cp .output/release-verified/omniscrobbler-firefox.zip .output/
       - name: Attach the zips to the GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: .output/*.zip
+          files: |
+            .output/omniscrobbler-chrome.zip
+            .output/omniscrobbler-firefox.zip
+            .output/release-verified/omniscrobbler-amo-source.zip
+            .output/release-verified/AMO_REVIEWER_BUILD.md
+            .output/release-verified/release-verification.json
       - name: Publish to Chrome Web Store
         run: node scripts/publish.mjs chrome
         env:

@@ -18,7 +18,11 @@ function crc32(bytes: Uint8Array): number {
 export function safePath(path: string): boolean {
   return (
     path.length > 0 &&
-    !/[\\:\u0000-\u001f\u007f]/.test(path) &&
+    !/[\\:]/.test(path) &&
+    Array.from(path).every((char) => {
+      const code = char.charCodeAt(0);
+      return code >= 32 && code !== 127;
+    }) &&
     path.normalize('NFC') === path &&
     path.split('/').every((part) => part !== '' && part !== '.' && part !== '..') &&
     !path.split('/').some((part) => /[. ]$/.test(part))

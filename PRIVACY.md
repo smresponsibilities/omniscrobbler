@@ -1,76 +1,31 @@
-# Privacy Policy — OmniScrobbler
+# Privacy Policy - OmniScrobbler
 
-**Effective date:** August 2025
+**Updated:** December 5, 2026
 
-OmniScrobbler is a browser extension built on the MV3 specification. This policy explains what data we collect, how it is used, and why we need each permission.
+No telemetry or analytics. Local IndexedDB history and browser.storage.local settings, connection credentials and bounded diagnostic evidence stay on the device by default. No data leaves your browser except with explicit consent to connected services or separately enabled optional lookup services. No developer-operated proxy or account is required for local history.
 
----
+Permissions:
+- storage: local settings and connections.
+- alarms: scheduled delivery.
+- scripting: opt-in injection.
+- identity: OAuth authentication.
+- activeTab: user-initiated access to the current tab.
 
-## What we collect
+Optional host access per origin; no default granted sites. The optional wildcard permits a request for an individual origin, not automatic access to every site. Revocation stops tracking on the revoked site.
 
-**No data leaves your browser.** Your watch and read history lives entirely on your device unless you explicitly choose to sync it.
+Trakt: https://api.trakt.tv and https://auth.trakt.tv; authentication and media history.
+Simkl: https://api.simkl.com and https://simkl.com; authentication and media history.
+AniList: https://graphql.anilist.co and https://anilist.co; authentication and progress.
+MAL: https://api.myanimelist.net and https://myanimelist.net; authentication and list progress (MyAnimeList).
+Kitsu: disabled.
+NeoDB: existing accounts only; user-configured endpoint.
+Hardcover: https://api.hardcover.app; book lookup and progress using a personal token.
+KOSync: user-configured endpoint, default https://sync.koreader.rocks; reader identity and progress.
+Webhook: user-configured endpoint, consent and optional local network access.
+Ryot: user-configured endpoint; API token, media lookup and history.
 
-- **Local storage only.** Every scrobble event is stored locally in `browser.storage.local` on your machine. No data is transmitted to any server by default.
-- **No telemetry.** We do not collect usage statistics, crash reports, or any diagnostic data.
-- **No analytics.** No third-party analytics services are integrated.
-- **No account requirement.** You can use every feature — watching, reading, history, export — without creating an account or signing in to anything.
-
----
-
-## When data leaves your browser
-
-Data leaves your browser **only** when you explicitly connect a tracking service you choose. In that case, a direct HTTPS request is made from your browser to the tracking service you connected — we are not an intermediary.
-
-- **Backend adapters** (Trakt, AniList, Simkl, MyAnimeList, Kitsu, NeoDB, webhook) make direct requests to their respective APIs using tokens you provide.
-- No scrobble data is stored on our servers. No proxy is involved.
-- Tokens are stored only in `browser.storage.local` on your device, encrypted by the browser's storage mechanism.
-
----
-
-## Why we need each permission
-
-### `storage`
-Required to persist your scrobble queue, history, settings, and backend connection tokens locally. Without this, the extension cannot function at all — every scrobble is queued locally and delivered later.
-
-### `alarms`
-Required to drain the offline scrobble queue on a schedule. When the extension is offline or the service worker was killed, `alarms` wake it up to retry delivery. This is the only way to guarantee no scrobbles are lost.
-
-### `scripting`
-Required for dynamic content script injection. Unlike extensions that declare `<all_urls>` in the manifest, OmniScrobbler requests site access one origin at a time through `optional_host_permissions`. When you grant access to a site, `scripting` is used to inject the connector into that specific origin only.
-
-### `identity`
-Required for OAuth authentication flows with AniList, Simkl, MyAnimeList, and NeoDB. The `identity` API handles the redirect-based authorization flow securely, without exposing tokens to web pages.
-
----
-
-## Optional host permissions
-
-The extension declares `optional_host_permissions: ['*://*/*']`. This is a wildcard that allows `permissions.request` to grant access to any single origin. A freshly installed extension holds **zero** granted host permissions. No site is accessed without your explicit permission.
-
----
-
-## Data retention
-
-Scrobble events are stored locally indefinitely. You can export your full history as JSON and import it on another device at any time. History is capped at 5,000 entries by default. You can clear it anytime from the options page.
-
----
-
-## Third-party services
-
-When you connect a backend, you interact directly with that service's API. OmniScrobbler does not have access to your login credentials for any service — OAuth tokens are handled exclusively by the browser's identity API or the backend's own authorization flow.
-
-| Service | OAuth flow | Data sent |
-|---------|-----------|-----------|
-| Trakt | Device code | Scrobble events only |
-| AniList | OAuth via `identity` | Scrobble events only |
-| Simkl | OAuth | Scrobble events only |
-| MyAnimeList | OAuth with PKCE | Scrobble events only |
-| Kitsu | Password grant | Scrobble events only (credentials never stored) |
-| NeoDB | OAuth OOB | Scrobble events only |
-| Webhook | POST JSON | Scrobble events only |
-
----
+Connected destinations may receive media titles or identifiers, progress, timestamps and authentication material needed for the selected service. Separately enabled optional LLM matching sends title/metadata queries to the user-selected endpoint with the user's key, not automatically to a developer server. Self-hosted local network access requires explicit approval where supported. No promise of browser-level encryption is made; protect your browser profile. Local history is retained until deleted or cleared; export contains portable history, not credentials. Import is inert and does not automatically replay imported history. Ambiguous delivery remains uncertain unless explicitly resolved. Disconnecting a destination does not delete its remote records.
 
 ## Contact
 
-This extension is open source under the GPL-3.0 license. Source code is available at the project repository. You can review the code to verify that no data is transmitted without your explicit consent.
+Open source under GPL-3.0. See the project repository for source and issue reporting.

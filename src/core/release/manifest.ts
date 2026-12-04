@@ -2,7 +2,12 @@ import type { AuditResult, ReleaseIssue, ReleaseIssueCode, StoreTarget } from '.
 import { safePath } from './archive.ts';
 
 const REQUIRED = ['storage', 'alarms', 'scripting', 'identity', 'activeTab'];
-const OPTIONAL_DATA = ['authenticationInfo', 'browsingActivity', 'websiteActivity', 'websiteContent'];
+const OPTIONAL_DATA = [
+  'authenticationInfo',
+  'browsingActivity',
+  'websiteActivity',
+  'websiteContent',
+];
 
 function object(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

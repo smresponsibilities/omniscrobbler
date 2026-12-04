@@ -16,7 +16,8 @@
     "format": "prettier --write .",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "postinstall": "wxt prepare"
+    "postinstall": "wxt prepare",
+    "release-verify": "node scripts/release-verify.mjs"
   },
   "devDependencies": {
     "@tsconfig/svelte": "^5.0.9",
