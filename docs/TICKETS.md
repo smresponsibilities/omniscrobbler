@@ -1372,10 +1372,11 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
 - [x] DEF-018 (PR A implementation/contract-shape scope): Simkl AUTH V2, search, history and token rotation.
 - [x] DEF-019 (PR A implementation scope, provisional contract): MyAnimeList v2 hosts, forms, node mapping and remote high-water. Official primary-source or authorized sandbox validation remains open for release.
 - [x] DEF-020 (PR A implementation/contract-shape scope): Trakt current auth host, history, refresh and device-code UX.
-- PR A evidence: [verification notes](research/CS-096A_PROVIDER_CONTRACTS.md), [permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47303232188), [970-test independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47303232354), [Chromium Accounts interaction](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47303232303) at `45d9cb2`. Cleanup-head CI and merge required. Live provider acceptance remains unverified.
-- [ ] DEF-021: Hardcover.
-- [ ] DEF-022: Kitsu, NeoDB, AniList, KOSync and webhook; split by adapter/form.
-- [ ] DEF-023: account state and errors.
+- PR A evidence: [verification notes](research/CS-096A_PROVIDER_CONTRACTS.md), [permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47303232188), [970-test independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47303232354), [Chromium Accounts interaction](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47303232303) at `45d9cb2`. PR #25 merged at `c418914`. Live provider acceptance remains unverified.
+- [x] DEF-021: Hardcover (implementation and contract-shape verification).
+- [x] DEF-022: Kitsu, NeoDB, AniList, KOSync and webhook (implementation and contract-shape verification; unsupported auth disabled).
+- [x] DEF-023: account state and errors (implementation and Chromium interaction verification).
+- PR B evidence: [CS-096B verification](research/CS-096B_PROVIDER_CONTRACTS.md), [permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47310647604), [1,021-test independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47310647687), [Accounts Chromium](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47310647533), [Trakt Chromium](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47310647588) at `d7043677298c2bfc290d9d2f1918734c780633f8`. Post-cleanup CI and squash merge required. Authenticated live acceptance remains unverified.
 - **Gate:** current primary API evidence and exact request/response tests; authorized live
   verification before Verified label. Unsupported legacy auth disabled safely.
 
