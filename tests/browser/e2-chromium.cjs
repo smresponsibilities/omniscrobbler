@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
+const { createHash } = require('node:crypto');
 const { startFixture, titles, ids } = require('./e2-fixture.cjs');
 const pattern = 'http://127.0.0.1/*';
 const extension = path.resolve('.output/chrome-mv3');
@@ -583,6 +584,37 @@ async function main() {
       releaseSearch();
     }
 
+    // CS-104: committed synthetic queue rows use the actual production delivery executor.
+    const categorySeed = await fs.readFile(path.join(__dirname, 'cs104-destinations.js'), 'utf8');
+    const categoryPage = await ctx.newPage();
+    await categoryPage.goto(url + '/options.html#accounts');
+    const categoryCall = (mode) =>
+      categoryPage.evaluate(
+        '(' +
+          categorySeed.trim().replace(/;$/, '') +
+          ')(' +
+          JSON.stringify(mode) +
+          ', ' +
+          JSON.stringify(fixture.origin) +
+          ')',
+      );
+    await categoryCall('seed');
+    await categoryPage.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }));
+    const expected = ['hardcover', 'anilist', 'kosync', 'ryot', 'webhook'];
+    await until('CS-104 category receipts', async () => {
+      const result = await categoryCall('outcomes');
+      return expected.every((id) => result[id] === 'ok');
+    }, 60000);
+    for (const provider of expected) {
+      assert.equal(
+        fixture.requests.filter((row) => row.type === 'cs104' && row.provider === provider).length,
+        1,
+      );
+    }
+    await categoryCall('cleanup');
+    await categoryPage.close();
+    console.log('PASS CS-104 CHROMIUM real Hardcover, AniList, KOSync, Ryot CE, Webhook delivery');
+
     // Exercise live revocation while an active session is below its completion threshold.
     await media.goto(fixture.origin + '/revoke');
     await media.getByRole('button', { name: 'Play fixture' }).click();
@@ -637,6 +669,54 @@ async function main() {
     // CS-101: use actual options UI, native IDB, and a real browser download.
     const exportPage = await ctx.newPage();
     await exportPage.goto(url + '/options.html#preferences');
+    // CS-104: actual multipart downloads and atomic restore via the real Options inputs.
+    const archiveSeed = (await fs.readFile(path.join(__dirname, 'cs104-archive.js'), 'utf8'))
+      .trim()
+      .replace(/;$/, '');
+    const archiveCall = (mode) =>
+      exportPage.evaluate('(' + archiveSeed + ')(' + JSON.stringify(mode) + ')');
+    await archiveCall('seed');
+    const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cs104-archive-'));
+    try {
+      const save = async (button) => {
+        const pending = exportPage.waitForEvent('download', { timeout: 180000 });
+        await button.click();
+        const download = await pending;
+        const file = path.join(archiveDir, download.suggestedFilename());
+        await download.saveAs(file);
+        return file;
+      };
+      await exportPage.getByRole('button', { name: 'Export restorable backup' }).click();
+      const manifestPath = await save(exportPage.getByRole('button', { name: 'Download manifest' }));
+      const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+      assert.equal(manifest.format, 'portable-backup-v2-chain');
+      assert(manifest.parts.length > 1);
+      assert(manifest.parts.reduce((sum, part) => sum + part.bytes, 0) > 8 * 1024 * 1024);
+      const partPaths = [];
+      for (const part of manifest.parts) {
+        const file = await save(exportPage.getByRole('button', { name: part.filename, exact: true }));
+        const bytes = await fs.readFile(file);
+        assert.equal(bytes.length, part.bytes);
+        assert.equal(createHash('sha256').update(bytes).digest('hex'), part.sha256);
+        partPaths.push(file);
+      }
+      await archiveCall('cleanup');
+      assert.equal(await archiveCall('count'), 0);
+      await exportPage.getByLabel('Multipart manifest').setInputFiles(manifestPath);
+      await exportPage.getByLabel('Ordered backup parts').setInputFiles(partPaths.slice().reverse());
+      await exportPage.getByRole('button', { name: 'Restore multipart backup' }).click();
+      await exportPage.getByText('Archive part order, name or length mismatch').waitFor();
+      assert.equal(await archiveCall('count'), 0);
+      await exportPage.getByLabel('Ordered backup parts').setInputFiles(partPaths);
+      await exportPage.getByRole('button', { name: 'Restore multipart backup' }).click();
+      await exportPage.getByText(/Restored 1150 entries;/).waitFor({ timeout: 180000 });
+      assert.equal(await archiveCall('count'), 1150);
+      assert(!(await snapshot(exportPage)).queue.some((row) => row.eventId.startsWith('cs104-archive:')));
+      console.log('PASS CS-104 CHROMIUM multipart download, reversed rejection and atomic restore');
+    } finally {
+      await archiveCall('cleanup');
+      await fs.rm(archiveDir, { recursive: true, force: true });
+    }
     const seed = await fs.readFile(path.join(__dirname, 'cs101-seed.js'), 'utf8');
     const total = await exportPage.evaluate(seed);
     assert(total > 25000);

@@ -23,6 +23,7 @@ const ids = {
 async function startFixture(port, file) {
   const requests = [];
   const gates = new Map();
+  let ryotReceipt;
   function hold(key) {
     assert(!gates.has(key), 'fixture gate already held');
     let release;
@@ -120,6 +121,77 @@ async function startFixture(port, file) {
         updated: { movies: 0 },
         not_found: { movies: [], shows: [], episodes: [] },
       });
+    }
+    if (url.pathname === '/ko/syncs/progress/' + 'b'.repeat(32) && req.method === 'GET')
+      return json(404, {});
+    if (
+      ['/hardcover', '/anilist', '/backend/graphql', '/webhook', '/ko/syncs/progress'].includes(
+        url.pathname,
+      ) &&
+      ['POST', 'PUT'].includes(req.method)
+    ) {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const payload = JSON.parse(body);
+      const query = payload.query || '';
+      const variables = payload.variables || {};
+      const record = (provider) => requests.push({ type: 'cs104', provider, payload });
+      if (url.pathname === '/webhook') {
+        if (payload.id !== 'cs104-webhook') return json(400, {});
+        record('webhook');
+        return json(200, {});
+      }
+      if (url.pathname === '/ko/syncs/progress') {
+        if (payload.document !== 'b'.repeat(32) || payload.progress !== '1')
+          return json(400, {});
+        record('kosync');
+        return json(200, {});
+      }
+      let data;
+      if (url.pathname === '/hardcover') {
+        if (query.startsWith('query Me')) data = { me: [{ id: 1 }] };
+        else if (query.startsWith('query Library')) data = { user_books: [] };
+        else if (query.startsWith('mutation Insert') && variables.object?.book_id === 701) {
+          record('hardcover');
+          data = { insert_user_book: { id: 1, error: null } };
+        }
+      } else if (url.pathname === '/anilist') {
+        if (query.includes('mediaListEntry')) data = { Media: { mediaListEntry: null } };
+        else if (query.includes('SaveMediaListEntry') && variables.mediaId === 702) {
+          record('anilist');
+          data = { SaveMediaListEntry: { id: 1, progress: 1 } };
+        }
+      } else if (query.includes('userDetails')) data = { userDetails: { id: 'fixture-user' } };
+      else if (query.includes('metadataSearch')) {
+        data = { metadataSearch: { response: { items: ['fixture-metadata'] } } };
+      } else if (query.includes('metadataDetails')) {
+        data = {
+          metadataDetails: {
+            response: {
+              id: 'fixture-metadata',
+              title: 'cs104-ryot',
+              lot: 'MOVIE',
+              source: 'TMDB',
+              identifier: '703',
+            },
+          },
+        };
+      } else if (query.includes('userMetadataDetails')) {
+        data = { userMetadataDetails: { response: { history: ryotReceipt ? [ryotReceipt] : [] } } };
+      } else if (query.includes('deployBulkMetadataProgressUpdate')) {
+        const update = variables.input?.[0];
+        if (update?.metadataId !== 'fixture-metadata') return json(400, {});
+        record('ryot');
+        ryotReceipt = {
+          id: 'fixture-receipt',
+          userId: 'fixture-user',
+          metadataId: 'fixture-metadata',
+          progress: 100,
+          finishedOn: update.change.createNewCompleted.finishedOnDate.timestamp,
+        };
+        data = { deployBulkMetadataProgressUpdate: true };
+      }
+      return data ? json(200, { data }) : json(400, {});
     }
     if (url.pathname === '/evidence') return json(200, requests);
     return json(404, { error: 'fixture route not found' });

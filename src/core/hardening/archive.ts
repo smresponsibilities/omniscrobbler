@@ -4,7 +4,6 @@ import { exportBackupParts } from '../export/backup-parts';
 import { LocalExportStage } from '../export/local-stage';
 import { safeText } from '../export/reader';
 import { readRequest, type LedgerDatabase } from '../ledger/database';
-import { prepareMigration, type LedgerReceipt } from '../ledger/ledger';
 import { publishLedgerRevision } from '../ledger/revision';
 import { digest, validateManifest } from './archive-manifest';
 import type { ArchiveFile, ArchiveManifest, StagedArchive } from './hardening-contract';
@@ -19,7 +18,6 @@ interface RestoreResult {
 interface PreparedRow {
   readonly key: string;
   readonly event: ScrobbleEvent;
-  readonly receipts: readonly LedgerReceipt[];
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -45,10 +43,8 @@ function portableRows(raw: unknown, count: number, prefix: string): PreparedRow[
       ),
     ) as ScrobbleEvent;
     clean.attempts = 0;
-    const prepared = prepareMigration({ history: [clean] });
-    const row = prepared.events[0];
-    if (!row) throw new Error('Invalid prepared occurrence');
-    return { key: prefix + row.id, event: row, receipts: prepared.receipts };
+    // Portable historical labels are not authoritative destination receipts.
+    return { key: prefix + clean.id, event: clean };
   });
 }
 
@@ -129,7 +125,6 @@ export function createArchiveOperations(database: LedgerDatabase, registry: Scra
           tx.addEventListener('abort', detach, { once: true });
           const meta = tx.objectStore('meta');
           const events = tx.objectStore('events');
-          const receipts = tx.objectStore('receipts');
           let inserted = 0;
           let existing = 0;
           readRequest(tx, meta.get('migrationVersion'), (marker) => {
@@ -157,7 +152,6 @@ export function createArchiveOperations(database: LedgerDatabase, registry: Scra
                 if (prior) existing++;
                 else {
                   events.add(row.event);
-                  for (const receipt of row.receipts) receipts.add(receipt);
                   inserted++;
                 }
                 cursor.continue();

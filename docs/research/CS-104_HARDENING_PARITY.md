@@ -134,3 +134,24 @@ slice. Destination diagnostics intentionally remain unimplemented. Fixture setup
 installs IndexedDB key ranges and the real migration marker; no test assertions changed.
 The independent gate requires exactly 20 passing and 10 explicit diagnostic reds,
 or all 30 passing once implemented. Exact results await CI.
+
+## Slice 2 integration checkpoint
+
+The Slice 1 receipt regression was traced to importing historical delivery labels as
+new authoritative receipts. Multipart restore now preserves those labels on events
+without synthesizing receipts. The original account-bound receipt remains untouched.
+Destination evidence is projected into the existing bounded inspector journal and
+associated only with trusted capture event/document bindings. Actual SDK responses,
+transport exceptions, verified preflight conditions, committed settlement and retry
+deadlines are reported; no provider payloads or credential fields are persisted.
+The Options UI now supports manifest-plus-ordered-parts atomic restore. Full native
+termination and category-specific loopback certification remain outstanding until
+browser harness coverage and CI establish them.
+
+Added loopback queue-delivery journeys in both browsers for Hardcover (novel),
+AniList (anime), KOSync (manga), Ryot CE (movie) and Webhook (movie), plus Firefox
+manual single retry through the real triage UI. Fixed-provider endpoints are
+redirected only in disposable fixture builds; normal production build and lint
+remain separate. No active music/audio adapter exists. Both browser harnesses now exercise actual multipart downloads, hash checking,
+reversed-order rejection and atomic restore through Options. Native process-kill
+reclamation remains a separate outstanding gate; no certification is claimed.

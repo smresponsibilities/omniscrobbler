@@ -6,6 +6,9 @@ import type {
   DiagnosticRecord,
 } from './triage-contract';
 
+import type { DestinationInput, DestinationTrace } from '../hardening/hardening-contract';
+import { projectEvidence } from '../hardening/evidence';
+
 const KEY = 'cs-102:diagnostics';
 const PER_TAB = 32;
 const GLOBAL = 256;
@@ -16,6 +19,8 @@ interface TabDecisions {
   documentId: string;
   touchedAt: number;
   records: DiagnosticRecord[];
+  destination?: DestinationTrace[];
+  events?: { id: string; at: number }[];
 }
 
 interface Journal {
@@ -113,22 +118,31 @@ function journal(row: Journal | undefined): Journal {
   return row;
 }
 
-function fresh(record: DiagnosticRecord, now: number): boolean {
+function fresh(record: { observedAt: number }, now: number): boolean {
   return record.observedAt <= now && record.observedAt >= now - TTL;
 }
 
 function prune(data: Journal, now: number): void {
   for (const tab of data.tabs) {
-    tab.records = tab.records.filter((row) => fresh(row, now)).slice(0, PER_TAB);
+    tab.records = tab.records.filter((row) => fresh(row, now));
+    tab.destination = (tab.destination ?? []).filter((row) => fresh(row, now));
+    tab.events = (tab.events ?? []).filter((row) => row.at >= now - TTL).slice(0, PER_TAB);
+    const combined = [...tab.records, ...tab.destination].sort((a, b) => b.observedAt - a.observedAt);
+    const keep = new Set(combined.slice(0, PER_TAB));
+    tab.records = tab.records.filter((row) => keep.has(row));
+    tab.destination = tab.destination.filter((row) => keep.has(row));
   }
   data.tabs = data.tabs.filter((tab) => tab.touchedAt >= now - TTL);
   // Only a bounded set of live document generations is retained.
   data.tabs.sort((a, b) => b.touchedAt - a.touchedAt || a.tabId - b.tabId);
   data.tabs = data.tabs.slice(0, GLOBAL);
-  const ordered = data.tabs.flatMap((tab) => tab.records.map((row) => ({ tab, row })));
+  const ordered = data.tabs.flatMap((tab) =>
+    [...tab.records, ...(tab.destination ?? [])].map((row) => ({ tab, row })),
+  );
   ordered.sort((a, b) => b.row.observedAt - a.row.observedAt || a.tab.tabId - b.tab.tabId);
   for (const { tab, row } of ordered.slice(GLOBAL)) {
     tab.records = tab.records.filter((record) => record !== row);
+    tab.destination = tab.destination?.filter((record) => record !== row);
   }
 }
 
@@ -201,5 +215,82 @@ export function createInspector(database: LedgerDatabase, now: () => number) {
     });
   }
 
-  return { beginDocument, forgetTab, recordDecision, inspectTab };
+  async function recordDestination(input: DestinationInput): Promise<boolean> {
+    const evidence = projectEvidence(input.evidence);
+    if (
+      !evidence ||
+      !validTab(input.tabId) ||
+      !validId(input.documentId) ||
+      !validDestination(input.destinationId) ||
+      !Number.isSafeInteger(input.observedAt)
+    )
+      return false;
+    let accepted = false;
+    await update((data, at) => {
+      const tab = data.tabs.find((entry) => entry.tabId === input.tabId);
+      if (!tab || tab.documentId !== input.documentId || !fresh(input, at)) return;
+      tab.touchedAt = at;
+      const trace = { destinationId: input.destinationId, observedAt: input.observedAt, evidence };
+      tab.destination = [trace, ...(tab.destination ?? [])].sort(
+        (a, b) => b.observedAt - a.observedAt,
+      );
+      accepted = true;
+    });
+    return accepted;
+  }
+
+  function inspectDestination(tabId: number): Promise<readonly DestinationTrace[]> {
+    const at = now();
+    return database.transact(['meta'], 'readonly', (tx, finish) => {
+      readRequest(tx, tx.objectStore('meta').get(KEY), (raw: Journal | undefined) => {
+        const tab = journal(raw).tabs.find((entry) => entry.tabId === tabId);
+        finish(tab?.destination?.filter((record) => fresh(record, at)) ?? []);
+      });
+    });
+  }
+
+  function bindEvents(tabId: number, documentId: string, ids: readonly string[]): Promise<void> {
+    return update((data, at) => {
+      const tab = data.tabs.find((entry) => entry.tabId === tabId);
+      if (!tab || tab.documentId !== documentId) return;
+      for (const id of ids) {
+        if (!validId(id)) continue;
+        tab.events = [{ id, at }, ...(tab.events ?? []).filter((row) => row.id !== id)].slice(
+          0,
+          PER_TAB,
+        );
+      }
+    });
+  }
+
+  function recordEvent(
+    eventId: string,
+    destinationId: string,
+    input: import('../hardening/hardening-contract').DestinationEvidence,
+  ): Promise<void> {
+    const evidence = projectEvidence(input);
+    if (!evidence || !validId(eventId) || !validDestination(destinationId))
+      return Promise.resolve();
+    return update((data, at) => {
+      for (const tab of data.tabs) {
+        if (!tab.events?.some((row) => row.id === eventId)) continue;
+        tab.destination = [
+          { destinationId, observedAt: at, evidence },
+          ...(tab.destination ?? []),
+        ];
+        tab.touchedAt = at;
+      }
+    });
+  }
+
+  return {
+    beginDocument,
+    forgetTab,
+    recordDecision,
+    inspectTab,
+    bindEvents,
+    recordEvent,
+    recordDestination,
+    inspectDestination,
+  };
 }

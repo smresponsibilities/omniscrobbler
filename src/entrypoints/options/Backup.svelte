@@ -1,5 +1,8 @@
 <script lang="ts">
 import { importStore, MAX_IMPORT_BYTES, type BackupFile } from '../../core/backup';
+import { createHardeningEngine } from '../../core/hardening/engine';
+import { SCRATCH_TTL } from '../../core/hardening/scratch';
+import type { ArchiveManifest } from '../../core/hardening/hardening-contract';
 import { applicationLedgerDatabase } from '../../core/ledger/runtime';
 import { exportHistory } from '../../core/export/streaming';
 import { exportBackupParts } from '../../core/export/backup-parts';
@@ -13,6 +16,8 @@ let parts = $state<readonly StagedPart[]>([]);
 let stage: LocalExportStage | undefined;
 let controller = $state.raw<AbortController>();
 let disposed = false;
+let selectedManifest = $state.raw<File>();
+let selectedParts = $state.raw<File[]>([]);
 
 async function releaseStage() {
   const previous = stage;
@@ -107,6 +112,39 @@ function download(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+async function uploadArchive() {
+  if (busy || !selectedManifest || !selectedParts.length) return;
+  const manifestFile = selectedManifest;
+  const files = selectedParts.slice();
+  error = '';
+  status = '';
+  busy = true;
+  const next = new AbortController();
+  controller = next;
+  try {
+    if (manifestFile.size > 8 * 1024 * 1024) throw new Error('Manifest exceeds 8 MiB.');
+    const manifest = JSON.parse(await manifestFile.text()) as ArchiveManifest;
+    const database = await applicationLedgerDatabase();
+    const engine = createHardeningEngine({
+      database,
+      factory: indexedDB,
+      now: Date.now,
+      leaseMs: SCRATCH_TTL,
+    });
+    const result = await engine.restoreArchive(
+      manifest,
+      files.map((file) => ({ filename: file.name, blob: file })),
+      next.signal,
+    );
+    status = `Restored ${result.inserted} entries; ${result.existing} already present. No delivery was queued.`;
+  } catch (cause) {
+    error = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    if (controller === next) controller = undefined;
+    busy = false;
+  }
+}
+
 async function uploadBackup(file: File) {
   error = '';
   status = '';
@@ -183,7 +221,7 @@ async function clearDebugLogs() {
   <p class="muted">
     Exports read all history in bounded pages. Large history exports are split into ordered byte
     parts; download the manifest and join the parts in order before opening the JSON, NDJSON or CSV.
-    Backup parts are independently importable JSON files. Import each backup part separately.
+    For atomic backup restoration, select the chain manifest and all numbered parts in order.
   </p>
 
   <div class="actions">
@@ -215,6 +253,37 @@ async function clearDebugLogs() {
       />
       Import a backup file
     </label>
+  </div>
+
+  <div class="actions">
+    <label>
+      Multipart manifest
+      <input
+        type="file"
+        accept="application/json,.json"
+        disabled={busy}
+        onchange={(event) => (selectedManifest = event.currentTarget.files?.[0])}
+      />
+    </label>
+    <label>
+      Ordered backup parts
+      <input
+        type="file"
+        multiple
+        accept="application/json,.json"
+        disabled={busy}
+        onchange={(event) => (selectedParts = Array.from(event.currentTarget.files ?? []))}
+      />
+    </label>
+    {#each selectedParts as part}
+      <span>{part.name}</span>
+    {/each}
+    <button
+      disabled={busy || !selectedManifest || !selectedParts.length}
+      onclick={() => void uploadArchive()}
+    >
+      Restore multipart backup
+    </button>
   </div>
 
   {#if status}

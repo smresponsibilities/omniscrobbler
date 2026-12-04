@@ -1,6 +1,6 @@
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../core/ledger/runtime';
 import { createTriageEngine } from '../core/triage/engine';
-import { validId } from '../core/triage/inspector';
+import { createInspector, validId } from '../core/triage/inspector';
 import type { TriageRequest } from '../core/triage/triage-contract';
 import { purgeCommunityRepository } from '../core/community-connector-repository';
 import {
@@ -161,6 +161,11 @@ export default defineBackground(() => {
             if (documents.get(tabId) !== documentId) return;
             const engine = await triage();
             await engine.beginDocument(tabId, documentId);
+            await createInspector(await applicationLedgerDatabase(), Date.now).bindEvents(
+              tabId,
+              documentId,
+              events.map((event) => event.id),
+            );
             await engine.recordDecision({
               tabId,
               documentId,
@@ -213,16 +218,25 @@ export default defineBackground(() => {
         return cancelEvent(id);
       })();
     }
-    if (type === 'triage-inspect' || type === 'triage-list' || type === 'triage-apply') {
+    if (
+      type === 'triage-inspect' ||
+      type === 'triage-destination-inspect' ||
+      type === 'triage-list' ||
+      type === 'triage-apply'
+    ) {
       if (!trustedUi(sender, browser.runtime.id, browser.runtime.getURL('/')) || !usesLedger())
         return undefined;
       return (async () => {
         const engine = await triage();
-        if (type === 'triage-inspect') {
+        if (type === 'triage-inspect' || type === 'triage-destination-inspect') {
           const tabId = (message as { tabId?: unknown }).tabId;
           if (typeof tabId !== 'number' || !Number.isSafeInteger(tabId) || tabId < 0)
             return undefined;
-          return engine.inspectTab(tabId);
+          return type === 'triage-inspect'
+            ? engine.inspectTab(tabId)
+            : createInspector(await applicationLedgerDatabase(), Date.now).inspectDestination(
+                tabId,
+              );
         }
         if (type === 'triage-list') {
           const after = (message as { after?: unknown }).after;

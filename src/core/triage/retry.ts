@@ -1,3 +1,4 @@
+import { destinationObserver } from '../hardening/runtime';
 import { executeDestination } from '../../backends/sdk-executor';
 import type { ScrobbleEvent } from '../../types';
 import { accountIdentityFor } from '../account-identity';
@@ -54,7 +55,8 @@ export async function retryOnce(
       claimToken: token,
       claimedAt: at,
     };
-    const account = await universalPreflight(adapter, job, event);
+    const observer = destinationObserver(eventId, backendId);
+    const account = await universalPreflight(adapter, job, event, observer);
     if (!account) return { status: 'blocked' };
     const audit: TriageAudit = {
       action: 'retry_once',
@@ -111,13 +113,13 @@ export async function retryOnce(
         );
       });
       if (!owned) return undefined;
-      const active = await universalPreflight(adapter, job, reserved.event);
+      const active = await universalPreflight(adapter, job, reserved.event, observer);
       if (!active) return undefined;
       // Storage and IndexedDB cannot commit together. Check the generation again at dispatch.
       const latest = await accountIdentityFor(await get(`backends:${backendId}`));
       return latest === accountId ? active : undefined;
     };
-    const result = await executeDestination(adapter, reserved.event, account, authorize);
+    const result = await executeDestination(adapter, reserved.event, account, authorize, observer);
     // Even a retryable or paused SDK response is terminal for an explicit single shot.
     const outcome =
       result.outcome === 'ok' ? 'ok' : result.outcome === 'failed' ? 'failed' : 'uncertain';
@@ -127,6 +129,7 @@ export async function retryOnce(
       ...(outcome === 'ok' ? {} : { lastError: 'Manual retry did not confirm delivery' }),
     });
     if (!settled) return { status: 'stale' };
+    await observer({ stage: 'settlement', outcome });
     await database.transact(['meta'], 'readwrite', (tx, finish) => {
       const meta = tx.objectStore('meta');
       readRequest(tx, meta.get(key), (record) => {
