@@ -127,7 +127,9 @@ function prune(data: Journal, now: number): void {
     tab.records = tab.records.filter((row) => fresh(row, now));
     tab.destination = (tab.destination ?? []).filter((row) => fresh(row, now));
     tab.events = (tab.events ?? []).filter((row) => row.at >= now - TTL).slice(0, PER_TAB);
-    const combined = [...tab.records, ...tab.destination].sort((a, b) => b.observedAt - a.observedAt);
+    const combined = [...tab.records, ...tab.destination].sort(
+      (a, b) => b.observedAt - a.observedAt,
+    );
     const keep = new Set(combined.slice(0, PER_TAB));
     tab.records = tab.records.filter((row) => keep.has(row));
     tab.destination = tab.destination.filter((row) => keep.has(row));
@@ -231,9 +233,8 @@ export function createInspector(database: LedgerDatabase, now: () => number) {
       if (!tab || tab.documentId !== input.documentId || !fresh(input, at)) return;
       tab.touchedAt = at;
       const trace = { destinationId: input.destinationId, observedAt: input.observedAt, evidence };
-      tab.destination = [trace, ...(tab.destination ?? [])].sort(
-        (a, b) => b.observedAt - a.observedAt,
-      );
+      const traces = [trace, ...(tab.destination ?? [])];
+      tab.destination = traces.sort((a, b) => b.observedAt - a.observedAt);
       accepted = true;
     });
     return accepted;
@@ -274,10 +275,8 @@ export function createInspector(database: LedgerDatabase, now: () => number) {
     return update((data, at) => {
       for (const tab of data.tabs) {
         if (!tab.events?.some((row) => row.id === eventId)) continue;
-        tab.destination = [
-          { destinationId, observedAt: at, evidence },
-          ...(tab.destination ?? []),
-        ];
+        const trace = { destinationId, observedAt: at, evidence };
+        tab.destination = [trace, ...(tab.destination ?? [])];
         tab.touchedAt = at;
       }
     });

@@ -14,8 +14,9 @@ export function projectEvidence(value: DestinationEvidence): DestinationEvidence
         return { stage: 'backoff', retryAt: value.retryAt };
       break;
     case 'account':
-      if (value.reason === 'generation-mismatch')
+      if (value.reason === 'generation-mismatch') {
         return { stage: 'account', reason: value.reason };
+      }
       break;
     case 'http':
       if (['2xx', '3xx', '4xx', '5xx'].includes(value.statusClass))

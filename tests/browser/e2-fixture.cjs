@@ -142,8 +142,9 @@ async function startFixture(port, file) {
         return json(200, {});
       }
       if (url.pathname === '/ko/syncs/progress') {
-        if (payload.document !== 'b'.repeat(32) || payload.progress !== '1')
+        if (payload.document !== 'b'.repeat(32) || payload.progress !== '1') {
           return json(400, {});
+        }
         record('kosync');
         return json(200, {});
       }

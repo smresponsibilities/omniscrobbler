@@ -17,7 +17,8 @@ async (mode) => {
       if (mode === 'count') return;
       if (mode === 'cleanup') events.delete(range);
       if (mode === 'seed') {
-        const title = 'Archive fixture '.repeat(265);
+        // Stay within the existing 4096-character portable title limit while exceeding 8 MiB.
+        const title = 'Archive fixture '.repeat(250);
         for (let i = 0; i < 1150; i++) {
           const id = 'cs104-archive:' + String(i).padStart(5, '0');
           const now = Date.now();

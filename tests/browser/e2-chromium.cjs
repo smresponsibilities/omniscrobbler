@@ -601,10 +601,14 @@ async function main() {
     await categoryCall('seed');
     await categoryPage.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }));
     const expected = ['hardcover', 'anilist', 'kosync', 'ryot', 'webhook'];
-    await until('CS-104 category receipts', async () => {
-      const result = await categoryCall('outcomes');
-      return expected.every((id) => result[id] === 'ok');
-    }, 60000);
+    await until(
+      'CS-104 category receipts',
+      async () => {
+        const result = await categoryCall('outcomes');
+        return expected.every((id) => result[id] === 'ok');
+      },
+      60000,
+    );
     for (const provider of expected) {
       assert.equal(
         fixture.requests.filter((row) => row.type === 'cs104' && row.provider === provider).length,
@@ -676,10 +680,14 @@ async function main() {
     const archiveCall = (mode) =>
       exportPage.evaluate('(' + archiveSeed + ')(' + JSON.stringify(mode) + ')');
     await archiveCall('seed');
+    assert.equal(await archiveCall('count'), 1150);
     const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cs104-archive-'));
     try {
-      const save = async (button) => {
-        const pending = exportPage.waitForEvent('download', { timeout: 180000 });
+      const save = async (button, filename) => {
+        const pending = exportPage.waitForEvent('download', {
+          timeout: 180000,
+          predicate: (download) => download.suggestedFilename() === filename,
+        });
         await button.click();
         const download = await pending;
         const file = path.join(archiveDir, download.suggestedFilename());
@@ -687,14 +695,20 @@ async function main() {
         return file;
       };
       await exportPage.getByRole('button', { name: 'Export restorable backup' }).click();
-      const manifestPath = await save(exportPage.getByRole('button', { name: 'Download manifest' }));
+      const manifestPath = await save(
+        exportPage.getByRole('button', { name: 'Download manifest' }),
+        'omniscrobbler-export-manifest.json',
+      );
       const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
       assert.equal(manifest.format, 'portable-backup-v2-chain');
       assert(manifest.parts.length > 1);
       assert(manifest.parts.reduce((sum, part) => sum + part.bytes, 0) > 8 * 1024 * 1024);
       const partPaths = [];
       for (const part of manifest.parts) {
-        const file = await save(exportPage.getByRole('button', { name: part.filename, exact: true }));
+        const file = await save(
+          exportPage.getByRole('button', { name: part.filename, exact: true }),
+          part.filename,
+        );
         const bytes = await fs.readFile(file);
         assert.equal(bytes.length, part.bytes);
         assert.equal(createHash('sha256').update(bytes).digest('hex'), part.sha256);
@@ -703,7 +717,8 @@ async function main() {
       await archiveCall('cleanup');
       assert.equal(await archiveCall('count'), 0);
       await exportPage.getByLabel('Multipart manifest').setInputFiles(manifestPath);
-      await exportPage.getByLabel('Ordered backup parts').setInputFiles(partPaths.slice().reverse());
+      const reversed = partPaths.slice().reverse();
+      await exportPage.getByLabel('Ordered backup parts').setInputFiles(reversed);
       await exportPage.getByRole('button', { name: 'Restore multipart backup' }).click();
       await exportPage.getByText('Archive part order, name or length mismatch').waitFor();
       assert.equal(await archiveCall('count'), 0);
@@ -711,7 +726,8 @@ async function main() {
       await exportPage.getByRole('button', { name: 'Restore multipart backup' }).click();
       await exportPage.getByText(/Restored 1150 entries;/).waitFor({ timeout: 180000 });
       assert.equal(await archiveCall('count'), 1150);
-      assert(!(await snapshot(exportPage)).queue.some((row) => row.eventId.startsWith('cs104-archive:')));
+      const restored = await snapshot(exportPage);
+      assert(!restored.queue.some((row) => row.eventId.startsWith('cs104-archive:')));
       console.log('PASS CS-104 CHROMIUM multipart download, reversed rejection and atomic restore');
     } finally {
       await archiveCall('cleanup');
