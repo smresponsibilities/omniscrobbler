@@ -1,0 +1,44 @@
+name: CS-102 red-first evidence
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'src/**'
+      - 'docs/research/CS-102_INSPECTOR_UNCERTAIN_TRIAGE.md'
+      - '.github/workflows/cs-102-red-first.yml'
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check formatting
+        run: pnpm exec prettier --check .
+      - name: Record exact formatter diff
+        if: always()
+        run: |
+          pnpm exec prettier --write .
+          git diff
+          git restore -- .
+      - name: Oxlint
+        if: always()
+        run: pnpm exec oxlint .
+      - name: Type check
+        if: always()
+        run: pnpm check
+      - name: Independent existing baseline
+        if: always()
+        run: pnpm exec vitest run --exclude src/core/triage/triage-inspector.test.ts
+      - name: Execute CS-102 acceptance tests
+        if: always()
+        run: pnpm exec vitest run src/core/triage/triage-inspector.test.ts
