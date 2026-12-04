@@ -1,7 +1,7 @@
 import { endpointBase, fetchJsonWithTimeout, fetchWithTimeout } from '../core/net';
-import { consentFetch } from '../core/data-consent';
+import { BeforeMediaMutationError, consentFetch } from '../core/data-consent';
 import { browser } from 'wxt/browser';
-import { get, set } from '../core/storage';
+import { get } from '../core/storage';
 import { HttpError } from '../core/queue';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
@@ -25,36 +25,6 @@ export function createNeoDB(
 ) {
   const doFetch = consentFetch('tracker', deps.fetchImpl);
 
-  async function getApp(instanceUrl: string): Promise<NeoDBApp> {
-    instanceUrl = endpointBase(instanceUrl);
-    // The key contains the instance URL, so no narrowing key pattern can type it: the caller
-    // asserts the shape of what it wrote there.
-    const key = `backends:neodb:app:${instanceUrl}`;
-    const cached = (await get(key)) as NeoDBApp | undefined;
-    if (cached) return cached;
-
-    const { response, body: payload } = await fetchJsonWithTimeout(
-      doFetch,
-      `${instanceUrl}/api/v1/apps`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          client_name: 'OmniScrobbler',
-          redirect_uris: 'urn:ietf:wg:oauth:2.0:oob',
-          scopes: 'read write',
-        }),
-      },
-    );
-    if (!response.ok)
-      throw new HttpError(response.status, 'failed to register app with NeoDB instance');
-
-    const body = payload as { client_id: string; client_secret: string };
-    const app = { clientId: body.client_id, clientSecret: body.client_secret };
-    await set(key, app);
-    return app;
-  }
-
   async function tokens(): Promise<NeoDBTokens | undefined> {
     return (await get(TOKEN_KEY)) as NeoDBTokens | undefined;
   }
@@ -68,35 +38,12 @@ export function createNeoDB(
     },
 
     async connect(): Promise<void> {
-      throw new Error('NeoDB uses OOB code from the options page, not a direct connect() call.');
+      throw new Error('NeoDB authorization disabled pending server-side PKCE.');
     },
 
-    async exchangeCode(instanceUrl: string, code: string): Promise<void> {
-      instanceUrl = endpointBase(instanceUrl);
-      const app = await getApp(instanceUrl);
-      const { response, body: payload } = await fetchJsonWithTimeout(
-        doFetch,
-        `${instanceUrl}/oauth/token`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            grant_type: 'authorization_code',
-            client_id: app.clientId,
-            client_secret: app.clientSecret,
-            redirect_uri: 'urn:ietf:wg:oauth:2.0:oob',
-            code,
-          }),
-        },
-      );
-
-      if (!response.ok) throw new HttpError(response.status, 'token exchange failed');
-      const body = payload as { access_token: string };
-
-      await set(TOKEN_KEY, {
-        instanceUrl,
-        accessToken: body.access_token,
-      });
+    async exchangeCode(instanceUrl: string, _code: string): Promise<void> {
+      endpointBase(instanceUrl);
+      throw new Error('NeoDB authorization disabled pending server-side PKCE.');
     },
 
     async disconnect(): Promise<void> {
@@ -141,24 +88,44 @@ export function createNeoDB(
           throw new HttpError(400, 'item id belongs to a different NeoDB instance');
         }
 
-        const response = await fetchWithTimeout(doFetch, `${base}/api/me/shelf/mark`, {
+        if (!itemId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId))
+          throw new HttpError(400, 'Invalid NeoDB item UUID');
+        const endpoint = `${base}/api/me/shelf/item/${itemId}`;
+        const headers = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${t.accessToken}`,
+        };
+        const { response: read, body } = await doFetch.json(endpoint, { headers });
+        if (read.status >= 500) throw new BeforeMediaMutationError(new Error('NeoDB shelf read failed'));
+        if (!read.ok && read.status !== 404) throw new HttpError(read.status, 'NeoDB shelf read failed');
+        const existing = body as { shelf_type?: string; visibility?: number; rating_grade?: number; comment_text?: string; tags?: string[] } | undefined;
+        if (read.ok && (!existing || !Number.isInteger(existing.visibility)))
+          throw new BeforeMediaMutationError(new Error('Invalid NeoDB shelf metadata'));
+        const complete = event.state.progress >= 0.95;
+        const shelfType = complete || existing?.shelf_type === 'complete' ? 'complete' : 'progress';
+        const response = await fetchWithTimeout(doFetch, endpoint, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${t.accessToken}`,
-          },
+          headers,
           body: JSON.stringify({
-            item_id: itemId,
-            shelf_type: 'complete',
+            shelf_type: shelfType,
+            visibility: existing?.visibility ?? 2,
+            rating_grade: existing?.rating_grade ?? 0,
+            comment_text: existing?.comment_text ?? '',
+            tags: existing?.tags ?? [],
           }),
         });
-
-        if (response.status === 401) {
-          await browser.storage.local.remove(TOKEN_KEY);
-          throw new HttpError(401, 'token expired or revoked');
+        if (!response.ok) throw new HttpError(response.status, `history add failed: ${response.status}`);
+        if (event.state.kind === 'novel' || event.state.kind === 'manga') {
+          const chapter = event.state.chapter;
+          if (chapter !== undefined && Number.isFinite(chapter) && chapter >= 0) {
+            const progress = await fetchWithTimeout(doFetch, endpoint + '/progress', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({ type: 'chapter', value: String(chapter) }),
+            });
+            if (!progress.ok) throw new Error(`NeoDB shelf saved, progress unconfirmed: ${progress.status}`);
+          }
         }
-        if (!response.ok)
-          throw new HttpError(response.status, `history add failed: ${response.status}`);
       });
     },
   };

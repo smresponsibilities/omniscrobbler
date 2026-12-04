@@ -1,6 +1,5 @@
 import { consentFetch } from '../core/data-consent';
 import { browser } from 'wxt/browser';
-import { get } from '../core/storage';
 import { HttpError } from '../core/queue';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
@@ -22,24 +21,17 @@ export function createKitsu(
   } = {},
 ) {
   const doFetch = consentFetch('tracker', deps.fetchImpl);
-  const now = deps.nowImpl ?? Date.now;
-
-  async function tokens(): Promise<KitsuTokens | undefined> {
-    return (await get(TOKEN_KEY)) as KitsuTokens | undefined;
-  }
-
   return {
     id: 'kitsu',
     supports: ['anime', 'manga'] as MediaKind[],
 
     async isConnected(): Promise<boolean> {
-      const t = await tokens();
-      return t !== undefined && t.expiresAt > now();
+      return false;
     },
 
     async connect(): Promise<void> {
       throw new Error(
-        'Kitsu uses a password grant from the options page, not a direct connect() call.',
+        'Kitsu authorization is disabled until a secure grant is supported.',
       );
     },
 
@@ -71,48 +63,9 @@ export function createKitsu(
       }));
     },
 
-    async scrobble(event: ScrobbleEvent): Promise<void> {
-      return doFetch.withDelivery(async () => {
-        const t = await this.authed();
-        const mediaId = event.resolved?.ids.kitsu;
-        if (!mediaId) throw new HttpError(400, 'event has no Kitsu id');
-
-        const progress =
-          event.state.kind === 'anime'
-            ? (event.state.episode ?? Math.round(event.state.progress * 100))
-            : (event.state.chapter ?? Math.round(event.state.progress * 100));
-
-        const response = await doFetch(`${BASE}/edge/library-entries/${mediaId}`, {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/vnd.api+json',
-            Authorization: `Bearer ${t.accessToken}`,
-          },
-          body: JSON.stringify({
-            data: {
-              type: 'libraryEntries',
-              id: String(mediaId),
-              attributes: { progress },
-            },
-          }),
-        });
-
-        if (response.status === 401) {
-          await browser.storage.local.remove(TOKEN_KEY);
-          throw new HttpError(401, 'token expired or revoked');
-        }
-        if (!response.ok)
-          throw new HttpError(response.status, `history add failed: ${response.status}`);
-      });
-    },
-
-    async authed(): Promise<KitsuTokens> {
-      const t = await tokens();
-      if (!t) throw new HttpError(401, 'not connected');
-      if (t.expiresAt <= now()) {
-        throw new HttpError(401, 'token expired');
-      }
-      return t;
+    async scrobble(_event: ScrobbleEvent): Promise<void> {
+      await browser.storage.local.remove(TOKEN_KEY);
+      throw new HttpError(401, 'Kitsu authorization disabled');
     },
   };
 }

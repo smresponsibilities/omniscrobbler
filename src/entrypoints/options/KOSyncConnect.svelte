@@ -23,21 +23,18 @@ async function connect(e: Event) {
 
   try {
     if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
+    if (!/^[a-f0-9]{32}$/i.test(userkey.trim())) throw new Error('Enter the MD5 authentication key.');
     const cleanUrl = endpointBase(url, { allowLocalNetwork });
     const res = await fetchWithTimeout(consentFetch('tracker'), `${cleanUrl}/users/auth`, {
       method: 'GET',
       headers: {
+        Accept: 'application/vnd.koreader.v1+json',
         'x-auth-user': username.trim(),
         'x-auth-key': userkey.trim(),
       },
     });
 
-    if (!res.ok && res.status !== 404) {
-      // Some kosync servers accept auth or return 200/401; 401 is invalid credentials
-      if (res.status === 401) {
-        throw new Error('Invalid username or userkey');
-      }
-    }
+    if (!res.ok) throw new Error(`KOSync authentication failed: HTTP ${res.status}`);
 
     await saveKOSyncConfig({
       url: cleanUrl,
@@ -78,7 +75,7 @@ async function connect(e: Event) {
       />
     </label>
     <label>
-      Userkey (password/hash)
+      Userkey (32-character MD5 hex)
       <input type="password" bind:value={userkey} placeholder="Userkey" disabled={loading} />
     </label>
     <button type="submit" class="primary" disabled={loading}>

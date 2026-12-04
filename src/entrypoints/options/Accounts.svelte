@@ -3,7 +3,7 @@ import { hasDataConsent, onDataConsentChange, requestDataConsent } from '../../c
 import { onMount } from 'svelte';
 import type { DeviceCodeInfo } from '../../types';
 import TraktDeviceCode from './TraktDeviceCode.svelte';
-import { get } from '../../core/storage';
+import { get, onLocalChange } from '../../core/storage';
 import { accountRows, type AccountRow } from '../../core/account-state';
 import { registry } from '../../backends';
 import { connectorLabel } from '../../ui/connector-groups';
@@ -25,16 +25,25 @@ let connectionError = $state('');
 let deviceCode = $state<DeviceCodeInfo | null>(null);
 let controller: AbortController | undefined;
 
+let refreshVersion = 0;
 async function refresh() {
+  const version = ++refreshVersion;
   const history = (await get('history')) ?? [];
-  rows = await accountRows(registry, history);
+  const nextRows = await accountRows(registry, history);
   const permissions = await Promise.all(
     registry.map(async (backend) => {
       const feature = backend.id === 'webhook' ? 'webhook' : 'tracker';
       return [backend.id, await hasDataConsent(feature)] as const;
     }),
   );
+  if (version !== refreshVersion) return;
+  rows = nextRows;
   consentById = Object.fromEntries(permissions);
+}
+
+function connectedForm() {
+  openForm = null;
+  void refresh();
 }
 
 function supports(id: string): string {
@@ -94,9 +103,11 @@ async function allowTransmission(id: string) {
 onMount(() => {
   void refresh();
   const unsubscribe = onDataConsentChange(() => void refresh());
+  const unsubscribeStorage = onLocalChange(() => void refresh());
   return () => {
     controller?.abort();
     unsubscribe();
+    unsubscribeStorage();
   };
 });
 </script>
@@ -183,15 +194,15 @@ onMount(() => {
 
           {#if openForm === entry.id}
             {#if entry.id === 'kitsu'}
-              <KitsuConnect onsuccess={refresh} />
+              <KitsuConnect onsuccess={connectedForm} />
             {:else if entry.id === 'neodb'}
-              <NeoDBConnect onsuccess={refresh} />
+              <NeoDBConnect onsuccess={connectedForm} />
             {:else if entry.id === 'hardcover'}
-              <HardcoverConnect onsuccess={refresh} />
+              <HardcoverConnect onsuccess={connectedForm} />
             {:else if entry.id === 'kosync'}
-              <KOSyncConnect onsuccess={refresh} />
+              <KOSyncConnect onsuccess={connectedForm} />
             {:else if entry.id === 'webhook'}
-              <WebhookConnect onsuccess={refresh} />
+              <WebhookConnect onsuccess={connectedForm} />
             {/if}
           {/if}
         </li>

@@ -23,27 +23,26 @@ export async function accountRows(
     backends.map(async (backend) => {
       const connected = await backend.isConnected().catch(() => false);
       const tokens = await get(`backends:${backend.id}`);
-      const delivered = history.filter((event) => event.delivered[backend.id] !== undefined);
-      const lastDelivery = [...delivered]
-        .reverse()
+      const at = (event: ScrobbleEvent) => event.backendRetry?.[backend.id]?.outcomeAt ?? event.createdAt;
+      const delivered = history.filter((event) => event.delivered[backend.id] !== undefined || event.backendRetry?.[backend.id]?.lastError).sort((a, b) => at(b) - at(a));
+      const lastDelivery = delivered
         .find((event) => event.delivered[backend.id] === 'ok');
-      const lastFailure = [...delivered]
-        .reverse()
+      const lastFailure = delivered
         .find(
           (event) =>
-            event.delivered[backend.id] === 'failed' || event.delivered[backend.id] === 'uncertain',
+            event.delivered[backend.id] === 'failed' || event.delivered[backend.id] === 'uncertain' || Boolean(event.backendRetry?.[backend.id]?.lastError),
         );
       return {
         id: backend.id,
         connected,
         accountName: (tokens as { accountName?: string } | undefined)?.accountName,
-        lastDeliveryAt: lastDelivery?.createdAt,
+        lastDeliveryAt: lastDelivery ? at(lastDelivery) : undefined,
         lastError:
-          lastFailure?.delivered[backend.id] === 'uncertain'
-            ? 'Delivery outcome uncertain; check the destination before retrying.'
-            : !connected || lastDelivery === undefined
-              ? (lastFailure?.backendRetry?.[backend.id]?.lastError ?? lastFailure?.lastError)
-              : undefined,
+          lastFailure && (!lastDelivery || at(lastFailure) > at(lastDelivery))
+            ? lastFailure.delivered[backend.id] === 'uncertain'
+              ? 'Delivery outcome uncertain; check the destination before retrying.'
+              : (lastFailure.backendRetry?.[backend.id]?.lastError ?? lastFailure.lastError)
+            : undefined,
       };
     }),
   );

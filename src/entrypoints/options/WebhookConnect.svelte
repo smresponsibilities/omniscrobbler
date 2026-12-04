@@ -2,7 +2,7 @@
 import { consentFetch, requestDataConsent } from '../../core/data-consent';
 import { browser } from 'wxt/browser';
 import { validateEndpointUrl, fetchWithTimeout } from '../../core/net';
-import { saveWebhookConfig, type WebhookConfig } from '../../backends/webhook';
+import { saveWebhookConfig, webhookHeaders, type WebhookConfig } from '../../backends/webhook';
 import { onMount } from 'svelte';
 import {
   buildWebhookTestPayload,
@@ -20,6 +20,7 @@ let allowLocalNetwork = $state(false);
 let headersJson = $state('');
 let status = $state('');
 let testStatus = $state('');
+let testOk = $state(false);
 let loading = $state(false);
 let testing = $state(false);
 
@@ -83,6 +84,7 @@ async function testWebhook() {
     testStatus = 'Invalid JSON in headers.';
     return;
   }
+  testOk = false;
   testing = true;
   testStatus = '';
   try {
@@ -90,12 +92,10 @@ async function testWebhook() {
     const endpoint = validateEndpointUrl(trimmed, { allowLocalNetwork });
     const response = await fetchWithTimeout(consentFetch('webhook'), endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...parsedHeaders,
-      },
+      headers: webhookHeaders(parsedHeaders, crypto.randomUUID()),
       body: buildWebhookTestPayload(),
     });
+    testOk = response.ok;
     testStatus = describeHttpStatus(response.status);
   } catch (err) {
     testStatus = err instanceof Error ? err.message : String(err);
@@ -144,7 +144,7 @@ async function testWebhook() {
   {/if}
   {#if testStatus}
     <p class="alert" role="status" aria-live="polite">
-      {testStatus.startsWith('2') || testStatus.includes('OK') ? '✓' : ''}
+      {testOk ? '✓' : ''}
       {testStatus}
     </p>
   {/if}

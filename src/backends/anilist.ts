@@ -1,4 +1,4 @@
-import { consentFetch, requireDataConsent } from '../core/data-consent';
+import { BeforeMediaMutationError, consentFetch, requireDataConsent } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { appConfig } from '../../app.config';
 import { get, set, update } from '../core/storage';
@@ -20,13 +20,6 @@ interface AnilistDeps {
   nowImpl: () => number;
 }
 
-// Persistent storage for highest progress sent per mediaId (survives service worker restarts).
-// The key is typed in `src/core/storage.ts`, so the value comes back keyed by media id.
-async function highestSent(mediaId: number): Promise<number> {
-  const store = await get(PROGRESS_KEY);
-  return store?.[mediaId] ?? 0;
-}
-
 async function recordSent(mediaId: number, progress: number): Promise<void> {
   await update(PROGRESS_KEY, (current) => ({
     ...current,
@@ -44,27 +37,29 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
     return (await get('backends:anilist')) as AnilistTokens | undefined;
   }
 
-  async function graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
+  async function graphql<T>(query: string, variables: Record<string, unknown>, preflight = true): Promise<T> {
     const t = await tokens();
-    const response = await doFetch(GRAPHQL, {
+    const { response, body: payload } = await doFetch.json(GRAPHQL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...(t?.accessToken ? { Authorization: `Bearer ${t.accessToken}` } : {}),
       },
       body: JSON.stringify({ query, variables }),
-    });
+    }, preflight);
     if (response.status === 401) {
       // Nothing to refresh: drop credentials so the UI prompts a reconnect.
-      await browser.storage.local.remove(TOKEN_KEY);
+      await browser.storage.local.remove([TOKEN_KEY, PROGRESS_KEY]);
       throw new HttpError(401, 'token expired or revoked');
     }
     if (response.status === 429) {
       const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
       throw new HttpError(429, 'rate limited', retryAfter);
     }
+    if (preflight && response.status >= 500)
+      throw new BeforeMediaMutationError(new HttpError(response.status, 'AniList preflight failed'));
     if (!response.ok) throw new HttpError(response.status, `request failed: ${response.status}`);
-    const body = (await response.json()) as { data: T; errors?: Array<{ message: string }> };
+    const body = payload as { data: T; errors?: Array<{ message: string }> };
     if (body.errors?.length) throw new HttpError(400, body.errors[0]?.message ?? 'GraphQL error');
     return body.data;
   }
@@ -101,7 +96,7 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
     },
 
     async disconnect(): Promise<void> {
-      await browser.storage.local.remove(TOKEN_KEY);
+      await browser.storage.local.remove([TOKEN_KEY, PROGRESS_KEY]);
     },
 
     async search(query: string, kind: MediaKind): Promise<ResolvedMedia[]> {
@@ -159,16 +154,20 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
       return doFetch.withDelivery(async () => {
         const mediaId = event.resolved?.ids.anilist;
         if (typeof mediaId !== 'number') throw new HttpError(400, 'event has no anilist media id');
-        // AniList wants an absolute position: the episode/chapter number itself, or a
-        // percentage of 100 when the page only gave us a completion ratio.
-        const progress = Math.round(
-          event.state.episode ?? event.state.chapter ?? event.state.progress * 100,
+        const unit = event.state.kind === 'anime' ? event.state.episode : event.state.chapter;
+        if (unit === undefined || !Number.isFinite(unit) || unit < 1)
+          throw new HttpError(400, 'AniList requires a real episode or chapter');
+        const progress = Math.floor(unit);
+        const current = await graphql<{ Media?: { mediaListEntry: { progress: number; status: string } | null } }>(
+          'query ($id: Int) { Media(id: $id) { mediaListEntry { progress status } } }',
+          { id: mediaId },
         );
-
-        const current = await highestSent(mediaId);
-        if (current >= progress) {
-          return; // never lower a remote progress value that is already higher than the local one
-        }
+        if (!current?.Media || current.Media.mediaListEntry === undefined)
+          throw new BeforeMediaMutationError(new Error('Missing AniList list entry'));
+        const entry = current.Media.mediaListEntry;
+        if (entry && (!Number.isFinite(entry.progress) || entry.progress < 0))
+          throw new BeforeMediaMutationError(new Error('Invalid AniList progress'));
+        if (entry && (entry.progress >= progress || entry.status === 'COMPLETED')) return;
 
         await graphql(
           `
@@ -180,6 +179,7 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
             }
           `,
           { mediaId, progress },
+          false,
         );
         await recordSent(mediaId, progress);
       });

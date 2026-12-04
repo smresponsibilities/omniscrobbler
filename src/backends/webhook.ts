@@ -1,8 +1,24 @@
 import { validateEndpointUrl, fetchWithTimeout } from '../core/net';
 import { consentFetch } from '../core/data-consent';
 import { browser } from 'wxt/browser';
-import { HttpError } from '../core/queue';
+import { HttpError, parseRetryAfter } from '../core/queue';
 import type { Backend, ScrobbleEvent } from '../types';
+
+export function webhookHeaders(custom: Record<string, string> | undefined, id: string): Record<string, string> {
+  const headers = new Headers(custom);
+  headers.set('Content-Type', 'application/json');
+  headers.set('Idempotency-Key', id);
+  return Object.fromEntries(headers.entries());
+}
+
+function safeMediaUrl(raw: string): string {
+  const url = new URL(raw);
+  url.search = '';
+  url.hash = '';
+  url.username = '';
+  url.password = '';
+  return url.href;
+}
 
 const CONFIG_KEY = 'backends:webhook';
 
@@ -51,15 +67,29 @@ export function createWebhook(
         const endpoint = validateEndpointUrl(cfg.url, cfg);
         const response = await fetchWithTimeout(doFetch, endpoint, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...cfg.headers,
-          },
-          body: JSON.stringify(event),
+          headers: webhookHeaders(cfg.headers, event.id),
+          body: JSON.stringify({
+            schemaVersion: 1,
+            id: event.id,
+            createdAt: event.createdAt,
+            state: {
+              connectorId: event.state.connectorId,
+              kind: event.state.kind,
+              url: safeMediaUrl(event.state.url),
+              rawTitle: event.state.rawTitle,
+              season: event.state.season,
+              episode: event.state.episode,
+              chapter: event.state.chapter,
+              volume: event.state.volume,
+              progress: event.state.progress,
+              paused: event.state.paused,
+              capturedAt: event.state.capturedAt,
+            },
+          }),
         });
 
         if (!response.ok) {
-          throw new HttpError(response.status, `webhook returned ${response.status}`);
+          throw new HttpError(response.status, `webhook returned ${response.status}`, parseRetryAfter(response.headers.get('Retry-After')));
         }
       });
     },
