@@ -1326,8 +1326,13 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
   Runtime consent implementation and native Firefox 161.0 fixture verified; see
   [consent gate](research/FIREFOX_CONSENT_GATE.md). Owner AMO identity confirmation and
   final release package/privacy review remain human release gates.
-- [ ] DEF-005: cross-context mutation ownership, short locks and settings writers.
-- [ ] DEF-006: clone-safe storage fakes and regression tests.
+- [x] DEF-005: cross-context mutation ownership, short locks and settings writers.
+- [x] DEF-006: clone-safe storage fakes and regression tests.
+  Verified at 8131fd8: [full CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47233574117)
+  (772 tests, 74 files), [native Chromium and Firefox contention](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47233574222).
+  See [storage verification](research/STORAGE_FOUNDATION_VERIFICATION.md). Direct writes and
+  multi-key transactions are not protected by per-key update locks; worker/page lifecycle and
+  queue claims remain separate gates.
 - [ ] DEF-007: endpoint policy, timeout, credential migration and connect/test validation.
 - [ ] DEF-008: disable unsafe community feeds/cached definitions until authenticated full-payload
   signing and schema validation exist.
