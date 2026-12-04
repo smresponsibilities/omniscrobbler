@@ -102,6 +102,58 @@ const mutations = (fixture, title) =>
 const titleText = (page, title) => page.getByText(title, { exact: true }).first();
 const toast = (page) => page.locator('#omniscrobbler-toast-root');
 
+async function diagnose(app, fixture) {
+  if (!app) return;
+  const pages = app.ctx.pages();
+  for (const page of pages) {
+    if (page.url().startsWith(fixture.origin)) {
+      try {
+        const evidence = await page.evaluate(() => {
+          const video = document.querySelector('video');
+          const root = document.getElementById('omniscrobbler-toast-root')?.shadowRoot;
+          return {
+            href: location.href,
+            visibility: document.visibilityState,
+            video: video && {
+              currentTime: video.currentTime,
+              duration: video.duration,
+              paused: video.paused,
+              ended: video.ended,
+              readyState: video.readyState,
+              error: video.error?.code,
+            },
+            toast: root?.querySelector('.eyebrow')?.textContent,
+            title: root?.querySelector('.title')?.textContent,
+            buttonLabels: Array.from(root?.querySelectorAll('button') ?? []).map(
+              (button) => button.textContent,
+            ),
+          };
+        });
+        console.log('E2 PAGE EVIDENCE', JSON.stringify(evidence));
+      } catch (error) {
+        console.log('E2 PAGE DIAGNOSTIC UNAVAILABLE', String(error));
+      }
+    }
+  }
+  const extensionPage = pages.find((page) => page.url().startsWith(app.url));
+  if (extensionPage) {
+    try {
+      const state = await snapshot(extensionPage);
+      console.log('E2 LEDGER EVIDENCE', JSON.stringify(state));
+      const setup = await extensionPage.evaluate(async (p) => ({
+        granted: await chrome.permissions.contains({ origins: [p] }),
+        registered: await chrome.scripting.getRegisteredContentScripts(),
+        settings: (await chrome.storage.local.get('settings')).settings,
+        lastRead: (await chrome.storage.local.get('lastRead:' + p))['lastRead:' + p],
+      }), pattern);
+      console.log('E2 SETUP EVIDENCE', JSON.stringify(setup));
+    } catch (error) {
+      console.log('E2 LEDGER DIAGNOSTIC UNAVAILABLE', String(error));
+    }
+  }
+  console.log('E2 LOOPBACK REQUEST EVIDENCE', JSON.stringify(fixture.requests));
+}
+
 async function main() {
   const dir = profile || (await fs.mkdtemp(path.join(os.tmpdir(), 'e2-chromium-')));
   const fixture = await startFixture(18765, process.env.E2_MEDIA);
@@ -131,6 +183,10 @@ async function main() {
     app = await start(dir);
     assert.equal(app.id, id);
     const { ctx, url } = app;
+    ctx.on('weberror', (error) => console.log('E2 WEB ERROR', error.error().message));
+    ctx.on('console', (message) => {
+      if (message.type() === 'error') console.log('E2 CONSOLE ERROR', message.text());
+    });
     const settings = await ctx.newPage();
     await settings.goto(url + '/options.html#sites');
     // Never replace permissions.contains or remove. Fail setup if the browser did not accept the profile grant.
@@ -181,6 +237,10 @@ async function main() {
     await accounts.getByText('E2 fixture', { exact: true }).waitFor({ timeout });
     await media.bringToFront();
     await media.getByRole('button', { name: 'Play fixture' }).click();
+    await until('actual playback begins', () =>
+      media.locator('video').evaluate((video) => video.currentTime > 0.25 && !video.paused),
+    );
+    console.log('E2 PLAYBACK STARTED', titles.cancel);
     await toast(media).getByText('Scrobbling', { exact: true }).waitFor({ timeout: 40000 });
     const queued = await snapshot(history);
     const cancelled = entry(queued, titles.cancel);
@@ -346,6 +406,11 @@ async function main() {
       'PASS E2-02 real permissions.remove/onRemoved, unregister, session prune and denied subsequent capture',
     );
     console.log('E2 CHROMIUM SUMMARY 3/3; native grant dialog remains manual');
+  } catch (error) {
+    await diagnose(app, fixture).catch((failure) =>
+      console.log('E2 DIAGNOSTIC FAILED', String(failure)),
+    );
+    throw error;
   } finally {
     if (app) await app.ctx.close().catch(() => {});
     await fixture.close();
