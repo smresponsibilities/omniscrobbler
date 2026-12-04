@@ -166,8 +166,8 @@ onMount(() => {
 
   {#if analysis}
     <p class="muted">
-      Active records: {analysis.activeOccurrences} · Current streak: {analysis.currentStreak} days ·
-      Longest streak: {analysis.longestStreak} days
+      Active records: {analysis.activeOccurrences} · Current streak: {analysis.currentStreak} days · Longest
+      streak: {analysis.longestStreak} days
     </p>
     <h3>Media kinds</h3>
     <ul>

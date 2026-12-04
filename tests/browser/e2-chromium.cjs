@@ -610,7 +610,8 @@ async function main() {
     await exportPage.goto(url + '/options.html#stats');
     await until(
       'CS-101 exact Stats total',
-      async () => (await exportPage.locator('.tiles .value').first().textContent()) === String(total),
+      async () =>
+        (await exportPage.locator('.tiles .value').first().textContent()) === String(total),
       180000,
     );
     assert.equal(await exportPage.locator('.tiles .value').nth(2).textContent(), '25001');
@@ -619,7 +620,6 @@ async function main() {
       'PASS CS-101 CHROMIUM real export download, cancellation and exact Stats total',
       total,
     );
-
   } catch (error) {
     await diagnose(app, fixture).catch((failure) =>
       console.log('E2 DIAGNOSTIC FAILED', String(failure)),
