@@ -12,7 +12,13 @@ vi.mock('wxt/browser', async () => ({
 }));
 
 import { generateOccurrenceId } from './id';
-import { DEFAULT_THRESHOLDS, selectSession, step, trackHeartbeat, validateThresholds } from './tracker';
+import {
+  DEFAULT_THRESHOLDS,
+  selectSession,
+  step,
+  trackHeartbeat,
+  validateThresholds,
+} from './tracker';
 
 let clock = 0;
 

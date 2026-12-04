@@ -146,6 +146,8 @@ jobs:
               console.log('BROWSER SUMMARY', green.length, red.length);
               assert(red.includes('DEF-028 confirmation appears on background storage change'));
               assert(red.includes('DEF-028 confirmation disappears after background deletion'));
+              assert.equal(green.length, 4);
+              assert.equal(red.length, 2);
               assert(red.every(name => name.startsWith('DEF-028')));
             } finally {
               await ctx.close();

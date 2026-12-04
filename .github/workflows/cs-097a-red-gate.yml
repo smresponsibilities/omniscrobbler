@@ -43,7 +43,7 @@ jobs:
           code=$?
           set -e
           test "$code" -eq 1
-          node -e 'const r=require(process.env.RUNNER_TEMP+"/expanded.json"); const failed=r.testResults.flatMap(s=>s.assertionResults.filter(t=>t.status==="failed")); console.log("EXPANDED",r.numPassedTests,r.numFailedTests,r.numTotalTests); for(const t of failed) console.log("RED",t.fullName,t.failureMessages.join("\n").slice(0,1400)); if(failed.length!==r.numFailedTests || failed.some(t=>!(/DEF-02[4-8]/.test(t.fullName))) || ![24,25,26,27,28].every(n=>failed.some(t=>t.fullName.includes("DEF-0"+n)))) process.exit(1)'
+          node -e 'const r=require(process.env.RUNNER_TEMP+"/expanded.json"); const failed=r.testResults.flatMap(s=>s.assertionResults.filter(t=>t.status==="failed")); console.log("EXPANDED",r.numPassedTests,r.numFailedTests,r.numTotalTests); for(const t of failed) console.log("RED",t.fullName,t.failureMessages.join("\n").slice(0,1400)); const expected={"DEF-024":11,"DEF-025":11,"DEF-026":6,"DEF-027":6,"DEF-028":3}; if(r.numTotalTests!==1086 || r.numPassedTests!==1049 || r.numFailedTests!==37 || failed.length!==37 || failed.some(t=>!t.failureMessages.length || t.failureMessages.some(m=>!m.startsWith("AssertionError:")) || !(/^DEF-02[4-8]/.test(t.fullName))) || Object.entries(expected).some(([k,n])=>failed.filter(t=>t.fullName.startsWith(k)).length!==n)) process.exit(1)'
       - name: Calendar matrix in New York and Kolkata
         if: always()
         run: |
@@ -53,5 +53,5 @@ jobs:
             code=$?
             set -e
             test "$code" -eq 1
-            TZ_NAME="$zone" node -e 'const r=require(process.env.RUNNER_TEMP+"/calendar.json"); console.log("CALENDAR",process.env.TZ_NAME,r.numPassedTests,r.numFailedTests); for(const s of r.testResults) for(const t of s.assertionResults) if(t.status==="failed") { console.log("RED",t.fullName,t.failureMessages.join("\n").slice(0,1000)); if(!t.fullName.includes("DEF-027")) process.exit(1); }'
+            TZ_NAME="$zone" node -e 'const r=require(process.env.RUNNER_TEMP+"/calendar.json"); console.log("CALENDAR",process.env.TZ_NAME,r.numPassedTests,r.numFailedTests); if(r.numPassedTests!==7 || r.numFailedTests!==9 || r.numTotalTests<16) process.exit(1); for(const s of r.testResults) for(const t of s.assertionResults) if(t.status==="failed") { console.log("RED",t.fullName,t.failureMessages.join("\n").slice(0,1000)); if(!t.fullName.includes("DEF-027")) process.exit(1); }'
           done

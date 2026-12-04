@@ -172,7 +172,11 @@ describe('DEF-024 dynamic reader privacy', () => {
     vi.stubGlobal('window', { location: { href: MOVIE_PAGE } });
     vi.stubGlobal('document', {
       ...page({ video: true }),
-      documentElement: { get outerHTML() { return readOuterHTML(); } },
+      documentElement: {
+        get outerHTML() {
+          return readOuterHTML();
+        },
+      },
     });
     try {
       expect(dynamic.read()?.progress).toBe(0.25);

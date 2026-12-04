@@ -145,7 +145,12 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
   it('does not show a delayed previous-route scrobbling response on the new route', async () => {
     const h = host();
     let resolveOld!: (value: unknown) => void;
-    sendMessage.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
+    sendMessage.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOld = resolve;
+        }),
+    );
     h.start();
     h.location.href = 'https://fixture.example/B';
     h.window.dispatchEvent(new Event('popstate'));
@@ -153,6 +158,8 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     resolveOld([queued(sample('A'))]);
     await vi.advanceTimersByTimeAsync(0);
     expect(show.mock.calls.map(([value]) => value.title).at(-1)).toBe('B');
-    expect(show.mock.calls.some(([value]) => value.mode === 'scrobbling' && value.title === 'A')).toBe(false);
+    expect(
+      show.mock.calls.some(([value]) => value.mode === 'scrobbling' && value.title === 'A'),
+    ).toBe(false);
   });
 });

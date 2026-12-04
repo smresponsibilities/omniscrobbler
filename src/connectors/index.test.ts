@@ -401,7 +401,9 @@ describe('DEF-024 registry trust boundary', () => {
   it('isolates a malformed connector record without losing valid routing', () => {
     const invalid = { id: 'broken', kind: 'movie', read: () => null } as unknown as Connector;
     const valid = siteConnector('valid', ['https://example.com/*']);
-    expect(() => pickConnector('https://example.com/watch', doc({}), [invalid, valid])).not.toThrow();
+    expect(() =>
+      pickConnector('https://example.com/watch', doc({}), [invalid, valid]),
+    ).not.toThrow();
     expect(pickConnector('https://example.com/watch', doc({}), [invalid, valid])).toBe(valid);
   });
 
