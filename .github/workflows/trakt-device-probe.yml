@@ -1,0 +1,131 @@
+name: Trakt Accounts interaction probe
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - '.github/workflows/trakt-device-probe.yml'
+permissions:
+  contents: read
+jobs:
+  accounts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Install pinned browser probe dependency
+        run: |
+          npm install --prefix "$RUNNER_TEMP/trakt-probe" --no-audit --no-fund playwright@1.52.0
+          "$RUNNER_TEMP/trakt-probe/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Exercise actual Accounts UI against fake transport (no provider network)
+        run: |
+          cat > "$RUNNER_TEMP/trakt-probe/probe.cjs" <<'JS'
+          const { chromium } = require('playwright');
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const path = require('node:path');
+          (async () => {
+            const extension = path.resolve('.output/chrome-mv3');
+            assert(fs.existsSync(path.join(extension, 'manifest.json')));
+            const ctx = await chromium.launchPersistentContext('', {
+              channel: 'chromium',
+              headless: true,
+              args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
+            });
+            try {
+              const worker = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
+              const id = new URL(worker.url()).host;
+              // Block real network from the test pages, including the verification link.
+              await ctx.route(/^https?:\/\//, route => {
+                if (route.request().url() === 'https://auth.trakt.tv/activate') {
+                  return route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Fixture verification</title>' });
+                }
+                return route.abort();
+              });
+              await ctx.addInitScript(() => {
+                if (!location.protocol.startsWith('chrome-extension')) return;
+                const p = globalThis.__deviceProbe = { mode: 'cancel', polls: 0, aborts: 0, codes: 0 };
+                const reply = (body, status = 200) => new Response(JSON.stringify(body), {
+                  status, headers: { 'Content-Type': 'application/json' },
+                });
+                globalThis.fetch = async (input, init) => {
+                  const url = String(input);
+                  if (url === 'https://auth.trakt.tv/oauth/device/code') {
+                    p.codes++;
+                    return reply({
+                      device_code: 'fixture_device', user_code: 'ABCD1234',
+                      verification_url: 'https://auth.trakt.tv/activate', expires_in: 60, interval: 1,
+                    });
+                  }
+                  if (url === 'https://auth.trakt.tv/oauth/device/token') {
+                    p.polls++;
+                    if (p.mode === 'error') return reply({ error: 'denied' }, 403);
+                    if (p.mode === 'success') return reply({
+                      access_token: 'fixture_access', refresh_token: 'fixture_refresh', expires_in: 604800,
+                    });
+                    return new Promise((_resolve, reject) => {
+                      const abort = () => { p.aborts++; reject(init.signal.reason); };
+                      if (init.signal.aborted) abort();
+                      else init.signal.addEventListener('abort', abort, { once: true });
+                    });
+                  }
+                  throw new Error('Blocked unexpected probe network: ' + url);
+                };
+              });
+              const page = await ctx.newPage();
+              await page.goto('chrome-extension://' + id + '/options.html#accounts');
+              const row = page.locator('li').filter({ has: page.getByText('Trakt', { exact: true }) });
+              const connect = row.getByRole('button', { name: 'Connect', exact: true });
+              const code = row.getByText('ABCD1234', { exact: true });
+              await connect.click();
+              await code.waitFor();
+              const link = row.getByRole('link', { name: 'Open Trakt verification' });
+              assert.equal(await link.getAttribute('href'), 'https://auth.trakt.tv/activate');
+              assert.equal(await link.getAttribute('target'), '_blank');
+              assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+              const opened = ctx.waitForEvent('page');
+              await link.click();
+              const target = await opened;
+              await target.waitForLoadState('domcontentloaded');
+              assert.equal(target.url(), 'https://auth.trakt.tv/activate');
+              assert.equal(await target.evaluate(() => window.opener), null);
+              await target.close();
+              await row.getByRole('button', { name: 'Copy code' }).waitFor();
+              await page.waitForFunction(() => globalThis.__deviceProbe.polls === 1);
+              await row.getByRole('button', { name: 'Cancel', exact: true }).click();
+              await code.waitFor({ state: 'detached' });
+              await page.waitForFunction(() => globalThis.__deviceProbe.aborts === 1);
+              await connect.waitFor();
+              await page.waitForTimeout(1200);
+              assert.equal(await page.evaluate(() => globalThis.__deviceProbe.polls), 1);
+              assert.equal(await page.evaluate(async () => Boolean((await chrome.storage.local.get('backends:trakt'))['backends:trakt'])), false);
+              console.log('PASS code rendered, safe link opened, cancel aborted in-flight poll and cleared UI');
+              await page.evaluate(() => { globalThis.__deviceProbe.mode = 'error'; });
+              await connect.click();
+              await code.waitFor();
+              await page.getByRole('alert').filter({ hasText: 'Trakt request failed' }).waitFor();
+              await code.waitFor({ state: 'detached' });
+              await connect.waitFor();
+              assert.equal(await page.evaluate(() => globalThis.__deviceProbe.polls), 2);
+              console.log('PASS device error cleared UI and stopped polling');
+              await page.evaluate(() => { globalThis.__deviceProbe.mode = 'success'; });
+              await connect.click();
+              await code.waitFor();
+              await row.getByRole('button', { name: 'Disconnect', exact: true }).waitFor();
+              await code.waitFor({ state: 'detached' });
+              assert.equal(await page.evaluate(async () => Boolean((await chrome.storage.local.get('backends:trakt'))['backends:trakt']?.refreshToken)), true);
+              console.log('PASS success stored mocked credentials and closed the device UI');
+            } finally {
+              await ctx.close();
+            }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          JS
+          node "$RUNNER_TEMP/trakt-probe/probe.cjs"
