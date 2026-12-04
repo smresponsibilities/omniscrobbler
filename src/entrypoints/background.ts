@@ -1,3 +1,4 @@
+import { applicationLedger, usesLedger } from '../core/ledger/runtime';
 import { purgeCommunityRepository } from '../core/community-connector-repository';
 import {
   isTrackingAllowed,
@@ -49,6 +50,7 @@ async function scheduleUndoDrain(): Promise<void> {
 
 /** All triggers use the same single-flight queue owner. */
 async function drainQueue(force = false): Promise<void> {
+  if (usesLedger()) await applicationLedger();
   await drainWhenOnlineOrAlarm({
     listConnected: () => connectedBackends(),
     drainQueue: (candidates) => drain(candidates, undefined, force ? { force: true } : undefined),
@@ -106,6 +108,7 @@ export default defineBackground(() => {
         if (!validMediaState(state) || !trustedContent(sender, browser.runtime.id, state.url))
           return undefined;
         return (async () => {
+          if (usesLedger()) await applicationLedger();
           if (!(await isTrackingAllowed(state.url))) return [];
           return handleHeartbeat(state, {
             tabId: sender.tab?.id,
@@ -127,7 +130,9 @@ export default defineBackground(() => {
         if (trustedUi(sender, browser.runtime.id, browser.runtime.getURL('/')))
           return cancelEvent(id);
         return (async () => {
-          const row = ((await get('history')) ?? []).find((event) => event.id === id);
+          const row = usesLedger()
+            ? await (await applicationLedger()).getEvent(id)
+            : ((await get('history')) ?? []).find((event) => event.id === id);
           if (
             !row ||
             !trustedContent(sender, browser.runtime.id, row.state.url) ||

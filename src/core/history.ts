@@ -1,3 +1,4 @@
+import { applicationLedger, usesLedger } from './ledger/runtime';
 import { get, set, update, withStorageLock } from './storage';
 import { getUndoWindowMs, hasTakenDelivery, isCancelledEvent, withQueueState } from './queue';
 import type { PositionCorrection } from './confirmation';
@@ -16,6 +17,13 @@ export function capHistory(events: ScrobbleEvent[]): ScrobbleEvent[] {
  * through here so the cap cannot be forgotten in one path (it was, before CS-068).
  */
 export async function appendHistory(...events: ScrobbleEvent[]): Promise<void> {
+  if (usesLedger()) {
+    const ledger = await applicationLedger();
+    for (const event of events) {
+      await ledger.mutate(event.id, (prior) => (prior.event ? null : { ...prior, event }));
+    }
+    return;
+  }
   await update('history', (current) => {
     const map = new Map<string, ScrobbleEvent>();
     for (const item of current ?? []) map.set(item.id, item);
@@ -72,6 +80,10 @@ export function filterHistory(events: ScrobbleEvent[], query: string): ScrobbleE
  * dispatched remote request cannot be undone.
  */
 export async function deleteHistoryEntry(id: string): Promise<void> {
+  if (usesLedger()) {
+    await (await applicationLedger()).delete(id);
+    return;
+  }
   await withStorageLock('sessions', async () => {
     await withQueueState(async () => {
       await closeCapturedSessions(new Set([id]));
@@ -83,6 +95,10 @@ export async function deleteHistoryEntry(id: string): Promise<void> {
 
 /** Local-only wipe into a valid empty array, so readers never see a missing key. */
 export async function clearHistory(): Promise<void> {
+  if (usesLedger()) {
+    await (await applicationLedger()).clear();
+    return;
+  }
   await withStorageLock('sessions', async () => {
     await withQueueState(async () => {
       await closeCapturedSessions(new Set(((await get('history')) ?? []).map((event) => event.id)));
@@ -116,6 +132,63 @@ export async function correctHistoryEntry(
   correction: PositionCorrection,
 ): Promise<ScrobbleEvent | null> {
   let result: ScrobbleEvent | null = null;
+  if (usesLedger()) {
+    const ledger = await applicationLedger();
+    const undoUntil = Date.now() + (await getUndoWindowMs());
+    await ledger.mutate(id, (prior) => {
+      const entry = prior.event;
+      if (
+        !entry ||
+        isCancelledEvent(entry) ||
+        entry.status === 'needs-confirmation' ||
+        prior.jobs.some((job) => job.status === 'inflight') ||
+        prior.receipts.some((receipt) => receipt.outcome === 'uncertain') ||
+        (prior.jobs.length && prior.receipts.some((receipt) => receipt.outcome === 'ok'))
+      )
+        return null;
+      const correctedState = {
+        ...entry.state,
+        ...(correction.season !== undefined ? { season: correction.season } : {}),
+        ...(correction.episode !== undefined ? { episode: correction.episode } : {}),
+        ...(correction.chapter !== undefined ? { chapter: correction.chapter } : {}),
+      };
+      const sent = entry.status === 'sent' || prior.receipts.some((row) => row.outcome === 'ok');
+      if (sent || !prior.jobs.length) {
+        result = {
+          ...entry,
+          state: correctedState,
+          corrected: true,
+          ...(sent ? { status: 'sent' as const } : { resolutionPending: false }),
+        };
+        return { ...prior, event: result };
+      }
+      result = {
+        ...entry,
+        state: correctedState,
+        resolutionPending: false,
+        status: 'queued',
+        attempts: 0,
+        delivered: {},
+        backendRetry: {},
+        undoUntil,
+        nextAttemptAt: undoUntil,
+        lastError: undefined,
+      };
+      return {
+        ...prior,
+        event: result,
+        receipts: [],
+        jobs: prior.jobs.map((job) => ({
+          eventId: id,
+          backendId: job.backendId,
+          status: 'pending',
+          attempts: 0,
+          nextAttemptAt: undoUntil,
+        })),
+      };
+    });
+    return result;
+  }
   await withQueueState(async () => {
     const history = (await get('history')) ?? [];
     const entry = history.find((e) => e.id === id);

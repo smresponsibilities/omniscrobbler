@@ -1,0 +1,396 @@
+import 'fake-indexeddb/auto';
+import { IDBFactory, forceCloseDatabase } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ScrobbleEvent } from '../../types';
+import { LedgerDatabase } from './database';
+import { Ledger, type LegacyLedgerSnapshot } from './ledger';
+
+function row(id: string, extra: Partial<ScrobbleEvent> = {}): ScrobbleEvent {
+  return {
+    id,
+    createdAt: 100,
+    state: {
+      connectorId: 'fixture',
+      kind: 'movie',
+      rawTitle: id,
+      url: 'https://example.com/watch',
+      progress: 1,
+      paused: false,
+      capturedAt: 100,
+    },
+    status: 'pending',
+    attempts: 0,
+    delivered: {},
+    ...extra,
+  };
+}
+
+let factory: IDBFactory;
+let db: LedgerDatabase;
+let ledger: Ledger;
+let publish: ReturnType<typeof vi.fn<(revision: number) => void>>;
+
+beforeEach(() => {
+  factory = new IDBFactory();
+  db = new LedgerDatabase(factory);
+  publish = vi.fn<(revision: number) => void>();
+  ledger = new Ledger(db, publish);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  db.close();
+});
+
+describe('CS-098 foundation', () => {
+  it('creates the full v1 schema and bounded compound indexes', async () => {
+    const native = await db.open();
+    expect([...native.objectStoreNames].sort()).toEqual(
+      ['events', 'queue', 'receipts', 'sessions', 'works', 'units', 'revisions', 'meta'].sort(),
+    );
+    const tx = native.transaction(['events', 'queue', 'receipts']);
+    expect(tx.objectStore('events').index('byCreatedAt').keyPath).toEqual(['createdAt', 'id']);
+    expect(tx.objectStore('queue').index('byBackendDue').keyPath).toEqual([
+      'backendId',
+      'status',
+      'nextAttemptAt',
+      'eventId',
+    ]);
+    expect(tx.objectStore('receipts').index('byEventId').keyPath).toBe('eventId');
+  });
+
+  it('migrates once, keeps accepted and uncertain receipts, and never schedules them', async () => {
+    const a = row('a', {
+      status: 'queued',
+      destinationIds: ['trakt', 'webhook'],
+      delivered: { trakt: 'inflight' },
+    });
+    const load = vi.fn(async (): Promise<LegacyLedgerSnapshot> => ({
+      history: [row('b', { status: 'sent', delivered: { trakt: 'ok' } }), a],
+      queue: [a],
+    }));
+    expect(await Promise.all([ledger.migrate(load), ledger.migrate(load)])).toEqual(
+      expect.arrayContaining([true, false]),
+    );
+    expect(await ledger.migrate(load)).toBe(false);
+    expect(await ledger.historyPage()).toEqual([
+      expect.objectContaining({ id: 'b', delivered: { trakt: 'ok' } }),
+      expect.objectContaining({ id: 'a', delivered: { trakt: 'uncertain' } }),
+    ]);
+    expect(await ledger.dueJobs(100)).toEqual([
+      expect.objectContaining({ eventId: 'a', backendId: 'webhook' }),
+    ]);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls back migration marker and events after an actual IDB request success followed by abort', async () => {
+    const original = IDBObjectStore.prototype.add;
+    let injected = false;
+    vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      const req = original.call(this, value, key);
+      if (this.name === 'events' && !injected) {
+        injected = true;
+        req.addEventListener('success', () => this.transaction.abort(), { once: true });
+      }
+      return req;
+    });
+    const load = async () => ({ history: [row('a'), row('b')] });
+    await expect(ledger.migrate(load)).rejects.toBeDefined();
+    expect(injected).toBe(true);
+    expect(await ledger.historyPage()).toEqual([]);
+    expect(publish).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+    expect(await ledger.migrate(load)).toBe(true);
+    expect(await ledger.historyPage()).toHaveLength(2);
+  });
+
+  it('publishes after commit and preserves the commit if the revision transport fails', async () => {
+    await ledger.migrate(async () => ({ history: [row('a')] }));
+    const observed = vi.fn(async () => {
+      expect(await ledger.historyPage()).toEqual([expect.objectContaining({ status: 'sent' })]);
+      throw new Error('notification channel unavailable');
+    });
+    const notifying = new Ledger(db, observed);
+    expect(
+      await notifying.mutate('a', (prior) => ({
+        ...prior,
+        event: { ...prior.event!, status: 'sent' },
+      })),
+    ).toBe(true);
+    expect(observed).toHaveBeenCalledTimes(1);
+    expect(await ledger.historyPage()).toEqual([expect.objectContaining({ status: 'sent' })]);
+  });
+
+  it('serializes concurrent occurrence transactions and uses stable keyset pages', async () => {
+    await ledger.migrate(async () => ({ history: [row('a'), row('b'), row('c')] }));
+    await Promise.all(
+      Array.from({ length: 10 }, () =>
+        ledger.mutate('a', (prior) => ({
+          ...prior,
+          event: { ...prior.event!, attempts: prior.event!.attempts + 1 },
+        })),
+      ),
+    );
+    const first = await ledger.historyPage(2);
+    expect(first.map((event) => event.id)).toEqual(['c', 'b']);
+    expect(await ledger.historyPage(2, [100, 'b'])).toEqual([
+      expect.objectContaining({ id: 'a', attempts: 10 }),
+    ]);
+  });
+
+  it('reopens after abnormal close and releases a versionchange connection', async () => {
+    await ledger.migrate(async () => ({ history: [row('a')] }));
+    const native = await db.open();
+    forceCloseDatabase(native as unknown as Parameters<typeof forceCloseDatabase>[0]);
+    expect(await ledger.historyPage()).toHaveLength(1);
+    expect(await db.open()).not.toBe(native);
+    const upgraded = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = factory.open('omniscrobbler-ledger', 2);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(new Error('versionchange blocked'));
+    });
+    upgraded.close();
+  });
+
+  it('deletes occurrence and dependent job and receipt in one transaction', async () => {
+    const a = row('a', {
+      status: 'queued',
+      destinationIds: ['trakt', 'webhook'],
+      delivered: { trakt: 'ok' },
+    });
+    await ledger.migrate(async () => ({ history: [a], queue: [a] }));
+    expect(await ledger.delete('a')).toBe(true);
+    expect(await ledger.historyPage()).toEqual([]);
+    expect(await ledger.dueJobs(100)).toEqual([]);
+    const count = await db.transact<number>(['receipts'], 'readonly', (tx, finish) => {
+      const req = tx.objectStore('receipts').count();
+      req.onsuccess = () => finish(req.result);
+    });
+    expect(count).toBe(0);
+  });
+
+  it('fails closed on unfrozen legacy destinations rather than guessing recipients', async () => {
+    const a = row('a', { status: 'queued' });
+    await expect(ledger.migrate(async () => ({ history: [a], queue: [a] }))).rejects.toThrow(
+      'Unfrozen legacy queue destinations',
+    );
+    expect(await ledger.historyPage()).toEqual([]);
+    expect(publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('CS-098 atomic delivery commands', () => {
+  it('commits one winning claim and never allows cancel or a competing claim afterward', async () => {
+    const a = row('a');
+    await ledger.migrate(async () => ({ history: [a] }));
+    expect(await ledger.enqueue({ ...a, destinationIds: ['trakt'] }, 100)).toBe(true);
+    expect(
+      await Promise.all([
+        ledger.claim('a', 'trakt', 'claim-one', 100),
+        ledger.claim('a', 'trakt', 'claim-two', 100),
+      ]),
+    ).toEqual([true, false]);
+    expect(await ledger.cancel('a')).toBe(false);
+    expect(await ledger.settle('a', 'trakt', 'claim-two', { outcome: 'ok', outcomeAt: 101 })).toBe(
+      false,
+    );
+    expect(await ledger.settle('a', 'trakt', 'claim-one', { outcome: 'ok', outcomeAt: 101 })).toBe(
+      true,
+    );
+    expect(await ledger.historyPage()).toEqual([
+      expect.objectContaining({ status: 'sent', delivered: { trakt: 'ok' } }),
+    ]);
+    expect(await ledger.dueJobs(1000)).toEqual([]);
+  });
+
+  it('retries only a proven preflight failure and quarantines an abandoned mutation', async () => {
+    const a = row('a');
+    await ledger.migrate(async () => ({ history: [a] }));
+    await ledger.enqueue({ ...a, destinationIds: ['trakt'] }, 100);
+    await ledger.claim('a', 'trakt', 'first', 100);
+    await ledger.settle('a', 'trakt', 'first', {
+      outcome: 'retry',
+      outcomeAt: 101,
+      nextAttemptAt: 200,
+    });
+    expect(await ledger.dueJobs(199)).toEqual([]);
+    expect(await ledger.claim('a', 'trakt', 'second', 200)).toBe(true);
+    expect(await ledger.recoverAbandonedClaim('a', 'trakt', 'second', 201)).toBe(true);
+    expect(await ledger.claim('a', 'trakt', 'third', 1000)).toBe(false);
+    expect(await ledger.cancel('a')).toBe(false);
+    expect(await ledger.historyPage()).toEqual([
+      expect.objectContaining({ status: 'failed', delivered: { trakt: 'uncertain' } }),
+    ]);
+  });
+
+  it('rejects a late settlement after delete without resurrecting the event', async () => {
+    const a = row('a');
+    await ledger.migrate(async () => ({ history: [a] }));
+    await ledger.enqueue({ ...a, destinationIds: ['trakt'] }, 100);
+    await ledger.claim('a', 'trakt', 'one', 100);
+    await ledger.delete('a');
+    expect(await ledger.settle('a', 'trakt', 'one', { outcome: 'ok', outcomeAt: 101 })).toBe(false);
+    expect(await ledger.historyPage()).toEqual([]);
+    expect(await ledger.dueJobs(1000)).toEqual([]);
+  });
+
+  it('atomically captures one occurrence and closes its checkpoint on deletion', async () => {
+    await ledger.migrate(async () => ({}));
+    const a = row('a', { resolutionPending: true });
+    const checkpoint = {
+      key: 'tab:11',
+      connectorId: 'fixture',
+      kind: 'movie' as const,
+      url: a.state.url,
+      rawTitle: a.state.rawTitle,
+      startedAt: 10,
+      lastSeenAt: 100,
+      bestProgress: 1,
+      scrobbled: true,
+      occurrenceId: a.id,
+    };
+    expect(
+      await Promise.all([ledger.capture(a, checkpoint, null), ledger.capture(a, checkpoint, null)]),
+    ).toEqual([true, false]);
+    expect(await ledger.historyPage()).toHaveLength(1);
+    await ledger.delete(a.id);
+    expect(await ledger.capture(a, checkpoint, { lastSeenAt: 100, occurrenceId: a.id })).toBe(
+      false,
+    );
+    expect(await ledger.historyPage()).toEqual([]);
+  });
+
+  it('rolls back an aborted delivery outcome and emits no committed revision', async () => {
+    const a = row('a');
+    await ledger.migrate(async () => ({ history: [a] }));
+    await ledger.enqueue({ ...a, destinationIds: ['trakt'] }, 100);
+    await ledger.claim('a', 'trakt', 'one', 100);
+    const count = publish.mock.calls.length;
+    const put = IDBObjectStore.prototype.add;
+    vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      const req = put.call(this, value, key);
+      if (this.name === 'receipts')
+        req.addEventListener('success', () => this.transaction.abort(), { once: true });
+      return req;
+    });
+    await expect(
+      ledger.settle('a', 'trakt', 'one', { outcome: 'ok', outcomeAt: 101 }),
+    ).rejects.toBeDefined();
+    expect(publish).toHaveBeenCalledTimes(count);
+    vi.restoreAllMocks();
+    expect(await ledger.cancel('a')).toBe(false);
+    expect(await ledger.recoverAbandonedClaim('a', 'trakt', 'one', 102)).toBe(true);
+  });
+});
+
+describe('CS-098 portable import and quota boundaries', () => {
+  it('imports portable history without active jobs, preserves local IDs and rolls back on quota fault', async () => {
+    const a = row('a', { status: 'sent', delivered: { trakt: 'ok' } });
+    await ledger.migrate(async () => ({ history: [a] }));
+    const imported = row('b', {
+      status: 'queued',
+      delivered: { trakt: 'inflight' },
+      destinationIds: ['trakt'],
+      resolutionPending: true,
+    });
+    expect(await ledger.importHistory([row('a'), imported])).toBe(1);
+    expect(await ledger.importHistory([imported])).toBe(0);
+    expect(await ledger.dueJobs(1000)).toEqual([]);
+    expect(await ledger.historyPage()).toEqual([
+      expect.objectContaining({ id: 'b', status: 'pending', delivered: { trakt: 'uncertain' } }),
+      expect.objectContaining({ id: 'a', status: 'sent', delivered: { trakt: 'ok' } }),
+    ]);
+    const before = await ledger.historyPage();
+    const notified = publish.mock.calls.length;
+    const add = IDBObjectStore.prototype.add;
+    vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      if (this.name === 'events' && (value as ScrobbleEvent).id === 'quota') {
+        throw new DOMException('Injected quota fault', 'QuotaExceededError');
+      }
+      return add.call(this, value, key);
+    });
+    await expect(ledger.importHistory([row('first'), row('quota')])).rejects.toMatchObject({
+      name: 'QuotaExceededError',
+    });
+    expect(await ledger.historyPage()).toEqual(before);
+    expect(publish).toHaveBeenCalledTimes(notified);
+    vi.restoreAllMocks();
+    expect(await ledger.importHistory([row('first'), row('quota')])).toBe(2);
+  });
+});
+
+describe('CS-098 force-sync sibling deadlines', () => {
+  it('releases every first-attempt undo deadline without bypassing retry backoff', async () => {
+    const a = row('multi');
+    await ledger.migrate(async () => ({ history: [a] }));
+    await ledger.enqueue({ ...a, destinationIds: ['trakt', 'webhook'], undoUntil: 1000 }, 100);
+    expect(await ledger.claim('multi', 'trakt', 'first', 100, true)).toBe(true);
+    await ledger.settle('multi', 'trakt', 'first', {
+      outcome: 'retry',
+      outcomeAt: 101,
+      nextAttemptAt: 2000,
+    });
+    expect(await ledger.claim('multi', 'webhook', 'sibling', 101, true)).toBe(true);
+    expect(await ledger.claim('multi', 'trakt', 'early', 101, true)).toBe(false);
+  });
+});
+
+describe('CS-098 stale queue migration', () => {
+  it('reconciles fully settled queue projections and preserves terminal error evidence', async () => {
+    const sent = row('sent', {
+      status: 'queued',
+      destinationIds: ['trakt'],
+      delivered: { trakt: 'ok' },
+      undoUntil: 1000,
+      nextAttemptAt: 1000,
+    });
+    const failed = row('failed', {
+      status: 'queued',
+      destinationIds: ['webhook'],
+      delivered: { webhook: 'failed' },
+      backendRetry: { webhook: { attempts: 2, outcomeAt: 500, lastError: 'HTTP 403' } },
+    });
+    await ledger.migrate(async () => ({ history: [sent, failed], queue: [sent, failed] }));
+    expect(await ledger.dueJobs(10000)).toEqual([]);
+    expect(await ledger.eventsByStatus('queued')).toEqual([]);
+    expect(await ledger.getEvent('sent')).toMatchObject({
+      status: 'sent',
+      delivered: { trakt: 'ok' },
+      undoUntil: undefined,
+      nextAttemptAt: undefined,
+    });
+    expect(await ledger.getEvent('failed')).toMatchObject({
+      status: 'failed',
+      lastError: 'HTTP 403',
+      backendRetry: { webhook: { attempts: 2, outcomeAt: 500, lastError: 'HTTP 403' } },
+    });
+    expect(await ledger.accountEvidence('webhook')).toEqual([
+      expect.objectContaining({ id: 'failed', lastError: 'HTTP 403' }),
+    ]);
+  });
+});
+
+describe('CS-098 explicit statistics and archive limits', () => {
+  it('returns a bounded newest-first sample with the true total without truncating the ledger', async () => {
+    await ledger.migrate(async () => ({ history: [row('a'), row('b'), row('c')] }));
+    const sample = await ledger.statisticsSample(2);
+    expect(sample.total).toBe(3);
+    expect(sample.events.map((event) => event.id)).toEqual(['c', 'b']);
+    await expect(ledger.historySnapshot(2)).rejects.toThrow('No archive was written');
+    expect(await ledger.historySnapshot(3)).toHaveLength(3);
+    expect(await ledger.historyCount()).toBe(3);
+  });
+});

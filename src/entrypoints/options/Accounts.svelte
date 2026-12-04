@@ -1,6 +1,7 @@
 <script lang="ts">
 import { hasDataConsent, onDataConsentChange, requestDataConsent } from '../../core/data-consent';
 import { onMount } from 'svelte';
+import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import type { DeviceCodeInfo } from '../../types';
 import TraktDeviceCode from './TraktDeviceCode.svelte';
 import { get, onLocalChange } from '../../core/storage';
@@ -28,7 +29,13 @@ let controller: AbortController | undefined;
 let refreshVersion = 0;
 async function refresh() {
   const version = ++refreshVersion;
-  const history = (await get('history')) ?? [];
+  const history = usesLedger()
+    ? (
+        await Promise.all(
+          registry.map(async (backend) => (await applicationLedger()).accountEvidence(backend.id)),
+        )
+      ).flat()
+    : ((await get('history')) ?? []);
   const nextRows = await accountRows(registry, history);
   const permissions = await Promise.all(
     registry.map(async (backend) => {

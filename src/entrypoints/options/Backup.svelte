@@ -65,7 +65,7 @@ async function uploadBackup(file: File) {
     if (file.size > MAX_IMPORT_BYTES) throw new Error('Backup exceeds the 64 MiB import limit.');
     const backup = JSON.parse(await file.text()) as BackupFile;
     const result = await importStore(backup);
-    status = `Added ${result.added} entries. Skipped malformed records: ${result.skipped}. Outside the 5,000-entry limit: ${result.outsideLimit}. No delivery was queued.`;
+    status = `Added ${result.added} entries. Skipped malformed records: ${result.skipped}. No delivery was queued.`;
   } catch (cause) {
     error = cause instanceof Error ? cause.message : String(cause);
   } finally {
@@ -123,7 +123,12 @@ async function clearDebugLogs() {
   <p class="muted">JSON exports include history, not credentials or settings.</p>
   <p class="muted">Imports merge by id and never queue delivery. Reconnect accounts separately.</p>
   <p class="muted">URLs keep only reviewed media IDs; titles and paths may still be private.</p>
-  <p class="muted">Keep your archive. Local history retains only the newest 5,000 entries.</p>
+  <p class="muted">Keep your archive. The ledger does not silently evict old history.</p>
+  <p class="muted">
+    JSON and CSV exports currently support up to 25,000 records. Larger complete exports are blocked
+    rather than silently truncated; all records remain in History. Streaming archives will be
+    supported in a later release.
+  </p>
 
   <div class="actions">
     <button class="primary" disabled={busy} onclick={downloadBackup}>Export as JSON</button>

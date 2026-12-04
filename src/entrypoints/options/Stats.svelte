@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import { get, onLocalChange } from '../../core/storage';
+import { applicationLedger, HISTORY_SNAPSHOT_LIMIT, usesLedger } from '../../core/ledger/runtime';
 import type { ScrobbleEvent } from '../../types';
 import {
   barHeights,
@@ -16,6 +17,10 @@ const MONTH_BARS = 12;
 const HEATMAP_DAYS = 84;
 
 let events = $state<ScrobbleEvent[]>([]);
+let total = $state(0);
+let error = $state('');
+let revision = 0;
+let disposed = false;
 
 const weekly = $derived(weeklyCounts(events, WEEK_BARS));
 const monthly = $derived(monthlyCounts(events, MONTH_BARS));
@@ -60,22 +65,51 @@ const busiestDay = $derived(
 );
 
 async function refresh() {
-  events = (await get('history')) ?? [];
+  const current = ++revision;
+  try {
+    const sample = usesLedger()
+      ? await (await applicationLedger()).statisticsSample(HISTORY_SNAPSHOT_LIMIT)
+      : await get('history').then((rows) => ({ events: rows ?? [], total: rows?.length ?? 0 }));
+    if (disposed || current !== revision) return;
+    events = sample.events;
+    total = sample.total;
+    error = '';
+  } catch (cause) {
+    if (!disposed && current === revision) {
+      error = cause instanceof Error ? cause.message : String(cause);
+    }
+  }
 }
 
 onMount(() => {
   void refresh();
-  // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
-  return onLocalChange(() => void refresh());
+  const unsubscribe = onLocalChange(
+    () => void refresh(),
+    (key) => key === 'history',
+  );
+  return () => {
+    disposed = true;
+    revision++;
+    unsubscribe();
+  };
 });
 </script>
 
 <section class="card">
   <h2>Activity</h2>
+  {#if error}
+    <p class="alert danger" role="alert">Unable to refresh statistics: {error}</p>
+  {/if}
+  {#if total > events.length}
+    <p class="alert" role="status">
+      Statistics use only the newest 25,000 of {total.toLocaleString()} records. Charts and top titles
+      are partial. All records remain available in History.
+    </p>
+  {/if}
   <div class="tiles">
     <div class="tile">
-      <span class="value">{events.length}</span>
-      <span class="muted">total scrobbles</span>
+      <span class="value">{total}</span>
+      <span class="muted">total history records</span>
     </div>
     <div class="tile">
       <span class="value">{thisWeek}</span>

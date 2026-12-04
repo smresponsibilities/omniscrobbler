@@ -1,0 +1,417 @@
+import 'fake-indexeddb/auto';
+import { IDBFactory, forceCloseDatabase } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ScrobbleEvent } from '../types';
+
+const { legacy, fault } = vi.hoisted(() => ({
+  legacy: new Map<string, unknown>(),
+  fault: { history: false },
+}));
+
+vi.mock('wxt/browser', async () => ({
+  browser: {
+    storage: (await import('../test/fake-storage')).fakeStorage(legacy, {
+      beforeSet: (entries) => {
+        if (fault.history && Object.hasOwn(entries, 'history'))
+          throw new DOMException('Fixture write failure', 'QuotaExceededError');
+      },
+    }),
+  },
+}));
+
+import { browser } from 'wxt/browser';
+import { exportStore, importStore } from './backup';
+import { deleteHistoryEntry } from './history';
+import { cancelEvent, drain, enqueue, queuedEvents } from './queue';
+import { trackHeartbeat } from './tracker';
+import { get, onLocalChange } from './storage';
+
+const NAME = 'omniscrobbler-ledger';
+const STORES = ['events', 'queue', 'receipts', 'sessions', 'meta'];
+const NOW = 1_800_000_000_000;
+
+function event(id: string, overrides: Partial<ScrobbleEvent> = {}): ScrobbleEvent {
+  return {
+    id,
+    createdAt: NOW,
+    state: {
+      connectorId: 'generic-video',
+      kind: 'movie',
+      url: 'https://example.com/watch?private=fixture#secret',
+      rawTitle: id,
+      duration: 1200,
+      progress: 1,
+      paused: false,
+      capturedAt: NOW,
+    },
+    status: 'pending',
+    attempts: 0,
+    delivered: {},
+    ...overrides,
+  };
+}
+
+function request<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function complete(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new DOMException('Aborted', 'AbortError'));
+  });
+}
+
+async function rows(store: string, name = NAME): Promise<unknown[]> {
+  if (!(await indexedDB.databases()).some((db) => db.name === name)) return [];
+  const db = await request(indexedDB.open(name));
+  try {
+    if (!db.objectStoreNames.contains(store)) return [];
+    return await request(db.transaction(store).objectStore(store).getAll());
+  } finally {
+    db.close();
+  }
+}
+
+function abortWrites() {
+  let fired = false;
+  function abort(req: IDBRequest, store: IDBObjectStore) {
+    if (!STORES.includes(store.name) || fired) return;
+    fired = true;
+    req.addEventListener('success', () => store.transaction.abort(), { once: true });
+  }
+  const put = IDBObjectStore.prototype.put;
+  const add = IDBObjectStore.prototype.add;
+  const remove = IDBObjectStore.prototype.delete;
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    value: unknown,
+    key?: IDBValidKey,
+  ) {
+    const req = put.call(this, value, key);
+    abort(req, this);
+    return req;
+  });
+  vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+    this: IDBObjectStore,
+    value: unknown,
+    key?: IDBValidKey,
+  ) {
+    const req = add.call(this, value, key);
+    abort(req, this);
+    return req;
+  });
+  vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (
+    this: IDBObjectStore,
+    key: IDBValidKey | IDBKeyRange,
+  ) {
+    const req = remove.call(this, key);
+    abort(req, this);
+    return req;
+  });
+}
+
+async function snapshot() {
+  return {
+    history: (await get('history')) ?? [],
+    queue: await queuedEvents(),
+    receipts: await rows('receipts'),
+  };
+}
+
+beforeEach(() => {
+  legacy.clear();
+  fault.history = false;
+  vi.stubGlobal('indexedDB', new IDBFactory());
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('CS-098 ledger behavioral contract', () => {
+  it('primitive guard: fake IDB abort rolls back both stores', async () => {
+    const open = indexedDB.open('primitive-control', 1);
+    open.onupgradeneeded = () => {
+      open.result.createObjectStore('events', { keyPath: 'id' });
+      open.result.createObjectStore('queue', { keyPath: 'id' });
+    };
+    const db = await request(open);
+    try {
+      const tx = db.transaction(['events', 'queue'], 'readwrite');
+      const done = complete(tx);
+      tx.objectStore('events').put({ id: 'one' });
+      tx.objectStore('queue').put({ id: 'one' });
+      tx.abort();
+      await expect(done).rejects.toMatchObject({ name: 'AbortError' });
+      expect(await rows('events', 'primitive-control')).toEqual([]);
+      expect(await rows('queue', 'primitive-control')).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('atomic enqueue rolls back queue, occurrence projection and receipts on write fault', async () => {
+    const row = event('enqueue-abort');
+    legacy.set('history', [row]);
+    const before = await snapshot();
+    fault.history = true;
+    abortWrites();
+    const operation = enqueue({ ...row, status: 'queued', destinationIds: ['trakt'] }, 0, true);
+    await expect(operation).rejects.toBeDefined();
+    fault.history = false;
+    vi.restoreAllMocks();
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('atomic delete rolls back all affected stores on write fault', async () => {
+    const row = event('delete-abort', { status: 'queued', destinationIds: ['trakt'] });
+    legacy.set('history', [row]);
+    legacy.set('queue', [row]);
+    const before = await snapshot();
+    fault.history = true;
+    abortWrites();
+    await expect(deleteHistoryEntry(row.id)).rejects.toBeDefined();
+    fault.history = false;
+    vi.restoreAllMocks();
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('atomic cancel leaves the original occurrence and job intact on abort', async () => {
+    const row = event('cancel-abort', { status: 'queued', destinationIds: ['trakt'] });
+    legacy.set('history', [row]);
+    legacy.set('queue', [row]);
+    const before = await snapshot();
+    abortWrites();
+    // The legacy path writes history before queue; failing that write is a positive guard.
+    fault.history = true;
+    await expect(cancelEvent(row.id)).rejects.toBeDefined();
+    fault.history = false;
+    vi.restoreAllMocks();
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('interrupted migration retries without duplicating or replaying uncertain outcomes', async () => {
+    const pending = event('pending', { resolutionPending: true });
+    const inflight = event('inflight', {
+      status: 'queued',
+      delivered: { trakt: 'inflight' },
+      destinationIds: ['trakt'],
+    });
+    const uncertain = event('uncertain', { status: 'failed', delivered: { trakt: 'uncertain' } });
+    const sent = event('sent', { status: 'sent', delivered: { trakt: 'ok' } });
+    legacy.set('history', [pending, inflight, uncertain, sent]);
+    legacy.set('queue', [inflight]);
+    abortWrites();
+    const migrationAborted = await get('history').then(
+      () => false,
+      () => true,
+    );
+    expect(migrationAborted).toBe(true);
+    vi.restoreAllMocks();
+    expect(await rows('meta')).not.toContainEqual({ key: 'migrationVersion', value: 1 });
+    const recovered = await get('history');
+    expect(recovered?.map((row) => row.id).sort()).toEqual([
+      'inflight',
+      'pending',
+      'sent',
+      'uncertain',
+    ]);
+    expect(recovered?.find((row) => row.id === 'inflight')?.delivered.trakt).toBe('uncertain');
+    expect(await rows('meta')).toContainEqual({ key: 'migrationVersion', value: 1 });
+    expect(await get('history')).toEqual(recovered);
+    expect(await rows('events')).toHaveLength(4);
+  });
+
+  it('authoritative migration ignores retained legacy snapshot after cutover', async () => {
+    const row = event('legacy', { status: 'sent', delivered: { trakt: 'ok' } });
+    legacy.set('history', [row]);
+    await get('history');
+    expect(await rows('events')).toEqual([expect.objectContaining({ id: row.id })]);
+    legacy.set('history', [row, event('stale-writer')]);
+    expect((await get('history'))?.map((value) => value.id)).toEqual([row.id]);
+  });
+
+  it('overlapping enqueues and cancel preserve all distinct occurrences in IDB', async () => {
+    const a = event('a');
+    const b = event('b');
+    legacy.set('history', [a, b]);
+    await get('history');
+    await Promise.all([
+      enqueue({ ...a, status: 'queued', destinationIds: ['trakt'] }, 0, true),
+      enqueue({ ...b, status: 'queued', destinationIds: ['trakt'] }, 0, true),
+    ]);
+    await Promise.all([
+      cancelEvent(a.id),
+      drain([]),
+      trackHeartbeat({ ...a.state, progress: 0.1 }, 21),
+      trackHeartbeat({ ...b.state, progress: 0.2 }, 22),
+    ]);
+    expect((await queuedEvents()).map((row) => row.id)).toEqual([b.id]);
+    expect(await rows('events')).toHaveLength(2);
+    expect(await rows('sessions')).toHaveLength(2);
+    expect(await rows('queue')).toEqual([
+      expect.objectContaining({ eventId: b.id, backendId: 'trakt' }),
+    ]);
+  });
+
+  it('revision hint refreshes logical history subscribers without a legacy history write', async () => {
+    const notify = vi.fn();
+    const unsubscribe = onLocalChange(notify, (key) => key === 'history');
+    try {
+      await browser.storage.local.set({ ledgerRev: 1 });
+      expect(notify).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
+    await browser.storage.local.set({ ledgerRev: 2 });
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([1, 2])(
+    'legacy v%i backup round-trips into authoritative IDB without sendable jobs',
+    async (version) => {
+      const row = event('imported', {
+        status: 'queued',
+        delivered: { trakt: 'inflight' },
+        destinationIds: ['trakt'],
+        resolutionPending: true,
+      });
+      const backup = {
+        version,
+        exportedAt: NOW,
+        store: {
+          history: [row],
+          queue: [row],
+          sessions: { private: 'fixture' },
+          'resolve:private': { token: 'fixture' },
+          'backends:trakt': { token: 'fixture' },
+        },
+      };
+      await importStore(backup);
+      await importStore(backup);
+      const exported = await exportStore();
+      expect(Object.keys(exported.store)).toEqual(['history']);
+      expect(exported.store.history).toEqual([
+        expect.objectContaining({
+          id: row.id,
+          status: 'pending',
+          delivered: { trakt: 'uncertain' },
+          state: expect.objectContaining({ url: 'https://example.com/watch' }),
+        }),
+      ]);
+      expect(await queuedEvents()).toEqual([]);
+      expect(await rows('events')).toEqual([expect.objectContaining({ id: row.id })]);
+      expect(await rows('receipts')).toEqual([
+        expect.objectContaining({ eventId: row.id, backendId: 'trakt', outcome: 'uncertain' }),
+      ]);
+      expect(await rows('queue')).toEqual([]);
+    },
+  );
+});
+
+describe('CS-098 connection and import boundaries', () => {
+  it('reopens the authoritative connection after an abnormal database close', async () => {
+    const opened: IDBDatabase[] = [];
+    const original = indexedDB.open.bind(indexedDB);
+    vi.spyOn(indexedDB, 'open').mockImplementation((name, version) => {
+      const req = original(name, version);
+      req.addEventListener('success', () => {
+        if (name === NAME) opened.push(req.result);
+      });
+      return req;
+    });
+    const row = event('reconnect');
+    legacy.set('history', [row]);
+    expect(await get('history')).toEqual([row]);
+    expect(opened.length).toBeGreaterThan(0);
+    // v6.2.5's declaration mistakenly types the argument as the constructor;
+    // the implementation accepts an actual IDBDatabase instance.
+    for (const db of opened.slice()) {
+      forceCloseDatabase(db as unknown as Parameters<typeof forceCloseDatabase>[0]);
+    }
+    expect(await get('history')).toEqual([row]);
+    expect(opened.length).toBeGreaterThan(1);
+  });
+
+  it('does not block a versionchange with a cached connection', async () => {
+    legacy.set('history', [event('upgrade')]);
+    await get('history');
+    expect((await indexedDB.databases()).map((db) => db.name)).toContain(NAME);
+    const upgrade = indexedDB.open(NAME, 2);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      upgrade.onsuccess = () => resolve(upgrade.result);
+      upgrade.onerror = () => reject(upgrade.error);
+      upgrade.onblocked = () => reject(new Error('Ledger connection blocked versionchange'));
+    });
+    try {
+      expect(db.version).toBe(2);
+      expect(
+        await request(db.transaction('events').objectStore('events').get('upgrade')),
+      ).toMatchObject({ id: 'upgrade' });
+    } finally {
+      db.close();
+    }
+  });
+
+  it('aborted backup import leaves the previous history, jobs and receipts unchanged', async () => {
+    const prior = event('prior', { status: 'sent', delivered: { trakt: 'ok' } });
+    legacy.set('history', [prior]);
+    const before = await snapshot();
+    fault.history = true;
+    abortWrites();
+    await expect(
+      importStore({ version: 2, exportedAt: NOW, store: { history: [event('new')] } }),
+    ).rejects.toBeDefined();
+    fault.history = false;
+    vi.restoreAllMocks();
+    expect(await snapshot()).toEqual(before);
+  });
+});
+
+describe('CS-098 post-commit privacy cleanup', () => {
+  it('retains the original snapshot on abort, then scrubs every migrated key after commit', async () => {
+    const row = event('private-legacy', { status: 'sent', delivered: { trakt: 'ok' } });
+    legacy.set('history', [row]);
+    legacy.set('queue', []);
+    legacy.set('receipts', []);
+    legacy.set('sessions', {});
+    legacy.set('settings', { undoWindowSeconds: 5 });
+    const remove = vi.spyOn(browser.storage.local, 'remove');
+    abortWrites();
+    await expect(get('history')).rejects.toBeDefined();
+    expect(remove).not.toHaveBeenCalled();
+    expect(legacy.get('history')).toEqual([row]);
+    vi.restoreAllMocks();
+    expect(await get('history')).toEqual([expect.objectContaining({ id: row.id })]);
+    for (const key of ['history', 'queue', 'receipts', 'sessions', 'session']) {
+      expect(legacy.has(key)).toBe(false);
+    }
+    expect(legacy.get('settings')).toEqual({ undoWindowSeconds: 5 });
+    await deleteHistoryEntry(row.id);
+    expect(await get('history')).toEqual([]);
+    expect(legacy.has('history')).toBe(false);
+    expect(legacy.has('queue')).toBe(false);
+  });
+
+  it('blocks access after cleanup failure and retries without reimporting the committed snapshot', async () => {
+    const row = event('committed-once');
+    legacy.set('history', [row]);
+    const remove = browser.storage.local.remove.bind(browser.storage.local);
+    const scrub = vi.spyOn(browser.storage.local, 'remove').mockImplementationOnce(async () => {
+      throw new Error('Injected cleanup failure');
+    });
+    await expect(get('history')).rejects.toThrow('Injected cleanup failure');
+    expect(await rows('meta')).toContainEqual({ key: 'migrationVersion', value: 1 });
+    expect(legacy.has('history')).toBe(true);
+    legacy.set('history', [row, event('must-not-reimport')]);
+    scrub.mockImplementation(remove);
+    expect(await get('history')).toEqual([row]);
+    expect(legacy.has('history')).toBe(false);
+    expect(await rows('events')).toHaveLength(1);
+  });
+});

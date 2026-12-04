@@ -1,3 +1,6 @@
+import { applicationLedger, usesLedger } from './ledger/runtime';
+import { connectedBackends } from '../backends';
+import { hasUsableId } from './resolver';
 import { enqueue, withQueueState } from './queue';
 import { get, set, update } from './storage';
 import { decisionKey, invalidateResolution } from './resolver/cache';
@@ -5,6 +8,7 @@ import type { ResolvedMedia, ScrobbleEvent } from '../types';
 
 /** Pending = low-confidence events waiting for a one-tap decision in the popup (CS-025). */
 export async function listPending(): Promise<ScrobbleEvent[]> {
+  if (usesLedger()) return (await applicationLedger()).eventsByStatus('needs-confirmation', 100);
   const history = (await get('history')) ?? [];
   return history.filter((event) => event.status === 'needs-confirmation');
 }
@@ -15,7 +19,38 @@ export async function listPending(): Promise<ScrobbleEvent[]> {
  */
 export async function confirmChoice(event: ScrobbleEvent, choice: ResolvedMedia): Promise<void> {
   const alias: ResolvedMedia = { ...choice, confidence: 1, source: 'user' };
-  const requeued: ScrobbleEvent = { ...event, status: 'queued', resolved: alias };
+  const destinations = usesLedger()
+    ? (await connectedBackends())
+        .filter(
+          (backend) =>
+            backend.supports.includes(event.state.kind) &&
+            (backend.needsResolution === false || hasUsableId(backend, alias)),
+        )
+        .map((backend) => backend.id)
+    : event.destinationIds;
+  const requeued: ScrobbleEvent = {
+    ...event,
+    status: 'queued',
+    resolved: alias,
+    ...(destinations ? { destinationIds: destinations } : {}),
+  };
+  if (usesLedger() && !destinations?.length) {
+    const saved = await (
+      await applicationLedger()
+    ).mutate(event.id, (prior) =>
+      prior.event?.status === 'needs-confirmation' && !prior.jobs.length
+        ? {
+            ...prior,
+            event: { ...prior.event, resolved: alias, status: 'pending', resolutionPending: false },
+          }
+        : null,
+    );
+    if (saved) {
+      await set(decisionKey('alias', event.state), alias);
+      await invalidateResolution(event.state);
+    }
+    return;
+  }
   if (await enqueue(requeued, undefined, true, true)) {
     await set(decisionKey('alias', event.state), alias);
     await invalidateResolution(event.state);
@@ -27,6 +62,25 @@ export async function confirmChoice(event: ScrobbleEvent, choice: ResolvedMedia)
  * asks again. The marker lives outside the alias map because it means "never resolve".
  */
 export async function discardAsNotMedia(event: ScrobbleEvent): Promise<void> {
+  if (usesLedger()) {
+    const ledger = await applicationLedger();
+    const deleted = await ledger.mutate(event.id, (prior) =>
+      prior.event?.status === 'needs-confirmation' && !prior.jobs.length
+        ? {
+            ...prior,
+            event: undefined,
+            jobs: [],
+            receipts: [],
+            sessions: prior.sessions.map((row) => ({ ...row, scrobbled: true })),
+          }
+        : null,
+    );
+    if (deleted) {
+      await set(decisionKey('not-media', event.state), true);
+      await invalidateResolution(event.state);
+    }
+    return;
+  }
   await withQueueState(async () => {
     const current = (await get('history'))?.find((entry) => entry.id === event.id);
     if (current?.status !== 'needs-confirmation') return;
