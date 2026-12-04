@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaState } from '../types';
 
-type Listener = (message: unknown, sender: unknown) => unknown;
+type Listener = (message: unknown, sender: unknown, respond: (value: unknown) => void) => unknown;
 
 const { heartbeat, drain, reconcile, removed, listener } = vi.hoisted(() => ({
   heartbeat: vi.fn(async (_state: unknown, _deps: unknown) => []),
@@ -48,7 +48,8 @@ const state: MediaState = {
 
 const sender = { id: 'fixture-extension', tab: { id: 11, url: state.url } };
 
-let receive: Listener;
+let rawReceive: Listener;
+let receive: (message: unknown, sender: unknown) => Promise<unknown>;
 
 beforeEach(async () => {
   vi.resetModules();
@@ -79,13 +80,44 @@ beforeEach(async () => {
   });
   await import('../entrypoints/background');
   await vi.waitFor(() => expect(drain).toHaveBeenCalledTimes(1));
-  receive = listener.mock.calls[0]![0];
+  rawReceive = listener.mock.calls[0]![0];
+  receive = (message, sender) =>
+    new Promise((resolve) => {
+      if (rawReceive(message, sender, resolve) !== true) resolve(undefined);
+    });
   drain.mockClear();
 });
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('DEF-016 background message and permission boundary', () => {
+  it('keeps the native message channel open and responds once with the committed event', async () => {
+    const result = [{ id: 'persisted-event', status: 'queued' }];
+    heartbeat.mockResolvedValueOnce(result as never[]);
+    const respond = vi.fn();
+    expect(rawReceive({ type: 'heartbeat', state }, sender, respond)).toBe(true);
+    expect(respond).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith(result));
+  });
+
+  it('does not claim messages from an untrusted sender', () => {
+    const respond = vi.fn();
+    expect(rawReceive({ type: 'heartbeat', state }, { id: 'other' }, respond)).toBeUndefined();
+    expect(respond).not.toHaveBeenCalled();
+  });
+
+  it('settles the native response once when the handler rejects', async () => {
+    heartbeat.mockRejectedValueOnce(new Error('fixture failure'));
+    const respond = vi.fn();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(rawReceive({ type: 'heartbeat', state }, sender, respond)).toBe(true);
+      await vi.waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith(undefined));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('passes a same-origin content heartbeat to its tab session', async () => {
     await receive({ type: 'heartbeat', state }, sender);
     expect(heartbeat).toHaveBeenCalledWith(state, expect.objectContaining({ tabId: 11 }));

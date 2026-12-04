@@ -140,12 +140,15 @@ async function diagnose(app, fixture) {
     try {
       const state = await snapshot(extensionPage);
       console.log('E2 LEDGER EVIDENCE', JSON.stringify(state));
-      const setup = await extensionPage.evaluate(async (p) => ({
-        granted: await chrome.permissions.contains({ origins: [p] }),
-        registered: await chrome.scripting.getRegisteredContentScripts(),
-        settings: (await chrome.storage.local.get('settings')).settings,
-        lastRead: (await chrome.storage.local.get('lastRead:' + p))['lastRead:' + p],
-      }), pattern);
+      const setup = await extensionPage.evaluate(
+        async (p) => ({
+          granted: await chrome.permissions.contains({ origins: [p] }),
+          registered: await chrome.scripting.getRegisteredContentScripts(),
+          settings: (await chrome.storage.local.get('settings')).settings,
+          lastRead: (await chrome.storage.local.get('lastRead:' + p))['lastRead:' + p],
+        }),
+        pattern,
+      );
       console.log('E2 SETUP EVIDENCE', JSON.stringify(setup));
     } catch (error) {
       console.log('E2 LEDGER DIAGNOSTIC UNAVAILABLE', String(error));
