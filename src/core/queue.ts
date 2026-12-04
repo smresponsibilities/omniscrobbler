@@ -489,7 +489,10 @@ async function universalPreflight(
       return undefined;
     const account = await destinationAccountPreflight(adapter, job.accountId);
     if (!account || !job.backfill) return account;
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(account.endpoint));
+    const digest = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(account.endpoint),
+    );
     const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
       byte.toString(16).padStart(2, '0'),
     ).join('');

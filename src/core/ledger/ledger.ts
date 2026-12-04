@@ -1,6 +1,10 @@
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 import { LedgerDatabase, readRequest, scan } from './database';
-import { archivedReceiptRange, archivedReceiptRecord, BACKFILL_RECORD_RANGE } from './backfill-records';
+import {
+  archivedReceiptRange,
+  archivedReceiptRecord,
+  BACKFILL_RECORD_RANGE,
+} from './backfill-records';
 
 export interface LedgerJob {
   eventId: string;

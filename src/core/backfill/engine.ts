@@ -119,7 +119,11 @@ export function createBackfillEngine(dependencies: BackfillDependencies): Backfi
       throw new Error('Backfill preview changed; confirm again');
     const fence = await readFence(database);
     if (fenceKey(fence) !== current.revision) throw new Error('Backfill preview is stale');
-    const context = await localContext(dependencies, request, createMediaIdGraph(fence.graph.evidence));
+    const context = await localContext(
+      dependencies,
+      request,
+      createMediaIdGraph(fence.graph.evidence),
+    );
     if (!context.authorized || !context.endpointFingerprint)
       throw new Error('Backfill destination not authorized');
     const id = crypto.randomUUID();

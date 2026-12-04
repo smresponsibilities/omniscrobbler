@@ -9,7 +9,8 @@ function prefix(eventId: string): string {
 
 export function archivedReceiptRange(eventId: string): IDBKeyRange {
   const start = prefix(eventId);
-  return IDBKeyRange.bound(start, start + '\uffff');
+  // Exclusive ASCII successor avoids noncharacters in bundled content scripts.
+  return IDBKeyRange.bound(start, start.slice(0, -1) + ';', false, true);
 }
 
 export function archivedReceiptRecord(receipt: LedgerReceipt) {
@@ -22,5 +23,5 @@ export function archivedReceiptRecord(receipt: LedgerReceipt) {
 }
 
 export function BACKFILL_RECORD_RANGE(): IDBKeyRange {
-  return IDBKeyRange.bound('cs-100:', 'cs-100:\uffff');
+  return IDBKeyRange.bound('cs-100:', 'cs-100;', false, true);
 }
