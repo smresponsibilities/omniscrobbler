@@ -25,7 +25,7 @@ jobs:
       - run: pnpm build
       - name: Install pinned browser probe
         run: |
-          npm install --prefix "$RUNNER_TEMP/cs098" --no-audit --no-fund playwright@1.52.0
+          npm install --prefix "$RUNNER_TEMP/cs098" --no-audit --no-fund playwright@1.59.0
           "$RUNNER_TEMP/cs098/node_modules/.bin/playwright" install --with-deps chromium
       - name: Native persistence and independent view reactivity
         run: |
@@ -179,14 +179,23 @@ jobs:
                 const cdp=await ctx.newCDPSession(history);
                 const oldWorker=ctx.serviceWorkers()[0];
                 assert(oldWorker,'active extension worker required');
-                const closed=new Promise(resolve=>oldWorker.once('close',resolve));
-                const restarted=ctx.waitForEvent('serviceworker',{timeout:20000});
+                // Playwright >=1.59 retains Worker identity across Chrome MV3 suspension.
+                // Prove a new execution realm rather than waiting for another Worker object.
+                const nonce='before-stop-'+Date.now();
+                await oldWorker.evaluate(value=>{globalThis.__cs098WorkerGeneration=value;},nonce);
                 await cdp.send('ServiceWorker.enable');
                 await cdp.send('ServiceWorker.stopAllWorkers');
-                await Promise.race([closed,new Promise((_,reject)=>setTimeout(()=>reject(new Error('MV3 worker did not stop')),10000))]);
+                // Wait for CDP's stop command, then trigger the real runtime message.
+                // No pending Playwright event promise is left unhandled.
                 await history.evaluate(async()=>chrome.runtime.sendMessage({type:'sync-now'}));
-                const newWorker=await restarted;
-                assert.notEqual(newWorker,oldWorker);
+                const newWorker=ctx.serviceWorkers()[0] || oldWorker;
+                const fresh=await newWorker.evaluate(()=>({
+                  previous:globalThis.__cs098WorkerGeneration,
+                  origin:self.location.origin,
+                }));
+                assert.equal(fresh.previous,undefined,'old worker execution realm must be gone');
+                assert.equal(fresh.origin,url);
+                await newWorker.evaluate(()=>{globalThis.fetch=async()=>{throw new Error('Fixture network disabled');};});
                 const persisted=await newWorker.evaluate(async name=>{
                   const db=await new Promise((resolve,reject)=>{const req=indexedDB.open(name);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
                   try {
