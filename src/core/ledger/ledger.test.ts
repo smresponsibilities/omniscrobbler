@@ -331,3 +331,19 @@ describe('CS-098 portable import and quota boundaries', () => {
     expect(await ledger.importHistory([row('first'), row('quota')])).toBe(2);
   });
 });
+
+describe('CS-098 force-sync sibling deadlines', () => {
+  it('releases every first-attempt undo deadline without bypassing retry backoff', async () => {
+    const a = row('multi');
+    await ledger.migrate(async () => ({ history: [a] }));
+    await ledger.enqueue({ ...a, destinationIds: ['trakt', 'webhook'], undoUntil: 1000 }, 100);
+    expect(await ledger.claim('multi', 'trakt', 'first', 100, true)).toBe(true);
+    await ledger.settle('multi', 'trakt', 'first', {
+      outcome: 'retry',
+      outcomeAt: 101,
+      nextAttemptAt: 2000,
+    });
+    expect(await ledger.claim('multi', 'webhook', 'sibling', 101, true)).toBe(true);
+    expect(await ledger.claim('multi', 'trakt', 'early', 101, true)).toBe(false);
+  });
+});

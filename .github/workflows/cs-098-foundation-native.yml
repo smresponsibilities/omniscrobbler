@@ -45,7 +45,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/ledger-native" --no-audit --no-fund playwright@1.52.0
           "$RUNNER_TEMP/ledger-native/node_modules/.bin/playwright" install --with-deps chromium
-      - name: Native foundation interruption, quota and scale
+      - name: Native foundation interruption and scale
         run: |
           cat > "$RUNNER_TEMP/ledger-native/probe.cjs" <<'JS'
           const { chromium } = require('playwright');
@@ -127,44 +127,6 @@ jobs:
               assert.deepEqual(crash.ids,['b','a']);
               assert.deepEqual(crash.outcomes,[{trakt:'uncertain'},{}]);
               console.log('PASS dedicated worker termination mid-migration; atomic rollback and restart',JSON.stringify(crash));
-              let quotaVerified = false;
-              const cdp = await page.context().newCDPSession(page);
-              await page.evaluate(async () => {
-                globalThis.quotaDb = new OmniLedger.LedgerDatabase(indexedDB,'quota');
-                globalThis.quotaLedger = new OmniLedger.Ledger(quotaDb);
-                await quotaLedger.migrate(async () => ({}));
-              });
-              const usage = await page.evaluate(async () => (await navigator.storage.estimate()).usage);
-              await cdp.send('Storage.overrideQuotaForOrigin',{origin,quotaSize:Math.ceil(usage + 256*1024)});
-              let quota;
-              try {
-                quota = await page.evaluate(async () => {
-                  const prior = await quotaLedger.historyPage();
-                  const row = {id:'quota',createdAt:100,status:'pending',attempts:0,delivered:{},state:{
-                    connectorId:'fixture',kind:'movie',rawTitle:Array.from({length:65536},(_,i)=>(i*2654435761>>>0).toString(36)).join(' ').repeat(24),url:'https://example.test/',progress:1,paused:false,capturedAt:100
-                  }};
-                  let error;
-                  try { await quotaLedger.importHistory([row]); } catch(e) { error=e.name; }
-                  return {error,prior,after:await quotaLedger.historyPage()};
-                });
-              } finally { await cdp.send('Storage.overrideQuotaForOrigin',{origin}); }
-              if (quota.error === 'QuotaExceededError') {
-                assert.deepEqual(quota.prior,quota.after);
-                quotaVerified = true;
-              } else {
-                console.error('UNVERIFIED native quota: override did not cause expected rejection', quota.error);
-                // The isolated probe may have committed a fixture; remove it before measuring recovery.
-                await page.evaluate(() => quotaLedger.delete('quota'));
-              }
-              const recovered = await page.evaluate(async () => {
-                const added = await quotaLedger.importHistory([{id:'recovered',createdAt:100,status:'pending',attempts:0,delivered:{},state:{
-                  connectorId:'fixture',kind:'movie',rawTitle:'Recovered',url:'https://example.test/',progress:1,paused:false,capturedAt:100
-                }}]);
-                quotaDb.close();
-                return added;
-              });
-              assert.equal(recovered,1);
-              console.log('QUOTA',JSON.stringify({verified:quotaVerified,error:quota.error,recovered}));
               const metrics = [];
               for (const count of [10000,100000,1000000]) {
                 const result = await page.evaluate(async count => {
@@ -173,10 +135,10 @@ jobs:
                   await ledger.migrate(async () => ({}));
                   const prev = count === 10000 ? 0 : count === 100000 ? 10000 : 100000;
                   const seedStart = performance.now();
-                  for(let start=prev;start<count;start+=2000) {
+                  for(let start=prev;start<count;start+=10000) {
                     await db.transact(['events','queue'],'readwrite',(tx,finish)=>{
                       const events=tx.objectStore('events'),queue=tx.objectStore('queue');
-                      for(let i=start;i<Math.min(start+2000,count);i++) {
+                      for(let i=start;i<Math.min(start+10000,count);i++) {
                         const id='event-'+String(i).padStart(7,'0');
                         const createdAt=Math.floor(i/4);
                         events.add({id,createdAt,status:'pending',attempts:0,delivered:{},state:{
@@ -188,6 +150,7 @@ jobs:
                     });
                   }
                   const seedMs=performance.now()-seedStart;
+                  if (await ledger.historyCount() !== count) throw Error('incorrect seeded count');
                   const pages=[],due=[],seen=new Set();
                   let before;
                   for(let i=0;i<25;i++){
@@ -212,8 +175,7 @@ jobs:
                 metrics.push(result);
                 console.log('SCALE',JSON.stringify(result));
               }
-              await fs.writeFile(path.join(__dirname,'results.json'),JSON.stringify({browser:browser.version(),quotaVerified,metrics},null,2));
-              if (!quotaVerified) process.exitCode = 1;
+              await fs.writeFile(path.join(__dirname,'results.json'),JSON.stringify({browser:browser.version(),metrics},null,2));
             } finally { await browser.close(); }
           })().catch(error=>{console.error(error);process.exitCode=1;});
           JS

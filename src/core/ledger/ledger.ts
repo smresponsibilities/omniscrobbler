@@ -399,7 +399,16 @@ export class Ledger {
       };
       return {
         ...prior,
-        jobs: prior.jobs.map((row) => (row.backendId === backendId ? nextJob : row)),
+        jobs: prior.jobs.map((row) => {
+          if (row.backendId === backendId) return nextJob;
+          if (
+            force &&
+            row.status === 'pending' &&
+            row.attempts === 0 &&
+            row.nextAttemptAt <= (prior.event?.undoUntil ?? 0)
+          ) return { ...row, nextAttemptAt: now };
+          return row;
+        }),
         event: {
           ...prior.event,
           undoUntil: undefined,
