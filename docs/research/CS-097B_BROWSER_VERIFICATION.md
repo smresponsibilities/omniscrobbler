@@ -1,0 +1,47 @@
+# CS-097b / E2 — real-browser release verification
+
+Status: draft verification handoff; implementation and certification not started.
+Base: `1b27d6638dc5ac69e494e976041670c4dd8770a6` (merged CS-098 / E1, PR #28).
+Preserve the 1,119-test baseline and all CS-094–098 safety invariants. No live provider write, no release or store submission, no production credential, no automatic merge.
+
+## Required deterministic Chromium journeys
+
+Use the actual built Chrome MV3 extension in a persistent profile, pinned Playwright 1.59.0 (verified E1 lifecycle harness), and a local deterministic video/reader site served on loopback. Block external traffic; use a fixture transport at the provider network boundary, not a fabricated heartbeat response or synthetic ledger row as application evidence. Record browser version, build SHA, fixture origin, extension ID, assertion logs and sanitized failure diagnostics. Use isolated profiles per journey; do not weaken permissions or production manifests for a passing test.
+
+### E2-01: actual content script, worker response, page toast and Cancel
+
+1. Grant the fixture origin through the real extension site-toggle path and confirm the browser permission and registered content script. Load the fixture page normally.
+2. Generate sufficient observed active consumption under the real tracker rules (not a static loaded page or a single seek). Verify the real content heartbeat, capture/checkpoint commit, resolver and queued occurrence.
+3. Inspect the real on-page shadow-root toast: Scrobbling with the correct title and visible Cancel. Assert the returned occurrence ID corresponds to the persisted event and queue job. Never inject a fake heartbeat return or call the Cancel handler directly.
+4. Click the real Cancel button before the undo window expires. Assert the exact ledger occurrence becomes cancelled, jobs disappear, no provider mutation was dispatched, and a later sync/restart cannot replay it. Assert a different occurrence is not cancelled. Track and assert post-undo-window behavior independently.
+5. Test SPA navigation while a response is pending; no stale prior-route toast or duplicate observer/timer delivery.
+
+Production seams: src/entrypoints/scrobbler.content.ts, src/entrypoints/background.ts (heartbeat, cancel-scrobble), src/core/messages.ts, src/core/page-toast.ts, src/core/tracker.ts, src/core/ledger/ledger.ts.
+
+### E2-02: actual grants, registration and live revocation
+
+1. Start on an ungranted fixture origin; verify no content-script tracking. Drive real grant and registration; assert permissions.contains and registered scripts, and existing-tab behavior.
+2. Toggle off through the application, assert unregister and host-permission removal. Test both existing and new tabs. Assert active session cleanup and no new accepted capture or delivery from that origin. Already-injected scripts may still run; the worker must deny unauthorized heartbeats, not rely only on future injection prevention.
+3. Independently revoke the grant using the actual browser permissions API, without the application toggle. Verify permissions.onRemoved reconciliation, registry state and session cleanup. Re-grant and prove exactly one registration and no duplicate delivery. Include unrelated origin, popup reopen and service-worker restart checks.
+4. Do not mock the permissions API to certify the real permission journey. If native prompt automation is unavailable, preserve a clearly identified manual release gate and record separately the automated post-grant lifecycle.
+
+Production seams: src/core/site-toggle.ts, src/core/site-registration.ts, src/core/site-pattern.ts, src/entrypoints/background.ts (permissions.onRemoved).
+
+### E2-03: capture → resolve → authoritative ledger → live UI → restart
+
+1. Use fixture media and a mocked transport with deterministic matching and successful delivery. Configure test-only fake registration/consent through the extension. Block all actual provider traffic.
+2. Open separate Popup, History and Accounts contexts before capture. Drive the real page and verify occurrence + checkpoint persistence before resolution, resolution outside IDB transactions, frozen destinations and committed claim before the mock mutation.
+3. Assert exact stable event ID, backend job and receipt records; timestamps and status agree across all views. Verify updates arrive from post-commit revision hints without refresh polling or reopen. Test both accepted receipt and independent uncertain-write scenario; uncertain must not auto-replay.
+4. Stop the actual MV3 worker through the verified CDP mechanism. Assert previous worker-global nonce is gone (not merely a new Playwright Worker object); restart through real runtime messaging. Assert persisted state, no duplicate job/mutation and live UI consistency. Check storage.local legacy ledger keys remain absent.
+5. Independently test full profile restart and reconnect. Raw IDB reads are assertions only, not a substitute for application capture/write.
+
+## Verification tiers and boundaries
+
+- E1 already verified 11/11 native Chromium ledger scenarios, 1,119 unit assertions and native loopback quota; those tests are not proof of the three live-page journeys above. See CS-098_LEDGER_CONTRACT.md.
+- First draft must preserve original baseline; collect exact failing behavioral assertions before any production repair. Separate harness/infrastructure failures from product failures and do not make a positive test pass with mocks that replace the behavior under test.
+- Chromium is not Firefox certification. E2 also retains independent real Firefox extension verification through supported web-ext/geckodriver/BiDi tooling, AMO source-package review, representative live-site compatibility and permission-policy checks. No claim of authenticated provider acceptance or store approval.
+- E4 remains responsible for >25,000-record streaming archives and unbounded statistics. E2 must not reopen that architectural scope.
+
+## Closeout
+
+Record exact head SHA, workflow and job URLs, browser versions, independent journey results and remaining human/live-provider gates. Keep permanent CI and Trakt regression green; do not remove useful permanent browser coverage simply to obtain green CI. Merge requires explicit verified completion of the agreed E2 scope.
