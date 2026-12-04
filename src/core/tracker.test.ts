@@ -345,3 +345,10 @@ describe('tracker: configurable scrobble thresholds (CS-075)', () => {
     expect(states[0]?.episode).toBe(3);
   });
 });
+
+describe('DEF-017 finite threshold validation', () => {
+  it.each([Infinity, -Infinity, NaN])('rejects non-finite duration and dwell %s', (value) => {
+    expect(validateThresholds({ minDurationSeconds: value }).valid).toBe(false);
+    expect(validateThresholds({ readingDwellSeconds: value }).valid).toBe(false);
+  });
+});

@@ -72,6 +72,7 @@ vi.mock('wxt/browser', async () => ({
   },
 }));
 
+import { reconcileSiteRegistrations } from './site-registration';
 import {
   buildGrantBannerPattern,
   disableSite,
@@ -214,5 +215,52 @@ describe('disableSite', () => {
 
   it('is safe to call on a site that was never enabled', async () => {
     await expect(disableSite('https://never.example/*')).resolves.toBeUndefined();
+  });
+});
+
+describe('DEF-016 permission and session boundaries', () => {
+  it.each(['<all_urls>', '*://*/*', '*://*.com/*'])('rejects broad permission %s', async (pattern) => {
+    expect(normalizeCustomSitePattern(pattern)).toBeNull();
+    expect(await enableSite(pattern)).toBe(false);
+    expect(granted.size).toBe(0);
+    expect(registered.size).toBe(0);
+  });
+
+  it('normalizes uppercase hosts and strips ports for popup permissions', () => {
+    expect(normalizeCustomSitePattern('HTTPS://Example.COM/watch')).toBe('https://example.com/*');
+    expect(originPattern('http://localhost:5173/read')).toBe('http://localhost/*');
+  });
+
+  it('does not turn a granted API origin into tracking intent at startup', async () => {
+    granted.add('https://api.example.com/*');
+    await reconcileSiteRegistrations();
+    expect(registered.size).toBe(0);
+  });
+
+  it('unregisters revoked sites and prunes only matching sessions', async () => {
+    const a = 'https://a.example.com/*';
+    const b = 'https://b.example.com/*';
+    await enableSites([a, b]);
+    const keyA = '11:https://a.example.com:fixture';
+    const keyB = '12:https://b.example.com:fixture';
+    const sessionA = { url: 'https://a.example.com/watch', tabId: 11, connectorId: 'fixture' };
+    const sessionB = { url: 'https://b.example.com/watch', tabId: 12, connectorId: 'fixture' };
+    store.set('sessions', { [keyA]: sessionA, [keyB]: sessionB });
+    granted.delete(a);
+    await Promise.all([reconcileSiteRegistrations(), reconcileSiteRegistrations()]);
+    expect(registered.has(a)).toBe(false);
+    expect(registered.has(b)).toBe(true);
+    expect(unregisterCalls.filter((id) => id === a)).toHaveLength(1);
+    expect(store.get('sessions')).toEqual({ [keyB]: sessionB });
+    expect(store.has('session')).toBe(false);
+  });
+
+  it('serializes concurrent registration restoration without duplicates', async () => {
+    const pattern = 'https://example.com/*';
+    await enableSite(pattern);
+    registered.clear();
+    registerCalls.length = 0;
+    await Promise.all([reconcileSiteRegistrations(), reconcileSiteRegistrations()]);
+    expect(registerCalls).toEqual([pattern]);
   });
 });
