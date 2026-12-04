@@ -33,3 +33,20 @@ export async function scrobbleEventId(identity: EventIdentity, createdAt: number
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode(parts.join('|')));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
+
+/** RFC 9562 UUIDv7. Keep legacy digests readable; only new occurrences use this ID. */
+export function generateOccurrenceId(now = Date.now()): string {
+  if (!Number.isSafeInteger(now) || now < 0 || now >= 2 ** 48) {
+    throw new RangeError('Invalid UUIDv7 timestamp');
+  }
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  let timestamp = now;
+  for (let i = 5; i >= 0; i--) {
+    bytes[i] = timestamp % 256;
+    timestamp = Math.floor(timestamp / 256);
+  }
+  bytes[6] = (bytes[6]! & 0x0f) | 0x70;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}

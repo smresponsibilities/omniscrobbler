@@ -44,9 +44,11 @@ export type StorageValue<K> = K extends 'settings'
         ? Record<number, number>
         : K extends `backends:${string}`
           ? Record<string, unknown>
-          : K extends 'session'
-            ? TrackerSession
-            : K extends 'queue'
+          : K extends 'sessions'
+            ? Record<string, TrackerSession>
+            : K extends 'session'
+              ? TrackerSession
+              : K extends 'queue'
               ? ScrobbleEvent[]
               : K extends 'history'
                 ? ScrobbleEvent[]

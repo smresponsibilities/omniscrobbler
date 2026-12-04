@@ -3,7 +3,8 @@ import { browser } from 'wxt/browser';
 import { onMount } from 'svelte';
 import { connectedBackends } from '../../backends';
 import { correctHistoryEntry } from '../../core/history';
-import { get, onLocalChange, set } from '../../core/storage';
+import { get, onLocalChange, update } from '../../core/storage';
+import { selectSession } from '../../core/tracker';
 import {
   cancelEvent,
   hasTakenDelivery,
@@ -24,6 +25,7 @@ import PopupView from './PopupView.svelte';
  * nothing here has to be rendered to be tested.
  */
 let session = $state<TrackerSession | null>(null);
+let activeSessionKey = $state<string | null>(null);
 let history = $state<ScrobbleEvent[]>([]);
 let queued = $state<ScrobbleEvent[]>([]);
 let queue = $state<QueueSummary>({ pending: 0, failed: 0 });
@@ -41,7 +43,10 @@ const pendingScrobbles = $derived(
 );
 
 async function refresh() {
-  session = (await get('session')) ?? null;
+  const [active] = await browser.tabs.query({ active: true, currentWindow: true });
+  const selected = selectSession((await get('sessions')) ?? {}, active?.id);
+  activeSessionKey = selected?.[0] ?? null;
+  session = selected?.[1] ?? null;
   history = (await get('history')) ?? [];
   queued = await queuedEvents();
   queue = queueSummary(queued);
@@ -120,7 +125,8 @@ async function setTracked(next: boolean) {
 
 /** Step the active session's episode or chapter and keep history in step (CS-077). */
 async function stepSession(delta: number) {
-  if (!session) return;
+  if (!session || !activeSessionKey) return;
+  const key = activeSessionKey;
   const next: TrackerSession = { ...session };
   if (next.episode !== undefined) {
     next.episode = Math.max(1, next.episode + delta);
@@ -129,18 +135,15 @@ async function stepSession(delta: number) {
   } else {
     return;
   }
-  session = next;
-  await set('session', next);
-  const match = [...history]
-    .reverse()
-    .find(
-      (entry) =>
-        entry.state.connectorId === next.connectorId &&
-        entry.state.rawTitle === next.rawTitle &&
-        (next.episode !== undefined
-          ? entry.state.episode !== undefined
-          : entry.state.chapter !== undefined),
-    );
+  await update('sessions', (current) => {
+    const sessions = current ?? {};
+    const latest = sessions[key];
+    if (!latest || latest.occurrenceId !== next.occurrenceId || latest.startedAt !== next.startedAt) {
+      return sessions;
+    }
+    return { ...sessions, [key]: { ...latest, episode: next.episode, chapter: next.chapter } };
+  });
+  const match = history.find((entry) => entry.id === next.occurrenceId);
   if (match) {
     await correctHistoryEntry(
       match.id,

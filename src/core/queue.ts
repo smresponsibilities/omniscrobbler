@@ -110,6 +110,7 @@ export async function enqueue(
   delayMs?: number,
   requireHistory = false,
   requireConfirmation = false,
+  requirePending = false,
 ): Promise<ScrobbleEvent | undefined> {
   const windowMs = delayMs ?? (await getUndoWindowMs());
   const undoUntil =
@@ -119,6 +120,7 @@ export async function enqueue(
     const history = ((await get('history')) ?? []).find((entry) => entry.id === event.id);
     if ((requireHistory && !history) || (history && isCancelledEvent(history))) return;
     if (requireConfirmation && history?.status !== 'needs-confirmation') return;
+    if (requirePending && history?.status !== 'pending') return;
     if (history && (history.status === 'sent' || hasTakenDelivery(history))) return;
     await update('queue', (current) => {
       const list = current ?? [];
@@ -201,6 +203,7 @@ async function project(event: ScrobbleEvent): Promise<void> {
       return {
         ...entry,
         ...(event.resolved ? { resolved: event.resolved } : {}),
+        ...(event.resolutionPending !== undefined ? { resolutionPending: event.resolutionPending } : {}),
         status,
         delivered,
         backendRetry,

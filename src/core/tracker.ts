@@ -1,6 +1,8 @@
-import { get, update } from './storage';
-import { scrobbleEventId } from './id';
-import { getCorrection } from './confirmation';
+import { browser } from 'wxt/browser';
+import { get, set, update, withStorageLock } from './storage';
+import { generateOccurrenceId } from './id';
+import { appendHistory } from './history';
+import { withQueueState } from './queue';
 import type { MediaState, ScrobbleEvent, TrackerSession } from '../types';
 
 export interface ScrobbleThresholds {
@@ -103,52 +105,123 @@ export async function getThresholds(): Promise<ScrobbleThresholds> {
   return resolveThresholds(settings?.thresholds);
 }
 
-/**
- * Turn one heartbeat into at most one scrobble decision, per ARCHITECTURE.md section 5.
- * The session lives in storage under `session`, never in a module variable, so an MV3
- * worker restart resumes instead of restarting.
- * Note: the five-minute abandonment rule needs no state transition here. Abandonment
- * keeps accumulated progress ("a resumed session continues rather than restarts"), which
- * is exactly what this code does for every gap; only a title or episode change ends a
- * session.
- */
-export async function trackHeartbeat(state: MediaState): Promise<ScrobbleEvent | null> {
-  const correction = await getCorrection(state.rawTitle);
-  if (correction) {
-    state = {
-      ...state,
-      ...(correction.season !== undefined ? { season: correction.season } : {}),
-      ...(correction.episode !== undefined ? { episode: correction.episode } : {}),
-      ...(correction.chapter !== undefined ? { chapter: correction.chapter } : {}),
-    };
-  }
-  const thresholds = await getThresholds();
-  // Held in an object because the storage callback runs later: a plain `let` would be narrowed by
-  // the compiler to its initial value, and TypeScript cannot see the assignment inside the closure.
-  const produced: { event: ScrobbleEvent | null } = { event: null };
-  await update('session', (current) => {
-    const next = step(current ?? undefined, state, thresholds);
-    produced.event = next.event;
-    return next.session;
-  });
+const SESSION_TTL = 24 * 60 * 60 * 1000;
 
-  const event = produced.event;
-  if (!event) return null;
-  // CS-009: the id is the digest over the captured identity, so the same completed watch
-  // collapses to one event for the rest of the UTC day and a retry is a no-op downstream.
-  // Stamped here, after the storage write, because `crypto.subtle.digest` is async and `step`
-  // is pure and synchronous.
-  event.id = await scrobbleEventId(
-    {
-      kind: event.state.kind,
-      title: event.state.rawTitle,
-      season: event.state.season,
-      episode: event.state.episode,
-      chapter: event.state.chapter,
-    },
-    event.createdAt,
-  );
-  return event;
+export function sessionKey(state: Pick<MediaState, 'url' | 'connectorId'>, tabId?: number): string {
+  let origin = state.url;
+  try {
+    origin = new URL(state.url).origin;
+  } catch {
+    // Invalid or absent URL is only tolerated by old local fixtures.
+  }
+  return `${tabId ?? 'origin'}:${origin}:${state.connectorId}`;
+}
+
+export function selectSession(
+  sessions: Record<string, TrackerSession>,
+  tabId?: number,
+): [string, TrackerSession] | undefined {
+  const recent = Object.entries(sessions).sort((a, b) => b[1].lastSeenAt - a[1].lastSeenAt);
+  return recent.find(([, session]) => tabId !== undefined && session.tabId === tabId) ?? recent[0];
+}
+
+/** Import legacy state once without guessing a tab identity. */
+export async function migrateSessions(): Promise<void> {
+  await withStorageLock('sessions', async () => {
+    const legacy = await get('session');
+    if (!legacy) return;
+    const sessions = (await get('sessions')) ?? {};
+    const key = sessionKey(legacy);
+    if (!sessions[key] && Date.now() - legacy.lastSeenAt <= SESSION_TTL) {
+      await set('sessions', { ...sessions, [key]: legacy });
+    }
+    await browser.storage.local.remove('session');
+  });
+}
+
+/**
+ * Reserve an occurrence ID durably before the completion write. History is committed
+ * before the session is marked completed. A restart reuses the reserved ID, never
+ * a title/date digest. Network work is outside both locks.
+ */
+export async function trackHeartbeat(state: MediaState, tabId?: number): Promise<ScrobbleEvent | null> {
+  await migrateSessions();
+  const thresholds = await getThresholds();
+  const key = sessionKey(state, tabId);
+  let result: ScrobbleEvent | null = null;
+  await withStorageLock('sessions', async () => {
+    const sessions = Object.fromEntries(
+      Object.entries((await get('sessions')) ?? {}).filter(
+        ([, session]) => state.capturedAt - session.lastSeenAt <= SESSION_TTL,
+      ),
+    );
+    let previous = sessions[key];
+    const legacyKey = sessionKey(state);
+    if (!previous && tabId !== undefined && sessions[legacyKey]?.tabId === undefined) {
+      const legacy = sessions[legacyKey];
+      if (legacy && sameIdentity(legacy, state)) {
+        previous = legacy;
+        delete sessions[legacyKey];
+      }
+    }
+    if (previous && state.capturedAt < previous.lastSeenAt) return;
+    if (!previous && state.paused) return;
+    const next = step(previous, state, thresholds);
+    const continuing = previous !== undefined && sameIdentity(previous, state);
+    const occurrenceId =
+      previous && (continuing || next.event)
+        ? (previous.occurrenceId ?? generateOccurrenceId(previous.startedAt))
+        : generateOccurrenceId(state.capturedAt);
+    if (next.session) {
+      next.session.occurrenceId = continuing ? occurrenceId : generateOccurrenceId(state.capturedAt);
+      next.session.tabId = tabId;
+    }
+    if (next.event) {
+      const event = { ...next.event, id: occurrenceId, resolutionPending: true };
+      // Reserve the ID on the previous session before writing history. A failed history
+      // write leaves the prior session retryable, including its observed coverage.
+      if (previous) {
+        await set('sessions', { ...sessions, [key]: { ...previous, occurrenceId, tabId } });
+      }
+      await withQueueState(async () => {
+        const existing = ((await get('history')) ?? []).find((row) => row.id === event.id);
+        if (!existing) {
+          await appendHistory(event);
+          result = event;
+        }
+      });
+    }
+    if (next.session) sessions[key] = next.session;
+    else delete sessions[key];
+    await set('sessions', sessions);
+  });
+  return result;
+}
+
+function observedPlayback(
+  previous: TrackerSession,
+  state: MediaState,
+): Pick<TrackerSession, 'watchedSeconds' | 'observedIntervals'> {
+  const intervals = [...(previous.observedIntervals ?? [])];
+  const elapsed = (state.capturedAt - previous.lastSeenAt) / 1000;
+  const duration = state.duration ?? 0;
+  const from = (previous.lastProgress ?? previous.bestProgress) * duration;
+  const to = state.progress * duration;
+  // Only plausible forward playback between adjacent active samples contributes.
+  if (!previous.lastPaused && !state.paused && elapsed > 0 && elapsed <= 30 &&
+      to > from && to - from <= elapsed * 2 + 2) {
+    intervals.push([from, to]);
+  }
+  const merged: Array<[number, number]> = [];
+  for (const interval of intervals.sort((a, b) => a[0] - b[0])) {
+    const tail = merged.at(-1);
+    if (tail && interval[0] <= tail[1]) tail[1] = Math.max(tail[1], interval[1]);
+    else merged.push([...interval]);
+  }
+  return {
+    watchedSeconds: merged.reduce((total, [a, b]) => total + b - a, 0),
+    observedIntervals: merged,
+  };
 }
 
 /**
@@ -184,7 +257,9 @@ export function step(
     previous.chapter !== undefined &&
     state.chapter !== undefined &&
     state.chapter > previous.chapter &&
-    !previous.scrobbled
+    !previous.scrobbled &&
+    previous.bestProgress >= 0.5 &&
+    state.capturedAt - previous.startedAt >= 10_000
   ) {
     const session = state.paused || state.progress <= 0 ? null : freshSession(state);
     const completed: MediaState = {
@@ -214,6 +289,9 @@ export function step(
     ...(state.chapter !== undefined ? { chapter: state.chapter } : {}),
     bestProgress: Math.max(prior.bestProgress, state.progress),
     lastSeenAt: state.capturedAt,
+    ...(!isReading && continuing ? observedPlayback(prior, state) : {}),
+    lastProgress: state.progress,
+    lastPaused: state.paused,
   };
 
   if (session.scrobbled) return { session, event: null };
@@ -222,7 +300,11 @@ export function step(
     return shouldScrobbleForReading(session, state, thresholds);
   }
 
-  if (session.bestProgress >= thresholds.videoThreshold || state.progress >= END_EPSILON) {
+  const minimumObserved = Math.min(30, (state.duration ?? 0) * 0.1);
+  if (
+    (session.watchedSeconds ?? 0) >= minimumObserved &&
+    (session.bestProgress >= thresholds.videoThreshold || state.progress >= END_EPSILON)
+  ) {
     session.scrobbled = true;
     return { session, event: makeEvent(session, state) };
   }
@@ -247,7 +329,7 @@ function shouldScrobbleForReading(
     return { session, event: makeEvent(session, state) };
   }
 
-  if (reachedEnd) {
+  if (reachedEnd && dwell >= thresholds.readingDwellSeconds * 1000) {
     session.scrobbled = true;
     return { session, event: makeEvent(session, state) };
   }
@@ -282,13 +364,17 @@ function freshSession(state: MediaState): TrackerSession {
     startedAt: state.capturedAt,
     lastSeenAt: state.capturedAt,
     scrobbled: false,
+    lastProgress: state.progress,
+    lastPaused: state.paused,
+    watchedSeconds: 0,
+    observedIntervals: [],
   };
 }
 
 function makeEvent(session: TrackerSession, state: MediaState): ScrobbleEvent {
   const createdAt = state.capturedAt;
   return {
-    // Filled in by `trackHeartbeat` from the CS-009 digest; `step` is pure and cannot await it.
+    // The durable capture path assigns the reserved UUIDv7; step stays pure.
     id: '',
     state,
     status: 'pending',
