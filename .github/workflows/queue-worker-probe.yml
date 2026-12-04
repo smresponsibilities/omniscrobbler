@@ -83,16 +83,19 @@ jobs:
               await page.goto('chrome-extension://' + id + '/queue-worker-probe.html');
               await page.waitForFunction(() => !!window.probe);
               const cdp = await ctx.newCDPSession(page);
-              await cdp.send('ServiceWorker.enable');
               const state = () => page.evaluate(() => chrome.storage.local.get(['queue','history']));
               const sync = () => page.evaluate(() => { void chrome.runtime.sendMessage({ type: 'sync-now' }).catch(() => {}); });
               const kill = async () => {
-                const active = ctx.serviceWorkers();
-                assert(active.length > 0, 'No worker to terminate');
-                const stopped = Promise.all(active.map(w => new Promise(resolve => w.once('close', resolve))));
-                await cdp.send('ServiceWorker.stopAllWorkers');
-                await Promise.race([stopped, sleep(5000).then(() => { throw Error('worker close not observed'); })]);
-                console.log('Observed actual worker termination');
+                // Playwright may retain its Worker object across MV3 suspension.
+                // Close the exact Chromium target and require its disappearance.
+                const targets = async () => (await cdp.send('Target.getTargets')).targetInfos;
+                const active = (await targets()).filter(t => t.type === 'service_worker' && t.url === worker.url());
+                assert.equal(active.length, 1, 'Expected exactly one extension worker target');
+                const targetId = active[0].targetId;
+                const closed = await cdp.send('Target.closeTarget', { targetId });
+                assert.equal(closed.success, true, 'Chromium refused worker target closure');
+                await poll(async () => !(await targets()).some(t => t.targetId === targetId), 'worker target disappeared', 10000);
+                console.log('Observed actual worker termination: ' + targetId);
               };
               const event = (id) => ({ id, status: 'queued', attempts: 0, delivered: {}, destinationIds: ['webhook'],
                 createdAt: Date.now(), state: { connectorId: 'fixture', kind: 'movie', rawTitle: id,
