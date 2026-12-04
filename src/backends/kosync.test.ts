@@ -210,3 +210,70 @@ describe('DEF-022 KOReader contract-shape verification (mocked transport)', () =
     expect(transport).not.toHaveBeenCalled();
   });
 });
+
+describe('DEF-022 KOSync fail-closed contract-shape verification (mocked transport)', () => {
+  it.each(['timeout', 'network', '429', '503'])(
+    'aborts before mutation on preflight %s',
+    async (failure) => {
+      store.clear();
+      store.set(KOSYNC_CONFIG_KEY, {
+        url: 'https://sync.koreader.rocks',
+        username: 'fixture',
+        userkey: '0123456789abcdef0123456789abcdef',
+        documentMappings: {
+          'https://example.com/books/three-body-problem': {
+            digest: '0123456789abcdef0123456789abcdef',
+            positions: { 'chapter:14': '56' },
+          },
+        },
+      });
+      const transport = vi.fn(async (_url: string | URL, _init?: RequestInit) => {
+        if (failure === 'timeout') throw new DOMException('Fixture deadline', 'AbortError');
+        if (failure === 'network') throw new TypeError('Fixture network failure');
+        return new Response('{}', {
+          status: Number(failure),
+          headers: { 'Retry-After': '120' },
+        });
+      });
+      const result = await createKOSync({ fetchImpl: transport })
+        .scrobble(fakeEvent())
+        .catch((error: unknown) => error);
+      expect(transport).toHaveBeenCalledTimes(1);
+      expect(transport.mock.calls[0]?.[1]?.method ?? 'GET').toBe('GET');
+      if (failure === '429') {
+        expect(result).toMatchObject({ status: 429, retryAfter: 120 });
+      } else {
+        expect(result).toMatchObject({ name: 'BeforeMediaMutationError' });
+      }
+    },
+  );
+});
+
+describe('DEF-022 KOSync absent remote progress (contract-shape verification)', () => {
+  it.each([404, 200])('allows a PUT after absent-document HTTP %i', async (status) => {
+    store.clear();
+    store.set(KOSYNC_CONFIG_KEY, {
+      url: 'https://sync.koreader.rocks',
+      username: 'fixture',
+      userkey: '0123456789abcdef0123456789abcdef',
+      documentMappings: {
+        'https://example.com/books/three-body-problem': {
+          digest: '0123456789abcdef0123456789abcdef',
+          positions: { 'chapter:14': '56' },
+        },
+      },
+    });
+    const transport = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') return new Response('{}', { status: 200 });
+      return new Response('{}', { status });
+    });
+    await createKOSync({ fetchImpl: transport }).scrobble(fakeEvent());
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(transport.mock.calls[0]?.[1]?.method ?? 'GET').toBe('GET');
+    expect(transport.mock.calls[1]?.[1]?.method).toBe('PUT');
+    expect(JSON.parse(String(transport.mock.calls[1]?.[1]?.body))).toMatchObject({
+      document: '0123456789abcdef0123456789abcdef',
+      progress: '56',
+    });
+  });
+});

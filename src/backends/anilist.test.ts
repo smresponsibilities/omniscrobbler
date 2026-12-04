@@ -323,3 +323,33 @@ describe('DEF-022 AniList contract-shape verification (mocked transport)', () =>
     expect(deps.calls).toHaveLength(0);
   });
 });
+
+describe('DEF-022 AniList fail-closed contract-shape verification (mocked transport)', () => {
+  it.each(['timeout', 'network', '429', '503'])(
+    'aborts before mutation on preflight %s',
+    async (failure) => {
+      store.clear();
+      store.set('backends:anilist', { accessToken: 'fixture' });
+      const transport = vi.fn(async (_url: string | URL, _init?: RequestInit) => {
+        if (failure === 'timeout') throw new DOMException('Fixture deadline', 'AbortError');
+        if (failure === 'network') throw new TypeError('Fixture network failure');
+        return new Response('{}', {
+          status: Number(failure),
+          headers: { 'Retry-After': '120' },
+        });
+      });
+      const result = await createAnilist({ fetchImpl: transport })
+        .scrobble(event(21, 3))
+        .catch((error: unknown) => error);
+      expect(transport).toHaveBeenCalledTimes(1);
+      const body = JSON.parse(String(transport.mock.calls[0]?.[1]?.body));
+      expect(body.query).toContain('mediaListEntry');
+      expect(body.query).not.toContain('SaveMediaListEntry');
+      if (failure === '429') {
+        expect(result).toMatchObject({ status: 429, retryAfter: 120 });
+      } else {
+        expect(result).toMatchObject({ name: 'BeforeMediaMutationError' });
+      }
+    },
+  );
+});

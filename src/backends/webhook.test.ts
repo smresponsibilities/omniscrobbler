@@ -192,3 +192,25 @@ describe('DEF-022 webhook contract-shape verification (mocked transport)', () =>
     });
   });
 });
+
+describe('DEF-022 webhook HTTP-date throttling (contract-shape verification)', () => {
+  it('propagates an HTTP-date Retry-After as seconds', async () => {
+    store.set('backends:webhook', { url: 'https://example.com/hook' });
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const transport = vi.fn(
+        async () =>
+          new Response('{}', {
+            status: 429,
+            headers: { 'Retry-After': new Date(now + 120_000).toUTCString() },
+          }),
+      );
+      await expect(
+        createWebhook({ fetchImpl: transport }).scrobble(makeEvent('evt-date-throttle')),
+      ).rejects.toMatchObject({ status: 429, retryAfter: 120 });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});

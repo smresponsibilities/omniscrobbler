@@ -26,3 +26,7 @@ AccountRows must choose latest per-backend outcome by known timestamps, not arra
 ## Release limits
 
 No live provider verification, OAuth registrations, or sandbox traces obtained. NeoDB new sign-in must stay disabled until server-side PKCE is confirmed. MAL remains provisional from PR A. No full E1/E2 certification.
+
+## Expanded red-first matrix (2026-12-04)
+
+Add explicit timeout, network, 429 and 503 preflight cases for AniList, Hardcover and KOSync; absent KOSync documents (404 and 200 empty object); queue-level retry vs uncertain and terminal capacity outcomes; independent successful form closure and HTTP-date webhook Retry-After. These are mocked contract-shape checks, not authenticated provider acceptance. Preserve the original baseline tests. A new exact-head log review is required before production changes. Hardcover capacity is terminal without credential loss; no automatic replay. NeoDB new OAuth remains disabled until server-side PKCE is verified.

@@ -107,13 +107,18 @@ jobs:
                 await poll(async () => !(await entry.getByRole('button', { name: 'Connecting…' }).count()), 'form remained busy');
                 assert.equal(await page.evaluate(async () => Boolean((await chrome.storage.local.get('backends:kosync'))['backends:kosync'])), false);
               });
-              await scenario('Webhook failed test is not OK and success closes form', async page => {
+              await scenario('Webhook failed test is not OK', async page => {
                 const entry = row(page, 'Webhook');
                 await connect(entry);
                 await entry.getByLabel('Webhook URL').fill('https://example.com/hook');
                 await entry.getByRole('button', { name: 'Test webhook' }).click();
                 await entry.getByText('HTTP 500', { exact: true }).waitFor();
                 assert.equal(await entry.getByText(/✓/).count(), 0);
+              });
+              await scenario('Successful Webhook connection closes form', async page => {
+                const entry = row(page, 'Webhook');
+                await connect(entry);
+                await entry.getByLabel('Webhook URL').fill('https://example.com/hook');
                 await page.evaluate(() => { globalThis.__providerB.status = 200; });
                 await entry.getByRole('button', { name: 'Test webhook' }).click();
                 await entry.getByText(/200 OK/).waitFor();
