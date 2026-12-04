@@ -1,50 +1,100 @@
 <script lang="ts">
-import {
-  exportStore,
-  importStore,
-  MAX_IMPORT_BYTES,
-  toCsv,
-  type BackupFile,
-} from '../../core/backup';
-import { get } from '../../core/storage';
+import { importStore, MAX_IMPORT_BYTES, type BackupFile } from '../../core/backup';
+import { applicationLedgerDatabase } from '../../core/ledger/runtime';
+import { exportHistory } from '../../core/export/streaming';
+import { exportBackupParts } from '../../core/export/backup-parts';
+import { LocalExportStage, type StagedPart } from '../../core/export/local-stage';
+import type { StreamFormat } from '../../core/export/streaming-contract';
 
 let status = $state('');
 let error = $state('');
 let busy = $state(false);
+let parts = $state<readonly StagedPart[]>([]);
+let stage: LocalExportStage | undefined;
+let controller = $state.raw<AbortController>();
+let disposed = false;
 
-async function downloadBackup() {
+async function releaseStage() {
+  const previous = stage;
+  stage = undefined;
+  parts = [];
+  await previous?.abort();
+}
+
+async function startExport(format: StreamFormat | 'backup') {
+  if (busy || disposed) return;
   error = '';
+  status = '';
   busy = true;
+  const next = new AbortController();
+  controller = next;
+  let current: LocalExportStage | undefined;
   try {
-    const backup = await exportStore();
-    download(
-      new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }),
-      `omniscrobbler-backup-${new Date().toISOString().slice(0, 10)}.json`,
-    );
-    // The backup holds the raw storage keys, so the count has to come out of the store. The
-    // previous `backup.history` never existed and the message always claimed zero entries.
-    const entries = backup.store.history;
-    status = `Exported ${Array.isArray(entries) ? entries.length : 0} entries. Skipped malformed records: ${backup.skippedRecords ?? 0}.`;
+    await releaseStage();
+    const database = await applicationLedgerDatabase();
+    next.signal.throwIfAborted();
+    const date = new Date().toISOString().slice(0, 10);
+    const archive = format === 'backup';
+    const filename = archive ? 'omniscrobbler-backup-' + date : 'scrobbles-' + date + '.' + format;
+    const mime = format === 'csv' ? 'text/csv' : 'application/json';
+    current = new LocalExportStage(filename, mime, next.signal, archive);
+    stage = current;
+    const manifest = archive
+      ? await exportBackupParts(database, current, next.signal)
+      : await exportHistory(database, format, current, { signal: next.signal });
+    next.signal.throwIfAborted();
+    if (disposed) {
+      await current.abort();
+      return;
+    }
+    parts = current.list();
+    status = `Exported ${manifest.occurrenceCount} entries. Skipped malformed records: ${manifest.skippedMalformed}. Schema: ${manifest.schemaVersion}.`;
+    if (parts.length === 1) {
+      const part = parts[0];
+      if (part) {
+        const blob = await current.part(part.index);
+        next.signal.throwIfAborted();
+        download(blob, part.filename);
+      }
+    }
   } catch (cause) {
-    error = cause instanceof Error ? cause.message : String(cause);
+    if (current) {
+      try {
+        await current.abort();
+      } catch (cleanupError) {
+        error = String(cleanupError);
+      }
+    }
+    if (stage === current) {
+      stage = undefined;
+      parts = [];
+    }
+    if (!disposed) {
+      if (next.signal.aborted) status = 'Export cancelled. No completed export was published.';
+      else error = cause instanceof Error ? cause.message : String(cause);
+    }
   } finally {
-    busy = false;
+    if (controller === next) {
+      controller = undefined;
+      busy = false;
+    }
   }
 }
 
-/** Spreadsheet-shaped export of the local log, alongside the full JSON envelope. */
-async function downloadCsv() {
-  error = '';
-  busy = true;
+async function downloadPart(part: StagedPart) {
   try {
-    const events = (await get('history')) ?? [];
-    download(new Blob([toCsv(events)], { type: 'text/csv' }), 'scrobbles.csv');
-    status = `Exported ${events.length} entries as CSV.`;
+    const current = stage;
+    if (!current) throw new Error('Export no longer available');
+    const blob = await current.part(part.index);
+    if (stage !== current || disposed) return;
+    download(blob, part.filename);
   } catch (cause) {
     error = cause instanceof Error ? cause.message : String(cause);
-  } finally {
-    busy = false;
   }
+}
+
+function downloadManifest() {
+  if (stage) download(stage.manifestFile(), 'omniscrobbler-export-manifest.json');
 }
 
 function download(blob: Blob, filename: string): void {
@@ -73,7 +123,7 @@ async function uploadBackup(file: File) {
   }
 }
 
-import { onMount } from 'svelte';
+import { onMount, onDestroy } from 'svelte';
 import {
   clearLogs,
   exportLogs,
@@ -83,6 +133,12 @@ import {
 } from '../../core/logger';
 
 let logConfig = $state<LogConfig>({ enabled: false, level: 'info', logUrls: false });
+
+onDestroy(() => {
+  disposed = true;
+  controller?.abort();
+  void releaseStage().catch(() => {});
+});
 
 onMount(() => {
   void getLogConfig().then((cfg) => {
@@ -120,19 +176,32 @@ async function clearDebugLogs() {
 
 <section class="card">
   <h2>Backup</h2>
-  <p class="muted">JSON exports include history, not credentials or settings.</p>
+  <p class="muted">JSON and CSV history exports contain no credentials or settings.</p>
   <p class="muted">Imports merge by id and never queue delivery. Reconnect accounts separately.</p>
   <p class="muted">URLs keep only reviewed media IDs; titles and paths may still be private.</p>
   <p class="muted">Keep your archive. The ledger does not silently evict old history.</p>
   <p class="muted">
-    JSON and CSV exports currently support up to 25,000 records. Larger complete exports are blocked
-    rather than silently truncated; all records remain in History. Streaming archives will be
-    supported in a later release.
+    Exports read all history in bounded pages. Large history exports are split into ordered byte
+    parts; download the manifest and join the parts in order before opening the JSON, NDJSON or CSV.
+    Backup parts are independently importable JSON files. Import each backup part separately.
   </p>
 
   <div class="actions">
-    <button class="primary" disabled={busy} onclick={downloadBackup}>Export as JSON</button>
-    <button class="ghost" disabled={busy} onclick={downloadCsv}>Export history as CSV</button>
+    <button class="primary" disabled={busy} onclick={() => startExport('backup')}>
+      Export restorable backup
+    </button>
+    <button class="ghost" disabled={busy} onclick={() => startExport('json')}>
+      Export as JSON
+    </button>
+    <button class="ghost" disabled={busy} onclick={() => startExport('ndjson')}>
+      Export as NDJSON
+    </button>
+    <button class="ghost" disabled={busy} onclick={() => startExport('csv')}>
+      Export history as CSV
+    </button>
+    {#if busy && controller}
+      <button class="ghost" onclick={() => controller?.abort()}>Cancel export</button>
+    {/if}
     <label class="import">
       <input
         type="file"
@@ -150,6 +219,14 @@ async function clearDebugLogs() {
 
   {#if status}
     <p class="alert" role="status">{status}</p>
+  {/if}
+  {#if parts.length && !busy}
+    <div class="actions">
+      <button class="ghost" onclick={downloadManifest}>Download manifest</button>
+      {#each parts as part (part.index)}
+        <button class="ghost" onclick={() => downloadPart(part)}>{part.filename}</button>
+      {/each}
+    </div>
   {/if}
   {#if error}
     <p class="alert danger" role="alert">{error}</p>

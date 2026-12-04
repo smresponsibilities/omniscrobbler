@@ -1,6 +1,7 @@
 """Real Firefox temporary add-on smoke and local capture (no provider network)."""
 import json
 import os
+import tempfile
 from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -12,6 +13,7 @@ ADDON = "omniscrobbler@shivammahajan.com"
 UUID = "7ecfca80-529c-41f9-a21e-305a1718f052"
 ORIGIN = "http://127.0.0.1:18765"
 PATTERN = "http://127.0.0.1/*"
+download_dir = tempfile.TemporaryDirectory(prefix='cs101-firefox-')
 options = Options()
 options.add_argument("-headless")
 options.set_preference("extensions.webextensions.uuids", json.dumps({ADDON: UUID}))
@@ -22,6 +24,12 @@ options.set_preference("network.proxy.ssl", "127.0.0.1")
 options.set_preference("network.proxy.ssl_port", 1)
 options.set_preference("network.proxy.no_proxies_on", "127.0.0.1, localhost")
 options.set_preference("media.autoplay.default", 0)
+options.set_preference("browser.download.folderList", 2)
+options.set_preference("browser.download.dir", download_dir.name)
+options.set_preference("browser.download.useDownloadDir", True)
+options.set_preference("browser.helperApps.neverAsk.saveToDisk", "application/json,application/octet-stream,text/csv")
+options.set_preference("browser.download.alwaysOpenPanel", False)
+options.set_preference("browser.download.always_ask_before_handling_new_types", False)
 if os.environ.get("FIREFOX_BINARY"):
     options.binary_location = os.environ["FIREFOX_BINARY"]
 service = Service(service_args=["--allow-system-access"], log_output="geckodriver-e2.log")
@@ -103,5 +111,39 @@ try:
     assert len([row for row in snapshot()["events"] if row["id"] == rows[0]["id"]]) == 1
     print("PASS FIREFOX actual local media capture, durable checkpoint, History render/reload", flush=True)
     print("E2 FIREFOX SUMMARY 2/2; native prompt and provider-consent delivery not certified", flush=True)
+    # CS-101: real file download and Stats view, not a mocked DOM anchor.
+    driver.switch_to.window(media)
+    driver.close()
+    driver.switch_to.window(history)
+    driver.get(base + "/options.html#preferences")
+    driver.set_script_timeout(120)
+    total = script("return await " + Path("tests/browser/cs101-seed.js").read_text())
+    assert total > 25000
+    export_button = wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Export as JSON']"))
+    export_button.click()
+    wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Cancel export']")).click()
+    wait.until(lambda d: "Export cancelled. No completed export was published." in d.find_element(By.TAG_NAME, "body").text)
+    assert not list(Path(download_dir.name).glob("scrobbles-*.json"))
+    driver.find_element(By.XPATH, "//button[normalize-space()='Export as JSON']").click()
+    def completed_download(_driver):
+        files = list(Path(download_dir.name).glob("scrobbles-*.json"))
+        if len(files) != 1 or list(Path(download_dir.name).glob("*.part")):
+            return False
+        try:
+            content = files[0].read_text(encoding="utf-8")
+            data = json.loads(content)
+            return (content, data)
+        except (ValueError, OSError):
+            return False
+    content, archive = WebDriverWait(driver, 180).until(completed_download)
+    assert archive["manifest"]["occurrenceCount"] == total
+    assert len(archive["occurrences"]) == total
+    assert sum(row["id"].startswith("cs101-") for row in archive["occurrences"]) == 25001
+    assert "PRIVATE_QUERY" not in content and "PRIVATE_FRAGMENT" not in content
+    driver.get(base + "/options.html#stats")
+    WebDriverWait(driver, 180).until(lambda d: d.find_elements(By.CSS_SELECTOR, ".tiles .value")[0].text == str(total))
+    assert driver.find_elements(By.CSS_SELECTOR, ".tiles .value")[2].text == "25001"
+    print("PASS CS-101 FIREFOX real export download, cancellation and exact Stats total", total, flush=True)
 finally:
     driver.quit()
+    download_dir.cleanup()

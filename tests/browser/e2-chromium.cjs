@@ -581,6 +581,45 @@ async function main() {
       'PASS E2-02 real permissions.remove/onRemoved, unregister, session prune and denied subsequent capture',
     );
     console.log('E2 CHROMIUM SUMMARY 5/5; native grant dialog remains manual');
+    // CS-101: use actual options UI, native IDB, and a real browser download.
+    const exportPage = await ctx.newPage();
+    await exportPage.goto(url + '/options.html#preferences');
+    const seed = await fs.readFile(path.join(__dirname, 'cs101-seed.js'), 'utf8');
+    const total = await exportPage.evaluate(seed);
+    assert(total > 25000);
+    const exportButton = exportPage.getByRole('button', { name: 'Export as JSON', exact: true });
+    let cancelledDownloads = 0;
+    const countDownload = () => cancelledDownloads++;
+    exportPage.on('download', countDownload);
+    await exportButton.click();
+    await exportPage.getByRole('button', { name: 'Cancel export', exact: true }).click();
+    await exportPage.getByText('Export cancelled. No completed export was published.').waitFor();
+    assert.equal(await exportPage.getByRole('button', { name: 'Download manifest' }).count(), 0);
+    exportPage.off('download', countDownload);
+    assert.equal(cancelledDownloads, 0);
+    const downloading = exportPage.waitForEvent('download', { timeout: 180000 });
+    await exportButton.click();
+    const downloaded = await downloading;
+    const content = await fs.readFile(await downloaded.path(), 'utf8');
+    const archive = JSON.parse(content);
+    assert.equal(archive.manifest.occurrenceCount, total);
+    assert.equal(archive.occurrences.length, total);
+    assert.equal(archive.occurrences.filter((row) => row.id.startsWith('cs101-')).length, 25001);
+    assert(!content.includes('PRIVATE_QUERY'));
+    assert(!content.includes('PRIVATE_FRAGMENT'));
+    await exportPage.goto(url + '/options.html#stats');
+    await until(
+      'CS-101 exact Stats total',
+      async () => (await exportPage.locator('.tiles .value').first().textContent()) === String(total),
+      180000,
+    );
+    assert.equal(await exportPage.locator('.tiles .value').nth(2).textContent(), '25001');
+    await exportPage.close();
+    console.log(
+      'PASS CS-101 CHROMIUM real export download, cancellation and exact Stats total',
+      total,
+    );
+
   } catch (error) {
     await diagnose(app, fixture).catch((failure) =>
       console.log('E2 DIAGNOSTIC FAILED', String(failure)),

@@ -58,6 +58,13 @@ export async function applicationLedger(): Promise<Ledger> {
   return ledger;
 }
 
+/** Streaming readers share the same committed migration fence as other ledger consumers. */
+export async function applicationLedgerDatabase(): Promise<LedgerDatabase> {
+  await applicationLedger();
+  if (!database) throw new Error('Ledger database unavailable');
+  return database;
+}
+
 /** Bounded compatibility snapshot only for legacy archive consumers. No silent truncation. */
 export async function historySnapshot(
   ledger: Ledger,

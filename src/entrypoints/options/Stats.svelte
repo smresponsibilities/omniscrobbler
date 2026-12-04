@@ -1,11 +1,14 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import { get, onLocalChange } from '../../core/storage';
-import { applicationLedger, HISTORY_SNAPSHOT_LIMIT, usesLedger } from '../../core/ledger/runtime';
+import { applicationLedgerDatabase, usesLedger } from '../../core/ledger/runtime';
+import { analyzeHistory } from '../../core/export/streaming';
+import type { StreamingAnalytics } from '../../core/export/streaming-contract';
 import type { ScrobbleEvent } from '../../types';
 import {
   barHeights,
   comparePeriods,
+  colorForCount,
   dailyCounts,
   monthlyCounts,
   topTitles,
@@ -21,11 +24,25 @@ let total = $state(0);
 let error = $state('');
 let revision = 0;
 let disposed = false;
+let analysis = $state<StreamingAnalytics>();
+let controller: AbortController | undefined;
 
-const weekly = $derived(weeklyCounts(events, WEEK_BARS));
-const monthly = $derived(monthlyCounts(events, MONTH_BARS));
-const top = $derived(topTitles(events, 8));
-const daily = $derived(dailyCounts(events, HEATMAP_DAYS));
+const weekly = $derived(
+  analysis
+    ? analysis.weekly.map(({ key, count }) => ({ weekStart: key, count }))
+    : weeklyCounts(events, WEEK_BARS),
+);
+const monthly = $derived(
+  analysis
+    ? analysis.monthly.map(({ key, count }) => ({ month: key, count }))
+    : monthlyCounts(events, MONTH_BARS),
+);
+const top = $derived(analysis?.topTitles ?? topTitles(events, 8));
+const daily = $derived(
+  analysis
+    ? analysis.daily.map(({ key, count }) => ({ date: key, count, fill: colorForCount(count) }))
+    : dailyCounts(events, HEATMAP_DAYS),
+);
 
 // Bars scale to the busiest bucket, so a quiet month still shows its shape.
 const weeklyBars = $derived(
@@ -66,13 +83,28 @@ const busiestDay = $derived(
 
 async function refresh() {
   const current = ++revision;
+  controller?.abort();
+  const next = new AbortController();
+  controller = next;
   try {
-    const sample = usesLedger()
-      ? await (await applicationLedger()).statisticsSample(HISTORY_SNAPSHOT_LIMIT)
-      : await get('history').then((rows) => ({ events: rows ?? [], total: rows?.length ?? 0 }));
-    if (disposed || current !== revision) return;
-    events = sample.events;
-    total = sample.total;
+    if (usesLedger()) {
+      const result = await analyzeHistory(await applicationLedgerDatabase(), {
+        asOf: Date.now(),
+        days: HEATMAP_DAYS,
+        weeks: WEEK_BARS,
+        months: MONTH_BARS,
+        topLimit: 8,
+        signal: next.signal,
+      });
+      if (disposed || current !== revision) return;
+      analysis = result;
+      total = result.totalOccurrences;
+    } else {
+      const rows = (await get('history')) ?? [];
+      if (disposed || current !== revision) return;
+      events = rows;
+      total = rows.length;
+    }
     error = '';
   } catch (cause) {
     if (!disposed && current === revision) {
@@ -89,6 +121,7 @@ onMount(() => {
   );
   return () => {
     disposed = true;
+    controller?.abort();
     revision++;
     unsubscribe();
   };
@@ -100,10 +133,9 @@ onMount(() => {
   {#if error}
     <p class="alert danger" role="alert">Unable to refresh statistics: {error}</p>
   {/if}
-  {#if total > events.length}
+  {#if analysis?.skippedMalformed}
     <p class="alert" role="status">
-      Statistics use only the newest 25,000 of {total.toLocaleString()} records. Charts and top titles
-      are partial. All records remain available in History.
+      Skipped malformed records: {analysis.skippedMalformed}. History remains unchanged.
     </p>
   {/if}
   <div class="tiles">
@@ -132,7 +164,34 @@ onMount(() => {
     </div>
   </div>
 
-  {#if events.length === 0}
+  {#if analysis}
+    <p class="muted">
+      Active records: {analysis.activeOccurrences} · Current streak: {analysis.currentStreak} days ·
+      Longest streak: {analysis.longestStreak} days
+    </p>
+    <h3>Media kinds</h3>
+    <ul>
+      {#each Object.entries(analysis.byKind) as [kind, count] (kind)}
+        <li><span>{kind}</span><span>{count}</span></li>
+      {/each}
+    </ul>
+    {#if Object.keys(analysis.byDestination).length}
+      <h3>Delivery outcomes</h3>
+      <ul>
+        {#each Object.entries(analysis.byDestination) as [destination, counts] (destination)}
+          <li>
+            <span>{destination}</span>
+            <span class="muted">
+              {counts.delivered} delivered · {counts.uncertain} uncertain · {counts.failed} failed ·
+              {counts.pending} pending
+            </span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {/if}
+
+  {#if total === 0}
     <p class="empty">Nothing scrobbled yet; this fills in as you watch and read.</p>
   {:else}
     <h3>Last {WEEK_BARS} weeks</h3>

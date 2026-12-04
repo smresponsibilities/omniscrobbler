@@ -55,6 +55,8 @@ export type StreamRecord =
 /** Sink stages bytes locally; commit is the only publication boundary. */
 export interface ExportSink {
   write(chunk: Uint8Array): Promise<void>;
+  /** Flush staged bytes before the final ledger revision check. */
+  prepare?(): Promise<void>;
   commit(manifest: StreamManifest): Promise<void>;
   abort(): Promise<void>;
 }

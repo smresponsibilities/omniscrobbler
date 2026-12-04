@@ -148,7 +148,7 @@ function portableResolution(value: unknown): ResolvedMedia | undefined {
   return resolved;
 }
 
-function portableEvent(value: unknown): ScrobbleEvent | undefined {
+export function portableEvent(value: unknown): ScrobbleEvent | undefined {
   if (!isRecord(value) || !textField(value.id, 256) || !timestamp(value.createdAt)) {
     return undefined;
   }

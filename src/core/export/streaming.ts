@@ -1,12 +1,10 @@
 import type {
-  AnalyticsOptions,
   ExportSink,
   PortableOccurrence,
   StreamFormat,
   StreamManifest,
   StreamOptions,
   StreamRecord,
-  StreamingAnalytics,
 } from './streaming-contract';
 import type { LedgerDatabase } from '../ledger/database';
 import { scanHistory, selection, streamRevision } from './reader';
@@ -90,6 +88,8 @@ export async function exportHistory(
   };
   try {
     if (!['ndjson', 'json', 'csv'].includes(format)) throw new Error('Unknown export format');
+    options.signal?.throwIfAborted();
+    const revision = await streamRevision(database);
     for await (const record of streamOccurrences(database, options)) {
       if (!started) {
         if (format === 'json') await write('{"occurrences":[');
@@ -108,6 +108,10 @@ export async function exportHistory(
       if (format === 'json') await write('],"manifest":' + JSON.stringify(manifest) + '}');
     }
     if (!manifest) throw new Error('Missing terminal export manifest');
+    await sink.prepare?.();
+    options.signal?.throwIfAborted();
+    if ((await streamRevision(database)) !== revision)
+      throw new Error('History changed before publication');
     options.signal?.throwIfAborted();
     await sink.commit(manifest);
     return manifest;
@@ -117,9 +121,4 @@ export async function exportHistory(
   }
 }
 
-export async function analyzeHistory(
-  _database: LedgerDatabase,
-  _options: AnalyticsOptions,
-): Promise<StreamingAnalytics> {
-  throw new Error('CS-101 Slice 2: streaming analytics not implemented');
-}
+export { analyzeHistory } from './analytics';

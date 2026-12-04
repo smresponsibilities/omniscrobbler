@@ -19,7 +19,7 @@ export interface StreamSelection {
 }
 
 export type ScanRecord =
-  | { kind: 'occurrence'; value: PortableOccurrence; active: boolean }
+  | { kind: 'occurrence'; value: PortableOccurrence; active: boolean; source: ScrobbleEvent }
   | { kind: 'malformed' };
 
 interface Page {
@@ -67,9 +67,7 @@ export function safeText(value: string): string {
   for (const character of value) {
     const code = character.codePointAt(0) ?? 0;
     const invalid =
-      (code >= 55296 && code <= 57343) ||
-      (code >= 64976 && code <= 65007) ||
-      code % 65536 >= 65534;
+      (code >= 55296 && code <= 57343) || (code >= 64976 && code <= 65007) || code % 65536 >= 65534;
     result += invalid ? String.fromCharCode(65533) : character;
   }
   return result;
@@ -321,6 +319,7 @@ function readPage(
                           kind: 'occurrence',
                           value,
                           active: eligibleActivity(event),
+                          source: event,
                         });
                     }
                     next();
