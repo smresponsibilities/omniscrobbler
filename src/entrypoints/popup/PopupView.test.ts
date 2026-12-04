@@ -167,7 +167,7 @@ describe('popup, delivery health', () => {
   it('reports a failed delivery as a problem the user can act on', () => {
     const body = popup({ queue: { pending: 0, failed: 2 } });
 
-    expect(body).toContain('2 events gave up');
+    expect(body).toContain('2 events need attention');
   });
 
   it('counts down the events still waiting', () => {

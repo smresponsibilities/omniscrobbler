@@ -90,7 +90,7 @@ describe('CS-094 durable delivery', () => {
   });
 
   it('turns an orphan claim into uncertainty even with no connected backend', async () => {
-    seed(event('one', { delivered: { a: 'inflight' } } as unknown as Partial<ScrobbleEvent>));
+    seed(event('one', { delivered: { a: 'inflight' } }));
     const a = backend('a');
     await drain([], NOW);
     expect(await queued()).toMatchObject({ status: 'failed', delivered: { a: 'uncertain' } });
@@ -179,7 +179,7 @@ describe('CS-094 durable delivery', () => {
     expect(await retryEvent('one')).toBe(false);
     store.set('history', [event('one', { status: 'failed', lastError: CANCELLED_ERROR })]);
     expect(await retryEvent('one')).toBe(false);
-    seed(event('one', { delivered: { a: 'inflight' } } as unknown as Partial<ScrobbleEvent>));
+    seed(event('one', { delivered: { a: 'inflight' } }));
     expect(await retryEvent('one')).toBe(false);
   });
 
@@ -245,7 +245,7 @@ describe('CS-094 undo and deletion', () => {
   });
 
   it('exports orphan claims as inactive uncertainty, never a live queue', async () => {
-    seed(event('one', { delivered: { a: 'inflight', b: 'ok' } } as unknown as Partial<ScrobbleEvent>));
+    seed(event('one', { delivered: { a: 'inflight', b: 'ok' } }));
     const backup = await exportStore();
     expect(backup.store.history).toEqual([expect.objectContaining({ delivered: { a: 'uncertain', b: 'ok' } })]);
     expect(JSON.stringify(backup)).not.toContain('inflight');
@@ -253,5 +253,39 @@ describe('CS-094 undo and deletion', () => {
     await importStore(backup);
     expect(await get('queue')).toBeUndefined();
     expect(queueSummary((await get('history')) ?? [])).toMatchObject({ uncertain: 1 });
+  });
+});
+
+describe('CS-094 additional state boundaries', () => {
+  it('requires explicit duplicate-risk acknowledgement before retrying uncertainty', async () => {
+    seed(event('one', { status: 'failed', delivered: { a: 'ok', b: 'uncertain' } }));
+    expect(await retryEvent('one')).toBe(false);
+    expect(await retryEvent('one', { acknowledgeUncertain: true })).toBe(true);
+    const a = backend('a'), b = backend('b');
+    await drain([a.adapter, b.adapter], NOW);
+    expect(a.send).not.toHaveBeenCalled();
+    expect(b.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('distinguishes explicit auth failure from generic 403 and permanent payload errors', async () => {
+    seed(event());
+    const a = backend('a'), b = backend('b');
+    a.send.mockRejectedValueOnce(new HttpError(403, 'revoked', undefined, { authFailed: true }));
+    b.send.mockRejectedValueOnce(new HttpError(422, 'invalid payload'));
+    await drain([a.adapter, b.adapter], NOW);
+    expect(a.disconnect).toHaveBeenCalledTimes(1);
+    expect(b.disconnect).not.toHaveBeenCalled();
+    expect(await history()).toMatchObject({ status: 'failed', delivered: { a: 'failed', b: 'failed' } });
+  });
+
+  it('retains an intended failed destination through explicit retry while disconnected', async () => {
+    seed(event('one', { status: 'failed', destinationIds: ['a', 'b'], delivered: { a: 'ok', b: 'failed' } }));
+    expect(await retryEvent('one')).toBe(true);
+    const a = backend('a'), b = backend('b');
+    await drain([a.adapter], NOW);
+    expect(await queued()).toMatchObject({ status: 'queued', destinationIds: ['a', 'b'] });
+    await drain([a.adapter, b.adapter], NOW);
+    expect(a.send).not.toHaveBeenCalled();
+    expect(b.send).toHaveBeenCalledTimes(1);
   });
 });

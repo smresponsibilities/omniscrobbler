@@ -57,6 +57,7 @@ async function complete(candidates: Backend[] = []): Promise<ScrobbleEvent> {
 
 beforeEach(() => {
   store.clear();
+  store.set('settings', { undoWindowSeconds: 0 });
   clock = START;
 });
 
