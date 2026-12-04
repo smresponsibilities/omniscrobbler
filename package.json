@@ -21,6 +21,7 @@
   "devDependencies": {
     "@tsconfig/svelte": "^5.0.9",
     "@wxt-dev/module-svelte": "^2.0.4",
+    "fake-indexeddb": "6.2.5",
     "linkedom": "0.18.13",
     "oxlint": "^1.80.0",
     "prettier": "^3.9.6",

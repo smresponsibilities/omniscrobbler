@@ -1,0 +1,47 @@
+name: CS-098 independent red gate
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/cs-098-red-gate.yml'
+permissions:
+  contents: read
+jobs:
+  red-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - name: Print formatter diff on lint failure
+        if: failure()
+        run: |
+          pnpm exec prettier --write . >/dev/null
+          git diff -- .
+          git restore -- .
+      - run: pnpm check
+        if: always()
+      - name: Verify unchanged baseline
+        if: always()
+        run: |
+          pnpm exec vitest run --exclude src/core/cs-098-ledger.test.ts --reporter=json --outputFile="$RUNNER_TEMP/baseline.json"
+          node -e 'const r=require(process.env.RUNNER_TEMP+"/baseline.json"); console.log("BASELINE",r.numPassedTests,r.numFailedTests); if(r.numPassedTests!==1087 || r.numFailedTests!==0) process.exit(1)'
+      - name: Verify ledger behavioral red
+        if: always()
+        run: |
+          set +e
+          pnpm exec vitest run src/core/cs-098-ledger.test.ts --reporter=json --outputFile="$RUNNER_TEMP/ledger.json"
+          code=$?
+          set -e
+          test "$code" -eq 1
+          node -e 'const r=require(process.env.RUNNER_TEMP+"/ledger.json"); const a=r.testResults.flatMap(s=>s.assertionResults); const red=a.filter(t=>t.status==="failed"); console.log("LEDGER",r.numPassedTests,r.numFailedTests,r.numTotalTests); for(const t of red) console.log("RED",t.fullName,t.failureMessages.join("\n")); if(r.numTotalTests!==10 || r.numPassedTests!==2 || r.numFailedTests!==8 || red.length!==8 || red.some(t=>!t.failureMessages.length || t.failureMessages.some(m=>!m.startsWith("AssertionError:")))) process.exit(1)'
