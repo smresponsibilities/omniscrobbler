@@ -2,12 +2,7 @@ import type { Backend, MediaKind, ScrobbleEvent } from '../types';
 
 /** Capability claims describe verified guarantees, not guesses from a provider ID. */
 export type DestinationAuthMode =
-  | 'oauth-device'
-  | 'oauth-redirect'
-  | 'password'
-  | 'api-token'
-  | 'secret-url'
-  | 'custom-headers';
+  'oauth-device' | 'oauth-redirect' | 'password' | 'api-token' | 'secret-url' | 'custom-headers';
 
 export type DeliveryDisposition = 'retry' | 'uncertain' | 'failed' | 'paused';
 
@@ -52,8 +47,7 @@ export type PreflightDenialReason =
   | 'capacity';
 
 export type PreflightResult =
-  | { readonly allowed: true }
-  | { readonly allowed: false; readonly reason: PreflightDenialReason };
+  { readonly allowed: true } | { readonly allowed: false; readonly reason: PreflightDenialReason };
 
 export type DestinationFailure =
   | { readonly kind: 'network'; readonly phase: 'before-mutation' | 'possibly-dispatched' }

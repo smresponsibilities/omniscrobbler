@@ -18,9 +18,15 @@ function destination(backend: Backend): CapabilityDestination {
   return backend as CapabilityDestination;
 }
 
+function fixtureKind(backend: Backend) {
+  const kind = backend.supports[0];
+  if (!kind) throw new Error('Fixture backend has no supported media kind');
+  return kind;
+}
+
 function preflight(backend: Backend): DestinationPreflight {
   return {
-    kind: backend.supports[0],
+    kind: fixtureKind(backend),
     consentGranted: true,
     endpointApproved: true,
     authenticated: true,
@@ -31,7 +37,7 @@ function preflight(backend: Backend): DestinationPreflight {
 }
 
 function event(backend: Backend): ScrobbleEvent {
-  const kind = backend.supports[0];
+  const kind = fixtureKind(backend);
   return {
     id: 'fixture-occurrence',
     state: {
@@ -75,7 +81,10 @@ function event(backend: Backend): ScrobbleEvent {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('Unexpected network in SDK test'))));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.reject(new Error('Unexpected network in SDK test'))),
+  );
 });
 
 afterEach(() => {
