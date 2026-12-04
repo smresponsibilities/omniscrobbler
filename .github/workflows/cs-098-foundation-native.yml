@@ -1,0 +1,218 @@
+name: CS-098 native ledger foundation stress
+on:
+  pull_request:
+    paths:
+      - 'src/core/ledger/**'
+      - '.github/workflows/cs-098-foundation-native.yml'
+permissions:
+  contents: read
+concurrency:
+  group: cs098-foundation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  native-foundation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Bundle actual ledger modules for isolated Chromium origin
+        run: |
+          mkdir -p "$RUNNER_TEMP/ledger-native"
+          cat > .ledger-native-entry.ts <<'TS'
+          export { LedgerDatabase } from './src/core/ledger/database';
+          export { Ledger } from './src/core/ledger/ledger';
+          TS
+          cat > .ledger-native-vite.mjs <<'JS'
+          export default {
+            build: {
+              outDir: process.env.RUNNER_TEMP + '/ledger-native/bundle',
+              emptyOutDir: true,
+              lib: { entry: '.ledger-native-entry.ts', name: 'OmniLedger', formats: ['iife'], fileName: () => 'ledger.js' },
+            },
+          };
+          JS
+          pnpm exec vite build --config .ledger-native-vite.mjs
+          rm .ledger-native-entry.ts .ledger-native-vite.mjs
+      - name: Install pinned Chromium runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ledger-native" --no-audit --no-fund playwright@1.52.0
+          "$RUNNER_TEMP/ledger-native/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Native foundation interruption, quota and scale
+        run: |
+          cat > "$RUNNER_TEMP/ledger-native/probe.cjs" <<'JS'
+          const { chromium } = require('playwright');
+          const fs = require('node:fs/promises');
+          const path = require('node:path');
+          const assert = require('node:assert/strict');
+          const origin = 'https://ledger.fixture.test';
+          const bundle = path.join(__dirname, 'bundle', 'ledger.js');
+          const workerSource = `
+            importScripts('/ledger.js');
+            const { LedgerDatabase, Ledger } = OmniLedger;
+            self.onmessage = async ({data}) => {
+              const original = IDBObjectStore.prototype.add;
+              let fired = false;
+              IDBObjectStore.prototype.add = function(...args) {
+                const req = original.apply(this,args);
+                if (this.name === 'events' && !fired) {
+                  fired = true;
+                  const store = this;
+                  req.addEventListener('success', () => {
+                    function hold() {
+                      const next = store.get('__keep_transaction_active__');
+                      next.onsuccess = hold;
+                    }
+                    hold();
+                    self.postMessage({interrupted:true});
+                  }, {once:true});
+                }
+                return req;
+              };
+              try {
+                await new Ledger(new LedgerDatabase(indexedDB, data.name)).migrate(async () => data.legacy);
+                self.postMessage({unexpectedCommit:true});
+              } catch (error) {
+                self.postMessage({error:String(error)});
+              }
+            };
+          `;
+          (async () => {
+            const browser = await chromium.launch({headless:true});
+            console.log('NATIVE BROWSER', browser.version());
+            try {
+              const page = await browser.newPage();
+              await page.route(origin + '/**', async route => {
+                const url = new URL(route.request().url());
+                if (url.pathname === '/ledger.js') return route.fulfill({path:bundle,contentType:'text/javascript'});
+                if (url.pathname === '/worker.js') return route.fulfill({body:workerSource,contentType:'text/javascript'});
+                return route.fulfill({body:'<!doctype html><script src="/ledger.js"></script>',contentType:'text/html'});
+              });
+              await page.goto(origin + '/');
+              await page.waitForFunction(() => typeof OmniLedger !== 'undefined');
+              const crash = await page.evaluate(async () => {
+                const name = 'interruption';
+                const row = id => ({id,createdAt:100,status:'pending',attempts:0,delivered:{},state:{
+                  connectorId:'fixture',kind:'movie',rawTitle:id,url:'https://example.test/',progress:1,paused:false,capturedAt:100
+                }});
+                const legacy = {history:[row('a'),{...row('b'),status:'queued',destinationIds:['trakt'],delivered:{trakt:'inflight'}}]};
+                legacy.queue = [legacy.history[1]];
+                const worker = new Worker('/worker.js');
+                try {
+                  await new Promise((resolve,reject) => {
+                    worker.onmessage = ({data}) => data.interrupted ? resolve() : reject(new Error(JSON.stringify(data)));
+                    worker.onerror = event => reject(new Error(event.message));
+                    worker.postMessage({name,legacy});
+                  });
+                } finally { worker.terminate(); }
+                const db = new OmniLedger.LedgerDatabase(indexedDB,name);
+                const ledger = new OmniLedger.Ledger(db);
+                const before = await ledger.historyPage();
+                const first = await ledger.migrate(async () => legacy);
+                const second = await ledger.migrate(async () => legacy);
+                const rows = await ledger.historyPage();
+                db.close();
+                return {before,first,second,ids:rows.map(row=>row.id),outcomes:rows.map(row=>row.delivered)};
+              });
+              assert.deepEqual(crash.before,[]);
+              assert.equal(crash.first,true);
+              assert.equal(crash.second,false);
+              assert.deepEqual(crash.ids,['b','a']);
+              assert.deepEqual(crash.outcomes,[{trakt:'uncertain'},{}]);
+              console.log('PASS dedicated worker termination mid-migration; atomic rollback and restart',JSON.stringify(crash));
+              const cdp = await page.context().newCDPSession(page);
+              await page.evaluate(async () => {
+                globalThis.quotaDb = new OmniLedger.LedgerDatabase(indexedDB,'quota');
+                globalThis.quotaLedger = new OmniLedger.Ledger(quotaDb);
+                await quotaLedger.migrate(async () => ({}));
+              });
+              const usage = await page.evaluate(async () => (await navigator.storage.estimate()).usage);
+              await cdp.send('Storage.overrideQuotaForOrigin',{origin,quotaSize:Math.ceil(usage + 256*1024)});
+              let quota;
+              try {
+                quota = await page.evaluate(async () => {
+                  const prior = await quotaLedger.historyPage();
+                  const row = {id:'quota',createdAt:100,status:'pending',attempts:0,delivered:{},state:{
+                    connectorId:'fixture',kind:'movie',rawTitle:Array.from({length:65536},(_,i)=>(i*2654435761>>>0).toString(36)).join(' ').repeat(24),url:'https://example.test/',progress:1,paused:false,capturedAt:100
+                  }};
+                  let error;
+                  try { await quotaLedger.importHistory([row]); } catch(e) { error=e.name; }
+                  return {error,prior,after:await quotaLedger.historyPage()};
+                });
+              } finally { await cdp.send('Storage.overrideQuotaForOrigin',{origin}); }
+              assert.equal(quota.error,'QuotaExceededError');
+              assert.deepEqual(quota.prior,quota.after);
+              const recovered = await page.evaluate(async () => {
+                const added = await quotaLedger.importHistory([{id:'recovered',createdAt:100,status:'pending',attempts:0,delivered:{},state:{
+                  connectorId:'fixture',kind:'movie',rawTitle:'Recovered',url:'https://example.test/',progress:1,paused:false,capturedAt:100
+                }}]);
+                quotaDb.close();
+                return added;
+              });
+              assert.equal(recovered,1);
+              console.log('PASS native quota override produced QuotaExceededError and recovery',JSON.stringify(quota));
+              const metrics = [];
+              for (const count of [10000,100000,1000000]) {
+                const result = await page.evaluate(async count => {
+                  const db = new OmniLedger.LedgerDatabase(indexedDB,'scale');
+                  const ledger = new OmniLedger.Ledger(db);
+                  await ledger.migrate(async () => ({}));
+                  const prev = count === 10000 ? 0 : count === 100000 ? 10000 : 100000;
+                  const seedStart = performance.now();
+                  for(let start=prev;start<count;start+=2000) {
+                    await db.transact(['events','queue'],'readwrite',(tx,finish)=>{
+                      const events=tx.objectStore('events'),queue=tx.objectStore('queue');
+                      for(let i=start;i<Math.min(start+2000,count);i++) {
+                        const id='event-'+String(i).padStart(7,'0');
+                        const createdAt=Math.floor(i/4);
+                        events.add({id,createdAt,status:'pending',attempts:0,delivered:{},state:{
+                          connectorId:'fixture',kind:'movie',rawTitle:'Fixture '+i,url:'https://example.test/watch/'+i,progress:1,paused:false,capturedAt:createdAt
+                        }});
+                        if(i%100===0) queue.add({eventId:id,backendId:'trakt',status:'pending',nextAttemptAt:i,attempts:0});
+                      }
+                      finish(undefined);
+                    });
+                  }
+                  const seedMs=performance.now()-seedStart;
+                  const pages=[],due=[],seen=new Set();
+                  let before;
+                  for(let i=0;i<25;i++){
+                    let at=performance.now();
+                    const rows=await ledger.historyPage(100,before);
+                    pages.push(performance.now()-at);
+                    if(rows.length!==100) throw Error('incorrect page size');
+                    for(const row of rows){if(seen.has(row.id))throw Error('duplicate cursor row');seen.add(row.id);}
+                    const last=rows.at(-1);before=[last.createdAt,last.id];
+                    at=performance.now();
+                    const jobs=await ledger.dueJobs(count,50);
+                    due.push(performance.now()-at);
+                    if(jobs.length!==50)throw Error('incorrect due job page size');
+                  }
+                  const percentile=(values,p)=>values.slice().sort((a,b)=>a-b)[Math.ceil(p*values.length)-1];
+                  const storage=await navigator.storage.estimate();
+                  const heap=performance.memory?.usedJSHeapSize??null;
+                  db.close();
+                  return {count,seedMs,historyP50:percentile(pages,.5),historyP95:percentile(pages,.95),dueP50:percentile(due,.5),dueP95:percentile(due,.95),uniquePageRows:seen.size,originUsageBytes:storage.usage,originQuotaBytes:storage.quota,rendererHeapBytes:heap};
+                },count);
+                assert.equal(result.uniquePageRows,2500);
+                metrics.push(result);
+                console.log('SCALE',JSON.stringify(result));
+              }
+              await fs.writeFile(path.join(__dirname,'results.json'),JSON.stringify({browser:browser.version(),metrics},null,2));
+            } finally { await browser.close(); }
+          })().catch(error=>{console.error(error);process.exitCode=1;});
+          JS
+          node "$RUNNER_TEMP/ledger-native/probe.cjs"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cs-098-foundation-scale
+          path: ${{ runner.temp }}/ledger-native/results.json
+          if-no-files-found: warn
