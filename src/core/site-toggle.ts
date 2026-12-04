@@ -1,40 +1,8 @@
 import { browser } from 'wxt/browser';
-import { registerSite, unregisterSite } from './site-registration';
+import { CONTENT_SCRIPT_PATH, registerSite, unregisterSite } from './site-registration';
+import { permissionPattern, normalizeCustomSitePattern } from './site-pattern';
+export { originPattern, permissionPattern, normalizeCustomSitePattern } from './site-pattern';
 import { lastReads } from './last-read';
-
-const CONTENT_SCRIPT_PATH = '/content-scripts/scrobbler.js' as const;
-
-/** `${protocol}//${hostname}/*`, the narrowest origin pattern that covers one site. */
-export function originPattern(url: string): string {
-  const parsed = new URL(url);
-  // host (not hostname) keeps the port, so http://localhost:5173 stays distinct.
-  return `${parsed.protocol}//${parsed.host}/*`;
-}
-
-/**
- * Normalize a connector match pattern (such as `*://mangadex.org/chapter/*` or
- * `http://127.0.0.1:8123/*`) to an origin pattern (`*://mangadex.org/*`,
- * `http://127.0.0.1/*`) accepted by Chrome's `permissions.request` and `scripting` APIs.
- */
-export function permissionPattern(pattern: string): string {
-  const match = /^(\*|https?):\/\/([^/]+)(\/.*)?$/i.exec(pattern.trim());
-  if (!match) return pattern;
-  // Chrome match patterns forbid port numbers in the host part.
-  const host = match[2]!.replace(/:\d+$/, '');
-  return `${match[1]}://${host}/*`;
-}
-
-/**
- * Normalize a user-typed host, URL, or match pattern (e.g. `example.com`,
- * `http://127.0.0.1:8123/movie.html`, `*://*.site.com/*`) into an origin permission pattern.
- */
-export function normalizeCustomSitePattern(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const candidate = /^(\*|https?):\/\//i.test(trimmed) ? trimmed : `*://${trimmed}`;
-  if (!/^(\*|https?):\/\/[^/\s]+(\/.*)?$/i.test(candidate)) return null;
-  return permissionPattern(candidate);
-}
 
 /**
  * The `?grant=` query the popup writes before opening the options page (`options.html?grant=<pattern>#sites`).
@@ -78,12 +46,10 @@ async function injectIntoOpenTabs(origin: string): Promise<void> {
  */
 export async function enableSite(pattern: string): Promise<boolean> {
   const origin = permissionPattern(pattern);
+  if (!origin) return false;
   const granted = await browser.permissions.request({ origins: [origin] });
   if (!granted) return false;
-  // registerContentScripts throws on a duplicate id; a second enable is a no-op instead.
-  if (!(await trackedSites()).includes(origin)) {
-    await registerSite(origin);
-  }
+  await registerSite(origin);
   await injectIntoOpenTabs(origin);
   return true;
 }
@@ -93,15 +59,12 @@ export async function enableSite(pattern: string): Promise<boolean> {
  */
 export async function enableSites(patterns: readonly string[]): Promise<boolean> {
   const origins = [...new Set(patterns.map(permissionPattern))];
+  if (origins.some((origin) => !origin)) return false;
   if (origins.length === 0) return true;
   const granted = await browser.permissions.request({ origins });
   if (!granted) return false;
-  const existing = new Set(await trackedSites());
   for (const origin of origins) {
-    if (!existing.has(origin)) {
-      await registerSite(origin);
-      existing.add(origin);
-    }
+    await registerSite(origin);
     await injectIntoOpenTabs(origin);
   }
   return true;
@@ -128,10 +91,7 @@ export async function listGrantedSites(): Promise<GrantedSite[]> {
 /** Stop injecting on this origin, then drop the host permission. */
 export async function disableSite(pattern: string): Promise<void> {
   const origin = permissionPattern(pattern);
-  try {
-    await unregisterSite(origin);
-  } catch {
-    // Registration may already be gone after an extension reload.
-  }
+  if (!origin) return;
+  await unregisterSite(origin);
   await browser.permissions.remove({ origins: [origin] });
 }

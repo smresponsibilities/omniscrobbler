@@ -1,63 +1,128 @@
 import { browser } from 'wxt/browser';
+import { get, set, update, withStorageLock } from './storage';
+import { matchesSite, originPattern, permissionPattern } from './site-pattern';
 
-/**
- * The bundle WXT builds from src/entrypoints/scrobbler.content.ts. The registration id is
- * the origin pattern itself, so one registration exists per granted origin and the same
- * value drives both register and unregister.
- */
-const CONTENT_SCRIPT_PATH = 'content-scripts/scrobbler.js';
+export const CONTENT_SCRIPT_PATH = 'content-scripts/scrobbler.js';
+const INTENT = 'trackedSiteIntent';
+const LOCK = 'site-registrations';
 
-export async function registerSite(originPattern: string): Promise<void> {
+async function intent(): Promise<string[]> {
+  const raw = await get(INTENT);
+  return Array.isArray(raw)
+    ? [...new Set(raw.filter((item): item is string => typeof item === 'string').map(permissionPattern).filter(Boolean))]
+    : [];
+}
+
+async function granted(pattern: string): Promise<boolean> {
+  try {
+    return await browser.permissions.contains({ origins: [pattern] });
+  } catch {
+    return false;
+  }
+}
+
+async function register(pattern: string): Promise<void> {
   await browser.scripting.registerContentScripts([
     {
-      id: originPattern,
-      matches: [originPattern],
+      id: pattern,
+      matches: [pattern],
       js: [CONTENT_SCRIPT_PATH],
       runAt: 'document_idle',
+      persistAcrossSessions: true,
     },
   ]);
 }
 
-export async function unregisterSite(originPattern: string): Promise<void> {
-  await browser.scripting.unregisterContentScripts({ ids: [originPattern] });
+async function unregister(pattern: string): Promise<void> {
+  try {
+    await browser.scripting.unregisterContentScripts({ ids: [pattern] });
+  } catch (error) {
+    if ((await browser.scripting.getRegisteredContentScripts()).some((script) => script.id === pattern)) {
+      throw error;
+    }
+  }
 }
 
-/**
- * Startup probe: how many origins still carry a registration after a browser restart.
- * CS-012's per-origin "last successful read" view builds on this list.
- */
+/** Called only after a user grant; intent is independent of incidental API permissions. */
+export async function registerSite(origin: string): Promise<void> {
+  const pattern = permissionPattern(origin);
+  if (!pattern) throw new Error('Invalid tracking origin');
+  await withStorageLock(LOCK, async () => {
+    if (!(await granted(pattern))) throw new Error('Site permission not granted');
+    await set(INTENT, [...new Set([...(await intent()), pattern])]);
+    if (!(await browser.scripting.getRegisteredContentScripts()).some((script) => script.id === pattern)) {
+      await register(pattern);
+    }
+  });
+}
+
+export async function unregisterSite(origin: string): Promise<void> {
+  const pattern = permissionPattern(origin);
+  if (!pattern) return;
+  await withStorageLock(LOCK, async () => {
+    await set(INTENT, (await intent()).filter((item) => item !== pattern));
+    if ((await browser.scripting.getRegisteredContentScripts()).some((script) => script.id === pattern)) {
+      await unregister(pattern);
+    }
+    await pruneSessions([pattern]);
+  });
+}
+
+async function pruneSessions(patterns: string[]): Promise<void> {
+  if (!patterns.length) return;
+  await update('sessions', (sessions) =>
+    Object.fromEntries(Object.entries(sessions ?? {}).filter(
+      ([, session]) => !patterns.some((pattern) => matchesSite(pattern, session.url)),
+    )),
+  );
+}
+
+export async function isTrackingAllowed(href: string): Promise<boolean> {
+  try {
+    const pattern = originPattern(href);
+    return (await intent()).some((site) => matchesSite(site, href)) && await granted(pattern);
+  } catch {
+    return false;
+  }
+}
+
 export async function logRegisteredSites(): Promise<void> {
   const scripts = await browser.scripting.getRegisteredContentScripts();
   console.log(`[omniscrobbler] ${scripts.length} registered site(s)`);
 }
 
-/**
- * Re-register dynamic content scripts for every host permission Chrome preserved across an
- * extension reload, update, or browser restart. Without this, Chrome keeps the host access
- * badge ("Has access") while wiping `getRegisteredContentScripts()`, silently stopping all
- * tracking until the user manually re-toggles every site.
- */
-export async function reconcileSiteRegistrations(): Promise<{
-  restored: string[];
-  total: number;
-}> {
-  const [permissions, scripts] = await Promise.all([
-    browser.permissions.getAll(),
-    browser.scripting.getRegisteredContentScripts(),
-  ]);
-  const registeredIds = new Set(scripts.map((s) => s.id));
-  const restored: string[] = [];
-
-  for (const origin of permissions.origins ?? []) {
-    if (registeredIds.has(origin)) continue;
-    try {
-      await registerSite(origin);
-      registeredIds.add(origin);
-      restored.push(origin);
-    } catch {
-      // One invalid or unsupported stored origin must not block restoring the rest.
+export async function reconcileSiteRegistrations(): Promise<{ restored: string[]; total: number }> {
+  const result = { restored: [] as string[], total: 0 };
+  await withStorageLock(LOCK, async () => {
+    const desired = await intent();
+    const allowed: string[] = [];
+    for (const pattern of desired) {
+      if (await granted(pattern)) allowed.push(pattern);
     }
-  }
-
-  return { restored, total: registeredIds.size };
+    // Never infer intent from legacy grants or scripts: older releases registered API origins.
+    await set(INTENT, allowed);
+    const scripts = await browser.scripting.getRegisteredContentScripts();
+    const registered = new Set(scripts.map((script) => script.id));
+    const revoked = desired.filter((pattern) => !allowed.includes(pattern));
+    for (const id of registered) {
+      if (allowed.includes(id)) continue;
+      await unregister(id);
+      registered.delete(id);
+      const pattern = permissionPattern(id);
+      if (pattern) revoked.push(pattern);
+    }
+    await pruneSessions(revoked);
+    for (const pattern of allowed) {
+      if (registered.has(pattern)) continue;
+      try {
+        await register(pattern);
+        registered.add(pattern);
+        result.restored.push(pattern);
+      } catch {
+        // One unsupported site must not prevent other explicit registrations.
+      }
+    }
+    result.total = registered.size;
+  });
+  return result;
 }

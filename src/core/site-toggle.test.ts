@@ -31,6 +31,9 @@ vi.mock('wxt/browser', async () => ({
       },
     },
     permissions: {
+      async contains(req: { origins: string[] }) {
+        return req.origins.every((origin) => granted.has(origin));
+      },
       async getAll() {
         return { origins: [...granted] };
       },
@@ -99,7 +102,7 @@ describe('originPattern', () => {
     expect(originPattern('https://www.netflix.com/watch/123?t=4')).toBe(
       'https://www.netflix.com/*',
     );
-    expect(originPattern('http://localhost:5173/read/x')).toBe('http://localhost:5173/*');
+    expect(originPattern('http://localhost:5173/read/x')).toBe('http://localhost/*');
   });
 
   it('normalizes user custom site entries into origin patterns', () => {
@@ -167,7 +170,7 @@ describe('enableSite', () => {
   it('injects immediately into already-open matching tabs', async () => {
     openTabs.push({ id: 7, url: 'https://example.com/watch/1' });
     expect(await enableSite('https://example.com/*')).toBe(true);
-    expect(executeCalls).toEqual([{ tabId: 7, files: ['/content-scripts/scrobbler.js'] }]);
+    expect(executeCalls).toEqual([{ tabId: 7, files: ['content-scripts/scrobbler.js'] }]);
   });
 });
 

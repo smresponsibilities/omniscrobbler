@@ -5,16 +5,20 @@ const {
   unregisterContentScripts,
   getRegisteredContentScripts,
   getAllPermissions,
+  store,
 } = vi.hoisted(() => ({
   registerContentScripts: vi.fn(async () => undefined),
   unregisterContentScripts: vi.fn(async () => undefined),
   getRegisteredContentScripts: vi.fn(async () => [{ id: '*://a.example/*' }]),
   getAllPermissions: vi.fn(async () => ({ origins: ['*://a.example/*', '*://b.example/*'] })),
+  store: new Map<string, unknown>(),
 }));
 
-vi.mock('wxt/browser', () => ({
+vi.mock('wxt/browser', async () => ({
   browser: {
+    storage: (await import('../test/fake-storage')).fakeStorage(store),
     permissions: {
+      contains: async ({ origins }: { origins: string[] }) => origins.every((origin) => origin === '*://example.com/*' || (store.get('grants') as string[]).includes(origin)),
       getAll: getAllPermissions,
     },
     scripting: {
@@ -33,6 +37,9 @@ import {
 } from './site-registration';
 
 beforeEach(() => {
+  store.clear();
+  store.set('trackedSiteIntent', ['*://a.example/*', '*://b.example/*']);
+  store.set('grants', ['*://a.example/*', '*://b.example/*']);
   registerContentScripts.mockClear();
   unregisterContentScripts.mockClear();
   getRegisteredContentScripts.mockClear();
@@ -49,6 +56,7 @@ describe('registerSite', () => {
         matches: ['*://example.com/*'],
         js: ['content-scripts/scrobbler.js'],
         runAt: 'document_idle',
+        persistAcrossSessions: true,
       },
     ]);
   });
@@ -56,6 +64,7 @@ describe('registerSite', () => {
 
 describe('unregisterSite', () => {
   it('removes the registration by the same id', async () => {
+    getRegisteredContentScripts.mockResolvedValueOnce([{ id: '*://example.com/*' }]);
     await unregisterSite('*://example.com/*');
     expect(unregisterContentScripts).toHaveBeenCalledWith({
       ids: ['*://example.com/*'],
@@ -84,14 +93,14 @@ describe('reconcileSiteRegistrations', () => {
         matches: ['*://b.example/*'],
         js: ['content-scripts/scrobbler.js'],
         runAt: 'document_idle',
+        persistAcrossSessions: true,
       },
     ]);
   });
 
   it('skips origins already registered and survives individual registration errors', async () => {
-    getAllPermissions.mockResolvedValueOnce({
-      origins: ['*://a.example/*', '*://bad.example/*', '*://c.example/*'],
-    });
+    store.set('trackedSiteIntent', ['*://a.example/*', '*://bad.example/*', '*://c.example/*']);
+    store.set('grants', ['*://a.example/*', '*://bad.example/*', '*://c.example/*']);
     registerContentScripts.mockRejectedValueOnce(new Error('invalid pattern'));
     const result = await reconcileSiteRegistrations();
     expect(result.restored).toEqual(['*://c.example/*']);
