@@ -2,14 +2,18 @@
 import { onMount } from 'svelte';
 import { backendsFor } from '../../backends';
 import { confirmChoice, discardAsNotMedia, listPending } from '../../core/confirmation';
+import { onLocalChange } from '../../core/storage';
 import { kindLabel } from '../../ui/format';
-import type { Backend, ResolvedMedia, ScrobbleEvent } from '../../types';
+import type { ResolvedMedia, ScrobbleEvent } from '../../types';
 
 let pending = $state<ScrobbleEvent[]>([]);
 // Candidates are re-fetched live when the popup opens, not stored with the event.
 let candidatesByEvent = $state<Record<string, ResolvedMedia[]>>({});
 let searching = $state(false);
 let busy = $state<string | null>(null);
+let error = $state<string | null>(null);
+let revision = 0;
+let disposed = false;
 
 async function searchCandidates(event: ScrobbleEvent): Promise<ResolvedMedia[]> {
   for (const backend of backendsFor(event.state.kind)) {
@@ -24,31 +28,62 @@ async function searchCandidates(event: ScrobbleEvent): Promise<ResolvedMedia[]> 
 }
 
 async function refresh() {
-  pending = await listPending();
-  if (pending.length === 0) {
+  const current = ++revision;
+  try {
+    const rows = await listPending();
+    if (disposed || current !== revision) return;
+    pending = rows;
     candidatesByEvent = {};
-    return;
+    searching = rows.length > 0;
+    const entries = await Promise.all(
+      rows.map(async (event) => [event.id, await searchCandidates(event)] as const),
+    );
+    if (disposed || current !== revision) return;
+    candidatesByEvent = Object.fromEntries(entries);
+    searching = false;
+  } catch {
+    if (!disposed && current === revision) {
+      searching = false;
+      error ??= 'Unable to refresh confirmation.';
+    }
   }
-  searching = true;
-  const entries = await Promise.all(
-    pending.map(async (event) => [event.id, await searchCandidates(event)] as const),
-  );
-  candidatesByEvent = Object.fromEntries(entries);
-  searching = false;
+}
+
+async function act(event: ScrobbleEvent, operation: () => Promise<void>) {
+  busy = event.id;
+  error = null;
+  try {
+    await operation();
+  } catch {
+    error = 'Unable to save confirmation. Please try again.';
+  } finally {
+    busy = null;
+    await refresh();
+  }
 }
 
 function choose(event: ScrobbleEvent, choice: ResolvedMedia) {
-  busy = event.id;
-  void confirmChoice(event, choice).finally(refresh);
+  void act(event, () => confirmChoice(event, choice));
 }
 
 function discard(event: ScrobbleEvent) {
-  busy = event.id;
-  void discardAsNotMedia(event).finally(refresh);
+  void act(event, () => discardAsNotMedia(event));
 }
 
-onMount(refresh);
+onMount(() => {
+  void refresh();
+  const unsubscribe = onLocalChange(() => void refresh());
+  return () => {
+    disposed = true;
+    revision++;
+    unsubscribe();
+  };
+});
 </script>
+
+{#if error}
+  <p class="alert" role="alert">{error}</p>
+{/if}
 
 {#if pending.length > 0}
   <section class="card confirm">

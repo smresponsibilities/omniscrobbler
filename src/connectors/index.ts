@@ -1,3 +1,5 @@
+import { matchConnectorPattern } from '../core/site-pattern';
+import { SITE_CATALOG } from '../core/site-catalog';
 import type { Connector } from '../types';
 import { genericVideo, type DocumentLike } from './generic-video';
 import { genericReading } from './generic-reading';
@@ -43,29 +45,7 @@ export {
  * the connector registry needs: `*` scheme (http/https), `*` or `*.host` wildcards, and
  * `*` path segments. Invalid patterns never match.
  */
-export function matchPattern(pattern: string, href: string): boolean {
-  const parsed = /^(\*|https?|wss?):\/\/(\*|(?:\*\.)?[^*/]+)\/(.*)$/.exec(pattern);
-  if (!parsed) return false;
-  const [, scheme = '', host = '', rawPath = ''] = parsed;
-  const schemeRe = scheme === '*' ? 'https?' : scheme;
-  let hostRe: string;
-  if (host === '*') {
-    hostRe = '[^/]+';
-  } else if (host.startsWith('*.')) {
-    hostRe = `([^/]+\\.)?${escapeRegExp(host.slice(2))}(?::\\d+)?`;
-  } else {
-    // Chrome origin patterns omit ports; allow any port when matching URLs like 127.0.0.1:8123.
-    const hasPort = /:\d+$/.test(host);
-    hostRe = hasPort ? escapeRegExp(host) : `${escapeRegExp(host)}(?::\\d+)?`;
-  }
-  // '*' in the path becomes '.*'; everything else is literal.
-  const pathRe = escapeRegExp(rawPath || '*').replace(/\\\*/g, '.*');
-  return new RegExp(`^${schemeRe}://${hostRe}/${pathRe}$`).test(href);
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+export { matchConnectorPattern as matchPattern } from '../core/site-pattern';
 
 /** A video long enough to ignore tiny UI loops (< 5 s); tracker applies minDurationSeconds. */
 export function hasLongVideo(doc: DocumentLike): boolean {
@@ -174,8 +154,28 @@ export function pickConnector(
   sites: readonly Connector[] = getAllConnectors(),
   globals: Record<string, unknown> = {},
 ): Connector | null {
+  try {
+    const url = new URL(href);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
+  } catch {
+    return null;
+  }
+  const counts = new Map<string, number>();
   for (const site of sites) {
-    if (site.matches.some((pattern) => matchPattern(pattern, href))) {
+    if (typeof site?.id === 'string') counts.set(site.id, (counts.get(site.id) ?? 0) + 1);
+  }
+  for (const site of sites) {
+    if (
+      !site || typeof site.id !== 'string' || !site.id.trim() ||
+      counts.get(site.id) !== 1 || !Array.isArray(site.matches) ||
+      typeof site.read !== 'function'
+    ) continue;
+    if (site.matches.some((pattern) => matchConnectorPattern(pattern, href))) {
+      if (site.id === 'dynamic' && !hasLongVideo(doc) && looksReadable(doc) &&
+          SITE_CATALOG.some((entry) => ['manga', 'webtoons', 'books-novels'].includes(entry.category) &&
+            entry.patterns.some((pattern) => matchConnectorPattern(pattern, href)))) {
+        return genericReading;
+      }
       return site;
     }
   }

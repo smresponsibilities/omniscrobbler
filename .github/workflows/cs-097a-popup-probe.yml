@@ -144,11 +144,8 @@ jobs:
                 assert.equal(await page.getByText('Review fixture', {exact:true}).count(), 0);
               });
               console.log('BROWSER SUMMARY', green.length, red.length);
-              assert(red.includes('DEF-028 confirmation appears on background storage change'));
-              assert(red.includes('DEF-028 confirmation disappears after background deletion'));
-              assert.equal(green.length, 4);
-              assert.equal(red.length, 2);
-              assert(red.every(name => name.startsWith('DEF-028')));
+              assert.equal(green.length, 6);
+              assert.equal(red.length, 0);
             } finally {
               await ctx.close();
             }

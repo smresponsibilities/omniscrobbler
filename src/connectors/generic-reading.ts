@@ -44,12 +44,21 @@ export function readReadingState(
   now: number,
   scrollDepth: number,
 ): MediaState | null {
+  if (!Number.isSafeInteger(now) || now < 0 || !Number.isFinite(scrollDepth) || scrollDepth < 0 || scrollDepth > 1) return null;
   const ogTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute?.('content') ?? null;
   const heading = doc.querySelector('h1')?.textContent?.trim() ?? null;
-  const rawTitle = ogTitle ?? heading ?? doc.title;
+  const rawTitle = [ogTitle, heading, doc.title].find((title) => title?.trim())?.trim();
   if (!rawTitle) return null;
 
-  const chapter = parseChapter(url) ?? parseChapter(rawTitle);
+  let path = url;
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    return null;
+  }
+  // An opaque UUID is not a chapter number; use a real numeric chapter marker or heading.
+  const opaque = /(?:^|\/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/|$)/i;
+  const chapter = (opaque.test(path) ? null : parseChapter(path)) ?? parseChapter(rawTitle);
 
   return {
     connectorId: 'generic-reading',

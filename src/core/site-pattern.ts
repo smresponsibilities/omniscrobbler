@@ -10,7 +10,7 @@ export function permissionPattern(pattern: string): string {
   try {
     const url = new URL('http://' + hostPort);
     const host = url.hostname.replace(/\.$/, '');
-    if (!host || (wildcard && (!host.includes('.') || /^\d|^\[/.test(host)))) return '';
+    if (!host || host.includes('..') || (wildcard && (!host.includes('.') || /^\d|^\[/.test(host)))) return '';
     if (wildcard && /^[a-z]{2,3}\.[a-z]{2}$/.test(host)) return '';
     return scheme + '://' + (wildcard ? '*.' : '') + host + '/*';
   } catch {
@@ -20,6 +20,7 @@ export function permissionPattern(pattern: string): string {
 
 export function originPattern(href: string): string {
   const url = new URL(href);
+  if (url.username || url.password) throw new Error('Credential-bearing tracking URL');
   const pattern = permissionPattern(url.protocol + '//' + url.host + '/*');
   if (!pattern) throw new Error('Not a trackable HTTP(S) origin');
   return pattern;
@@ -39,6 +40,7 @@ export function matchesSite(pattern: string, href: string): boolean {
   if (!match) return false;
   try {
     const url = new URL(href);
+    if (url.username || url.password) return false;
     const scheme = url.protocol.slice(0, -1);
     if (scheme !== 'http' && scheme !== 'https') return false;
     if (match[1] !== '*' && match[1] !== scheme) return false;
@@ -46,6 +48,26 @@ export function matchesSite(pattern: string, href: string): boolean {
     return host.startsWith('*.')
       ? url.hostname === host.slice(2) || url.hostname.endsWith('.' + host.slice(2))
       : url.hostname === host;
+  } catch {
+    return false;
+  }
+}
+
+/** Match a connector path against a parsed HTTP(S) authority, never URL credentials. */
+export function matchConnectorPattern(pattern: string, href: string): boolean {
+  if (typeof pattern !== 'string' || pattern.length > 4096) return false;
+  const parsed = /^(\*|https?):\/\/([^/]+)\/(.*)$/.exec(pattern);
+  if (!parsed) return false;
+  const [, scheme = '', host = '', path = ''] = parsed;
+  const origin = permissionPattern(scheme + '://' + host + '/*');
+  if (!origin || !matchesSite(origin, href)) return false;
+  try {
+    const url = new URL(href);
+    const explicitPort = /:(\d+)$/.exec(host)?.[1];
+    if (explicitPort && (url.port || (url.protocol === 'https:' ? '443' : '80')) !== explicitPort)
+      return false;
+    const escaped = path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*');
+    return new RegExp('^/' + escaped + '$').test(url.pathname + url.search + url.hash);
   } catch {
     return false;
   }

@@ -65,7 +65,7 @@ function searchJsonLd(node: unknown): JsonLdEntity | null {
   }
   const type = record['@type'];
   const types = Array.isArray(type) ? type : [type];
-  if (typeof type === 'string' && LD_MEDIA_TYPES.some((t) => types.includes(t))) {
+  if (LD_MEDIA_TYPES.some((t) => types.includes(t))) {
     return record as JsonLdEntity;
   }
   return null;
@@ -88,6 +88,7 @@ function getVideoDataAttr(video: VideoElementLike, name: string): string | undef
  * video, the duration is not finite, or it is shorter than 5 seconds.
  */
 export function readVideoState(doc: DocumentLike, url: string, now: number): MediaState | null {
+  if (!Number.isSafeInteger(now) || now < 0) return null;
   const visible = Array.from(doc.querySelectorAll('video')).filter((v) => {
     const rect = v.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0;
@@ -102,7 +103,8 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
     !Number.isFinite(duration) ||
     duration < 5 ||
     typeof currentTime !== 'number' ||
-    !Number.isFinite(currentTime)
+    !Number.isFinite(currentTime) ||
+    currentTime < 0
   ) {
     return null;
   }
@@ -132,7 +134,7 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
   // Determine kind: JSON-LD type first, then og:video:tag, then data-type, then default to movie
   let kind: MediaState['kind'] = 'movie';
   if (
-    entity?.['@type'] === 'TVEpisode' ||
+    (Array.isArray(entity?.['@type']) ? entity['@type'] : [entity?.['@type']]).includes('TVEpisode') ||
     ogTag === 'episode' ||
     ogTag === 'series' ||
     videoType === 'episode'
@@ -142,7 +144,7 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
 
   // Build title: prefer JSON-LD name, then OG video series + episode, then OG title, then video data-title, then document.title
   let rawTitle = '';
-  if (typeof entity?.name === 'string') {
+  if (typeof entity?.name === 'string' && entity.name.trim()) {
     rawTitle = entity.name;
   } else if (ogSeries && ogEpisode !== undefined) {
     rawTitle = `${ogSeries} - Episode ${ogEpisode}`;
@@ -157,6 +159,9 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
   } else {
     rawTitle = doc.title;
   }
+
+  rawTitle = rawTitle.trim();
+  if (!rawTitle) return null;
 
   // Season/episode: JSON-LD first, then OG video meta, then video data attributes
   const season = jsonLdSeason ?? ogSeason ?? videoSeason;

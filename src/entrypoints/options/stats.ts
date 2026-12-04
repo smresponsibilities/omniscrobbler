@@ -1,3 +1,4 @@
+import { isCancelledEvent } from '../../core/queue';
 import type { ScrobbleEvent } from '../../types';
 
 export type WeekCount = { weekStart: string; count: number };
@@ -7,9 +8,9 @@ export type DayCount = { date: string; count: number; fill: string };
 
 export function startOfWeek(date: Date): Date {
   const d = new Date(date);
-  const day = d.getDay() || 7;
-  d.setDate(d.getDate() - day + 1);
-  d.setHours(0, 0, 0, 0);
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() - day + 1);
+  d.setUTCHours(0, 0, 0, 0);
   return d;
 }
 
@@ -45,6 +46,11 @@ export function barHeights(counts: readonly number[], maxHeight: number, minHeig
   return counts.map((count) => Math.max(minHeight, Math.round((count / peak) * maxHeight)));
 }
 
+function eligibleActivity(event: ScrobbleEvent): boolean {
+  return Number.isFinite(event.createdAt) && event.createdAt >= 0 &&
+    !isCancelledEvent(event) && event.status !== 'needs-confirmation' && !event.resolutionPending;
+}
+
 export function weeklyCounts(events: ScrobbleEvent[], weeks = 12): WeekCount[] {
   // Generate the last N week-starts (oldest first) using UTC
   const today = startOfWeek(new Date());
@@ -58,7 +64,7 @@ export function weeklyCounts(events: ScrobbleEvent[], weeks = 12): WeekCount[] {
 
   // Count events per week using UTC
   const counts = new Map<string, number>();
-  for (const event of events) {
+  for (const event of events.filter(eligibleActivity)) {
     const d = new Date(event.createdAt);
     d.setUTCHours(0, 0, 0, 0);
     const wk = weekKey(d);
@@ -75,13 +81,14 @@ export function monthlyCounts(events: ScrobbleEvent[], months = 12): MonthCount[
   const monthKeys: string[] = [];
   for (let i = months - 1; i >= 0; i--) {
     const d = new Date(today);
+    d.setUTCDate(1);
     d.setUTCMonth(d.getUTCMonth() - i);
     monthKeys.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
   }
 
   // Count events per month using UTC
   const counts = new Map<string, number>();
-  for (const event of events) {
+  for (const event of events.filter(eligibleActivity)) {
     const d = new Date(event.createdAt);
     d.setUTCHours(0, 0, 0, 0);
     const mk = monthKey(d);
@@ -93,7 +100,7 @@ export function monthlyCounts(events: ScrobbleEvent[], months = 12): MonthCount[
 
 export function topTitles(events: ScrobbleEvent[], limit = 10): TitleCount[] {
   const result = new Map<string, number>();
-  for (const event of events) {
+  for (const event of events.filter(eligibleActivity)) {
     const title = event.state.rawTitle;
     result.set(title, (result.get(title) ?? 0) + 1);
   }
@@ -116,7 +123,7 @@ export function dailyCounts(events: ScrobbleEvent[], days = 84): DayCount[] {
 
   // Count events per day using UTC
   const counts = new Map<string, number>();
-  for (const event of events) {
+  for (const event of events.filter(eligibleActivity)) {
     const d = new Date(event.createdAt);
     d.setUTCHours(0, 0, 0, 0);
     const key = d.toISOString().slice(0, 10);
@@ -145,9 +152,9 @@ export function comparePeriods(
   current: number | readonly ScrobbleEvent[],
   previous?: number | readonly ScrobbleEvent[],
 ): PeriodComparison {
-  const currentCount = typeof current === 'number' ? current : current.length;
+  const currentCount = typeof current === 'number' ? current : current.filter(eligibleActivity).length;
   const previousCount =
-    previous === undefined ? 0 : typeof previous === 'number' ? previous : previous.length;
+    previous === undefined ? 0 : typeof previous === 'number' ? previous : previous.filter(eligibleActivity).length;
   const delta =
     previousCount === 0 ? 0 : Math.round(((currentCount - previousCount) / previousCount) * 100);
   const countDelta = currentCount - previousCount;
