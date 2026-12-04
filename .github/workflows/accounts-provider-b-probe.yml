@@ -21,7 +21,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Configure fake OAuth registration for browser-only transport fixtures
-        run: sed -i "s/'REPLACE_ME'/'fixture-browser-client'/g" app.config.ts
+        run: sed -i "s/clientId: 'REPLACE_ME'/clientId: 'fixture-browser-client'/g; s/clientSecret: 'REPLACE_ME'/clientSecret: 'fixture-browser-secret'/g" app.config.ts
       - run: pnpm build
       - run: |
           npm install --prefix "$RUNNER_TEMP/accounts-b" --no-audit --no-fund playwright@1.52.0

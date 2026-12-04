@@ -346,7 +346,7 @@ async function drainOwned(
             nextAttemptAt: _due,
             ...retry
           } = event.backendRetry[backendId] ?? { attempts: 1 };
-          event.backendRetry[backendId] = { ...retry, lastError: INTERRUPTED };
+          event.backendRetry[backendId] = { ...retry, lastError: INTERRUPTED, outcomeAt: now };
         }
       }
       if (original.status === 'failed' && !recovered) {
@@ -396,7 +396,7 @@ async function drainOwned(
                 delivered: { ...event.delivered, [backendId]: 'failed' },
                 backendRetry: {
                   ...event.backendRetry,
-                  [backendId]: { attempts: 0, lastError: 'Authentication required' },
+                  [backendId]: { attempts: 0, lastError: 'Authentication required', outcomeAt: now },
                 },
               },
               now,

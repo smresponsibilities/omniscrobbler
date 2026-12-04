@@ -196,3 +196,24 @@ describe('DEF-022 NeoDB contract-shape verification (mocked transport)', () => {
     expect(storageStore.has('backends:neodb')).toBe(false);
   });
 });
+
+it('DEF-022 routes reading position to the separate NeoDB progress endpoint', async () => {
+  const uuid = '01234567-89ab-4def-8123-456789abcdef';
+  storageStore.set('backends:neodb', { instanceUrl: 'https://custom.neodb', accessToken: 'fixture' });
+  const deps = makeDeps([jsonResponse(404, {}), jsonResponse(200, {}), jsonResponse(200, {})]);
+  const event = makeEvent('https://custom.neodb|' + uuid);
+  event.state.kind = 'novel';
+  event.state.chapter = 4;
+  event.state.progress = 0.5;
+  await createNeoDB(deps).scrobble(event);
+  expect(deps.calls).toHaveLength(3);
+  const shelf = callAt(deps.calls, 1);
+  expect(JSON.parse(String(shelf.init.body))).toMatchObject({
+    shelf_type: 'progress',
+    visibility: 2,
+  });
+  const progress = callAt(deps.calls, 2);
+  expect(progress.url).toBe(shelf.url + '/progress');
+  expect(progress.init.method).toBe('POST');
+  expect(JSON.parse(String(progress.init.body))).toEqual({ type: 'chapter', value: '4' });
+});

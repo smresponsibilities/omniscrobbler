@@ -8,12 +8,46 @@ import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types'
 export const KOSYNC_CONFIG_KEY = 'backends:kosync';
 export const DEFAULT_KOSYNC_URL = 'https://sync.koreader.rocks';
 
+export type DocumentMappings = Record<
+  string,
+  { digest: string; positions: Record<string, string> }
+>;
+
+export function parseDocumentMappings(raw: string): DocumentMappings {
+  const parsed: unknown = JSON.parse(raw || '{}');
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+    throw new Error('Document mappings must be a JSON object.');
+  const entries: Array<[string, DocumentMappings[string]]> = [];
+  for (const [url, candidate] of Object.entries(parsed)) {
+    const source = new URL(url);
+    if (!['http:', 'https:'].includes(source.protocol) || source.username || source.password)
+      throw new Error('Mapping requires an HTTP(S) source URL without credentials.');
+    source.search = '';
+    source.hash = '';
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate))
+      throw new Error('Invalid document mapping.');
+    const { digest, positions } = candidate as Partial<DocumentMappings[string]>;
+    if (typeof digest !== 'string' || !/^[a-f0-9]{32}$/i.test(digest))
+      throw new Error('Each document requires a real 32-character MD5 digest.');
+    if (!positions || typeof positions !== 'object' || Array.isArray(positions))
+      throw new Error('Each document requires native position mappings.');
+    for (const [key, value] of Object.entries(positions)) {
+      if (!/^(chapter|volume):\d+(\.\d+)?$/.test(key) || typeof value !== 'string' || !value.trim())
+        throw new Error('Map a chapter or volume to a nonempty native reading position.');
+    }
+    entries.push([source.href, { digest: digest.toLowerCase(), positions }]);
+  }
+  if (new Set(entries.map(([url]) => url)).size !== entries.length)
+    throw new Error('Duplicate canonical document mapping.');
+  return Object.fromEntries(entries);
+}
+
 export interface KOSyncConfig {
   url: string;
   username: string;
   userkey: string;
   allowLocalNetwork?: boolean;
-  documentMappings?: Record<string, { digest: string; positions: Record<string, string> }>;
+  documentMappings?: DocumentMappings;
 }
 
 export function createKOSync(
@@ -132,6 +166,8 @@ export async function saveKOSyncConfig(config: KOSyncConfig): Promise<void> {
     allowLocalNetwork: config.allowLocalNetwork === true,
     username: config.username.trim(),
     userkey: config.userkey.trim(),
-    ...(config.documentMappings ? { documentMappings: config.documentMappings } : {}),
+    ...(config.documentMappings
+      ? { documentMappings: parseDocumentMappings(JSON.stringify(config.documentMappings)) }
+      : {}),
   });
 }

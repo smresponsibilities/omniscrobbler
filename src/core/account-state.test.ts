@@ -119,3 +119,12 @@ describe('DEF-023 account outcome contract-shape verification', () => {
     expect(rows[0]?.lastError).toMatch(/uncertain/i);
   });
 });
+
+it('uses per-backend outcome times rather than occurrence times for newer retries', async () => {
+  const earlier = evt(1, { trakt: 'failed' }, 'Late retry failed');
+  earlier.backendRetry = { trakt: { attempts: 2, outcomeAt: 5000 } };
+  const later = evt(2, { trakt: 'ok' });
+  later.backendRetry = { trakt: { attempts: 0, outcomeAt: 4000 } };
+  const rows = await accountRows([backend('trakt', true)], [earlier, later]);
+  expect(rows[0]).toMatchObject({ lastDeliveryAt: 4000, lastError: 'Late retry failed' });
+});

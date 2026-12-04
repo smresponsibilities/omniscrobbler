@@ -1,7 +1,15 @@
 <script lang="ts">
 import { endpointBase, fetchWithTimeout } from '../../core/net';
 import { consentFetch, requestDataConsent } from '../../core/data-consent';
-import { saveKOSyncConfig, DEFAULT_KOSYNC_URL } from '../../backends/kosync';
+import {
+  saveKOSyncConfig,
+  DEFAULT_KOSYNC_URL,
+  KOSYNC_CONFIG_KEY,
+  parseDocumentMappings,
+  type KOSyncConfig,
+} from '../../backends/kosync';
+import { onMount } from 'svelte';
+import { get } from '../../core/storage';
 
 let { onsuccess } = $props<{ onsuccess?: () => void }>();
 
@@ -11,6 +19,18 @@ let username = $state('');
 let userkey = $state('');
 let status = $state('');
 let loading = $state(false);
+let mappingsJson = $state('{}');
+
+onMount(() => {
+  void get(KOSYNC_CONFIG_KEY).then((stored) => {
+    const cfg = stored as KOSyncConfig | undefined;
+    if (!cfg) return;
+    url = cfg.url;
+    allowLocalNetwork = cfg.allowLocalNetwork === true;
+    username = cfg.username;
+    mappingsJson = JSON.stringify(cfg.documentMappings ?? {}, null, 2);
+  });
+});
 
 async function connect(e: Event) {
   e.preventDefault();
@@ -25,6 +45,7 @@ async function connect(e: Event) {
     if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
     if (!/^[a-f0-9]{32}$/i.test(userkey.trim()))
       throw new Error('Enter the MD5 authentication key.');
+    const documentMappings = parseDocumentMappings(mappingsJson);
     const cleanUrl = endpointBase(url, { allowLocalNetwork });
     const res = await fetchWithTimeout(consentFetch('tracker'), `${cleanUrl}/users/auth`, {
       method: 'GET',
@@ -42,6 +63,7 @@ async function connect(e: Event) {
       allowLocalNetwork,
       username: username.trim(),
       userkey: userkey.trim(),
+      documentMappings,
     });
 
     username = '';
@@ -79,6 +101,15 @@ async function connect(e: Event) {
       Userkey (32-character MD5 hex)
       <input type="password" bind:value={userkey} placeholder="Userkey" disabled={loading} />
     </label>
+    <label>
+      Document mappings (JSON)
+      <textarea bind:value={mappingsJson} rows="5" disabled={loading}></textarea>
+    </label>
+    <p class="muted">
+      Map the source URL to the actual KOReader document digest and its native chapter or volume
+      positions. Unmapped events are not sent. Example:
+      <code>{'{"https://example.com/book":{"digest":"0123456789abcdef0123456789abcdef","positions":{"chapter:1":"56"}}}'}</code>
+    </p>
     <button type="submit" class="primary" disabled={loading}>
       {loading ? 'Connecting…' : 'Save Credentials'}
     </button>

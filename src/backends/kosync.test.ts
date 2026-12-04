@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createKOSync, KOSYNC_CONFIG_KEY, saveKOSyncConfig } from './kosync';
+import { createKOSync, KOSYNC_CONFIG_KEY, parseDocumentMappings, saveKOSyncConfig } from './kosync';
 import type { ScrobbleEvent } from '../types';
 
 const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
@@ -305,5 +305,27 @@ describe('DEF-022 KOSync absent remote progress (contract-shape verification)', 
       document: '0123456789abcdef0123456789abcdef',
       progress: '56',
     });
+  });
+});
+
+describe('DEF-022 KOSync explicit document mappings', () => {
+  it('normalizes source URLs and requires genuine digest-shaped values', () => {
+    const digest = '0123456789ABCDEF0123456789ABCDEF';
+    expect(
+      parseDocumentMappings(
+        JSON.stringify({
+          'https://example.com/book?private=1#chapter': { digest, positions: { 'chapter:1': '56' } },
+        }),
+      ),
+    ).toEqual({
+      'https://example.com/book': { digest: digest.toLowerCase(), positions: { 'chapter:1': '56' } },
+    });
+    expect(() =>
+      parseDocumentMappings(
+        JSON.stringify({
+          'https://example.com/book': { digest: 'Book title', positions: { 'chapter:1': '56' } },
+        }),
+      ),
+    ).toThrow();
   });
 });

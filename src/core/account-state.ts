@@ -5,7 +5,7 @@ export interface AccountRow {
   id: string;
   connected: boolean;
   accountName?: string;
-  /** createdAt of the newest event this backend accepted */
+  /** Latest confirmed delivery time; legacy history falls back to occurrence time. */
   lastDeliveryAt?: number;
   lastError?: string;
 }
