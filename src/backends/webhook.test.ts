@@ -12,7 +12,7 @@ vi.mock('wxt/browser', async () => ({
   },
 }));
 
-import { createWebhook } from './webhook';
+import { createWebhook, saveWebhookConfig } from './webhook';
 import type { ScrobbleEvent } from '../types';
 
 function makeEvent(id: string): ScrobbleEvent {
@@ -99,7 +99,7 @@ describe('webhook backend', () => {
   });
 
   it('POSTs the ScrobbleEvent as JSON including its idempotent id', async () => {
-    store.set('backends:webhook', { url: server!.url });
+    store.set('backends:webhook', { url: server!.url, allowLocalNetwork: true });
     const webhook = createWebhook();
     await webhook.scrobble(makeEvent('evt-1'));
     expect(server!.requests).toHaveLength(1);
@@ -111,6 +111,7 @@ describe('webhook backend', () => {
   it('sends user-supplied custom headers', async () => {
     store.set('backends:webhook', {
       url: server!.url,
+      allowLocalNetwork: true,
       headers: { 'X-Custom': 'abc', Authorization: 'Bearer tok' },
     });
     const webhook = createWebhook();
@@ -121,11 +122,24 @@ describe('webhook backend', () => {
   });
 
   it('throws a 500 response into the backoff path', async () => {
-    store.set('backends:webhook', { url: server!.url });
+    store.set('backends:webhook', { url: server!.url, allowLocalNetwork: true });
     server!.setStatus(500);
     const webhook = createWebhook();
     await expect(webhook.scrobble(makeEvent('evt-3'))).rejects.toMatchObject({
       status: 500,
     });
   });
+});
+
+it('blocks a legacy localhost config without explicit opt-in', async () => {
+  store.set('backends:webhook', { url: server!.url });
+  await expect(createWebhook().scrobble(makeEvent('blocked'))).rejects.toThrow();
+  expect(server!.requests).toHaveLength(0);
+});
+
+it('rejects unsafe saved webhook URLs before changing configuration', async () => {
+  const original = { url: 'https://example.com/hook' };
+  store.set('backends:webhook', original);
+  await expect(saveWebhookConfig({ url: 'http://example.com/hook' })).rejects.toThrow();
+  expect(store.get('backends:webhook')).toEqual(original);
 });

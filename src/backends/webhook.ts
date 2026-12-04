@@ -1,3 +1,4 @@
+import { validateEndpointUrl, fetchWithTimeout } from '../core/net';
 import { consentFetch } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { HttpError } from '../core/queue';
@@ -5,12 +6,16 @@ import type { Backend, ScrobbleEvent } from '../types';
 
 const CONFIG_KEY = 'backends:webhook';
 
-interface WebhookConfig {
+export interface WebhookConfig {
   url: string;
   headers?: Record<string, string>;
+  allowLocalNetwork?: boolean;
 }
 
-export function createWebhook(): Backend {
+export function createWebhook(
+  deps: { fetchImpl?: (url: string | URL, init?: RequestInit) => Promise<Response> } = {},
+): Backend {
+  const doFetch = consentFetch('webhook', deps.fetchImpl);
   return {
     id: 'webhook',
     supports: ['movie', 'show', 'anime', 'manga', 'novel'],
@@ -42,7 +47,8 @@ export function createWebhook(): Backend {
         throw new HttpError(400, 'webhook URL not configured');
       }
 
-      const response = await consentFetch('webhook')(cfg.url, {
+      const endpoint = validateEndpointUrl(cfg.url, cfg);
+      const response = await fetchWithTimeout(doFetch, endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -60,4 +66,11 @@ export function createWebhook(): Backend {
 
 async function getConfig(): Promise<WebhookConfig | undefined> {
   return (await browser.storage.local.get(CONFIG_KEY))[CONFIG_KEY] as WebhookConfig | undefined;
+}
+
+export async function saveWebhookConfig(config: WebhookConfig): Promise<void> {
+  const url = validateEndpointUrl(config.url, config).href;
+  await browser.storage.local.set({
+    [CONFIG_KEY]: { ...config, url, allowLocalNetwork: config.allowLocalNetwork === true },
+  });
 }

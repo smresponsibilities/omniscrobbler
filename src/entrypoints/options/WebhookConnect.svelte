@@ -1,6 +1,8 @@
 <script lang="ts">
 import { consentFetch, requestDataConsent } from '../../core/data-consent';
 import { browser } from 'wxt/browser';
+import { validateEndpointUrl, fetchWithTimeout } from '../../core/net';
+import { saveWebhookConfig, type WebhookConfig } from '../../backends/webhook';
 import { onMount } from 'svelte';
 import {
   buildWebhookTestPayload,
@@ -14,6 +16,7 @@ let { onsuccess } = $props<{ onsuccess?: () => void }>();
 const CONFIG_KEY = 'backends:webhook';
 
 let url = $state('');
+let allowLocalNetwork = $state(false);
 let headersJson = $state('');
 let status = $state('');
 let testStatus = $state('');
@@ -24,10 +27,10 @@ onMount(() => {
   void browser.storage.local
     .get(CONFIG_KEY)
     .then((stored) => {
-      const cfg = stored[CONFIG_KEY] as
-        { url?: string; headers?: Record<string, string> } | undefined;
+      const cfg = stored[CONFIG_KEY] as WebhookConfig | undefined;
       if (cfg?.url) {
         url = cfg.url;
+        allowLocalNetwork = cfg.allowLocalNetwork === true;
         headersJson = formatHeadersJson(cfg.headers);
       }
     })
@@ -51,11 +54,10 @@ async function save(e: Event) {
   status = '';
   try {
     if (!(await requestDataConsent('webhook'))) throw new Error('Data transmission not allowed.');
-    await browser.storage.local.set({
-      [CONFIG_KEY]: {
-        url: trimmed,
-        ...(Object.keys(parsedHeaders).length > 0 ? { headers: parsedHeaders } : {}),
-      },
+    await saveWebhookConfig({
+      url: trimmed,
+      allowLocalNetwork,
+      ...(Object.keys(parsedHeaders).length > 0 ? { headers: parsedHeaders } : {}),
     });
     status = 'Saved webhook.';
     if (onsuccess) onsuccess();
@@ -85,7 +87,8 @@ async function testWebhook() {
   testStatus = '';
   try {
     if (!(await requestDataConsent('webhook'))) throw new Error('Data transmission not allowed.');
-    const response = await consentFetch('webhook')(trimmed, {
+    const endpoint = validateEndpointUrl(trimmed, { allowLocalNetwork });
+    const response = await fetchWithTimeout(consentFetch('webhook'), endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -113,6 +116,10 @@ async function testWebhook() {
         required
         disabled={loading}
       />
+    </label>
+    <label>
+      <input type="checkbox" bind:checked={allowLocalNetwork} disabled={loading || testing} />
+      Allow local-network endpoint (HTTP can expose credentials and media data)
     </label>
     <label class="field">
       Optional headers (JSON)

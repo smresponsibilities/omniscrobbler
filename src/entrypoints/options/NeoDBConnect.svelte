@@ -1,4 +1,5 @@
 <script lang="ts">
+import { endpointBase, fetchJsonWithTimeout } from '../../core/net';
 import { consentFetch, requestDataConsent, requireDataConsent } from '../../core/data-consent';
 import { browser } from 'wxt/browser';
 
@@ -23,23 +24,28 @@ async function registerApp(e: Event) {
 
   try {
     if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
+    instanceUrl = endpointBase(instanceUrl);
     // Client credentials first: NeoDB's OOB flow needs a registered client before it can
     // show the user a code. Cache per instance, since ids are instance-local.
     const key = `backends:neodb:app:${instanceUrl}`;
     let cached = (await browser.storage.local.get(key))[key] as { clientId: string } | undefined;
 
     if (!cached) {
-      const response = await consentFetch('tracker')(`${instanceUrl}/api/v1/apps`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          client_name: 'OmniScrobbler',
-          redirect_uris: 'urn:ietf:wg:oauth:2.0:oob',
-          scopes: 'read write',
-        }),
-      });
+      const { response, body: payload } = await fetchJsonWithTimeout(
+        consentFetch('tracker'),
+        `${instanceUrl}/api/v1/apps`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            client_name: 'OmniScrobbler',
+            redirect_uris: 'urn:ietf:wg:oauth:2.0:oob',
+            scopes: 'read write',
+          }),
+        },
+      );
       if (!response.ok) throw new Error(`Failed to register app: ${response.statusText}`);
-      const body = await response.json();
+      const body = payload as { client_id: string; client_secret: string };
       cached = { clientId: body.client_id };
       await browser.storage.local.set({
         [key]: { clientId: body.client_id, clientSecret: body.client_secret },
@@ -72,6 +78,7 @@ async function connect(e: Event) {
 
   try {
     if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
+    instanceUrl = endpointBase(instanceUrl);
     // The backend interface has no code-exchange step, so the OOB exchange happens here
     // with the client registered a moment ago.
     const key = `backends:neodb:app:${instanceUrl}`;
@@ -80,21 +87,25 @@ async function connect(e: Event) {
       clientSecret: string;
     };
 
-    const response = await consentFetch('tracker')(`${instanceUrl}/oauth/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        grant_type: 'authorization_code',
-        client_id: app.clientId,
-        client_secret: app.clientSecret,
-        redirect_uri: 'urn:ietf:wg:oauth:2.0:oob',
-        code,
-      }),
-    });
+    const { response, body: payload } = await fetchJsonWithTimeout(
+      consentFetch('tracker'),
+      `${instanceUrl}/oauth/token`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          grant_type: 'authorization_code',
+          client_id: app.clientId,
+          client_secret: app.clientSecret,
+          redirect_uri: 'urn:ietf:wg:oauth:2.0:oob',
+          code,
+        }),
+      },
+    );
 
     if (!response.ok) throw new Error(`Failed to connect: ${response.statusText}`);
 
-    const body = await response.json();
+    const body = payload as { access_token: string };
     await browser.storage.local.set({
       [TOKEN_KEY]: {
         instanceUrl,

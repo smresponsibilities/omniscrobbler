@@ -118,22 +118,8 @@ export const connectors: Connector[] = [
   dynamic,
 ];
 
-import { getActiveRepository, verifySignature } from '../core/community-connector-repository';
-import { createCommunityConnectors } from '../core/community-connector';
-
-/**
- * Get all available connectors (built-in + verified community connectors).
- * Combines built-in connectors with verified connectors loaded from
- * the active community repository.
- */
+/** Only shipped connectors are eligible; remote community feeds are disabled. */
 export function getAllConnectors(): Connector[] {
-  const repo = getActiveRepository();
-  if (repo && repo.enabled && repo.connectors.length > 0) {
-    const validDefs = repo.connectors.filter(
-      (c) => Boolean(c.signature) && verifySignature(repo, c.id, c.signature!),
-    );
-    return [...connectors, ...createCommunityConnectors(validDefs)];
-  }
   return [...connectors];
 }
 
@@ -181,7 +167,7 @@ export const documentTemplateIds: readonly string[] = DOCUMENT_TEMPLATES.map(
  * Ordered page claim, per ARCHITECTURE.md section 4: first matching site connector wins, then a
  * CMS theme announces itself, then page shape picks between the two generics, then nothing runs at
  * all. `globals` is the page's `window`; it exists as a parameter so the probe is testable.
- * Community connectors (CS-045) are included via the external repository.
+ * Remote community connectors are disabled (DEF-008).
  */
 export function pickConnector(
   href: string,

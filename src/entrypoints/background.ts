@@ -1,3 +1,4 @@
+import { purgeCommunityRepository } from '../core/community-connector-repository';
 import { logRegisteredSites, reconcileSiteRegistrations } from '../core/site-registration';
 import { handleHeartbeat } from '../core/messages';
 import { connectedBackends } from '../backends';
@@ -16,13 +17,21 @@ function drainQueue(force = false): Promise<void> {
 }
 
 export default defineBackground(() => {
+  const purgeLegacyFeed = () => {
+    void purgeCommunityRepository().catch(() =>
+      console.warn('Unable to purge legacy community feed cache.'),
+    );
+  };
+  purgeLegacyFeed();
   // Startup probe + restore: Chrome wipes dynamic content scripts on extension reload/update
   // while keeping granted host permissions. Reconcile on every worker start, install, and startup.
   void reconcileSiteRegistrations().then(() => logRegisteredSites());
   browser.runtime.onInstalled?.addListener(() => {
+    purgeLegacyFeed();
     void reconcileSiteRegistrations();
   });
   browser.runtime.onStartup?.addListener(() => {
+    purgeLegacyFeed();
     void reconcileSiteRegistrations();
   });
 

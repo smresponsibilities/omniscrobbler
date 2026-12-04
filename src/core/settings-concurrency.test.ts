@@ -39,8 +39,9 @@ describe('concurrent settings writers', () => {
       logger: { enabled: true },
       blocklist,
       thresholds,
-      llm,
+      llm: { enabled: llm.enabled, baseUrl: llm.baseUrl, model: llm.model },
     });
+    expect((await get('settings'))?.llm).not.toHaveProperty('apiKey');
   });
 
   it('preserves simultaneous rule edits and partial logger updates', async () => {

@@ -9,7 +9,7 @@ vi.mock('wxt/browser', async () => ({
   },
 }));
 
-import { LLM_CONFIDENCE_CAP, rankCandidate } from './llm';
+import { LLM_CONFIDENCE_CAP, rankCandidate, loadLlmSettings, saveLlmSettings } from './llm';
 
 const ON = {
   enabled: true,
@@ -102,5 +102,69 @@ describe('rankCandidate', () => {
     const { fetch, bodies } = fakeFetch({ content: '{"index":0}' });
     expect(await rankCandidate('One Piece', [], { config: ON, fetch })).toBeUndefined();
     expect(bodies).toEqual([]);
+  });
+});
+
+describe('endpoint and key isolation', () => {
+  it('migrates the legacy key before stripping it from settings', async () => {
+    store.set('settings', { llm: ON, unrelated: true });
+    expect(await loadLlmSettings()).toMatchObject(ON);
+    expect(store.get('credentials:llm')).toMatchObject({ apiKey: ON.apiKey });
+    expect(store.get('settings')).toMatchObject({ unrelated: true, llm: { model: ON.model } });
+    expect((store.get('settings') as { llm: Record<string, unknown> }).llm).not.toHaveProperty(
+      'apiKey',
+    );
+  });
+
+  it('clears an empty key without storing it inside preferences', async () => {
+    await saveLlmSettings(ON);
+    await saveLlmSettings({ ...ON, apiKey: '' });
+    expect(store.has('credentials:llm')).toBe(false);
+    expect((await loadLlmSettings())?.apiKey).toBe('');
+  });
+
+  it.each(['http://169.254.169.254', 'http://127.0.0.1', 'http://example.com'])(
+    'does not send to %s from an existing config',
+    async (baseUrl) => {
+      const transport = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}'));
+      expect(
+        await rankCandidate('One Piece', CANDIDATES, {
+          config: { ...ON, baseUrl },
+          fetch: transport,
+        }),
+      ).toBeUndefined();
+      expect(transport).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('interrupted credential migration', () => {
+  it('preserves the already-copied credential if a restart finds stale legacy settings', async () => {
+    store.set('settings', { llm: ON });
+    store.set('credentials:llm', { apiKey: 'newer-fixture-key', baseUrl: ON.baseUrl });
+    expect((await loadLlmSettings())?.apiKey).toBe('newer-fixture-key');
+    expect(store.get('credentials:llm')).toEqual({
+      apiKey: 'newer-fixture-key',
+      baseUrl: ON.baseUrl,
+    });
+    expect((store.get('settings') as { llm: Record<string, unknown> }).llm).not.toHaveProperty(
+      'apiKey',
+    );
+  });
+
+  it('does not return a credential bound to a different endpoint', async () => {
+    store.set('settings', { llm: ON });
+    store.set('credentials:llm', {
+      apiKey: 'newer-fixture-key',
+      baseUrl: 'https://other.example/v1',
+    });
+    expect((await loadLlmSettings())?.apiKey).toBe('');
+  });
+
+  it('rejects an invalid save without overwriting a working credential', async () => {
+    await saveLlmSettings(ON);
+    const before = structuredClone(Object.fromEntries(store));
+    await expect(saveLlmSettings({ ...ON, baseUrl: 'http://example.com' })).rejects.toThrow();
+    expect(Object.fromEntries(store)).toEqual(before);
   });
 });

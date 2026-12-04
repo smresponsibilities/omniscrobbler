@@ -1,8 +1,7 @@
 <script lang="ts">
 import { hasDataConsent, onDataConsentChange, requestDataConsent } from '../../core/data-consent';
 import { onMount } from 'svelte';
-import { get } from '../../core/storage';
-import { saveLlmSettings } from '../../core/resolver/llm';
+import { loadLlmSettings, saveLlmSettings } from '../../core/resolver/llm';
 
 /**
  * Settings for the optional tie-breaker (CS-043). Nothing here is required to scrobble: the
@@ -13,16 +12,22 @@ let enabled = $state(false);
 let baseUrl = $state('https://openrouter.ai/api/v1');
 let model = $state('');
 let apiKey = $state('');
+let allowLocalNetwork = $state(false);
 let status = $state('');
 let transmissionAllowed = $state(true);
 
 async function load() {
-  const settings = ((await get('settings')) ?? {}) as Record<string, unknown>;
-  const llm = (settings.llm ?? {}) as Record<string, unknown>;
-  enabled = llm.enabled === true;
-  baseUrl = typeof llm.baseUrl === 'string' && llm.baseUrl ? llm.baseUrl : baseUrl;
-  model = typeof llm.model === 'string' ? llm.model : '';
-  apiKey = typeof llm.apiKey === 'string' ? llm.apiKey : '';
+  try {
+    const llm = await loadLlmSettings();
+    if (!llm) return;
+    enabled = llm.enabled;
+    baseUrl = llm.baseUrl || baseUrl;
+    model = llm.model;
+    apiKey = llm.apiKey;
+    allowLocalNetwork = llm.allowLocalNetwork === true;
+  } catch (error) {
+    status = error instanceof Error ? error.message : 'Unable to load AI settings.';
+  }
 }
 
 async function save() {
@@ -31,10 +36,20 @@ async function save() {
     return;
   }
   transmissionAllowed = await hasDataConsent('llm');
-  await saveLlmSettings({ enabled, baseUrl: baseUrl.trim(), model: model.trim(), apiKey });
-  status = enabled
-    ? 'Saved. Low-confidence titles will ask the model to rank its candidates.'
-    : 'Saved. Off.';
+  try {
+    await saveLlmSettings({
+      enabled,
+      baseUrl: baseUrl.trim(),
+      model: model.trim(),
+      apiKey,
+      allowLocalNetwork,
+    });
+    status = enabled
+      ? 'Saved. Low-confidence titles will ask the model to rank its candidates.'
+      : 'Saved. Off.';
+  } catch (error) {
+    status = error instanceof Error ? error.message : 'Unable to save AI settings.';
+  }
 }
 
 onMount(() => {
@@ -65,6 +80,10 @@ onMount(() => {
     <input type="url" bind:value={baseUrl} placeholder="https://openrouter.ai/api/v1" />
   </label>
 
+  <label class="row">
+    <input type="checkbox" bind:checked={allowLocalNetwork} />
+    <span>Allow loopback or local-network endpoint (HTTP can expose credentials and titles)</span>
+  </label>
   <label class="field">
     <span>Model</span>
     <input type="text" bind:value={model} placeholder="stealth/ox-alpha" />

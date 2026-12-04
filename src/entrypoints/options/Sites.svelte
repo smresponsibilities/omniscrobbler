@@ -17,13 +17,6 @@ import {
   groupSiteCatalog,
   type SiteCategoryId,
 } from '../../core/site-catalog';
-import {
-  loadCommunityRepository,
-  refreshCommunityRepository,
-  saveCommunityRepository,
-  verifySignature,
-  type CommunityConnectorRepository,
-} from '../../core/community-connector-repository';
 import { formatRelativeTime } from '../../ui/format';
 
 const allGroups = groupSiteCatalog();
@@ -42,11 +35,6 @@ const grantLabel = $derived.by(() =>
   pendingGrant ? (grantWorking ? 'Requesting…' : `Allow ${pendingGrant}`) : '',
 );
 
-let repoUrl = $state('');
-let repoKey = $state('');
-let repoState = $state<CommunityConnectorRepository | null>(null);
-let repoStatus = $state('');
-let repoError = $state('');
 let customSite = $state('');
 let customSiteError = $state('');
 
@@ -60,13 +48,6 @@ const visibleGroups = $derived(
     searchQuery,
     activeCategory === 'video' ? 'all' : activeCategory,
   ),
-);
-const verifiedCommunityCount = $derived(
-  repoState
-    ? repoState.connectors.filter(
-        (c) => Boolean(c.signature) && verifySignature(repoState!, c.id, c.signature!),
-      ).length
-    : 0,
 );
 
 async function refresh() {
@@ -136,37 +117,6 @@ async function addCustomSite(event: SubmitEvent) {
   }
 }
 
-async function loadRepo() {
-  repoError = '';
-  repoStatus = '';
-  if (!repoUrl.trim()) {
-    repoError = 'Enter a repository JSON URL.';
-    return;
-  }
-  busy = 'community-repo';
-  try {
-    const repo = await refreshCommunityRepository(repoUrl.trim(), repoKey);
-    repoState = repo;
-    const valid = repo.connectors.filter(
-      (c) => Boolean(c.signature) && verifySignature(repo, c.id, c.signature!),
-    ).length;
-    repoStatus = `Loaded ${valid} verified connector(s) (${repo.connectors.length} total).`;
-  } catch (err) {
-    repoError = err instanceof Error ? err.message : String(err);
-  } finally {
-    busy = null;
-  }
-}
-
-async function clearRepo() {
-  await saveCommunityRepository(null);
-  repoState = null;
-  repoUrl = '';
-  repoKey = '';
-  repoStatus = 'Cleared community repository.';
-  repoError = '';
-}
-
 /**
  * The popup ships the user here with `?grant=<pattern>` when the origin is not granted yet,
  * because Chrome closes the ephemeral popup on permissions.request(). The Allow button below
@@ -206,12 +156,6 @@ onMount(() => {
   void (async () => {
     await reconcileSiteRegistrations();
     await refresh();
-    const existingRepo = await loadCommunityRepository();
-    if (existingRepo) {
-      repoState = existingRepo;
-      repoUrl = existingRepo.url;
-      repoKey = existingRepo.publicKey ?? '';
-    }
   })();
   // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
   return onLocalChange(() => void refresh());
@@ -362,48 +306,13 @@ onMount(() => {
   {/if}
 </section>
 
-<details class="card repo-fold" open={Boolean(repoState)}>
-  <summary>Community connector repository</summary>
+<section class="card">
+  <h2>Community connector repository</h2>
   <p class="muted">
-    Optional signed JSON connector feed for sites outside the preloaded lists. Only connectors with
-    a valid signature are loaded.
+    Remote feeds are disabled pending authenticated signing and validation. Previously cached feed
+    definitions are no longer used and are removed on startup.
   </p>
-  <div class="repo-form">
-    <label class="field">
-      Repository JSON URL
-      <input
-        type="url"
-        placeholder="https://example.com/connectors.json"
-        bind:value={repoUrl}
-        disabled={busy === 'community-repo'}
-      />
-    </label>
-    <label class="field">
-      Public / signing key (optional)
-      <input
-        type="text"
-        placeholder="Default pinned key"
-        bind:value={repoKey}
-        disabled={busy === 'community-repo'}
-      />
-    </label>
-    <div class="repo-actions">
-      <button class="primary" disabled={busy === 'community-repo'} onclick={loadRepo}>
-        {busy === 'community-repo' ? 'Loading…' : 'Load repository'}
-      </button>
-      {#if repoState}
-        <button class="ghost" onclick={clearRepo}>Clear</button>
-        <span class="badge ok">{verifiedCommunityCount} verified</span>
-      {/if}
-    </div>
-    {#if repoStatus}
-      <p class="alert" role="status">{repoStatus}</p>
-    {/if}
-    {#if repoError}
-      <p class="alert danger" role="alert">{repoError}</p>
-    {/if}
-  </div>
-</details>
+</section>
 
 <style>
 p {
@@ -430,27 +339,6 @@ p {
 .grant-banner .pattern {
   font-size: 0.7rem;
   overflow-wrap: anywhere;
-}
-
-.repo-fold {
-  padding: 0;
-  overflow: hidden;
-}
-
-.repo-fold summary {
-  cursor: pointer;
-  font-weight: 600;
-  padding: 0.75rem;
-}
-
-.repo-fold > p,
-.repo-fold > .repo-form {
-  margin-left: 0.75rem;
-  margin-right: 0.75rem;
-}
-
-.repo-form {
-  padding-bottom: 0.75rem;
 }
 
 /* Accessible switch: the input stays in the tab order and drives a visual track. */
@@ -602,13 +490,6 @@ li {
 .patterns {
   margin-left: auto;
   max-width: 18rem;
-}
-
-.repo-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  margin-top: 0.6rem;
 }
 
 .repo-actions {

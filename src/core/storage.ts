@@ -36,25 +36,27 @@ export interface SettingsStorage {
 
 export type StorageValue<K> = K extends 'settings'
   ? SettingsStorage
-  : K extends 'connectors'
-    ? Record<string, boolean>
-    : K extends `backends:${string}:progress`
-      ? Record<number, number>
-      : K extends `backends:${string}`
-        ? Record<string, unknown>
-        : K extends 'session'
-          ? TrackerSession
-          : K extends 'queue'
-            ? ScrobbleEvent[]
-            : K extends 'history'
+  : K extends 'credentials:llm'
+    ? { apiKey: string; baseUrl?: string }
+    : K extends 'connectors'
+      ? Record<string, boolean>
+      : K extends `backends:${string}:progress`
+        ? Record<number, number>
+        : K extends `backends:${string}`
+          ? Record<string, unknown>
+          : K extends 'session'
+            ? TrackerSession
+            : K extends 'queue'
               ? ScrobbleEvent[]
-              : K extends `resolve:${string}`
-                ? ResolvedMedia
-                : K extends `alias:${string}`
+              : K extends 'history'
+                ? ScrobbleEvent[]
+                : K extends `resolve:${string}`
                   ? ResolvedMedia
-                  : // Keys built at runtime (an instance URL, a normalized title) cannot be typed
-                    // more precisely than this; the caller narrows what it reads back.
-                    unknown;
+                  : K extends `alias:${string}`
+                    ? ResolvedMedia
+                    : // Keys built at runtime (an instance URL, a normalized title) cannot be typed
+                      // more precisely than this; the caller narrows what it reads back.
+                      unknown;
 
 export async function get<K extends string>(key: K): Promise<StorageValue<K> | undefined> {
   const result = await browser.storage.local.get(key);
@@ -107,6 +109,11 @@ export function update<K extends string>(
     }
   }
 
+  return withStorageLock(key, execute);
+}
+
+/** Serialize related operations under a distinct key. Never reacquire the same lock. */
+export function withStorageLock(key: string, execute: () => Promise<void>): Promise<void> {
   // Web Locks serialize cooperating extension contexts; fallback is realm-local only.
   if (typeof navigator !== 'undefined' && typeof navigator.locks?.request === 'function') {
     return navigator.locks.request(`omni:storage:${key}`, execute);

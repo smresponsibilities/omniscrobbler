@@ -3,7 +3,6 @@ import { pickConnector, type DocumentLike } from '../connectors';
 import { pageGlobals } from '../connectors/cms-globals';
 import { originPattern } from '../core/site-toggle';
 import { markLastRead } from '../core/last-read';
-import { loadCommunityRepository } from '../core/community-connector-repository';
 import { createPageToast } from '../core/page-toast';
 import { coverPalette } from '../ui/cover-tint';
 import type { Connector, MediaState, ScrobbleEvent } from '../types';
@@ -162,8 +161,6 @@ export default defineContentScript({
     const hostGlobals = globalThis as Record<string, unknown>;
     if (hostGlobals[CONTENT_GUARD_KEY]) return;
     hostGlobals[CONTENT_GUARD_KEY] = true;
-
-    void loadCommunityRepository();
 
     const toast = createPageToast(document);
     const cancelledKeys = new Set<string>();

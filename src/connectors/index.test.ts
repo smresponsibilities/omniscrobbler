@@ -1,6 +1,11 @@
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
+
+vi.mock('wxt/browser', async () => ({
+  browser: { storage: (await import('../test/fake-storage')).fakeStorage() },
+}));
 import {
   connectors,
   documentTemplateIds,
@@ -315,19 +320,16 @@ describe('connector registry', () => {
   });
 
   describe('community connectors integration', () => {
-    it('includes verified community connectors and excludes unverified or unsigned ones', async () => {
-      const {
-        createCommunityConnectorRepository,
-        setActiveRepository,
-        addConnectorDefinition,
-        signConnector,
-      } = await import('../core/community-connector-repository');
+    it('ignores previously accepted community connectors', async () => {
+      const { createCommunityConnectorRepository, setActiveRepository, loadCommunityRepository } =
+        await import('../core/community-connector-repository');
       const { getAllConnectors } = await import('./index');
 
       const repo = createCommunityConnectorRepository('https://example.com/repo.json', true);
-      const validSig = signConnector('valid-comm-site');
+      const validSig = 'legacy-signature';
+      repo.enabled = true;
 
-      addConnectorDefinition(repo, {
+      repo.connectors.push({
         id: 'valid-comm-site',
         kind: 'movie',
         matches: ['*://comm-video.example.com/*'],
@@ -336,7 +338,7 @@ describe('connector registry', () => {
         signature: validSig,
       });
 
-      addConnectorDefinition(repo, {
+      repo.connectors.push({
         id: 'unsigned-site',
         kind: 'movie',
         matches: ['*://unsigned.example.com/*'],
@@ -344,7 +346,7 @@ describe('connector registry', () => {
         videoSelector: 'video',
       });
 
-      addConnectorDefinition(repo, {
+      repo.connectors.push({
         id: 'fake-signed-site',
         kind: 'movie',
         matches: ['*://fake.example.com/*'],
@@ -353,17 +355,20 @@ describe('connector registry', () => {
         signature: 'bad-signature',
       });
 
+      await browser.storage.local.set({ communityRepo: repo });
       setActiveRepository(repo);
       try {
         const all = getAllConnectors();
         const ids = all.map((c) => c.id);
-        expect(ids).toContain('valid-comm-site');
+        expect(ids).not.toContain('valid-comm-site');
         expect(ids).not.toContain('unsigned-site');
         expect(ids).not.toContain('fake-signed-site');
 
-        // And pickConnector selects the verified community connector
+        // Cached definitions must not be selectable.
         const picked = pickConnector('https://comm-video.example.com/watch/123', doc({}));
-        expect(picked?.id).toBe('valid-comm-site');
+        expect(picked).toBeNull();
+        await loadCommunityRepository();
+        expect((await browser.storage.local.get('communityRepo')).communityRepo).toBeUndefined();
       } finally {
         setActiveRepository(null);
       }

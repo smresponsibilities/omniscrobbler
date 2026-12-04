@@ -134,3 +134,14 @@ describe('neodb backend', () => {
     });
   });
 });
+
+it('rejects unsafe legacy NeoDB endpoints before every request', async () => {
+  const deps = makeDeps([]);
+  const backend = createNeoDB(deps);
+  const instanceUrl = 'http://169.254.169.254';
+  storageStore.set('backends:neodb', { instanceUrl, accessToken: 'fixture' });
+  await expect(backend.search('test', 'movie')).rejects.toThrow();
+  await expect(backend.scrobble(makeEvent(instanceUrl + '|123'))).rejects.toThrow();
+  await expect(backend.exchangeCode(instanceUrl, 'fixture')).rejects.toThrow();
+  expect(deps.calls).toHaveLength(0);
+});
