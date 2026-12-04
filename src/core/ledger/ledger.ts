@@ -1,5 +1,6 @@
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 import { LedgerDatabase, readRequest, scan } from './database';
+import { triageAuditRange, triageMetadataRange } from '../triage/records';
 import {
   archivedReceiptRange,
   archivedReceiptRecord,
@@ -309,6 +310,7 @@ export class Ledger {
                         else {
                           events.delete(id);
                           meta.delete(archivedReceiptRange(id));
+                          meta.delete(triageAuditRange(id));
                         }
                         for (const receipt of next.archiveReceipts ?? [])
                           meta.add(archivedReceiptRecord(receipt));
@@ -870,6 +872,7 @@ export class Ledger {
             tx.objectStore('receipts').clear();
             tx.objectStore('revisions').clear();
             meta.delete(BACKFILL_RECORD_RANGE());
+            meta.delete(triageMetadataRange());
             readRequest(tx, meta.get('revision'), (prior: Revision | undefined) => {
               const revision = (prior?.value ?? 0) + 1;
               meta.put({ key: 'revision', value: revision });

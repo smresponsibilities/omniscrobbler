@@ -690,10 +690,7 @@ describe('CS-102 manual retry SDK gates and durability', () => {
 
   it('does not retry unresolved Ryot identity', async () => {
     await configure('ryot');
-    await seed(
-      [{ ...occurrence('one', 'ryot'), resolved: undefined }],
-      [receipt('one', 'ryot')],
-    );
+    await seed([{ ...occurrence('one', 'ryot'), resolved: undefined }], [receipt('one', 'ryot')]);
     expect(await retry(await target('one', 'ryot'))).toEqual({ status: 'blocked' });
     expect(fetch).not.toHaveBeenCalled();
   });
