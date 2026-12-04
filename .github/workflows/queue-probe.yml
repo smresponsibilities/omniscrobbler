@@ -4,6 +4,7 @@ on:
     paths:
       - 'src/**'
       - '.github/workflows/queue-probe.yml'
+      - '.github/workflows/queue-worker-probe.yml'
 permissions:
   contents: read
 jobs:
