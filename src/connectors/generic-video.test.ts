@@ -252,16 +252,13 @@ describe('readStreamingVideoState', () => {
 });
 
 describe('bounded playback progress', () => {
-  it.each([
-    [1201, 1],
-    [-1, 0],
-  ])('clamps position %s to progress %s', (currentTime, progress) => {
+  it.each([[1201, 1]])('clamps position %s to progress %s', (currentTime, progress) => {
     const { doc, videos } = loadFixture('bare-video.html');
     playing(videos[0], { duration: 1200, currentTime });
     expect(readVideoState(doc, 'https://example.com/watch', 0)?.progress).toBe(progress);
   });
 
-  it.each([NaN, Infinity, -Infinity])('rejects nonfinite position %s', (currentTime) => {
+  it.each([NaN, Infinity, -Infinity, -1])('rejects invalid position %s', (currentTime) => {
     const { doc, videos } = loadFixture('bare-video.html');
     playing(videos[0], { duration: 1200, currentTime });
     expect(readVideoState(doc, 'https://example.com/watch', 0)).toBeNull();

@@ -1382,12 +1382,14 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
 
 #### CS-097a: Connectors, lifecycle and UI
 
-- [ ] DEF-024: curated catalog risk, scoped permissions, dynamic connector performance/routing.
-- [ ] DEF-025: metadata/reader/CMS correctness and actual evidence of consumption.
-- [ ] DEF-026: hidden/resume, context invalidation, SPA and last-read tracking.
-- [ ] DEF-027: date-safe statistics and completion eligibility.
-- [ ] DEF-028: popup, confirmation, history corrections and first-run interaction.
-- **Gate:** behavioral fixtures and real-browser tests; accurate verification tiers.
+- [x] DEF-024: curated catalog risk, scoped permissions, dynamic connector performance/routing. (CS-097a verified implementation scope).
+- [x] DEF-025: metadata/reader/CMS correctness and actual evidence of consumption. (CS-097a verified implementation scope).
+- [x] DEF-026: hidden/resume, context invalidation, SPA and last-read tracking. (CS-097a verified implementation scope).
+- [x] DEF-027: date-safe statistics and completion eligibility. (CS-097a verified implementation scope).
+- [x] DEF-028: popup, confirmation, history corrections and first-run interaction. (CS-097a verified implementation scope).
+- **Evidence:** [CS-097a verification](research/CS-097A_RED_FIRST_HANDOFF.md) at `18f045e8686b55c56e21cd6be8a95629c9713acd`: [permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47318904931), [independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47318905285), [popup/History Chromium](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47318904945), [Trakt Chromium](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47318905900).
+- **Gate:** exact implementation head passed 1,087 unit tests, all 26 calendar tests in each of three timezones, six popup/History and three Trakt Chromium scenarios. Post-cleanup permanent CI and squash merge required.
+- **Remaining release gates:** broader curated-catalog policy/live site review, real permission revocation and extension invalidation journeys, full MV3 toast/undo and Firefox interaction verification, provider acceptance, E1/E2. See verification notes for boundaries; no blanket claim that every site or historical audit subcase has been certified.
 
 #### CS-098 (E1): Authoritative IndexedDB ledger
 

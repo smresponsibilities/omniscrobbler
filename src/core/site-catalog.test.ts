@@ -47,3 +47,11 @@ describe('site catalog', () => {
     expect(filterSiteCatalog(all, 'nonexistent-xyz-999', 'all')).toEqual([]);
   });
 });
+
+describe('DEF-024 curated identities', () => {
+  it('uses nonempty unique catalog IDs', () => {
+    const ids = SITE_CATALOG.map((entry) => entry.id);
+    expect(ids.every((id) => id.trim().length > 0)).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});

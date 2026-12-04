@@ -160,7 +160,7 @@ describe('startHeartbeats', () => {
     consoleSpy.mockRestore();
   });
 
-  it('stops the interval for good once hidden passes five minutes', () => {
+  it('suspends polling while the tab remains hidden past five minutes', () => {
     const h = harness();
     h.setHidden(true);
 
@@ -187,7 +187,7 @@ describe('startHeartbeats', () => {
     const readsSoFar = h.readCalls();
 
     // The tick landing exactly on the five-minute mark still reads ("more than" is strict);
-    // the next one, past the limit, stops the engine for good.
+    // the next one, past the limit, suspends polling until visibility resumes.
     vi.advanceTimersByTime(600_000);
     const readsAtStop = h.readCalls();
     expect(readsAtStop).toBe(readsSoFar + 1);
@@ -332,5 +332,45 @@ describe('formatToastDetail', () => {
 
   it('omits the position when the state has none', () => {
     expect(formatToastDetail(state('Film'))).toBe('movie');
+  });
+});
+
+describe('DEF-026 heartbeat lifecycle', () => {
+  it('resumes once when the tab becomes visible after six hidden minutes', () => {
+    const h = harness();
+    try {
+      h.setHidden(true);
+      vi.advanceTimersByTime(360_000);
+      const before = h.readCalls();
+      h.setHidden(false);
+      expect(h.readCalls()).toBe(before + 1);
+      vi.advanceTimersByTime(10_000);
+      expect(h.readCalls()).toBe(before + 2);
+    } finally {
+      h.stop();
+    }
+  });
+
+  it('does not send reading dwell heartbeats while hidden', () => {
+    const reading = { ...state('chapter'), kind: 'novel' as const, progress: 1 };
+    const h = harness({ reads: [reading, reading, reading, reading] });
+    try {
+      h.setHidden(true);
+      vi.advanceTimersByTime(20_000);
+      expect(h.sent.filter((sample) => !sample.paused)).toHaveLength(0);
+    } finally {
+      h.stop();
+    }
+  });
+
+  it('explicit teardown is idempotent and prevents subsequent scroll or visibility reads', () => {
+    const h = harness({ reads: [state('stale')] });
+    h.fireScroll();
+    h.stop();
+    h.stop();
+    h.fireVisibilityChange();
+    h.fireScroll();
+    vi.advanceTimersByTime(60_000);
+    expect(h.sent).toEqual([]);
   });
 });

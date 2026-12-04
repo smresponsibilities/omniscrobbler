@@ -92,6 +92,15 @@ const destinationText = $derived(destinations.join(' · ') || 'Local only');
 
 const showDelivery = $derived(queue.failed > 0 || queue.pending > 0 || Boolean(syncNote));
 
+function formatRetryDelay(at: number): string {
+  const seconds = Math.max(0, Math.ceil((at - Date.now()) / 1000));
+  return seconds === 0
+    ? 'now'
+    : seconds < 60
+      ? 'in ' + seconds + 's'
+      : 'in ' + Math.ceil(seconds / 60) + ' min';
+}
+
 function stampFor(event: ScrobbleEvent): { text: string; cls: string } {
   if (hasUncertainDelivery(event)) return { text: 'UNCERTAIN', cls: 'warn' };
   if (event.status === 'sent') return { text: 'SENT', cls: 'ok' };
@@ -142,6 +151,12 @@ function rowMeta(event: ScrobbleEvent): string {
       <button class="primary" type="button" onclick={() => onOpenOptions('sites')}>
         Choose sites to track
       </button>
+      {#if pattern}
+        <button type="button" class="ghost" onclick={() => onToggle(true)}>Track site</button>
+      {/if}
+      {#if toggleNote}
+        <p class="alert" role="alert">{toggleNote}</p>
+      {/if}
     </section>
   {:else}
     <section
@@ -265,7 +280,7 @@ function rowMeta(event: ScrobbleEvent): string {
         {:else if queue.pending > 0}
           <p class="muted">
             {queue.pending} waiting to send{#if queue.nextAttemptAt}
-              · next try {formatRelativeTime(queue.nextAttemptAt).replace(' ago', '')}{/if}.
+              · next try {formatRetryDelay(queue.nextAttemptAt)}{/if}.
           </p>
         {/if}
         {#if syncNote}

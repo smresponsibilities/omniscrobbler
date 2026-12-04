@@ -251,6 +251,16 @@ export function step(
   // Video content must have a valid finite duration >= minDurationSeconds; reading has no
   // duration field (progress is scroll depth 0..1).
   const isReading = state.kind === 'novel' || state.kind === 'manga';
+  if (
+    !Number.isFinite(state.progress) ||
+    state.progress < 0 ||
+    state.progress > 1 ||
+    !Number.isSafeInteger(state.capturedAt) ||
+    state.capturedAt < 0 ||
+    !state.rawTitle.trim()
+  ) {
+    return { session: previous ?? null, event: null };
+  }
 
   if (!isReading) {
     const durationValid =
@@ -274,7 +284,9 @@ export function step(
     state.chapter > previous.chapter &&
     !previous.scrobbled &&
     previous.bestProgress >= 0.5 &&
-    state.capturedAt - previous.startedAt >= 10_000
+    !state.paused &&
+    !previous.lastPaused &&
+    (previous.readingDwellMs ?? 0) + activeReadingInterval(previous, state) >= 10_000
   ) {
     const session = state.paused || state.progress <= 0 ? null : freshSession(state);
     const completed: MediaState = {
@@ -305,6 +317,12 @@ export function step(
     bestProgress: Math.max(prior.bestProgress, state.progress),
     lastSeenAt: state.capturedAt,
     ...(!isReading && continuing ? observedPlayback(prior, state) : {}),
+    ...(isReading
+      ? {
+          readingDwellMs:
+            (prior.readingDwellMs ?? 0) + (continuing ? activeReadingInterval(prior, state) : 0),
+        }
+      : {}),
     lastProgress: state.progress,
     lastPaused: state.paused,
   };
@@ -326,7 +344,12 @@ export function step(
   return { session, event: null };
 }
 
-/** Reading: scrobble on sufficient dwell and progress, or on reaching the end. */
+function activeReadingInterval(previous: TrackerSession, state: MediaState): number {
+  const elapsed = state.capturedAt - previous.lastSeenAt;
+  return !previous.lastPaused && !state.paused && elapsed > 0 && elapsed <= 30_000 ? elapsed : 0;
+}
+
+/** Reading: scrobble on sufficient observed active dwell and progress. */
 function shouldScrobbleForReading(
   session: TrackerSession,
   state: MediaState,
@@ -335,7 +358,8 @@ function shouldScrobbleForReading(
   // Also scrobble on reaching end of a chapter.
   const reachedEnd = state.progress >= END_EPSILON;
 
-  const dwell = state.capturedAt - session.startedAt;
+  const dwell = session.readingDwellMs ?? 0;
+  if (state.paused) return { session, event: null };
   if (
     dwell >= thresholds.readingDwellSeconds * 1000 &&
     state.progress >= thresholds.readingThreshold

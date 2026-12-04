@@ -1,0 +1,165 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MediaState, ScrobbleEvent } from '../../types';
+import type { PageToastOptions } from '../../core/page-toast';
+
+const { captured, sendMessage, show, hide, markLastRead, read } = vi.hoisted(() => ({
+  captured: { main: undefined as (() => void) | undefined },
+  sendMessage: vi.fn<(message: unknown) => Promise<unknown>>(),
+  show: vi.fn<(options: PageToastOptions) => void>(),
+  hide: vi.fn(),
+  markLastRead: vi.fn(async () => {}),
+  read: vi.fn<() => MediaState | null>(),
+}));
+
+vi.hoisted(() => {
+  (globalThis as unknown as Record<string, unknown>).defineContentScript = (def: {
+    main: () => void;
+  }) => {
+    captured.main = def.main;
+  };
+});
+
+vi.mock('wxt/browser', () => ({ browser: { runtime: { sendMessage } } }));
+vi.mock('../../connectors', () => ({
+  pickConnector: () => ({ id: 'fixture', kind: 'movie', matches: [], read }),
+}));
+vi.mock('../../connectors/cms-globals', () => ({ pageGlobals: () => ({}) }));
+vi.mock('../../core/last-read', () => ({ markLastRead }));
+vi.mock('../../core/site-toggle', () => ({
+  originPattern: () => 'https://fixture.example/*',
+}));
+vi.mock('../../core/page-toast', () => ({ createPageToast: () => ({ show, hide }) }));
+
+import '../scrobbler.content';
+
+function sample(title: string): MediaState {
+  return {
+    connectorId: 'fixture',
+    kind: 'movie',
+    url: 'https://fixture.example/' + title,
+    rawTitle: title,
+    progress: 0.5,
+    paused: false,
+    capturedAt: Date.now(),
+  };
+}
+
+function queued(state: MediaState): ScrobbleEvent {
+  return {
+    id: 'fixture-occurrence-id',
+    state,
+    status: 'queued',
+    attempts: 0,
+    createdAt: state.capturedAt,
+    delivered: {},
+    undoUntil: Date.now() + 15_000,
+  };
+}
+
+function host() {
+  const location = { href: 'https://fixture.example/A' };
+  const history = {
+    pushState(_data: unknown, _unused: string, href: string) {
+      location.href = new URL(href, location.href).href;
+    },
+  };
+  const window = Object.assign(new EventTarget(), { history, location });
+  const document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  vi.stubGlobal('location', location);
+  vi.stubGlobal('history', history);
+  vi.stubGlobal('window', window);
+  vi.stubGlobal('document', document);
+  const start = () => {
+    if (!captured.main) throw new Error('Content entrypoint not captured');
+    captured.main();
+  };
+  read.mockImplementation(() => sample(new URL(location.href).pathname.slice(1)));
+  return { location, history, window, document, start };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+  sendMessage.mockReset();
+  sendMessage.mockResolvedValue([]);
+  Reflect.deleteProperty(globalThis, '__omniscrobbler_started__');
+});
+
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(globalThis, '__omniscrobbler_started__');
+});
+
+describe('DEF-026 actual content entrypoint callbacks', () => {
+  it('repicks the route after pushState, popstate and hashchange without double injection', async () => {
+    const h = host();
+    h.start();
+    h.start();
+    expect(read).toHaveBeenCalledTimes(1);
+    h.history.pushState({}, '', '/B');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(sendMessage).toHaveBeenLastCalledWith({
+      type: 'heartbeat',
+      state: expect.objectContaining({ rawTitle: 'B' }),
+    });
+    h.location.href = 'https://fixture.example/C';
+    h.window.dispatchEvent(new Event('popstate'));
+    h.location.href = 'https://fixture.example/D#next';
+    h.window.dispatchEvent(new Event('hashchange'));
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(sendMessage).toHaveBeenLastCalledWith({
+      type: 'heartbeat',
+      state: expect.objectContaining({ rawTitle: 'D' }),
+    });
+  });
+
+  it('stops timers and navigation callbacks when the page is unloaded', async () => {
+    const h = host();
+    h.start();
+    const before = read.mock.calls.length;
+    h.window.dispatchEvent(new Event('pagehide'));
+    h.window.dispatchEvent(new Event('unload'));
+    h.window.dispatchEvent(new Event('popstate'));
+    h.window.dispatchEvent(new Event('scroll'));
+    h.document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(read).toHaveBeenCalledTimes(before);
+  });
+
+  it('delivers the exact heartbeat response ID to the scrobbling toast and Cancel', async () => {
+    const h = host();
+    const event = queued(sample('A'));
+    sendMessage.mockResolvedValueOnce([event]);
+    h.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const options = show.mock.calls.find(([value]) => value.mode === 'scrobbling')?.[0];
+    expect(options).toMatchObject({ eventId: event.id, undoUntil: event.undoUntil });
+    sendMessage.mockResolvedValueOnce(true);
+    expect(await options?.onCancel()).toBe(true);
+    expect(sendMessage).toHaveBeenLastCalledWith({ type: 'cancel-scrobble', id: event.id });
+  });
+
+  it('does not show a delayed previous-route scrobbling response on the new route', async () => {
+    const h = host();
+    let resolveOld!: (value: unknown) => void;
+    sendMessage.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOld = resolve;
+        }),
+    );
+    h.start();
+    h.location.href = 'https://fixture.example/B';
+    h.window.dispatchEvent(new Event('popstate'));
+    await vi.advanceTimersByTimeAsync(0);
+    resolveOld([queued(sample('A'))]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show.mock.calls.map(([value]) => value.title).at(-1)).toBe('B');
+    expect(
+      show.mock.calls.some(([value]) => value.mode === 'scrobbling' && value.title === 'A'),
+    ).toBe(false);
+  });
+});

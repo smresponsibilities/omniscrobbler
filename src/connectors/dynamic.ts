@@ -1,3 +1,4 @@
+import { matchConnectorPattern } from '../core/site-pattern';
 import type { MediaState, Connector } from '../types';
 import { readVideoState, type DocumentLike } from './generic-video';
 
@@ -313,34 +314,34 @@ const SEO_PATTERNS = {
  * Detect if a URL is a dynamic domain that should be handled by this connector.
  */
 export function matchesDynamicDomain(url: string): boolean {
-  return DYNAMIC_DOMAINS.some((pattern) => patternToRegex(pattern)?.test(url) ?? false);
+  return DYNAMIC_DOMAINS.some((pattern) => matchConnectorPattern(pattern, url));
 }
 
-/**
- * Convert a match-pattern string to a RegExp for testing.
- */
-function patternToRegex(pattern: string): RegExp | null {
-  const parsed = /^(\*|https?|wss?):\/\/(\*|(?:\*\.)?[^*/]+)\/(.*)$/.exec(pattern);
-  if (!parsed) return null;
-  const [, scheme = '', host = '', rawPath = '*'] = parsed;
-  const schemeRe = scheme === '*' ? 'https?' : scheme;
-  let hostRe: string;
-  if (host === '*') {
-    hostRe = '[^/]+';
-  } else if (host.startsWith('*.')) {
-    hostRe = `([^/]+\\.)?${escapeRegExp(host.slice(2))}`;
-  } else {
-    hostRe = escapeRegExp(host);
+function metadataFromJson(node: unknown): { title: string; kind?: string; date?: string } | null {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = metadataFromJson(item);
+      if (found) return found;
+    }
+    return null;
   }
-  const pathRe = escapeRegExp(rawPath || '*').replace(/\\\*$/g, '.*');
-  return new RegExp(`^${schemeRe}://${hostRe}/${pathRe}$`);
-}
-
-/**
- * Escape special regex characters in a string.
- */
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!node || typeof node !== 'object') return null;
+  const item = node as Record<string, unknown>;
+  const graph = metadataFromJson(item['@graph']);
+  if (graph) return graph;
+  const title = [item.name, item.title].find(
+    (v): v is string => typeof v === 'string' && !!v.trim(),
+  );
+  if (!title) return null;
+  const types = Array.isArray(item['@type']) ? item['@type'] : [item['@type']];
+  const kind = types.find(
+    (v): v is string => typeof v === 'string' && ['Movie', 'TVEpisode', 'VideoObject'].includes(v),
+  );
+  return {
+    title,
+    ...(kind ? { kind } : {}),
+    ...(typeof item.datePublished === 'string' ? { date: item.datePublished } : {}),
+  };
 }
 
 /**
@@ -352,13 +353,8 @@ export function extractMetadata(
   const jsonLdMatch = html.match(SEO_PATTERNS.jsonLd);
   if (jsonLdMatch?.[1]) {
     try {
-      const json = JSON.parse(jsonLdMatch[1]);
-      const item = Array.isArray(json) ? json[0] : json;
-      return {
-        title: item.name || item.title || '',
-        kind: item['@type'],
-        date: item.datePublished,
-      };
+      const metadata = metadataFromJson(JSON.parse(jsonLdMatch[1]));
+      if (metadata) return metadata;
     } catch {
       // fall through to fallback
     }
@@ -414,7 +410,12 @@ export interface DynamicPage {
  * the player, this only owns the title on domains it recognises.
  */
 export function readDynamicState(page: DynamicPage): MediaState | null {
-  if (!matchesDynamicDomain(page.url)) return null;
+  if (
+    !matchesDynamicDomain(page.url) ||
+    !Number.isSafeInteger(page.now ?? Date.now()) ||
+    (page.now ?? 0) < 0
+  )
+    return null;
   const metadata = extractMetadata(page.html);
   const rawTitle = metadata?.title?.trim();
   if (!rawTitle) return null;
@@ -468,12 +469,37 @@ export const dynamic: Connector = {
   read(): MediaState | null {
     // Guarded so the module stays importable outside a page (tests, background worker).
     if (typeof window === 'undefined' || typeof document === 'undefined') return null;
-    return readDynamicPage(
-      document as unknown as DocumentLike,
-      window.location.href,
-      document.documentElement.outerHTML,
-      Date.now(),
-    );
+    const doc = document as unknown as DocumentLike;
+    const url = window.location.href;
+    if (!matchesDynamicDomain(url)) return null;
+    const now = Date.now();
+    const playing = readVideoState(doc, url, now);
+    if (playing) return { ...playing, connectorId: 'dynamic' };
+    // Read only metadata fields. Do not serialize the document or private page content.
+    let metadata: ReturnType<typeof metadataFromJson> = null;
+    for (const script of Array.from(doc.querySelectorAll('script[type="application/ld+json"]'))) {
+      try {
+        metadata = metadataFromJson(JSON.parse(script.textContent ?? ''));
+        if (metadata) break;
+      } catch {
+        // Malformed metadata is not a title.
+      }
+    }
+    const title = (
+      metadata?.title ??
+      doc.querySelector('meta[property="og:title"]')?.getAttribute('content') ??
+      doc.title
+    ).trim();
+    if (!title) return null;
+    return {
+      connectorId: 'dynamic',
+      kind: metadata?.kind === 'TVEpisode' ? 'show' : 'movie',
+      url,
+      rawTitle: title,
+      progress: 0,
+      paused: false,
+      capturedAt: now,
+    };
   },
 };
 

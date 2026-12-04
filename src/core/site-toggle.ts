@@ -1,8 +1,11 @@
 import { browser } from 'wxt/browser';
 import { CONTENT_SCRIPT_PATH, registerSite, unregisterSite } from './site-registration';
-import { permissionPattern, normalizeCustomSitePattern } from './site-pattern';
+import { permissionPattern, normalizeCustomSitePattern, matchesSite } from './site-pattern';
 export { originPattern, permissionPattern, normalizeCustomSitePattern } from './site-pattern';
 import { lastReads } from './last-read';
+import { withStorageLock } from './storage';
+
+const USER_SITE_LOCK = 'site-user-operations';
 
 /**
  * The `?grant=` query the popup writes before opening the options page (`options.html?grant=<pattern>#sites`).
@@ -29,7 +32,7 @@ async function injectIntoOpenTabs(origin: string): Promise<void> {
   try {
     const tabs = await browser.tabs.query({ url: origin });
     for (const tab of tabs) {
-      if (tab.id === undefined) continue;
+      if (tab.id === undefined || !tab.url || !matchesSite(origin, tab.url)) continue;
       await browser.scripting
         .executeScript({ target: { tabId: tab.id }, files: [CONTENT_SCRIPT_PATH] })
         .catch(() => {});
@@ -47,11 +50,7 @@ async function injectIntoOpenTabs(origin: string): Promise<void> {
 export async function enableSite(pattern: string): Promise<boolean> {
   const origin = permissionPattern(pattern);
   if (!origin) return false;
-  const granted = await browser.permissions.request({ origins: [origin] });
-  if (!granted) return false;
-  await registerSite(origin);
-  await injectIntoOpenTabs(origin);
-  return true;
+  return enableSites([origin]);
 }
 
 /**
@@ -61,13 +60,23 @@ export async function enableSites(patterns: readonly string[]): Promise<boolean>
   const origins = [...new Set(patterns.map(permissionPattern))];
   if (origins.some((origin) => !origin)) return false;
   if (origins.length === 0) return true;
-  const granted = await browser.permissions.request({ origins });
-  if (!granted) return false;
-  for (const origin of origins) {
-    await registerSite(origin);
-    await injectIntoOpenTabs(origin);
-  }
-  return true;
+  // Initiate the permission prompt in the user's click stack, then serialize the
+  // complete registration/removal operation without taking the reconciliation lock twice.
+  const permission = browser.permissions.request({ origins }).then(
+    (granted) => granted,
+    () => false,
+  );
+  let enabled = false;
+  await withStorageLock(USER_SITE_LOCK, async () => {
+    if (!(await permission)) return;
+    for (const origin of origins) {
+      if (!(await browser.permissions.contains({ origins: [origin] }))) return;
+      await registerSite(origin);
+      await injectIntoOpenTabs(origin);
+    }
+    enabled = true;
+  });
+  return enabled;
 }
 
 export interface GrantedSite {
@@ -92,6 +101,8 @@ export async function listGrantedSites(): Promise<GrantedSite[]> {
 export async function disableSite(pattern: string): Promise<void> {
   const origin = permissionPattern(pattern);
   if (!origin) return;
-  await unregisterSite(origin);
-  await browser.permissions.remove({ origins: [origin] });
+  await withStorageLock(USER_SITE_LOCK, async () => {
+    await unregisterSite(origin);
+    await browser.permissions.remove({ origins: [origin] });
+  });
 }

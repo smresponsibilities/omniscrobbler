@@ -29,3 +29,20 @@ describe('markLastRead', () => {
     expect(await lastReads()).toEqual({});
   });
 });
+
+describe('DEF-026 last-read validity', () => {
+  it('does not expose corrupt timestamps as successful reads', async () => {
+    store.set('lastRead:https://bad.example/*', Number.NaN);
+    store.set('lastRead:https://negative.example/*', -1);
+    store.set('lastRead:https://text.example/*', 'yesterday');
+    store.set('lastRead:https://good.example/*', 1000);
+    expect(await lastReads()).toEqual({ 'https://good.example/*': 1000 });
+  });
+
+  it('does not replace a later successful timestamp with an older delayed read', async () => {
+    const pattern = 'https://example.com/*';
+    await markLastRead(pattern, 2000);
+    await markLastRead(pattern, 1000);
+    expect(await lastReads()).toEqual({ [pattern]: 2000 });
+  });
+});

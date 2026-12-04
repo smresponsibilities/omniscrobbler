@@ -48,11 +48,12 @@ export function createDynamicConnector(pick: () => Connector | null): Connector 
 /**
  * Heartbeat engine shared by every connector: poll read() every 10 seconds and on
  * visibilitychange, forward each non-null state to the background, survive a throwing
- * connector, and stop for good after five continuously hidden minutes.
+ * connector, and suspend polling after five continuously hidden minutes. Visibility resumes it.
  */
 export function startHeartbeats(deps: HeartbeatDeps): () => void {
   let stopped = false;
   let hiddenAt: number | null = null;
+  let timer: ReturnType<typeof setInterval> | undefined;
   let scrollTimer: ReturnType<typeof setTimeout> | undefined;
 
   const reportError =
@@ -61,7 +62,7 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
   // A scroll burst fires dozens of times per second; one trailing evaluation per quiet
   // window keeps reading cheap without missing a late-mounting player.
   const unsubscribeScroll = deps.onScroll?.(() => {
-    if (stopped) return;
+    if (stopped || timer === undefined) return;
     if (scrollTimer !== undefined) return;
     scrollTimer = setTimeout(() => {
       scrollTimer = undefined;
@@ -75,7 +76,7 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
       if (hiddenAt === null) {
         hiddenAt = Date.now();
       } else if (Date.now() - hiddenAt > HIDE_LIMIT_MS) {
-        stopAll();
+        suspendPolling();
         return;
       }
     } else {
@@ -89,26 +90,39 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
       return;
     }
     if (state !== null) {
-      deps.send(state);
+      const reading = state.kind === 'novel' || state.kind === 'manga';
+      deps.send(reading && deps.isHidden() ? { ...state, paused: true } : state);
     }
   }
 
-  const timer = setInterval(tick, TICK_MS);
+  timer = setInterval(tick, TICK_MS);
   const unsubscribeVisibility = deps.onVisibilityChange(() => {
-    if (!stopped) tick();
+    if (stopped) return;
+    if (timer === undefined) {
+      if (deps.isHidden()) return;
+      hiddenAt = null;
+      timer = setInterval(tick, TICK_MS);
+    }
+    tick();
   });
 
   if (deps.immediate) {
     tick();
   }
 
-  function stopAll(): void {
-    stopped = true;
-    clearInterval(timer);
+  function suspendPolling(): void {
+    if (timer !== undefined) clearInterval(timer);
+    timer = undefined;
     if (scrollTimer !== undefined) {
       clearTimeout(scrollTimer);
       scrollTimer = undefined;
     }
+  }
+
+  function stopAll(): void {
+    if (stopped) return;
+    stopped = true;
+    suspendPolling();
     unsubscribeVisibility();
     unsubscribeScroll?.();
   }
@@ -118,6 +132,8 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
 
 function mediaItemKey(state: MediaState): string {
   return [
+    state.connectorId,
+    state.url,
     state.kind,
     state.rawTitle.trim().toLowerCase(),
     state.season ?? '',
@@ -169,14 +185,28 @@ export default defineContentScript({
     const shownScrobblingIds = new Set<string>();
     const activeEventByKey = new Map<string, string>();
 
-    const connector = createDynamicConnector(() =>
-      pickConnector(location.href, document as unknown as DocumentLike, undefined, pageGlobals()),
-    );
-    startHeartbeats({
+    let disposed = false;
+    let route = location.href;
+    let generation = 0;
+    const connector = createDynamicConnector(() => {
+      if (location.href !== route) {
+        route = location.href;
+        generation++;
+        toast.hide();
+      }
+      return pickConnector(
+        location.href,
+        document as unknown as DocumentLike,
+        undefined,
+        pageGlobals(),
+      );
+    });
+    const stop = startHeartbeats({
       connector,
       immediate: true,
       send: (state) => {
         const key = mediaItemKey(state);
+        const readGeneration = generation;
         if (cancelledKeys.has(key)) return;
 
         const onCancel = (): boolean | Promise<boolean> => {
@@ -244,6 +274,7 @@ export default defineContentScript({
                 .catch(() => {});
               return;
             }
+            if (disposed || readGeneration !== generation || route !== location.href) return;
             if (!shownScrobblingIds.has(event.id)) {
               shownScrobblingIds.add(event.id);
               toast.show({
@@ -279,5 +310,17 @@ export default defineContentScript({
         };
       },
     });
+    const teardown = () => {
+      if (disposed) return;
+      disposed = true;
+      generation++;
+      stop();
+      toast.hide();
+      window.removeEventListener('pagehide', teardown);
+      window.removeEventListener('unload', teardown);
+      delete hostGlobals[CONTENT_GUARD_KEY];
+    };
+    window.addEventListener('pagehide', teardown);
+    window.addEventListener('unload', teardown);
   },
 });

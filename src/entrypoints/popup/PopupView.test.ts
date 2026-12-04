@@ -260,3 +260,23 @@ describe('popup, undo window for pending scrobbles (CS-078)', () => {
     expect(body).toContain('Cancel');
   });
 });
+
+describe('DEF-028 popup error and empty states', () => {
+  it('offers tracking the active origin even on first run', () => {
+    expect(popup({ tracked: false })).toContain('Track site');
+  });
+
+  it('preserves a visible user-facing error in the first-run state', () => {
+    expect(popup({ tracked: false, toggleNote: 'Permission denied' })).toContain(
+      'Permission denied',
+    );
+  });
+
+  it('describes future retry as a future interval rather than just now', () => {
+    const body = popup({
+      queue: { pending: 1, failed: 0, nextAttemptAt: Date.now() + 5 * MINUTE },
+    });
+    expect(body).toContain('next try');
+    expect(body).not.toContain('next try just now');
+  });
+});

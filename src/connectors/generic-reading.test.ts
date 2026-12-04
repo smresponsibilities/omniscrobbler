@@ -150,3 +150,25 @@ describe('generic-reading fixtures', () => {
     expect(readReadingState(doc, 'https://empty.example.com/', 0, 0.5)).toBeNull();
   });
 });
+
+describe('DEF-025 reading metadata boundary', () => {
+  it.each([NaN, Infinity, -Infinity, -0.1, 1.1])(
+    'rejects out-of-range reading progress %s',
+    (progress) => {
+      const { doc } = loadFixture('text-novel.html');
+      expect(readReadingState(doc, 'https://reader.example/chapter/4', 1000, progress)).toBeNull();
+    },
+  );
+
+  it('does not infer a chapter number from an opaque document UUID', () => {
+    const { doc } = loadFixture('paginated-reader.html');
+    const result = readReadingState(
+      doc,
+      'https://reader.example/chapter/12345678-abcd-4321-abcd-123456789abc',
+      1000,
+      0.5,
+    );
+    expect(result).not.toBeNull();
+    expect(result?.chapter).toBeUndefined();
+  });
+});

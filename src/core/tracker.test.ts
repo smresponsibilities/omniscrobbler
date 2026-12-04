@@ -12,7 +12,13 @@ vi.mock('wxt/browser', async () => ({
 }));
 
 import { generateOccurrenceId } from './id';
-import { DEFAULT_THRESHOLDS, step, trackHeartbeat, validateThresholds } from './tracker';
+import {
+  DEFAULT_THRESHOLDS,
+  selectSession,
+  step,
+  trackHeartbeat,
+  validateThresholds,
+} from './tracker';
 
 let clock = 0;
 
@@ -350,5 +356,57 @@ describe('DEF-017 finite threshold validation', () => {
   it.each([Infinity, -Infinity, NaN])('rejects non-finite duration and dwell %s', (value) => {
     expect(validateThresholds({ minDurationSeconds: value }).valid).toBe(false);
     expect(validateThresholds({ readingDwellSeconds: value }).valid).toBe(false);
+  });
+});
+
+describe('DEF-025 consumption evidence boundaries', () => {
+  it('does not complete a static page at the end of a video', async () => {
+    expect(await run(Array.from({ length: 8 }, () => beat({ progress: 1 })))).toEqual([]);
+  });
+
+  it('does not complete a brief preview even when it reports full progress', async () => {
+    expect(
+      await run([beat({ duration: 8, progress: 0 }), beat({ duration: 8, progress: 1 })]),
+    ).toEqual([]);
+  });
+
+  it('does not emit a capture from non-finite progress', async () => {
+    expect(
+      await run([beat({ progress: Number.NaN }), beat({ progress: Number.POSITIVE_INFINITY })]),
+    ).toEqual([]);
+  });
+});
+
+describe('DEF-028 active-tab session selection', () => {
+  it('selects the requested tab even when a different tab was seen more recently', () => {
+    const now = Date.now();
+    const a = {
+      connectorId: 'generic-video',
+      kind: 'movie' as const,
+      url: 'https://a.example/watch',
+      rawTitle: 'Active tab',
+      bestProgress: 0.4,
+      startedAt: now - 10_000,
+      lastSeenAt: now - 2000,
+      scrobbled: false,
+      tabId: 11,
+    };
+    const b = { ...a, tabId: 12, rawTitle: 'Other tab', lastSeenAt: now };
+    expect(selectSession({ a, b }, 11)).toEqual(['a', a]);
+    expect(selectSession({ a, b }, 12)).toEqual(['b', b]);
+  });
+});
+
+describe('DEF-026 active reading dwell', () => {
+  it('does not count hidden time or a suspended gap toward reading completion', async () => {
+    const a = beat({ kind: 'novel', chapter: 1, progress: 1, duration: undefined });
+    expect(await trackHeartbeat(a)).toBeNull();
+    expect(
+      await trackHeartbeat({ ...a, paused: true, capturedAt: a.capturedAt + 1000 }),
+    ).toBeNull();
+    expect(await trackHeartbeat({ ...a, capturedAt: a.capturedAt + 360000 })).toBeNull();
+    expect(await trackHeartbeat({ ...a, capturedAt: a.capturedAt + 370000 })).toBeNull();
+    expect(await trackHeartbeat({ ...a, capturedAt: a.capturedAt + 380000 })).toBeNull();
+    expect(await trackHeartbeat({ ...a, capturedAt: a.capturedAt + 390000 })).not.toBeNull();
   });
 });
