@@ -3,11 +3,7 @@ import { HttpError } from '../core/queue';
 type CountKey = 'movies' | 'episodes';
 
 /** An HTTP 2xx is not enough to acknowledge an occurrence. */
-export function verifyHistoryReceipt(
-  value: unknown,
-  countKey: CountKey,
-  allowNoop = false,
-): void {
+export function verifyHistoryReceipt(value: unknown, countKey: CountKey, allowNoop = false): void {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('Unconfirmed history response');
   }
@@ -25,10 +21,7 @@ export function verifyHistoryReceipt(
     missing !== undefined &&
     missing !== null &&
     ['movies', 'shows', 'episodes'].every((key) => Array.isArray(missing[key]));
-  if (
-    missing &&
-    Object.values(missing).some((items) => Array.isArray(items) && items.length > 0)
-  ) {
+  if (missing && Object.values(missing).some((items) => Array.isArray(items) && items.length > 0)) {
     if (added === 0 && updated === 0) throw new HttpError(400, 'History identity not found');
     throw new Error('Ambiguous history response');
   }

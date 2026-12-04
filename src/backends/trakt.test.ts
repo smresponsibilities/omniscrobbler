@@ -462,18 +462,23 @@ describe('Trakt token concurrency and cancellation (contract-shape verification)
 });
 
 describe('Trakt history acknowledgement contract', () => {
-  it.each([{}, { added: { movies: 0 } }])('does not acknowledge an ambiguous 2xx body %j', async (receipt) => {
-    store.set('backends:trakt', { accessToken: 'fixture' });
-    const deps = makeDeps([jsonResponse(201, receipt)]);
-    await expect(createTrakt(deps).scrobble(event('movie'))).rejects.toThrow(/unconfirmed/i);
-  });
+  it.each([{}, { added: { movies: 0 } }])(
+    'does not acknowledge an ambiguous 2xx body %j',
+    async (receipt) => {
+      store.set('backends:trakt', { accessToken: 'fixture' });
+      const deps = makeDeps([jsonResponse(201, receipt)]);
+      await expect(createTrakt(deps).scrobble(event('movie'))).rejects.toThrow(/unconfirmed/i);
+    },
+  );
 
   it('acknowledges a confirmed update and rejects an unmatched movie', async () => {
     store.set('backends:trakt', { accessToken: 'fixture' });
     const missing = makeDeps([
       jsonResponse(201, { added: { movies: 0 }, not_found: { movies: [{}] } }),
     ]);
-    await expect(createTrakt(missing).scrobble(event('movie'))).rejects.toMatchObject({ status: 400 });
+    await expect(createTrakt(missing).scrobble(event('movie'))).rejects.toMatchObject({
+      status: 400,
+    });
     const updated = makeDeps([jsonResponse(201, { added: { movies: 0 }, updated: { movies: 1 } })]);
     await expect(createTrakt(updated).scrobble(event('movie'))).resolves.toBeUndefined();
   });

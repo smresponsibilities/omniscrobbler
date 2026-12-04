@@ -200,11 +200,15 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
         const ids = event.resolved?.ids ?? {};
         const watched_at = new Date(event.createdAt).toISOString();
         const pick = (keys: (keyof typeof ids)[]) => {
-          const selected = Object.fromEntries(keys.flatMap((key) => {
-            const value = ids[key];
-            return (typeof value === 'number' && Number.isFinite(value) && value > 0) ||
-              (typeof value === 'string' && value.trim().length > 0) ? [[key, value]] : [];
-          }));
+          const selected = Object.fromEntries(
+            keys.flatMap((key) => {
+              const value = ids[key];
+              return (typeof value === 'number' && Number.isFinite(value) && value > 0) ||
+                (typeof value === 'string' && value.trim().length > 0)
+                ? [[key, value]]
+                : [];
+            }),
+          );
           if (!Object.keys(selected).length) throw new HttpError(400, 'Missing provider identity');
           return selected;
         };

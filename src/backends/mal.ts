@@ -165,9 +165,13 @@ export function createMal(deps: Partial<MalDeps> = {}) {
           check(read.response);
           const record = read.body as
             { id?: number; my_list_status?: Record<string, unknown> | null } | undefined;
-          if (!record || typeof record !== 'object' || Array.isArray(record) ||
-              (record.id !== undefined && record.id !== id) ||
-              (record.my_list_status == null && record.id !== id)) {
+          if (
+            !record ||
+            typeof record !== 'object' ||
+            Array.isArray(record) ||
+            (record.id !== undefined && record.id !== id) ||
+            (record.my_list_status == null && record.id !== id)
+          ) {
             throw new BeforeMediaMutationError(new Error('Invalid MAL high-water response'));
           }
           const field = kind === 'anime' ? 'num_episodes_watched' : 'num_chapters_read';
@@ -184,7 +188,11 @@ export function createMal(deps: Partial<MalDeps> = {}) {
           });
           check(write.response);
           const confirmed = (write.body as Record<string, unknown> | undefined)?.[field];
-          if (typeof confirmed !== 'number' || !Number.isInteger(confirmed) || confirmed < progress!) {
+          if (
+            typeof confirmed !== 'number' ||
+            !Number.isInteger(confirmed) ||
+            confirmed < progress!
+          ) {
             throw new Error('Unconfirmed MAL progress update');
           }
         });

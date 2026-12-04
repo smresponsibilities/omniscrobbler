@@ -358,7 +358,9 @@ describe('MAL high-water and receipt boundaries (provisional contract)', () => {
       jsonResponse(200, { id: 42, my_list_status: null }),
       jsonResponse(200, {}),
     ]);
-    await expect(createMal(deps).scrobble(makeEvent('anime', 42, 0.9, 12))).rejects.toThrow(/unconfirmed/i);
+    await expect(createMal(deps).scrobble(makeEvent('anime', 42, 0.9, 12))).rejects.toThrow(
+      /unconfirmed/i,
+    );
     expect(deps.calls).toHaveLength(2);
   });
 });
