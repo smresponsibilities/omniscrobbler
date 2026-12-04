@@ -133,3 +133,30 @@ describe('CS-080: logger with levels', () => {
     expect((await getLogs()).length).toBe(0);
   });
 });
+
+describe('DEF-017 diagnostic privacy and concurrency', () => {
+  it('removes credentials, query parameters and fragments even with URL logging enabled', async () => {
+    await saveLogConfig({ enabled: true, level: 'debug', logUrls: true });
+    await logDecision({
+      level: 'info',
+      tag: 'fixture',
+      message: 'Read',
+      url: 'https://user:password@example.com/watch?token=secret#private',
+    });
+    expect((await getLogs())[0]?.url).toBe('https://example.com/watch');
+    const exported = await exportLogs();
+    expect(exported).not.toMatch(/password|token=|secret|#private/);
+  });
+
+  it('preserves all concurrent appends within the ring buffer cap', async () => {
+    await saveLogConfig({ enabled: true, level: 'info' });
+    await Promise.all(
+      Array.from({ length: 50 }, (_, i) =>
+        logDecision({ level: 'info', tag: 'fixture', message: String(i) }),
+      ),
+    );
+    const entries = await getLogs();
+    expect(entries).toHaveLength(50);
+    expect(new Set(entries.map((entry) => entry.message)).size).toBe(50);
+  });
+});

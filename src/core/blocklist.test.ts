@@ -97,3 +97,19 @@ describe('parseList / formatList', () => {
     expect(parseList(formatList([]))).toEqual([]);
   });
 });
+
+describe('DEF-017 path and port qualified blocklist', () => {
+  it('blocks shorts without blocking ordinary videos', () => {
+    const list = { titles: [], sites: ['https://www.youtube.com/shorts/*'] };
+    expect(siteBlocked('https://www.youtube.com/shorts/abc', list)).toBe(true);
+    expect(siteBlocked('https://www.youtube.com/watch?v=abc', list)).toBe(false);
+    expect(siteBlocked('http://www.youtube.com/shorts/abc', list)).toBe(false);
+  });
+
+  it('distinguishes explicit ports', () => {
+    const list = { titles: [], sites: ['http://localhost:5173/private/*'] };
+    expect(siteBlocked('http://localhost:5173/private/a', list)).toBe(true);
+    expect(siteBlocked('http://localhost:5174/private/a', list)).toBe(false);
+    expect(siteBlocked('http://localhost:5173/public/a', list)).toBe(false);
+  });
+});

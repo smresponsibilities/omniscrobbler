@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import { get, update } from './storage';
+import { get, update, withStorageLock } from './storage';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -63,7 +63,10 @@ export async function getLogs(): Promise<LogEntry[]> {
   try {
     const res = await browser.storage.session.get(SESSION_LOG_KEY);
     const entries = res[SESSION_LOG_KEY];
-    return Array.isArray(entries) ? (entries as LogEntry[]) : [];
+    const config = await getLogConfig();
+    return Array.isArray(entries)
+      ? (entries as LogEntry[]).map((entry) => sanitizeEntry(entry, config.logUrls))
+      : [];
   } catch {
     return [];
   }
@@ -71,10 +74,43 @@ export async function getLogs(): Promise<LogEntry[]> {
 
 export async function clearLogs(): Promise<void> {
   try {
-    await browser.storage.session.remove(SESSION_LOG_KEY);
+    await withStorageLock(SESSION_LOG_KEY, () => browser.storage.session.remove(SESSION_LOG_KEY));
   } catch {
     // Session storage not available or thrown
   }
+}
+
+function safeUrl(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const url = new URL(raw);
+    return ['https:', 'http:'].includes(url.protocol) ? url.origin + url.pathname : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sanitizeEntry(entry: LogEntry, includeUrl: boolean): LogEntry {
+  const url = includeUrl ? safeUrl(entry.url) : undefined;
+  const details = entry.details;
+  const safeDetails: Record<string, unknown> = {};
+  // Diagnostic metadata is allowlisted; arbitrary objects may contain tokens or URLs.
+  for (const key of ['connectorId', 'backendId', 'status', 'count']) {
+    const value = details?.[key];
+    if (typeof value === 'number' && Number.isFinite(value)) safeDetails[key] = value;
+    else if (typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value))
+      safeDetails[key] = value;
+  }
+  return {
+    timestamp: entry.timestamp,
+    level: entry.level,
+    tag: entry.tag,
+    message: entry.message.replace(/https?:\/\/[^\s]+/gi, (value) =>
+      includeUrl ? (safeUrl(value) ?? '[URL]') : '[URL]',
+    ),
+    ...(Object.keys(safeDetails).length ? { details: safeDetails } : {}),
+    ...(url ? { url } : {}),
+  };
 }
 
 /**
@@ -95,23 +131,24 @@ export async function logDecision(params: {
   const currentSeverity = LOG_LEVEL_SEVERITY[params.level] ?? 20;
   if (currentSeverity < minSeverity) return;
 
-  const entry: LogEntry = {
-    timestamp: Date.now(),
-    level: params.level,
-    tag: params.tag,
-    message: params.message,
-    ...(params.details ? { details: params.details } : {}),
-    ...(config.logUrls && params.url ? { url: params.url } : {}),
-  };
-
-  const logs = await getLogs();
-  logs.push(entry);
-
-  // Ring buffer: keep last MAX_LOG_ENTRIES
-  const trimmed = logs.length > MAX_LOG_ENTRIES ? logs.slice(logs.length - MAX_LOG_ENTRIES) : logs;
+  const entry = sanitizeEntry(
+    {
+      timestamp: Date.now(),
+      level: params.level,
+      tag: params.tag,
+      message: params.message,
+      ...(params.details ? { details: params.details } : {}),
+      ...(config.logUrls && params.url ? { url: params.url } : {}),
+    },
+    config.logUrls,
+  );
 
   try {
-    await browser.storage.session.set({ [SESSION_LOG_KEY]: trimmed });
+    await withStorageLock(SESSION_LOG_KEY, async () => {
+      const logs = await getLogs();
+      logs.push(entry);
+      await browser.storage.session.set({ [SESSION_LOG_KEY]: logs.slice(-MAX_LOG_ENTRIES) });
+    });
   } catch {
     // Session storage failure (e.g. quota or unsupported context)
   }

@@ -3,13 +3,14 @@ import { enqueue, isCancelledEvent, withQueueState } from './queue';
 import { resolveEvent, hasUsableId } from './resolver';
 import { isNotMedia } from './resolver/cache';
 import { connectedBackends } from '../backends';
-import { isBlocked, parseBlocklist } from './blocklist';
+import { blocklist, eventBlocked, isBlocked, parseBlocklist } from './blocklist';
 import { get, update, withStorageLock } from './storage';
 import type { Backend, MediaState, ScrobbleEvent } from '../types';
 
 export interface HeartbeatDeps {
   candidates?: readonly Backend[];
   tabId?: number;
+  canCapture?: () => Promise<boolean>;
 }
 
 async function finishLocal(event: ScrobbleEvent): Promise<void> {
@@ -37,6 +38,10 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       return;
     // A durable queue row may precede its history projection after a storage interruption.
     if (((await get('queue')) ?? []).some((row) => row.id === event.id)) return;
+    if (eventBlocked(current, await blocklist())) {
+      await finishLocal(current);
+      return;
+    }
     const candidates = await connectedBackends(deps.candidates);
     const supporting = candidates.filter((backend) =>
       backend.supports.includes(current.state.kind),
@@ -45,7 +50,10 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       candidates: supporting,
       requirePending: true,
     });
-    if (resolution.notMedia) {
+    if (
+      resolution.notMedia ||
+      eventBlocked({ ...current, resolved: resolution.resolved }, await blocklist())
+    ) {
       await withQueueState(async () => {
         await update('history', (history) =>
           (history ?? []).filter(
@@ -98,7 +106,7 @@ export async function handleHeartbeat(
 ): Promise<ScrobbleEvent[]> {
   const settings = await get('settings');
   if (isBlocked(state, parseBlocklist(settings?.blocklist)) || (await isNotMedia(state))) return [];
-  const event = await trackHeartbeat(state, deps.tabId);
+  const event = await trackHeartbeat(state, deps.tabId, deps.canCapture);
   if (!event) return [];
   return resolvePending(event, deps);
 }

@@ -174,3 +174,51 @@ describe('previewRules', () => {
     expect(preview.text).toBe('Keep me');
   });
 });
+
+describe('DEF-017 safe rules and cache invalidation', () => {
+  it.each(['(a+)+$', '([a-z]+)*', '(a|aa)+$', 'a'.repeat(201)])(
+    'rejects unsafe or oversized regex %s',
+    (source) => {
+      expect(parseRule({ name: 'unsafe', source }).rule).toBeUndefined();
+    },
+  );
+
+  it('accepts all built-in cleanup expressions and a safe optional group', () => {
+    for (const rule of defaultRules) {
+      expect(
+        parseRule({
+          name: rule.name,
+          source: rule.pattern.source,
+          flags: rule.pattern.flags,
+          replacement: rule.replacement,
+        }).error,
+      ).toBeUndefined();
+    }
+    expect(parseRule({ name: 'optional', source: 'Title(?: - HD)?$' }).rule).toBeDefined();
+  });
+
+  it('rejects stateful sticky expressions', () => {
+    expect(parseRule({ name: 'sticky', source: 'a', flags: 'y' }).rule).toBeUndefined();
+  });
+
+  it('invalidates only the resolution cache on add, edit, reorder and delete', async () => {
+    const alias = { title: 'User choice' };
+    store.set('alias:anime:fixture:generic-video', alias);
+    store.set('not-media:anime:junk:generic-video', true);
+    const seedCache = () => store.set('resolveCache', { fixture: { cachedAt: 1 } });
+    const edits = [
+      () => saveRule(VALID),
+      () => saveRule({ ...VALID, replacement: 'new' }),
+      () => saveRule({ ...VALID, name: 'second' }),
+      () => moveRule('second', -1),
+      () => deleteRule(VALID.name),
+    ];
+    for (const edit of edits) {
+      seedCache();
+      await edit();
+      expect(store.get('resolveCache') ?? {}).toEqual({});
+      expect(store.get('alias:anime:fixture:generic-video')).toEqual(alias);
+      expect(store.get('not-media:anime:junk:generic-video')).toBe(true);
+    }
+  });
+});

@@ -26,27 +26,27 @@ export function resolveThresholds(custom?: Partial<ScrobbleThresholds>): Scrobbl
   return {
     videoThreshold:
       typeof custom?.videoThreshold === 'number' &&
-      !Number.isNaN(custom.videoThreshold) &&
+      Number.isFinite(custom.videoThreshold) &&
       custom.videoThreshold >= 0 &&
       custom.videoThreshold <= 1
         ? custom.videoThreshold
         : DEFAULT_THRESHOLDS.videoThreshold,
     minDurationSeconds:
       typeof custom?.minDurationSeconds === 'number' &&
-      !Number.isNaN(custom.minDurationSeconds) &&
+      Number.isFinite(custom.minDurationSeconds) &&
       custom.minDurationSeconds > 0
         ? custom.minDurationSeconds
         : DEFAULT_THRESHOLDS.minDurationSeconds,
     readingThreshold:
       typeof custom?.readingThreshold === 'number' &&
-      !Number.isNaN(custom.readingThreshold) &&
+      Number.isFinite(custom.readingThreshold) &&
       custom.readingThreshold >= 0 &&
       custom.readingThreshold <= 1
         ? custom.readingThreshold
         : DEFAULT_THRESHOLDS.readingThreshold,
     readingDwellSeconds:
       typeof custom?.readingDwellSeconds === 'number' &&
-      !Number.isNaN(custom.readingDwellSeconds) &&
+      Number.isFinite(custom.readingDwellSeconds) &&
       custom.readingDwellSeconds > 0
         ? custom.readingDwellSeconds
         : DEFAULT_THRESHOLDS.readingDwellSeconds,
@@ -61,7 +61,7 @@ export function validateThresholds(input: Partial<ScrobbleThresholds>): {
   if (input.videoThreshold !== undefined) {
     if (
       typeof input.videoThreshold !== 'number' ||
-      Number.isNaN(input.videoThreshold) ||
+      !Number.isFinite(input.videoThreshold) ||
       input.videoThreshold < 0 ||
       input.videoThreshold > 1
     ) {
@@ -71,7 +71,7 @@ export function validateThresholds(input: Partial<ScrobbleThresholds>): {
   if (input.minDurationSeconds !== undefined) {
     if (
       typeof input.minDurationSeconds !== 'number' ||
-      Number.isNaN(input.minDurationSeconds) ||
+      !Number.isFinite(input.minDurationSeconds) ||
       input.minDurationSeconds <= 0
     ) {
       return { valid: false, error: 'Minimum duration must be positive seconds' };
@@ -80,7 +80,7 @@ export function validateThresholds(input: Partial<ScrobbleThresholds>): {
   if (input.readingThreshold !== undefined) {
     if (
       typeof input.readingThreshold !== 'number' ||
-      Number.isNaN(input.readingThreshold) ||
+      !Number.isFinite(input.readingThreshold) ||
       input.readingThreshold < 0 ||
       input.readingThreshold > 1
     ) {
@@ -90,7 +90,7 @@ export function validateThresholds(input: Partial<ScrobbleThresholds>): {
   if (input.readingDwellSeconds !== undefined) {
     if (
       typeof input.readingDwellSeconds !== 'number' ||
-      Number.isNaN(input.readingDwellSeconds) ||
+      !Number.isFinite(input.readingDwellSeconds) ||
       input.readingDwellSeconds <= 0
     ) {
       return { valid: false, error: 'Reading dwell must be positive seconds' };
@@ -149,12 +149,14 @@ export async function migrateSessions(): Promise<void> {
 export async function trackHeartbeat(
   state: MediaState,
   tabId?: number,
+  canCapture?: () => Promise<boolean>,
 ): Promise<ScrobbleEvent | null> {
   await migrateSessions();
   const thresholds = await getThresholds();
   const key = sessionKey(state, tabId);
   let result: ScrobbleEvent | null = null;
   await withStorageLock('sessions', async () => {
+    if (canCapture && !(await canCapture())) return;
     const sessions = Object.fromEntries(
       Object.entries((await get('sessions')) ?? {}).filter(
         ([, session]) => state.capturedAt - session.lastSeenAt <= SESSION_TTL,

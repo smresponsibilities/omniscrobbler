@@ -199,3 +199,14 @@ describe('handleHeartbeat delivery wiring', () => {
     expect(store.get('queue')).toBeUndefined();
   });
 });
+
+describe('DEF-017 resolved identity blocklist', () => {
+  it('never queues a resolved canonical title that is blocked', async () => {
+    store.set('settings', { blocklist: { titles: ['Some Movie'], sites: [] } });
+    store.set('alias:movie:alternate%20title:generic-video', { ...CANDIDATE, source: 'user' });
+    const candidates = [fakeBackend([CANDIDATE])];
+    await handleHeartbeat(beat({ rawTitle: 'Alternate Title', progress: 0.5 }), { candidates });
+    await handleHeartbeat(beat({ rawTitle: 'Alternate Title', progress: 0.85 }), { candidates });
+    expect(store.get('queue') ?? []).toEqual([]);
+  });
+});

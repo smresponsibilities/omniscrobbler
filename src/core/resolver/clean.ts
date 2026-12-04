@@ -141,10 +141,11 @@ export function cleanTitle(
   rules: CleanRule[] = defaultRules,
   kind?: MediaKind,
 ): string {
+  raw = raw.slice(0, 4096);
   let result = raw;
   for (const rule of rules) {
     if (!rule.enabled || (kind === 'anime' && rule.name === 'season-to-end')) continue;
-    result = result.replace(rule.pattern, rule.replacement);
+    result = result.replace(rule.pattern, rule.replacement).slice(0, 4096);
     if (result.trim() === '') return raw.trim();
   }
   return result.replace(/\s{2,}/g, ' ').trim();

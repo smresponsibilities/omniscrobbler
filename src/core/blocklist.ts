@@ -1,5 +1,5 @@
 import { get, update } from './storage';
-import type { MediaState } from '../types';
+import type { MediaState, ScrobbleEvent } from '../types';
 
 /**
  * User blocklist, the video/reading equivalent of Pano Scrobbler's "block songs and artists"
@@ -54,24 +54,79 @@ export function titleBlocked(rawTitle: string, blocklist: Blocklist): boolean {
  * (`example.com`), which also covers its subdomains.
  */
 export function siteBlocked(url: string, blocklist: Blocklist): boolean {
-  let host = '';
+  let parsed: URL;
   try {
-    host = new URL(url).hostname.toLowerCase();
+    parsed = new URL(url);
   } catch {
     return false;
   }
   return blocklist.sites.some((entry) => {
-    const site = entry.toLowerCase();
-    const patternHost = /(?:\*|https?):\/\/([^/]+)\/?/.exec(site)?.[1] ?? site;
-    const bare = patternHost.replace(/^\*\./, '').replace(/^\*$/, '');
-    if (bare === '') return false;
-    return host === bare || host.endsWith(`.${bare}`);
+    if (entry.length > 8192) return false;
+    const pattern = /^(\*|https?):\/\/([^/]+)(\/.*)?$/i.exec(entry);
+    if (!pattern) {
+      const host = entry.toLowerCase();
+      return parsed.hostname === host || parsed.hostname.endsWith('.' + host);
+    }
+    const scheme = pattern[1]!.toLowerCase();
+    if (
+      scheme === '*'
+        ? !['http:', 'https:'].includes(parsed.protocol)
+        : parsed.protocol !== scheme + ':'
+    )
+      return false;
+    const authority = pattern[2]!.toLowerCase();
+    const wildcard = authority.startsWith('*.');
+    const raw = wildcard ? authority.slice(2) : authority;
+    let target: URL;
+    try {
+      target = new URL(parsed.protocol + '//' + raw);
+    } catch {
+      return false;
+    }
+    if (target.username || target.password) return false;
+    if (
+      wildcard
+        ? parsed.hostname !== target.hostname && !parsed.hostname.endsWith('.' + target.hostname)
+        : parsed.hostname !== target.hostname
+    )
+      return false;
+    if (/(?:\]:|[^:]:)\d+$/.test(raw) && parsed.port !== target.port) return false;
+    return globPath(pattern[3] ?? '/*', parsed.pathname);
   });
+}
+
+/** Match literal path characters and '*' without compiling user regexes. */
+function globPath(pattern: string, value: string): boolean {
+  let p = 0;
+  let v = 0;
+  let star = -1;
+  let retry = 0;
+  while (v < value.length) {
+    if (pattern[p] === value[v]) {
+      p++;
+      v++;
+    } else if (pattern[p] === '*') {
+      star = p++;
+      retry = v;
+    } else if (star >= 0) {
+      p = star + 1;
+      v = ++retry;
+    } else return false;
+  }
+  while (pattern[p] === '*') p++;
+  return p === pattern.length;
 }
 
 /** True when this page must not be recorded at all. */
 export function isBlocked(state: MediaState, blocklist: Blocklist): boolean {
   return titleBlocked(state.rawTitle, blocklist) || siteBlocked(state.url, blocklist);
+}
+
+export function eventBlocked(event: ScrobbleEvent, list: Blocklist): boolean {
+  return (
+    isBlocked(event.state, list) ||
+    Boolean(event.resolved && titleBlocked(event.resolved.title, list))
+  );
 }
 
 /** One list per line, the shape the options text area edits. */
