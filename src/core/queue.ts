@@ -120,7 +120,7 @@ export async function enqueue(
     const history = ((await get('history')) ?? []).find((entry) => entry.id === event.id);
     if ((requireHistory && !history) || (history && isCancelledEvent(history))) return;
     if (requireConfirmation && history?.status !== 'needs-confirmation') return;
-    if (requirePending && history?.status !== 'pending') return;
+    if (requirePending && (history?.status !== 'pending' || !history.resolutionPending)) return;
     if (history && (history.status === 'sent' || hasTakenDelivery(history))) return;
     await update('queue', (current) => {
       const list = current ?? [];

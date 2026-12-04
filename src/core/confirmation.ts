@@ -30,6 +30,8 @@ export async function discardAsNotMedia(event: ScrobbleEvent): Promise<void> {
   await withQueueState(async () => {
     const current = (await get('history'))?.find((entry) => entry.id === event.id);
     if (current?.status !== 'needs-confirmation') return;
+    // A confirmation may already have persisted a queue row before projection failed.
+    if (((await get('queue')) ?? []).some((row) => row.id === current.id)) return;
     await set(decisionKey('not-media', current.state), true);
     await invalidateResolution(current.state);
     await update('history', (history) => (history ?? []).filter((entry) => entry.id !== event.id));

@@ -30,6 +30,8 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
     const current = ((await get('history')) ?? []).find((row) => row.id === event.id);
     if (!current || current.status !== 'pending' || !current.resolutionPending ||
         isCancelledEvent(current)) return;
+    // A durable queue row may precede its history projection after a storage interruption.
+    if (((await get('queue')) ?? []).some((row) => row.id === event.id)) return;
     const candidates = await connectedBackends(deps.candidates);
     const supporting = candidates.filter((backend) => backend.supports.includes(current.state.kind));
     const resolution = await resolveEvent(current, { candidates: supporting, requirePending: true });

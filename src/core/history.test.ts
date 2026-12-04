@@ -154,7 +154,7 @@ describe('clearHistory', () => {
 });
 
 describe('correctHistoryEntry (CS-077)', () => {
-  it('corrects episode 3 to 4 on an undelivered scrobble, re-stamps id, and queues for delivery', async () => {
+  it('corrects episode 3 to 4 on an undelivered scrobble, preserves id, and queues for delivery', async () => {
     const raw = event('Show X');
     raw.state.season = 1;
     raw.state.episode = 3;
@@ -166,7 +166,7 @@ describe('correctHistoryEntry (CS-077)', () => {
     expect(corrected).not.toBeNull();
     expect(corrected?.state.episode).toBe(4);
     expect(corrected?.status).toBe('queued');
-    expect(corrected?.id).not.toBe(raw.id);
+    expect(corrected?.id).toBe(raw.id);
 
     // History contains exactly one entry with the new episode
     const hist = store.get('history') as ScrobbleEvent[];
@@ -179,8 +179,8 @@ describe('correctHistoryEntry (CS-077)', () => {
     expect(q).toHaveLength(1);
     expect(q[0]?.id).toBe(corrected?.id);
 
-    // Remembers correction alias for Show X
-    expect(store.get('alias:correction:show x')).toEqual({ episode: 4 });
+    // A one-off correction never changes the position of future occurrences.
+    expect(store.get('alias:correction:show x')).toBeUndefined();
   });
 
   it('marks already-delivered scrobble as corrected without re-queueing', async () => {
@@ -194,6 +194,7 @@ describe('correctHistoryEntry (CS-077)', () => {
     const corrected = await correctHistoryEntry(raw.id, { episode: 3 });
     expect(corrected?.state.episode).toBe(3);
     expect(corrected?.status).toBe('sent');
+    expect(corrected?.id).toBe(raw.id);
     expect(corrected?.corrected).toBe(true);
 
     const q = store.get('queue') as ScrobbleEvent[];

@@ -133,12 +133,14 @@ export async function resolveEvent(
       const current = history ?? [];
       const existing = current.find((row) => row.id === event.id);
       if (!existing && (initial || deps.requirePending)) return current;
+      if (deps.requirePending && !existing?.resolutionPending) return current;
       if (existing && (isCancelledEvent(existing) ||
         (existing.status !== 'pending' && existing.status !== 'needs-confirmation' &&
          (deps.requirePending || existing.status !== 'queued')))) return current;
       const row: ScrobbleEvent = {
         ...(existing ?? event),
         status: 'needs-confirmation',
+        resolutionPending: false,
         ...(suggestion ? { resolved: suggestion } : {}),
       };
       marked = true;

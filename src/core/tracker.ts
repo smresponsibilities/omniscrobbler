@@ -121,7 +121,9 @@ export function selectSession(
   sessions: Record<string, TrackerSession>,
   tabId?: number,
 ): [string, TrackerSession] | undefined {
-  const recent = Object.entries(sessions).sort((a, b) => b[1].lastSeenAt - a[1].lastSeenAt);
+  const recent = Object.entries(sessions)
+    .filter(([, session]) => Date.now() - session.lastSeenAt <= SESSION_TTL)
+    .sort((a, b) => b[1].lastSeenAt - a[1].lastSeenAt);
   return recent.find(([, session]) => tabId !== undefined && session.tabId === tabId) ?? recent[0];
 }
 
