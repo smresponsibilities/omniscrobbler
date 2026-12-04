@@ -82,6 +82,14 @@ describe('rankCandidate', () => {
     expect(CANDIDATES.map((c) => c.title)).toContain(picked?.title);
   });
 
+  it.each(['The answer is 1', '{"index":1.5}', '{"index":"1"}', '[1]', '1'])(
+    'rejects non-contract model output %s',
+    async (content) => {
+      const { fetch } = fakeFetch({ content });
+      expect(await rankCandidate('One Piece', CANDIDATES, { config: ON, fetch })).toBeUndefined();
+    },
+  );
+
   it('falls back to nothing when the answer is unusable', async () => {
     const cases: Array<{ status?: number; content?: string } | Error> = [
       { content: 'I do not know.' },

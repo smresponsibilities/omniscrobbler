@@ -1,0 +1,155 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Backend, MediaState, ResolvedMedia, ScrobbleEvent } from '../types';
+import { handleHeartbeat } from './messages';
+import { step } from './tracker';
+
+const { store, fault } = vi.hoisted(() => ({
+  store: new Map<string, unknown>(),
+  fault: { history: false },
+}));
+
+vi.mock('wxt/browser', async () => ({
+  browser: {
+    storage: (await import('../test/fake-storage')).fakeStorage(store, {
+      beforeSet: (entries) => {
+        if (fault.history && 'history' in entries) throw new Error('fixture history failure');
+      },
+    }),
+  },
+}));
+
+const NOW = Date.UTC(2026, 11, 4);
+let clock = NOW;
+
+function beat(title: string, progress: number, overrides: Partial<MediaState> = {}): MediaState {
+  clock += 10_000;
+  return {
+    connectorId: 'fixture',
+    kind: 'movie',
+    rawTitle: title,
+    url: 'https://example.com/' + encodeURIComponent(title),
+    progress,
+    position: progress * 100,
+    duration: 100,
+    paused: false,
+    capturedAt: clock,
+    ...overrides,
+  };
+}
+
+function history(): ScrobbleEvent[] {
+  return (store.get('history') as ScrobbleEvent[] | undefined) ?? [];
+}
+
+const candidate: ResolvedMedia = {
+  kind: 'movie',
+  title: 'Fixture Film',
+  ids: { tmdb: 42, imdb: 'tt0000042' },
+  source: 'search',
+  confidence: 1,
+};
+
+function backend(search: Backend['search']): Backend {
+  return {
+    id: 'trakt',
+    supports: ['movie'],
+    isConnected: async () => true,
+    connect: async () => {},
+    disconnect: async () => {},
+    search,
+    scrobble: async () => {},
+  };
+}
+
+async function watch(title: string, tabId: number, candidates: Backend[] = []) {
+  const context = { tabId, candidates };
+  for (let i = 1; i <= 9; i++) {
+    await handleHeartbeat(beat(title, i / 10), context);
+  }
+}
+
+beforeEach(() => {
+  store.clear();
+  fault.history = false;
+  clock = NOW;
+});
+
+describe('DEF-014 durable occurrence capture', () => {
+  it('keeps concurrent same-origin tabs independent', async () => {
+    const a = { tabId: 11, candidates: [] };
+    const b = { tabId: 12, candidates: [] };
+    for (let i = 1; i <= 9; i++) {
+      await Promise.all([
+        handleHeartbeat(beat('Fixture Film', i / 10), a),
+        handleHeartbeat(beat('Fixture Film', i / 10), b),
+      ]);
+    }
+    const rows = history();
+    expect(rows).toHaveLength(2);
+    expect(new Set(rows.map((row) => row.id)).size).toBe(2);
+    expect(Object.keys(store.get('sessions') ?? {})).toHaveLength(2);
+  });
+
+  it('uses distinct UUIDv7 occurrence IDs for a same-day rewatch', async () => {
+    await watch('Fixture Film', 11);
+    await handleHeartbeat(beat('Intermission', 0.1), { candidates: [] });
+    await watch('Fixture Film', 11);
+    const rows = history().filter((row) => row.state.rawTitle === 'Fixture Film');
+    expect(rows).toHaveLength(2);
+    expect(new Set(rows.map((row) => row.id)).size).toBe(2);
+    for (const row of rows) {
+      expect(row.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    }
+  });
+
+  it('does not count an instant scrub to the end as observed playback', () => {
+    const first = step(undefined, beat('Fixture Film', 0.01));
+    const last = step(first.session ?? undefined, beat('Fixture Film', 0.999));
+    expect(last.event).toBeNull();
+  });
+
+  it('does not complete a briefly opened chapter on forward navigation', () => {
+    const first = beat('Fixture Novel', 0.2, { kind: 'novel', chapter: 1 });
+    const next = beat('Fixture Novel', 0.1, {
+      kind: 'novel',
+      chapter: 2,
+      capturedAt: first.capturedAt + 2000,
+    });
+    expect(step(step(undefined, first).session ?? undefined, next).event).toBeNull();
+  });
+
+  it('persists pending history before the first resolver request', async () => {
+    let atSearch: ScrobbleEvent[] = [];
+    const search = vi.fn(async () => {
+      atSearch = structuredClone(history());
+      return [candidate];
+    });
+    await watch('Fixture Film', 11, [backend(search)]);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(atSearch).toHaveLength(1);
+    expect(atSearch[0]?.status).toBe('pending');
+    expect(history()[0]?.id).toBe(atSearch[0]?.id);
+  });
+
+  it('can record completion again after an interrupted history write', async () => {
+    const deps = { tabId: 11, candidates: [] };
+    for (let i = 1; i < 8; i++) {
+      await handleHeartbeat(beat('Fixture Film', i / 10), deps);
+    }
+    fault.history = true;
+    try {
+      await expect(handleHeartbeat(beat('Fixture Film', 0.85), deps)).rejects.toThrow();
+    } finally {
+      fault.history = false;
+    }
+    await handleHeartbeat(beat('Fixture Film', 0.95), deps);
+    expect(history()).toHaveLength(1);
+  });
+
+  it('does not enqueue a resolved alias without a supporting destination', async () => {
+    store.set('alias:fixture film', { ...candidate, source: 'user' });
+    await watch('Fixture Film', 11);
+    expect(history()).toHaveLength(1);
+    expect(store.get('queue') ?? []).toEqual([]);
+  });
+});
