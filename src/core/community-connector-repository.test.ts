@@ -15,6 +15,7 @@ vi.mock('wxt/browser', async () => ({
   browser: { storage: (await import('../test/fake-storage')).fakeStorage(store) },
 }));
 
+// Previously accepted digest for this fixture at b331ba68. It is not a cryptographic signature.
 const repo = createCommunityConnectorRepository('https://example.com/feed.json', true);
 repo.connectors = [
   {
@@ -22,7 +23,7 @@ repo.connectors = [
     kind: 'movie',
     matches: ['*://example.com/*'],
     titleSelector: 'h1',
-    signature: 'old-signature',
+    signature: '64dfdace576ce',
   },
 ];
 
@@ -38,7 +39,7 @@ describe('disabled community feeds', () => {
   });
 
   it('rejects old signatures and caller-selected keys', () => {
-    expect(verifySignature(repo, 'legacy', 'old-signature')).toBe(false);
+    expect(verifySignature(repo, 'legacy', '64dfdace576ce')).toBe(false);
     expect(verifySignature({ ...repo, publicKey: 'custom' }, 'legacy', 'anything')).toBe(false);
   });
 

@@ -12,7 +12,7 @@ vi.mock('wxt/browser', async () => ({
   },
 }));
 
-import { createWebhook } from './webhook';
+import { createWebhook, saveWebhookConfig } from './webhook';
 import type { ScrobbleEvent } from '../types';
 
 function makeEvent(id: string): ScrobbleEvent {
@@ -135,4 +135,11 @@ it('blocks a legacy localhost config without explicit opt-in', async () => {
   store.set('backends:webhook', { url: server!.url });
   await expect(createWebhook().scrobble(makeEvent('blocked'))).rejects.toThrow();
   expect(server!.requests).toHaveLength(0);
+});
+
+it('rejects unsafe saved webhook URLs before changing configuration', async () => {
+  const original = { url: 'https://example.com/hook' };
+  store.set('backends:webhook', original);
+  await expect(saveWebhookConfig({ url: 'http://example.com/hook' })).rejects.toThrow();
+  expect(store.get('backends:webhook')).toEqual(original);
 });

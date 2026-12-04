@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { validateEndpointUrl, fetchWithTimeout } from './net';
+import { validateEndpointUrl, fetchWithTimeout, fetchJsonWithTimeout, endpointBase } from './net';
 
 describe('endpoint policy', () => {
   it.each([
@@ -80,6 +80,36 @@ describe('endpoint policy', () => {
       await vi.advanceTimersByTimeAsync(51);
       await rejected;
       expect(transport.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('request and base URL boundaries', () => {
+  it('normalizes API paths and rejects query or fragment bases', () => {
+    expect(endpointBase('https://example.com/api///')).toBe('https://example.com/api');
+    expect(() => endpointBase('https://example.com/api?token=fixture')).toThrow();
+    expect(() => endpointBase('https://example.com/api#fragment')).toThrow();
+  });
+
+  it('keeps the deadline active while consuming a JSON response body', async () => {
+    vi.useFakeTimers();
+    try {
+      const transport = vi.fn(async (_url: string | URL, init?: RequestInit) => ({
+        ok: true,
+        json: () =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
+              once: true,
+            });
+          }),
+      }) as Response);
+      const request = fetchJsonWithTimeout(transport, 'https://example.com', {}, 50);
+      const rejected = expect(request).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(51);
+      await rejected;
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();

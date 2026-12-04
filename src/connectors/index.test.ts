@@ -1,6 +1,11 @@
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
+
+vi.mock('wxt/browser', async () => ({
+  browser: { storage: (await import('../test/fake-storage')).fakeStorage() },
+}));
 import {
   connectors,
   documentTemplateIds,
@@ -316,7 +321,7 @@ describe('connector registry', () => {
 
   describe('community connectors integration', () => {
     it('ignores previously accepted community connectors', async () => {
-      const { createCommunityConnectorRepository, setActiveRepository } =
+      const { createCommunityConnectorRepository, setActiveRepository, loadCommunityRepository } =
         await import('../core/community-connector-repository');
       const { getAllConnectors } = await import('./index');
 
@@ -350,6 +355,7 @@ describe('connector registry', () => {
         signature: 'bad-signature',
       });
 
+      await browser.storage.local.set({ communityRepo: repo });
       setActiveRepository(repo);
       try {
         const all = getAllConnectors();
@@ -361,6 +367,8 @@ describe('connector registry', () => {
         // Cached definitions must not be selectable.
         const picked = pickConnector('https://comm-video.example.com/watch/123', doc({}));
         expect(picked).toBeNull();
+        await loadCommunityRepository();
+        expect((await browser.storage.local.get('communityRepo')).communityRepo).toBeUndefined();
       } finally {
         setActiveRepository(null);
       }

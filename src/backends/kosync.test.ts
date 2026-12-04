@@ -131,3 +131,19 @@ it('rejects unsafe KOSync configuration at save and request time', async () => {
   await expect(createKOSync({ fetchImpl }).scrobble(fakeEvent())).rejects.toThrow();
   expect(fetchImpl).not.toHaveBeenCalled();
 });
+
+it('allows an explicitly configured local KOSync server without following redirects', async () => {
+  const cfg = {
+    url: 'http://127.0.0.1:8080/',
+    username: 'fixture',
+    userkey: 'fixture',
+    allowLocalNetwork: true,
+  };
+  await saveKOSyncConfig(cfg);
+  const fetchImpl = vi.fn().mockResolvedValue(new Response('{}'));
+  await createKOSync({ fetchImpl }).scrobble(fakeEvent());
+  expect(fetchImpl).toHaveBeenCalledWith(
+    'http://127.0.0.1:8080/syncs/progress',
+    expect.objectContaining({ redirect: 'error', credentials: 'omit' }),
+  );
+});

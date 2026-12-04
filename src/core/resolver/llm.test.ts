@@ -137,3 +137,34 @@ describe('endpoint and key isolation', () => {
     },
   );
 });
+
+describe('interrupted credential migration', () => {
+  it('preserves the already-copied credential if a restart finds stale legacy settings', async () => {
+    store.set('settings', { llm: ON });
+    store.set('credentials:llm', { apiKey: 'newer-fixture-key', baseUrl: ON.baseUrl });
+    expect((await loadLlmSettings())?.apiKey).toBe('newer-fixture-key');
+    expect(store.get('credentials:llm')).toEqual({
+      apiKey: 'newer-fixture-key',
+      baseUrl: ON.baseUrl,
+    });
+    expect((store.get('settings') as { llm: Record<string, unknown> }).llm).not.toHaveProperty(
+      'apiKey',
+    );
+  });
+
+  it('does not return a credential bound to a different endpoint', async () => {
+    store.set('settings', { llm: ON });
+    store.set('credentials:llm', {
+      apiKey: 'newer-fixture-key',
+      baseUrl: 'https://other.example/v1',
+    });
+    expect((await loadLlmSettings())?.apiKey).toBe('');
+  });
+
+  it('rejects an invalid save without overwriting a working credential', async () => {
+    await saveLlmSettings(ON);
+    const before = structuredClone(Object.fromEntries(store));
+    await expect(saveLlmSettings({ ...ON, baseUrl: 'http://example.com' })).rejects.toThrow();
+    expect(Object.fromEntries(store)).toEqual(before);
+  });
+});
