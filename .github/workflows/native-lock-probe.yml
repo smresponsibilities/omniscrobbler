@@ -1,0 +1,198 @@
+name: Native browser storage locks
+on:
+  pull_request:
+    paths:
+      - 'src/core/storage.ts'
+      - '.github/workflows/native-lock-probe.yml'
+permissions:
+  contents: read
+jobs:
+  contention:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build temporary same-origin fixture
+        run: |
+          mkdir -p src/entrypoints/lock-probe
+          cat > src/entrypoints/lock-probe/index.html <<'HTML'
+          <!doctype html><html><head><title>Lock probe</title></head><body><script type="module" src="./main.ts"></script></body></html>
+          HTML
+          cat > src/entrypoints/lock-probe/main.ts <<'TS'
+          import { browser } from 'wxt/browser';
+          import { update } from '../../core/storage';
+          const api = {
+            async reset() { await browser.storage.local.set({settings: {baseline: true}}); },
+            async hold() {
+              let release!: () => void;
+              const acquired = new Promise<void>(resolve => {
+                void navigator.locks.request('omni:storage:settings', async () => {
+                  resolve();
+                  await new Promise<void>(done => { release = done; });
+                });
+              });
+              await acquired;
+              (window as any).releaseProbe = release;
+            },
+            start(prefix: string) {
+              const work = Promise.all(Array.from({length:25}, (_,i) =>
+                update('settings', cur => ({...cur, [prefix + '_' + i]: i}))));
+              (window as any).probeDone = false;
+              void work.then(() => { (window as any).probeDone = true; }, error => {
+                (window as any).probeError = String(error);
+              });
+            },
+            async locks() {
+              const q = await navigator.locks.query();
+              return {held: q.held?.filter(x => x.name?.startsWith('omni:storage:')) ?? [],
+                pending: q.pending?.filter(x => x.name?.startsWith('omni:storage:')) ?? []};
+            },
+            async throwing() {
+              try { await update('settings', () => { throw new Error('probe-throw'); }); }
+              catch (error) { if (String(error) !== 'Error: probe-throw') throw error; return true; }
+              return false;
+            },
+            async verify() {
+              const {settings} = await browser.storage.local.get('settings');
+              return settings;
+            }
+          };
+          Object.assign(window, {probe:api});
+          TS
+          if [ "${{ matrix.browser }}" = chromium ]; then pnpm build; else pnpm build:firefox; fi
+      - name: Chromium contention
+        if: matrix.browser == 'chromium'
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/lock-tools" --no-save playwright
+          "$RUNNER_TEMP/lock-tools/node_modules/.bin/playwright" install chromium
+          cat > "$RUNNER_TEMP/lock-tools/probe.cjs" <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          const path=require('node:path');
+          (async()=>{
+           const extension=path.resolve('.output/chrome-mv3');
+           const ctx=await chromium.launchPersistentContext('',{channel:'chromium',headless:true,args:['--disable-extensions-except='+extension,'--load-extension='+extension]});
+           try {
+             const worker=ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
+             const id=new URL(worker.url()).host;
+             const a=await ctx.newPage(), b=await ctx.newPage();
+             await Promise.all([a.goto('chrome-extension://'+id+'/lock-probe.html'),b.goto('chrome-extension://'+id+'/lock-probe.html')]);
+             await Promise.all([a.waitForFunction(()=>!!window.probe),b.waitForFunction(()=>!!window.probe)]);
+             await a.evaluate(()=>window.probe.reset());
+             await a.evaluate(()=>window.probe.hold());
+             await Promise.all([a.evaluate(()=>window.probe.start('a')),b.evaluate(()=>window.probe.start('b'))]);
+             await a.waitForFunction(async()=>{const q=await window.probe.locks();return q.held.length===1&&q.pending.length===50;});
+             console.log('Chromium: observed 1 held and 50 pending locks across two pages');
+             await a.evaluate(()=>window.releaseProbe());
+             await Promise.all([a.waitForFunction(()=>window.probeDone||window.probeError),b.waitForFunction(()=>window.probeDone||window.probeError)]);
+             assert.equal(await a.evaluate(()=>window.probeError),undefined);
+             assert.equal(await b.evaluate(()=>window.probeError),undefined);
+             assert.equal(await a.evaluate(()=>window.probe.throwing()),true);
+             const settings=await a.evaluate(()=>window.probe.verify());
+             assert.equal(settings.baseline,true);
+             for(const p of ['a','b'])for(let i=0;i<25;i++)assert.equal(settings[p+'_'+i],i);
+             assert.equal(Object.keys(settings).length,51);
+             assert.deepEqual(await a.evaluate(()=>window.probe.locks()),{held:[],pending:[]});
+             console.log('PASS Chromium: 50/50 updates, exception propagated, zero leaked locks');
+           } finally {await ctx.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          node "$RUNNER_TEMP/lock-tools/probe.cjs"
+      - name: Firefox contention
+        if: matrix.browser == 'firefox'
+        run: |
+          set -euo pipefail
+          geckodriver --allow-system-access --log debug --port 4444 > "$RUNNER_TEMP/gecko-locks.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; tail -30 "$RUNNER_TEMP/gecko-locks.log"' EXIT
+          python - <<'PY'
+          import json, pathlib, tempfile, time, urllib.request, urllib.error, zipfile
+          root=pathlib.Path('.output/firefox-mv3').resolve()
+          manifest=json.loads((root/'manifest.json').read_text())
+          addon_id=manifest['browser_specific_settings']['gecko']['id']
+          tmp=pathlib.Path(tempfile.mkdtemp())
+          archive=tmp/'extension.xpi'
+          with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
+              for file in root.rglob('*'):
+                  if file.is_file(): out.write(file,file.relative_to(root))
+          def call(method,path,data=None,timeout=45):
+              req=urllib.request.Request('http://127.0.0.1:4444'+path,data=None if data is None else json.dumps(data).encode(),headers={'Content-Type':'application/json'},method=method)
+              try:
+                  with urllib.request.urlopen(req,timeout=timeout) as res: return json.load(res)['value']
+              except urllib.error.HTTPError as err: raise RuntimeError(err.read().decode()) from err
+          for _ in range(50):
+              try:
+                  call('GET','/status')
+                  break
+              except OSError: time.sleep(.2)
+          caps={'browserName':'firefox','moz:firefoxOptions':{'args':['-headless'],'prefs':{'browser.startup.homepage':'about:blank','browser.startup.page':0}}}
+          session=call('POST','/session',{'capabilities':{'alwaysMatch':caps}},timeout=120)
+          sid='/session/'+session['sessionId']
+          print('Firefox version:',session['capabilities']['browserVersion'],flush=True)
+          def exe(script,args=None): return call('POST',sid+'/execute/sync',{'script':script,'args':args or []})
+          def async_exe(script): return call('POST',sid+'/execute/async',{'script':"const done=arguments[arguments.length-1]; Promise.resolve().then(async()=>{"+script+"}).then(done,e=>done({error:String(e)}));",'args':[]})
+          def switch(handle): call('POST',sid+'/window',{'handle':handle})
+          def poll(f):
+              for _ in range(100):
+                  r=f()
+                  if r: return r
+                  time.sleep(.15)
+              raise AssertionError('timed out waiting for condition')
+          try:
+              assert call('POST',sid+'/moz/addon/install',{'path':str(archive),'temporary':True})==addon_id
+              call('POST',sid+'/moz/context',{'context':'chrome'})
+              url=exe("return WebExtensionPolicy.getByID(arguments[0]).getURL('lock-probe.html')",[addon_id])
+              call('POST',sid+'/moz/context',{'context':'content'})
+              a=call('GET',sid+'/window')
+              call('POST',sid+'/url',{'url':url})
+              poll(lambda:exe('return !!window.probe'))
+              b=call('POST',sid+'/window/new',{'type':'tab'})['handle']
+              switch(b)
+              call('POST',sid+'/url',{'url':url})
+              poll(lambda:exe('return !!window.probe'))
+              switch(a)
+              assert async_exe("await window.probe.reset(); await window.probe.hold(); return true;") is True
+              exe("window.probe.start('a')")
+              switch(b)
+              exe("window.probe.start('b')")
+              def pending():
+                  q=async_exe('return await window.probe.locks();')
+                  return q if len(q.get('held',[]))==1 and len(q.get('pending',[]))==50 else None
+              poll(pending)
+              print('Firefox: observed 1 held and 50 pending locks across two pages',flush=True)
+              switch(a)
+              exe('window.releaseProbe()')
+              poll(lambda:exe('return window.probeDone || window.probeError'))
+              assert exe('return window.probeError || null') is None
+              switch(b)
+              poll(lambda:exe('return window.probeDone || window.probeError'))
+              assert exe('return window.probeError || null') is None
+              assert async_exe('return await window.probe.throwing();') is True
+              settings=async_exe('return await window.probe.verify();')
+              assert settings['baseline'] is True and len(settings)==51,settings
+              for p in ['a','b']:
+                  for i in range(25): assert settings[p+'_'+str(i)]==i,settings
+              assert async_exe('return await window.probe.locks();')=={'held':[],'pending':[]}
+              print('PASS Firefox: 50/50 updates, exception propagated, zero leaked locks',flush=True)
+          finally:
+              call('DELETE',sid)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: failure() && matrix.browser == 'firefox'
+        with:
+          name: firefox-lock-debug
+          path: ${{ runner.temp }}/gecko-locks.log
+          retention-days: 3
