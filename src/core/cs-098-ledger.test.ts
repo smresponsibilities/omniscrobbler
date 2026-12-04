@@ -86,17 +86,28 @@ function abortWrites() {
   const put = IDBObjectStore.prototype.put;
   const add = IDBObjectStore.prototype.add;
   const remove = IDBObjectStore.prototype.delete;
-  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    value: unknown,
+    key?: IDBValidKey,
+  ) {
     const req = put.call(this, value, key);
     abort(req, this);
     return req;
   });
-  vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+  vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+    this: IDBObjectStore,
+    value: unknown,
+    key?: IDBValidKey,
+  ) {
     const req = add.call(this, value, key);
     abort(req, this);
     return req;
   });
-  vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (this: IDBObjectStore, key: IDBValidKey | IDBKeyRange) {
+  vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (
+    this: IDBObjectStore,
+    key: IDBValidKey | IDBKeyRange,
+  ) {
     const req = remove.call(this, key);
     abort(req, this);
     return req;
@@ -186,17 +197,30 @@ describe('CS-098 ledger behavioral contract', () => {
 
   it('interrupted migration retries without duplicating or replaying uncertain outcomes', async () => {
     const pending = event('pending', { resolutionPending: true });
-    const inflight = event('inflight', { status: 'queued', delivered: { trakt: 'inflight' }, destinationIds: ['trakt'] });
+    const inflight = event('inflight', {
+      status: 'queued',
+      delivered: { trakt: 'inflight' },
+      destinationIds: ['trakt'],
+    });
     const uncertain = event('uncertain', { status: 'failed', delivered: { trakt: 'uncertain' } });
     const sent = event('sent', { status: 'sent', delivered: { trakt: 'ok' } });
     legacy.set('history', [pending, inflight, uncertain, sent]);
     legacy.set('queue', [inflight]);
     abortWrites();
-    await expect(get('history')).rejects.toBeDefined();
+    const migrationAborted = await get('history').then(
+      () => false,
+      () => true,
+    );
+    expect(migrationAborted).toBe(true);
     vi.restoreAllMocks();
     expect(await rows('meta')).not.toContainEqual({ key: 'migrationVersion', value: 1 });
     const recovered = await get('history');
-    expect(recovered?.map((row) => row.id).sort()).toEqual(['inflight', 'pending', 'sent', 'uncertain']);
+    expect(recovered?.map((row) => row.id).sort()).toEqual([
+      'inflight',
+      'pending',
+      'sent',
+      'uncertain',
+    ]);
     expect(recovered?.find((row) => row.id === 'inflight')?.delivered.trakt).toBe('uncertain');
     expect(await rows('meta')).toContainEqual({ key: 'migrationVersion', value: 1 });
     expect(await get('history')).toEqual(recovered);
@@ -230,7 +254,9 @@ describe('CS-098 ledger behavioral contract', () => {
     expect((await queuedEvents()).map((row) => row.id)).toEqual([b.id]);
     expect(await rows('events')).toHaveLength(2);
     expect(await rows('sessions')).toHaveLength(2);
-    expect(await rows('queue')).toEqual([expect.objectContaining({ eventId: b.id, backendId: 'trakt' })]);
+    expect(await rows('queue')).toEqual([
+      expect.objectContaining({ eventId: b.id, backendId: 'trakt' }),
+    ]);
   });
 
   it('revision hint refreshes logical history subscribers without a legacy history write', async () => {
@@ -246,25 +272,46 @@ describe('CS-098 ledger behavioral contract', () => {
     expect(notify).toHaveBeenCalledTimes(1);
   });
 
-  it.each([1, 2])('legacy v%i backup round-trips into authoritative IDB without sendable jobs', async (version) => {
-    const row = event('imported', { status: 'queued', delivered: { trakt: 'inflight' }, destinationIds: ['trakt'], resolutionPending: true });
-    const backup = { version, exportedAt: NOW, store: {
-      history: [row], queue: [row], sessions: { private: 'fixture' },
-      'resolve:private': { token: 'fixture' }, 'backends:trakt': { token: 'fixture' },
-    } };
-    await importStore(backup);
-    await importStore(backup);
-    const exported = await exportStore();
-    expect(Object.keys(exported.store)).toEqual(['history']);
-    expect(exported.store.history).toEqual([expect.objectContaining({
-      id: row.id, status: 'pending', delivered: { trakt: 'uncertain' },
-      state: expect.objectContaining({ url: 'https://example.com/watch' }),
-    })]);
-    expect(await queuedEvents()).toEqual([]);
-    expect(await rows('events')).toEqual([expect.objectContaining({ id: row.id })]);
-    expect(await rows('receipts')).toEqual([expect.objectContaining({ eventId: row.id, backendId: 'trakt', outcome: 'uncertain' })]);
-    expect(await rows('queue')).toEqual([]);
-  });
+  it.each([1, 2])(
+    'legacy v%i backup round-trips into authoritative IDB without sendable jobs',
+    async (version) => {
+      const row = event('imported', {
+        status: 'queued',
+        delivered: { trakt: 'inflight' },
+        destinationIds: ['trakt'],
+        resolutionPending: true,
+      });
+      const backup = {
+        version,
+        exportedAt: NOW,
+        store: {
+          history: [row],
+          queue: [row],
+          sessions: { private: 'fixture' },
+          'resolve:private': { token: 'fixture' },
+          'backends:trakt': { token: 'fixture' },
+        },
+      };
+      await importStore(backup);
+      await importStore(backup);
+      const exported = await exportStore();
+      expect(Object.keys(exported.store)).toEqual(['history']);
+      expect(exported.store.history).toEqual([
+        expect.objectContaining({
+          id: row.id,
+          status: 'pending',
+          delivered: { trakt: 'uncertain' },
+          state: expect.objectContaining({ url: 'https://example.com/watch' }),
+        }),
+      ]);
+      expect(await queuedEvents()).toEqual([]);
+      expect(await rows('events')).toEqual([expect.objectContaining({ id: row.id })]);
+      expect(await rows('receipts')).toEqual([
+        expect.objectContaining({ eventId: row.id, backendId: 'trakt', outcome: 'uncertain' }),
+      ]);
+      expect(await rows('queue')).toEqual([]);
+    },
+  );
 });
 
 describe('CS-098 connection and import boundaries', () => {
@@ -303,7 +350,9 @@ describe('CS-098 connection and import boundaries', () => {
     });
     try {
       expect(db.version).toBe(2);
-      expect(await request(db.transaction('events').objectStore('events').get('upgrade'))).toMatchObject({ id: 'upgrade' });
+      expect(
+        await request(db.transaction('events').objectStore('events').get('upgrade')),
+      ).toMatchObject({ id: 'upgrade' });
     } finally {
       db.close();
     }
@@ -315,7 +364,9 @@ describe('CS-098 connection and import boundaries', () => {
     const before = await snapshot();
     fault.history = true;
     abortWrites();
-    await expect(importStore({ version: 2, exportedAt: NOW, store: { history: [event('new')] } })).rejects.toBeDefined();
+    await expect(
+      importStore({ version: 2, exportedAt: NOW, store: { history: [event('new')] } }),
+    ).rejects.toBeDefined();
     fault.history = false;
     vi.restoreAllMocks();
     expect(await snapshot()).toEqual(before);
