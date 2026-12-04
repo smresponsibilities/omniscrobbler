@@ -128,7 +128,11 @@ export function createRyot(
   const transport = consentFetch('tracker', deps.fetchImpl);
   const sleep = deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
-  async function metadata(config: RyotConfig, query: string, kind: MediaKind): Promise<RyotMetadata[]> {
+  async function metadata(
+    config: RyotConfig,
+    query: string,
+    kind: MediaKind,
+  ): Promise<RyotMetadata[]> {
     if (kind !== 'movie' && kind !== 'show') return [];
     const lot = kind === 'movie' ? 'MOVIE' : 'SHOW';
     const result = await call<{ metadataSearch?: { response?: { items?: unknown[] } } }>(
@@ -282,7 +286,9 @@ export function createRyot(
           if (fresh.length > 1) break;
           if (attempt < 4) await sleep(500);
         }
-        throw new Error('Ryot queued progress but no unique committed history receipt was observed');
+        throw new Error(
+          'Ryot queued progress but no unique committed history receipt was observed',
+        );
       });
     },
   };
