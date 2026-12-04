@@ -36,9 +36,12 @@ export function createHardcover(
       },
       body: JSON.stringify({ query, variables }),
     };
-    const { response, body } = await doFetch.json(HARDCOVER_GRAPHQL_ENDPOINT, init, preflight, [
-      403,
-    ]);
+    const { response, body } = await doFetch.json(
+      HARDCOVER_GRAPHQL_ENDPOINT,
+      init,
+      preflight,
+      [403],
+    );
     if (response.status === 401) {
       await browser.storage.local.remove(HARDCOVER_TOKEN_KEY);
       throw new HttpError(401, 'hardcover error: 401');
