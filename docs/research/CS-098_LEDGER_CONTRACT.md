@@ -50,3 +50,7 @@ Primary references checked 2026-12-04:
 - https://developer.mozilla.org/en-US/docs/Web/API/IDBTransaction (active/inactive and completion)
 - https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB (upgrade, abnormal close, shutdown limits)
 - https://github.com/dumbmatter/fakeIndexedDB (test-only in-memory implementation; not crash durability)
+
+## Dependency integrity verification
+
+The initial pinned lock entry was rejected by frozen-lockfile installation. The [registry metadata run](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47321006171) independently queried the official npm registry for the exact 6.2.5 version and returned the same SHA-512 digest as the downloaded package. Only that verified integrity field was corrected; checksum enforcement remains enabled. No earlier install failure is classified as behavioral red.

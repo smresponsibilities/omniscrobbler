@@ -282,7 +282,11 @@ describe('CS-098 connection and import boundaries', () => {
     legacy.set('history', [row]);
     expect(await get('history')).toEqual([row]);
     expect(opened.length).toBeGreaterThan(0);
-    for (const db of opened.slice()) forceCloseDatabase(db);
+    // v6.2.5's declaration mistakenly types the argument as the constructor;
+    // the implementation accepts an actual IDBDatabase instance.
+    for (const db of opened.slice()) {
+      forceCloseDatabase(db as unknown as Parameters<typeof forceCloseDatabase>[0]);
+    }
     expect(await get('history')).toEqual([row]);
     expect(opened.length).toBeGreaterThan(1);
   });
