@@ -67,7 +67,7 @@ describe('rankCandidate', () => {
   });
 
   it('returns the picked candidate capped below the auto-resolve bar', async () => {
-    const { fetch } = fakeFetch({ content: 'The best match is: {"index":1}' });
+    const { fetch } = fakeFetch({ content: '{"index":1}' });
     const picked = await rankCandidate('Two Piece', CANDIDATES, { config: ON, fetch });
     expect(picked?.title).toBe('Two Piece');
     expect(picked?.ids.anilist).toBe(22);
@@ -76,10 +76,10 @@ describe('rankCandidate', () => {
     expect(LLM_CONFIDENCE_CAP).toBeLessThan(0.85);
   });
 
-  it('always returns one of the candidates already found, never an invented one', async () => {
+  it('rejects unexpected fields rather than trusting an invented title', async () => {
     const { fetch } = fakeFetch({ content: '{"index":0, "title": "A Show That Does Not Exist"}' });
     const picked = await rankCandidate('One Piece', CANDIDATES, { config: ON, fetch });
-    expect(CANDIDATES.map((c) => c.title)).toContain(picked?.title);
+    expect(picked).toBeUndefined();
   });
 
   it.each(['The answer is 1', '{"index":1.5}', '{"index":"1"}', '[1]', '1'])(

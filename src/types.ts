@@ -51,6 +51,7 @@ export interface ScrobbleEvent {
 export interface ResolvedMedia {
   kind: MediaKind;
   title: string; // cleaned, canonical
+  synonyms?: string[];
   year?: number;
   ids: Partial<
     Record<

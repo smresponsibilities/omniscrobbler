@@ -1,15 +1,12 @@
 import { enqueue, withQueueState } from './queue';
 import { get, set, update } from './storage';
+import { decisionKey, invalidateResolution } from './resolver/cache';
 import type { ResolvedMedia, ScrobbleEvent } from '../types';
 
 /** Pending = low-confidence events waiting for a one-tap decision in the popup (CS-025). */
 export async function listPending(): Promise<ScrobbleEvent[]> {
   const history = (await get('history')) ?? [];
   return history.filter((event) => event.status === 'needs-confirmation');
-}
-
-function aliasKey(rawTitle: string): string {
-  return `alias:${rawTitle.toLowerCase().trim()}`;
 }
 
 /**
@@ -20,7 +17,8 @@ export async function confirmChoice(event: ScrobbleEvent, choice: ResolvedMedia)
   const alias: ResolvedMedia = { ...choice, confidence: 1, source: 'user' };
   const requeued: ScrobbleEvent = { ...event, status: 'queued', resolved: alias };
   if (await enqueue(requeued, undefined, true, true)) {
-    await set(aliasKey(event.state.rawTitle), alias);
+    await set(decisionKey('alias', event.state), alias);
+    await invalidateResolution(event.state);
   }
 }
 
@@ -32,7 +30,8 @@ export async function discardAsNotMedia(event: ScrobbleEvent): Promise<void> {
   await withQueueState(async () => {
     const current = (await get('history'))?.find((entry) => entry.id === event.id);
     if (current?.status !== 'needs-confirmation') return;
-    await set(`not-media:${event.state.rawTitle.toLowerCase().trim()}`, true);
+    await set(decisionKey('not-media', current.state), true);
+    await invalidateResolution(current.state);
     await update('history', (history) => (history ?? []).filter((entry) => entry.id !== event.id));
   });
 }

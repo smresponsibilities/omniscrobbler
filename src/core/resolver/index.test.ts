@@ -77,7 +77,13 @@ describe('resolveEvent', () => {
       confidence: 0.95,
       source: 'search',
     };
-    store.set('resolve:generic-video:one piece ep 12', cached);
+    store.set('resolveCache', {
+      'anime:one%20piece%20ep%2012:generic-video': {
+        media: cached,
+        cachedAt: Date.now(),
+        accessedAt: Date.now(),
+      },
+    });
     const backend = fakeBackend('anilist', ['anime'], []);
     const result = await resolveEvent(event('One Piece EP 12'), { candidates: [backend] });
     expect(result.resolved).toEqual(cached);
@@ -107,12 +113,12 @@ describe('resolveEvent', () => {
     expect(backend.searches).toEqual(['One Piece']);
   });
 
-  it('uses the first connected candidate supporting the kind, never all of them', async () => {
+  it('searches additional connected candidates when the first returns no IDs', async () => {
     const first = fakeBackend('anilist', ['anime'], []);
     const second = fakeBackend('mal', ['anime'], []);
     await resolveEvent(event('One Piece'), { candidates: [first, second] });
     expect(first.searches).toHaveLength(1);
-    expect(second.searches).toHaveLength(0);
+    expect(second.searches).toHaveLength(1);
   });
 
   it('skips a disconnected candidate in favor of the next supporting one', async () => {
@@ -126,7 +132,7 @@ describe('resolveEvent', () => {
   it('high-confidence results are returned and cached for next time', async () => {
     const backend = fakeBackend('anilist', ['anime'], GOOD);
     await resolveEvent(event('One Piece'), { candidates: [backend] });
-    expect(store.has('resolve:generic-video:one piece')).toBe(true);
+    expect(store.get('resolveCache')).toHaveProperty('anime:one%20piece:generic-video');
     expect((await import('./index')).CONFIDENCE_BAR).toBe(0.85);
   });
 

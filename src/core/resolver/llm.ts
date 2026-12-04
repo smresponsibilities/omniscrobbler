@@ -103,12 +103,17 @@ function userMessage(query: string, candidates: readonly ResolvedMedia[]): strin
   return `Title: ${query}\nCandidates:\n${list}`;
 }
 
-/** The first integer in the model's reply, or undefined when there is none. */
+/** Accept only the requested JSON object, never a number embedded in prose. */
 function indexFrom(content: string): number | undefined {
-  const match = /-?\d+/.exec(content);
-  if (!match) return undefined;
-  const index = Number(match[0]);
-  return Number.isInteger(index) ? index : undefined;
+  try {
+    const parsed: unknown = JSON.parse(content);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined;
+    const value = parsed as Record<string, unknown>;
+    if (Object.keys(value).length !== 1 || typeof value.index !== 'number') return undefined;
+    return Number.isInteger(value.index) ? value.index : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface RankDeps {
