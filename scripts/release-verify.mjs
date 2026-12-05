@@ -21,6 +21,7 @@ import {
   verifyRelease,
 } from '../src/core/release/engine.ts';
 import { sha256 } from '../src/core/release/verify.ts';
+import { collectSupplyChain, enforceSupplyChain } from './supply-chain.mjs';
 
 const root = process.cwd();
 const env = { ...process.env, TZ: 'UTC', RELEASE_PROVENANCE: '0' };
@@ -305,6 +306,10 @@ try {
     join(output, 'release-verification.json'),
     JSON.stringify(evidence, null, 2) + '\n',
   );
+  const inventory = collectSupplyChain(first, output);
+  if (process.env.RELEASE_POLICY_EVIDENCE) {
+    enforceSupplyChain(root, process.env.RELEASE_POLICY_EVIDENCE, report, output, inventory);
+  }
   console.log(JSON.stringify(evidence, null, 2));
   process.exitCode = report.exitCode;
 } catch (error) {
