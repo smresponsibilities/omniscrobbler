@@ -40,7 +40,9 @@ export async function syncHistory(
     if (!(initialize && error instanceof SyncObjectMissing)) throw error;
   }
   const known = new Set(
-    remote.filter((operation) => operation.entity === 'occurrence').map((operation) => operation.key),
+    remote
+      .filter((operation) => operation.entity === 'occurrence')
+      .map((operation) => operation.key),
   );
   const local: Operation[] = [];
   for (const value of await ledger.historySnapshot(5000)) {

@@ -48,3 +48,7 @@ Keep every assertion; implementation must make all cases green. Permanent
 browser/release checks, cleanup and exact-head revalidation precede merge.
 No production changes, shared audit edits, new required permissions, tags,
 or publishing in Phase A. Manual E4 is independent.
+
+### Production preview boundary
+
+Manual history synchronization is append-only and imports only inert portable occurrences. Remote tombstones are retained in the encrypted log but do not delete local history. Existing local records are not overwritten. Private Gist selection requires an existing private, non-truncated encrypted sync object and ETag; this does not create a public or empty Gist. Pin and triage projection and two-device browser evidence remain merge blockers; no remote audit is allowed to authorize delivery.
