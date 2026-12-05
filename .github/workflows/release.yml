@@ -5,13 +5,19 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  certify:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
@@ -22,7 +28,45 @@ jobs:
       - run: pnpm test
       # The tag must never ship an untested or unformatted tree.
       - run: pnpm check
-      - run: pnpm release-verify
+      - name: Require reviewed release policy evidence
+        env:
+          RELEASE_POLICY_JSON: ${{ vars.RELEASE_POLICY_JSON }}
+        run: |
+          test -n "$RELEASE_POLICY_JSON"
+          printf '%s' "$RELEASE_POLICY_JSON" > "$RUNNER_TEMP/release-policy.json"
+          pnpm audit --json > "$RUNNER_TEMP/pnpm-audit.json" || test -s "$RUNNER_TEMP/pnpm-audit.json"
+          node scripts/prepare-release-policy.mjs "$RUNNER_TEMP/release-policy.json" "$RUNNER_TEMP/pnpm-audit.json"
+          RELEASE_POLICY_EVIDENCE="$RUNNER_TEMP/release-policy.json" pnpm release-verify
+      - name: Attest certified archives and SBOM
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            .output/release-verified/omniscrobbler-chrome.zip
+            .output/release-verified/omniscrobbler-firefox.zip
+            .output/release-verified/omniscrobbler-amo-source.zip
+            .output/release-verified/sbom.cdx.json
+            .output/release-verified/release-verification.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: certified-release
+          path: .output/release-verified/
+          if-no-files-found: error
+  release:
+    needs: certify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: certified-release
+          path: .output/release-verified/
       - name: Select only certified store archives
         run: |
           cp .output/release-verified/omniscrobbler-chrome.zip .output/
@@ -36,6 +80,8 @@ jobs:
             .output/release-verified/omniscrobbler-amo-source.zip
             .output/release-verified/AMO_REVIEWER_BUILD.md
             .output/release-verified/release-verification.json
+            .output/release-verified/sbom.cdx.json
+            .output/release-verified/supply-chain-policy.json
       - name: Publish to Chrome Web Store
         run: node scripts/publish.mjs chrome
         env:
