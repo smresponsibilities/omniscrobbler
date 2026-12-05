@@ -1,0 +1,147 @@
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LedgerDatabase } from '../ledger/database';
+import type { ArbitrationImplementation, Observation } from './arbitration-contract';
+
+const modules = import.meta.glob<ArbitrationImplementation>('./arbitration-engine.ts', {
+  eager: true,
+});
+
+let database: LedgerDatabase;
+const diagnostic = vi.fn();
+
+function engine() {
+  const module = modules['./arbitration-engine.ts'];
+  if (!module) throw new Error('CS-109 red-first: missing arbitration-engine.ts');
+  return module.createArbitration({ database, diagnostic });
+}
+
+function observation(overrides: Partial<Observation> = {}): Observation {
+  return {
+    tabId: 1,
+    documentId: 'doc-1',
+    canonicalKey: 'movie:42',
+    kind: 'video',
+    progress: 0.4,
+    observedAt: 100_000,
+    audible: true,
+    focused: true,
+    pip: false,
+    playing: true,
+    preview: false,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  database = new LedgerDatabase(new IDBFactory());
+  diagnostic.mockClear();
+});
+
+afterEach(() => database.close());
+
+describe('CS-109 arbitration', () => {
+  it('preserves audible primary against muted background autoplay', async () => {
+    const a = engine();
+    await a.observe(observation());
+    expect(
+      await a.observe(
+        observation({ tabId: 2, audible: false, focused: false, observedAt: 101_000 }),
+      ),
+    ).toMatchObject({ primaryTab: 1, commit: false, reason: 'background' });
+  });
+
+  it('does not allow an audible hover preview to steal a PiP primary', async () => {
+    const a = engine();
+    await a.observe(observation({ pip: true, focused: false }));
+    expect(
+      await a.observe(observation({ tabId: 2, preview: true, observedAt: 101_000 })),
+    ).toMatchObject({ primaryTab: 1, commit: false, reason: 'preview' });
+  });
+
+  it('ignores an idle unfocused tab', async () => {
+    const a = engine();
+    await a.observe(observation());
+    expect(
+      await a.observe(
+        observation({ tabId: 2, playing: false, focused: false, observedAt: 101_000 }),
+      ),
+    ).toMatchObject({ primaryTab: 1, commit: false });
+  });
+
+  it('resumes the same occurrence across a document reload and engine reopen', async () => {
+    const first = await engine().observe(observation());
+    database.close();
+    const next = await engine().observe(
+      observation({ documentId: 'doc-2', progress: 0.41, observedAt: 102_000 }),
+    );
+    expect(first.occurrenceId).toBeTruthy();
+    expect(next.occurrenceId).toBe(first.occurrenceId);
+  });
+
+  it('does not duplicate a completed occurrence on quality switch or brief stall', async () => {
+    const a = engine();
+    const first = await a.observe(observation({ progress: 0.95 }));
+    const next = await a.observe(
+      observation({ documentId: 'quality-2', progress: 0.95, observedAt: 102_000 }),
+    );
+    expect(next.occurrenceId).toBe(first.occurrenceId);
+    expect(next.commit).toBe(false);
+  });
+
+  it('does not reuse an occurrence for a different canonical media key', async () => {
+    const a = engine();
+    const first = await a.observe(observation());
+    const next = await a.observe(
+      observation({ canonicalKey: 'movie:43', documentId: 'doc-2', observedAt: 102_000 }),
+    );
+    expect(next.occurrenceId).toBeTruthy();
+    expect(next.occurrenceId).not.toBe(first.occurrenceId);
+  });
+
+  it('suppresses an accidental scrub-back without creating a rewatch', async () => {
+    const a = engine();
+    const first = await a.observe(observation({ progress: 0.95 }));
+    const next = await a.observe(observation({ progress: 0.1, observedAt: 102_000 }));
+    expect(next).toMatchObject({ occurrenceId: first.occurrenceId, commit: false });
+  });
+
+  it('permits an explicit post-completion replay with a distinct occurrence', async () => {
+    const a = engine();
+    const first = await a.observe(observation({ progress: 0.95 }));
+    await a.observe(observation({ progress: 0.02, observedAt: 102_000, explicitReplay: true }));
+    const next = await a.observe(observation({ progress: 0.95, observedAt: 200_000 }));
+    expect(next.occurrenceId).not.toBe(first.occurrenceId);
+    expect(next.commit).toBe(true);
+  });
+
+  it('coalesces rapid reading skips into one final checkpoint', async () => {
+    const a = engine();
+    for (const unit of [1, 2, 3]) {
+      expect(
+        await a.observe(
+          observation({ kind: 'reading', unit, progress: 1, observedAt: 100_000 + unit * 100 }),
+        ),
+      ).toMatchObject({ commit: false });
+    }
+    const commits = (await a.flush(110_000)).filter((row) => row.commit);
+    expect(commits).toHaveLength(1);
+    expect(commits[0]?.unit).toBe(3);
+    expect(await a.flush(120_000)).toEqual([]);
+  });
+
+  it('emits only a bounded suppression reason, not private media keys', async () => {
+    const a = engine();
+    await a.observe(observation());
+    await a.observe(
+      observation({
+        tabId: 2,
+        canonicalKey: 'private-title?secret=token',
+        preview: true,
+        observedAt: 101_000,
+      }),
+    );
+    expect(diagnostic).toHaveBeenCalledExactlyOnceWith('preview');
+  });
+});

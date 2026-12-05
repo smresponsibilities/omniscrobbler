@@ -151,11 +151,17 @@ export async function migrateSessions(): Promise<void> {
  * before the session is marked completed. A restart reuses the reserved ID, never
  * a title/date digest. Network work is outside both locks.
  */
+export interface CaptureArbitration {
+  occurrenceId?: string;
+  explicitReplay?: boolean;
+}
+
 export async function trackHeartbeat(
   state: MediaState,
   tabId?: number,
   canCapture?: () => Promise<boolean>,
   onDecision?: (decision: { shortPlayback: boolean; thresholdMet: boolean }) => void,
+  arbitration?: CaptureArbitration,
 ): Promise<ScrobbleEvent | null> {
   await migrateSessions();
   const thresholds = await getThresholds();
@@ -179,6 +185,18 @@ export async function trackHeartbeat(
       }
     }
     if (previous && state.capturedAt < previous.lastSeenAt) return;
+    // Only an explicit replay of completed video can reset its observed coverage.
+    if (
+      previous?.scrobbled &&
+      sameIdentity(previous, state) &&
+      arbitration?.explicitReplay &&
+      state.kind !== 'novel' &&
+      state.kind !== 'manga' &&
+      !state.paused &&
+      state.progress <= 0.1
+    ) {
+      previous = undefined;
+    }
     if (!previous && state.paused) {
       onDecision?.({ shortPlayback: false, thresholdMet: false });
       return;
@@ -195,11 +213,13 @@ export async function trackHeartbeat(
     const occurrenceId =
       previous && (continuing || next.event)
         ? (previous.occurrenceId ?? generateOccurrenceId(previous.startedAt))
-        : generateOccurrenceId(state.capturedAt);
+        : (arbitration?.occurrenceId ?? generateOccurrenceId(state.capturedAt));
     if (next.session) {
       next.session.occurrenceId = continuing
         ? occurrenceId
-        : generateOccurrenceId(state.capturedAt);
+        : next.event && previous
+          ? generateOccurrenceId(state.capturedAt)
+          : occurrenceId;
       next.session.tabId = tabId;
     }
     if (usesLedger()) {

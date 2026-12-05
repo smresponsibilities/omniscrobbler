@@ -169,6 +169,38 @@ try:
     assert not any(row.get("type") == "search" and row.get("query") in ["Zircon Mountain", "Quasar Voyage"] for row in evidence)
     assert not any(row.get("type") == "mutation" for row in evidence)
     print("PASS CS-105 FIREFOX offline pin and fail-closed ambiguity", flush=True)
+    # CS-109: native audible primary, concurrent muted playback, and same-media reload.
+    driver.switch_to.window(media)
+    driver.get(ORIGIN + "/cs109Primary")
+    driver.find_element(By.ID, "play").click()
+    driver.execute_script("const v=document.querySelector('video');v.muted=false;v.volume=1")
+    driver.switch_to.window(history)
+    primary_tab = script("return (await browser.tabs.query({})).find(row=>row.url===arguments[0])?.id;", ORIGIN + "/cs109Primary")
+    wait.until(lambda d: script("return (await browser.tabs.get(arguments[0])).audible;", primary_tab))
+    wait.until(lambda d: any(row["key"] == "cs-109:arbitration" and row.get("primaryTab") == primary_tab for row in snapshot()["meta"]))
+    driver.switch_to.new_window("tab")
+    secondary = driver.current_window_handle
+    driver.get(ORIGIN + "/cs109Secondary")
+    driver.find_element(By.ID, "play").click()
+    driver.switch_to.window(history)
+    secondary_tab = script("return (await browser.tabs.query({})).find(row=>row.url===arguments[0])?.id;", ORIGIN + "/cs109Secondary")
+    wait.until(lambda d: any(row["reason"] == "background-session" for row in script("return await browser.runtime.sendMessage({type:'triage-inspect',tabId:arguments[0]});", secondary_tab)))
+    driver.switch_to.window(secondary)
+    driver.close()
+    driver.switch_to.window(history)
+    wait.until(lambda d: any(row["state"]["rawTitle"] == "Saffron Lighthouse" and not row.get("resolutionPending") for row in snapshot()["events"]))
+    primary_event = next(row for row in snapshot()["events"] if row["state"]["rawTitle"] == "Saffron Lighthouse")
+    driver.switch_to.window(media)
+    driver.refresh()
+    driver.find_element(By.ID, "play").click()
+    wait.until(lambda d: d.execute_script("return document.querySelector('video').currentTime >= 14"))
+    driver.switch_to.window(history)
+    state = snapshot()
+    assert [row["id"] for row in state["events"] if row["state"]["rawTitle"] == "Saffron Lighthouse"] == [primary_event["id"]]
+    assert not any(row["state"]["rawTitle"] == "Velvet Observatory" for row in state["events"])
+    with urlopen(ORIGIN + "/evidence", timeout=5) as response:
+        assert not any(row.get("type") == "mutation" for row in json.load(response))
+    print("PASS CS-109 FIREFOX native audible arbitration and reload deduplication", flush=True)
     # CS-104: grant data categories through the disposable native profile only.
     driver.set_context("chrome")
     try:

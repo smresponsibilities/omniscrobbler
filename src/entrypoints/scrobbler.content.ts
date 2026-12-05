@@ -186,6 +186,13 @@ export default defineContentScript({
     const shownScrobblingIds = new Set<string>();
     const activeEventByKey = new Map<string, string>();
 
+    let replayRequested = false;
+    const onReplayClick = (event: MouseEvent) => {
+      if (event.isTrusted && event.target instanceof HTMLVideoElement && event.target.ended) {
+        replayRequested = true;
+      }
+    };
+    document.addEventListener('click', onReplayClick, true);
     let disposed = false;
     let route = location.href;
     let generation = 0;
@@ -208,6 +215,8 @@ export default defineContentScript({
       send: (state) => {
         const key = mediaItemKey(state);
         const readGeneration = generation;
+        const explicitReplay = replayRequested && !state.paused && state.progress <= 0.1;
+        if (explicitReplay || state.progress > 0.1) replayRequested = false;
         if (cancelledKeys.has(key)) return;
 
         const onCancel = (): boolean | Promise<boolean> => {
@@ -257,7 +266,13 @@ export default defineContentScript({
         // Fire-and-forget heartbeat; an absent or restarting worker must not throw here.
         const extraction = getExtraction(state);
         void browser.runtime
-          .sendMessage({ type: 'heartbeat', state, ...(extraction ? { extraction } : {}) })
+          .sendMessage({
+            type: 'heartbeat',
+            state,
+            ...(extraction ? { extraction } : {}),
+            ...(document.pictureInPictureElement ? { pip: true } : {}),
+            ...(explicitReplay ? { explicitReplay: true } : {}),
+          })
           .then((res) => {
             if (!Array.isArray(res) || res.length === 0) return;
             const event = res.find(
@@ -317,6 +332,7 @@ export default defineContentScript({
       disposed = true;
       generation++;
       stop();
+      document.removeEventListener('click', onReplayClick, true);
       toast.hide();
       window.removeEventListener('pagehide', teardown);
       window.removeEventListener('unload', teardown);

@@ -4,6 +4,9 @@ import type { Ledger } from '../ledger/ledger';
 import type { Provenance } from '../extractors/cascade-contract';
 
 export type DiagnosticReason =
+  | 'background-session'
+  | 'preview-session'
+  | 'stale-session'
   | 'unmatched-site'
   | 'missing-host-permission'
   | 'missing-consent'
@@ -22,6 +25,7 @@ export type DiagnosticReason =
   | 'delivered';
 
 export type DecisionEvidence =
+  | { stage: 'arbitration'; reason: 'background' | 'preview' | 'stale' }
   | {
       stage: 'capture';
       matched: boolean;
