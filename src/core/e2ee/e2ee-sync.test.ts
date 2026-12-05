@@ -176,10 +176,14 @@ describe('CS-107 BYO transport boundary', () => {
       kind: 'webdav',
       endpoint: 'https://fixture.invalid/sync',
       gate: async () => ({ trustedUi: true, hostPermission: true, approvedEndpoint: true }),
+      authorization: 'Bearer fixture-token',
       fetch,
     });
     await transport.push(envelope);
     expect(fetch).toHaveBeenCalledTimes(1);
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(
+      'Bearer fixture-token',
+    );
     const body = String(fetch.mock.calls[0]?.[1]?.body);
     expect(body).toContain(envelope.ciphertext);
     for (const value of Object.values(secret)) expect(body).not.toContain(value);

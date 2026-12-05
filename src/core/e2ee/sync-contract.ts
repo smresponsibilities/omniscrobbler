@@ -49,6 +49,7 @@ export interface EncryptedSyncImplementation {
     readonly kind: TransportKind;
     readonly endpoint: string;
     readonly gate: () => Promise<TransportGate>;
+    readonly authorization?: string;
     readonly fetch: typeof fetch;
   }): Transport;
 }

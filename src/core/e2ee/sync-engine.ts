@@ -231,6 +231,7 @@ export function merge(operations: readonly Operation[]): LogicalState {
 
 export const createTransport: EncryptedSyncImplementation['createTransport'] = (input) => {
   let etag: string | undefined;
+  let privateGistVerified = false;
   async function authorize() {
     const gate = await input.gate();
     if (gate.trustedUi !== true || gate.hostPermission !== true || gate.approvedEndpoint !== true)
@@ -243,11 +244,21 @@ export const createTransport: EncryptedSyncImplementation['createTransport'] = (
     )
       throw new Error('Invalid Gist endpoint');
     if (!['gist', 'webdav', 's3'].includes(input.kind)) throw new Error('Unknown sync transport');
+    const authorization = input.authorization;
+    if (
+      (input.kind === 'gist' && !authorization?.startsWith('Bearer ')) ||
+      (authorization !== undefined &&
+        (!/^(?:Bearer|Basic) [!-~]+$/.test(authorization) || authorization.length > 4096))
+    )
+      throw new Error('Invalid sync authorization');
     return endpoint.href;
   }
   async function request(endpoint: string, init: RequestInit) {
+    const headers = new Headers(init.headers);
+    if (input.authorization !== undefined) headers.set('Authorization', input.authorization);
     return input.fetch(endpoint, {
       ...init,
+      headers,
       credentials: 'omit',
       redirect: 'error',
       cache: 'no-store',
@@ -281,22 +292,26 @@ export const createTransport: EncryptedSyncImplementation['createTransport'] = (
       offset += chunk.length;
     }
     const parsed = JSON.parse(decoder.decode(bytes));
-    const envelope =
-      input.kind === 'gist'
-        ? JSON.parse(parsed.files?.['omniscrobbler-sync.json']?.content ?? 'null')
-        : parsed;
+    const file = parsed?.files?.['omniscrobbler-sync.json'];
+    if (input.kind === 'gist' && (parsed?.public !== false || file?.truncated !== false))
+      throw new Error('Private complete Gist required');
+    const envelope = input.kind === 'gist' ? JSON.parse(file?.content ?? 'null') : parsed;
     validate(envelope);
     etag = response.headers.get('etag') ?? undefined;
+    privateGistVerified = input.kind === 'gist';
     return envelope;
   }
   return {
     async pull() {
+      privateGistVerified = false;
       const endpoint = await authorize();
       return readEnvelope(await request(endpoint, { method: 'GET' }));
     },
     async push(envelope) {
       validate(envelope);
       const endpoint = await authorize();
+      if (input.kind === 'gist' && (!privateGistVerified || !etag))
+        throw new Error('Read private Gist before writing');
       const clean = {
         version: envelope.version,
         keyVersion: envelope.keyVersion,
@@ -317,8 +332,12 @@ export const createTransport: EncryptedSyncImplementation['createTransport'] = (
         headers,
         body,
       });
-      if (!response.ok) throw new Error('Encrypted sync write failed');
+      if (!response.ok) {
+        privateGistVerified = false;
+        throw new Error('Encrypted sync write failed');
+      }
       etag = response.headers.get('etag') ?? undefined;
+      privateGistVerified = false;
     },
   };
 };
