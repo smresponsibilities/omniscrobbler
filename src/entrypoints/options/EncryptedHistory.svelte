@@ -1,6 +1,8 @@
 <script lang="ts">
 import { browser } from 'wxt/browser';
-import { applicationLedger } from '../../core/ledger/runtime';
+import { applicationLedger, applicationLedgerDatabase } from '../../core/ledger/runtime';
+import { readSyncedAudits, type SyncedAudit } from '../../core/e2ee/state-sync';
+import { onMount } from 'svelte';
 import { validateEndpointUrl } from '../../core/net';
 import { createTransport } from '../../core/e2ee/sync-engine';
 import { syncHistory } from '../../core/e2ee/history-sync';
@@ -16,6 +18,15 @@ let passphrase = $state('');
 let initialize = $state(false);
 let busy = $state(false);
 let result = $state('');
+let audits = $state<readonly SyncedAudit[]>([]);
+
+async function refreshAudits() {
+  audits = await readSyncedAudits(await applicationLedgerDatabase());
+}
+
+onMount(() => {
+  void refreshAudits().catch(() => {});
+});
 
 async function run() {
   if (busy) return;
@@ -25,8 +36,7 @@ async function run() {
     const url = validateEndpointUrl(endpoint);
     if (url.protocol !== 'https:' || url.search || passphrase.length < 12)
       throw new Error('HTTPS and a passphrase of at least 12 characters required');
-    if (kind !== 's3' && !authorization.trim())
-      throw new Error('Storage authorization required');
+    if (kind !== 's3' && !authorization.trim()) throw new Error('Storage authorization required');
     const origin = url.origin + '/*';
     const trustedUi = () => location.href.split('#')[0] === browser.runtime.getURL('/options.html');
     if (!trustedUi()) throw new Error('Trusted Options page required');
@@ -54,8 +64,15 @@ async function run() {
     });
     if (!navigator.locks?.request) throw new Error('Sync lock unavailable');
     const added = await navigator.locks.request('omni:encrypted-history', async () =>
-      syncHistory(await applicationLedger(), transport, passphrase, kind !== 'gist' && initialize),
+      syncHistory(
+        await applicationLedger(),
+        transport,
+        passphrase,
+        kind !== 'gist' && initialize,
+        await applicationLedgerDatabase(),
+      ),
     );
+    await refreshAudits();
     result = 'Encrypted history synchronized. Imported ' + added + ' new local records.';
   } catch {
     result =
@@ -73,8 +90,9 @@ async function run() {
 <section class="card">
   <h2>Encrypted history sync (preview)</h2>
   <p>
-    Manually synchronize append-only history with your own storage. Pins, triage decisions,
-    deletions and existing local records are not changed. No automatic delivery or retry.
+    Manually synchronize append-only history, missing user pins and read-only triage evidence.
+    Existing records and pins are preserved. Conflicting pin choices block sync. No remote deletion,
+    receipt changes, automatic delivery or retry.
   </p>
   <label
     >Storage
@@ -125,10 +143,17 @@ async function run() {
     /></label
   >
   <label
-    ><input type="checkbox" bind:checked={initialize} disabled={busy || kind === 'gist'} /> Create object only if missing</label
+    ><input type="checkbox" bind:checked={initialize} disabled={busy || kind === 'gist'} /> Create object
+    only if missing</label
   >
   <button onclick={run} disabled={busy || !endpoint || passphrase.length < 12}
     >Synchronize encrypted history</button
   >
   <p role="status">{result}</p>
+  <h3>Synced triage evidence (read-only)</h3>
+  {#each audits as row (row.key)}
+    <p>{row.audit.action} · {new Date(row.audit.at).toLocaleString()} · {row.key}</p>
+  {:else}
+    <p>No synchronized triage evidence.</p>
+  {/each}
 </section>

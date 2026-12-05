@@ -101,7 +101,7 @@ export function score(left: string, right: string): number {
   );
 }
 
-function keyOf(lookup: Lookup): string {
+export function keyOf(lookup: Lookup): string {
   return JSON.stringify([lookup.site, lookup.kind, normalize(lookup.title)]);
 }
 
@@ -204,6 +204,12 @@ function eligible(lookup: Lookup, candidate: Candidate): boolean {
   );
 }
 
+export function validatePin(pin: Pin): void {
+  validateLookup(pin.lookup);
+  validateCandidate(pin.candidate);
+  if (!eligible(pin.lookup, pin.candidate)) throw new Error('Pin identity mismatch');
+}
+
 export function createResolver(deps: ResolverDependencies): Resolver {
   const capacity = Math.max(1, Math.min(1000, Math.floor(deps.capacity) || 1));
   function change<T>(fn: (graph: Graph) => T): Promise<T> {
@@ -258,12 +264,6 @@ export function createResolver(deps: ResolverDependencies): Resolver {
       first.row.touchedAt = deps.now();
       return { status: 'hit', media: first.row.candidate.media, source: 'cache' };
     });
-  }
-
-  function validatePin(pin: Pin): void {
-    validateLookup(pin.lookup);
-    validateCandidate(pin.candidate);
-    if (!eligible(pin.lookup, pin.candidate)) throw new Error('Pin identity mismatch');
   }
 
   return {
@@ -327,12 +327,15 @@ export function createResolver(deps: ResolverDependencies): Resolver {
         graph.pins.slice().sort((a, b) => order(keyOf(a.lookup), keyOf(b.lookup))),
       );
     },
-    async importPins(pins) {
+    async importPins(pins, missingOnly = false) {
       if (pins.length > 10_000) throw new Error('Pin capacity exceeded');
       for (const pin of pins) validatePin(pin);
       await change((graph) => {
         const merged = new Map(graph.pins.map((pin) => [keyOf(pin.lookup), pin]));
-        for (const pin of pins) merged.set(keyOf(pin.lookup), pin);
+        for (const pin of pins) {
+          const key = keyOf(pin.lookup);
+          if (!missingOnly || !merged.has(key)) merged.set(key, pin);
+        }
         if (merged.size > 10_000) throw new Error('Pin capacity exceeded');
         graph.pins = [...merged.values()];
       });

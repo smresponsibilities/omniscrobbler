@@ -52,3 +52,7 @@ or publishing in Phase A. Manual E4 is independent.
 ### Production preview boundary
 
 Manual history synchronization is append-only and imports only inert portable occurrences. Remote tombstones are retained in the encrypted log but do not delete local history. Existing local records are not overwritten. Private Gist selection requires an existing private, non-truncated encrypted sync object and ETag; this does not create a public or empty Gist. Pin and triage projection and two-device browser evidence remain merge blockers; no remote audit is allowed to authorize delivery.
+
+### Pin and triage projection
+
+Missing user pins are imported using the CS-105 resolver validator; different pin choices for one lookup fail closed rather than silently overwrite a local decision. Imported CS-102 audit evidence is stored in a separate advisory projection and rendered in Options, never in the authoritative receipt/audit namespace. Remote tombstones suppress projection without removing existing local records. The cross-store projection is not atomic with history import; a successful conditional remote write can be retried to complete a failed local projection. Browser certification is still required.

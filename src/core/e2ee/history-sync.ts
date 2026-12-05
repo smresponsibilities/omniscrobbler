@@ -1,6 +1,8 @@
 import { portableEvent } from '../backup';
 import type { ScrobbleEvent } from '../../types';
 import type { Ledger } from '../ledger/ledger';
+import type { LedgerDatabase } from '../ledger/database';
+import { collectState, prepareState } from './state-sync';
 import type { Operation, Transport } from './sync-contract';
 import { decrypt, encrypt, merge, SyncObjectMissing } from './sync-engine';
 
@@ -27,6 +29,7 @@ export async function syncHistory(
   transport: Transport,
   passphrase: string,
   initialize: boolean,
+  database?: LedgerDatabase,
 ): Promise<number> {
   let remote: readonly Operation[] = [];
   let keyVersion = 1;
@@ -61,7 +64,9 @@ export async function syncHistory(
       value: row,
     });
   }
-  const combined = merge([...remote, ...local]);
+  const state = database ? await collectState(database) : [];
+  const combined = merge([...remote, ...local, ...state]);
+  const applyState = database ? await prepareState(database, combined.operations) : undefined;
   const winners = new Map<string, Operation>();
   for (const operation of combined.operations) {
     if (operation.entity === 'occurrence') winners.set(operation.key, operation);
@@ -76,5 +81,6 @@ export async function syncHistory(
   // Validate all operations before any write. A failed or stale remote write cannot
   // import local data, and a successful remote write is recoverable on the next pull.
   await transport.push(await encrypt(passphrase, combined.operations, keyVersion));
+  await applyState?.();
   return ledger.importHistory(records);
 }

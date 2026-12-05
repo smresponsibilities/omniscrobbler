@@ -163,7 +163,7 @@ function identifier(value: unknown): value is string {
   );
 }
 
-function canonical(value: unknown, depth = 0): unknown {
+export function canonical(value: unknown, depth = 0): unknown {
   if (depth > 32) throw new Error('Sync value too deep');
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
