@@ -10,6 +10,8 @@ const titles = {
   uncertain: 'Fixture Uncertain Film',
   spaOld: 'Fixture Earlier Film',
   spaNew: 'Fixture Later Film',
+  cs105Pin: 'Zircon Mountain',
+  cs105Ambiguous: 'Quasar Voyage',
 };
 const ids = {
   [titles.cancel]: 7001,
@@ -19,6 +21,7 @@ const ids = {
   [titles.uncertain]: 7005,
   [titles.spaOld]: 7006,
   [titles.spaNew]: 7007,
+  [titles.cs105Pin]: 7105,
 };
 async function startFixture(port, file) {
   const requests = [];

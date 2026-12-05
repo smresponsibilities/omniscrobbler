@@ -619,6 +619,62 @@ async function main() {
     await categoryPage.close();
     console.log('PASS CS-104 CHROMIUM real Hardcover, AniList, KOSync, Ryot CE, Webhook delivery');
 
+    // CS-105: native ledger seed, actual playback and production resolver under loopback-only DNS.
+    const graphSeed = (await fs.readFile(path.join(__dirname, 'cs105-graph.js'), 'utf8'))
+      .trim()
+      .replace(/;$/, '');
+    await history.evaluate('(' + graphSeed + ')(' + JSON.stringify(fixture.origin) + ')');
+    await media.goto(fixture.origin + '/cs105Pin');
+    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await until(
+      'CS-105 offline pin',
+      async () => entry(await snapshot(history), titles.cs105Pin)?.resolved?.ids?.trakt === 7105,
+    );
+    const pinned = entry(await snapshot(history), titles.cs105Pin);
+    assert.equal(pinned.status, 'queued');
+    assert.equal(
+      await history.evaluate(
+        (id) => chrome.runtime.sendMessage({ type: 'cancel-scrobble', id }),
+        pinned.id,
+      ),
+      true,
+    );
+    await media.goto(fixture.origin + '/cs105Ambiguous');
+    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await until(
+      'CS-105 ambiguous confirmation',
+      async () =>
+        entry(await snapshot(history), titles.cs105Ambiguous)?.status === 'needs-confirmation',
+    );
+    const ambiguity = entry(await snapshot(history), titles.cs105Ambiguous);
+    assert.equal(ambiguity.lastError, 'ambiguous-id');
+    assert(!ambiguity.resolved);
+    const ambiguityTab = await history.evaluate(
+      async (href) => (await chrome.tabs.query({})).find((tab) => tab.url === href)?.id,
+      fixture.origin + '/cs105Ambiguous',
+    );
+    await until('CS-105 inspector', async () =>
+      (
+        await history.evaluate(
+          (tabId) => chrome.runtime.sendMessage({ type: 'triage-inspect', tabId }),
+          ambiguityTab,
+        )
+      ).some((row) => row.reason === 'ambiguous-id'),
+    );
+    assert(
+      !fixture.requests.some(
+        (row) =>
+          row.type === 'search' && [titles.cs105Pin, titles.cs105Ambiguous].includes(row.query),
+      ),
+    );
+    assert(
+      !fixture.requests.some(
+        (row) =>
+          row.type === 'mutation' &&
+          [7105, 7106, 7107].includes(row.payload.movies?.[0]?.ids?.trakt),
+      ),
+    );
+    console.log('PASS CS-105 CHROMIUM offline pin and fail-closed ambiguity');
     // Exercise live revocation while an active session is below its completion threshold.
     await media.goto(fixture.origin + '/revoke');
     await media.getByRole('button', { name: 'Play fixture' }).click();

@@ -1,10 +1,43 @@
-import { applicationLedger, usesLedger } from './ledger/runtime';
+import { applicationLedger, applicationLedgerDatabase, usesLedger } from './ledger/runtime';
 import { connectedBackends } from '../backends';
 import { hasUsableId } from './resolver';
 import { enqueue, withQueueState } from './queue';
 import { get, set, update } from './storage';
 import { decisionKey, invalidateResolution } from './resolver/cache';
+import { createResolver, identityKey, lookupFor } from './resolver/fuzzy-engine';
+import { cleanTitle } from './resolver/clean';
+import { effectiveRules } from './rules-editor';
 import type { ResolvedMedia, ScrobbleEvent } from '../types';
+
+async function rememberPin(event: ScrobbleEvent, alias: ResolvedMedia): Promise<void> {
+  if (!usesLedger() || !Object.keys(alias.ids).length) return;
+  const graph = createResolver({
+    database: await applicationLedgerDatabase(),
+    now: Date.now,
+    capacity: 1000,
+    search: async () => [],
+    diagnostic: () => {},
+  });
+  const title = cleanTitle(event.state.rawTitle, await effectiveRules(), event.state.kind);
+  await graph.pin({
+    lookup: lookupFor(event.state, title),
+    candidate: { key: identityKey(alias), media: alias },
+  });
+}
+
+export async function localAmbiguousChoices(event: ScrobbleEvent): Promise<ResolvedMedia[]> {
+  if (!usesLedger() || event.lastError !== 'ambiguous-id') return [];
+  const graph = createResolver({
+    database: await applicationLedgerDatabase(),
+    now: Date.now,
+    capacity: 1000,
+    search: async () => [],
+    diagnostic: () => {},
+  });
+  const title = cleanTitle(event.state.rawTitle, await effectiveRules(), event.state.kind);
+  const candidates = await graph.localCandidates(lookupFor(event.state, title));
+  return candidates.map((candidate) => candidate.media);
+}
 
 /** Pending = low-confidence events waiting for a one-tap decision in the popup (CS-025). */
 export async function listPending(): Promise<ScrobbleEvent[]> {
@@ -47,12 +80,14 @@ export async function confirmChoice(event: ScrobbleEvent, choice: ResolvedMedia)
     );
     if (saved) {
       await set(decisionKey('alias', event.state), alias);
+      await rememberPin(event, alias);
       await invalidateResolution(event.state);
     }
     return;
   }
   if (await enqueue(requeued, undefined, true, true)) {
     await set(decisionKey('alias', event.state), alias);
+    await rememberPin(event, alias);
     await invalidateResolution(event.state);
   }
 }

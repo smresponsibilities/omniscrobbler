@@ -29,6 +29,7 @@ export type DecisionEvidence =
       paused: boolean;
       shortPlayback: boolean;
       thresholdMet: boolean;
+      ambiguousIdentity?: boolean;
     }
   | {
       stage: 'destination';
