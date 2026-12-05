@@ -1,6 +1,6 @@
 # CS-108: two-way incremental reconciliation and MV3-durable rate-limit scheduler
 
-Status: red-first only. Base: `9d73b71dcc2982826168295096d3e5c3e532ceb3`.
+Status: implementation CI certified; cleanup certification pending. Original red-first base: `9d73b71dcc2982826168295096d3e5c3e532ceb3`.
 
 ## Contract and invariants
 
@@ -47,4 +47,10 @@ or publishing in Phase A. Manual E4 is independent.
 
 ### Live integration scope
 
-AniList is the only live reconciliation provider in this ticket. The alarm rotates over at most five locally known account-bound media IDs per scan; this is not a native server-side delta feed. Divergent progress is presented read-only in the CS-102 triage panel, without converting it to a delivery receipt or scheduling a mutation. Explicit conflict resolution and additional providers are follow-up work. Browser certification of the new scan and reload journey remains required.
+AniList is the only live reconciliation provider in this ticket. The alarm rotates over at most five locally known account-bound media IDs per scan; this is not a native server-side delta feed. Divergent progress is presented read-only in the CS-102 triage panel, without converting it to a delivery receipt or scheduling a mutation. Explicit conflict resolution and additional providers are follow-up work. Both real browsers passed the scan and reload journey.
+
+## Automated implementation checkpoint (2026-12-05)
+
+Exact implementation HEAD `f3c76a9027d972644b6947a648cb0520387dbbb3`: [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47534882828), [independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47534882918), [release audit](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47534882866), [real-browser journeys](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47534882848), [Trakt Accounts](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47534883097). All five passed. Prettier passed; Oxlint 0 errors / 3 existing warnings; Svelte check 0/0; 1,481/1,481 unit tests (1,462 baseline + 18 acceptance + 1 rotation regression). Chromium 12/12, Firefox 9/9, Trakt 3/3. Both browsers passed loopback durable Retry-After, reload and read-only AniList cursor evidence. Chrome and Firefox double-build hashes matched, AMO rebuild matched Firefox and release bundle audit reported no issues. Existing trusted UI and account/consent/endpoint gates remain in place. No new required permissions or intentional new HTML sinks.
+
+Scope boundary: AniList rotates a bounded scan of locally known account-bound items, not a server-side delta feed. Conflicts are presented read-only in CS-102; explicit conflict resolution, provider-side delta feeds, other providers and native sleep/permission flows remain follow-up or manual E4. No automatic remote reconciliation mutation is certified.
