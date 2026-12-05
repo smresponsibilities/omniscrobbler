@@ -279,7 +279,7 @@ async function signS3(
   if (credentials.sessionToken) headers.set('x-amz-security-token', credentials.sessionToken);
   const names = ['host', ...Array.from(headers.keys())].sort(compare);
   const canonicalHeaders = names
-    .map((name) => name + ':' + (name === 'host' ? url.host : headers.get(name) ?? '') + '\n')
+    .map((name) => name + ':' + (name === 'host' ? url.host : (headers.get(name) ?? '')) + '\n')
     .join('');
   const signed = names.join(';');
   const canonicalRequest = [method, url.pathname, '', canonicalHeaders, signed, hash].join('\n');
