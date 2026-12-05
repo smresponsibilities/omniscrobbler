@@ -592,7 +592,11 @@ async function drainLedger(
           sdk,
           claimed,
           account,
-          () => universalPreflight(sdk, job, claimed, observer),
+          async () => {
+            if (scope && (await (await rateLimitScheduler(time)).blockedUntil(scope)) > time())
+              return undefined;
+            return universalPreflight(sdk, job, claimed, observer);
+          },
           observer,
           async (header) => {
             if (scope) await (await rateLimitScheduler(time)).defer(scope, header);
