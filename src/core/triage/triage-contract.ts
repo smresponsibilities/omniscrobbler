@@ -1,6 +1,7 @@
 import type { CapabilityDestination } from '../../backends/destination-contract';
 import type { LedgerDatabase } from '../ledger/database';
 import type { Ledger } from '../ledger/ledger';
+import type { Provenance } from '../extractors/cascade-contract';
 
 export type DiagnosticReason =
   | 'unmatched-site'
@@ -30,6 +31,7 @@ export type DecisionEvidence =
       shortPlayback: boolean;
       thresholdMet: boolean;
       ambiguousIdentity?: boolean;
+      extraction?: Provenance;
     }
   | {
       stage: 'destination';
@@ -60,6 +62,7 @@ export interface DecisionInput {
 export interface DiagnosticRecord {
   readonly reason: DiagnosticReason;
   readonly observedAt: number;
+  readonly extraction?: Provenance;
   readonly origin?: string;
   readonly eventId?: string;
   readonly destinationId?: string;

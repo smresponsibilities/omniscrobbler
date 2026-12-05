@@ -1,4 +1,7 @@
 import type { Connector, MediaKind, MediaState } from '../types';
+import { extractDocument } from '../core/extractors/cascade-engine';
+import type { Provenance, Tier } from '../core/extractors/cascade-contract';
+import { getExtraction, setExtraction } from '../core/extractors/provenance';
 
 /**
  * The loose structural view of page elements the generic connectors need. Optional fields
@@ -146,6 +149,7 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
 
   // Build title: prefer JSON-LD name, then OG video series + episode, then OG title, then video data-title, then document.title
   let rawTitle = '';
+  let tier: Tier = 1;
   if (typeof entity?.name === 'string' && entity.name.trim()) {
     rawTitle = entity.name;
   } else if (ogSeries && ogEpisode !== undefined) {
@@ -158,18 +162,41 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
     rawTitle = ogTitle;
   } else if (videoTitle) {
     rawTitle = videoTitle;
+    tier = 2;
   } else {
     rawTitle = doc.title;
+    tier = 3;
   }
 
-  rawTitle = rawTitle.trim();
-  if (!rawTitle) return null;
+  // Legacy untyped metadata is admissible only after a real visible player is validated.
+  const nativeTitle =
+    typeof document !== 'undefined' && doc === (document as unknown as DocumentLike)
+      ? navigator.mediaSession?.metadata?.title
+      : undefined;
+  let evidence: Provenance | undefined;
+  const extraction = extractDocument(
+    doc,
+    {
+      url,
+      documentTitle: doc.title,
+      selectorVersion: 1,
+      selectors: ['h1[data-kind]'],
+      ...(nativeTitle ? { mediaSession: { title: nativeTitle, kind } } : {}),
+    },
+    (value) => {
+      evidence = value;
+    },
+    { title: rawTitle, kind, tierUsed: tier },
+  );
+  if (!extraction || !evidence) return null;
+  rawTitle = extraction.title;
+  if (extraction.kind === 'show') kind = 'show';
 
   // Season/episode: JSON-LD first, then OG video meta, then video data attributes
   const season = jsonLdSeason ?? ogSeason ?? videoSeason;
   const episode = jsonLdEpisode ?? ogEpisode ?? videoEpisode;
 
-  return {
+  const state: MediaState = {
     connectorId: 'generic-video',
     kind,
     url,
@@ -182,6 +209,7 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
     paused: video.paused ?? true,
     capturedAt: now,
   };
+  return setExtraction(state, evidence);
 }
 
 function rectArea(el: VideoElementLike): number {
@@ -223,5 +251,7 @@ export function readStreamingVideoState(
       : '';
   const kind: MediaKind =
     type.includes('TVEpisode') || state.kind === 'show' ? 'show' : defaultKind;
-  return { ...state, connectorId, kind };
+  const result = { ...state, connectorId, kind };
+  const evidence = getExtraction(state);
+  return evidence ? setExtraction(result, evidence) : result;
 }
