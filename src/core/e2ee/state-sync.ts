@@ -110,7 +110,8 @@ export async function collectState(database: LedgerDatabase): Promise<Operation[
   const audits = await database.transact<(SyncedAudit & { version: number })[]>(
     ['meta'],
     'readonly',
-    (tx, finish) => scan(tx, tx.objectStore('meta'), triageMetadataRange(), 'next', LIMIT + 1, finish),
+    (tx, finish) =>
+      scan(tx, tx.objectStore('meta'), triageMetadataRange(), 'next', LIMIT + 1, finish),
   );
   if (audits.length > LIMIT) throw new Error('Triage sync capacity exceeded');
   for (const row of audits) {

@@ -200,13 +200,20 @@ async function encryptedSyncJourney(fixture) {
     async function sync(device, passphrase, initialize, success) {
       const page = device.page;
       await page.getByLabel('HTTPS object URL').fill(fixture.origin + '/cs107/object');
-      await page.getByLabel('Authorization (Bearer required for Gist)').fill('Bearer fixture-sync-token');
+      await page
+        .getByLabel('Authorization (Bearer required for Gist)')
+        .fill('Bearer fixture-sync-token');
       await page.getByLabel('Passphrase', { exact: true }).fill(passphrase);
       await page.getByLabel('Create object only if missing').setChecked(initialize);
       await page.getByRole('button', { name: 'Synchronize encrypted history' }).click();
-      await page
-        .getByText(success ? /Encrypted history synchronized/ : /Sync did not complete/)
-        .waitFor({ timeout: 60000 });
+      const status = page.locator('section').filter({ hasText: 'Encrypted history sync (preview)' }).getByRole('status');
+      await status.filter({ hasText: /Encrypted history synchronized|Sync did not complete/ }).waitFor({
+        timeout: 60000,
+      });
+      assert.match(
+        await status.textContent(),
+        success ? /Encrypted history synchronized/ : /Sync did not complete/,
+      );
     }
     const pass = 'fixture passphrase 107';
     await sync(a, pass, true, true);

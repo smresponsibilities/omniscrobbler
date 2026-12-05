@@ -82,7 +82,7 @@ def encrypted_sync_journey():
             field = device.find_element(By.XPATH, "//label[normalize-space()='" + label + "']//input")
             field.clear()
             field.send_keys(value)
-        checkbox = device.find_element(By.XPATH, "//label[contains(.,'Create object only if missing')]//input")
+        checkbox = device.find_element(By.XPATH, "//label[contains(normalize-space(.),'Create object only if missing')]//input")
         if checkbox.is_selected() != initialize:
             checkbox.click()
         device.find_element(By.XPATH, "//button[normalize-space()='Synchronize encrypted history']").click()

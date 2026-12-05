@@ -32,14 +32,16 @@ async function run() {
   if (busy) return;
   busy = true;
   result = '';
+  let stage = 'endpoint validation';
   try {
     const url = validateEndpointUrl(endpoint);
     if (url.protocol !== 'https:' || url.search || passphrase.length < 12)
       throw new Error('HTTPS and a passphrase of at least 12 characters required');
     if (kind !== 's3' && !authorization.trim()) throw new Error('Storage authorization required');
-    const origin = url.origin + '/*';
+    const origin = url.protocol + '//' + url.hostname + '/*';
     const trustedUi = () => location.href.split('#')[0] === browser.runtime.getURL('/options.html');
     if (!trustedUi()) throw new Error('Trusted Options page required');
+    stage = 'host permission';
     if (!(await browser.permissions.request({ origins: [origin] })))
       throw new Error('Host permission denied');
     const transport = createTransport({
@@ -62,6 +64,7 @@ async function run() {
           }),
       fetch,
     });
+    stage = 'encrypted transfer';
     if (!navigator.locks?.request) throw new Error('Sync lock unavailable');
     const added = await navigator.locks.request('omni:encrypted-history', async () =>
       syncHistory(
@@ -72,11 +75,12 @@ async function run() {
         await applicationLedgerDatabase(),
       ),
     );
+    stage = 'local projection';
     await refreshAudits();
     result = 'Encrypted history synchronized. Imported ' + added + ' new local records.';
   } catch {
     result =
-      'Sync did not complete. Check the endpoint, permission, credentials and passphrase. No automatic retry.';
+      'Sync did not complete (' + stage + '). Check the endpoint, permission, credentials and passphrase. No automatic retry.';
   } finally {
     authorization = '';
     secretAccessKey = '';

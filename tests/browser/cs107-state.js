@@ -7,7 +7,10 @@ async (device, origin) => {
   });
   try {
     return await new Promise((resolve, reject) => {
-      const tx = db.transaction(['events', 'queue', 'receipts', 'meta'], device ? 'readwrite' : 'readonly');
+      const tx = db.transaction(
+        ['events', 'queue', 'receipts', 'meta'],
+        device ? 'readwrite' : 'readonly',
+      );
       const events = tx.objectStore('events');
       const meta = tx.objectStore('meta');
       if (device) {
