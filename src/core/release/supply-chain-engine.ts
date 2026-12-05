@@ -166,7 +166,10 @@ export function sbom(lockfile: string, dependencies: readonly Dependency[]): str
 }
 
 function utcTimestamp(value: unknown): number {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value))
+  if (
+    typeof value !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value)
+  )
     return NaN;
   const time = Date.parse(value);
   if (!Number.isFinite(time)) return NaN;
@@ -210,7 +213,9 @@ export function auditPolicy(input: PolicyInput): readonly string[] {
         typeof waiver.reason !== 'string' ||
         !waiver.reason.trim() ||
         !(utcTimestamp(waiver.expiresAt) > now) ||
-        !input.dependencies.some((row) => row.name === waiver.package && row.version === waiver.version)
+        !input.dependencies.some(
+          (row) => row.name === waiver.package && row.version === waiver.version,
+        )
       ) {
         issues.add('vulnerability');
         continue;

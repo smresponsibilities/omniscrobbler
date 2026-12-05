@@ -193,6 +193,8 @@ describe('CS-110 provenance boundary', () => {
       'on:\n  push:\n    tags: [v*]\npermissions:\n  contents: read\n  id-token: write\n  attestations: write';
     expect(api().validateProvenance(workflow)).toContain('subjects');
     expect(api().validateProvenance(workflow)).not.toContain('trigger');
-    expect(api().validateProvenance(workflow.replace('  push:', '  workflow_dispatch:\n  push:'))).toContain('trigger');
+    expect(
+      api().validateProvenance(workflow.replace('  push:', '  workflow_dispatch:\n  push:')),
+    ).toContain('trigger');
   });
 });
