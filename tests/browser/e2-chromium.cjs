@@ -206,10 +206,15 @@ async function encryptedSyncJourney(fixture) {
       await page.getByLabel('Passphrase', { exact: true }).fill(passphrase);
       await page.getByLabel('Create object only if missing').setChecked(initialize);
       await page.getByRole('button', { name: 'Synchronize encrypted history' }).click();
-      const status = page.locator('section').filter({ hasText: 'Encrypted history sync (preview)' }).getByRole('status');
-      await status.filter({ hasText: /Encrypted history synchronized|Sync did not complete/ }).waitFor({
-        timeout: 60000,
-      });
+      const status = page
+        .locator('section')
+        .filter({ hasText: 'Encrypted history sync (preview)' })
+        .getByRole('status');
+      await status
+        .filter({ hasText: /Encrypted history synchronized|Sync did not complete/ })
+        .waitFor({
+          timeout: 60000,
+        });
       assert.match(
         await status.textContent(),
         success ? /Encrypted history synchronized/ : /Sync did not complete/,

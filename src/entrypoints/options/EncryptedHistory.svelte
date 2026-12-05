@@ -5,7 +5,7 @@ import { readSyncedAudits, type SyncedAudit } from '../../core/e2ee/state-sync';
 import { onMount } from 'svelte';
 import { validateEndpointUrl } from '../../core/net';
 import { createTransport } from '../../core/e2ee/sync-engine';
-import { syncHistory } from '../../core/e2ee/history-sync';
+import { syncHistory, SyncPhaseError } from '../../core/e2ee/history-sync';
 
 let kind = $state<'webdav' | 's3' | 'gist'>('webdav');
 let endpoint = $state('');
@@ -62,7 +62,7 @@ async function run() {
               sessionToken: sessionToken || undefined,
             },
           }),
-      fetch,
+      fetch: (url, init) => fetch(url, init),
     });
     stage = 'encrypted transfer';
     if (!navigator.locks?.request) throw new Error('Sync lock unavailable');
@@ -78,9 +78,12 @@ async function run() {
     stage = 'local projection';
     await refreshAudits();
     result = 'Encrypted history synchronized. Imported ' + added + ' new local records.';
-  } catch {
+  } catch (error) {
+    if (error instanceof SyncPhaseError) stage = error.phase;
     result =
-      'Sync did not complete (' + stage + '). Check the endpoint, permission, credentials and passphrase. No automatic retry.';
+      'Sync did not complete (' +
+      stage +
+      '). Check the endpoint, permission, credentials and passphrase. No automatic retry.';
   } finally {
     authorization = '';
     secretAccessKey = '';

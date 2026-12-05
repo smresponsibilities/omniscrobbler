@@ -23,6 +23,12 @@ function portable(value: unknown): ScrobbleEvent {
   };
 }
 
+export class SyncPhaseError extends Error {
+  constructor(readonly phase: string) {
+    super('Encrypted synchronization failed');
+  }
+}
+
 /** User-invoked append-only history transfer. Never imports remote delivery intent. */
 export async function syncHistory(
   ledger: Pick<Ledger, 'historySnapshot' | 'importHistory'>,
@@ -40,7 +46,8 @@ export async function syncHistory(
     remote = merge(decoded as Operation[]).operations;
     keyVersion = envelope.keyVersion;
   } catch (error) {
-    if (!(initialize && error instanceof SyncObjectMissing)) throw error;
+    if (!(initialize && error instanceof SyncObjectMissing))
+      throw new SyncPhaseError('remote read or authentication');
   }
   const known = new Set(
     remote
@@ -64,7 +71,9 @@ export async function syncHistory(
       value: row,
     });
   }
-  const state = database ? await collectState(database) : [];
+  const state = await (database ? collectState(database) : Promise.resolve([])).catch(() => {
+    throw new SyncPhaseError('local state collection');
+  });
   const combined = merge([...remote, ...local, ...state]);
   const applyState = database ? await prepareState(database, combined.operations) : undefined;
   const winners = new Map<string, Operation>();
@@ -80,7 +89,12 @@ export async function syncHistory(
   }
   // Validate all operations before any write. A failed or stale remote write cannot
   // import local data, and a successful remote write is recoverable on the next pull.
-  await transport.push(await encrypt(passphrase, combined.operations, keyVersion));
+  const envelope = await encrypt(passphrase, combined.operations, keyVersion).catch(() => {
+    throw new SyncPhaseError('encryption');
+  });
+  await transport.push(envelope).catch(() => {
+    throw new SyncPhaseError('conditional remote write');
+  });
   await applyState?.();
   return ledger.importHistory(records);
 }

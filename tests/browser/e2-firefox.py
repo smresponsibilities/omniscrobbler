@@ -87,7 +87,14 @@ def encrypted_sync_journey():
             checkbox.click()
         device.find_element(By.XPATH, "//button[normalize-space()='Synchronize encrypted history']").click()
         message = "Encrypted history synchronized" if success else "Sync did not complete"
-        WebDriverWait(device, 60).until(lambda d: message in d.find_element(By.TAG_NAME, "body").text)
+        status = WebDriverWait(device, 60).until(
+            lambda d: next(
+                (element.text for element in d.find_elements(By.CSS_SELECTOR, "[role='status']")
+                 if "Encrypted history synchronized" in element.text or "Sync did not complete" in element.text),
+                False,
+            )
+        )
+        assert message in status, status
     def writes():
         with urlopen(ORIGIN + "/evidence", timeout=5) as response:
             return sum(row.get("type") == "cs107-write" for row in json.load(response))
