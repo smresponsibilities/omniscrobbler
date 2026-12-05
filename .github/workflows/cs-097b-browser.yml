@@ -25,7 +25,10 @@ jobs:
       - name: Install real media encoder
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          sudo apt-get install -y --no-install-recommends ffmpeg pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=e2_audio
+          pactl set-default-sink e2_audio
           ffmpeg -version
           ffmpeg -hide_banner -encoders 2>/dev/null | grep libvpx-vp9
       - name: Build unmodified production artifact
@@ -61,7 +64,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/e2" --no-audit --no-fund playwright@1.59.0
           "$RUNNER_TEMP/e2/node_modules/.bin/playwright" install --with-deps chromium
-          ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=480x270:r=15 -t 24 -c:v libvpx-vp9 -b:v 100k -an "$RUNNER_TEMP/e2/fixture.webm"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=480x270:r=15 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 24 -c:v libvpx-vp9 -b:v 100k -c:a libopus -shortest "$RUNNER_TEMP/e2/fixture.webm"
       - name: Run Chromium live journeys
         env:
           NODE_PATH: ${{ runner.temp }}/e2/node_modules
@@ -83,7 +86,10 @@ jobs:
       - name: Install real media encoder
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          sudo apt-get install -y --no-install-recommends ffmpeg pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=e2_audio
+          pactl set-default-sink e2_audio
           ffmpeg -version
           ffmpeg -hide_banner -encoders 2>/dev/null | grep libvpx-vp9
       - run: pnpm build:firefox
@@ -115,7 +121,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/e2-python"
           "$RUNNER_TEMP/e2-python/bin/pip" install selenium==4.41.0
           firefox --version
-          ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=480x270:r=15 -t 24 -c:v libvpx-vp9 -b:v 100k -an "$RUNNER_TEMP/fixture.webm"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=480x270:r=15 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 24 -c:v libvpx-vp9 -b:v 100k -c:a libopus -shortest "$RUNNER_TEMP/fixture.webm"
       - name: Run GeckoDriver temporary add-on journeys
         run: |
           node tests/browser/e2-fixture.cjs 18765 "$RUNNER_TEMP/fixture.webm" > "$RUNNER_TEMP/fixture.log" 2>&1 &

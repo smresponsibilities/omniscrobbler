@@ -12,6 +12,8 @@ const titles = {
   spaNew: 'Fixture Later Film',
   cs105Pin: 'Zircon Mountain',
   cs105Ambiguous: 'Quasar Voyage',
+  cs109Primary: 'Saffron Lighthouse',
+  cs109Secondary: 'Velvet Observatory',
 };
 const ids = {
   [titles.cancel]: 7001,
@@ -22,6 +24,8 @@ const ids = {
   [titles.spaOld]: 7006,
   [titles.spaNew]: 7007,
   [titles.cs105Pin]: 7105,
+  [titles.cs109Primary]: 7109,
+  [titles.cs109Secondary]: 7110,
 };
 async function startFixture(port, file) {
   const requests = [];

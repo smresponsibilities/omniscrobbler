@@ -24,6 +24,7 @@ async function start(dir) {
   const ctx = await chromium.launchPersistentContext(dir, {
     channel: 'chromium',
     headless: true,
+    ignoreDefaultArgs: ['--mute-audio'],
     args: [
       '--disable-extensions-except=' + extension,
       '--load-extension=' + extension,
@@ -675,6 +676,71 @@ async function main() {
       ),
     );
     console.log('PASS CS-105 CHROMIUM offline pin and fail-closed ambiguity');
+    // CS-109: real audio track, authoritative browser audible state and concurrent playback.
+    await media.goto(fixture.origin + '/cs109Primary');
+    await media.bringToFront();
+    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await media.locator('video').evaluate((video) => {
+      video.muted = false;
+      video.volume = 1;
+    });
+    const primaryTab = await history.evaluate(
+      async (href) => (await chrome.tabs.query({})).find((tab) => tab.url === href)?.id,
+      fixture.origin + '/cs109Primary',
+    );
+    await until('CS-109 native audible tab', async () =>
+      history.evaluate(async (id) => (await chrome.tabs.get(id)).audible, primaryTab),
+    );
+    await until(
+      'CS-109 active primary lease',
+      async () =>
+        (await snapshot(history)).meta.find((row) => row.key === 'cs-109:arbitration')
+          ?.primaryTab === primaryTab,
+    );
+    const secondary = await ctx.newPage();
+    await secondary.goto(fixture.origin + '/cs109Secondary');
+    await secondary.getByRole('button', { name: 'Play fixture' }).click();
+    await media.bringToFront();
+    const secondaryTab = await history.evaluate(
+      async (href) => (await chrome.tabs.query({})).find((tab) => tab.url === href)?.id,
+      fixture.origin + '/cs109Secondary',
+    );
+    await until('CS-109 secondary suppression', async () =>
+      (
+        await history.evaluate(
+          (tabId) => chrome.runtime.sendMessage({ type: 'triage-inspect', tabId }),
+          secondaryTab,
+        )
+      ).some((row) => row.reason === 'background-session'),
+    );
+    await secondary.close();
+    await until(
+      'CS-109 primary completion',
+      async () => entry(await snapshot(history), titles.cs109Primary)?.status === 'queued',
+    );
+    const primaryEvent = entry(await snapshot(history), titles.cs109Primary);
+    await history.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }));
+    await until(
+      'CS-109 single delivery',
+      async () => entry(await snapshot(history), titles.cs109Primary)?.delivered?.trakt === 'ok',
+    );
+    await media.reload();
+    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await until(
+      'CS-109 same-media reload playback',
+      () => media.locator('video').evaluate((video) => video.currentTime >= 14),
+      35000,
+    );
+    const arbitrationState = await snapshot(history);
+    assert.equal(
+      arbitrationState.events.filter((row) => row.state.rawTitle === titles.cs109Primary).length,
+      1,
+    );
+    assert.equal(entry(arbitrationState, titles.cs109Primary).id, primaryEvent.id);
+    assert(!entry(arbitrationState, titles.cs109Secondary));
+    assert.equal(mutations(fixture, titles.cs109Primary).length, 1);
+    assert.equal(mutations(fixture, titles.cs109Secondary).length, 0);
+    console.log('PASS CS-109 CHROMIUM native audible arbitration and reload deduplication');
     // Exercise live revocation while an active session is below its completion threshold.
     await media.goto(fixture.origin + '/revoke');
     await media.getByRole('button', { name: 'Play fixture' }).click();

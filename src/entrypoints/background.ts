@@ -10,7 +10,8 @@ import {
   reconcileSiteRegistrations,
 } from '../core/site-registration';
 import { handleHeartbeat, resumePendingCaptures } from '../core/messages';
-import { migrateSessions } from '../core/tracker';
+import { migrateSessions, type CaptureArbitration } from '../core/tracker';
+import { createArbitration } from '../core/session/arbitration-engine';
 import { connectedBackends, registry } from '../backends';
 import { cancelEvent, drain, queuedEvents } from '../core/queue';
 import { drainWhenOnlineOrAlarm } from '../core/drain-scheduler';
@@ -149,6 +150,76 @@ export default defineBackground(() => {
       return (async () => {
         if (usesLedger()) await applicationLedger();
         if (!(await isTrackingAllowed(state.url))) return [];
+        let captureArbitration: CaptureArbitration | undefined;
+        if (usesLedger() && tabId !== undefined && documentId !== undefined && sender.tab) {
+          const tab = await browser.tabs.get(tabId).catch(() => undefined);
+          if (tab && documents.get(tabId) === documentId) {
+            const reading = state.kind === 'novel' || state.kind === 'manga';
+            const explicitReplay =
+              !reading &&
+              tab.active === true &&
+              !state.paused &&
+              state.progress <= 0.1 &&
+              (message as { explicitReplay?: unknown }).explicitReplay === true;
+            const arbitration = createArbitration({
+              database: await applicationLedgerDatabase(),
+              diagnostic: () => {},
+            });
+            const outcome = await arbitration.observe({
+              tabId,
+              documentId,
+              canonicalKey: JSON.stringify([
+                new URL(state.url).origin,
+                state.connectorId,
+                state.kind,
+                state.rawTitle,
+                state.year ?? null,
+                state.season ?? null,
+                state.episode ?? null,
+              ]),
+              kind: reading ? 'reading' : 'video',
+              progress: state.progress,
+              observedAt,
+              audible: tab.audible === true,
+              focused: tab.active === true,
+              pip: !reading && (message as { pip?: unknown }).pip === true,
+              playing: !state.paused,
+              explicitReplay,
+              preview: !reading && state.duration !== undefined && state.duration < 5,
+              unit: reading ? state.chapter : undefined,
+            });
+            // Delay unstable reading units until the persisted quiet deadline is met.
+            // Paused beats still reach the tracker to stop dwell accumulation.
+            if (reading && !state.paused && outcome.readingReady === false) return [];
+            // Reading uses the existing chapter-specific occurrence fence and dwell logic.
+            // For video, carry the arbitration generation into new durable tracker sessions.
+            if (!reading) {
+              captureArbitration = {
+                occurrenceId: outcome.occurrenceId,
+                explicitReplay: explicitReplay && outcome.reason !== 'scrub-back',
+              };
+            }
+            if (
+              outcome.reason === 'background' ||
+              outcome.reason === 'preview' ||
+              outcome.reason === 'stale'
+            ) {
+              const reason = outcome.reason;
+              await withStorageLock('cs-102:tab:' + tabId, async () => {
+                if (documents.get(tabId) !== documentId) return;
+                const engine = await triage();
+                await engine.beginDocument(tabId, documentId);
+                await engine.recordDecision({
+                  tabId,
+                  documentId,
+                  observedAt,
+                  evidence: { stage: 'arbitration', reason },
+                });
+              }).catch(() => {});
+              return [];
+            }
+          }
+        }
         let decision: { shortPlayback: boolean; thresholdMet: boolean } | undefined;
         let ambiguousIdentity = false;
         const events = await handleHeartbeat(state, {
@@ -156,6 +227,7 @@ export default defineBackground(() => {
           onAmbiguous: () => {
             ambiguousIdentity = true;
           },
+          arbitration: captureArbitration,
           canCapture: () => isTrackingAllowed(state.url),
           onDecision: (value) => {
             decision = value;

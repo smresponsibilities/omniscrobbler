@@ -1,5 +1,5 @@
 import { applicationLedger, usesLedger } from './ledger/runtime';
-import { trackHeartbeat } from './tracker';
+import { trackHeartbeat, type CaptureArbitration } from './tracker';
 import { enqueue, isCancelledEvent, withQueueState } from './queue';
 import { resolveEvent, hasUsableId } from './resolver';
 import { isNotMedia } from './resolver/cache';
@@ -12,6 +12,7 @@ export interface HeartbeatDeps {
   candidates?: readonly Backend[];
   tabId?: number;
   onAmbiguous?: () => void;
+  arbitration?: CaptureArbitration;
   canCapture?: () => Promise<boolean>;
   onDecision?: (decision: { shortPlayback: boolean; thresholdMet: boolean }) => void;
 }
@@ -153,7 +154,13 @@ export async function handleHeartbeat(
 ): Promise<ScrobbleEvent[]> {
   const settings = await get('settings');
   if (isBlocked(state, parseBlocklist(settings?.blocklist)) || (await isNotMedia(state))) return [];
-  const event = await trackHeartbeat(state, deps.tabId, deps.canCapture, deps.onDecision);
+  const event = await trackHeartbeat(
+    state,
+    deps.tabId,
+    deps.canCapture,
+    deps.onDecision,
+    deps.arbitration,
+  );
   if (!event) return [];
   return resolvePending(event, deps);
 }

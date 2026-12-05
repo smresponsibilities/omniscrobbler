@@ -69,6 +69,12 @@ function originOf(raw: unknown): string | undefined {
 }
 
 function reason(evidence: DecisionEvidence): DiagnosticReason {
+  if (evidence.stage === 'arbitration') {
+    if (evidence.reason === 'background') return 'background-session';
+    if (evidence.reason === 'preview') return 'preview-session';
+    if (evidence.reason === 'stale') return 'stale-session';
+    throw new Error('Invalid arbitration evidence');
+  }
   if (evidence.stage === 'capture') {
     if (
       ![
