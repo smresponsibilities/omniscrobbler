@@ -6,22 +6,23 @@ import { isNotMedia } from './resolver/cache';
 import { connectedBackends } from '../backends';
 import { blocklist, eventBlocked, isBlocked, parseBlocklist } from './blocklist';
 import { get, update, withStorageLock } from './storage';
-import type { Backend, MediaState, ScrobbleEvent } from '../types';
+import type { Backend, MediaState, ResolvedMedia, ScrobbleEvent } from '../types';
 
 export interface HeartbeatDeps {
   candidates?: readonly Backend[];
   tabId?: number;
+  onAmbiguous?: () => void;
   canCapture?: () => Promise<boolean>;
   onDecision?: (decision: { shortPlayback: boolean; thresholdMet: boolean }) => void;
 }
 
-async function finishLocal(event: ScrobbleEvent): Promise<void> {
+async function finishLocal(event: ScrobbleEvent, resolved?: ResolvedMedia): Promise<void> {
   if (usesLedger()) {
     await (
       await applicationLedger()
     ).mutate(event.id, (prior) =>
       prior.event?.status === 'pending' && !isCancelledEvent(prior.event)
-        ? { ...prior, event: { ...prior.event, resolutionPending: false } }
+        ? { ...prior, event: { ...prior.event, resolutionPending: false, ...(resolved ? { resolved } : {}) } }
         : null,
     );
     return;
@@ -30,7 +31,7 @@ async function finishLocal(event: ScrobbleEvent): Promise<void> {
     await update('history', (current) =>
       (current ?? []).map((row) =>
         row.id === event.id && row.status === 'pending' && !isCancelledEvent(row)
-          ? { ...row, resolutionPending: false }
+          ? { ...row, resolutionPending: false, ...(resolved ? { resolved } : {}) }
           : row,
       ),
     );
@@ -92,7 +93,8 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       });
       return;
     }
-    if (resolution.needsConfirmation) {
+    if (resolution.ambiguous) deps.onAmbiguous?.();
+    if (resolution.needsConfirmation || resolution.ambiguous) {
       result.events = [current];
       return;
     }
@@ -104,7 +106,7 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
     if (!targets.length) {
       // A previously captured local-only row must not become an unsolicited send
       // when a new backend is connected in the future.
-      await finishLocal(current);
+      await finishLocal(current, resolution.resolved);
       result.events = [current];
       return;
     }

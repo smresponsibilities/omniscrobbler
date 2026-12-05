@@ -148,8 +148,12 @@ export default defineBackground(() => {
         if (usesLedger()) await applicationLedger();
         if (!(await isTrackingAllowed(state.url))) return [];
         let decision: { shortPlayback: boolean; thresholdMet: boolean } | undefined;
+        let ambiguousIdentity = false;
         const events = await handleHeartbeat(state, {
           tabId,
+          onAmbiguous: () => {
+            ambiguousIdentity = true;
+          },
           canCapture: () => isTrackingAllowed(state.url),
           onDecision: (value) => {
             decision = value;
@@ -178,6 +182,7 @@ export default defineBackground(() => {
                 consent: true,
                 paused: state.paused,
                 ...evidence,
+                ...(ambiguousIdentity ? { ambiguousIdentity } : {}),
               },
             });
           }).catch(() => {});

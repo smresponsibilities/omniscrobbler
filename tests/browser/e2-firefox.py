@@ -147,6 +147,28 @@ try:
     assert outcomes == {"cs102-fixture-confirm": "ok", "cs102-fixture-dismiss": "uncertain", "cs102-fixture-blocked": "uncertain"}, outcomes
     script("return await (" + seed_triage + ")('cleanup');")
     print("PASS CS-102 FIREFOX live inspector, confirm, dismiss and blocked retry", flush=True)
+    # CS-105: actual content capture and local resolver with external proxy blocked.
+    graph_seed = Path("tests/browser/cs105-graph.js").read_text().strip().removesuffix(";")
+    script("return await (" + graph_seed + ")(arguments[0]);", ORIGIN)
+    for route, title, status in [("cs105Pin", "Zircon Mountain", "pending"), ("cs105Ambiguous", "Quasar Voyage", "needs-confirmation")]:
+        driver.switch_to.window(media)
+        driver.get(ORIGIN + "/" + route)
+        driver.find_element(By.ID, "play").click()
+        wait.until(lambda d: d.execute_script("return document.querySelector('video').currentTime >= 14"))
+        driver.switch_to.window(history)
+        wait.until(lambda d: any(row["state"]["rawTitle"] == title and row["status"] == status and not row.get("resolutionPending") for row in snapshot()["events"]))
+        event = next(row for row in snapshot()["events"] if row["state"]["rawTitle"] == title)
+        if route == "cs105Pin":
+            assert event["resolved"]["ids"]["trakt"] == 7105
+        else:
+            assert event["lastError"] == "ambiguous-id" and not event.get("resolved")
+            tab = script("return (await browser.tabs.query({})).find(row=>row.url===arguments[0])?.id;", ORIGIN + "/" + route)
+            wait.until(lambda d: any(row["reason"] == "ambiguous-id" for row in script("return await browser.runtime.sendMessage({type:'triage-inspect',tabId:arguments[0]});", tab)))
+    with urlopen(ORIGIN + "/evidence", timeout=5) as response:
+        evidence = json.load(response)
+    assert not any(row.get("type") == "search" and row.get("query") in ["Zircon Mountain", "Quasar Voyage"] for row in evidence)
+    assert not any(row.get("type") == "mutation" for row in evidence)
+    print("PASS CS-105 FIREFOX offline pin and fail-closed ambiguity", flush=True)
     # CS-104: grant data categories through the disposable native profile only.
     driver.set_context("chrome")
     try:

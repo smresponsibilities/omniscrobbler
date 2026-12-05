@@ -85,6 +85,7 @@ function reason(evidence: DecisionEvidence): DiagnosticReason {
     if (!evidence.consent) return 'missing-consent';
     if (evidence.paused) return 'paused';
     if (evidence.shortPlayback) return 'short-playback';
+    if (evidence.ambiguousIdentity === true) return 'ambiguous-id';
     return evidence.thresholdMet ? 'eligible' : 'threshold-not-met';
   }
   if (

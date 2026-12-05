@@ -22,6 +22,7 @@ export interface ResolveResult {
   resolved?: ResolvedMedia;
   needsConfirmation: boolean;
   notMedia?: boolean;
+  ambiguous?: boolean;
 }
 
 export function hasUsableId(backend: Backend, media: ResolvedMedia): boolean {
@@ -99,11 +100,14 @@ export async function resolveEvent(
   const query = cleanTitle(state.rawTitle, await effectiveRules(), state.kind);
   const local = await graph?.resolve(lookupFor(state, query));
   const ambiguous = !userChoice && local?.status === 'ambiguous';
+  if (local?.status === 'hit') {
+    return {
+      resolved: local.source === 'pin' ? local.media : (userChoice ?? local.media),
+      needsConfirmation: false,
+    };
+  }
   const cached = userChoice || ambiguous ? undefined : await readCache(state);
-  let resolved =
-    local?.status === 'hit' && local.source === 'pin'
-      ? local.media
-      : (userChoice ?? (local?.status === 'hit' ? local.media : cached));
+  let resolved = userChoice ?? cached;
   const initial = ledger
     ? await ledger.getEvent(event.id)
     : ((await get('history')) ?? []).find((row) => row.id === event.id);
@@ -115,7 +119,6 @@ export async function resolveEvent(
   if (
     !ambiguous &&
     (!connected.length ||
-      local?.status === 'hit' ||
       connected.every((backend) => resolved && hasUsableId(backend, resolved)))
   ) {
     return { resolved, needsConfirmation: false };
@@ -192,7 +195,7 @@ export async function resolveEvent(
         },
       };
     });
-    return { needsConfirmation: marked };
+    return { needsConfirmation: marked, ...(ambiguous ? { ambiguous: true } : {}) };
   }
   await withQueueState(async () => {
     await update('history', (history) => {
