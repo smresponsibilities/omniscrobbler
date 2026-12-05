@@ -29,7 +29,9 @@ packages:
   beta@2.0.0:
     resolution: {integrity: ${integrity}}
 snapshots:
-  alpha@1.0.0: {}
+  alpha@1.0.0:
+    dependencies:
+      beta: 2.0.0
   beta@2.0.0: {}
 `;
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -73,6 +75,10 @@ describe('CS-110 deterministic CycloneDX SBOM', () => {
     const result = JSON.parse(api().sbom(lockfile, dependencies));
     expect(result.bomFormat).toBe('CycloneDX');
     expect(['1.5', '1.6']).toContain(result.specVersion);
+    expect(result.dependencies).toEqual([
+      { ref: 'pkg:npm/alpha@1.0.0', dependsOn: ['pkg:npm/beta@2.0.0'] },
+      { ref: 'pkg:npm/beta@2.0.0', dependsOn: [] },
+    ]);
     expect(result.components).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: 'alpha', version: '1.0.0' }),
@@ -84,6 +90,7 @@ describe('CS-110 deterministic CycloneDX SBOM', () => {
   it('rejects a missing lockfile dependency', () => {
     const a = api();
     expect(() => a.sbom(lockfile, dependencies.slice(0, 1))).toThrow();
+    expect(() => a.sbom(lockfile.replace('beta: 2.0.0', 'beta: 3.0.0'), dependencies)).toThrow();
   });
 });
 

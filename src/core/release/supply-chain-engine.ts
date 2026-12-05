@@ -58,8 +58,67 @@ function checked(lockfile: string, dependencies: readonly Dependency[]): Depende
   });
 }
 
+function packagePurl(name: string, version: string): string {
+  return (
+    'pkg:npm/' +
+    name.split('/').map(encodeURIComponent).join('/') +
+    '@' +
+    encodeURIComponent(version)
+  );
+}
+
+/** Collapse peer-context snapshots to their resolved package identity, retaining all edges. */
+function dependencyGraph(lockfile: string, packages: readonly Dependency[]) {
+  const nodes = new Map(packages.map((row) => [key(row.name, row.version), new Set<string>()]));
+  const references = new Map(
+    packages.map((row) => [key(row.name, row.version), packagePurl(row.name, row.version)]),
+  );
+  const start = lockfile.indexOf('\nsnapshots:');
+  const snapshots = new Set<string>();
+  let current: Set<string> | undefined;
+  let edges = false;
+  for (const line of lockfile.slice(start + 1).split('\n').slice(1)) {
+    if (!line.trim()) continue;
+    const entry = /^ {2}(?:'([^']+)'|"([^"]+)"|([^\s:]+)):\s*(?:\{\})?$/.exec(line);
+    if (entry) {
+      const identity = entry[1] ?? entry[2] ?? entry[3] ?? '';
+      current = nodes.get(identity.split('(')[0] ?? '');
+      if (!current || snapshots.has(identity)) throw new Error('Invalid dependency snapshot');
+      snapshots.add(identity);
+      edges = false;
+      continue;
+    }
+    if (/^ {4}\S/.test(line)) {
+      if (!current) throw new Error('Orphan dependency snapshot');
+      edges = /^ {4}(?:dependencies|optionalDependencies):\s*$/.test(line);
+      continue;
+    }
+    if (!edges) continue;
+    const dependency = /^ {6}(?:'([^']+)'|"([^"]+)"|([^\s:]+)):\s*(\S+)\s*$/.exec(line);
+    if (!current || !dependency) throw new Error('Unsupported snapshot dependency');
+    const name = dependency[1] ?? dependency[2] ?? dependency[3] ?? '';
+    const version = dependency[4];
+    const target = key(name, version ?? '');
+    current.add(target);
+  }
+  const covered = new Set(Array.from(snapshots, (identity) => identity.split('(')[0]));
+  if (covered.size !== nodes.size || [...nodes.keys()].some((identity) => !covered.has(identity)))
+    throw new Error('Incomplete dependency snapshots');
+  return packages.map((row) => {
+    const identity = key(row.name, row.version);
+    const targets = [...(nodes.get(identity) ?? [])].map((target) => {
+      if (!snapshots.has(target)) throw new Error('Unresolved dependency snapshot');
+      const ref = references.get(target.split('(')[0] ?? '');
+      if (!ref) throw new Error('Unresolved dependency package');
+      return ref;
+    });
+    return { ref: packagePurl(row.name, row.version), dependsOn: [...new Set(targets)].sort(compare) };
+  });
+}
+
 export function sbom(lockfile: string, dependencies: readonly Dependency[]): string {
-  const components = checked(lockfile, dependencies).map((row) => {
+  const packages = checked(lockfile, dependencies);
+  const components = packages.map((row) => {
     const [algorithm, encoded] = row.integrity.split('-');
     const hash = Buffer.from(encoded ?? '', 'base64');
     const sizes: Record<string, number> = { sha1: 20, sha256: 32, sha384: 48, sha512: 64 };
@@ -71,11 +130,7 @@ export function sbom(lockfile: string, dependencies: readonly Dependency[]): str
     };
     if (!algorithm || hash.length !== sizes[algorithm] || hash.toString('base64') !== encoded)
       throw new Error('Invalid dependency integrity digest');
-    const purl =
-      'pkg:npm/' +
-      row.name.split('/').map(encodeURIComponent).join('/') +
-      '@' +
-      encodeURIComponent(row.version);
+    const purl = packagePurl(row.name, row.version);
     return {
       type: 'library',
       'bom-ref': purl,
@@ -91,7 +146,13 @@ export function sbom(lockfile: string, dependencies: readonly Dependency[]): str
   });
   return (
     JSON.stringify(
-      { bomFormat: 'CycloneDX', specVersion: '1.6', version: 1, components },
+      {
+        bomFormat: 'CycloneDX',
+        specVersion: '1.6',
+        version: 1,
+        components,
+        dependencies: dependencyGraph(lockfile, packages),
+      },
       null,
       2,
     ) + '\n'
