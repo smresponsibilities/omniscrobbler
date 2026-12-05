@@ -1,0 +1,1694 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OmniScrobbler: 6 Crafted Design Directions</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Syne:wght@600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    :root {
+      color-scheme: dark;
+      --stage: #090a0d;
+      --stage-card: #0e1015;
+      --stage-ink: #f1f2f6;
+      --stage-muted: #7f8696;
+      --stage-line: rgba(255, 255, 255, 0.08);
+    }
+
+    body {
+      margin: 0;
+      padding: 2.5rem 2rem 5rem;
+      background:
+        radial-gradient(1100px 520px at 15% -10%, rgba(255, 110, 64, 0.06), transparent 60%),
+        var(--stage);
+      color: var(--stage-ink);
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .masthead {
+      max-width: 1380px;
+      margin: 0 auto 3rem;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 1.5rem;
+      align-items: end;
+      border-bottom: 1px solid var(--stage-line);
+      padding-bottom: 1.5rem;
+    }
+
+    .masthead h1 {
+      margin: 0;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.85rem;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+
+    .masthead p {
+      margin: 0.55rem 0 0;
+      color: var(--stage-muted);
+      max-width: 68ch;
+      font-size: 0.9rem;
+    }
+
+    .grid {
+      max-width: 1380px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(410px, 1fr));
+      gap: 3.5rem 2.25rem;
+    }
+
+    .study {
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+
+    .study-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.75rem;
+    }
+
+    .study-name {
+      margin: 0;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1rem;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+    }
+
+    .study-pill {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.68rem;
+      color: var(--stage-muted);
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+
+    .study-pill.lead {
+      color: #ff7a52;
+    }
+
+    .study-why {
+      margin: 0;
+      font-size: 0.82rem;
+      color: var(--stage-muted);
+      min-height: 2.6em;
+    }
+
+    .booth {
+      position: relative;
+      flex: 1;
+      border-radius: 16px;
+      padding: 1.75rem 1.25rem;
+      border: 1px solid var(--stage-line);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1.5rem;
+      overflow: hidden;
+    }
+
+    .booth-dark {
+      background: radial-gradient(circle at 50% 0%, #1c1f29 0%, #0d0f14 78%);
+    }
+
+    .booth-aluminum {
+      background: linear-gradient(145deg, #dcdad3 0%, #c9c6bd 100%);
+      border-color: rgba(0, 0, 0, 0.14);
+    }
+
+    .booth-paper {
+      background: #e9e4da;
+      border-color: rgba(0, 0, 0, 0.12);
+    }
+
+    .booth-plum {
+      background: radial-gradient(circle at 30% 10%, #2a181e 0%, #130b0e 80%);
+    }
+
+    .booth-print {
+      background-color: #f4efe4;
+      background-image: radial-gradient(#d5ccb8 1px, transparent 1px);
+      background-size: 14px 14px;
+      border-color: rgba(0, 0, 0, 0.12);
+    }
+
+    button {
+      font: inherit;
+      cursor: pointer;
+    }
+
+    /* Artwork poster SVG / graphic thumbs look genuinely like cinema/anime/manga */
+    .poster {
+      flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* =========================================================================
+       1. LINEAR / RAYCAST ANODIZED HUD (RECOMMENDED)
+       Specular 1px top highlight, cover art ambient bleed, destination status bar,
+       quick episode stepper, and macOS HUD floating pill toast
+       ========================================================================= */
+    .lr-win {
+      width: 368px;
+      border-radius: 14px;
+      background: linear-gradient(180deg, rgba(28, 30, 38, 0.98) 0%, rgba(18, 20, 26, 0.99) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.12),
+        0 24px 48px -12px rgba(0, 0, 0, 0.72);
+      color: #eef0f5;
+      overflow: hidden;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .lr-cmd {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      padding: 0.65rem 0.85rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .lr-origin {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.72rem;
+      color: #b7becd;
+      margin-right: auto;
+    }
+
+    .lr-pulse {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #34d399;
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+    }
+
+    .lr-origin.off .lr-pulse {
+      background: #525866;
+      box-shadow: none;
+    }
+
+    .lr-btn-sm {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      color: #d6dae4;
+      border-radius: 6px;
+      padding: 0.22rem 0.5rem;
+      font-size: 0.72rem;
+      font-weight: 500;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .lr-btn-sm:hover {
+      background: rgba(255, 255, 255, 0.11);
+    }
+
+    .lr-hero {
+      position: relative;
+      padding: 0.9rem 0.9rem 0.85rem;
+      display: flex;
+      gap: 0.8rem;
+      align-items: center;
+      background: radial-gradient(240px 120px at 15% 40%, rgba(114, 155, 240, 0.16), transparent 70%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+
+    .lr-cover {
+      width: 48px;
+      height: 66px;
+      border-radius: 6px;
+      background: linear-gradient(160deg, #3c5d87 0%, #1d2a42 55%, #825b49 100%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
+      display: grid;
+      place-items: end start;
+      padding: 4px;
+      font-family: 'Instrument Serif', serif;
+      font-size: 0.95rem;
+      color: rgba(255, 255, 255, 0.9);
+      line-height: 0.9;
+    }
+
+    .lr-step {
+      display: inline-flex;
+      align-items: center;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 6px;
+      overflow: hidden;
+      margin-top: 0.45rem;
+    }
+
+    .lr-step button {
+      background: transparent;
+      border: 0;
+      color: #a6adbd;
+      padding: 0.18rem 0.45rem;
+      font-size: 0.74rem;
+    }
+
+    .lr-step button:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+    }
+
+    .lr-step span {
+      padding: 0 0.45rem;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.72rem;
+      color: #eef0f5;
+    }
+
+    .lr-targets {
+      display: flex;
+      gap: 0.4rem;
+      padding: 0.55rem 0.85rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      font-size: 0.7rem;
+      color: #9ba2b2;
+    }
+
+    .lr-target-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.15rem 0.45rem;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .lr-target-chip i {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #34d399;
+    }
+
+    .lr-rows {
+      padding: 0.35rem;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .lr-row {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 0.45rem 0.5rem;
+      border-radius: 8px;
+    }
+
+    .lr-row:hover {
+      background: rgba(255, 255, 255, 0.045);
+    }
+
+    .lr-mini-art {
+      width: 26px;
+      height: 26px;
+      border-radius: 5px;
+      display: grid;
+      place-items: center;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 0.7rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .lr-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.45rem 0.85rem;
+      background: rgba(0, 0, 0, 0.25);
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.68rem;
+      color: #7c8394;
+    }
+
+    .lr-hud-toast {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.7rem;
+      padding: 0.45rem 0.5rem 0.45rem 0.75rem;
+      border-radius: 999px;
+      background: rgba(20, 22, 29, 0.96);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.14),
+        0 14px 32px rgba(0, 0, 0, 0.6);
+      color: #f3f4f8;
+      max-width: 368px;
+    }
+
+    .lr-hud-toast button {
+      background: rgba(255, 92, 69, 0.16);
+      color: #ff8e7c;
+      border: 1px solid rgba(255, 92, 69, 0.35);
+      border-radius: 999px;
+      padding: 0.24rem 0.65rem;
+      font-size: 0.72rem;
+      font-weight: 600;
+    }
+
+    /* =========================================================================
+       2. TEENAGE ENGINEERING / BRAUN FIELD INSTRUMENT (#38 Hardware Tactile)
+       Warm anodized aluminum, recessed wells, mechanical orange rocker + LCD counter
+       ========================================================================= */
+    .te-unit {
+      width: 368px;
+      background: #eceae4;
+      color: #1c1d1f;
+      border-radius: 12px;
+      padding: 0.85rem;
+      border: 1px solid #b8b4a9;
+      box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, 0.85),
+        0 16px 30px -10px rgba(0, 0, 0, 0.28);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .te-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.75rem;
+    }
+
+    .te-wordmark {
+      font-family: 'Space Grotesk', sans-serif;
+      font-weight: 700;
+      font-size: 0.82rem;
+      letter-spacing: 0.04em;
+    }
+
+    .te-rocker {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      background: #dad7cf;
+      border: 1px solid #b5b1a6;
+      border-radius: 999px;
+      padding: 0.2rem 0.55rem 0.2rem 0.35rem;
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.68rem;
+      font-weight: 600;
+      color: #262729;
+    }
+
+    .te-rocker .cap {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ff4f00;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    }
+
+    .te-rocker[aria-pressed='false'] .cap {
+      background: #8a877f;
+    }
+
+    .te-display {
+      background: #17191c;
+      color: #f4f2ec;
+      border-radius: 8px;
+      padding: 0.85rem 0.9rem;
+      border: 1px solid #0e0f11;
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.65);
+      margin-bottom: 0.75rem;
+    }
+
+    .te-disp-top {
+      display: flex;
+      justify-content: space-between;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.68rem;
+      color: #ff6b2c;
+      margin-bottom: 0.35rem;
+    }
+
+    .te-ticks {
+      display: flex;
+      gap: 3px;
+      margin-top: 0.65rem;
+    }
+
+    .te-ticks i {
+      flex: 1;
+      height: 4px;
+      background: #2c3037;
+      border-radius: 1px;
+    }
+
+    .te-ticks i.lit {
+      background: #ff4f00;
+    }
+
+    .te-keys {
+      display: grid;
+      grid-template-columns: 1fr 1fr 56px;
+      gap: 0.45rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .te-key {
+      background: #f6f5f1;
+      border: 1px solid #c3bfb4;
+      border-radius: 6px;
+      padding: 0.45rem 0.55rem;
+      text-align: left;
+      box-shadow: 0 2px 0 #b8b4a9;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.68rem;
+      color: #2b2d30;
+    }
+
+    .te-key:active {
+      transform: translateY(1px);
+      box-shadow: 0 1px 0 #b8b4a9;
+    }
+
+    .te-key strong {
+      display: block;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 0.78rem;
+      color: #111214;
+    }
+
+    .te-reel {
+      background: #e2dfd7;
+      border-radius: 6px;
+      padding: 0.45rem 0.65rem;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.7rem;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .te-toast {
+      width: 368px;
+      background: #eceae4;
+      color: #1c1d1f;
+      border: 1px solid #b4b0a5;
+      border-radius: 8px;
+      padding: 0.5rem 0.6rem;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+    }
+
+    .te-toast button {
+      background: #ff4f00;
+      color: #ffffff;
+      border: 0;
+      border-radius: 5px;
+      padding: 0.34rem 0.75rem;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.7rem;
+      font-weight: 600;
+      box-shadow: 0 2px 0 #b83800;
+    }
+
+    /* =========================================================================
+       3. PANO SCROBBLER EXPRESSIVE MEDIA SURFACE (Ambient Cover Tint + Segmented Pills)
+       Direct evolution of Pano Scrobbler desktop/mobile screenshots
+       ========================================================================= */
+    .pn-app {
+      width: 368px;
+      background: #171113;
+      color: #f6eaed;
+      border-radius: 18px;
+      padding: 0.85rem;
+      border: 1px solid rgba(255, 200, 210, 0.08);
+      box-shadow: 0 22px 46px rgba(0, 0, 0, 0.65);
+    }
+
+    .pn-pills {
+      display: flex;
+      gap: 0.35rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .pn-pill {
+      padding: 0.32rem 0.72rem;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 200, 210, 0.14);
+      background: transparent;
+      color: #c5aeb4;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    .pn-pill.active {
+      background: #f2d5da;
+      color: #2b1419;
+      border-color: #f2d5da;
+    }
+
+    .pn-hero {
+      border-radius: 16px;
+      padding: 0.85rem;
+      background: linear-gradient(155deg, #4b2d34 0%, #2a181d 100%);
+      margin-bottom: 0.75rem;
+    }
+
+    .pn-art-row {
+      display: flex;
+      gap: 0.8rem;
+      align-items: center;
+    }
+
+    .pn-art {
+      width: 60px;
+      height: 60px;
+      border-radius: 12px;
+      background:
+        radial-gradient(circle at 30% 25%, #f5c6aa 0%, transparent 45%),
+        radial-gradient(circle at 75% 75%, #84a5d6 0%, transparent 50%),
+        linear-gradient(135deg, #5f394c, #27324d);
+      flex-shrink: 0;
+      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
+    }
+
+    .pn-subbar {
+      margin-top: 0.65rem;
+      padding-top: 0.55rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.74rem;
+      color: #e4c6cc;
+    }
+
+    .pn-row {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+      padding: 0.45rem 0.2rem;
+    }
+
+    .pn-thumb {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      flex-shrink: 0;
+    }
+
+    .pn-toast {
+      width: 368px;
+      border-radius: 16px;
+      background: #2f1d22;
+      color: #f8ecee;
+      border: 1px solid rgba(255, 210, 220, 0.14);
+      padding: 0.55rem 0.7rem;
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55);
+    }
+
+    .pn-toast button {
+      margin-left: auto;
+      background: rgba(255, 255, 255, 0.12);
+      color: #f8d7dc;
+      border: 0;
+      border-radius: 999px;
+      padding: 0.32rem 0.75rem;
+      font-size: 0.74rem;
+      font-weight: 600;
+    }
+
+    /* =========================================================================
+       4. CRITERION / EDITORIAL BOOKPLATE (Minimalism + Instrument Serif + Ink)
+       Pure editorial contrast, catalog card index, subtle poster plate
+       ========================================================================= */
+    .cr-sheet {
+      width: 368px;
+      background: #f8f5ef;
+      color: #161513;
+      padding: 1.15rem 1.2rem;
+      border: 1px solid #c9c1b2;
+      box-shadow: 0 16px 32px rgba(24, 21, 16, 0.14);
+    }
+
+    .cr-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 1.5px solid #161513;
+      padding-bottom: 0.45rem;
+      margin-bottom: 0.9rem;
+    }
+
+    .cr-top span {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.68rem;
+      letter-spacing: 0.08em;
+    }
+
+    .cr-feature {
+      display: grid;
+      grid-template-columns: 76px 1fr;
+      gap: 0.95rem;
+      padding-bottom: 0.95rem;
+      border-bottom: 1px solid #d7cfc0;
+    }
+
+    .cr-plate {
+      width: 76px;
+      height: 106px;
+      background: linear-gradient(170deg, #1b242c 0%, #3d5159 60%, #a56a4b 100%);
+      padding: 0.45rem;
+      color: #f8f5ef;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.6rem;
+    }
+
+    .cr-serif {
+      margin: 0.15rem 0 0;
+      font-family: 'Instrument Serif', Georgia, serif;
+      font-size: 1.55rem;
+      line-height: 1.02;
+      letter-spacing: -0.01em;
+    }
+
+    .cr-actions {
+      display: flex;
+      gap: 0.6rem;
+      margin-top: 0.7rem;
+    }
+
+    .cr-pill {
+      border-radius: 999px;
+      border: 1px solid #161513;
+      background: #161513;
+      color: #f8f5ef;
+      padding: 0.22rem 0.65rem;
+      font-size: 0.72rem;
+    }
+
+    .cr-pill[aria-pressed='false'] {
+      background: transparent;
+      color: #161513;
+    }
+
+    .cr-list {
+      margin-top: 0.7rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      font-size: 0.8rem;
+    }
+
+    .cr-toast {
+      width: 368px;
+      background: #161513;
+      color: #f8f5ef;
+      padding: 0.65rem 0.9rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .cr-toast button {
+      background: transparent;
+      color: #f8f5ef;
+      border: 1px solid rgba(248, 245, 239, 0.45);
+      border-radius: 999px;
+      padding: 0.22rem 0.7rem;
+      font-size: 0.72rem;
+    }
+
+    /* =========================================================================
+       5. RISOGRAPH MANGA PRINT (#27 Pop Art / Halftone Zine)
+       Duotone Cobalt + Crimson over warm cream, manga panel gutters, ink stamps
+       ========================================================================= */
+    .ri-zine {
+      width: 368px;
+      background: #fbf7ee;
+      color: #132568;
+      border: 2.5px solid #132568;
+      box-shadow: 6px 6px 0 #e63956;
+      padding: 0.8rem;
+      font-family: 'Space Grotesk', sans-serif;
+    }
+
+    .ri-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 2px solid #132568;
+      padding-bottom: 0.5rem;
+      margin-bottom: 0.7rem;
+    }
+
+    .ri-badge {
+      background: #e63956;
+      color: #fbf7ee;
+      font-weight: 700;
+      font-size: 0.68rem;
+      padding: 0.16rem 0.5rem;
+      border: 2px solid #132568;
+      transform: rotate(-1.5deg);
+    }
+
+    .ri-panel {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 0.6rem;
+      align-items: center;
+      border: 2px solid #132568;
+      padding: 0.7rem;
+      background:
+        radial-gradient(rgba(19, 37, 104, 0.1) 1.2px, transparent 1.2px);
+      background-size: 8px 8px;
+      margin-bottom: 0.65rem;
+    }
+
+    .ri-toast {
+      width: 368px;
+      background: #132568;
+      color: #fbf7ee;
+      border: 2.5px solid #132568;
+      box-shadow: 5px 5px 0 #e63956;
+      padding: 0.55rem 0.75rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    .ri-toast button {
+      background: #e63956;
+      color: #fbf7ee;
+      border: 2px solid #fbf7ee;
+      font-weight: 700;
+      font-size: 0.72rem;
+      padding: 0.25rem 0.65rem;
+    }
+
+    /* =========================================================================
+       6. SYNTHWAVE TERMINAL / CRISP CRT HUD (#25 Synthwave + Utilitarian)
+       Intentional 1-bit phosphor cyan/magenta highlights over obsidian scanline panel
+       ========================================================================= */
+    .sy-box {
+      width: 368px;
+      background: linear-gradient(180deg, #100e1c 0%, #090810 100%);
+      color: #e4e8ff;
+      border: 1px solid rgba(114, 241, 184, 0.28);
+      border-radius: 8px;
+      padding: 0.85rem;
+      box-shadow:
+        inset 0 0 24px rgba(102, 76, 255, 0.12),
+        0 18px 40px rgba(0, 0, 0, 0.7);
+      font-family: 'IBM Plex Mono', monospace;
+    }
+
+    .sy-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.72rem;
+      color: #72f1b8;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid rgba(114, 241, 184, 0.2);
+      margin-bottom: 0.75rem;
+    }
+
+    .sy-now {
+      border-left: 3px solid #ff7edb;
+      padding-left: 0.75rem;
+      margin-bottom: 0.8rem;
+    }
+
+    .sy-btn {
+      background: rgba(114, 241, 184, 0.12);
+      border: 1px solid #72f1b8;
+      color: #72f1b8;
+      border-radius: 4px;
+      padding: 0.15rem 0.45rem;
+      font-size: 0.68rem;
+    }
+
+    .sy-btn[aria-pressed='false'] {
+      border-color: #5b5e76;
+      color: #8b8fa8;
+      background: transparent;
+    }
+
+    .sy-toast {
+      width: 368px;
+      background: #100e1c;
+      color: #e4e8ff;
+      border: 1px solid #ff7edb;
+      border-radius: 6px;
+      padding: 0.55rem 0.75rem;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.74rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    .sy-toast button {
+      background: #ff7edb;
+      color: #100e1c;
+      border: 0;
+      border-radius: 4px;
+      padding: 0.24rem 0.6rem;
+      font-weight: 700;
+      font-size: 0.7rem;
+    }
+
+    [data-toast].is-cancelled {
+      opacity: 0.72;
+    }
+
+    [data-toast].is-cancelled [data-badge] {
+      text-decoration: line-through;
+    }
+
+    /* =========================================================================
+       0. CHOSEN HYBRID: ANODIZED COVER-TINT (Style #3 Base + Style #1 Hero/Glow)
+       Pano segmented pills, gradient row thumbs, warm cover-tinted panels,
+       merged with Style #1 behind-poster spotlight glow, Ep poster, stepper,
+       and crisp SENT / VOID history rows.
+       ========================================================================= */
+    .study-featured {
+      grid-column: 1 / -1;
+    }
+
+    .booth-hybrid {
+      --hy-glow-a: rgba(114, 155, 240, 0.28);
+      --hy-glow-b: rgba(168, 92, 118, 0.34);
+      --hy-spot: rgba(114, 155, 240, 0.28);
+      --hy-card-top: rgba(75, 45, 52, 0.88);
+      --hy-card-bot: rgba(36, 21, 26, 0.94);
+      --hy-pill-bg: #f2d5da;
+      --hy-pill-ink: #2a1419;
+      --hy-poster: linear-gradient(160deg, #3c5d87 0%, #1d2a42 54%, #825b49 100%);
+      padding: 2.5rem 1.75rem;
+      background:
+        radial-gradient(480px 320px at 36% 46%, var(--hy-glow-a), transparent 70%),
+        radial-gradient(480px 320px at 56% 58%, var(--hy-glow-b), transparent 72%),
+        #0b090d;
+      flex-direction: row;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 2.5rem;
+    }
+
+    .hy-col {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.15rem;
+    }
+
+    .hy-aura {
+      position: relative;
+    }
+
+    .hy-aura::before {
+      content: '';
+      position: absolute;
+      inset: -14px -18px;
+      border-radius: 30px;
+      background:
+        radial-gradient(closest-side at 28% 36%, var(--hy-glow-a), transparent 76%),
+        radial-gradient(closest-side at 74% 72%, var(--hy-glow-b), transparent 80%);
+      filter: blur(22px);
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .hy-app {
+      position: relative;
+      z-index: 1;
+      width: 376px;
+      background: linear-gradient(180deg, rgba(28, 20, 24, 0.96) 0%, rgba(16, 12, 15, 0.98) 100%);
+      color: #f6eaed;
+      border-radius: 18px;
+      padding: 0.9rem;
+      border: 1px solid rgba(255, 210, 222, 0.12);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.15),
+        0 26px 56px -12px rgba(0, 0, 0, 0.82);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hy-top {
+      display: flex;
+      align-items: center;
+      margin-bottom: 0.8rem;
+    }
+
+    .hy-pills {
+      display: flex;
+      gap: 0.35rem;
+    }
+
+    .hy-pill {
+      padding: 0.3rem 0.72rem;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 204, 216, 0.14);
+      background: transparent;
+      color: #c5aeb4;
+      font-size: 0.74rem;
+      font-weight: 600;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    }
+
+    .hy-pill.active {
+      background: var(--hy-pill-bg);
+      color: var(--hy-pill-ink);
+      border-color: var(--hy-pill-bg);
+    }
+
+    .hy-hero-wrap {
+      position: relative;
+      margin-bottom: 0.8rem;
+    }
+
+    .hy-hero-wrap::before {
+      content: '';
+      position: absolute;
+      inset: 2px 6px -6px;
+      border-radius: 20px;
+      background: radial-gradient(circle at 18% 45%, var(--hy-spot), var(--hy-glow-b) 65%, transparent 100%);
+      filter: blur(18px);
+      opacity: 0.9;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .hy-hero {
+      position: relative;
+      z-index: 1;
+      border-radius: 16px;
+      padding: 0.9rem;
+      background:
+        radial-gradient(240px 140px at 14% 42%, var(--hy-spot), transparent 72%),
+        linear-gradient(155deg, var(--hy-card-top) 0%, var(--hy-card-bot) 100%);
+      border: 1px solid rgba(255, 214, 224, 0.14);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.15),
+        0 12px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .hy-hero-main {
+      display: flex;
+      gap: 0.85rem;
+      align-items: center;
+    }
+
+    .hy-cover {
+      width: 50px;
+      height: 70px;
+      border-radius: 7px;
+      background: var(--hy-poster);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.25),
+        0 8px 18px rgba(0, 0, 0, 0.5);
+      display: grid;
+      place-items: end start;
+      padding: 6px;
+      font-family: 'Instrument Serif', serif;
+      font-size: 0.98rem;
+      color: rgba(255, 255, 255, 0.94);
+      line-height: 0.92;
+      flex-shrink: 0;
+    }
+
+    .hy-step {
+      display: inline-flex;
+      align-items: center;
+      background: rgba(12, 8, 10, 0.42);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 7px;
+      overflow: hidden;
+      margin-top: 0.45rem;
+    }
+
+    .hy-step button {
+      background: transparent;
+      border: 0;
+      color: #d6c0c5;
+      padding: 0.18rem 0.5rem;
+      font-size: 0.74rem;
+    }
+
+    .hy-step button:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+    }
+
+    .hy-step span {
+      padding: 0 0.45rem;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.72rem;
+      color: #f8ecee;
+    }
+
+    .hy-subbar {
+      margin-top: 0.72rem;
+      padding-top: 0.6rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.74rem;
+      color: #e4c6cc;
+    }
+
+    .hy-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .hy-row {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+      padding: 0.45rem 0.35rem;
+      border-radius: 10px;
+    }
+
+    .hy-row:hover {
+      background: rgba(255, 255, 255, 0.045);
+    }
+
+    .hy-toast {
+      position: relative;
+      z-index: 1;
+      width: 376px;
+      border-radius: 16px;
+      background: linear-gradient(155deg, rgba(64, 38, 45, 0.96) 0%, rgba(30, 18, 22, 0.98) 100%);
+      color: #f8ecee;
+      border: 1px solid rgba(255, 210, 220, 0.16);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        0 0 36px -6px var(--hy-glow-a),
+        0 16px 34px rgba(0, 0, 0, 0.65);
+      padding: 0.55rem 0.7rem;
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+    }
+
+    .hy-toast button {
+      margin-left: auto;
+      background: rgba(255, 118, 102, 0.18);
+      color: #ff9c90;
+      border: 1px solid rgba(255, 118, 102, 0.34);
+      border-radius: 999px;
+      padding: 0.3rem 0.78rem;
+      font-size: 0.73rem;
+      font-weight: 600;
+    }
+
+    .hy-swatches {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.7rem;
+      color: #a699a0;
+    }
+
+    .hy-swatch {
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.06);
+      color: #ece3e6;
+      border-radius: 999px;
+      padding: 0.22rem 0.6rem;
+      font-size: 0.7rem;
+    }
+
+    .hy-swatch.active {
+      background: #f2d5da;
+      color: #24151a;
+      border-color: #f2d5da;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <div>
+      <h1>OmniScrobbler: Hybrid Direction + Craft Studies</h1>
+      <p>
+        Hybrid merges Style 3 (cover-tinted surface, segmented pill tabs, gradient cover row thumbs) with Style 1 (behind-poster spotlight glow, serif Ep poster, inline stepper, and compact SENT/VOID status tags).
+      </p>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- 0. CHOSEN HYBRID (3 BASE + 1 GLOW, POSTER, STEPPER & LOG ROWS) -->
+    <article class="study study-featured">
+      <div class="study-meta">
+        <h2 class="study-name">0. Hybrid: Anodized Cover-Tint (#3 + #1)</h2>
+        <span class="study-pill lead">Picked Direction · Live Preview</span>
+      </div>
+      <p class="study-why">Warm cover-tinted #3 shell and gradient row thumbnails fused with Style #1 behind-poster spotlight glow, serif Ep poster, inline episode stepper, and SENT/VOID status tags.</p>
+      <div class="booth booth-hybrid" id="hybrid-booth">
+        <div class="hy-col">
+          <div class="hy-aura">
+            <div class="hy-app">
+              <div class="hy-top">
+                <div class="hy-pills" role="tablist">
+                  <button class="hy-pill active" type="button" data-tab>Playing</button>
+                  <button class="hy-pill" type="button" data-tab>Sites (4)</button>
+                  <button class="hy-pill" type="button" data-tab>Accounts</button>
+                </div>
+              </div>
+
+              <div class="hy-hero-wrap">
+                <div class="hy-hero">
+                  <div class="hy-hero-main">
+                    <div class="hy-cover"><span data-poster-ep>Ep<br />12</span></div>
+                    <div style="min-width:0;flex:1">
+                      <div style="font-family:'IBM Plex Mono',monospace;font-size:0.68rem;color:#9fc2ff;letter-spacing:0.03em" data-kind>ANIME · CRUNCHYROLL</div>
+                      <div style="font-family:'Space Grotesk',sans-serif;font-size:1rem;font-weight:700;line-height:1.22;margin-top:0.15rem" data-title>Frieren: Beyond Journey's End</div>
+                      <div class="hy-step">
+                        <button type="button" data-step="-1" aria-label="Previous episode">−</button>
+                        <span data-ep>S1 E12</span>
+                        <button type="button" data-step="1" aria-label="Next episode">+</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="hy-subbar">
+                    <span>AniList · Webhook</span>
+                    <button class="pn-pill" style="padding:0.2rem 0.62rem;font-size:0.7rem" type="button" data-press aria-pressed="true">Pause site</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="hy-rows">
+                <div class="hy-row">
+                  <div class="pn-thumb" style="background:linear-gradient(135deg,#2a5449,#649888)"></div>
+                  <div style="min-width:0;flex:1">
+                    <div style="font-size:0.83rem;font-weight:600;color:#f4eaed">The God of High School · Ch 1</div>
+                    <div style="font-size:0.7rem;color:#9d8a90">webtoons · 3m ago</div>
+                  </div>
+                  <span style="font-family:'IBM Plex Mono',monospace;font-size:0.68rem;color:#34d399;font-weight:500">SENT</span>
+                </div>
+                <div class="hy-row">
+                  <div class="pn-thumb" style="background:linear-gradient(135deg,#382d31,#5b4a50)"></div>
+                  <div style="min-width:0;flex:1">
+                    <div style="font-size:0.83rem;color:#b29ea4">Dune (2021)</div>
+                    <div style="font-size:0.7rem;color:#837178">movie · cancelled</div>
+                  </div>
+                  <span style="font-family:'IBM Plex Mono',monospace;font-size:0.68rem;color:#7c6d73">VOID</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hy-col">
+          <div style="font-family:'IBM Plex Mono',monospace;font-size:0.68rem;color:#9d8a90;align-self:flex-start">ON-PAGE SHADOW TOAST</div>
+          <div class="hy-toast" data-toast data-orig="Scrobbling · S1E12">
+            <div class="hy-cover" style="width:32px;height:44px;border-radius:6px;padding:3px;font-size:0.7rem"><span data-poster-ep>Ep<br />12</span></div>
+            <div style="min-width:0">
+              <div style="font-family:'IBM Plex Mono',monospace;font-size:0.66rem;color:#f2c6ce;font-weight:600" data-badge>Scrobbling · S1E12</div>
+              <div style="font-size:0.84rem;font-weight:600" data-toast-title>Frieren: Beyond Journey's End</div>
+            </div>
+            <button type="button" data-cancel>Cancel</button>
+          </div>
+
+          <div class="hy-swatches" aria-label="Test adaptive artwork tint">
+            <span>Cover tint:</span>
+            <button class="hy-swatch active" type="button" data-tint="plum">Frieren</button>
+            <button class="hy-swatch" type="button" data-tint="emerald">Webtoon</button>
+            <button class="hy-swatch" type="button" data-tint="dusk">Dune</button>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- 1. LINEAR / RAYCAST ANODIZED HUD -->
+    <article class="study">
+      <div class="study-meta">
+        <h2 class="study-name">1. Anodized HUD</h2>
+        <span class="study-pill lead">Top Recommendation</span>
+      </div>
+      <p class="study-why">Specular top rim, subtle cover-color ambient bleed, live AniList/Webhook dots, inline Ep stepper, floating pill HUD toast.</p>
+      <div class="booth booth-dark">
+        <div class="lr-win">
+          <div class="lr-cmd">
+            <span class="lr-origin" data-origin-pill><i class="lr-pulse"></i>crunchyroll.com</span>
+            <button class="lr-btn-sm" type="button" data-press aria-pressed="true">Tracking</button>
+            <button class="lr-btn-sm" type="button" title="Settings">Settings</button>
+          </div>
+          <div class="lr-hero">
+            <div class="poster lr-cover"><span>Ep<br />12</span></div>
+            <div style="min-width:0;flex:1">
+              <div style="font-family:'IBM Plex Mono',monospace;font-size:0.68rem;color:#8ab4f8">ANIME · CRUNCHYROLL</div>
+              <div style="font-size:0.95rem;font-weight:600;line-height:1.25;margin-top:0.15rem">Frieren: Beyond Journey's End</div>
+              <div class="lr-step">
+                <button type="button" data-step="-1" aria-label="Previous episode">−</button>
+                <span data-ep>S1 E12</span>
+                <button type="button" data-step="1" aria-label="Next episode">+</button>
+              </div>
+            </div>
+          </div>
+          <div class="lr-targets">
+            <span class="lr-target-chip"><i></i>AniList</span>
+            <span class="lr-target-chip"><i></i>Webhook</span>
+          </div>
+          <div class="lr-rows">
+            <div class="lr-row">
+              <div class="lr-mini-art" style="background:#1c3b2e;color:#6ee7b7">GH</div>
+              <div style="min-width:0;flex:1">
+                <div style="font-size:0.82rem;font-weight:500">The God of High School · Ch 1</div>
+                <div style="font-size:0.7rem;color:#7f8696">webtoons · 3m ago</div>
+              </div>
+              <span style="font-family:'IBM Plex Mono',monospace;font-size:0.68rem;color:#34d399">SENT</span>
+            </div>
+            <div class="lr-row">
+              <div class="lr-mini-art" style="background:#262933;color:#8e95a8">DN</div>
+              <div style="min-width:0;flex:1">
+                <div style="font-size:0.82rem;color:#9aa1b0">Dune (2021)</div>
+                <div style="font-size:0.7rem;color:#6b7280">movie · cancelled</div>
+              </div>
+              <span style="font-family:'IBM Plex Mono',monospace;font-size:0.68rem;color:#6b7280">VOID</span>
+            </div>
+          </div>
+          <div class="lr-foot">
+            <span>⌘K commands</span>
+            <span>42 local entries</span>
+          </div>
+        </div>
+
+        <div class="lr-hud-toast" data-toast data-orig="Scrobbling in 14s">
+          <span class="lr-pulse"></span>
+          <div style="min-width:0">
+            <div style="font-size:0.78rem;font-weight:600">Frieren · S1E12</div>
+            <div style="font-size:0.68rem;color:#939aae" data-badge>Scrobbling in 14s</div>
+          </div>
+          <button type="button" data-cancel>Cancel</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- 2. TEENAGE ENGINEERING / BRAUN FIELD INSTRUMENT -->
+    <article class="study">
+      <div class="study-meta">
+        <h2 class="study-name">2. Braun Field Instrument</h2>
+        <span class="study-pill">UX Planet #38 · Hardware</span>
+      </div>
+      <p class="study-why">Recessed OLED status well inside matte anodized aluminum, physical push keys, mechanical LED rocker switch.</p>
+      <div class="booth booth-aluminum">
+        <div class="te-unit">
+          <div class="te-header">
+            <span class="te-wordmark">OMNI-01</span>
+            <button class="te-rocker" type="button" data-press aria-pressed="true">
+              <span class="cap"></span><span>CRUNCHYROLL</span>
+            </button>
+          </div>
+          <div class="te-display">
+            <div class="te-disp-top">
+              <span>● REC S1E12</span>
+              <span>09:42</span>
+            </div>
+            <div style="font-family:'Space Grotesk',sans-serif;font-size:0.98rem;font-weight:600">Frieren: Beyond Journey's End</div>
+            <div class="te-ticks" aria-hidden="true">
+              <i class="lit"></i><i class="lit"></i><i class="lit"></i><i class="lit"></i>
+              <i class="lit"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+          </div>
+          <div class="te-keys">
+            <button class="te-key" type="button">LAST SENT<strong>High School</strong></button>
+            <button class="te-key" type="button">DEST<strong>AniList + Hook</strong></button>
+            <button class="te-key" type="button" style="text-align:center">SETUP<strong>⋯</strong></button>
+          </div>
+          <div class="te-reel">
+            <span>DUNE (2021)</span>
+            <span style="color:#6d6b64">CANCELLED · 1H AGO</span>
+          </div>
+        </div>
+
+        <div class="te-toast" data-toast data-orig="QUEUED S1E12">
+          <div>
+            <div style="font-family:'IBM Plex Mono',monospace;font-size:0.66rem;color:#c93d00;font-weight:600" data-badge>QUEUED S1E12</div>
+            <div style="font-size:0.82rem;font-weight:600">Frieren · Episode 12</div>
+          </div>
+          <button type="button" data-cancel>UNDO</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- 3. PANO SCROBBLER EXPRESSIVE MEDIA TINT -->
+    <article class="study">
+      <div class="study-meta">
+        <h2 class="study-name">3. Expressive Cover-Tint</h2>
+        <span class="study-pill">Pano Scrobbler Evolution</span>
+      </div>
+      <p class="study-why">Tints the active card directly from artwork palette, segmented pill nav at top, artwork tiles on every log row, compact action pill.</p>
+      <div class="booth booth-plum">
+        <div class="pn-app">
+          <div class="pn-pills">
+            <button class="pn-pill active" type="button">Playing</button>
+            <button class="pn-pill" type="button">Sites (4)</button>
+            <button class="pn-pill" type="button">Accounts</button>
+          </div>
+          <div class="pn-hero">
+            <div class="pn-art-row">
+              <div class="pn-art"></div>
+              <div style="min-width:0;flex:1">
+                <div style="font-size:0.7rem;color:#e8c4ca;font-weight:600">Tracking on Crunchyroll</div>
+                <div style="font-size:1rem;font-weight:700;line-height:1.25;margin-top:0.15rem">Frieren: Beyond Journey's End</div>
+                <div style="font-size:0.76rem;color:#d6b2b8;margin-top:0.2rem">Season 1 · Episode 12</div>
+              </div>
+            </div>
+            <div class="pn-subbar">
+              <span>AniList · Webhook</span>
+              <button class="pn-pill" style="padding:0.16rem 0.55rem;font-size:0.68rem" type="button" data-press aria-pressed="true">Pause site</button>
+            </div>
+          </div>
+          <div class="pn-row">
+            <div class="pn-thumb" style="background:linear-gradient(135deg,#2a5449,#649888)"></div>
+            <div style="min-width:0;flex:1">
+              <div style="font-size:0.84rem;font-weight:600">The God of High School</div>
+              <div style="font-size:0.72rem;color:#b89fa5">Chapter 1 · Sent 3m ago</div>
+            </div>
+          </div>
+          <div class="pn-row">
+            <div class="pn-thumb" style="background:linear-gradient(135deg,#382d31,#5b4a50)"></div>
+            <div style="min-width:0;flex:1">
+              <div style="font-size:0.84rem;color:#b89fa5">Dune (2021)</div>
+              <div style="font-size:0.72rem;color:#8f777d">Cancelled by user · 1h ago</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="pn-toast" data-toast data-orig="Scrobbling · S1E12">
+          <div class="pn-thumb" style="width:34px;height:34px;background:linear-gradient(135deg,#5f394c,#84a5d6)"></div>
+          <div style="min-width:0">
+            <div style="font-size:0.7rem;color:#f2c6ce;font-weight:600" data-badge>Scrobbling · S1E12</div>
+            <div style="font-size:0.82rem;font-weight:600">Frieren: Ep. 12</div>
+          </div>
+          <button type="button" data-cancel>Cancel</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- 4. CRITERION ARCHIVAL BOOKPLATE -->
+    <article class="study">
+      <div class="study-meta">
+        <h2 class="study-name">4. Criterion Bookplate Index</h2>
+        <span class="study-pill">UX Planet #43 &amp; #49 · Print</span>
+      </div>
+      <p class="study-why">Modeled on film society screening cards and Criterion sleeve notes: Instrument Serif display face paired with catalog spine plate.</p>
+      <div class="booth booth-paper">
+        <div class="cr-sheet">
+          <div class="cr-top">
+            <span>OMNISCROBBLER</span>
+            <span>CAT. NO. 042</span>
+          </div>
+          <div class="cr-feature">
+            <div class="cr-plate">
+              <span>SER. I<br />EP. XII</span>
+              <span>CRUNCHYROLL</span>
+            </div>
+            <div>
+              <span style="font-family:'IBM Plex Mono',monospace;font-size:0.66rem;color:#7c3a21">IN PROGRESS</span>
+              <h3 class="cr-serif">Frieren: Beyond Journey's End</h3>
+              <div class="cr-actions">
+                <button class="cr-pill" type="button" data-press aria-pressed="true">Site Active</button>
+                <button class="cr-pill" type="button" aria-pressed="false" style="background:transparent;color:#161513">Settings</button>
+              </div>
+            </div>
+          </div>
+          <div class="cr-list">
+            <div style="display:flex;justify-content:space-between">
+              <span><em>God of High School</em>, Ch. 1</span>
+              <span style="font-family:'IBM Plex Mono',monospace;font-size:0.7rem;color:#5d584e">SENT</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;color:#6e685d">
+              <span><em>Dune</em> (2021)</span>
+              <span style="font-family:'IBM Plex Mono',monospace;font-size:0.7rem">CANCELLED</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="cr-toast" data-toast data-orig="CATALOGUING EP. 12">
+          <div>
+            <div style="font-family:'IBM Plex Mono',monospace;font-size:0.65rem;color:#e5a98b" data-badge>CATALOGUING EP. 12</div>
+            <div style="font-family:'Instrument Serif',serif;font-size:1.05rem;line-height:1.1">Frieren: Beyond Journey's End</div>
+          </div>
+          <button type="button" data-cancel>Withdraw</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- 5. RISOGRAPH MANGA ZINE -->
+    <article class="study">
+      <div class="study-meta">
+        <h2 class="study-name">5. Risograph Manga Print</h2>
+        <span class="study-pill">UX Planet #27 · Duotone Print</span>
+      </div>
+      <p class="study-why">Cobalt and crimson Risograph ink over newsprint halftone pattern: tailored natively for manga, manhwa, and anime tracking.</p>
+      <div class="booth booth-print">
+        <div class="ri-zine">
+          <div class="ri-head">
+            <span style="font-family:'Syne',sans-serif;font-weight:800;font-size:0.95rem">OMNI // LOG</span>
+            <button class="ri-badge" type="button" data-press aria-pressed="true">ON · WEBTOONS</button>
+          </div>
+          <div class="ri-panel">
+            <div>
+              <div style="font-size:0.68rem;font-weight:700;color:#e63956">CHAPTER ACTIVE</div>
+              <div style="font-size:1rem;font-weight:700;line-height:1.2">The God of High School</div>
+              <div style="font-size:0.75rem;margin-top:0.2rem">Ep. 1 · Syncs to AniList</div>
+            </div>
+            <div style="font-family:'Syne',sans-serif;font-size:1.55rem;font-weight:800;color:#e63956;line-height:1">01</div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:0.76rem;padding:0.25rem 0;border-bottom:1.5px solid rgba(19,37,104,0.2)">
+            <span>Frieren · S1E12</span>
+            <strong style="color:#e63956">LOGGED</strong>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:0.76rem;padding-top:0.25rem;opacity:0.65">
+            <span>Dune (2021)</span>
+            <span>SKIPPED</span>
+          </div>
+        </div>
+
+        <div class="ri-toast" data-toast data-orig="STAMPED · CH. 1">
+          <div>
+            <div style="font-size:0.65rem;color:#ffb4c0;font-weight:700" data-badge>STAMPED · CH. 1</div>
+            <div style="font-size:0.84rem;font-weight:700">The God of High School</div>
+          </div>
+          <button type="button" data-cancel>SCRATCH</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- 6. SYNTHWAVE PHOSPHOR HUD -->
+    <article class="study">
+      <div class="study-meta">
+        <h2 class="study-name">6. Phosphor Terminal HUD</h2>
+        <span class="study-pill">UX Planet #25 · CLI / TUI</span>
+      </div>
+      <p class="study-why">Focused CRT-mint + magenta signal on deep void, zero rounded bubble fluff, crisp terminal stream readouts for power users.</p>
+      <div class="booth booth-dark">
+        <div class="sy-box">
+          <div class="sy-hdr">
+            <span>OMNISCROBBLER // TTY1</span>
+            <button class="sy-btn" type="button" data-press aria-pressed="true">[ACTIVE]</button>
+          </div>
+          <div class="sy-now">
+            <div style="font-size:0.68rem;color:#ff7edb">STREAM: CRUNCHYROLL · S1E12</div>
+            <div style="font-size:0.9rem;font-weight:600;color:#ffffff;margin-top:0.15rem">Frieren: Beyond Journey's End</div>
+            <div style="font-size:0.7rem;color:#8e94b2;margin-top:0.2rem">targets: anilist, webhook · queue: clear</div>
+          </div>
+          <div style="font-size:0.72rem;display:flex;flex-direction:column;gap:0.25rem;border-top:1px dashed rgba(255,255,255,0.12);padding-top:0.55rem">
+            <div style="display:flex;justify-content:space-between">
+              <span>01. God of High School C1</span>
+              <span style="color:#72f1b8">200 OK</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;color:#6c728c">
+              <span>02. Dune (2021)</span>
+              <span>ABORTED</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="sy-toast" data-toast data-orig="[QUEUED 15S]">
+          <span><strong style="color:#ff7edb" data-badge>[QUEUED 15S]</strong> Frieren S1E12</span>
+          <button type="button" data-cancel>ABORT</button>
+        </div>
+      </div>
+    </article>
+  </main>
+
+  <script>
+    for (const btn of document.querySelectorAll('[data-press]')) {
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('aria-pressed') !== 'true';
+        btn.setAttribute('aria-pressed', String(next));
+        if (btn.classList.contains('lr-btn-sm')) {
+          btn.textContent = next ? 'Tracking' : 'Paused';
+          btn.closest('.lr-cmd')?.querySelector('[data-origin-pill]')?.classList.toggle('off', !next);
+        } else if (btn.classList.contains('pn-pill')) {
+          btn.textContent = next ? 'Pause site' : 'Resume site';
+          btn.closest('.hy-app')?.querySelector('[data-origin-pill]')?.classList.toggle('off', !next);
+        } else if (btn.classList.contains('cr-pill')) {
+          btn.textContent = next ? 'Site Active' : 'Site Paused';
+        } else if (btn.classList.contains('ri-badge')) {
+          btn.textContent = next ? 'ON · WEBTOONS' : 'OFF';
+        } else if (btn.classList.contains('sy-btn')) {
+          btn.textContent = next ? '[ACTIVE]' : '[PAUSED]';
+        }
+      });
+    }
+
+    for (const tabBtn of document.querySelectorAll('[data-tab]')) {
+      tabBtn.addEventListener('click', () => {
+        const bar = tabBtn.closest('.hy-pills');
+        bar?.querySelectorAll('[data-tab]').forEach((el) => el.classList.remove('active'));
+        tabBtn.classList.add('active');
+      });
+    }
+
+    let ep = 12;
+    for (const stepBtn of document.querySelectorAll('[data-step]')) {
+      stepBtn.addEventListener('click', () => {
+        ep = Math.max(1, ep + Number(stepBtn.getAttribute('data-step')));
+        const booth = stepBtn.closest('.booth');
+        const label = stepBtn.parentElement?.querySelector('[data-ep]');
+        if (label) label.textContent = `S1 E${ep}`;
+        booth?.querySelectorAll('[data-poster-ep]').forEach((el) => {
+          el.innerHTML = `Ep<br />${ep}`;
+        });
+        const badge = booth?.querySelector('[data-toast] [data-badge]');
+        if (badge && !badge.closest('[data-toast]')?.classList.contains('is-cancelled')) {
+          badge.textContent = `Scrobbling · S1E${ep}`;
+        }
+      });
+    }
+
+    const tints = {
+      plum: {
+        glowA: 'rgba(114, 155, 240, 0.28)',
+        glowB: 'rgba(168, 92, 118, 0.34)',
+        spot: 'rgba(114, 155, 240, 0.28)',
+        top: 'rgba(75, 45, 52, 0.88)',
+        bot: 'rgba(36, 21, 26, 0.94)',
+        pillBg: '#f2d5da',
+        pillInk: '#2a1419',
+        poster: 'linear-gradient(160deg, #3c5d87 0%, #1d2a42 54%, #825b49 100%)',
+        kind: 'ANIME · CRUNCHYROLL',
+        title: "Frieren: Beyond Journey's End",
+      },
+      emerald: {
+        glowA: 'rgba(52, 211, 153, 0.24)',
+        glowB: 'rgba(32, 118, 92, 0.36)',
+        spot: 'rgba(52, 211, 153, 0.24)',
+        top: 'rgba(30, 66, 55, 0.9)',
+        bot: 'rgba(17, 33, 28, 0.95)',
+        pillBg: '#c9f2e1',
+        pillInk: '#0f261e',
+        poster: 'linear-gradient(160deg, #2b6b57 0%, #14332a 55%, #6a8f4e 100%)',
+        kind: 'MANHWA · WEBTOONS',
+        title: 'The God of High School',
+      },
+      dusk: {
+        glowA: 'rgba(208, 124, 72, 0.3)',
+        glowB: 'rgba(116, 86, 168, 0.28)',
+        spot: 'rgba(208, 124, 72, 0.28)',
+        top: 'rgba(79, 51, 35, 0.9)',
+        bot: 'rgba(34, 22, 16, 0.95)',
+        pillBg: '#f5d9c4',
+        pillInk: '#2b190e',
+        poster: 'linear-gradient(160deg, #9a5d38 0%, #3b2316 60%, #4b3d5c 100%)',
+        kind: 'MOVIE · HD',
+        title: 'Dune: Part Two',
+      },
+    };
+
+    const hyBooth = document.getElementById('hybrid-booth');
+    for (const sw of document.querySelectorAll('[data-tint]')) {
+      sw.addEventListener('click', () => {
+        const key = sw.getAttribute('data-tint');
+        const t = tints[key];
+        if (!t || !hyBooth) return;
+        document.querySelectorAll('[data-tint]').forEach((el) => el.classList.remove('active'));
+        sw.classList.add('active');
+        hyBooth.style.setProperty('--hy-glow-a', t.glowA);
+        hyBooth.style.setProperty('--hy-glow-b', t.glowB);
+        hyBooth.style.setProperty('--hy-spot', t.spot);
+        hyBooth.style.setProperty('--hy-card-top', t.top);
+        hyBooth.style.setProperty('--hy-card-bot', t.bot);
+        hyBooth.style.setProperty('--hy-pill-bg', t.pillBg);
+        hyBooth.style.setProperty('--hy-pill-ink', t.pillInk);
+        hyBooth.style.setProperty('--hy-poster', t.poster);
+        const kindEl = hyBooth.querySelector('[data-kind]');
+        if (kindEl) kindEl.textContent = t.kind;
+        const titleEl = hyBooth.querySelector('[data-title]');
+        if (titleEl) titleEl.textContent = t.title;
+        const toastTitleEl = hyBooth.querySelector('[data-toast-title]');
+        if (toastTitleEl) toastTitleEl.textContent = t.title;
+      });
+    }
+
+    for (const toast of document.querySelectorAll('[data-toast]')) {
+      const btn = toast.querySelector('[data-cancel]');
+      const badge = toast.querySelector('[data-badge]');
+      const orig = toast.getAttribute('data-orig') || 'Scrobbling';
+      const origBtn = btn?.textContent || 'Cancel';
+      let cancelled = false;
+      btn?.addEventListener('click', () => {
+        cancelled = !cancelled;
+        toast.classList.toggle('is-cancelled', cancelled);
+        if (badge) badge.textContent = cancelled ? 'CANCELLED' : orig;
+        btn.textContent = cancelled ? 'Reset' : origBtn;
+      });
+    }
+  </script>
+</body>
+</html>
