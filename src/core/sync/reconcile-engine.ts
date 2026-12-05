@@ -3,6 +3,7 @@ import type {
   AccountScope,
   Conflict,
   Progress,
+  ReconciliationConflict,
   Scheduler,
   SyncDependencies,
 } from './reconcile-contract';
@@ -15,6 +16,7 @@ interface Row {
   scope: AccountScope;
   watermark?: string;
   remote: Progress[];
+  conflicts?: ReconciliationConflict[];
   blockedUntil: number;
   tokenUntil: number;
   revision: number;
@@ -127,6 +129,9 @@ export function createScheduler(deps: SyncDependencies): Scheduler & {
     blockedUntil(scope) {
       return transaction((state) => row(state, scope)?.blockedUntil ?? 0);
     },
+    conflicts(scope) {
+      return transaction((state) => row(state, scope)?.conflicts ?? []);
+    },
     async reconcile(scope) {
       try {
         if (!(await allowed(scope))) return false;
@@ -143,18 +148,59 @@ export function createScheduler(deps: SyncDependencies): Scheduler & {
           !delta.progress.every(validProgress)
         )
           return false;
-        if (!(await allowed(scope))) return false;
-        return transaction((state) => {
+        const local = deps.localProgress ? await deps.localProgress(scope) : [];
+        if (!Array.isArray(local) || local.length > 5000 || !local.every(validProgress))
+          return false;
+        const localById = new Map(local.map((item) => [item.identity, item]));
+        if (
+          localById.size !== local.length ||
+          new Set(delta.progress.map((item) => item.identity)).size !== delta.progress.length ||
+          !(await allowed(scope))
+        )
+          return false;
+        const committed = await transaction((state) => {
           const entry = row(state, scope)!;
-          if (entry.revision !== before.revision || entry.blockedUntil > deps.now()) return false;
+          if (entry.revision !== before.revision || entry.blockedUntil > deps.now())
+            return undefined;
           const remote = new Map(entry.remote.map((item) => [item.identity, item]));
-          for (const item of delta.progress) remote.set(item.identity, item);
-          if (remote.size > 5000) return false;
+          const conflicts = new Map((entry.conflicts ?? []).map((item) => [item.identity, item]));
+          const created: string[] = [];
+          for (const item of delta.progress) {
+            const prior = remote.get(item.identity);
+            const current = localById.get(item.identity);
+            if (prior && current && classify(prior, current, item) === 'divergent_conflict') {
+              if (!conflicts.has(item.identity)) {
+                conflicts.set(item.identity, {
+                  identity: item.identity,
+                  base: prior,
+                  local: current,
+                  remote: item,
+                  observedAt: deps.now(),
+                });
+                created.push(item.identity);
+              }
+              // Preserve the original comparison base until an explicit resolution exists.
+              continue;
+            }
+            if (!conflicts.has(item.identity)) remote.set(item.identity, item);
+          }
+          if (remote.size > 5000 || conflicts.size > 5000) return undefined;
           entry.remote = [...remote.values()];
+          entry.conflicts = [...conflicts.values()];
           entry.watermark = delta.watermark;
           entry.revision++;
-          return true;
+          return created;
         });
+        if (!committed) return false;
+        for (const identity of committed) {
+          // Notifications are advisory; durable conflicts were committed with the cursor.
+          try {
+            deps.conflict(scope, identity);
+          } catch {
+            // A failing notification must not roll back a committed cursor.
+          }
+        }
+        return true;
       } catch {
         return false;
       }

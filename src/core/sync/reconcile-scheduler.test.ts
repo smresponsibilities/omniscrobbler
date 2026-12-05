@@ -36,6 +36,7 @@ const preflight = vi.fn(async (account: AccountScope): Promise<Preflight> => ({
   approvedEndpoint: true,
 }));
 const conflict = vi.fn();
+const localProgress = vi.fn(async (): Promise<readonly Progress[]> => []);
 
 function scheduler() {
   return api().createScheduler({
@@ -44,6 +45,7 @@ function scheduler() {
     preflight,
     pull,
     conflict,
+    localProgress,
     alarms: {
       get: async (name) => alarms.get(name),
       create: async (name, scheduledTime) => {
@@ -68,6 +70,8 @@ beforeEach(() => {
   pull.mockResolvedValue({ watermark: 'cursor-1', progress: [] });
   preflight.mockClear();
   conflict.mockClear();
+  localProgress.mockReset();
+  localProgress.mockResolvedValue([]);
 });
 
 afterEach(() => database.close());
@@ -80,6 +84,28 @@ describe('CS-108 incremental reconciliation', () => {
     expect(await scheduler().cursor(scope)).toBe('cursor-1');
     await scheduler().reconcile(scope);
     expect(pull).toHaveBeenLastCalledWith(scope, 'cursor-1');
+
+    pull.mockResolvedValueOnce({ watermark: 'cursor-2', progress: [progress(1)] });
+    expect(await scheduler().reconcile(scope)).toBe(true);
+    localProgress.mockResolvedValue([progress(2)]);
+    pull.mockResolvedValueOnce({ watermark: 'cursor-3', progress: [progress(1, true)] });
+    expect(await scheduler().reconcile(scope)).toBe(true);
+    database.close();
+    expect(await scheduler().cursor(scope)).toBe('cursor-3');
+    expect(await scheduler().conflicts(scope)).toEqual([
+      {
+        identity: 'work-1',
+        base: progress(1),
+        local: progress(2),
+        remote: progress(1, true),
+        observedAt: now,
+      },
+    ]);
+    expect(await scheduler().conflicts(other)).toEqual([]);
+    pull.mockResolvedValueOnce({ watermark: 'cursor-4', progress: [progress(1, true)] });
+    expect(await scheduler().reconcile(scope)).toBe(true);
+    expect(conflict).toHaveBeenCalledTimes(1);
+    expect(conflict).toHaveBeenCalledWith(scope, 'work-1');
   });
 
   it('isolates cursor state on account and destination switches', async () => {

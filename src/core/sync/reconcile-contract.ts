@@ -31,17 +31,27 @@ export interface AlarmPort {
   clear(name: string): Promise<void>;
 }
 
+export interface ReconciliationConflict {
+  readonly identity: string;
+  readonly base: Progress;
+  readonly local: Progress;
+  readonly remote: Progress;
+  readonly observedAt: number;
+}
+
 export interface SyncDependencies {
   readonly database: LedgerDatabase;
   readonly now: () => number;
   readonly alarms: AlarmPort;
   readonly preflight: (scope: AccountScope) => Promise<Preflight>;
   readonly pull: (scope: AccountScope, watermark?: string) => Promise<Delta>;
+  readonly localProgress?: (scope: AccountScope) => Promise<readonly Progress[]>;
   readonly conflict: (scope: AccountScope, identity: string) => void;
 }
 
 export interface Scheduler {
   cursor(scope: AccountScope): Promise<string | undefined>;
+  conflicts(scope: AccountScope): Promise<readonly ReconciliationConflict[]>;
   reconcile(scope: AccountScope): Promise<boolean>;
   acquire(scope: AccountScope): Promise<boolean>;
   defer(scope: AccountScope, retryAfter: string): Promise<void>;
