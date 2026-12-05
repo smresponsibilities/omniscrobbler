@@ -100,9 +100,10 @@ export async function resolveEvent(
   const local = await graph?.resolve(lookupFor(state, query));
   const ambiguous = !userChoice && local?.status === 'ambiguous';
   const cached = userChoice || ambiguous ? undefined : await readCache(state);
-  let resolved = local?.status === 'hit' && local.source === 'pin'
-    ? local.media
-    : userChoice ?? (local?.status === 'hit' ? local.media : cached);
+  let resolved =
+    local?.status === 'hit' && local.source === 'pin'
+      ? local.media
+      : (userChoice ?? (local?.status === 'hit' ? local.media : cached));
   const initial = ledger
     ? await ledger.getEvent(event.id)
     : ((await get('history')) ?? []).find((row) => row.id === event.id);
@@ -112,8 +113,10 @@ export async function resolveEvent(
     if (await backend.isConnected().catch(() => false)) connected.push(backend);
   }
   if (
-    !ambiguous && (!connected.length || local?.status === 'hit' ||
-    connected.every((backend) => resolved && hasUsableId(backend, resolved)))
+    !ambiguous &&
+    (!connected.length ||
+      local?.status === 'hit' ||
+      connected.every((backend) => resolved && hasUsableId(backend, resolved)))
   ) {
     return { resolved, needsConfirmation: false };
   }

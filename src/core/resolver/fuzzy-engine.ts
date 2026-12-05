@@ -12,8 +12,17 @@ import type {
 const KEY = 'cs-105:graph';
 const TTL = 30 * 24 * 60 * 60 * 1000;
 const NAMESPACES = [
-  'tmdb', 'imdb', 'tvdb', 'trakt', 'simkl', 'anilist', 'mal', 'kitsu', 'mangadex',
-  'neodb', 'hardcover',
+  'tmdb',
+  'imdb',
+  'tvdb',
+  'trakt',
+  'simkl',
+  'anilist',
+  'mal',
+  'kitsu',
+  'mangadex',
+  'neodb',
+  'hardcover',
 ] as const;
 const KINDS = ['movie', 'show', 'anime', 'manga', 'novel'];
 
@@ -85,8 +94,11 @@ export function score(left: string, right: string): number {
   const b = normalize(right);
   if (!a || !b) return 0;
   if (a === b) return 1;
-  return 0.15 * dice(tokens(a), tokens(b)) + 0.2 * dice(trigrams(a), trigrams(b)) +
-    0.65 * jaroWinkler(a, b);
+  return (
+    0.15 * dice(tokens(a), tokens(b)) +
+    0.2 * dice(trigrams(a), trigrams(b)) +
+    0.65 * jaroWinkler(a, b)
+  );
 }
 
 function keyOf(lookup: Lookup): string {
@@ -114,12 +126,21 @@ export function identityKey(media: ResolvedMedia): string {
 }
 
 function validText(value: unknown, limit = 4096): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= limit &&
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= limit &&
     Array.from(value).every((char) => {
       const code = char.codePointAt(0) ?? 0;
-      return code >= 32 && code !== 127 && !(code >= 55296 && code <= 57343) &&
-        !(code >= 64976 && code <= 65007) && code % 65536 < 65534;
-    });
+      return (
+        code >= 32 &&
+        code !== 127 &&
+        !(code >= 55296 && code <= 57343) &&
+        !(code >= 64976 && code <= 65007) &&
+        code % 65536 < 65534
+      );
+    })
+  );
 }
 
 function validNumber(value: unknown): boolean {
@@ -127,39 +148,60 @@ function validNumber(value: unknown): boolean {
 }
 
 function validateLookup(value: Lookup): void {
-  if (!value || !validText(value.site) || !KINDS.includes(value.kind) ||
-      !validText(value.title) || !normalize(value.title) ||
-      !validNumber(value.year) || !validNumber(value.episode)) {
+  if (
+    !value ||
+    !validText(value.site) ||
+    !KINDS.includes(value.kind) ||
+    !validText(value.title) ||
+    !normalize(value.title) ||
+    !validNumber(value.year) ||
+    !validNumber(value.episode)
+  ) {
     throw new Error('Invalid resolver lookup');
   }
 }
 
 function validateCandidate(value: Candidate): void {
-  if (!value || !validText(value.key, 8192) || !value.media ||
-      !KINDS.includes(value.media.kind) || !validText(value.media.title) ||
-      !normalize(value.media.title) || !validNumber(value.media.year) ||
-      !validNumber(value.episode) || !Number.isFinite(value.media.confidence) ||
-      value.media.confidence < 0 || value.media.confidence > 1 ||
-      !['cache', 'alias', 'search', 'user', 'llm'].includes(value.media.source) ||
-      !value.media.ids || typeof value.media.ids !== 'object' ||
-      Object.keys(value.media.ids).length === 0 ||
-      Object.entries(value.media.ids).some(([key, id]) =>
+  if (
+    !value ||
+    !validText(value.key, 8192) ||
+    !value.media ||
+    !KINDS.includes(value.media.kind) ||
+    !validText(value.media.title) ||
+    !normalize(value.media.title) ||
+    !validNumber(value.media.year) ||
+    !validNumber(value.episode) ||
+    !Number.isFinite(value.media.confidence) ||
+    value.media.confidence < 0 ||
+    value.media.confidence > 1 ||
+    !['cache', 'alias', 'search', 'user', 'llm'].includes(value.media.source) ||
+    !value.media.ids ||
+    typeof value.media.ids !== 'object' ||
+    Object.keys(value.media.ids).length === 0 ||
+    Object.entries(value.media.ids).some(
+      ([key, id]) =>
         !NAMESPACES.some((name) => name === key) ||
         !(validText(id, 256) || (typeof id === 'number' && Number.isSafeInteger(id) && id > 0)),
-      ) ||
-      (value.media.synonyms !== undefined &&
-        (!Array.isArray(value.media.synonyms) || value.media.synonyms.length > 128 ||
-          value.media.synonyms.some((title) => !validText(title))))) {
+    ) ||
+    (value.media.synonyms !== undefined &&
+      (!Array.isArray(value.media.synonyms) ||
+        value.media.synonyms.length > 128 ||
+        value.media.synonyms.some((title) => !validText(title))))
+  ) {
     throw new Error('Invalid resolver candidate');
   }
 }
 
 function eligible(lookup: Lookup, candidate: Candidate): boolean {
-  return lookup.kind === candidate.media.kind &&
-    (lookup.year === undefined || candidate.media.year === undefined ||
+  return (
+    lookup.kind === candidate.media.kind &&
+    (lookup.year === undefined ||
+      candidate.media.year === undefined ||
       lookup.year === candidate.media.year) &&
-    (lookup.episode === undefined || candidate.episode === undefined ||
-      lookup.episode === candidate.episode);
+    (lookup.episode === undefined ||
+      candidate.episode === undefined ||
+      lookup.episode === candidate.episode)
+  );
 }
 
 export function createResolver(deps: ResolverDependencies): Resolver {
@@ -170,12 +212,12 @@ export function createResolver(deps: ResolverDependencies): Resolver {
       readRequest(tx, store.get(KEY), (value: Graph | undefined) => {
         const graph = value ?? { key: KEY, entries: [], pins: [] };
         const now = deps.now();
-        graph.entries = graph.entries.filter((row) =>
-          now >= row.cachedAt && now - row.cachedAt < TTL,
+        graph.entries = graph.entries.filter(
+          (row) => now >= row.cachedAt && now - row.cachedAt < TTL,
         );
         const result = fn(graph);
-        graph.entries.sort((a, b) =>
-          b.touchedAt - a.touchedAt || order(a.candidate.key, b.candidate.key),
+        graph.entries.sort(
+          (a, b) => b.touchedAt - a.touchedAt || order(a.candidate.key, b.candidate.key),
         );
         graph.entries = graph.entries.slice(0, capacity);
         store.put(graph);
@@ -202,12 +244,15 @@ export function createResolver(deps: ResolverDependencies): Resolver {
         .filter((row) => eligible(lookup, row.candidate))
         .map((row) => ({
           row,
-          score: Math.max(...[row.candidate.media.title, ...(row.candidate.media.synonyms ?? [])]
-            .map((title) => score(lookup.title, title))),
+          score: Math.max(
+            ...[row.candidate.media.title, ...(row.candidate.media.synonyms ?? [])].map((title) =>
+              score(lookup.title, title),
+            ),
+          ),
         }))
         .sort((a, b) => b.score - a.score || order(a.row.candidate.key, b.row.candidate.key));
       const first = ranked[0];
-      if (!first || first.score < 0.90) return { status: 'miss' };
+      if (!first || first.score < 0.9) return { status: 'miss' };
       const second = ranked[1];
       if (second && first.score - second.score < 0.08) return { status: 'ambiguous' };
       first.row.touchedAt = deps.now();
@@ -224,10 +269,15 @@ export function createResolver(deps: ResolverDependencies): Resolver {
   return {
     remember,
     byId(namespace, id) {
-      return change((graph) => graph.entries
-        .filter((row) => row.candidate.media.ids[namespace] !== undefined &&
-          String(row.candidate.media.ids[namespace]) === String(id))
-        .map((row) => row.candidate));
+      return change((graph) =>
+        graph.entries
+          .filter(
+            (row) =>
+              row.candidate.media.ids[namespace] !== undefined &&
+              String(row.candidate.media.ids[namespace]) === String(id),
+          )
+          .map((row) => row.candidate),
+      );
     },
     async resolve(lookup) {
       validateLookup(lookup);
@@ -254,9 +304,9 @@ export function createResolver(deps: ResolverDependencies): Resolver {
       });
     },
     exportPins() {
-      return change((graph) => graph.pins.slice().sort((a, b) =>
-        order(keyOf(a.lookup), keyOf(b.lookup)),
-      ));
+      return change((graph) =>
+        graph.pins.slice().sort((a, b) => order(keyOf(a.lookup), keyOf(b.lookup))),
+      );
     },
     async importPins(pins) {
       if (pins.length > 10_000) throw new Error('Pin capacity exceeded');
