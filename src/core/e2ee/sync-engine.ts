@@ -4,6 +4,7 @@ import type {
   Envelope,
   LogicalState,
   Operation,
+  S3Credentials,
 } from './sync-contract';
 
 const ITERATIONS = 600_000;
@@ -229,6 +230,84 @@ export function merge(operations: readonly Operation[]): LogicalState {
   return { operations: ordered, replayIds: [] };
 }
 
+// S3 SigV4, header authentication with a signed payload. Restrict object paths
+// to unambiguous URI characters rather than silently normalizing object keys.
+function hex(bytes: ArrayBuffer) {
+  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function sha256(value: string) {
+  return hex(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
+}
+
+async function hmac(key: ArrayBuffer | Uint8Array<ArrayBuffer>, value: string) {
+  const material = await crypto.subtle.importKey(
+    'raw',
+    key,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  return crypto.subtle.sign('HMAC', material, encoder.encode(value));
+}
+
+async function signS3(
+  endpoint: string,
+  init: RequestInit,
+  headers: Headers,
+  credentials: S3Credentials,
+  now: Date,
+) {
+  const url = new URL(endpoint);
+  const method = init.method ?? 'GET';
+  if (
+    !/^[A-Za-z0-9/_~.-]+$/.test(url.pathname) ||
+    url.pathname.endsWith('/') ||
+    !['GET', 'PUT'].includes(method) ||
+    (init.body !== undefined && typeof init.body !== 'string') ||
+    !/^[A-Za-z0-9]{1,128}$/.test(credentials.accessKeyId) ||
+    !/^[!-~]{1,512}$/.test(credentials.secretAccessKey) ||
+    !/^[a-z0-9-]{1,64}$/.test(credentials.region) ||
+    (credentials.sessionToken !== undefined && !/^[!-~]{1,4096}$/.test(credentials.sessionToken))
+  )
+    throw new Error('Invalid S3 signing inputs');
+  const date = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
+  const day = date.slice(0, 8);
+  const hash = await sha256(typeof init.body === 'string' ? init.body : '');
+  headers.set('x-amz-date', date);
+  headers.set('x-amz-content-sha256', hash);
+  if (credentials.sessionToken) headers.set('x-amz-security-token', credentials.sessionToken);
+  const names = ['host', ...Array.from(headers.keys())].sort(compare);
+  const canonicalHeaders = names
+    .map((name) => name + ':' + (name === 'host' ? url.host : headers.get(name) ?? '') + '\n')
+    .join('');
+  const signed = names.join(';');
+  const canonicalRequest = [method, url.pathname, '', canonicalHeaders, signed, hash].join('\n');
+  const scope = day + '/' + credentials.region + '/s3/aws4_request';
+  const toSign = ['AWS4-HMAC-SHA256', date, scope, await sha256(canonicalRequest)].join('\n');
+  const seed = encoder.encode('AWS4' + credentials.secretAccessKey);
+  try {
+    const dateKey = await hmac(seed, day);
+    const regionKey = await hmac(dateKey, credentials.region);
+    const serviceKey = await hmac(regionKey, 's3');
+    const signingKey = await hmac(serviceKey, 'aws4_request');
+    const signature = hex(await hmac(signingKey, toSign));
+    headers.set(
+      'Authorization',
+      'AWS4-HMAC-SHA256 Credential=' +
+        credentials.accessKeyId +
+        '/' +
+        scope +
+        ', SignedHeaders=' +
+        signed +
+        ', Signature=' +
+        signature,
+    );
+  } finally {
+    seed.fill(0);
+  }
+}
+
 export const createTransport: EncryptedSyncImplementation['createTransport'] = (input) => {
   let etag: string | undefined;
   let privateGistVerified = false;
@@ -245,6 +324,8 @@ export const createTransport: EncryptedSyncImplementation['createTransport'] = (
       throw new Error('Invalid Gist endpoint');
     if (!['gist', 'webdav', 's3'].includes(input.kind)) throw new Error('Unknown sync transport');
     const authorization = input.authorization;
+    if (input.kind === 's3' && (!input.s3Credentials || authorization !== undefined))
+      throw new Error('S3 signing credentials required');
     if (
       (input.kind === 'gist' && !authorization?.startsWith('Bearer ')) ||
       (authorization !== undefined &&
@@ -256,6 +337,11 @@ export const createTransport: EncryptedSyncImplementation['createTransport'] = (
   async function request(endpoint: string, init: RequestInit) {
     const headers = new Headers(init.headers);
     if (input.authorization !== undefined) headers.set('Authorization', input.authorization);
+    if (input.kind === 's3') {
+      if (!input.s3Credentials) throw new Error('S3 signing credentials required');
+      await signS3(endpoint, init, headers, input.s3Credentials, input.now?.() ?? new Date());
+      if ((await authorize()) !== endpoint) throw new Error('Sync authorization changed');
+    }
     return input.fetch(endpoint, {
       ...init,
       headers,

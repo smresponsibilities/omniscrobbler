@@ -35,6 +35,13 @@ export interface TransportGate {
 
 export type TransportKind = 'gist' | 'webdav' | 's3';
 
+export interface S3Credentials {
+  readonly accessKeyId: string;
+  readonly secretAccessKey: string;
+  readonly region: string;
+  readonly sessionToken?: string;
+}
+
 export interface Transport {
   push(envelope: Envelope): Promise<void>;
   pull(): Promise<Envelope>;
@@ -50,6 +57,8 @@ export interface EncryptedSyncImplementation {
     readonly endpoint: string;
     readonly gate: () => Promise<TransportGate>;
     readonly authorization?: string;
+    readonly s3Credentials?: S3Credentials;
+    readonly now?: () => Date;
     readonly fetch: typeof fetch;
   }): Transport;
 }

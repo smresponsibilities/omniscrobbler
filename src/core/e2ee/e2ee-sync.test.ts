@@ -187,5 +187,26 @@ describe('CS-107 BYO transport boundary', () => {
     const body = String(fetch.mock.calls[0]?.[1]?.body);
     expect(body).toContain(envelope.ciphertext);
     for (const value of Object.values(secret)) expect(body).not.toContain(value);
+
+    fetch.mockClear();
+    const s3 = a.createTransport({
+      kind: 's3',
+      endpoint: 'https://fixture.invalid/bucket/sync.json',
+      gate: async () => ({ trustedUi: true, hostPermission: true, approvedEndpoint: true }),
+      s3Credentials: {
+        accessKeyId: 'AKIAEXAMPLE',
+        secretAccessKey: 'fixture-secret',
+        region: 'us-east-1',
+      },
+      now: () => new Date('2026-12-05T00:00:00Z'),
+      fetch,
+    });
+    await s3.push(envelope);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const signed = new Headers(fetch.mock.calls[0]?.[1]?.headers);
+    expect(signed.get('Authorization')).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE\//);
+    expect(signed.get('x-amz-date')).toBe('20261205T000000Z');
+    expect(signed.get('x-amz-content-sha256')).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.stringify(fetch.mock.calls[0]?.[1]?.body)).not.toContain('fixture-secret');
   });
 });
