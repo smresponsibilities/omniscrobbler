@@ -107,7 +107,11 @@ export function auditPolicy(input: PolicyInput): readonly string[] {
   }
   if (
     !Array.isArray(input.allowedLicenses) ||
-    input.dependencies.some((row) => row.production && !input.allowedLicenses.includes(row.license))
+    input.dependencies.some(
+      (row) =>
+        row.production &&
+        (!row.license || row.license === 'NOASSERTION' || !input.allowedLicenses.includes(row.license)),
+    )
   )
     issues.add('license');
   const now = Date.parse(input.now);
@@ -124,14 +128,22 @@ export function auditPolicy(input: PolicyInput): readonly string[] {
         continue;
       }
       if (advisory.severity !== 'high' && advisory.severity !== 'critical') continue;
-      const waived = input.waivers.some(
-        (waiver) =>
-          waiver.id === advisory.id &&
-          waiver.package === advisory.package &&
-          typeof waiver.reason === 'string' &&
-          waiver.reason.trim().length > 0 &&
-          Date.parse(waiver.expiresAt) > now,
-      );
+      // Registry audit evidence is package-level here. Conservatively require a
+      // separate waiver for every locked version; never carry a waiver to an upgrade.
+      const versions = input.dependencies.filter((row) => row.name === advisory.package);
+      const waived =
+        versions.length > 0 &&
+        versions.every((row) =>
+          input.waivers.some(
+            (waiver) =>
+              waiver.id === advisory.id &&
+              waiver.package === advisory.package &&
+              waiver.version === row.version &&
+              typeof waiver.reason === 'string' &&
+              waiver.reason.trim().length > 0 &&
+              Date.parse(waiver.expiresAt) > now,
+          ),
+        );
       if (!waived) issues.add('vulnerability');
     }
   }

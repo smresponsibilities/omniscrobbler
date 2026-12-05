@@ -15,6 +15,7 @@ export interface Vulnerability {
 export interface Waiver {
   readonly id: string;
   readonly package: string;
+  readonly version: string;
   readonly expiresAt: string;
   readonly reason: string;
 }

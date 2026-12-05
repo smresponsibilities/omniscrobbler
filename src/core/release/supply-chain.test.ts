@@ -100,6 +100,10 @@ describe('CS-110 dependency policy', () => {
   it('rejects unknown production licenses', () => {
     const changed = dependencies.map((row) => ({ ...row, license: 'UNKNOWN' }));
     expect(api().auditPolicy(policy({ dependencies: changed }))).toContain('license');
+    const unknown = dependencies.map((row) => ({ ...row, license: 'NOASSERTION' }));
+    expect(
+      api().auditPolicy(policy({ dependencies: unknown, allowedLicenses: ['NOASSERTION'] })),
+    ).toContain('license');
   });
 
   it('fails on an unwaived high severity advisory', () => {
@@ -113,10 +117,15 @@ describe('CS-110 dependency policy', () => {
     const waiver = {
       id: 'ADV-1',
       package: 'alpha',
+      version: '1.0.0',
       expiresAt: '2027-01-01T00:00:00Z',
       reason: 'Reviewed fixture mitigation.',
     };
     expect(a.auditPolicy(policy({ vulnerabilities, waivers: [waiver] }))).toEqual([]);
+    const wrongVersion = { ...waiver, version: '0.9.0' };
+    expect(a.auditPolicy(policy({ vulnerabilities, waivers: [wrongVersion] }))).toContain(
+      'vulnerability',
+    );
     const expired = { ...waiver, expiresAt: '2026-01-01T00:00:00Z' };
     expect(a.auditPolicy(policy({ vulnerabilities, waivers: [expired] }))).toContain(
       'vulnerability',
