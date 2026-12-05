@@ -110,7 +110,9 @@ export function auditPolicy(input: PolicyInput): readonly string[] {
     input.dependencies.some(
       (row) =>
         row.production &&
-        (!row.license || row.license === 'NOASSERTION' || !input.allowedLicenses.includes(row.license)),
+        (!row.license ||
+          row.license === 'NOASSERTION' ||
+          !input.allowedLicenses.includes(row.license)),
     )
   )
     issues.add('license');
