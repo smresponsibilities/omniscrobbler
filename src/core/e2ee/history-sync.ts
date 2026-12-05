@@ -1,0 +1,78 @@
+import { portableEvent } from '../backup';
+import type { ScrobbleEvent } from '../../types';
+import type { Ledger } from '../ledger/ledger';
+import type { Operation, Transport } from './sync-contract';
+import { decrypt, encrypt, merge, SyncObjectMissing } from './sync-engine';
+
+function portable(value: unknown): ScrobbleEvent {
+  const row = portableEvent(value);
+  if (!row) throw new Error('Invalid portable occurrence');
+  const url = new URL(row.state.url);
+  url.search = '';
+  url.hash = '';
+  return {
+    id: row.id,
+    state: { ...row.state, url: url.href },
+    ...(row.resolved ? { resolved: row.resolved } : {}),
+    createdAt: row.createdAt,
+    status: 'pending',
+    attempts: 0,
+    delivered: {},
+  };
+}
+
+/** User-invoked append-only history transfer. Never imports remote delivery intent. */
+export async function syncHistory(
+  ledger: Pick<Ledger, 'historySnapshot' | 'importHistory'>,
+  transport: Transport,
+  passphrase: string,
+  initialize: boolean,
+): Promise<number> {
+  let remote: readonly Operation[] = [];
+  let keyVersion = 1;
+  try {
+    const envelope = await transport.pull();
+    const decoded = await decrypt(passphrase, envelope);
+    if (!Array.isArray(decoded)) throw new Error('Invalid encrypted operation log');
+    remote = merge(decoded as Operation[]).operations;
+    keyVersion = envelope.keyVersion;
+  } catch (error) {
+    if (!(initialize && error instanceof SyncObjectMissing)) throw error;
+  }
+  const known = new Set(
+    remote.filter((operation) => operation.entity === 'occurrence').map((operation) => operation.key),
+  );
+  const local: Operation[] = [];
+  for (const value of await ledger.historySnapshot(5000)) {
+    const row = portable(value);
+    if (known.has(row.id)) continue;
+    known.add(row.id);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(row.id));
+    const id = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('');
+    local.push({
+      id: 'occurrence:' + id,
+      entity: 'occurrence',
+      key: row.id,
+      clock: { wall: row.createdAt, logical: 0, device: 'portable-history' },
+      value: row,
+    });
+  }
+  const combined = merge([...remote, ...local]);
+  const winners = new Map<string, Operation>();
+  for (const operation of combined.operations) {
+    if (operation.entity === 'occurrence') winners.set(operation.key, operation);
+  }
+  const records: ScrobbleEvent[] = [];
+  for (const operation of winners.values()) {
+    if (operation.deleted) continue;
+    const row = portable(operation.value);
+    if (row.id !== operation.key) throw new Error('Occurrence key mismatch');
+    records.push(row);
+  }
+  // Validate all operations before any write. A failed or stale remote write cannot
+  // import local data, and a successful remote write is recoverable on the next pull.
+  await transport.push(await encrypt(passphrase, combined.operations, keyVersion));
+  return ledger.importHistory(records);
+}

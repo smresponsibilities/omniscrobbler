@@ -308,9 +308,12 @@ async function signS3(
   }
 }
 
+export class SyncObjectMissing extends Error {}
+
 export const createTransport: EncryptedSyncImplementation['createTransport'] = (input) => {
   let etag: string | undefined;
   let privateGistVerified = false;
+  let readWithoutEtag = false;
   async function authorize() {
     const gate = await input.gate();
     if (gate.trustedUi !== true || gate.hostPermission !== true || gate.approvedEndpoint !== true)
@@ -384,18 +387,27 @@ export const createTransport: EncryptedSyncImplementation['createTransport'] = (
     const envelope = input.kind === 'gist' ? JSON.parse(file?.content ?? 'null') : parsed;
     validate(envelope);
     etag = response.headers.get('etag') ?? undefined;
+    readWithoutEtag = !etag;
     privateGistVerified = input.kind === 'gist';
     return envelope;
   }
   return {
     async pull() {
       privateGistVerified = false;
+      etag = undefined;
+      readWithoutEtag = true;
       const endpoint = await authorize();
-      return readEnvelope(await request(endpoint, { method: 'GET' }));
+      const response = await request(endpoint, { method: 'GET' });
+      if (response.status === 404 && input.kind !== 'gist') {
+        readWithoutEtag = false;
+        throw new SyncObjectMissing('Encrypted sync object does not exist');
+      }
+      return readEnvelope(response);
     },
     async push(envelope) {
       validate(envelope);
       const endpoint = await authorize();
+      if (readWithoutEtag) throw new Error('Conditional write requires a valid ETag');
       if (input.kind === 'gist' && (!privateGistVerified || !etag))
         throw new Error('Read private Gist before writing');
       const clean = {
