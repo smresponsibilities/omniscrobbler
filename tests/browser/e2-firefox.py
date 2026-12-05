@@ -3,7 +3,7 @@ import hashlib
 import json
 import os
 import tempfile
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -59,6 +59,100 @@ def snapshot():
         tx.onabort=()=>reject(tx.error);
       });}finally{db.close();}
     """)
+
+def encrypted_sync_journey():
+    seed = Path("tests/browser/cs107-state.js").read_text().strip().removesuffix(";")
+    devices = []
+    def invoke(device, source, *args):
+        result = device.execute_async_script(
+            "const done=arguments[arguments.length-1];"
+            "Promise.resolve().then(async()=>{" + source + "}).then(value=>done({value}),error=>done({error:String(error)}));",
+            *args,
+        )
+        assert "error" not in result, result
+        return result.get("value")
+    def state(device, name=None):
+        return invoke(device, "return await (" + seed + ")(arguments[0], arguments[1]);", name, ORIGIN)
+    def sync(device, password, initialize, success):
+        for label, value in [
+            ("HTTPS object URL", ORIGIN + "/cs107/object"),
+            ("Authorization (Bearer required for Gist)", "Bearer fixture-sync-token"),
+            ("Passphrase", password),
+        ]:
+            field = device.find_element(By.XPATH, "//label[normalize-space()='" + label + "']//input")
+            field.clear()
+            field.send_keys(value)
+        checkbox = device.find_element(By.XPATH, "//label[contains(normalize-space(.),'Create object only if missing')]//input")
+        if checkbox.is_selected() != initialize:
+            checkbox.click()
+        device.find_element(By.XPATH, "//button[normalize-space()='Synchronize encrypted history']").click()
+        message = "Encrypted history synchronized" if success else "Sync did not complete"
+        status = WebDriverWait(device, 60).until(
+            lambda d: next(
+                (element.text for element in d.find_elements(By.CSS_SELECTOR, "[role='status']")
+                 if "Encrypted history synchronized" in element.text or "Sync did not complete" in element.text),
+                False,
+            )
+        )
+        assert message in status, status
+    def writes():
+        with urlopen(ORIGIN + "/evidence", timeout=5) as response:
+            return sum(row.get("type") == "cs107-write" for row in json.load(response))
+    try:
+        for name in ["a", "b"]:
+            device = webdriver.Firefox(options=options, service=Service(
+                service_args=["--allow-system-access"], log_output="geckodriver-cs107-" + name + ".log"))
+            devices.append(device)
+            device.set_script_timeout(30)
+            assert device.install_addon(str(Path(".output/firefox-mv3").resolve()), temporary=True) == ADDON
+            device.get(base + "/options.html#history")
+            WebDriverWait(device, 35).until(lambda d: "No scrobbles yet." in d.find_element(By.TAG_NAME, "body").text)
+            WebDriverWait(device, 35).until(lambda d: invoke(d, """
+              const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('omniscrobbler-ledger');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+              try{return await new Promise((resolve,reject)=>{const req=db.transaction('meta').objectStore('meta').get('migrationVersion');req.onsuccess=()=>resolve(req.result?.value===1);req.onerror=()=>reject(req.error);});}finally{db.close();}
+            """))
+            device.set_context("chrome")
+            try:
+                result = device.execute_async_script("""
+                  const done=arguments[arguments.length-1];
+                  (async()=>{
+                    const {ExtensionPermissions}=ChromeUtils.importESModule('resource://gre/modules/ExtensionPermissions.sys.mjs');
+                    const {ExtensionParent}=ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
+                    const extension=ExtensionParent.GlobalManager.getExtension(arguments[0]);
+                    if(!extension)throw Error('temporary addon not running');
+                    await ExtensionPermissions.add(arguments[0],{permissions:[],origins:[arguments[1]],data_collection:[]},extension);
+                  })().then(()=>done({ok:true}),error=>done({error:String(error)}));
+                """, ADDON, PATTERN)
+                assert result.get("ok"), result
+            finally:
+                device.set_context("content")
+            assert invoke(device, "return await browser.permissions.contains({origins:[arguments[0]]});", PATTERN)
+            device.get(base + "/options.html#preferences")
+            WebDriverWait(device, 35).until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Synchronize encrypted history']"))
+            assert state(device, name)
+        a, b = devices
+        password = "fixture passphrase 107"
+        sync(a, password, True, True)
+        sync(b, password, False, True)
+        sync(a, password, False, True)
+        for device in devices:
+            row = state(device)
+            assert row["records"] == ["cs107-device-a", "cs107-device-b"], row
+            assert row["pins"] == row["records"], row
+            assert len(row["audits"]) == 2 and len(row["authority"]) == 1, row
+            assert row["queue"] == row["receipts"] == 0, row
+        before = state(b)
+        assert writes() == 3
+        sync(b, "wrong fixture passphrase", False, False)
+        assert state(b) == before and writes() == 3
+        with urlopen(Request(ORIGIN + "/cs107/tamper", method="POST"), timeout=5) as response:
+            assert response.status == 200
+        sync(b, password, False, False)
+        assert state(b) == before and writes() == 3
+        print("PASS CS-107 FIREFOX encrypted two-profile convergence and tamper rejection", flush=True)
+    finally:
+        for device in devices:
+            device.quit()
 
 try:
     print("FIREFOX", driver.capabilities.get("browserVersion"), flush=True)
@@ -351,6 +445,7 @@ try:
     WebDriverWait(driver, 180).until(lambda d: d.find_elements(By.CSS_SELECTOR, ".tiles .value")[0].text == str(total))
     assert driver.find_elements(By.CSS_SELECTOR, ".tiles .value")[2].text == "25001"
     print("PASS CS-101 FIREFOX real export download, cancellation and exact Stats total", total, flush=True)
+    encrypted_sync_journey()
 finally:
     driver.quit()
     download_dir.cleanup()

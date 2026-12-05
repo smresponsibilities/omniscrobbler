@@ -32,6 +32,9 @@ async function startFixture(port, file) {
   const gates = new Map();
   let ryotReceipt;
   let reconciliationLimited = false;
+  let syncObject;
+  let syncVersion = 0;
+  let syncTampered = false;
   function hold(key) {
     assert(!gates.has(key), 'fixture gate already held');
     let release;
@@ -210,6 +213,46 @@ async function startFixture(port, file) {
         data = { deployBulkMetadataProgressUpdate: true };
       }
       return data ? json(200, { data }) : json(400, {});
+    }
+    if (url.pathname === '/cs107/tamper' && req.method === 'POST') {
+      syncTampered = true;
+      return json(200, {});
+    }
+    if (url.pathname === '/cs107/object') {
+      if (req.headers.authorization !== 'Bearer fixture-sync-token') return json(401, {});
+      const etag = '"' + syncVersion + '"';
+      if (req.method === 'GET') {
+        if (!syncObject) return json(404, {});
+        const value = syncTampered
+          ? {
+              ...syncObject,
+              ciphertext:
+                (syncObject.ciphertext[0] === 'A' ? 'B' : 'A') + syncObject.ciphertext.slice(1),
+            }
+          : syncObject;
+        res.writeHead(200, { 'Content-Type': 'application/json', ETag: etag });
+        res.end(JSON.stringify(value));
+        return;
+      }
+      if (req.method === 'PUT') {
+        if (syncObject ? req.headers['if-match'] !== etag : req.headers['if-none-match'] !== '*')
+          return json(412, {});
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const value = JSON.parse(body);
+        if (
+          Object.keys(value).sort().join(',') !==
+            'ciphertext,iterations,keyVersion,nonce,salt,version' ||
+          typeof value.ciphertext !== 'string'
+        )
+          return json(400, {});
+        syncObject = value;
+        syncVersion++;
+        requests.push({ type: 'cs107-write', version: syncVersion });
+        res.writeHead(200, { ETag: '"' + syncVersion + '"' });
+        res.end();
+        return;
+      }
     }
     if (url.pathname === '/evidence') return json(200, requests);
     return json(404, { error: 'fixture route not found' });

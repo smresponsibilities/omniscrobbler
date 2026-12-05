@@ -58,9 +58,20 @@ jobs:
           old = "caps.endpointKind === 'configured' && config.allowLocalNetwork === true"
           assert s.count(old) == 2
           p.write_text(s.replace(old, f"({old}) || ['http://127.0.0.1:18765', 'http://127.0.0.1:18765/hardcover', 'http://127.0.0.1:18765/anilist'].includes(raw)"))
+          # Exact loopback object URL only; never change the production artifact.
+          for name, old, new in [
+              ('src/core/e2ee/sync-engine.ts', 'validateEndpointUrl(input.endpoint)', "validateEndpointUrl(input.endpoint, { allowLocalNetwork: input.endpoint === 'http://127.0.0.1:18765/cs107/object' })"),
+              ('src/core/e2ee/sync-engine.ts', "endpoint.protocol !== 'https:' || endpoint.search", "(endpoint.protocol !== 'https:' && endpoint.href !== 'http://127.0.0.1:18765/cs107/object') || endpoint.search"),
+              ('src/entrypoints/options/EncryptedHistory.svelte', 'validateEndpointUrl(endpoint)', "validateEndpointUrl(endpoint, { allowLocalNetwork: endpoint === 'http://127.0.0.1:18765/cs107/object' })"),
+              ('src/entrypoints/options/EncryptedHistory.svelte', "url.protocol !== 'https:' || url.search", "(url.protocol !== 'https:' && url.href !== 'http://127.0.0.1:18765/cs107/object') || url.search"),
+          ]:
+              p = Path(name)
+              s = p.read_text()
+              assert s.count(old) == 1
+              p.write_text(s.replace(old, new))
           PY
           pnpm build
-          git restore src/backends/trakt.ts src/backends/hardcover.ts src/backends/anilist.ts src/backends/index.ts src/core/queue.ts src/core/sync/anilist-runtime.ts
+          git restore src/backends/trakt.ts src/backends/hardcover.ts src/backends/anilist.ts src/backends/index.ts src/core/queue.ts src/core/sync/anilist-runtime.ts src/core/e2ee/sync-engine.ts src/entrypoints/options/EncryptedHistory.svelte
       - name: Install pinned browser runner and generate real media
         run: |
           npm install --prefix "$RUNNER_TEMP/e2" --no-audit --no-fund playwright@1.59.0
@@ -115,9 +126,20 @@ jobs:
           old = "caps.endpointKind === 'configured' && config.allowLocalNetwork === true"
           assert s.count(old) == 2
           p.write_text(s.replace(old, f"({old}) || ['http://127.0.0.1:18765', 'http://127.0.0.1:18765/hardcover', 'http://127.0.0.1:18765/anilist'].includes(raw)"))
+          # Exact loopback object URL only; never change the production artifact.
+          for name, old, new in [
+              ('src/core/e2ee/sync-engine.ts', 'validateEndpointUrl(input.endpoint)', "validateEndpointUrl(input.endpoint, { allowLocalNetwork: input.endpoint === 'http://127.0.0.1:18765/cs107/object' })"),
+              ('src/core/e2ee/sync-engine.ts', "endpoint.protocol !== 'https:' || endpoint.search", "(endpoint.protocol !== 'https:' && endpoint.href !== 'http://127.0.0.1:18765/cs107/object') || endpoint.search"),
+              ('src/entrypoints/options/EncryptedHistory.svelte', 'validateEndpointUrl(endpoint)', "validateEndpointUrl(endpoint, { allowLocalNetwork: endpoint === 'http://127.0.0.1:18765/cs107/object' })"),
+              ('src/entrypoints/options/EncryptedHistory.svelte', "url.protocol !== 'https:' || url.search", "(url.protocol !== 'https:' && url.href !== 'http://127.0.0.1:18765/cs107/object') || url.search"),
+          ]:
+              p = Path(name)
+              s = p.read_text()
+              assert s.count(old) == 1
+              p.write_text(s.replace(old, new))
           PY
           pnpm build:firefox
-          git restore src/backends/hardcover.ts src/backends/anilist.ts src/backends/index.ts src/core/queue.ts src/core/sync/anilist-runtime.ts
+          git restore src/backends/hardcover.ts src/backends/anilist.ts src/backends/index.ts src/core/queue.ts src/core/sync/anilist-runtime.ts src/core/e2ee/sync-engine.ts src/entrypoints/options/EncryptedHistory.svelte
       - name: Install Selenium and locate real Firefox
         run: |
           python -m venv "$RUNNER_TEMP/e2-python"

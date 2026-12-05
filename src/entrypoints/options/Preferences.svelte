@@ -8,6 +8,7 @@
 import Ai from './Ai.svelte';
 import Backup from './Backup.svelte';
 import Rules from './Rules.svelte';
+import EncryptedHistory from './EncryptedHistory.svelte';
 </script>
 
 <Rules />
@@ -18,6 +19,8 @@ import Rules from './Rules.svelte';
 </details>
 
 <Backup />
+
+<EncryptedHistory />
 
 <style>
 .ai-fold {

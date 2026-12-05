@@ -159,6 +159,97 @@ async function diagnose(app, fixture) {
   console.log('E2 LOOPBACK REQUEST EVIDENCE', JSON.stringify(fixture.requests));
 }
 
+// Two independent browser profiles, the real Options UI and a conditional loopback object.
+async function encryptedSyncJourney(fixture) {
+  const seed = (await fs.readFile(path.join(__dirname, 'cs107-state.js'), 'utf8'))
+    .trim()
+    .replace(/;$/, '');
+  const devices = [];
+  const dirs = [];
+  try {
+    for (const name of ['a', 'b']) {
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cs107-device-'));
+      dirs.push(dir);
+      let app = await start(dir);
+      devices.push(app);
+      const initial = await app.ctx.newPage();
+      await initial.goto(app.url + '/options.html#history');
+      await initial.getByText('No scrobbles yet.').waitFor({ timeout });
+      await until('CS-107 migration', async () =>
+        (await snapshot(initial)).meta.some((row) => row.key === 'migrationVersion'),
+      );
+      const id = app.id;
+      await app.ctx.close();
+      await provision(dir, id);
+      app = await start(dir);
+      devices[devices.length - 1] = app;
+      const page = await app.ctx.newPage();
+      await page.goto(app.url + '/options.html#preferences');
+      assert.equal(
+        await page.evaluate((p) => chrome.permissions.contains({ origins: [p] }), pattern),
+        true,
+      );
+      app.page = page;
+      app.state = (device) =>
+        page.evaluate(
+          '(' + seed + ')(' + JSON.stringify(device) + ', ' + JSON.stringify(fixture.origin) + ')',
+        );
+      await app.state(name);
+    }
+    const [a, b] = devices;
+    async function sync(device, passphrase, initialize, success) {
+      const page = device.page;
+      await page.getByLabel('HTTPS object URL').fill(fixture.origin + '/cs107/object');
+      await page
+        .getByLabel('Authorization (Bearer required for Gist)')
+        .fill('Bearer fixture-sync-token');
+      await page.getByLabel('Passphrase', { exact: true }).fill(passphrase);
+      await page.getByLabel('Create object only if missing').setChecked(initialize);
+      await page.getByRole('button', { name: 'Synchronize encrypted history' }).click();
+      const status = page
+        .locator('section')
+        .filter({ hasText: 'Encrypted history sync (preview)' })
+        .getByRole('status');
+      await status
+        .filter({ hasText: /Encrypted history synchronized|Sync did not complete/ })
+        .waitFor({
+          timeout: 60000,
+        });
+      assert.match(
+        await status.textContent(),
+        success ? /Encrypted history synchronized/ : /Sync did not complete/,
+      );
+    }
+    const pass = 'fixture passphrase 107';
+    await sync(a, pass, true, true);
+    await sync(b, pass, false, true);
+    await sync(a, pass, false, true);
+    for (const device of devices) {
+      const state = await device.state(null);
+      assert.deepEqual(state.records, ['cs107-device-a', 'cs107-device-b']);
+      assert.deepEqual(state.pins, state.records);
+      assert.equal(state.audits.length, 2);
+      assert.equal(state.authority.length, 1);
+      assert.equal(state.queue, 0);
+      assert.equal(state.receipts, 0);
+    }
+    const before = await b.state(null);
+    const writes = () => fixture.requests.filter((row) => row.type === 'cs107-write').length;
+    assert.equal(writes(), 3);
+    await sync(b, 'wrong fixture passphrase', false, false);
+    assert.deepEqual(await b.state(null), before);
+    assert.equal(writes(), 3);
+    assert((await fetch(fixture.origin + '/cs107/tamper', { method: 'POST' })).ok);
+    await sync(b, pass, false, false);
+    assert.deepEqual(await b.state(null), before);
+    assert.equal(writes(), 3);
+    console.log('PASS CS-107 CHROMIUM encrypted two-profile convergence and tamper rejection');
+  } finally {
+    for (const app of devices) await app.ctx.close().catch(() => {});
+    for (const dir of dirs) await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const dir = profile || (await fs.mkdtemp(path.join(os.tmpdir(), 'e2-chromium-')));
   const fixture = await startFixture(18765, process.env.E2_MEDIA);
@@ -931,6 +1022,7 @@ async function main() {
       'PASS CS-101 CHROMIUM real export download, cancellation and exact Stats total',
       total,
     );
+    await encryptedSyncJourney(fixture);
   } catch (error) {
     await diagnose(app, fixture).catch((failure) =>
       console.log('E2 DIAGNOSTIC FAILED', String(failure)),
