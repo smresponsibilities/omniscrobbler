@@ -1,0 +1,187 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { EncryptedSyncImplementation, Operation, TransportGate } from './sync-contract';
+
+const modules = import.meta.glob<EncryptedSyncImplementation>('./sync-engine.ts', {
+  eager: true,
+});
+
+function api() {
+  const module = modules['./sync-engine.ts'];
+  if (!module) throw new Error('CS-107 red-first: missing sync-engine.ts');
+  return module;
+}
+
+const secret = {
+  title: 'Private movie title',
+  url: 'https://private.invalid/watch?secret=token',
+  account: 'private-account',
+  receipt: 'private-receipt',
+};
+const passphrase = 'fixture passphrase for device sync';
+
+function operation(overrides: Partial<Operation> = {}): Operation {
+  return {
+    id: 'device-a:1',
+    entity: 'occurrence',
+    key: 'event-1',
+    clock: { wall: 100, logical: 0, device: 'device-a' },
+    value: secret,
+    ...overrides,
+  };
+}
+
+describe('CS-107 authenticated encryption', () => {
+  it('uses strong KDF parameters and distinct random salts and nonces', async () => {
+    const a = api();
+    const first = await a.encrypt(passphrase, secret, 1);
+    const second = await a.encrypt(passphrase, secret, 1);
+    expect(first.iterations).toBeGreaterThanOrEqual(600_000);
+    expect(Buffer.from(first.salt, 'base64')).toHaveLength(16);
+    expect(Buffer.from(first.nonce, 'base64')).toHaveLength(12);
+    expect(first.nonce).not.toBe(second.nonce);
+    expect(first.salt).not.toBe(second.salt);
+    expect(first.ciphertext).not.toBe(second.ciphertext);
+  });
+
+  it('round-trips authenticated ciphertext without plaintext leakage', async () => {
+    const a = api();
+    const envelope = await a.encrypt(passphrase, secret, 1);
+    for (const value of Object.values(secret)) {
+      expect(JSON.stringify(envelope)).not.toContain(value);
+    }
+    expect(await a.decrypt(passphrase, envelope)).toEqual(secret);
+  });
+
+  it('rejects a wrong passphrase', async () => {
+    const a = api();
+    const envelope = await a.encrypt(passphrase, secret, 1);
+    await expect(a.decrypt('wrong passphrase', envelope)).rejects.toThrow(/auth/i);
+  });
+
+  it('rejects ciphertext bit flips', async () => {
+    const a = api();
+    const envelope = await a.encrypt(passphrase, secret, 1);
+    const bytes = Buffer.from(envelope.ciphertext, 'base64');
+    bytes[0] = (bytes[0] ?? 0) ^ 1;
+    await expect(
+      a.decrypt(passphrase, { ...envelope, ciphertext: bytes.toString('base64') }),
+    ).rejects.toThrow(/auth/i);
+  });
+
+  it('authenticates the key generation as AAD', async () => {
+    const a = api();
+    const envelope = await a.encrypt(passphrase, secret, 1);
+    await expect(a.decrypt(passphrase, { ...envelope, keyVersion: 2 })).rejects.toThrow(/auth/i);
+  });
+
+  it('rotates keys without accepting the old passphrase', async () => {
+    const a = api();
+    const old = await a.encrypt(passphrase, secret, 1);
+    const rotated = await a.rotate(passphrase, 'new fixture passphrase', old);
+    expect(rotated.keyVersion).toBe(2);
+    expect(await a.decrypt('new fixture passphrase', rotated)).toEqual(secret);
+    await expect(a.decrypt(passphrase, rotated)).rejects.toThrow(/auth/i);
+  });
+});
+
+describe('CS-107 deterministic operation merge', () => {
+  it('converges across orders and duplicate deltas without replay', () => {
+    const a = api();
+    const one = operation();
+    const two = operation({
+      id: 'device-b:1',
+      entity: 'pin',
+      key: 'pin-1',
+      clock: { wall: 100, logical: 0, device: 'device-b' },
+      value: { tmdb: 42 },
+    });
+    const three = operation({
+      id: 'device-b:2',
+      entity: 'triage',
+      key: 'receipt-1',
+      clock: { wall: 101, logical: 0, device: 'device-b' },
+      value: { outcome: 'ok' },
+    });
+    const first = a.merge([one, two, three, one]);
+    const second = a.merge([three, two, one]);
+    expect(JSON.stringify(first)).toBe(JSON.stringify(second));
+    expect(first.operations).toHaveLength(3);
+    expect(first.replayIds).toEqual([]);
+  });
+
+  it('retains a newer tombstone against an older delayed pin', () => {
+    const a = api();
+    const old = operation({ entity: 'pin', key: 'pin-1' });
+    const removed = operation({
+      id: 'device-b:2',
+      entity: 'pin',
+      key: 'pin-1',
+      clock: { wall: 200, logical: 0, device: 'device-b' },
+      deleted: true,
+      value: null,
+    });
+    expect(a.merge([removed, old])).toEqual(a.merge([old, removed]));
+    expect(a.merge([old, removed]).operations).toContainEqual(removed);
+  });
+
+  it('rejects two distinct contents carrying the same operation ID', () => {
+    const a = api();
+    expect(() => a.merge([operation(), operation({ value: 'different' })])).toThrow();
+  });
+});
+
+describe('CS-107 BYO transport boundary', () => {
+  it.each(['gist', 'webdav', 's3'] as const)('blocks unapproved %s transport', async (kind) => {
+    const a = api();
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const transport = a.createTransport({
+      kind,
+      endpoint: 'https://fixture.invalid/sync',
+      gate: async () => ({ trustedUi: true, hostPermission: true, approvedEndpoint: false }),
+      fetch,
+    });
+    await expect(transport.pull()).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([{ trustedUi: false }, { hostPermission: false }])(
+    'rejects a revoked gate before dispatch: %o',
+    async (change) => {
+      const a = api();
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      const gate: TransportGate = {
+        trustedUi: true,
+        hostPermission: true,
+        approvedEndpoint: true,
+        ...change,
+      };
+      const transport = a.createTransport({
+        kind: 'webdav',
+        endpoint: 'https://fixture.invalid/sync',
+        gate: async () => gate,
+        fetch,
+      });
+      await expect(transport.pull()).rejects.toThrow();
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never sends private plaintext on an approved transport', async () => {
+    const a = api();
+    const envelope = await a.encrypt(passphrase, secret, 1);
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response('', { status: 200 }));
+    const transport = a.createTransport({
+      kind: 'webdav',
+      endpoint: 'https://fixture.invalid/sync',
+      gate: async () => ({ trustedUi: true, hostPermission: true, approvedEndpoint: true }),
+      fetch,
+    });
+    await transport.push(envelope);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const body = String(fetch.mock.calls[0]?.[1]?.body);
+    expect(body).toContain(envelope.ciphertext);
+    for (const value of Object.values(secret)) expect(body).not.toContain(value);
+  });
+});
