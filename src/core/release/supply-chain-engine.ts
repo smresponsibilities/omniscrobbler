@@ -122,9 +122,76 @@ function dependencyGraph(lockfile: string, packages: readonly Dependency[]) {
   });
 }
 
+/** Resolve exact pnpm peer-context snapshots from the root's non-dev importer.
+ * Bundled package identities are independent evidence, not a build-tool dependency closure.
+ */
+export function runtimePackages(
+  lock: unknown,
+  packages: readonly LockedPackage[],
+  bundled: readonly string[],
+  installed: ReadonlySet<string>,
+): Set<string> {
+  function record(value: unknown): Record<string, unknown> {
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+      throw new Error('Invalid lockfile runtime graph');
+    return value as Record<string, unknown>;
+  }
+  const graph = record(lock);
+  const importer = record(record(graph.importers)['.']);
+  const snapshots = record(graph.snapshots);
+  const known = new Set(packages.map((row) => key(row.name, row.version)));
+  const runtime = new Set<string>();
+  const visited = new Set<string>();
+  function add(identity: string) {
+    if (!known.has(identity)) throw new Error('Unknown runtime package: ' + identity);
+    runtime.add(identity);
+  }
+  for (const identity of bundled) add(identity);
+  function visit(name: string, version: unknown, optional = false) {
+    if (typeof version !== 'string') throw new Error('Invalid runtime snapshot version');
+    const snapshot = key(name, version);
+    const identity = snapshot.split('(')[0] ?? '';
+    if (!known.has(identity) || !Object.hasOwn(snapshots, snapshot))
+      throw new Error('Unresolved runtime snapshot: ' + snapshot);
+    if (optional && !installed.has(identity) && !runtime.has(identity)) return;
+    add(identity);
+    if (visited.has(snapshot)) return;
+    visited.add(snapshot);
+    const row = record(snapshots[snapshot]);
+    for (const [child, value] of Object.entries(record(row.dependencies ?? {})))
+      visit(child, value);
+    for (const [child, value] of Object.entries(record(row.optionalDependencies ?? {})))
+      visit(child, value, true);
+  }
+  for (const [name, value] of Object.entries(record(importer.dependencies ?? {})))
+    visit(name, record(value).version);
+  for (const [name, value] of Object.entries(record(importer.optionalDependencies ?? {})))
+    visit(name, record(value).version, true);
+  return runtime;
+}
+
+export function packageLicense(metadata: { license?: unknown; licenses?: unknown }): string {
+  function name(value: unknown): string {
+    if (typeof value === 'string') return value.trim();
+    if (value && typeof value === 'object' && 'type' in value && typeof value.type === 'string')
+      return value.type.trim();
+    return '';
+  }
+  const primary = name(metadata.license);
+  if (primary) return primary;
+  if (!Array.isArray(metadata.licenses)) return 'NOASSERTION';
+  const values = metadata.licenses.map(name);
+  if (!values.length || values.some((value) => !value)) return 'NOASSERTION';
+  // Legacy arrays do not establish whether multiple distinct grants are AND or OR.
+  // Require explicit evidence instead of inventing an SPDX expression.
+  const unique = [...new Set(values)];
+  return unique.length === 1 ? unique[0]! : 'NOASSERTION';
+}
+
 export function sbom(lockfile: string, dependencies: readonly Dependency[]): string {
   const packages = checked(lockfile, dependencies);
   const components = packages.map((row) => {
+    if (typeof row.production !== 'boolean') throw new Error('Missing dependency scope evidence');
     const [algorithm, encoded] = row.integrity.split('-');
     const hash = Buffer.from(encoded ?? '', 'base64');
     const sizes: Record<string, number> = { sha1: 20, sha256: 32, sha384: 48, sha512: 64 };
@@ -139,6 +206,7 @@ export function sbom(lockfile: string, dependencies: readonly Dependency[]): str
     const purl = packagePurl(row.name, row.version);
     return {
       type: 'library',
+      scope: row.production ? 'required' : 'excluded',
       'bom-ref': purl,
       name: row.name,
       version: row.version,
