@@ -1,6 +1,6 @@
 # CS-107: zero-knowledge E2EE CRDT ledger sync over BYO zero-cost storage
 
-Status: red-first only. Base: `9d73b71dcc2982826168295096d3e5c3e532ceb3`.
+Status: combined implementation CI certified; post-cleanup certification pending. Original red-first base: `9d73b71dcc2982826168295096d3e5c3e532ceb3`.
 
 ## Contract and invariants
 
@@ -51,8 +51,16 @@ or publishing in Phase A. Manual E4 is independent.
 
 ### Production preview boundary
 
-Manual history synchronization is append-only and imports only inert portable occurrences. Remote tombstones are retained in the encrypted log but do not delete local history. Existing local records are not overwritten. Private Gist selection requires an existing private, non-truncated encrypted sync object and ETag; this does not create a public or empty Gist. Pin and triage projection and two-device browser evidence remain merge blockers; no remote audit is allowed to authorize delivery.
+Manual history synchronization is append-only and imports only inert portable occurrences. Remote tombstones are retained in the encrypted log but do not delete local history. Existing local records are not overwritten. Private Gist selection requires an existing private, non-truncated encrypted sync object and ETag; this does not create a public or empty Gist. Pin and advisory triage projection are implemented and two-device loopback browser evidence passed; no remote audit is allowed to authorize delivery.
 
 ### Pin and triage projection
 
-Missing user pins are imported using the CS-105 resolver validator; different pin choices for one lookup fail closed rather than silently overwrite a local decision. Imported CS-102 audit evidence is stored in a separate advisory projection and rendered in Options, never in the authoritative receipt/audit namespace. Remote tombstones suppress projection without removing existing local records. The cross-store projection is not atomic with history import; a successful conditional remote write can be retried to complete a failed local projection. Browser certification is still required.
+Missing user pins are imported using the CS-105 resolver validator; different pin choices for one lookup fail closed rather than silently overwrite a local decision. Imported CS-102 audit evidence is stored in a separate advisory projection and rendered in Options, never in the authoritative receipt/audit namespace. Remote tombstones suppress projection without removing existing local records. The cross-store projection is not atomic with history import; a successful conditional remote write can be retried to complete a failed local projection. Both real-browser combined journeys passed.
+
+## Automated combined implementation checkpoint (2026-12-05)
+
+Exact combined implementation HEAD `7616d7979ec8c4fe592a0e9ea65f2bd86b5bd903`: [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47538311919), [independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47538312064), [release audit](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47538311913), [real-browser journeys](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47538311993), [Trakt Accounts](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47538311937). All five passed. Prettier passed; Oxlint 0 errors / 3 existing warnings; Svelte check 0/0; 1,497/1,497 unit tests (1,481 baseline + 15 acceptance + 1 history regression); Chrome and Firefox production builds passed; web-ext lint 0 errors / 1 existing warning. Chromium 13/13, Firefox 10/10, Trakt 3/3. Both browsers passed inherited CS-108 durable cooldown/cursor and CS-107 encrypted two-profile convergence and tamper/wrong-passphrase rejection, with inert imports and no replay. Chrome double-build SHA-256 `5feab49c3d0a5f2557ca50069c29739c9b5b0d61323e9c8ad5557825c164ac92`; Firefox double-build and AMO reviewer rebuild SHA-256 `0bf5eee5d11d2329c6a0b0b576fbff998ae7d4b194b3fe752b945a00570cd235`. Release bundle audits reported zero issues.
+
+Static source review of the sync engine, history/state projection, resolver and Options components found no literal or escaped U+FFFF or new HTML/eval sinks. No required manifest changes. Transport requires trusted Options context, explicit endpoint approval and optional host permission; request credentials and passphrase remain transient, not saved to storage. Remote audit projection cannot authorize a receipt change or delivery. Existing Svelte compiler HTML expression is the one reviewed lint exception.
+
+Residual scope: append-only manual synchronization of occurrences, missing pins and advisory triage evidence. Remote tombstones do not delete local records; conflicting pins fail closed rather than overwrite local decisions; triage evidence is not authoritative receipt state. Local projections are not atomic across stores. Live BYO-provider behavior, native permission prompts, key rotation/rollback resistance beyond authenticated envelopes and complete deletion propagation are not independently certified; malicious storage may withhold history. Manual E4 remains independent. No tags or publication.
