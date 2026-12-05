@@ -2,8 +2,13 @@ import { browser } from 'wxt/browser';
 import { applicationLedgerDatabase } from '../ledger/runtime';
 import type { LedgerDatabase } from '../ledger/database';
 import { createScheduler } from './reconcile-engine';
+import type { SyncDependencies } from './reconcile-contract';
 
-export async function rateLimitScheduler(now = Date.now, database?: LedgerDatabase) {
+export async function rateLimitScheduler(
+  now = Date.now,
+  database?: LedgerDatabase,
+  reconciliation?: Pick<SyncDependencies, 'preflight' | 'pull' | 'localProgress' | 'conflict'>,
+) {
   return createScheduler({
     database: database ?? (await applicationLedgerDatabase()),
     now,
@@ -19,6 +24,7 @@ export async function rateLimitScheduler(now = Date.now, database?: LedgerDataba
       throw new Error('Incremental pull not registered');
     },
     conflict: () => {},
+    ...reconciliation,
     alarms: {
       get: async (name) => browser.alarms?.get?.(name),
       create: async (name, scheduledTime) => {

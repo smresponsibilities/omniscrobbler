@@ -16,6 +16,7 @@ import { connectedBackends, registry } from '../backends';
 import { cancelEvent, drain, queuedEvents } from '../core/queue';
 import { drainWhenOnlineOrAlarm } from '../core/drain-scheduler';
 import { rateLimitScheduler } from '../core/sync/runtime-backoff';
+import { reconcileAniList } from '../core/sync/anilist-runtime';
 import { get, withStorageLock } from '../core/storage';
 import { trustedContent, trustedUi, validMediaState } from '../core/message-boundary';
 
@@ -115,6 +116,8 @@ export default defineBackground(() => {
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === DRAIN_ALARM || alarm.name === UNDO_ALARM || alarm.name.startsWith('cs-108:'))
       void drainQueue();
+    if (alarm.name === DRAIN_ALARM && usesLedger())
+      void reconcileAniList().catch(() => {});
   });
 
   void migrateSessions()
