@@ -16,7 +16,7 @@ import { connectedBackends, registry } from '../backends';
 import { cancelEvent, drain, queuedEvents } from '../core/queue';
 import { drainWhenOnlineOrAlarm } from '../core/drain-scheduler';
 import { rateLimitScheduler } from '../core/sync/runtime-backoff';
-import { reconcileAniList } from '../core/sync/anilist-runtime';
+import { aniListConflictRows, reconcileAniList } from '../core/sync/anilist-runtime';
 import { get, withStorageLock } from '../core/storage';
 import { trustedContent, trustedUi, validMediaState } from '../core/message-boundary';
 
@@ -116,8 +116,7 @@ export default defineBackground(() => {
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === DRAIN_ALARM || alarm.name === UNDO_ALARM || alarm.name.startsWith('cs-108:'))
       void drainQueue();
-    if (alarm.name === DRAIN_ALARM && usesLedger())
-      void reconcileAniList().catch(() => {});
+    if (alarm.name === DRAIN_ALARM && usesLedger()) void reconcileAniList().catch(() => {});
   });
 
   void migrateSessions()
@@ -311,11 +310,13 @@ export default defineBackground(() => {
       type === 'triage-inspect' ||
       type === 'triage-destination-inspect' ||
       type === 'triage-list' ||
+      type === 'triage-reconciliation-conflicts' ||
       type === 'triage-apply'
     ) {
       if (!trustedUi(sender, browser.runtime.id, browser.runtime.getURL('/')) || !usesLedger())
         return undefined;
       return (async () => {
+        if (type === 'triage-reconciliation-conflicts') return aniListConflictRows();
         const engine = await triage();
         if (type === 'triage-inspect' || type === 'triage-destination-inspect') {
           const tabId = (message as { tabId?: unknown }).tabId;

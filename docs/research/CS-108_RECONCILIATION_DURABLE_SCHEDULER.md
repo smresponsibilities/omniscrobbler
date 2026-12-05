@@ -44,3 +44,7 @@ Keep every assertion; implementation must make all cases green. Permanent
 browser/release checks, cleanup and exact-head revalidation precede merge.
 No production changes, shared audit edits, new required permissions, tags,
 or publishing in Phase A. Manual E4 is independent.
+
+### Live integration scope
+
+AniList is the only live reconciliation provider in this ticket. The alarm rotates over at most five locally known account-bound media IDs per scan; this is not a native server-side delta feed. Divergent progress is presented read-only in the CS-102 triage panel, without converting it to a delivery receipt or scheduling a mutation. Explicit conflict resolution and additional providers are follow-up work. Browser certification of the new scan and reload journey remains required.

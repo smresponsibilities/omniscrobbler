@@ -3,8 +3,10 @@ import { browser } from 'wxt/browser';
 import { onMount } from 'svelte';
 import { onLocalChange } from '../core/storage';
 import type { TriageAction, TriagePage, TriageRow } from '../core/triage/triage-contract';
+import type { ReconciliationConflict } from '../core/sync/reconcile-contract';
 
 let rows = $state<readonly TriageRow[]>([]);
+let conflicts = $state<readonly ReconciliationConflict[]>([]);
 let next = $state<string | undefined>();
 let busy = $state(false);
 let message = $state('');
@@ -21,6 +23,9 @@ async function load(after?: string) {
     if (!page || !Array.isArray(page.rows)) throw new Error('Triage unavailable');
     rows = page.rows;
     next = page.next;
+    conflicts = [];
+    const pending = await browser.runtime.sendMessage({ type: 'triage-reconciliation-conflicts' });
+    if (current === version) conflicts = Array.isArray(pending) ? pending : [];
   } catch {
     if (current === version) message = 'Unable to read uncertain receipts. Refresh and try again.';
   }
@@ -98,4 +103,17 @@ onMount(() => {
     <p>No uncertain receipts to review.</p>
   {/each}
   {#if next}<button disabled={busy} onclick={() => void load(next)}>Next receipts</button>{/if}
+  <h3>AniList reconciliation conflicts</h3>
+  <p>Review divergent progress in AniList. No automatic remote changes are made.</p>
+  {#each conflicts as conflict (conflict.identity)}
+    <div>
+      <p>Media {conflict.identity} · {new Date(conflict.observedAt).toLocaleString()}</p>
+      <p>
+        Previous: {conflict.base.position} · Local: {conflict.local.position} · Remote:
+        {conflict.remote.deleted ? 'Removed' : conflict.remote.position}
+      </p>
+    </div>
+  {:else}
+    <p>No reconciliation conflicts to review.</p>
+  {/each}
 </section>

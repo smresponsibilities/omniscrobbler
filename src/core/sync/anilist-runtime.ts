@@ -113,16 +113,17 @@ export async function reconcileAniList(): Promise<boolean> {
           throw new Error('Unregistered reconciliation read');
         const result = await fetchJsonWithTimeout(fetch, ENDPOINT, init);
         if (result.response.status === 429) {
-          await (await rateLimitScheduler(Date.now, database)).defer(
-            scope,
-            result.response.headers.get('Retry-After') ?? '60',
-          );
+          await (
+            await rateLimitScheduler(Date.now, database)
+          ).defer(scope, result.response.headers.get('Retry-After') ?? '60');
           throw new Error('Reconciliation rate limited');
         }
-        const body = result.body as {
-          errors?: unknown[];
-          data?: { Media?: { mediaListEntry?: { progress?: number } | null } };
-        } | undefined;
+        const body = result.body as
+          | {
+              errors?: unknown[];
+              data?: { Media?: { mediaListEntry?: { progress?: number } | null } };
+            }
+          | undefined;
         const entry = body?.data?.Media?.mediaListEntry;
         if (
           !result.response.ok ||
@@ -145,4 +146,20 @@ export async function reconcileAniList(): Promise<boolean> {
   });
   if (!(await scheduler.acquire(scope))) return false;
   return scheduler.reconcile(scope);
+}
+
+/** Read-only CS-102 projection; a remote conflict is not an uncertain mutation. */
+export async function aniListConflictRows() {
+  const adapter = registry.find((entry) => entry.id === 'anilist');
+  const accountId = await accountIdentityFor(await get('backends:anilist'));
+  if (!adapter || !accountId || !(await destinationAccountPreflight(adapter, accountId))) return [];
+  const rows = await (await rateLimitScheduler()).conflicts({ destination: 'anilist', accountId });
+  if ((await accountIdentityFor(await get('backends:anilist'))) !== accountId) return [];
+  return rows.map(({ identity, base, local, remote, observedAt }) => ({
+    identity,
+    base,
+    local,
+    remote,
+    observedAt,
+  }));
 }
