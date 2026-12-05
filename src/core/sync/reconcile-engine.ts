@@ -1,5 +1,11 @@
 import { readRequest } from '../ledger/database';
-import type { AccountScope, Conflict, Progress, Scheduler, SyncDependencies } from './reconcile-contract';
+import type {
+  AccountScope,
+  Conflict,
+  Progress,
+  Scheduler,
+  SyncDependencies,
+} from './reconcile-contract';
 
 const KEY = 'cs-108:scheduler';
 const LIMIT = 400;
@@ -19,33 +25,53 @@ interface State {
 }
 
 function valid(value: string): boolean {
-  return typeof value === 'string' && value.length > 0 && value.length <= 4096 &&
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 4096 &&
     [...value].every((char) => {
       const code = char.codePointAt(0) ?? 0;
-      return code >= 32 && !(code >= 55296 && code <= 57343) &&
-        !(code >= 64976 && code <= 65007) && code % 65536 < 65534;
-    });
+      return (
+        code >= 32 &&
+        !(code >= 55296 && code <= 57343) &&
+        !(code >= 64976 && code <= 65007) &&
+        code % 65536 < 65534
+      );
+    })
+  );
 }
 function scopeKey(scope: AccountScope): string {
   if (!valid(scope.destination) || !valid(scope.accountId)) throw new Error('Invalid scope');
   return JSON.stringify([scope.destination, scope.accountId]);
 }
 function validProgress(row: Progress): boolean {
-  return !!row && valid(row.identity) && Number.isFinite(row.position) &&
-    row.position >= 0 && typeof row.deleted === 'boolean';
+  return (
+    !!row &&
+    valid(row.identity) &&
+    Number.isFinite(row.position) &&
+    row.position >= 0 &&
+    typeof row.deleted === 'boolean'
+  );
 }
 
 export function classify(base: Progress, local: Progress, remote: Progress): Conflict {
-  if (![base, local, remote].every(validProgress) ||
-    base.identity !== local.identity || base.identity !== remote.identity)
+  if (
+    ![base, local, remote].every(validProgress) ||
+    base.identity !== local.identity ||
+    base.identity !== remote.identity
+  )
     return 'divergent_conflict';
   const same = (a: Progress, b: Progress) => a.position === b.position && a.deleted === b.deleted;
   if (same(local, remote)) return 'monotonic_merge';
   if (same(remote, base)) return 'local_ahead';
   if (same(local, base)) return 'remote_ahead';
-  return !base.deleted && !local.deleted && !remote.deleted &&
-    local.position >= base.position && remote.position >= base.position
-    ? 'monotonic_merge' : 'divergent_conflict';
+  return !base.deleted &&
+    !local.deleted &&
+    !remote.deleted &&
+    local.position >= base.position &&
+    remote.position >= base.position
+    ? 'monotonic_merge'
+    : 'divergent_conflict';
 }
 
 export function retryDeadline(header: string, now: number): number {
@@ -80,8 +106,12 @@ export function createScheduler(deps: SyncDependencies): Scheduler & {
   }
   async function allowed(scope: AccountScope): Promise<boolean> {
     const gate = await deps.preflight(scope);
-    return gate.enabled === true && gate.consent === true && gate.approvedEndpoint === true &&
-      gate.accountId === scope.accountId;
+    return (
+      gate.enabled === true &&
+      gate.consent === true &&
+      gate.approvedEndpoint === true &&
+      gate.accountId === scope.accountId
+    );
   }
   const alarmName = (scope: AccountScope) => 'cs-108:' + scopeKey(scope);
   async function ensureAlarm(scope: AccountScope, deadline: number): Promise<void> {
@@ -106,8 +136,13 @@ export function createScheduler(deps: SyncDependencies): Scheduler & {
         });
         if (before.blocked > deps.now() || !(await allowed(scope))) return false;
         const delta = await deps.pull(scope, before.cursor);
-        if (!valid(delta.watermark) || !Array.isArray(delta.progress) ||
-          delta.progress.length > 5000 || !delta.progress.every(validProgress)) return false;
+        if (
+          !valid(delta.watermark) ||
+          !Array.isArray(delta.progress) ||
+          delta.progress.length > 5000 ||
+          !delta.progress.every(validProgress)
+        )
+          return false;
         if (!(await allowed(scope))) return false;
         return transaction((state) => {
           const entry = row(state, scope)!;

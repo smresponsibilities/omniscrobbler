@@ -122,7 +122,10 @@ export default defineBackground(() => {
     .then(() => drainQueue())
     .catch(() => {});
   void scheduleUndoDrain().catch(() => {});
-  if (usesLedger()) void rateLimitScheduler().then((scheduler) => scheduler.restoreAlarms()).catch(() => {});
+  if (usesLedger())
+    void rateLimitScheduler()
+      .then((scheduler) => scheduler.restoreAlarms())
+      .catch(() => {});
 
   // Back online: drain immediately instead of waiting for the next alarm tick.
   self.addEventListener('online', () => void drainQueue());

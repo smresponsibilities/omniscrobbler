@@ -578,7 +578,9 @@ async function drainLedger(
       // The old route remains only for adapters not yet migrated in Slice 3.
       if (!sdk && !(await hasDataConsent(legacyConsentFeature(backend.id)))) continue;
       const now = time();
-      const scope = job.accountId ? { destination: job.backendId, accountId: job.accountId } : undefined;
+      const scope = job.accountId
+        ? { destination: job.backendId, accountId: job.accountId }
+        : undefined;
       if (scope && (await (await rateLimitScheduler(time)).blockedUntil(scope)) > now) continue;
       const token = crypto.randomUUID();
       if (!(await ledger.claim(row.id, backend.id, token, now, force, job.accountId))) continue;
