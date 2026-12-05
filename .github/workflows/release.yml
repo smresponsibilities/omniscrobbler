@@ -37,6 +37,14 @@ jobs:
           pnpm audit --json > "$RUNNER_TEMP/pnpm-audit.json" || test -s "$RUNNER_TEMP/pnpm-audit.json"
           node scripts/prepare-release-policy.mjs "$RUNNER_TEMP/release-policy.json" "$RUNNER_TEMP/pnpm-audit.json"
           RELEASE_POLICY_EVIDENCE="$RUNNER_TEMP/release-policy.json" pnpm release-verify
+      - name: Validate official CycloneDX 1.6 schema
+        run: |
+          schema_dir="$RUNNER_TEMP/cyclonedx-1.6"
+          mkdir -p "$schema_dir"
+          for schema in bom-1.6.schema.json spdx.schema.json jsf-0.82.schema.json; do
+            curl --fail --silent --show-error --location --retry 3 "https://raw.githubusercontent.com/CycloneDX/specification/0bd48c88d1b1877c7a3536252e06893850763190/schema/$schema" -o "$schema_dir/$schema"
+          done
+          node scripts/validate-sbom-schema.mjs "$schema_dir" .output/release-verified/sbom.cdx.json
       - name: Attest certified archives and SBOM
         uses: actions/attest@v4
         with:

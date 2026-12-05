@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { packageLicense, runtimePackages } from './supply-chain-engine';
 import type {
   Dependency,
   PolicyInput,
@@ -196,5 +197,57 @@ describe('CS-110 provenance boundary', () => {
     expect(
       api().validateProvenance(workflow.replace('  push:', '  workflow_dispatch:\n  push:')),
     ).toContain('trigger');
+  });
+});
+
+
+describe('CS-110.1 runtime dependency evidence', () => {
+  it('includes bundled dev dependencies and traverses only the runtime importer graph', () => {
+    const packages = [
+      ...dependencies,
+      { name: 'tool', version: '3.0.0', integrity },
+      { name: 'binding', version: '4.0.0', integrity },
+    ];
+    const lock = {
+      importers: {
+        '.': {
+          dependencies: { alpha: { version: '1.0.0' } },
+          devDependencies: { tool: { version: '3.0.0' } },
+        },
+      },
+      snapshots: {
+        'alpha@1.0.0': { dependencies: { beta: '2.0.0' } },
+        'beta@2.0.0': {},
+        'tool@3.0.0': { optionalDependencies: { binding: '4.0.0' } },
+        'binding@4.0.0': {},
+      },
+    };
+    const result = runtimePackages(lock, packages, ['tool@3.0.0'], new Set());
+    expect([...result].sort()).toEqual(['alpha@1.0.0', 'beta@2.0.0', 'tool@3.0.0']);
+    expect(() => runtimePackages(lock, packages, ['missing@1.0.0'], new Set())).toThrow();
+  });
+
+  it('preserves unknown build-only components but fails closed for shipped ones', () => {
+    const rows = dependencies.map((row) =>
+      row.name === 'beta' ? { ...row, production: false, license: 'NOASSERTION' } : row,
+    );
+    const document = api().sbom(lockfile, rows);
+    expect(sha(document)).toBe(sha(api().sbom(lockfile, rows.slice().reverse())));
+    expect(JSON.parse(document).components).toContainEqual(
+      expect.objectContaining({ name: 'beta', scope: 'excluded' }),
+    );
+    expect(api().auditPolicy(policy({ dependencies: rows }))).toEqual([]);
+    const shipped = rows.map((row) => ({ ...row, production: true }));
+    expect(api().auditPolicy(policy({ dependencies: shipped }))).toContain('license');
+    expect(api().auditPolicy(policy({ dependencies, allowedLicenses: ['MIT'] }))).toContain(
+      'license',
+    );
+  });
+
+  it('reads legacy license fields without inventing license grants', () => {
+    expect(packageLicense({ license: { type: 'MIT' } })).toBe('MIT');
+    expect(packageLicense({ licenses: [{ type: 'MIT' }] })).toBe('MIT');
+    expect(packageLicense({ licenses: ['MIT', 'Apache-2.0'] })).toBe('NOASSERTION');
+    expect(packageLicense({})).toBe('NOASSERTION');
   });
 });

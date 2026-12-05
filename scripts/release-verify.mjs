@@ -21,7 +21,7 @@ import {
   verifyRelease,
 } from '../src/core/release/engine.ts';
 import { sha256 } from '../src/core/release/verify.ts';
-import { collectSupplyChain, enforceSupplyChain } from './supply-chain.mjs';
+import { bundledPackages, collectSupplyChain, enforceSupplyChain } from './supply-chain.mjs';
 
 const root = process.cwd();
 const env = { ...process.env, TZ: 'UTC', RELEASE_PROVENANCE: '0' };
@@ -226,6 +226,8 @@ try {
   const manifests = {};
   const manifestAudits = [];
   const bundleAudits = [];
+  const firstRuntime = new Set();
+  const secondRuntime = new Set();
   for (const target of ['chrome', 'firefox']) {
     const aDir = build(first, target);
     const bDir = build(second, target);
@@ -239,6 +241,12 @@ try {
     rmSync(bDir, { recursive: true, force: true });
     const mapped = build(second, target, true);
     const exceptions = compilerExceptions(aEntries, mapped, second);
+    for (const id of bundledPackages(second, mapped, aEntries, entries(mapped))) secondRuntime.add(id);
+    rmSync(aDir, { recursive: true, force: true });
+    const firstMapped = build(first, target, true);
+    compilerExceptions(aEntries, firstMapped, first);
+    for (const id of bundledPackages(first, firstMapped, aEntries, entries(firstMapped)))
+      firstRuntime.add(id);
     const archivePath = join(output, 'omniscrobbler-' + target + '.zip');
     writeFileSync(archivePath, a);
     const extracted = join(temp, target + '-packaged');
@@ -291,10 +299,10 @@ try {
       source: { issues: [], reviewerNotes: ['Source extracted and independently rebuilt.'] },
     },
   });
-  const inventory = collectSupplyChain(first, output);
+  const inventory = collectSupplyChain(first, output, [...firstRuntime]);
   const rebuildOutput = join(temp, 'sbom-rebuild');
   mkdirSync(rebuildOutput);
-  collectSupplyChain(second, rebuildOutput);
+  collectSupplyChain(second, rebuildOutput, [...secondRuntime]);
   const sbom = readFileSync(join(output, 'sbom.cdx.json'));
   const rebuiltSbom = readFileSync(join(rebuildOutput, 'sbom.cdx.json'));
   if (!sbom.equals(rebuiltSbom)) throw new Error('SBOM clean rebuild mismatch');
