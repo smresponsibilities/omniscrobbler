@@ -77,7 +77,10 @@ function dependencyGraph(lockfile: string, packages: readonly Dependency[]) {
   const snapshots = new Set<string>();
   let current: Set<string> | undefined;
   let edges = false;
-  for (const line of lockfile.slice(start + 1).split('\n').slice(1)) {
+  for (const line of lockfile
+    .slice(start + 1)
+    .split('\n')
+    .slice(1)) {
     if (!line.trim()) continue;
     const entry = /^ {2}(?:'([^']+)'|"([^"]+)"|([^\s:]+)):\s*(?:\{\})?$/.exec(line);
     if (entry) {
@@ -112,7 +115,10 @@ function dependencyGraph(lockfile: string, packages: readonly Dependency[]) {
       if (!ref) throw new Error('Unresolved dependency package');
       return ref;
     });
-    return { ref: packagePurl(row.name, row.version), dependsOn: [...new Set(targets)].sort(compare) };
+    return {
+      ref: packagePurl(row.name, row.version),
+      dependsOn: [...new Set(targets)].sort(compare),
+    };
   });
 }
 
