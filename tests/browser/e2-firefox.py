@@ -252,8 +252,10 @@ try:
     before_mutations = sum(row.get("type") == "cs104" for row in reconciliation_evidence())
     reconcile_call("seed")
     try:
+        assert script("return await browser.permissions.contains({origins:[arguments[0]]});", PATTERN)
         assert scan_now() is False
         cooldown = reconcile_call("state")
+        assert cooldown is not None, ("No scheduler row after scan", scan_reads())
         assert cooldown["blockedUntil"] > time.time() * 1000
         assert scan_reads() == [801]
         driver.refresh()

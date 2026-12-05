@@ -32,7 +32,11 @@ export async function reconcileAniList(): Promise<boolean> {
   const accountId = await accountIdentityFor(await get('backends:anilist'));
   if (!adapter || !accountId) return false;
   const scope = { destination: adapter.id, accountId };
-  const permitted = () => browser.permissions.contains({ origins: [new URL(ENDPOINT).origin + '/*'] });
+  // Firefox WebExtension match patterns do not support explicit port numbers.
+  // The request itself still uses the exact approved endpoint, including its port.
+  const endpoint = new URL(ENDPOINT);
+  const originPattern = endpoint.protocol + '//' + endpoint.hostname + '/*';
+  const permitted = () => browser.permissions.contains({ origins: [originPattern] });
   const authorized = async () => {
     if (!(await permitted())) return undefined;
     const account = await destinationAccountPreflight(adapter, accountId);

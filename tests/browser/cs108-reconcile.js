@@ -48,12 +48,25 @@ async (mode) => {
             paused: false,
             capturedAt: now,
           },
-          resolved: { kind: 'anime', title: id, ids: { anilist: mediaId }, confidence: 1, source: 'user' },
+          resolved: {
+            kind: 'anime',
+            title: id,
+            ids: { anilist: mediaId },
+            confidence: 1,
+            source: 'user',
+          },
           status: 'sent',
           attempts: 1,
           delivered: { anilist: 'ok' },
         });
-        receipts.add({ eventId: id, backendId: 'anilist', accountId, outcome: 'ok', outcomeAt: now, attempts: 1 });
+        receipts.add({
+          eventId: id,
+          backendId: 'anilist',
+          accountId,
+          outcome: 'ok',
+          outcomeAt: now,
+          attempts: 1,
+        });
       }
     });
   } finally {

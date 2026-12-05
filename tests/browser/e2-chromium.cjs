@@ -627,7 +627,8 @@ async function main() {
       history.evaluate('(' + reconcileSeed + ')(' + JSON.stringify(mode) + ')');
     const scanNow = () =>
       history.evaluate(() => chrome.runtime.sendMessage({ type: 'triage-reconcile-now' }));
-    const reads = () => fixture.requests.filter((row) => row.type === 'cs108-read').map((row) => row.id);
+    const reads = () =>
+      fixture.requests.filter((row) => row.type === 'cs108-read').map((row) => row.id);
     const beforeMutations = fixture.requests.filter((row) => row.type === 'cs104').length;
     await reconcileCall('seed');
     try {
@@ -639,13 +640,17 @@ async function main() {
       assert.equal(await scanNow(), false);
       assert.equal((await reconcileCall('state')).blockedUntil, cooldown.blockedUntil);
       assert.deepEqual(reads(), [801]);
-      await new Promise((resolve) => setTimeout(resolve, Math.max(0, cooldown.blockedUntil - Date.now()) + 1000));
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.max(0, cooldown.blockedUntil - Date.now()) + 1000),
+      );
       assert.equal(await scanNow(), true);
       const first = await reconcileCall('state');
       assert.equal(first.watermark, '805');
       assert.deepEqual(reads(), [801, 801, 802, 803, 804, 805]);
       await history.reload();
-      await new Promise((resolve) => setTimeout(resolve, Math.max(0, first.tokenUntil - Date.now()) + 1000));
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.max(0, first.tokenUntil - Date.now()) + 1000),
+      );
       assert.equal(await scanNow(), true);
       assert.equal((await reconcileCall('state')).watermark, '806');
       assert.deepEqual(reads(), [801, 801, 802, 803, 804, 805, 806]);
