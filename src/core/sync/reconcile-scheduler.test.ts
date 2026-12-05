@@ -130,6 +130,12 @@ describe('CS-108 durable scheduler', () => {
     expect(await scheduler().acquire(scope)).toBe(false);
     now += 61_000;
     expect(await scheduler().acquire(scope)).toBe(true);
+    await scheduler().defer(other, 'malformed-provider-header');
+    database.close();
+    now += 59_000;
+    expect(await scheduler().acquire(other)).toBe(false);
+    now += 2_000;
+    expect(await scheduler().acquire(other)).toBe(true);
   });
 
   it('supports an HTTP-date Retry-After deadline', async () => {

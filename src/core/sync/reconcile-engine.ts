@@ -170,7 +170,14 @@ export function createScheduler(deps: SyncDependencies): Scheduler & {
       });
     },
     async defer(scope, header) {
-      const deadline = retryDeadline(header, deps.now());
+      const now = deps.now();
+      let deadline: number;
+      try {
+        deadline = retryDeadline(header, now);
+      } catch {
+        // A malformed provider header must not discard the rate-limit signal.
+        deadline = retryDeadline('60', now);
+      }
       const blocked = await transaction((state) => {
         const entry = row(state, scope, true)!;
         entry.blockedUntil = Math.max(entry.blockedUntil, deadline);
