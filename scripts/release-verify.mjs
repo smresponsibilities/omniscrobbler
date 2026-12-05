@@ -241,7 +241,8 @@ try {
     rmSync(bDir, { recursive: true, force: true });
     const mapped = build(second, target, true);
     const exceptions = compilerExceptions(aEntries, mapped, second);
-    for (const id of bundledPackages(second, mapped, aEntries, entries(mapped))) secondRuntime.add(id);
+    for (const id of bundledPackages(second, mapped, aEntries, entries(mapped)))
+      secondRuntime.add(id);
     rmSync(aDir, { recursive: true, force: true });
     const firstMapped = build(first, target, true);
     compilerExceptions(aEntries, firstMapped, first);

@@ -200,7 +200,6 @@ describe('CS-110 provenance boundary', () => {
   });
 });
 
-
 describe('CS-110.1 runtime dependency evidence', () => {
   it('includes bundled dev dependencies and traverses only the runtime importer graph', () => {
     const packages = [

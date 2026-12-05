@@ -65,7 +65,9 @@ export function collectSupplyChain(root, output, bundled) {
     license: licenses.get(row.name + '@' + row.version) ?? 'NOASSERTION',
     production: production.has(row.name + '@' + row.version),
   }));
-  const unknownRuntime = dependencies.filter((row) => row.production && row.license === 'NOASSERTION');
+  const unknownRuntime = dependencies.filter(
+    (row) => row.production && row.license === 'NOASSERTION',
+  );
   const document = sbom(lockfile, dependencies);
   writeFileSync(join(output, 'sbom.cdx.json'), document);
   const summary = {

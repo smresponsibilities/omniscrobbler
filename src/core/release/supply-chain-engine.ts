@@ -170,10 +170,7 @@ export function runtimePackages(
   return runtime;
 }
 
-export function packageLicense(metadata: {
-  license?: unknown;
-  licenses?: unknown;
-}): string {
+export function packageLicense(metadata: { license?: unknown; licenses?: unknown }): string {
   function name(value: unknown): string {
     if (typeof value === 'string') return value.trim();
     if (value && typeof value === 'object' && 'type' in value && typeof value.type === 'string')
