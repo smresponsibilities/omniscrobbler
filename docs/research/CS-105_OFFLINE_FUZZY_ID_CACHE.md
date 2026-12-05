@@ -1,6 +1,6 @@
 # CS-105: deterministic local ID-graph and offline fuzzy resolution cache
 
-Status: red-first only. Base: `9d73b71dcc2982826168295096d3e5c3e532ceb3`.
+Status: implementation CI certified; post-cleanup CI pending. Base: `9d73b71dcc2982826168295096d3e5c3e532ceb3`.
 
 ## Contract and invariants
 
@@ -42,3 +42,11 @@ Keep every assertion; implementation must make all cases green. Permanent
 browser/release checks, cleanup and exact-head revalidation precede merge.
 No production changes, shared audit edits, new required permissions, tags,
 or publishing in Phase A. Manual E4 is independent.
+
+## Automated certification (2026-12-05)
+
+Exact implementation HEAD `36a41170194e87ab37a972e312140b1c0ccbcacd`: [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47457393543), [independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47457393515), [release audit](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47457393580), [real-browser journeys](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47457393533), [Trakt Accounts](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47457393586). All five workflows passed. Prettier passed; Oxlint reported 0 errors and 3 existing warnings; type checking reported 0 errors and 0 warnings; 1,438/1,438 unit tests across 90 files (1,425 baseline + 13 acceptance); both production builds and reproducible release audit passed; web-ext lint reported 0 errors and 1 existing warning. Chromium 10/10, Firefox 7/7, Trakt Accounts 3/3. Both browsers exercised offline pin hits and fail-closed ambiguity with no provider search for the fixture identities.
+
+Static boundary inspection of Confirm.svelte, confirmation.ts, messages.ts, background.ts, message-boundary.ts and the resolver engine, contract and entry point found no literal or escaped noncharacter sentinel or HTML sink. Pin creation is a direct privileged extension-popup operation after a successful confirmation write, not a content-script message endpoint; existing trustedContent and trustedUi checks remain in place. This is a source-level boundary assessment, not a separate adversarial browser penetration test.
+
+Residual scope: the documented sub-5-ms benchmark has not been measured; pin import/export and unpin exist at the engine API level, without a certified standalone user-facing management or backup journey. Manual E4 remains independent. PR #36 remains draft pending exact-head post-cleanup verification; no tag or publication.
