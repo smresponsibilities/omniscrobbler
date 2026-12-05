@@ -1,4 +1,4 @@
-import { applicationLedger, usesLedger } from '../ledger/runtime';
+import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../ledger/runtime';
 import { get, update } from '../storage';
 import { capHistory } from '../history';
 import { isCancelledEvent, withQueueState } from '../queue';
@@ -7,6 +7,7 @@ import { cleanTitle } from './clean';
 import { bestScore } from './score';
 import { effectiveRules } from '../rules-editor';
 import { rankCandidate } from './llm';
+import { createResolver, identityKey, lookupFor } from './fuzzy-engine';
 import { decisionKey, isNotMedia, normalizedTitle, readCache, writeCache } from './cache';
 import type { Backend, ResolvedMedia, ScrobbleEvent } from '../../types';
 
@@ -85,25 +86,38 @@ export async function resolveEvent(
     ResolvedMedia | undefined;
   const alias = scoped ?? legacy;
   const userChoice = alias?.kind === state.kind ? alias : undefined;
-  const cached = userChoice ? undefined : await readCache(state);
-  let resolved = userChoice ?? cached;
   const ledger = usesLedger() ? await applicationLedger() : undefined;
+  const graph = ledger
+    ? createResolver({
+        database: await applicationLedgerDatabase(),
+        now: Date.now,
+        capacity: 1000,
+        search: async () => [],
+        diagnostic: () => {},
+      })
+    : undefined;
+  const query = cleanTitle(state.rawTitle, await effectiveRules(), state.kind);
+  const local = await graph?.resolve(lookupFor(state, query));
+  const ambiguous = !userChoice && local?.status === 'ambiguous';
+  const cached = userChoice || ambiguous ? undefined : await readCache(state);
+  let resolved = local?.status === 'hit' && local.source === 'pin'
+    ? local.media
+    : userChoice ?? (local?.status === 'hit' ? local.media : cached);
   const initial = ledger
     ? await ledger.getEvent(event.id)
     : ((await get('history')) ?? []).find((row) => row.id === event.id);
   const connected: Backend[] = [];
-  for (const backend of deps.candidates) {
+  for (const backend of ambiguous ? [] : deps.candidates) {
     if (!backend.supports.includes(state.kind) || backend.needsResolution === false) continue;
     if (await backend.isConnected().catch(() => false)) connected.push(backend);
   }
   if (
-    !connected.length ||
-    connected.every((backend) => resolved && hasUsableId(backend, resolved))
+    !ambiguous && (!connected.length || local?.status === 'hit' ||
+    connected.every((backend) => resolved && hasUsableId(backend, resolved)))
   ) {
     return { resolved, needsConfirmation: false };
   }
 
-  const query = cleanTitle(state.rawTitle, await effectiveRules(), state.kind);
   const results: ResolvedMedia[] = [];
   let searched = false;
   for (const backend of connected) {
@@ -142,11 +156,16 @@ export async function resolveEvent(
     }
   }
   if (resolved) {
-    if (!userChoice) await writeCache(state, resolved);
+    if (!userChoice) {
+      await writeCache(state, resolved);
+      if (graph && Object.keys(resolved.ids).length) {
+        await graph.remember({ key: identityKey(resolved), media: resolved });
+      }
+    }
     return { resolved, needsConfirmation: false };
   }
-  if (!searched) return { needsConfirmation: false };
-  const suggestion = await (deps.rank ?? rankCandidate)(query, results);
+  if (!searched && !ambiguous) return { needsConfirmation: false };
+  const suggestion = ambiguous ? undefined : await (deps.rank ?? rankCandidate)(query, results);
   let marked = false;
   if (ledger) {
     marked = await ledger.mutate(event.id, (prior) => {
@@ -165,6 +184,7 @@ export async function resolveEvent(
           ...existing,
           status: 'needs-confirmation',
           resolutionPending: false,
+          ...(ambiguous ? { lastError: 'ambiguous-id', resolved: undefined } : {}),
           ...(suggestion ? { resolved: suggestion } : {}),
         },
       };
