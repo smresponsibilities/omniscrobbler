@@ -25,10 +25,11 @@ jobs:
       - name: Collect exact formatter and downstream failure evidence
         if: failure()
         run: |
-          pnpm exec prettier --write src/core/resolver/fuzzy-engine.ts src/core/resolver/index.ts
-          git diff -- src/core/resolver/fuzzy-engine.ts src/core/resolver/index.ts
-          git restore -- src/core/resolver/fuzzy-engine.ts src/core/resolver/index.ts
+          pnpm exec prettier --write src/core/resolver src/core/confirmation.ts src/core/messages.ts src/entrypoints/popup/Confirm.svelte tests/browser/e2-chromium.cjs
+          git diff -- src/core/resolver src/core/confirmation.ts src/core/messages.ts src/entrypoints/popup/Confirm.svelte tests/browser/e2-chromium.cjs
+          git restore -- src/core/resolver src/core/confirmation.ts src/core/messages.ts src/entrypoints/popup/Confirm.svelte tests/browser/e2-chromium.cjs
           echo 'Diagnostic only; original lint failure remains mandatory'
+          pnpm exec oxlint . || true
           pnpm check || true
           pnpm test src/core/resolver/fuzzy-cache.test.ts --reporter=verbose || true
       - run: pnpm check

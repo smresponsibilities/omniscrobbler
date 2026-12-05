@@ -118,8 +118,7 @@ export async function resolveEvent(
   }
   if (
     !ambiguous &&
-    (!connected.length ||
-      connected.every((backend) => resolved && hasUsableId(backend, resolved)))
+    (!connected.length || connected.every((backend) => resolved && hasUsableId(backend, resolved)))
   ) {
     return { resolved, needsConfirmation: false };
   }

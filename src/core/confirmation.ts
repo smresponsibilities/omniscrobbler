@@ -25,6 +25,20 @@ async function rememberPin(event: ScrobbleEvent, alias: ResolvedMedia): Promise<
   });
 }
 
+export async function localAmbiguousChoices(event: ScrobbleEvent): Promise<ResolvedMedia[]> {
+  if (!usesLedger() || event.lastError !== 'ambiguous-id') return [];
+  const graph = createResolver({
+    database: await applicationLedgerDatabase(),
+    now: Date.now,
+    capacity: 1000,
+    search: async () => [],
+    diagnostic: () => {},
+  });
+  const title = cleanTitle(event.state.rawTitle, await effectiveRules(), event.state.kind);
+  const candidates = await graph.localCandidates(lookupFor(event.state, title));
+  return candidates.map((candidate) => candidate.media);
+}
+
 /** Pending = low-confidence events waiting for a one-tap decision in the popup (CS-025). */
 export async function listPending(): Promise<ScrobbleEvent[]> {
   if (usesLedger()) return (await applicationLedger()).eventsByStatus('needs-confirmation', 100);

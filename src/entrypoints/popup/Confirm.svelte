@@ -1,7 +1,12 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import { backendsFor } from '../../backends';
-import { confirmChoice, discardAsNotMedia, listPending } from '../../core/confirmation';
+import {
+  confirmChoice,
+  discardAsNotMedia,
+  listPending,
+  localAmbiguousChoices,
+} from '../../core/confirmation';
 import { onLocalChange } from '../../core/storage';
 import { kindLabel } from '../../ui/format';
 import type { ResolvedMedia, ScrobbleEvent } from '../../types';
@@ -16,6 +21,7 @@ let revision = 0;
 let disposed = false;
 
 async function searchCandidates(event: ScrobbleEvent): Promise<ResolvedMedia[]> {
+  if (event.lastError === 'ambiguous-id') return localAmbiguousChoices(event);
   for (const backend of backendsFor(event.state.kind)) {
     if (!(await backend.isConnected().catch(() => false))) continue;
     try {

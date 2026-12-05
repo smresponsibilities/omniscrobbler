@@ -279,6 +279,25 @@ export function createResolver(deps: ResolverDependencies): Resolver {
           .map((row) => row.candidate),
       );
     },
+    localCandidates(lookup) {
+      validateLookup(lookup);
+      return change((graph) =>
+        graph.entries
+          .filter((row) => eligible(lookup, row.candidate))
+          .map((row) => ({
+            candidate: row.candidate,
+            score: Math.max(
+              ...[row.candidate.media.title, ...(row.candidate.media.synonyms ?? [])].map((title) =>
+                score(lookup.title, title),
+              ),
+            ),
+          }))
+          .filter((row) => row.score >= 0.82)
+          .sort((a, b) => b.score - a.score || order(a.candidate.key, b.candidate.key))
+          .slice(0, 20)
+          .map((row) => row.candidate),
+      );
+    },
     async resolve(lookup) {
       validateLookup(lookup);
       let result = await local(lookup);

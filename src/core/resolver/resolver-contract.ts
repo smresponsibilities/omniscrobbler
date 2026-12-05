@@ -36,6 +36,7 @@ export interface Resolver {
   remember(candidate: Candidate): Promise<void>;
   byId(namespace: keyof ResolvedMedia['ids'], id: string | number): Promise<readonly Candidate[]>;
   resolve(lookup: Lookup): Promise<Resolution>;
+  localCandidates(lookup: Lookup): Promise<readonly Candidate[]>;
   pin(pin: Pin): Promise<void>;
   unpin(lookup: Lookup): Promise<void>;
   exportPins(): Promise<readonly Pin[]>;
