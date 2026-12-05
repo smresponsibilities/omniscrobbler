@@ -22,6 +22,15 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - name: Collect exact formatter and downstream failure evidence
+        if: failure()
+        run: |
+          pnpm exec prettier --write src/core/resolver/fuzzy-engine.ts src/core/resolver/index.ts
+          git diff -- src/core/resolver/fuzzy-engine.ts src/core/resolver/index.ts
+          git restore -- src/core/resolver/fuzzy-engine.ts src/core/resolver/index.ts
+          echo 'Diagnostic only; original lint failure remains mandatory'
+          pnpm check || true
+          pnpm test src/core/resolver/fuzzy-cache.test.ts --reporter=verbose || true
       - run: pnpm check
       - name: Baseline
         run: pnpm test --exclude src/core/resolver/fuzzy-cache.test.ts --reporter=json --outputFile=baseline.json
