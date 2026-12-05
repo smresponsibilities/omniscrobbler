@@ -1,0 +1,54 @@
+name: Adapter canary
+
+on:
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test src/core/extractors/cascade.test.ts src/connectors
+
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    concurrency:
+      group: adapter-live-canary
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/canary" --no-audit --no-fund playwright@1.59.0
+          "$RUNNER_TEMP/canary/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Probe public open-media pages and deduplicate confirmed drift
+        env:
+          NODE_PATH: ${{ runner.temp }}/canary/node_modules
+          GH_TOKEN: ${{ github.token }}
+          CANARY_REPOSITORY: ${{ github.repository }}
+        run: node scripts/adapter-canary.mjs

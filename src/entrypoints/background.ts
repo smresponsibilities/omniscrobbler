@@ -1,6 +1,7 @@
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../core/ledger/runtime';
 import { createTriageEngine } from '../core/triage/engine';
 import { createInspector, validId } from '../core/triage/inspector';
+import { projectExtraction } from '../core/extractors/provenance';
 import type { TriageRequest } from '../core/triage/triage-contract';
 import { purgeCommunityRepository } from '../core/community-connector-repository';
 import {
@@ -142,6 +143,7 @@ export default defineBackground(() => {
           ? undefined
           : (documents.get(tabId) ?? crypto.randomUUID());
       const observedAt = Date.now();
+      const extraction = projectExtraction((message as { extraction?: unknown }).extraction);
       if (tabId !== undefined && documentId !== undefined && !documents.has(tabId))
         documents.set(tabId, documentId);
       return (async () => {
@@ -183,6 +185,7 @@ export default defineBackground(() => {
                 paused: state.paused,
                 ...evidence,
                 ...(ambiguousIdentity ? { ambiguousIdentity } : {}),
+                ...(extraction ? { extraction } : {}),
               },
             });
           }).catch(() => {});

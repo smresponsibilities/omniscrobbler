@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { pickConnector, type DocumentLike } from '../connectors';
 import { pageGlobals } from '../connectors/cms-globals';
+import { getExtraction } from '../core/extractors/provenance';
 import { originPattern } from '../core/site-toggle';
 import { markLastRead } from '../core/last-read';
 import { createPageToast } from '../core/page-toast';
@@ -254,8 +255,9 @@ export default defineContentScript({
         }
 
         // Fire-and-forget heartbeat; an absent or restarting worker must not throw here.
+        const extraction = getExtraction(state);
         void browser.runtime
-          .sendMessage({ type: 'heartbeat', state })
+          .sendMessage({ type: 'heartbeat', state, ...(extraction ? { extraction } : {}) })
           .then((res) => {
             if (!Array.isArray(res) || res.length === 0) return;
             const event = res.find(

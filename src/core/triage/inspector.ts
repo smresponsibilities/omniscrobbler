@@ -8,6 +8,7 @@ import type {
 
 import type { DestinationInput, DestinationTrace } from '../hardening/hardening-contract';
 import { projectEvidence } from '../hardening/evidence';
+import { projectExtraction } from '../extractors/provenance';
 
 const KEY = 'cs-102:diagnostics';
 const PER_TAB = 32;
@@ -192,9 +193,12 @@ export function createInspector(database: LedgerDatabase, now: () => number) {
     )
       throw new Error('Invalid diagnostic decision');
     const origin = originOf(input.siteUrl);
+    const extraction =
+      input.evidence.stage === 'capture' ? projectExtraction(input.evidence.extraction) : undefined;
     const record: DiagnosticRecord = {
       reason: reason(input.evidence),
       observedAt: input.observedAt,
+      ...(extraction ? { extraction } : {}),
       ...(origin ? { origin } : {}),
       ...(validId(input.eventId) ? { eventId: input.eventId } : {}),
       ...(validDestination(input.destinationId) ? { destinationId: input.destinationId } : {}),
