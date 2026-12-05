@@ -1,0 +1,66 @@
+name: CS-108 independent verification
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - name: Show exact formatter diff on failure
+        if: failure()
+        run: |
+          pnpm exec prettier --write .
+          git diff --
+          git restore -- .
+          pnpm exec oxlint . || true
+          pnpm check || true
+          pnpm test src/core/sync/reconcile-scheduler.test.ts --reporter=verbose || true
+      - run: pnpm check
+      - name: Baseline
+        run: pnpm test --exclude src/core/sync/reconcile-scheduler.test.ts --reporter=json --outputFile=baseline.json
+      - name: Independent acceptance
+        run: |
+          set +e
+          pnpm test src/core/sync/reconcile-scheduler.test.ts --reporter=json --outputFile=acceptance.json
+          result=$?
+          set -e
+          python - "$result" <<'PY'
+          import json, sys
+          baseline = json.load(open('baseline.json'))
+          result = json.load(open('acceptance.json'))
+          assert baseline['numPassedTests'] >= 1462 and baseline['numFailedTests'] == 0, baseline
+          assert result['numTotalTests'] == 18, result
+          rows = [row for suite in result['testResults'] for row in suite['assertionResults']]
+          assert len(rows) == 18, rows
+          if int(sys.argv[1]) == 0:
+              assert result['numPassedTests'] == 18 and result['numFailedTests'] == 0, result
+          else:
+              assert result['numFailedTests'] == 18 and result['numPassedTests'] == 0, result
+              for row in rows:
+                  assert row['status'] == 'failed', row
+                  assert any('CS-108 red-first: missing reconcile-engine.ts' in message for message in row['failureMessages']), row
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cs-108-independent-evidence
+          path: |
+            baseline.json
+            acceptance.json
+          if-no-files-found: warn
