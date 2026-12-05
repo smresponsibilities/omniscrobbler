@@ -25,17 +25,23 @@ export function lockedPackages(lockfile: string): LockedPackage[] {
       const split = value.lastIndexOf('@');
       if (split <= 0) throw new Error('Unsupported package identity');
       current = { name: value.slice(0, split), version: value.slice(split + 1), integrity: '' };
-      if (!/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/i.test(current.name) ||
-        !/^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(current.version))
+      if (
+        !/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/i.test(current.name) ||
+        !/^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(current.version)
+      )
         throw new Error('Unsupported package identity');
       result.push(current);
     } else if (/^ {4}resolution:/.test(line)) {
       if (!current) throw new Error('Orphan lockfile resolution');
-      current.integrity = /\bintegrity:\s*(sha(?:512|384|256|1)-[A-Za-z0-9+/=]+)/.exec(line)?.[1] ?? '';
+      current.integrity =
+        /\bintegrity:\s*(sha(?:512|384|256|1)-[A-Za-z0-9+/=]+)/.exec(line)?.[1] ?? '';
     }
   }
-  if (!result.length || result.some((row) => !row.integrity) ||
-    new Set(result.map((row) => key(row.name, row.version))).size !== result.length)
+  if (
+    !result.length ||
+    result.some((row) => !row.integrity) ||
+    new Set(result.map((row) => key(row.name, row.version))).size !== result.length
+  )
     throw new Error('Incomplete or duplicate lockfile package integrity');
   return result.sort((a, b) => compare(key(a.name, a.version), key(b.name, b.version)));
 }
@@ -57,10 +63,19 @@ export function sbom(lockfile: string, dependencies: readonly Dependency[]): str
     const [algorithm, encoded] = row.integrity.split('-');
     const hash = Buffer.from(encoded ?? '', 'base64');
     const sizes: Record<string, number> = { sha1: 20, sha256: 32, sha384: 48, sha512: 64 };
-    const label: Record<string, string> = { sha1: 'SHA-1', sha256: 'SHA-256', sha384: 'SHA-384', sha512: 'SHA-512' };
+    const label: Record<string, string> = {
+      sha1: 'SHA-1',
+      sha256: 'SHA-256',
+      sha384: 'SHA-384',
+      sha512: 'SHA-512',
+    };
     if (!algorithm || hash.length !== sizes[algorithm] || hash.toString('base64') !== encoded)
       throw new Error('Invalid dependency integrity digest');
-    const purl = 'pkg:npm/' + row.name.split('/').map(encodeURIComponent).join('/') + '@' + encodeURIComponent(row.version);
+    const purl =
+      'pkg:npm/' +
+      row.name.split('/').map(encodeURIComponent).join('/') +
+      '@' +
+      encodeURIComponent(row.version);
     return {
       type: 'library',
       'bom-ref': purl,
@@ -69,11 +84,18 @@ export function sbom(lockfile: string, dependencies: readonly Dependency[]): str
       purl,
       hashes: [{ alg: label[algorithm], content: hash.toString('hex') }],
       ...(row.license && row.license !== 'NOASSERTION'
-        ? { licenses: [{ expression: row.license }] } : {}),
+        ? { licenses: [{ expression: row.license }] }
+        : {}),
       properties: [{ name: 'omniscrobbler:production', value: String(row.production) }],
     };
   });
-  return JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.6', version: 1, components }, null, 2) + '\n';
+  return (
+    JSON.stringify(
+      { bomFormat: 'CycloneDX', specVersion: '1.6', version: 1, components },
+      null,
+      2,
+    ) + '\n'
+  );
 }
 
 export function auditPolicy(input: PolicyInput): readonly string[] {
@@ -83,11 +105,17 @@ export function auditPolicy(input: PolicyInput): readonly string[] {
   } catch {
     issues.add('integrity');
   }
-  if (!Array.isArray(input.allowedLicenses) || input.dependencies.some((row) =>
-    row.production && !input.allowedLicenses.includes(row.license)))
+  if (
+    !Array.isArray(input.allowedLicenses) ||
+    input.dependencies.some((row) => row.production && !input.allowedLicenses.includes(row.license))
+  )
     issues.add('license');
   const now = Date.parse(input.now);
-  if (!Number.isFinite(now) || !Array.isArray(input.vulnerabilities) || !Array.isArray(input.waivers)) {
+  if (
+    !Number.isFinite(now) ||
+    !Array.isArray(input.vulnerabilities) ||
+    !Array.isArray(input.waivers)
+  ) {
     issues.add('vulnerability');
   } else {
     for (const advisory of input.vulnerabilities) {
@@ -96,10 +124,14 @@ export function auditPolicy(input: PolicyInput): readonly string[] {
         continue;
       }
       if (advisory.severity !== 'high' && advisory.severity !== 'critical') continue;
-      const waived = input.waivers.some((waiver) =>
-        waiver.id === advisory.id && waiver.package === advisory.package &&
-        typeof waiver.reason === 'string' && waiver.reason.trim().length > 0 &&
-        Date.parse(waiver.expiresAt) > now);
+      const waived = input.waivers.some(
+        (waiver) =>
+          waiver.id === advisory.id &&
+          waiver.package === advisory.package &&
+          typeof waiver.reason === 'string' &&
+          waiver.reason.trim().length > 0 &&
+          Date.parse(waiver.expiresAt) > now,
+      );
       if (!waived) issues.add('vulnerability');
     }
   }
@@ -110,7 +142,8 @@ function version(value: string): number[] | undefined {
   if (!/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){0,3}$/.test(value)) return undefined;
   const parts = value.split('.').map(Number);
   return parts.every((part) => Number.isSafeInteger(part) && part <= 65535)
-    ? [...parts, 0, 0, 0, 0].slice(0, 4) : undefined;
+    ? [...parts, 0, 0, 0, 0].slice(0, 4)
+    : undefined;
 }
 
 export function validateStore(input: StoreInput): readonly string[] {
@@ -127,16 +160,27 @@ export function validateStore(input: StoreInput): readonly string[] {
   }
   if (!greater) issues.push('version');
   const required = input.target === 'chrome' ? [16, 48, 128] : [48, 128];
-  if (!['chrome', 'firefox'].includes(input.target) ||
+  if (
+    !['chrome', 'firefox'].includes(input.target) ||
     !required.every((size) => input.icons.some((row) => row.size === size)) ||
-    input.icons.some((row) => !Number.isSafeInteger(row.size) || row.size <= 0 ||
-      row.width !== row.size || row.height !== row.size))
+    input.icons.some(
+      (row) =>
+        !Number.isSafeInteger(row.size) ||
+        row.size <= 0 ||
+        row.width !== row.size ||
+        row.height !== row.size,
+    )
+  )
     issues.push('icons');
-  if (!input.description.trim() || input.description.length > (input.target === 'chrome' ? 16_000 : 10_000))
+  if (
+    !input.description.trim() ||
+    input.description.length > (input.target === 'chrome' ? 16_000 : 10_000)
+  )
     issues.push('description');
   try {
     const url = new URL(input.privacyUrl);
-    if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Invalid privacy URL');
+    if (url.protocol !== 'https:' || url.username || url.password)
+      throw new Error('Invalid privacy URL');
   } catch {
     issues.push('privacy');
   }
@@ -147,14 +191,25 @@ export function validateStore(input: StoreInput): readonly string[] {
 
 export function validateProvenance(workflow: string): readonly string[] {
   const issues: string[] = [];
-  if (/\bwrite-all\b/.test(workflow) || !/contents:\s*read\b/.test(workflow) ||
-    !/id-token:\s*write\b/.test(workflow) || !/attestations:\s*write\b/.test(workflow))
+  if (
+    /\bwrite-all\b/.test(workflow) ||
+    !/contents:\s*read\b/.test(workflow) ||
+    !/id-token:\s*write\b/.test(workflow) ||
+    !/attestations:\s*write\b/.test(workflow)
+  )
     issues.push('permissions');
   if (/\bpull_request(?:_target)?\b/.test(workflow) || !/\btags:\s*\[[^\]]*v\*/.test(workflow))
     issues.push('trigger');
-  if (!/uses:\s*actions\/attest@/.test(workflow) || !/subject-path:/.test(workflow) ||
-    !['omniscrobbler-chrome.zip', 'omniscrobbler-firefox.zip', 'omniscrobbler-amo-source.zip', 'sbom.cdx.json']
-      .every((name) => workflow.includes(name)))
+  if (
+    !/uses:\s*actions\/attest@/.test(workflow) ||
+    !/subject-path:/.test(workflow) ||
+    ![
+      'omniscrobbler-chrome.zip',
+      'omniscrobbler-firefox.zip',
+      'omniscrobbler-amo-source.zip',
+      'sbom.cdx.json',
+    ].every((name) => workflow.includes(name))
+  )
     issues.push('subjects');
   return issues;
 }

@@ -28,8 +28,8 @@ export function collectSupplyChain(root, output) {
       if (!child.isDirectory()) continue;
       const names = child.name.startsWith('@')
         ? readdirSync(join(modules, child.name), { withFileTypes: true })
-          .filter((item) => item.isDirectory())
-          .map((item) => child.name + '/' + item.name)
+            .filter((item) => item.isDirectory())
+            .map((item) => child.name + '/' + item.name)
         : [child.name];
       for (const name of names) {
         try {
@@ -46,7 +46,8 @@ export function collectSupplyChain(root, output) {
     }
   }
   const dependencies = packages.map((row) => ({
-    ...row, license: licenses.get(row.name + '@' + row.version) ?? 'NOASSERTION',
+    ...row,
+    license: licenses.get(row.name + '@' + row.version) ?? 'NOASSERTION',
     production: true,
   }));
   const document = sbom(lockfile, dependencies);
@@ -58,27 +59,44 @@ export function collectSupplyChain(root, output) {
 // or an empty vulnerability list on audit outage. PR release audit stays offline.
 export function enforceSupplyChain(root, evidence, report, output, inventory) {
   const policy = JSON.parse(readFileSync(evidence, 'utf8'));
-  if (!Array.isArray(policy.allowedLicenses) || !Array.isArray(policy.waivers) ||
-    !Array.isArray(policy.vulnerabilities) || policy.auditComplete !== true)
+  if (
+    !Array.isArray(policy.allowedLicenses) ||
+    !Array.isArray(policy.waivers) ||
+    !Array.isArray(policy.vulnerabilities) ||
+    policy.auditComplete !== true
+  )
     throw new Error('Incomplete release policy evidence');
   const issues = auditPolicy({
-    ...inventory, allowedLicenses: policy.allowedLicenses, waivers: policy.waivers,
-    vulnerabilities: policy.vulnerabilities, now: new Date().toISOString(),
+    ...inventory,
+    allowedLicenses: policy.allowedLicenses,
+    waivers: policy.waivers,
+    vulnerabilities: policy.vulnerabilities,
+    now: new Date().toISOString(),
   });
-  const provenance = validateProvenance(readFileSync(join(root, '.github/workflows/release.yml'), 'utf8'));
+  const provenance = validateProvenance(
+    readFileSync(join(root, '.github/workflows/release.yml'), 'utf8'),
+  );
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const storeIssues = {};
   for (const target of ['chrome', 'firefox']) {
-    const icons = readdirSync(join(root, 'store', target, 'icons')).filter((name) => /^\d+\.png$/.test(name))
+    const icons = readdirSync(join(root, 'store', target, 'icons'))
+      .filter((name) => /^\d+\.png$/.test(name))
       .map((name) => {
         const bytes = readFileSync(join(root, 'store', target, 'icons', name));
         if (bytes.length < 24 || bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a')
           throw new Error('Invalid store icon');
-        return { size: Number(name.slice(0, -4)), width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+        return {
+          size: Number(name.slice(0, -4)),
+          width: bytes.readUInt32BE(16),
+          height: bytes.readUInt32BE(20),
+        };
       });
     storeIssues[target] = validateStore({
-      target, version: pkg.version, previousVersion: policy.previousVersions?.[target] ?? '',
-      icons, description: readFileSync(join(root, 'store', target, 'full-description.txt'), 'utf8'),
+      target,
+      version: pkg.version,
+      previousVersion: policy.previousVersions?.[target] ?? '',
+      icons,
+      description: readFileSync(join(root, 'store', target, 'full-description.txt'), 'utf8'),
       privacyUrl: policy.privacyUrl ?? '',
       reviewerNotes: readFileSync(join(output, 'AMO_REVIEWER_BUILD.md'), 'utf8'),
       reviewerParity: report.passed === true,
