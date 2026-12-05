@@ -22,7 +22,10 @@ async function finishLocal(event: ScrobbleEvent, resolved?: ResolvedMedia): Prom
       await applicationLedger()
     ).mutate(event.id, (prior) =>
       prior.event?.status === 'pending' && !isCancelledEvent(prior.event)
-        ? { ...prior, event: { ...prior.event, resolutionPending: false, ...(resolved ? { resolved } : {}) } }
+        ? {
+            ...prior,
+            event: { ...prior.event, resolutionPending: false, ...(resolved ? { resolved } : {}) },
+          }
         : null,
     );
     return;

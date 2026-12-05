@@ -80,14 +80,14 @@ export async function confirmChoice(event: ScrobbleEvent, choice: ResolvedMedia)
     );
     if (saved) {
       await set(decisionKey('alias', event.state), alias);
-    await rememberPin(event, alias);
+      await rememberPin(event, alias);
       await invalidateResolution(event.state);
     }
     return;
   }
   if (await enqueue(requeued, undefined, true, true)) {
     await set(decisionKey('alias', event.state), alias);
-      await rememberPin(event, alias);
+    await rememberPin(event, alias);
     await invalidateResolution(event.state);
   }
 }
