@@ -6,6 +6,7 @@ import { readRequest } from '../ledger/database';
 import type { LedgerJob } from '../ledger/ledger';
 import { isCancelledEvent, universalPreflight } from '../queue';
 import { get } from '../storage';
+import { rateLimitScheduler } from '../sync/runtime-backoff';
 import { advanceRevision, identity, notify, readCurrent, type Candidate } from './receipts';
 import { triageAuditKey } from './records';
 import type {
@@ -58,6 +59,9 @@ export async function retryOnce(
     const observer = destinationObserver(eventId, backendId);
     const account = await universalPreflight(adapter, job, event, observer);
     if (!account) return { status: 'blocked' };
+    const scheduler = await rateLimitScheduler(now, database);
+    const scope = { destination: backendId, accountId };
+    if ((await scheduler.blockedUntil(scope)) > now()) return { status: 'blocked' };
     const audit: TriageAudit = {
       action: 'retry_once',
       at,
@@ -112,14 +116,21 @@ export async function retryOnce(
             finish(current?.status === 'inflight' && current.claimToken === token),
         );
       });
-      if (!owned) return undefined;
+      if (!owned || (await scheduler.blockedUntil(scope)) > now()) return undefined;
       const active = await universalPreflight(adapter, job, reserved.event, observer);
       if (!active) return undefined;
       // Storage and IndexedDB cannot commit together. Check the generation again at dispatch.
       const latest = await accountIdentityFor(await get(`backends:${backendId}`));
       return latest === accountId ? active : undefined;
     };
-    const result = await executeDestination(adapter, reserved.event, account, authorize, observer);
+    const result = await executeDestination(
+      adapter,
+      reserved.event,
+      account,
+      authorize,
+      observer,
+      (header) => scheduler.defer(scope, header),
+    );
     // Even a retryable or paused SDK response is terminal for an explicit single shot.
     const outcome =
       result.outcome === 'ok' ? 'ok' : result.outcome === 'failed' ? 'failed' : 'uncertain';

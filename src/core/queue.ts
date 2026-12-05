@@ -11,6 +11,7 @@ import { accountIdentityFor } from './account-identity';
 import { legacyConsentFeature } from '../backends/destination-registration';
 import { destinationObserver } from './hardening/runtime';
 import { emit, type EvidenceSink } from './hardening/evidence';
+import { rateLimitScheduler } from './sync/runtime-backoff';
 
 /**
  * HTTP failure a backend adapter raises so the queue can classify it: 429 honours
@@ -577,6 +578,10 @@ async function drainLedger(
       // The old route remains only for adapters not yet migrated in Slice 3.
       if (!sdk && !(await hasDataConsent(legacyConsentFeature(backend.id)))) continue;
       const now = time();
+      const scope = job.accountId
+        ? { destination: job.backendId, accountId: job.accountId }
+        : undefined;
+      if (scope && (await (await rateLimitScheduler(time)).blockedUntil(scope)) > now) continue;
       const token = crypto.randomUUID();
       if (!(await ledger.claim(row.id, backend.id, token, now, force, job.accountId))) continue;
       const committed = await ledger.getEvent(row.id);
@@ -587,8 +592,15 @@ async function drainLedger(
           sdk,
           claimed,
           account,
-          () => universalPreflight(sdk, job, claimed, observer),
+          async () => {
+            if (scope && (await (await rateLimitScheduler(time)).blockedUntil(scope)) > time())
+              return undefined;
+            return universalPreflight(sdk, job, claimed, observer);
+          },
           observer,
+          async (header) => {
+            if (scope) await (await rateLimitScheduler(time)).defer(scope, header);
+          },
         );
         const at = time();
         if (outcome.outcome === 'ok') {
@@ -658,6 +670,9 @@ async function drainLedger(
       const http = error instanceof HttpError ? error : undefined;
       const auth = http?.authFailed === true;
       const at = time();
+      if (scope && http?.status === 429 && Number.isFinite(http.retryAfter)) {
+        await (await rateLimitScheduler(time)).defer(scope, String(http.retryAfter));
+      }
       const attempts = job.attempts + 1;
       if (ok) await ledger.settle(row.id, backend.id, token, { outcome: 'ok', outcomeAt: at });
       else if (error instanceof ConsentRequiredError && error.beforeMutation) {

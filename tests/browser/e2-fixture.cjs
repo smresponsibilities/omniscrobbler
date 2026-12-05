@@ -31,6 +31,7 @@ async function startFixture(port, file) {
   const requests = [];
   const gates = new Map();
   let ryotReceipt;
+  let reconciliationLimited = false;
   function hold(key) {
     assert(!gates.has(key), 'fixture gate already held');
     let release;
@@ -164,7 +165,16 @@ async function startFixture(port, file) {
           data = { insert_user_book: { id: 1, error: null } };
         }
       } else if (url.pathname === '/anilist') {
-        if (query.includes('mediaListEntry')) data = { Media: { mediaListEntry: null } };
+        if (query.includes('mediaListEntry') && variables.id >= 801 && variables.id <= 806) {
+          requests.push({ type: 'cs108-read', id: variables.id });
+          if (!reconciliationLimited) {
+            reconciliationLimited = true;
+            res.writeHead(429, { 'Retry-After': '30', 'Content-Type': 'application/json' });
+            res.end('{}');
+            return;
+          }
+          data = { Media: { mediaListEntry: { progress: 1, status: 'CURRENT' } } };
+        } else if (query.includes('mediaListEntry')) data = { Media: { mediaListEntry: null } };
         else if (query.includes('SaveMediaListEntry') && variables.mediaId === 702) {
           record('anilist');
           data = { SaveMediaListEntry: { id: 1, progress: 1 } };

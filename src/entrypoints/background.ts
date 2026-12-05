@@ -15,6 +15,8 @@ import { createArbitration } from '../core/session/arbitration-engine';
 import { connectedBackends, registry } from '../backends';
 import { cancelEvent, drain, queuedEvents } from '../core/queue';
 import { drainWhenOnlineOrAlarm } from '../core/drain-scheduler';
+import { rateLimitScheduler } from '../core/sync/runtime-backoff';
+import { aniListConflictRows, reconcileAniList } from '../core/sync/anilist-runtime';
 import { get, withStorageLock } from '../core/storage';
 import { trustedContent, trustedUi, validMediaState } from '../core/message-boundary';
 
@@ -112,7 +114,9 @@ export default defineBackground(() => {
   // wakes this worker every five minutes even after it has been killed.
   void browser.alarms.create(DRAIN_ALARM, { periodInMinutes: 5 });
   browser.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === DRAIN_ALARM || alarm.name === UNDO_ALARM) void drainQueue();
+    if (alarm.name === DRAIN_ALARM || alarm.name === UNDO_ALARM || alarm.name.startsWith('cs-108:'))
+      void drainQueue();
+    if (alarm.name === DRAIN_ALARM && usesLedger()) void reconcileAniList().catch(() => {});
   });
 
   void migrateSessions()
@@ -120,6 +124,10 @@ export default defineBackground(() => {
     .then(() => drainQueue())
     .catch(() => {});
   void scheduleUndoDrain().catch(() => {});
+  if (usesLedger())
+    void rateLimitScheduler()
+      .then((scheduler) => scheduler.restoreAlarms())
+      .catch(() => {});
 
   // Back online: drain immediately instead of waiting for the next alarm tick.
   self.addEventListener('online', () => void drainQueue());
@@ -302,11 +310,15 @@ export default defineBackground(() => {
       type === 'triage-inspect' ||
       type === 'triage-destination-inspect' ||
       type === 'triage-list' ||
+      type === 'triage-reconciliation-conflicts' ||
+      type === 'triage-reconcile-now' ||
       type === 'triage-apply'
     ) {
       if (!trustedUi(sender, browser.runtime.id, browser.runtime.getURL('/')) || !usesLedger())
         return undefined;
       return (async () => {
+        if (type === 'triage-reconciliation-conflicts') return aniListConflictRows();
+        if (type === 'triage-reconcile-now') return reconcileAniList();
         const engine = await triage();
         if (type === 'triage-inspect' || type === 'triage-destination-inspect') {
           const tabId = (message as { tabId?: unknown }).tabId;

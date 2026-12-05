@@ -54,6 +54,7 @@ export async function executeDestination(
   account: SdkAccount,
   authorize: () => Promise<SdkAccount | undefined>,
   observer?: EvidenceSink,
+  onRateLimit?: (header: string) => Promise<void>,
 ): Promise<SdkOutcome> {
   let dispatched = false;
   let acknowledged = false;
@@ -70,6 +71,9 @@ export async function executeDestination(
         reason: timeout ? 'timeout' : aborted ? 'aborted' : 'network',
       });
       throw cause;
+    }
+    if (response.status === 429 && onRateLimit) {
+      await onRateLimit(response.headers.get('Retry-After') ?? '60');
     }
     const status = Math.floor(response.status / 100);
     if (status === 2 || status === 3 || status === 4 || status === 5) {

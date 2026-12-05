@@ -620,6 +620,46 @@ async function main() {
     await categoryPage.close();
     console.log('PASS CS-104 CHROMIUM real Hardcover, AniList, KOSync, Ryot CE, Webhook delivery');
 
+    const reconcileSeed = (await fs.readFile(path.join(__dirname, 'cs108-reconcile.js'), 'utf8'))
+      .trim()
+      .replace(/;$/, '');
+    const reconcileCall = (mode) =>
+      history.evaluate('(' + reconcileSeed + ')(' + JSON.stringify(mode) + ')');
+    const scanNow = () =>
+      history.evaluate(() => chrome.runtime.sendMessage({ type: 'triage-reconcile-now' }));
+    const reads = () =>
+      fixture.requests.filter((row) => row.type === 'cs108-read').map((row) => row.id);
+    const beforeMutations = fixture.requests.filter((row) => row.type === 'cs104').length;
+    await reconcileCall('seed');
+    try {
+      assert.equal(await scanNow(), false);
+      const cooldown = await reconcileCall('state');
+      assert(cooldown.blockedUntil > Date.now());
+      assert.deepEqual(reads(), [801]);
+      await history.reload();
+      assert.equal(await scanNow(), false);
+      assert.equal((await reconcileCall('state')).blockedUntil, cooldown.blockedUntil);
+      assert.deepEqual(reads(), [801]);
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.max(0, cooldown.blockedUntil - Date.now()) + 1000),
+      );
+      assert.equal(await scanNow(), true);
+      const first = await reconcileCall('state');
+      assert.equal(first.watermark, '805');
+      assert.deepEqual(reads(), [801, 801, 802, 803, 804, 805]);
+      await history.reload();
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.max(0, first.tokenUntil - Date.now()) + 1000),
+      );
+      assert.equal(await scanNow(), true);
+      assert.equal((await reconcileCall('state')).watermark, '806');
+      assert.deepEqual(reads(), [801, 801, 802, 803, 804, 805, 806]);
+      assert.equal(fixture.requests.filter((row) => row.type === 'cs104').length, beforeMutations);
+    } finally {
+      await reconcileCall('cleanup');
+    }
+    console.log('PASS CS-108 CHROMIUM durable Retry-After, reload and read-only AniList cursor');
+
     // CS-105: native ledger seed, actual playback and production resolver under loopback-only DNS.
     const graphSeed = (await fs.readFile(path.join(__dirname, 'cs105-graph.js'), 'utf8'))
       .trim()
