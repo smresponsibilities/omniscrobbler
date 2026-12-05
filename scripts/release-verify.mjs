@@ -291,8 +291,19 @@ try {
       source: { issues: [], reviewerNotes: ['Source extracted and independently rebuilt.'] },
     },
   });
+  const inventory = collectSupplyChain(first, output);
+  const rebuildOutput = join(temp, 'sbom-rebuild');
+  mkdirSync(rebuildOutput);
+  collectSupplyChain(second, rebuildOutput);
+  const sbom = readFileSync(join(output, 'sbom.cdx.json'));
+  const rebuiltSbom = readFileSync(join(rebuildOutput, 'sbom.cdx.json'));
+  if (!sbom.equals(rebuiltSbom)) throw new Error('SBOM clean rebuild mismatch');
+  console.log('SBOM clean rebuild SHA-256 ' + sha256(sbom) + ' / ' + sha256(rebuiltSbom));
   const evidence = {
     ...report,
+    sbomSha256: sha256(sbom),
+    rebuildSbomSha256: sha256(rebuiltSbom),
+    lockfileSha256: sha256(Buffer.from(inventory.lockfile, 'utf8')),
     node: process.version,
     pnpm: run('pnpm', ['--version']).toString().trim(),
     platform: process.platform + '/' + process.arch,
@@ -306,7 +317,6 @@ try {
     join(output, 'release-verification.json'),
     JSON.stringify(evidence, null, 2) + '\n',
   );
-  const inventory = collectSupplyChain(first, output);
   if (process.env.RELEASE_POLICY_EVIDENCE) {
     enforceSupplyChain(root, process.env.RELEASE_POLICY_EVIDENCE, report, output, inventory);
   }
