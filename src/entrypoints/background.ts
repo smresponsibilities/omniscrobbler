@@ -311,12 +311,14 @@ export default defineBackground(() => {
       type === 'triage-destination-inspect' ||
       type === 'triage-list' ||
       type === 'triage-reconciliation-conflicts' ||
+      type === 'triage-reconcile-now' ||
       type === 'triage-apply'
     ) {
       if (!trustedUi(sender, browser.runtime.id, browser.runtime.getURL('/')) || !usesLedger())
         return undefined;
       return (async () => {
         if (type === 'triage-reconciliation-conflicts') return aniListConflictRows();
+        if (type === 'triage-reconcile-now') return reconcileAniList();
         const engine = await triage();
         if (type === 'triage-inspect' || type === 'triage-destination-inspect') {
           const tabId = (message as { tabId?: unknown }).tabId;

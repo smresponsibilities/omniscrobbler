@@ -237,6 +237,43 @@ try:
     assert category_count("webhook") == 2
     category_call("cleanup")
     print("PASS CS-104 FIREFOX real Hardcover, AniList, KOSync, Ryot CE, Webhook and retry_once", flush=True)
+    # CS-108: exercise the trusted production reconciliation entrypoint over loopback.
+    import time
+    reconcile_seed = Path("tests/browser/cs108-reconcile.js").read_text().strip().removesuffix(";")
+    def reconcile_call(mode):
+        return script("return await (" + reconcile_seed + ")(arguments[0]);", mode)
+    def scan_now():
+        return script("return await browser.runtime.sendMessage({type:'triage-reconcile-now'});")
+    def reconciliation_evidence():
+        with urlopen(ORIGIN + "/evidence", timeout=5) as response:
+            return json.load(response)
+    def scan_reads():
+        return [row["id"] for row in reconciliation_evidence() if row.get("type") == "cs108-read"]
+    before_mutations = sum(row.get("type") == "cs104" for row in reconciliation_evidence())
+    reconcile_call("seed")
+    try:
+        assert scan_now() is False
+        cooldown = reconcile_call("state")
+        assert cooldown["blockedUntil"] > time.time() * 1000
+        assert scan_reads() == [801]
+        driver.refresh()
+        assert scan_now() is False
+        assert reconcile_call("state")["blockedUntil"] == cooldown["blockedUntil"]
+        assert scan_reads() == [801]
+        time.sleep(max(0, cooldown["blockedUntil"] / 1000 - time.time()) + 1)
+        assert scan_now() is True
+        first = reconcile_call("state")
+        assert first["watermark"] == "805"
+        assert scan_reads() == [801, 801, 802, 803, 804, 805]
+        driver.refresh()
+        time.sleep(max(0, first["tokenUntil"] / 1000 - time.time()) + 1)
+        assert scan_now() is True
+        assert reconcile_call("state")["watermark"] == "806"
+        assert scan_reads() == [801, 801, 802, 803, 804, 805, 806]
+        assert sum(row.get("type") == "cs104" for row in reconciliation_evidence()) == before_mutations
+    finally:
+        reconcile_call("cleanup")
+    print("PASS CS-108 FIREFOX durable Retry-After, reload and read-only AniList cursor", flush=True)
     # CS-101: real file download and Stats view, not a mocked DOM anchor.
     driver.switch_to.window(media)
     driver.close()

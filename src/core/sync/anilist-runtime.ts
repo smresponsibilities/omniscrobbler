@@ -32,7 +32,7 @@ export async function reconcileAniList(): Promise<boolean> {
   const accountId = await accountIdentityFor(await get('backends:anilist'));
   if (!adapter || !accountId) return false;
   const scope = { destination: adapter.id, accountId };
-  const permitted = () => browser.permissions.contains({ origins: [ENDPOINT + '*'] });
+  const permitted = () => browser.permissions.contains({ origins: [new URL(ENDPOINT).origin + '/*'] });
   const authorized = async () => {
     if (!(await permitted())) return undefined;
     const account = await destinationAccountPreflight(adapter, accountId);
