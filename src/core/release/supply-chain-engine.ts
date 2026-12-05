@@ -165,6 +165,15 @@ export function sbom(lockfile: string, dependencies: readonly Dependency[]): str
   );
 }
 
+function utcTimestamp(value: unknown): number {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value))
+    return NaN;
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return NaN;
+  const canonical = value.length === 20 ? value.slice(0, -1) + '.000Z' : value;
+  return new Date(time).toISOString() === canonical ? time : NaN;
+}
+
 export function auditPolicy(input: PolicyInput): readonly string[] {
   const issues = new Set<string>();
   try {
@@ -174,6 +183,7 @@ export function auditPolicy(input: PolicyInput): readonly string[] {
   }
   if (
     !Array.isArray(input.allowedLicenses) ||
+    input.allowedLicenses.some((license) => typeof license !== 'string' || !license.trim()) ||
     input.dependencies.some(
       (row) =>
         row.production &&
@@ -183,7 +193,7 @@ export function auditPolicy(input: PolicyInput): readonly string[] {
     )
   )
     issues.add('license');
-  const now = Date.parse(input.now);
+  const now = utcTimestamp(input.now);
   if (
     !Number.isFinite(now) ||
     !Array.isArray(input.vulnerabilities) ||
@@ -191,6 +201,24 @@ export function auditPolicy(input: PolicyInput): readonly string[] {
   ) {
     issues.add('vulnerability');
   } else {
+    const waiverKeys = new Set<string>();
+    for (const waiver of input.waivers) {
+      if (
+        !waiver ||
+        typeof waiver.id !== 'string' ||
+        !waiver.id.trim() ||
+        typeof waiver.reason !== 'string' ||
+        !waiver.reason.trim() ||
+        !(utcTimestamp(waiver.expiresAt) > now) ||
+        !input.dependencies.some((row) => row.name === waiver.package && row.version === waiver.version)
+      ) {
+        issues.add('vulnerability');
+        continue;
+      }
+      const identity = JSON.stringify([waiver.id, waiver.package, waiver.version]);
+      if (waiverKeys.has(identity)) issues.add('vulnerability');
+      waiverKeys.add(identity);
+    }
     for (const advisory of input.vulnerabilities) {
       if (!['low', 'moderate', 'high', 'critical'].includes(advisory.severity)) {
         issues.add('vulnerability');
@@ -210,7 +238,7 @@ export function auditPolicy(input: PolicyInput): readonly string[] {
               waiver.version === row.version &&
               typeof waiver.reason === 'string' &&
               waiver.reason.trim().length > 0 &&
-              Date.parse(waiver.expiresAt) > now,
+              utcTimestamp(waiver.expiresAt) > now,
           ),
         );
       if (!waived) issues.add('vulnerability');
@@ -279,7 +307,10 @@ export function validateProvenance(workflow: string): readonly string[] {
     !/attestations:\s*write\b/.test(workflow)
   )
     issues.push('permissions');
-  if (/\bpull_request(?:_target)?\b/.test(workflow) || !/\btags:\s*\[[^\]]*v\*/.test(workflow))
+  // Accept the narrow canonical trigger used by the release workflow; any extra
+  // event, branch selector, or inline alternative is rejected.
+  const trigger = /^on:\s*\n([\s\S]*?)(?=^\S|$(?![\s\S]))/m.exec(workflow)?.[1]?.trimEnd();
+  if (!trigger || !/^  push:\n    tags: \[(?:'v\*'|"v\*"|v\*)\]$/.test(trigger))
     issues.push('trigger');
   if (
     !/uses:\s*actions\/attest@/.test(workflow) ||

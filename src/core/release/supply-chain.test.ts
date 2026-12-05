@@ -133,6 +133,13 @@ describe('CS-110 dependency policy', () => {
     expect(a.auditPolicy(policy({ vulnerabilities, waivers: [wrongVersion] }))).toContain(
       'vulnerability',
     );
+    const malformed = { ...waiver, expiresAt: '2027-02-30T00:00:00Z' };
+    expect(a.auditPolicy(policy({ vulnerabilities, waivers: [malformed] }))).toContain(
+      'vulnerability',
+    );
+    expect(a.auditPolicy(policy({ vulnerabilities, waivers: [waiver, waiver] }))).toContain(
+      'vulnerability',
+    );
     const expired = { ...waiver, expiresAt: '2026-01-01T00:00:00Z' };
     expect(a.auditPolicy(policy({ vulnerabilities, waivers: [expired] }))).toContain(
       'vulnerability',
@@ -185,5 +192,7 @@ describe('CS-110 provenance boundary', () => {
     const workflow =
       'on:\n  push:\n    tags: [v*]\npermissions:\n  contents: read\n  id-token: write\n  attestations: write';
     expect(api().validateProvenance(workflow)).toContain('subjects');
+    expect(api().validateProvenance(workflow)).not.toContain('trigger');
+    expect(api().validateProvenance(workflow.replace('  push:', '  workflow_dispatch:\n  push:'))).toContain('trigger');
   });
 });

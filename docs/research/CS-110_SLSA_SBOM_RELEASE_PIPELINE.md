@@ -47,3 +47,7 @@ Keep every assertion; implementation must make all cases green. Permanent
 browser/release checks, cleanup and exact-head revalidation precede merge.
 No production changes, shared audit edits, new required permissions, tags,
 or publishing in Phase A. Manual E4 is independent.
+
+### Owner policy evidence binding
+
+The release policy variable must include `lockfileSha256`, the lowercase SHA-256 digest of the exact reviewed `pnpm-lock.yaml`. A changed lockfile requires a fresh owner review; do not reuse a prior digest. Waivers must have an exact package/version, unique advisory/package/version tuple, documented reason and valid future UTC timestamp. No owner approval or actual waiver is supplied by this implementation.

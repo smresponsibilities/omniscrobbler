@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import {
   lockedPackages,
@@ -66,6 +67,9 @@ export function enforceSupplyChain(root, evidence, report, output, inventory) {
     policy.auditComplete !== true
   )
     throw new Error('Incomplete release policy evidence');
+  const lockfileSha256 = createHash('sha256').update(inventory.lockfile).digest('hex');
+  if (policy.lockfileSha256 !== lockfileSha256)
+    throw new Error('Owner policy must approve the exact frozen lockfile digest');
   const issues = auditPolicy({
     ...inventory,
     allowedLicenses: policy.allowedLicenses,
@@ -102,7 +106,7 @@ export function enforceSupplyChain(root, evidence, report, output, inventory) {
       reviewerParity: report.passed === true,
     });
   }
-  const result = { issues, provenance, storeIssues };
+  const result = { lockfileSha256, issues, provenance, storeIssues };
   writeFileSync(join(output, 'supply-chain-policy.json'), JSON.stringify(result, null, 2) + '\n');
   if (issues.length || provenance.length || Object.values(storeIssues).some((rows) => rows.length))
     throw new Error('Supply-chain policy gate failed');
