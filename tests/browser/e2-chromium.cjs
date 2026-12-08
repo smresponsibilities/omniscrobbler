@@ -194,6 +194,7 @@ async function encryptedSyncJourney(fixture) {
         page.evaluate(
           '(' + seed + ')(' + JSON.stringify(device) + ', ' + JSON.stringify(fixture.origin) + ')',
         );
+      await page.getByText('Encrypted history sync', { exact: true }).click();
       await app.state(name);
     }
     const [a, b] = devices;

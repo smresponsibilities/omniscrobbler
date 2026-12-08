@@ -128,6 +128,7 @@ def encrypted_sync_journey():
                 device.set_context("content")
             assert invoke(device, "return await browser.permissions.contains({origins:[arguments[0]]});", PATTERN)
             device.get(base + "/options.html#preferences")
+            WebDriverWait(device, 35).until(lambda d: d.find_element(By.XPATH, "//summary[normalize-space()='Encrypted history sync']")).click()
             WebDriverWait(device, 35).until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Synchronize encrypted history']"))
             assert state(device, name)
         a, b = devices
