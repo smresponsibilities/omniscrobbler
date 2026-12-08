@@ -258,6 +258,22 @@ try:
     wait.until(lambda d: "Fixture Delivery Film" in d.find_element(By.TAG_NAME, "body").text)
     assert len([row for row in snapshot()["events"] if row["id"] == rows[0]["id"]]) == 1
     print("PASS FIREFOX actual local media capture, durable checkpoint, History render/reload", flush=True)
+    driver.get(base + "/options.html#library")
+    wait.until(lambda d: d.find_element(By.XPATH, "//button[contains(., 'Fixture Delivery Film')]")).click()
+    driver.find_element(By.XPATH, "//label[normalize-space()='Favourite']/input").click()
+    driver.find_element(By.CSS_SELECTOR, "input[type='number']").send_keys("8")
+    driver.find_element(By.CSS_SELECTOR, "textarea").send_keys("Local fixture note")
+    driver.find_element(By.XPATH, "//button[normalize-space()='Save personal details']").click()
+    wait.until(lambda d: "Saved on this device." in d.find_element(By.TAG_NAME, "body").text)
+    driver.refresh()
+    wait.until(lambda d: d.find_element(By.XPATH, "//button[contains(., 'Fixture Delivery Film')]")).click()
+    assert driver.find_element(By.CSS_SELECTOR, "textarea").get_attribute("value") == "Local fixture note"
+    assert driver.find_element(By.CSS_SELECTOR, "input[type='number']").get_attribute("value") == "8"
+    driver.save_full_page_screenshot(str(screen_dir / "library-detail.png"))
+    driver.find_element(By.XPATH, "//button[normalize-space()='Delete personal details']").click()
+    wait.until(lambda d: d.switch_to.alert).accept()
+    wait.until(lambda d: d.find_element(By.XPATH, "//button[contains(., 'Fixture Delivery Film')]"))
+    print("PASS FIREFOX personal library persistence and local deletion", flush=True)
     print("E2 FIREFOX SUMMARY 2/2; native prompt and provider-consent delivery not certified", flush=True)
     # CS-102: real local capture diagnostics and receipt actions. Firefox has no
     # provider consent in this fixture, so retry must fail closed without I/O.

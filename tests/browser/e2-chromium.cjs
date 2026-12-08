@@ -535,6 +535,40 @@ async function main() {
       'PASS E2-03 real capture/resolve/ledger/receipt/UI and restart/reentry',
       delivery.id,
     );
+    // Library edits use actual controls and never modify an accepted provider receipt.
+    const library = await ctx.newPage();
+    try {
+      await library.goto(url + '/options.html#library');
+      await library.getByRole('button', { name: new RegExp(titles.deliver) }).click();
+      await library.getByRole('checkbox', { name: 'Favourite', exact: true }).check();
+      await library.getByLabel('Rating (1–10, optional)').fill('8');
+      await library.getByLabel('Private note').fill('Local fixture note');
+      await library.getByRole('button', { name: 'Save personal details' }).click();
+      await library.getByText('Saved on this device.', { exact: true }).waitFor({ timeout });
+      await library.reload();
+      await library.getByRole('checkbox', { name: 'Favourites only' }).check();
+      await library.getByRole('button', { name: new RegExp(titles.deliver) }).click();
+      assert.equal(await library.getByLabel('Private note').inputValue(), 'Local fixture note');
+      assert.equal(await library.getByLabel('Rating (1–10, optional)').inputValue(), '8');
+      await library.setViewportSize({ width: 360, height: 800 });
+      await library.locator('.skip').focus();
+      await library.keyboard.press('Enter');
+      assert.equal(await library.evaluate(() => document.activeElement.id), 'settings-content');
+      assert(
+        await library.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      );
+      await library.screenshot({
+        path: path.join(screenDir, 'library-detail-narrow.png'),
+        fullPage: true,
+      });
+      library.once('dialog', (dialog) => dialog.accept());
+      await library.getByRole('button', { name: 'Delete personal details' }).click();
+      await library.getByText('No matching titles.', { exact: false }).waitFor({ timeout });
+      assert.equal(mutations(fixture, titles.deliver).length, 1);
+      console.log('PASS CHROMIUM library persistence, keyboard, narrow viewport and local deletion');
+    } finally {
+      await library.close();
+    }
     // E2-04: the destination receives a POST, but never returns its acknowledgement
     // before the actual MV3 worker is terminated. No injected ledger rows.
     await media.goto(fixture.origin + '/uncertain');
