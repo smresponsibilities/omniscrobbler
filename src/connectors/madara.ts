@@ -5,6 +5,7 @@ import {
   type CmsTemplateConfig,
 } from '../core/cms-templates';
 import {
+  hasReaderContent,
   readReadingState,
   scrollDepth,
   type DocumentLike,
@@ -33,7 +34,9 @@ export const madara: Connector = {
 
   read(): MediaState | null {
     const doc = document as unknown as DocumentLike;
-    if (!isMadaraTheme(pageGlobals(), doc)) return null;
+    if (!isMadaraTheme(pageGlobals(), doc) || !hasReaderContent(doc, location.href, true)) {
+      return null;
+    }
 
     const progress = scrollDepth(document as unknown as ScrollingDocumentLike);
 
@@ -105,6 +108,8 @@ export function madaraWithTemplate(config: CmsTemplateConfig): Connector {
 
     read() {
       const doc = document as unknown as DocumentLike;
+
+      if (!hasReaderContent(doc, location.href, true)) return null;
 
       // Try global wp_manga object first
       const wpManga = cmsGlobal<MadaraGlobal>('wp_manga');

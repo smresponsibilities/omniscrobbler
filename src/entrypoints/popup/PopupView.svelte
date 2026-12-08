@@ -87,7 +87,12 @@ const stepAvailable = $derived(Boolean(onStep) && stepLabel !== null);
 
 const sessionKindLabel = $derived.by(() => {
   if (!session) return '';
-  if (session.connectorId === 'youtube' || session.connectorId === 'generic-video') return 'Video';
+  if (
+    session.kind === 'movie' &&
+    (session.connectorId === 'youtube' || session.connectorId === 'generic-video')
+  ) {
+    return 'Video';
+  }
   return kindLabel(session.kind);
 });
 

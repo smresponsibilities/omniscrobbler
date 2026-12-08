@@ -99,6 +99,20 @@ describe('tracker: scrobble decisions', () => {
     expect(next.session?.watchedSeconds).toBe(0);
   });
 
+  it('never reuses a completed tracker occurrence on explicit replay', async () => {
+    await trackHeartbeat(beat({ progress: 0.65 }), 1);
+    const first = await trackHeartbeat(beat({ progress: 0.85 }), 1);
+    expect(first?.id).toBeTruthy();
+    const arbitration = { occurrenceId: first!.id, explicitReplay: true };
+    await trackHeartbeat(beat({ progress: 0.05 }), 1, undefined, undefined, arbitration);
+    let replay = null;
+    for (const progress of [0.2, 0.4, 0.6, 0.8, 0.9]) {
+      replay = (await trackHeartbeat(beat({ progress }), 1)) ?? replay;
+    }
+    expect(replay?.id).toBeTruthy();
+    expect(replay?.id).not.toBe(first?.id);
+  });
+
   it('scrobbles when the player reaches the end', async () => {
     const states = await run([beat({ progress: 0.79 }), beat({ progress: 1 })]);
     expect(states).toHaveLength(1);

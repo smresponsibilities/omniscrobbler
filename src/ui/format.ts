@@ -79,7 +79,12 @@ export function coverStamp(state: CoverState): string {
     return state.chapter === undefined ? kindLabel(state.kind) : `Ch ${state.chapter}`;
   }
   if (state.episode !== undefined) return `Ep ${state.episode}`;
-  if (state.connectorId === 'youtube' || state.connectorId === 'generic-video') return 'Video';
+  if (
+    state.kind === 'movie' &&
+    (state.connectorId === 'youtube' || state.connectorId === 'generic-video')
+  ) {
+    return 'Video';
+  }
   return state.kind === 'movie' ? 'Film' : kindLabel(state.kind);
 }
 

@@ -191,6 +191,7 @@ export async function trackHeartbeat(
       }
     }
     if (previous && state.capturedAt < previous.lastSeenAt) return;
+    let replayedOccurrence: string | undefined;
     // Only an explicit replay of completed video can reset its observed coverage.
     if (
       previous?.scrobbled &&
@@ -201,6 +202,7 @@ export async function trackHeartbeat(
       !state.paused &&
       state.progress <= 0.1
     ) {
+      replayedOccurrence = previous.occurrenceId;
       previous = undefined;
     }
     if (!previous && state.paused) {
@@ -219,7 +221,9 @@ export async function trackHeartbeat(
     const occurrenceId =
       previous && (continuing || next.event)
         ? (previous.occurrenceId ?? generateOccurrenceId(previous.startedAt))
-        : (arbitration?.occurrenceId ?? generateOccurrenceId(state.capturedAt));
+        : arbitration?.occurrenceId && arbitration.occurrenceId !== replayedOccurrence
+          ? arbitration.occurrenceId
+          : generateOccurrenceId(state.capturedAt);
     if (next.session) {
       next.session.occurrenceId = continuing
         ? occurrenceId

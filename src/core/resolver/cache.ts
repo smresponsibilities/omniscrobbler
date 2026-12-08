@@ -46,7 +46,13 @@ export async function readCache(
     const cache = (raw as Cache | undefined) ?? {};
     const entry = cache[key];
     if (!entry) return cache;
-    if (entry.media.kind !== state.kind || now - entry.cachedAt >= CACHE_TTL_MS) {
+    if (
+      entry.media.kind !== state.kind ||
+      (state.year !== undefined &&
+        entry.media.year !== undefined &&
+        state.year !== entry.media.year) ||
+      now - entry.cachedAt >= CACHE_TTL_MS
+    ) {
       const next = { ...cache };
       delete next[key];
       return next;

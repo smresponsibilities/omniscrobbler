@@ -63,6 +63,23 @@ function backend(id: string, rows: ResolvedMedia[], kind: MediaKind = 'anime') {
 beforeEach(() => store.clear());
 
 describe('DEF-015 resolver identity and precedence', () => {
+  it('holds equally plausible same-title works for user review rather than choosing the first', async () => {
+    const a = backend('anilist', [
+      result({ anilist: 21 }),
+      result({ anilist: 99 }, { year: 2024 }),
+    ]);
+    const resolved = await resolveEvent(event(), { candidates: [a.adapter] });
+    expect(resolved.resolved).toBeUndefined();
+    expect(resolved.needsConfirmation).toBe(true);
+  });
+
+  it('does not reuse a cached resolution with a conflicting known year', async () => {
+    const first = event();
+    await writeCache(first.state, result({ anilist: 21 }));
+    const next = { ...first.state, year: 2024 };
+    expect(await readCache(next)).toBeUndefined();
+  });
+
   it('merges independently confirmed AniList and MAL IDs', async () => {
     const a = backend('anilist', [result({ anilist: 21 })]);
     const b = backend('mal', [result({ mal: 42 })]);
