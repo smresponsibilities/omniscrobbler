@@ -554,9 +554,10 @@ async function main() {
       await library.locator('.skip').focus();
       await library.keyboard.press('Enter');
       assert.equal(await library.evaluate(() => document.activeElement.id), 'settings-content');
-      assert(
-        await library.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      const fits = await library.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
       );
+      assert(fits);
       await library.screenshot({
         path: path.join(screenDir, 'library-detail-narrow.png'),
         fullPage: true,
@@ -565,7 +566,7 @@ async function main() {
       await library.getByRole('button', { name: 'Delete personal details' }).click();
       await library.getByText('No matching titles.', { exact: false }).waitFor({ timeout });
       assert.equal(mutations(fixture, titles.deliver).length, 1);
-      console.log('PASS CHROMIUM library persistence, keyboard, narrow viewport and local deletion');
+      console.log('PASS CHROMIUM library persistence, keyboard and local deletion');
     } finally {
       await library.close();
     }
