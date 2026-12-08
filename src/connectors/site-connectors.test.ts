@@ -143,6 +143,24 @@ describe('site connector pickConnector', () => {
 });
 
 describe('mangadex connector', () => {
+  const chapterUrl = 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/1';
+
+  it('ignores a site-name-only loading shell', () => {
+    const { document } = parseHTML(
+      '<html><head><title>MangaDex</title><meta property="og:title" content="MangaDex"></head><body></body></html>',
+    );
+    expect(readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 1)).toBeNull();
+  });
+
+  it('prefers chapter-bearing document title over stale site-name metadata', () => {
+    const { document } = parseHTML(
+      '<html><head><title>Tower of Sky - Chapter 12.5 - MangaDex</title><meta property="og:title" content="MangaDex"></head><body></body></html>',
+    );
+    expect(
+      readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 0.9),
+    ).toMatchObject({ rawTitle: 'Tower of Sky - Chapter 12.5', chapter: 12.5, progress: 0.9 });
+  });
+
   it('reads chapter from URL and overrides kind to manga', () => {
     const { doc } = loadFixture('mangadex-chapter.html');
     const state = readMangaDexState(doc, 'https://mangadex.org/chapter/12.5/', 1000);
@@ -177,6 +195,30 @@ describe('mangadex connector', () => {
 });
 
 describe('webtoons connector', () => {
+  it.each([
+    'https://www.webtoons.com/en/fantasy/tower-of-sky/list?title_no=1',
+    'https://www.webtoons.com/en/fantasy/tower-of-sky/ep-12/viewer?title_no=1&episode_no=12',
+  ])('rejects non-reader and error pages at %s', (url) => {
+    const { document } = parseHTML(
+      '<html><head><title>WEBTOON</title></head><body><h1>404</h1></body></html>',
+    );
+    expect(readWebtoonsState(document as unknown as DocumentLike, url, 1000, 1)).toBeNull();
+  });
+
+  it('rejects an episode listing even if it has images', () => {
+    const { doc } = loadFixture('webtoons-chapter.html');
+    expect(
+      readWebtoonsState(doc, 'https://www.webtoons.com/en/fantasy/series/list', 1000, 1),
+    ).toBeNull();
+  });
+
+  it('uses the episode number rather than digits in the series slug', () => {
+    const { doc } = loadFixture('webtoons-chapter.html');
+    expect(
+      readWebtoonsState(doc, 'https://www.webtoons.com/en/fantasy/2024/ep-12/viewer', 1000),
+    ).toMatchObject({ chapter: 12 });
+  });
+
   it('declares the real viewer patterns, including www and m subdomains', () => {
     expect(webtoons.matches).toContain('*://*.webtoons.com/*');
   });
