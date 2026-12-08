@@ -166,6 +166,13 @@ describe('DEF-025 reading metadata boundary', () => {
     },
   );
 
+  it('does not mistake a numeric book ID or an unnumbered special for a chapter', () => {
+    const { doc } = loadFixture('paginated-reader.html');
+    expect(
+      readReadingState(doc, 'https://reader.example/book/999/chapter/special', 1000, 1)?.chapter,
+    ).toBeUndefined();
+  });
+
   it('does not infer a chapter number from an opaque document UUID', () => {
     const { doc } = loadFixture('paginated-reader.html');
     const result = readReadingState(

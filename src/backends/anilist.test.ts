@@ -268,6 +268,15 @@ describe('scrobble', () => {
     expect(store.has('backends:anilist')).toBe(false);
   });
 
+  it.each([0, 12.5])('does not invent an integer chapter for special unit %s', async (unit) => {
+    const deps = makeDeps([]);
+    const anilist = await connected(deps);
+    await expect(anilist.scrobble(mangaEvent(300, unit))).rejects.toThrow(
+      'requires a real episode or chapter',
+    );
+    expect(deps.calls).toHaveLength(0);
+  });
+
   it('CS-031: reading chapter 5 raises AniList progress to 5', async () => {
     const deps = makeDeps([
       jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),

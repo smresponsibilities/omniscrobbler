@@ -65,7 +65,13 @@ export function readReadingState(
   }
   // An opaque UUID is not a chapter number; use a real numeric chapter marker or heading.
   const opaque = /(?:^|\/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/|$)/i;
-  const chapter = (opaque.test(path) ? null : parseChapter(path)) ?? parseChapter(rawTitle);
+  const explicitPath =
+    /(?:^|[/_-])(?:chapter|ch|episode|ep)[/_.-]*(\d+(?:\.\d+)?)(?=$|[/_-])/i.exec(path);
+  const explicitTitle = CHAPTER_PATTERNS.slice(0, 3)
+    .map((pattern) => pattern.exec(rawTitle))
+    .find(Boolean);
+  const number = Number((opaque.test(path) ? undefined : explicitPath?.[1]) ?? explicitTitle?.[1]);
+  const chapter = Number.isFinite(number) && number > 0 ? { chapter: number } : null;
 
   return {
     connectorId: 'generic-reading',

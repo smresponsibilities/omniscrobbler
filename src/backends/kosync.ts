@@ -10,7 +10,7 @@ export const DEFAULT_KOSYNC_URL = 'https://sync.koreader.rocks';
 
 export type DocumentMappings = Record<
   string,
-  { digest: string; positions: Record<string, string> }
+  { digest: string; positions: Record<string, string>; percentages?: Record<string, number> }
 >;
 
 export function parseDocumentMappings(raw: string): DocumentMappings {
@@ -26,7 +26,7 @@ export function parseDocumentMappings(raw: string): DocumentMappings {
     source.hash = '';
     if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate))
       throw new Error('Invalid document mapping.');
-    const { digest, positions } = candidate as Partial<DocumentMappings[string]>;
+    const { digest, positions, percentages } = candidate as Partial<DocumentMappings[string]>;
     if (typeof digest !== 'string' || !/^[a-f0-9]{32}$/i.test(digest))
       throw new Error('Each document requires a real 32-character MD5 digest.');
     if (!positions || typeof positions !== 'object' || Array.isArray(positions))
@@ -35,7 +35,20 @@ export function parseDocumentMappings(raw: string): DocumentMappings {
       if (!/^(chapter|volume):\d+(\.\d+)?$/.test(key) || typeof value !== 'string' || !value.trim())
         throw new Error('Map a chapter or volume to a nonempty native reading position.');
     }
-    entries.push([source.href, { digest: digest.toLowerCase(), positions }]);
+    if (percentages !== undefined) {
+      if (!percentages || typeof percentages !== 'object' || Array.isArray(percentages)) {
+        throw new Error('Document percentages must be a JSON object.');
+      }
+      for (const [key, value] of Object.entries(percentages)) {
+        if (!Object.hasOwn(positions, key) || !Number.isFinite(value) || value < 0 || value > 1) {
+          throw new Error('Each mapped document percentage must be between 0 and 1.');
+        }
+      }
+    }
+    entries.push([
+      source.href,
+      { digest: digest.toLowerCase(), positions, ...(percentages ? { percentages } : {}) },
+    ]);
   }
   if (new Set(entries.map(([url]) => url)).size !== entries.length)
     throw new Error('Duplicate canonical document mapping.');
@@ -100,8 +113,17 @@ export function createKOSync(
             ? `chapter:${event.state.chapter}`
             : `volume:${event.state.volume}`;
         const position = mapping?.positions[key];
+        const percentage = mapping?.percentages?.[key];
         if (!mapping || !/^[a-f0-9]{32}$/i.test(mapping.digest) || !position)
           throw new HttpError(400, 'KOSync requires a mapped document digest and native position');
+        if (
+          typeof percentage !== 'number' ||
+          !Number.isFinite(percentage) ||
+          percentage < 0 ||
+          percentage > 1
+        ) {
+          throw new HttpError(400, 'KOSync requires explicit whole-document progress for this unit');
+        }
         if (!/^[a-f0-9]{32}$/i.test(cfg.userkey))
           throw new HttpError(400, 'KOSync requires an MD5 authentication key');
         const headers = {
@@ -135,7 +157,7 @@ export function createKOSync(
               !Number.isFinite(entry.percentage)
             )
               throw new BeforeMediaMutationError(new Error('Invalid KOSync progress'));
-            if (entry.percentage >= event.state.progress) return;
+            if (entry.percentage >= percentage) return;
           }
         }
         const response = await doFetch(`${baseUrl}/syncs/progress`, {
@@ -144,7 +166,7 @@ export function createKOSync(
           body: JSON.stringify({
             document: mapping.digest,
             progress: position,
-            percentage: Number(event.state.progress.toFixed(4)),
+            percentage: Number(percentage.toFixed(4)),
             device: 'omniscrobbler',
             device_id: 'omniscrobbler-web',
           }),
