@@ -252,12 +252,46 @@ describe('CS-098 ledger behavioral contract', () => {
       trackHeartbeat({ ...b.state, progress: 0.2 }, 22),
     ]);
     expect((await queuedEvents()).map((row) => row.id)).toEqual([b.id]);
-    expect(await rows('events')).toHaveLength(2);
+    expect(await rows('events')).toHaveLength(4);
     expect(await rows('sessions')).toHaveLength(2);
     expect(await rows('queue')).toEqual([
       expect.objectContaining({ eventId: b.id, backendId: 'trakt' }),
     ]);
   });
+
+  it.each(['movie', 'show', 'anime', 'manga', 'novel'] as const)(
+    'records %s on start and promotes the same occurrence only after consumption',
+    async (kind) => {
+      const reading = kind === 'manga' || kind === 'novel';
+      const state = {
+        ...event('Start fixture').state,
+        kind,
+        progress: 0,
+        duration: reading ? undefined : 100,
+        ...(reading ? { chapter: 1 } : {}),
+      };
+      const started = await trackHeartbeat(state, 33);
+      expect(started?.startedOnly).toBe(true);
+      expect(await queuedEvents()).toEqual([]);
+      expect(
+        await enqueue({ ...started!, status: 'queued', destinationIds: ['trakt'] }),
+      ).toBeUndefined();
+      let completed;
+      const samples = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
+      for (const [index, progress] of samples.entries()) {
+        const captured = await trackHeartbeat(
+          { ...state, capturedAt: NOW + (index + 1) * 10_000, progress },
+          33,
+        );
+        if (captured) completed = captured;
+      }
+      expect(completed?.id).toBe(started?.id);
+      expect(await rows('events')).toEqual([
+        expect.objectContaining({ id: started?.id, startedOnly: false, resolutionPending: true }),
+      ]);
+      expect(await queuedEvents()).toEqual([]);
+    },
+  );
 
   it('revision hint refreshes logical history subscribers without a legacy history write', async () => {
     const notify = vi.fn();

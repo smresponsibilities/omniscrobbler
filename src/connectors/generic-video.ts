@@ -99,6 +99,7 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
   if (visible.length === 0) return null;
   visible.sort((a, b) => rectArea(b) - rectArea(a));
   const largest = visible[0];
+  if (!largest) return null;
   const comparable = visible.filter((v) => rectArea(v) >= rectArea(largest) * 0.8);
   const video =
     comparable.find(

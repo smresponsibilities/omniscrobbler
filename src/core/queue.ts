@@ -125,6 +125,7 @@ export async function enqueue(
   requireConfirmation = false,
   requirePending = false,
 ): Promise<ScrobbleEvent | undefined> {
+  if (event.startedOnly) return undefined;
   const windowMs = delayMs ?? (await getUndoWindowMs());
   const undoUntil =
     event.undoUntil ?? event.nextAttemptAt ?? (windowMs > 0 ? Date.now() + windowMs : undefined);
@@ -970,6 +971,7 @@ export async function retryEvent(
       const row = prior.event;
       if (
         !row ||
+        row.startedOnly ||
         isCancelledEvent(row) ||
         row.status === 'needs-confirmation' ||
         prior.jobs.length ||

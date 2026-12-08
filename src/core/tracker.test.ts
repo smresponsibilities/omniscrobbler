@@ -196,10 +196,11 @@ describe('tracker: scrobble decisions', () => {
     expect(states).toHaveLength(1);
   });
 
-  it('does not start a session from a paused or zero-progress heartbeat', async () => {
+  it('does not start from a paused heartbeat but accepts active playback at zero', async () => {
     expect(await trackHeartbeat(beat({ paused: true, progress: 0.9 }))).toBeNull();
-    expect(await trackHeartbeat(beat({ progress: 0 }))).toBeNull();
     expect(store.get('sessions') ?? {}).toEqual({});
+    expect(await trackHeartbeat(beat({ progress: 0 }))).toBeNull();
+    expect(Object.keys(store.get('sessions') ?? {})).toHaveLength(1);
     await trackHeartbeat(beat({ progress: 0.65 }));
     const event = await trackHeartbeat(beat({ progress: 0.85 }));
     expect(event?.state.progress).toBe(0.85);

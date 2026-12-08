@@ -233,9 +233,18 @@ export async function trackHeartbeat(
       next.session.tabId = tabId;
     }
     if (usesLedger()) {
+      const started =
+        next.session && !continuing && !next.session.cancelled && !next.session.scrobbled
+          ? {
+              ...makeEvent(next.session, state),
+              id: occurrenceId,
+              startedOnly: true,
+              resolutionPending: false,
+            }
+          : undefined;
       const event = next.event
         ? { ...next.event, id: occurrenceId, resolutionPending: true }
-        : undefined;
+        : started;
       if (next.session) sessions[key] = next.session;
       else delete sessions[key];
       const ledger = await applicationLedger();
@@ -275,6 +284,7 @@ export async function trackHeartbeat(
 export async function cancelTracking(state: MediaState, tabId: number): Promise<boolean> {
   let accepted = false;
   let completed: string | undefined;
+  let started: string | undefined;
   await migrateSessions();
   await withStorageLock('sessions', async () => {
     const key = sessionKey(state, tabId);
@@ -290,6 +300,7 @@ export async function cancelTracking(state: MediaState, tabId: number): Promise<
         return null;
       }
       const session = previous ?? freshSession(state);
+      started = previous?.occurrenceId;
       return {
         sessions: {
           ...current,
@@ -314,7 +325,12 @@ export async function cancelTracking(state: MediaState, tabId: number): Promise<
       }
     }
   });
-  return completed ? cancelEvent(completed) : accepted;
+  if (completed) return cancelEvent(completed);
+  if (accepted && started && usesLedger()) {
+    const row = await (await applicationLedger()).getEvent(started);
+    if (row?.startedOnly) await cancelEvent(started);
+  }
+  return accepted;
 }
 
 function observedPlayback(
@@ -384,7 +400,7 @@ export function step(
   const continuing = previous !== undefined && sameIdentity(previous, state);
   // A session opens only on active playback; a paused or idle beat also closes out a
   // title change instead of opening the new identity half-watched.
-  if (!continuing && (state.paused || state.progress <= 0)) {
+  if (!continuing && state.paused) {
     return { session: null, event: null };
   }
 

@@ -53,6 +53,8 @@ export interface ScrobbleEvent {
   corrected?: boolean;
   /** True only for a captured occurrence awaiting the resolver, not historical local-only rows. */
   resolutionPending?: boolean;
+  /** Local playback/reading start, not a completed item or delivery request. */
+  startedOnly?: boolean;
 }
 
 /** Canonical identity of the title, after resolution. */

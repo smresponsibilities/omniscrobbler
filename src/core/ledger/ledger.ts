@@ -365,6 +365,7 @@ export class Ledger {
     return this.mutate(event.id, (prior) => {
       if (
         !prior.event ||
+        prior.event.startedOnly ||
         cancelled(prior.event) ||
         prior.event.status === 'sent' ||
         prior.jobs.length ||
@@ -837,10 +838,26 @@ export class Ledger {
               return;
             }
             const event = next.event;
-            if (!validEvent(event) || event.status !== 'pending' || !event.resolutionPending)
+            if (
+              !validEvent(event) ||
+              event.status !== 'pending' ||
+              (event.startedOnly ? event.resolutionPending : !event.resolutionPending)
+            ) {
               throw new Error('Invalid capture');
-            readRequest(tx, events.get(event.id), (existing) => {
+            }
+            readRequest(tx, events.get(event.id), (existing: ScrobbleEvent | undefined) => {
               if (existing) {
+                if (
+                  !event.startedOnly &&
+                  existing.startedOnly &&
+                  existing.status === 'pending' &&
+                  !existing.resolutionPending &&
+                  Object.keys(existing.delivered).length === 0
+                ) {
+                  events.put({ ...event, createdAt: existing.createdAt, startedOnly: false });
+                  commit();
+                  return;
+                }
                 finish(null);
                 return;
               }

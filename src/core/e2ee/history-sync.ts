@@ -56,6 +56,7 @@ export async function syncHistory(
   );
   const local: Operation[] = [];
   for (const value of await ledger.historySnapshot(5000)) {
+    if (value.startedOnly) continue; // Append-only sync cannot promote an incomplete row later.
     const row = portable(value);
     if (known.has(row.id)) continue;
     known.add(row.id);
