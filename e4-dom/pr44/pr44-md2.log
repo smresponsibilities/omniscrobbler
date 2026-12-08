@@ -1,0 +1,141 @@
+﻿BEFORE_LEDGER [
+ {
+  "id": "01a2564b",
+  "title": "Big buck bunny 720p 5mb",
+  "url": "https://commons.wikimedia.org/wiki/File:Big_buck_bunny_720p_5mb.webm",
+  "connector": "generic-video",
+  "status": "pending"
+ },
+ {
+  "id": "01a2564c",
+  "title": "Big buck bunny 720p 5mb",
+  "url": "https://commons.wikimedia.org/wiki/File:Big_buck_bunny_720p_5mb.webm",
+  "connector": "generic-video",
+  "status": "pending"
+ },
+ {
+  "id": "01a25663",
+  "title": "MangaDex",
+  "url": "https://mangadex.org/chapter/c7d4144d-c9bd-45fb-88c2-fba5e31c6ea1",
+  "connector": "mangadex",
+  "status": "pending"
+ },
+ {
+  "id": "01a25669",
+  "title": "Art - Black Apron - Max Level Archmaid",
+  "url": "https://www.royalroad.com/fiction/201243/black-apron-max-level-archmaid/chapter/4259603/ar",
+  "connector": "royal-road",
+  "status": "pending"
+ },
+ {
+  "id": "01a2566c",
+  "title": "Page not found :: WEBTOON",
+  "url": "https://www.webtoons.com/en/dailyList",
+  "connector": "webtoons",
+  "status": "pending"
+ },
+ {
+  "id": "01a25675",
+  "title": "Â¡Ups! No podemos encontrar esta pÃ¡gina. :: WEBTOON",
+  "url": "https://www.webtoons.com/en/romance/lore-olympus/episode-1/prologue/viewer?title_no=1720&e",
+  "connector": "webtoons",
+  "status": "pending"
+ }
+]
+MD_TITLE MangaDex
+MD_SERIES /title/2490ecf4-0eee-4349-8752-de63262d50e4/haru-no-umebi
+MD_CHAPTER /chapter/88c830d7-2892-45a5-9e8c-b26ce590d605
+MD_READER https://mangadex.org/chapter/88c830d7-2892-45a5-9e8c-b26ce590d605
+MD_TOAST {"state":null,"title":null}
+MD_HTML_SAVED 88337
+AFTER_GENUINE_LEDGER [
+ {
+  "id": "01a2564b",
+  "title": "Big buck bunny 720p 5mb",
+  "url": "https://commons.wikimedia.org/wiki/File:Big_buck_bunny_720p_5mb.webm",
+  "connector": "generic-video",
+  "status": "pending"
+ },
+ {
+  "id": "01a2564c",
+  "title": "Big buck bunny 720p 5mb",
+  "url": "https://commons.wikimedia.org/wiki/File:Big_buck_bunny_720p_5mb.webm",
+  "connector": "generic-video",
+  "status": "pending"
+ },
+ {
+  "id": "01a25663",
+  "title": "MangaDex",
+  "url": "https://mangadex.org/chapter/c7d4144d-c9bd-45fb-88c2-fba5e31c6ea1",
+  "connector": "mangadex",
+  "status": "pending"
+ },
+ {
+  "id": "01a25669",
+  "title": "Art - Black Apron - Max Level Archmaid",
+  "url": "https://www.royalroad.com/fiction/201243/black-apron-max-level-archmaid/chapter/4259603/ar",
+  "connector": "royal-road",
+  "status": "pending"
+ },
+ {
+  "id": "01a2566c",
+  "title": "Page not found :: WEBTOON",
+  "url": "https://www.webtoons.com/en/dailyList",
+  "connector": "webtoons",
+  "status": "pending"
+ },
+ {
+  "id": "01a25675",
+  "title": "Â¡Ups! No podemos encontrar esta pÃ¡gina. :: WEBTOON",
+  "url": "https://www.webtoons.com/en/romance/lore-olympus/episode-1/prologue/viewer?title_no=1720&e",
+  "connector": "webtoons",
+  "status": "pending"
+ }
+]
+BAD_TITLE Loading... - MangaDex
+AFTER_BROKEN_LEDGER [
+ {
+  "id": "01a2564b",
+  "title": "Big buck bunny 720p 5mb",
+  "url": "https://commons.wikimedia.org/wiki/File:Big_buck_bunny_720p_5mb.webm",
+  "connector": "generic-video",
+  "status": "pending"
+ },
+ {
+  "id": "01a2564c",
+  "title": "Big buck bunny 720p 5mb",
+  "url": "https://commons.wikimedia.org/wiki/File:Big_buck_bunny_720p_5mb.webm",
+  "connector": "generic-video",
+  "status": "pending"
+ },
+ {
+  "id": "01a25663",
+  "title": "MangaDex",
+  "url": "https://mangadex.org/chapter/c7d4144d-c9bd-45fb-88c2-fba5e31c6ea1",
+  "connector": "mangadex",
+  "status": "pending"
+ },
+ {
+  "id": "01a25669",
+  "title": "Art - Black Apron - Max Level Archmaid",
+  "url": "https://www.royalroad.com/fiction/201243/black-apron-max-level-archmaid/chapter/4259603/ar",
+  "connector": "royal-road",
+  "status": "pending"
+ },
+ {
+  "id": "01a2566c",
+  "title": "Page not found :: WEBTOON",
+  "url": "https://www.webtoons.com/en/dailyList",
+  "connector": "webtoons",
+  "status": "pending"
+ },
+ {
+  "id": "01a25675",
+  "title": "Â¡Ups! No podemos encontrar esta pÃ¡gina. :: WEBTOON",
+  "url": "https://www.webtoons.com/en/romance/lore-olympus/episode-1/prologue/viewer?title_no=1720&e",
+  "connector": "webtoons",
+  "status": "pending"
+ }
+]
+BROKEN_DELTA 0
+

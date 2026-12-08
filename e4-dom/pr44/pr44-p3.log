@@ -1,0 +1,174 @@
+﻿REG_COUNT 190
+CAT Manga & Manhwa {
+ "rows": [
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  }
+ ],
+ "buttons": [
+  "Manage tracked sites (190)",
+  "Add site",
+  "All",
+  "Video Platforms",
+  "Movies & TV",
+  "Anime",
+  "Manga & Manhwa",
+  "Webtoons",
+  "Books & Web Novels",
+  "Manga & Manhwa 21/21 enabled",
+  "All enabled",
+  "Show more (9 remaining)"
+ ]
+}
+CAT Books & Web Novels {
+ "rows": [
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  },
+  {
+   "name": "",
+   "pattern": "",
+   "checked": true
+  }
+ ],
+ "buttons": [
+  "Manage tracked sites (190)",
+  "Add site",
+  "All",
+  "Video Platforms",
+  "Movies & TV",
+  "Anime",
+  "Manga & Manhwa",
+  "Webtoons",
+  "Books & Web Novels",
+  "Books & Web Novels 41/41 enabled",
+  "All enabled",
+  "Show more (29 remaining)"
+ ]
+}
+SEARCH_DEX []
+SHOW_MORE 12 -> 24
+MANAGED {
+ "rows": [
+  "abc.com never read Revoke",
+  "abema.tv never read Revoke",
+  "acorn.tv never read Revoke",
+  "alphapolis.co.jp never read Revoke",
+  "amazon.com never read Revoke",
+  "amcplus.com never read Revoke"
+ ],
+ "buttons": [
+  "Hide tracked sites (190)",
+  "Revoke"
+ ]
+}
+

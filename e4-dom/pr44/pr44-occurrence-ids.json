@@ -1,0 +1,103 @@
+﻿[
+  {
+    "occurrenceId": "01a2564b-b6d1-744c-bd84-7393d4fb510a",
+    "title": "Big buck bunny 720p 5mb",
+    "url": "https://commons.wikimedia.org/wiki/File:Big_buck_bunny_720p_5mb.webm",
+    "connector": "generic-video",
+    "kind": "movie",
+    "status": "pending",
+    "chapter": null,
+    "capturedAt": 1796744138989
+  },
+  {
+    "occurrenceId": "01a2564c-42ca-7eaa-8efc-ffc9f72f6699",
+    "title": "Big buck bunny 720p 5mb",
+    "url": "https://commons.wikimedia.org/wiki/File:Big_buck_bunny_720p_5mb.webm",
+    "connector": "generic-video",
+    "kind": "movie",
+    "status": "pending",
+    "chapter": null,
+    "capturedAt": 1796744178127
+  },
+  {
+    "occurrenceId": "01a25663-6a9d-7b8a-b82b-a06168cb0e94",
+    "title": "MangaDex",
+    "url": "https://mangadex.org/chapter/c7d4144d-c9bd-45fb-88c2-fba5e31c6ea1",
+    "connector": "mangadex",
+    "kind": "manga",
+    "status": "pending",
+    "chapter": null,
+    "capturedAt": 1796745699867
+  },
+  {
+    "occurrenceId": "01a25669-f401-7f1a-8e9b-0467cd08cfd0",
+    "title": "Art - Black Apron - Max Level Archmaid",
+    "url": "https://www.royalroad.com/fiction/201243/black-apron-max-level-archmaid/chapter/4259603/art",
+    "connector": "royal-road",
+    "kind": "novel",
+    "status": "pending",
+    "chapter": null,
+    "capturedAt": 1796746121433
+  },
+  {
+    "occurrenceId": "01a2566c-5e35-7fe3-adfd-4d2aa166e10a",
+    "title": "Page not found :: WEBTOON",
+    "url": "https://www.webtoons.com/en/dailyList",
+    "connector": "webtoons",
+    "kind": "manga",
+    "status": "pending",
+    "chapter": null,
+    "capturedAt": 1796746282319
+  },
+  {
+    "occurrenceId": "01a25675-43a8-7402-8c5e-7b1c2968d5da",
+    "title": "Â¡Ups! No podemos encontrar esta pÃ¡gina. :: WEBTOON",
+    "url": "https://www.webtoons.com/en/romance/lore-olympus/episode-1/prologue/viewer?title_no=1720&episode_no=1",
+    "connector": "webtoons",
+    "kind": "manga",
+    "status": "pending",
+    "chapter": 1,
+    "capturedAt": 1796746865336
+  },
+  {
+    "occurrenceId": "01a256c6-9b84-7a47-b2c8-ee069aa9bf4c",
+    "title": "1 | Chapter 35 - Salaryman Z",
+    "url": "https://mangadex.org/chapter/60fc7272-7869-4f6e-b1a6-3bcc3681c74b",
+    "connector": "mangadex",
+    "kind": "manga",
+    "status": "pending",
+    "chapter": 35,
+    "capturedAt": 1796752196252
+  },
+  {
+    "occurrenceId": "01a256ca-bff1-71f9-8f9b-3c0eadc10db5",
+    "title": "What Happened To \"Me At The Zoo\" Guy..!?ðŸ˜³ (Where's Now?)",
+    "url": "https://www.youtube.com/watch?v=K4Ud6lSg8JY",
+    "connector": "youtube",
+    "kind": "movie",
+    "status": "pending",
+    "chapter": null,
+    "capturedAt": 1796752504680
+  },
+  {
+    "occurrenceId": "01a256cd-0521-740f-bdac-399a601194a1",
+    "title": "Me at the zoo",
+    "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+    "connector": "youtube",
+    "kind": "movie",
+    "status": "pending",
+    "chapter": null,
+    "capturedAt": 1796752622366
+  },
+  {
+    "occurrenceId": "01a256cd-9613-7c7c-8c08-ebdf5ba1438d",
+    "title": "Me at the zoo",
+    "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+    "connector": "youtube",
+    "kind": "movie",
+    "status": "pending",
+    "chapter": null,
+    "capturedAt": 1796752653598
+  }
+]
+

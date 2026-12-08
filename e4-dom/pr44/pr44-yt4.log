@@ -1,0 +1,45 @@
+﻿RUN1 uninterrupted
+YT {"t":3,"dur":19,"ended":false,"paused":false}
+YT {"t":6,"dur":19,"ended":false,"paused":false}
+YT {"t":9,"dur":19,"ended":false,"paused":false}
+YT {"t":12,"dur":19,"ended":false,"paused":false}
+YT {"t":15,"dur":19,"ended":false,"paused":false}
+YT {"t":19,"dur":19,"ended":false,"paused":false}
+YT_TOAST {"state":"scrobbling","title":"Me at the zoo"}
+LEDGER1 [
+ {
+  "id": "01a256ca",
+  "title": "What Happened To \"Me At The Zoo\" Guy..!?ðŸ˜³ (Where's Now?)",
+  "status": "pending"
+ },
+ {
+  "id": "01a256cd",
+  "title": "Me at the zoo",
+  "status": "pending"
+ }
+]
+RUN2 deliberate replay
+YT {"t":11,"dur":19,"ended":false,"paused":true}
+RESUME 1
+YT {"t":14,"dur":19,"ended":false,"paused":false}
+YT {"t":17,"dur":19,"ended":false,"paused":false}
+YT {"t":19,"dur":19,"ended":true,"paused":true}
+YT_TOAST {"state":"scrobbling","title":"Me at the zoo"}
+LEDGER2 [
+ {
+  "id": "01a256ca",
+  "title": "What Happened To \"Me At The Zoo\" Guy..!?ðŸ˜³ (Where's Now?)",
+  "status": "pending"
+ },
+ {
+  "id": "01a256cd",
+  "title": "Me at the zoo",
+  "status": "pending"
+ },
+ {
+  "id": "01a256cd",
+  "title": "Me at the zoo",
+  "status": "pending"
+ }
+]
+

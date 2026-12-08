@@ -1,0 +1,17 @@
+﻿LIST_TITLE CHASE | LINE WEBTOON
+EPISODE_HREFS []
+WT_ERR_TITLE Connect Error :: LINE WEBTOON
+WT_ERROR_TOAST {"state":null,"eyebrow":null,"title":null}
+WT_LEDGER [
+ {
+  "id": "01a2566c",
+  "title": "Page not found :: WEBTOON",
+  "url": "https://www.webtoons.com/en/dailyList"
+ },
+ {
+  "id": "01a25675",
+  "title": "Â¡Ups! No podemos encontrar esta pÃ¡gina. :: WEBTOON",
+  "url": "https://www.webtoons.com/en/romance/lore-olympus/episode-1/prologue/viewer?title"
+ }
+]
+
