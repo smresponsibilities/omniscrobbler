@@ -17,6 +17,9 @@ feature works with zero accounts connected.**
   generic webhook endpoint (which covers self-hosted trackers such as Yamtrack, Watcharr, and
   MediaTracker).
 
+See [site compatibility and verification](docs/SITE_COMPATIBILITY.md) for the catalog,
+adapter limitations, and distinction between tracking start and completed history.
+
 ## Webhook payload
 
 The generic webhook backend POSTs the queued `ScrobbleEvent` as JSON, including its `id` so the

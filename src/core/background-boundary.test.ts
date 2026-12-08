@@ -157,10 +157,10 @@ describe('DEF-016 background message and permission boundary', () => {
   it('allows tracking cancellation only for the active authorized media route', async () => {
     expect(await receive({ type: 'cancel-tracking', state }, sender)).toBe(true);
     expect(
-      await receive({ type: 'cancel-tracking', state }, {
-        ...sender,
-        tab: { ...sender.tab, url: 'https://example.com/other' },
-      }),
+      await receive(
+        { type: 'cancel-tracking', state },
+        { ...sender, tab: { ...sender.tab, url: 'https://example.com/other' } },
+      ),
     ).toBeUndefined();
     allowed.mockResolvedValueOnce(false);
     expect(await receive({ type: 'cancel-tracking', state }, sender)).toBe(false);
