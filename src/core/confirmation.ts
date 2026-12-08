@@ -50,7 +50,12 @@ export async function listPending(): Promise<ScrobbleEvent[]> {
  * One-tap confirm: remember the mapping forever, flip the event back to queued so it is
  * delivered like any other, and keep history consistent.
  */
-export async function confirmChoice(event: ScrobbleEvent, choice: ResolvedMedia): Promise<void> {
+export async function confirmChoice(
+  event: ScrobbleEvent,
+  choice: ResolvedMedia,
+  remember = true,
+): Promise<void> {
+  if (choice.kind !== event.state.kind) throw new Error('Media type does not match this record');
   const alias: ResolvedMedia = { ...choice, confidence: 1, source: 'user' };
   const destinations = usesLedger()
     ? (await connectedBackends())
@@ -78,14 +83,14 @@ export async function confirmChoice(event: ScrobbleEvent, choice: ResolvedMedia)
           }
         : null,
     );
-    if (saved) {
+    if (saved && remember) {
       await set(decisionKey('alias', event.state), alias);
       await rememberPin(event, alias);
       await invalidateResolution(event.state);
     }
     return;
   }
-  if (await enqueue(requeued, undefined, true, true)) {
+  if ((await enqueue(requeued, undefined, true, true)) && remember) {
     await set(decisionKey('alias', event.state), alias);
     await rememberPin(event, alias);
     await invalidateResolution(event.state);

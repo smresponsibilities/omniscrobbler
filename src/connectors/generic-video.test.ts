@@ -134,6 +134,20 @@ describe('generic-video fixtures', () => {
     expect(readVideoState(doc, '', 0)?.position).toBe(20);
   });
 
+  it('prefers active playback over an equally large paused player, not a tiny preview', () => {
+    const { doc, videos } = loadFixture('two-videos.html');
+    playing(videos[0], { duration: 1800, currentTime: 10, rect: { width: 1280, height: 720 } });
+    playing(videos[1], {
+      duration: 1800,
+      currentTime: 20,
+      paused: true,
+      rect: { width: 1280, height: 720 },
+    });
+    expect(readVideoState(doc, '', 0)?.position).toBe(10);
+    playing(videos[0], { duration: 1800, currentTime: 10, rect: { width: 320, height: 180 } });
+    expect(readVideoState(doc, '', 0)?.position).toBe(20);
+  });
+
   it('reads Netflix-like episode with JSON-LD, OG video meta, and data attrs', () => {
     const { doc, videos } = loadFixture('netflix-episode.html');
     playing(videos[0], { duration: 2400, currentTime: 600 });

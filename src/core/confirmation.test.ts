@@ -71,6 +71,24 @@ describe('confirmChoice', () => {
     expect((store.get('history') as ScrobbleEvent[])[0]?.status).toBe('queued');
   });
 
+  it('can approve just this occurrence without saving a future alias', async () => {
+    const e = event('once');
+    store.set('history', [e]);
+    await confirmChoice(
+      e,
+      {
+        kind: 'anime',
+        title: 'One-time match',
+        ids: { anilist: 21 },
+        confidence: 1,
+        source: 'search',
+      },
+      false,
+    );
+    expect(store.get(decisionKey('alias', e.state))).toBeUndefined();
+    expect((store.get('queue') as ScrobbleEvent[])[0]?.id).toBe(e.id);
+  });
+
   it('makes the next occurrence of the same title resolve without prompting', async () => {
     const e = event('y');
     store.set('history', [e]);

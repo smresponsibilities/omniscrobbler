@@ -8,6 +8,9 @@ import {
   localAmbiguousChoices,
 } from '../../core/confirmation';
 import { onLocalChange } from '../../core/storage';
+import { hasDataConsent } from '../../core/data-consent';
+import { cleanTitle } from '../../core/resolver/clean';
+import { effectiveRules } from '../../core/rules-editor';
 import { connectorLabel } from '../../ui/connector-groups';
 import { kindLabel } from '../../ui/format';
 import type { ResolvedMedia, ScrobbleEvent } from '../../types';
@@ -16,6 +19,8 @@ let pending = $state<ScrobbleEvent[]>([]);
 // Candidates are re-fetched live when the popup opens, not stored with the event.
 let candidatesByEvent = $state<Record<string, ResolvedMedia[]>>({});
 let searching = $state(false);
+let remember = $state<Record<string, boolean>>({});
+let selected = $state<{ id: string; choice: ResolvedMedia } | null>(null);
 let busy = $state<string | null>(null);
 let error = $state<string | null>(null);
 let revision = 0;
@@ -23,10 +28,15 @@ let disposed = false;
 
 async function searchCandidates(event: ScrobbleEvent): Promise<ResolvedMedia[]> {
   if (event.lastError === 'ambiguous-id') return localAmbiguousChoices(event);
+  if (!(await hasDataConsent('tracker'))) return [];
+  const title = cleanTitle(event.state.rawTitle, await effectiveRules(), event.state.kind);
   for (const backend of backendsFor(event.state.kind)) {
     if (!(await backend.isConnected().catch(() => false))) continue;
     try {
-      return await backend.search(event.state.rawTitle, event.state.kind);
+      const rows = (await backend.search(title, event.state.kind)).filter(
+        (choice) => choice.kind === event.state.kind && Object.keys(choice.ids).length > 0,
+      );
+      if (rows.length) return rows.slice(0, 20);
     } catch {
       continue; // a failing backend falls through to the next supporting one
     }
@@ -42,9 +52,11 @@ async function refresh() {
     pending = rows;
     candidatesByEvent = {};
     searching = rows.length > 0;
-    const entries = await Promise.all(
-      rows.map(async (event) => [event.id, await searchCandidates(event)] as const),
-    );
+    const entries: Array<readonly [string, ResolvedMedia[]]> = [];
+    for (const event of rows) {
+      if (disposed || current !== revision) return;
+      entries.push([event.id, await searchCandidates(event)]);
+    }
     if (disposed || current !== revision) return;
     candidatesByEvent = Object.fromEntries(entries);
     searching = false;
@@ -70,7 +82,8 @@ async function act(event: ScrobbleEvent, operation: () => Promise<void>) {
 }
 
 function choose(event: ScrobbleEvent, choice: ResolvedMedia) {
-  void act(event, () => confirmChoice(event, choice));
+  selected = null;
+  void act(event, () => confirmChoice(event, choice, remember[event.id] ?? true));
 }
 
 function discard(event: ScrobbleEvent) {
@@ -103,7 +116,7 @@ onMount(() => {
     </div>
     <p class="muted">
       These were not matched with enough confidence, so nothing was sent. Pick the right title once
-      and the same page resolves itself from then on.
+      and choose whether to remember that match for future captures.
     </p>
 
     {#each pending as event (event.id)}
@@ -131,16 +144,37 @@ onMount(() => {
                 <button
                   class="candidate"
                   disabled={busy === event.id}
-                  onclick={() => choose(event, choice)}
+                  onclick={() => (selected = { id: event.id, choice })}
                 >
                   <span class="candidate-title">
                     {choice.title}{choice.year ? ` (${choice.year})` : ''}
                   </span>
-                  <span class="badge">{Math.round(choice.confidence * 100)}% match</span>
+                  <span class="muted">{kindLabel(choice.kind)}</span>
                 </button>
               </li>
             {/each}
           </ul>
+        {/if}
+
+        {#if selected?.id === event.id}
+          <p class="muted">Send as {selected.choice.title}?</p>
+          <label>
+            <input
+              type="checkbox"
+              checked={remember[event.id] ?? true}
+              onchange={(e) => (remember[event.id] = e.currentTarget.checked)}
+            />
+            Remember this match
+          </label>
+          <button
+            class="primary"
+            disabled={busy !== null}
+            onclick={() => {
+              if (selected?.id === event.id) choose(event, selected.choice);
+            }}
+            >Confirm and continue</button
+          >
+          <button class="ghost" onclick={() => (selected = null)}>Cancel</button>
         {/if}
 
         <button

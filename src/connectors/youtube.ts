@@ -10,7 +10,8 @@ const TITLE_SELECTORS = [
 function isWatchUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    return /^\/(watch|shorts\/|live\/)/.test(parsed.pathname);
+    if (parsed.pathname === '/watch') return Boolean(parsed.searchParams.get('v'));
+    return /^\/(?:shorts|live)\/[A-Za-z0-9_-]+\/?$/.test(parsed.pathname);
   } catch {
     return false;
   }

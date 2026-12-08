@@ -496,6 +496,23 @@ describe('CS-101 single-pass exact analytics', () => {
     expect(result.daily.at(-1)?.count).toBe(1);
   });
 
+  it('ranks explicitly corrected titles without overwriting captured evidence', async () => {
+    const row = occurrence('a', 'movie', NOW, 'Captured title');
+    row.corrected = true;
+    row.resolved = {
+      kind: 'movie',
+      title: 'Corrected title',
+      ids: {},
+      confidence: 1,
+      source: 'user',
+    };
+    await seed([row]);
+    expect((await analytics({ topLimit: 2 })).topTitles).toEqual([
+      { title: 'Corrected title', count: 1 },
+    ]);
+    expect((await ledger.getEvent('a'))?.state.rawTitle).toBe('Captured title');
+  });
+
   it('ranks titles deterministically with exact counts', async () => {
     await seed([
       occurrence('a', 'movie', NOW, 'Zebra'),

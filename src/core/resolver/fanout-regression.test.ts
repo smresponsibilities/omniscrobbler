@@ -5,7 +5,14 @@ import { deleteHistoryEntry } from '../history';
 import { resolveEvent } from './index';
 import { bestScore } from './score';
 import { cleanTitle } from './clean';
-import { CACHE_LIMIT, CACHE_TTL_MS, decisionKey, readCache, resolutionKey, writeCache } from './cache';
+import {
+  CACHE_LIMIT,
+  CACHE_TTL_MS,
+  decisionKey,
+  readCache,
+  resolutionKey,
+  writeCache,
+} from './cache';
 
 const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
 

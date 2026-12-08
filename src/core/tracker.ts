@@ -129,14 +129,12 @@ export function selectSession(
     .sort((a, b) => b[1].lastSeenAt - a[1].lastSeenAt);
   if (tabId === undefined) return recent[0];
   // A popup on a new or navigated tab must never show another tab's previous media.
-  return recent.find(
-    ([, session]) => {
-      if (session.tabId !== tabId) return false;
-      if (url === undefined || session.url === url) return true;
-      const source = sourceMediaKey(session);
-      return source !== undefined && source === sourceMediaKey({ ...session, url });
-    },
-  );
+  return recent.find(([, session]) => {
+    if (session.tabId !== tabId) return false;
+    if (url === undefined || session.url === url) return true;
+    const source = sourceMediaKey(session);
+    return source !== undefined && source === sourceMediaKey({ ...session, url });
+  });
 }
 
 /** Import legacy state once without guessing a tab identity. */
