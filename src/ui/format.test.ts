@@ -1,3 +1,4 @@
+import type { ScrobbleEvent } from '../types';
 import { describe, expect, it } from 'vitest';
 import {
   formatDuration,
@@ -5,6 +6,8 @@ import {
   formatRelativeTime,
   coverStamp,
   displayKind,
+  deliveryHelp,
+  resumeSource,
   kindLabel,
   mediaLabel,
   statusLabel,
@@ -133,5 +136,32 @@ describe('statusLabel', () => {
     expect(statusLabel('queued')).toBe('Queued');
     expect(statusLabel('sent')).toBe('Sent');
     expect(statusLabel('failed')).toBe('Failed');
+  });
+});
+
+describe('resume source and recovery', () => {
+  it('reopens only validated web URLs and uses YouTube timestamps for unfinished videos', () => {
+    const state = {
+      connectorId: 'youtube',
+      kind: 'movie',
+      url: 'https://www.youtube.com/watch?v=abc',
+      position: 42.7,
+    };
+    const entry = { state, startedOnly: true } as ScrobbleEvent;
+    expect(resumeSource(entry)).toBe('https://www.youtube.com/watch?v=abc&t=42');
+    expect(resumeSource({ ...entry, startedOnly: false })).toBe(state.url);
+    expect(
+      resumeSource({ ...entry, state: { ...entry.state, url: 'javascript:alert(1)' } }),
+    ).toBeUndefined();
+    expect(
+      resumeSource({ ...entry, state: { ...entry.state, url: 'https://u:p@example.com/' } }),
+    ).toBeUndefined();
+  });
+
+  it('gives a useful next action without exposing raw error details in the message', () => {
+    expect(deliveryHelp('HTTP 401')).toContain('Reconnect');
+    expect(deliveryHelp('uncertain receipt')).toContain('Review the receipt');
+    expect(deliveryHelp('network failure')).toContain('Check the network');
+    expect(deliveryHelp('unexpected raw detail')).not.toContain('unexpected raw detail');
   });
 });

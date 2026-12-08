@@ -17,7 +17,10 @@ import { hasUncertainDelivery, isCancelledEvent, retryEvent } from '../../core/q
 import { connectorLabel } from '../../ui/connector-groups';
 import { thumbGradient } from '../../ui/cover-tint';
 import {
+  deliveryHelp,
   eventDisplayTitle,
+  formatDuration,
+  resumeSource,
   formatRelativeTime,
   kindLabel,
   mediaLabel,
@@ -332,10 +335,21 @@ onMount(() => {
               {formatRelativeTime(entry.createdAt)}
             </span>
             {#if entry.startedOnly && !isCancelledEvent(entry)}
-              <span class="muted">Last position: {Math.round(entry.state.progress * 100)}%</span>
+              <span class="muted">
+                Last position: {entry.state.position !== undefined
+                  ? formatDuration(entry.state.position)
+                  : Math.round(entry.state.progress * 100) + '%'}
+              </span>
+              {#if resumeSource(entry)}
+                <a href={resumeSource(entry)} target="_blank" rel="noopener noreferrer">
+                  {entry.state.connectorId === 'youtube' ? 'Resume video' : 'Open source'}
+                </a>
+              {/if}
             {/if}
             {#if entry.lastError && !isCancelledEvent(entry)}
-              <span class="muted error inline" title={entry.lastError}>{entry.lastError}</span>
+              <span class="muted error inline" title={entry.lastError}>
+                {deliveryHelp(entry.lastError)}
+              </span>
             {/if}
           </span>
           {#if metadataId === entry.id}

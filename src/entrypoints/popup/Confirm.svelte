@@ -19,6 +19,8 @@ let pending = $state<ScrobbleEvent[]>([]);
 // Candidates are re-fetched live when the popup opens, not stored with the event.
 let candidatesByEvent = $state<Record<string, ResolvedMedia[]>>({});
 let searching = $state(false);
+let queries = $state<Record<string, string>>({});
+let manualSearchId = $state<string | null>(null);
 let remember = $state<Record<string, boolean>>({});
 let selected = $state<{ id: string; choice: ResolvedMedia } | null>(null);
 let busy = $state<string | null>(null);
@@ -26,10 +28,16 @@ let error = $state<string | null>(null);
 let revision = 0;
 let disposed = false;
 
-async function searchCandidates(event: ScrobbleEvent): Promise<ResolvedMedia[]> {
-  if (event.lastError === 'ambiguous-id') return localAmbiguousChoices(event);
+async function searchCandidates(
+  event: ScrobbleEvent,
+  manualTitle?: string,
+): Promise<ResolvedMedia[]> {
+  if (manualTitle === undefined && event.lastError === 'ambiguous-id') {
+    return localAmbiguousChoices(event);
+  }
   if (!(await hasDataConsent('tracker'))) return [];
-  const title = cleanTitle(event.state.rawTitle, await effectiveRules(), event.state.kind);
+  const title =
+    manualTitle ?? cleanTitle(event.state.rawTitle, await effectiveRules(), event.state.kind);
   for (const backend of backendsFor(event.state.kind)) {
     if (!(await backend.isConnected().catch(() => false))) continue;
     try {
@@ -65,6 +73,30 @@ async function refresh() {
       searching = false;
       error ??= 'Unable to refresh confirmation.';
     }
+  }
+}
+
+async function searchAgain(event: ScrobbleEvent) {
+  const title = (queries[event.id] ?? '').trim();
+  if (!title || title.length > 500 || manualSearchId) return;
+  const current = revision;
+  manualSearchId = event.id;
+  selected = null;
+  error = null;
+  try {
+    if (!(await hasDataConsent('tracker'))) {
+      error = 'Allow tracker data permissions in Accounts before searching.';
+      return;
+    }
+    const matches = await searchCandidates(event, title);
+    if (!disposed && current === revision) {
+      candidatesByEvent[event.id] = matches;
+      if (!matches.length) error = 'No matches found. Try another title or connect a service.';
+    }
+  } catch {
+    error = 'Unable to search for the corrected title.';
+  } finally {
+    manualSearchId = null;
   }
 }
 
@@ -133,8 +165,25 @@ onMount(() => {
           </p>
         {/if}
 
-        {#if searching}
-          <p class="muted">Searching…</p>
+        <form
+          onsubmit={(e) => {
+            e.preventDefault();
+            void searchAgain(event);
+          }}
+        >
+          <input
+            aria-label="Search corrected title for {event.state.rawTitle}"
+            placeholder="Search a different title"
+            maxlength="500"
+            value={queries[event.id] ?? ''}
+            oninput={(e) => (queries[event.id] = e.currentTarget.value)}
+          />
+          <button disabled={searching || manualSearchId !== null || !queries[event.id]?.trim()}>
+            Search
+          </button>
+        </form>
+        {#if searching || manualSearchId === event.id}
+          <p class="muted" role="status">Searching…</p>
         {:else if (candidatesByEvent[event.id] ?? []).length === 0}
           <p class="muted">No candidates found on the connected services.</p>
         {:else}

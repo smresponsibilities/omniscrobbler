@@ -116,3 +116,46 @@ const STATUS_LABELS: Record<ScrobbleEvent['status'], string> = {
 export function statusLabel(status: ScrobbleEvent['status']): string {
   return STATUS_LABELS[status];
 }
+
+/** Reopening is user initiated. Only known timestamp support changes the source URL. */
+export function resumeSource(event: ScrobbleEvent): string | undefined {
+  try {
+    const url = new URL(event.state.url);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return undefined;
+    const position = event.state.position;
+    if (
+      event.startedOnly &&
+      event.state.connectorId === 'youtube' &&
+      ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname) &&
+      url.pathname === '/watch' &&
+      url.searchParams.get('v') &&
+      typeof position === 'number' &&
+      Number.isFinite(position) &&
+      position > 0
+    ) {
+      url.searchParams.set('t', String(Math.floor(position)));
+    }
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Raw errors remain in local diagnostics; expose a concise next action in History. */
+export function deliveryHelp(error: string): string {
+  if (error === 'ambiguous-id') return 'More than one match. Review the title in the popup.';
+  if (/consent|data transmission|permission/i.test(error)) {
+    return 'Check the required permissions in Accounts or Sites.';
+  }
+  if (/\b401\b|unauthorized|expired token|authentication/i.test(error)) {
+    return 'Reconnect the affected account before retrying.';
+  }
+  if (/\b429\b|rate limit/i.test(error)) return 'Service rate limit. Try again later.';
+  if (/uncertain|interrupted|inflight/i.test(error)) {
+    return 'Delivery may have succeeded. Review the receipt in Accounts before retrying.';
+  }
+  if (/network|timeout|offline|failed to fetch/i.test(error)) {
+    return 'Connection failed. Check the network and delivery status in Accounts.';
+  }
+  return 'Delivery needs attention. Check the affected account and receipt details.';
+}
