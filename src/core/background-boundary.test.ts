@@ -109,6 +109,13 @@ describe('DEF-016 background message and permission boundary', () => {
     await vi.waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith(result));
   });
 
+  it('does not accept a malformed title review or a storage-only review', async () => {
+    expect(await receive({ type: 'review-start-title', id: 'evt', title: ' ' }, sender))
+      .toBeUndefined();
+    expect(await receive({ type: 'review-start-title', id: 'evt', title: 'Correct' }, sender))
+      .toBeUndefined();
+  });
+
   it('does not claim messages from an untrusted sender', () => {
     const respond = vi.fn();
     expect(rawReceive({ type: 'heartbeat', state }, { id: 'other' }, respond)).toBeUndefined();

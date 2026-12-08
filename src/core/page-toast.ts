@@ -21,6 +21,7 @@ export interface PageToastOptions {
   undoUntil?: number;
   onCancel: () => void | boolean | Promise<void | boolean>;
   onDismiss?: () => void;
+  onReviewTitle?: (title: string) => Promise<boolean>;
 }
 
 export interface PageToast {
@@ -123,6 +124,32 @@ const TOAST_CSS = `
     padding: 4px 12px;
     box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   }
+  .edit {
+    color: #f6eaed;
+    font: 600 11px system-ui, sans-serif;
+    padding: 5px;
+  }
+  .edit:focus-visible, .cancel:focus-visible, .dismiss:focus-visible, .review input:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+  }
+  .review {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    font: 12px system-ui, sans-serif;
+    color: #f6eaed;
+  }
+  .review input {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px;
+    color: #fff;
+    background: #251a20;
+    border: 1px solid #ba9da6;
+    border-radius: 5px;
+  }
+  .review[hidden] { display: none; }
   .cancel:hover {
     filter: brightness(1.06);
   }
@@ -186,6 +213,9 @@ export function createPageToast(doc: Document): PageToast {
   let plateBadgeEl: HTMLElement | null = null;
   let cancelBtn: HTMLButtonElement | null = null;
   let dismissBtn: HTMLButtonElement | null = null;
+  let editBtn: HTMLButtonElement | null = null;
+  let reviewForm: HTMLFormElement | null = null;
+  let reviewInput: HTMLInputElement | null = null;
   let countdownEl: HTMLElement | null = null;
 
   function clearTimer(): void {
@@ -267,6 +297,8 @@ export function createPageToast(doc: Document): PageToast {
       const opts = currentOpts;
       if (!opts) return;
       clearTimer();
+      if (reviewForm) reviewForm.hidden = true;
+      if (editBtn) editBtn.style.display = 'none';
       if (cancelBtn) cancelBtn.style.display = 'none';
       if (countdownEl) {
         countdownEl.setAttribute('data-countdown', 'idle');
@@ -298,6 +330,71 @@ export function createPageToast(doc: Document): PageToast {
       }
     });
 
+    editBtn = doc.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'edit';
+    editBtn.textContent = 'Edit title';
+    editBtn.setAttribute('data-action', 'edit');
+    reviewForm = doc.createElement('form');
+    reviewForm.className = 'review';
+    reviewForm.hidden = true;
+    reviewInput = doc.createElement('input');
+    reviewInput.type = 'text';
+    reviewInput.maxLength = 500;
+    reviewInput.setAttribute('aria-label', 'Title to review');
+    const save = doc.createElement('button');
+    save.type = 'submit';
+    save.className = 'edit';
+    save.textContent = 'Save for review';
+    const close = doc.createElement('button');
+    close.type = 'button';
+    close.className = 'edit';
+    close.textContent = 'Back';
+    const message = doc.createElement('span');
+    message.setAttribute('role', 'status');
+    reviewForm.append(reviewInput, save, close, message);
+    editBtn.addEventListener('click', () => {
+      if (!currentOpts?.onReviewTitle || !reviewForm || !reviewInput) return;
+      clearTimer();
+      reviewInput.value = currentOpts.title;
+      message.textContent = '';
+      reviewForm.hidden = false;
+      reviewInput.focus();
+    });
+    close.addEventListener('click', () => {
+      if (reviewForm) reviewForm.hidden = true;
+      editBtn?.focus();
+      clearTimer();
+      timer = setTimeout(hide, 8000);
+    });
+    reviewForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const opts = currentOpts;
+      const title = reviewInput?.value.trim();
+      if (!opts?.onReviewTitle || !title || title.length > 500 || save.disabled) return;
+      save.disabled = true;
+      message.textContent = 'Saving…';
+      void opts.onReviewTitle(title).then(
+        (accepted) => {
+          if (currentOpts !== opts) return;
+          save.disabled = false;
+          if (!accepted) {
+            message.textContent = 'Capture changed or is no longer editable.';
+            return;
+          }
+          if (titleEl) titleEl.textContent = title;
+          if (eyebrowEl) eyebrowEl.textContent = 'Title saved for review';
+          if (reviewForm) reviewForm.hidden = true;
+          timer = setTimeout(hide, 8000);
+        },
+        () => {
+          if (currentOpts !== opts) return;
+          save.disabled = false;
+          message.textContent = 'Unable to save title.';
+        },
+      );
+    });
+
     dismissBtn = doc.createElement('button');
     dismissBtn.type = 'button';
     dismissBtn.className = 'dismiss';
@@ -321,11 +418,13 @@ export function createPageToast(doc: Document): PageToast {
     });
 
     actions.appendChild(cancelBtn);
+    actions.appendChild(editBtn);
     actions.appendChild(dismissBtn);
 
     content.appendChild(eyebrowEl);
     content.appendChild(titleEl);
     content.appendChild(actions);
+    content.appendChild(reviewForm);
 
     body.appendChild(plateEl);
     body.appendChild(content);
@@ -356,6 +455,12 @@ export function createPageToast(doc: Document): PageToast {
     }
     clearTimer();
     currentOpts = opts;
+    if (reviewForm) {
+      reviewForm.hidden = true;
+      const submit = reviewForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (submit) submit.disabled = false;
+    }
+    if (editBtn) editBtn.style.display = opts.onReviewTitle && opts.mode === 'started' ? '' : 'none';
 
     const status = statusLabel(opts.mode);
     eyebrowEl.textContent = opts.detail ? `${status} · ${opts.detail}` : status;

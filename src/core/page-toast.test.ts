@@ -58,6 +58,22 @@ describe('createPageToast', () => {
     expect(dismiss?.innerHTML ?? '').toContain('<svg');
   });
 
+  it('edits a started title only after an acknowledged review request', async () => {
+    const doc = setupDom();
+    const toast = createPageToast(doc);
+    const onReviewTitle = vi.fn(async (_title: string) => true);
+    toast.show({ mode: 'started', title: 'Original', onCancel: () => {}, onReviewTitle });
+    const { root } = rootOf(doc);
+    click(root.querySelector('[data-action="edit"]'), doc);
+    const input = root.querySelector<HTMLInputElement>('input')!;
+    input.value = 'Corrected';
+    root.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
+    await vi.waitFor(() => expect(onReviewTitle).toHaveBeenCalledWith('Corrected'));
+    expect(root.textContent).toContain('Title saved for review');
+    expect(root.querySelector('.title')?.textContent).toBe('Corrected');
+    toast.hide();
+  });
+
   it('shows a plain tracking state with no percent sign anywhere', () => {
     const doc = setupDom();
     const toast = createPageToast(doc);

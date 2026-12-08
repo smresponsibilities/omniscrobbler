@@ -1,3 +1,4 @@
+import { requestStartReview } from '../core/history';
 import { sourceMediaKey } from '../core/media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../core/ledger/runtime';
 import { createTriageEngine } from '../core/triage/engine';
@@ -314,6 +315,48 @@ export default defineBackground(() => {
       return (async () => {
         if (!(await isTrackingAllowed(state.url))) return false;
         return cancelTracking(state, tabId);
+      })();
+    }
+    if (type === 'review-start-title') {
+      const { id, title } = message as { id?: unknown; title?: unknown };
+      if (
+        typeof id !== 'string' ||
+        !id.length ||
+        id.length > 256 ||
+        typeof title !== 'string' ||
+        !title.trim() ||
+        title.length > 500 ||
+        !usesLedger()
+      ) {
+        return undefined;
+      }
+      return (async () => {
+        const row = await (await applicationLedger()).getEvent(id);
+        if (
+          !row?.startedOnly ||
+          !trustedContent(sender, browser.runtime.id, row.state.url) ||
+          !(await isTrackingAllowed(row.state.url))
+        ) {
+          return false;
+        }
+        const href = sender.tab?.url;
+        const source = sourceMediaKey(row.state);
+        if (
+          !href ||
+          (href !== row.state.url &&
+            (!source || source !== sourceMediaKey({ ...row.state, url: href })))
+        ) {
+          return false;
+        }
+        const sessions = (await get('sessions')) ?? {};
+        if (
+          !Object.values(sessions).some(
+            (session) => session.tabId === sender.tab?.id && session.occurrenceId === id,
+          )
+        ) {
+          return false;
+        }
+        return requestStartReview(id, title);
       })();
     }
     // User clicked Cancel in the on-page toast or popup.
