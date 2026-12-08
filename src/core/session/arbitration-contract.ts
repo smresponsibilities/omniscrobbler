@@ -28,7 +28,7 @@ export interface Decision {
 }
 
 export interface Arbitration {
-  observe(input: Observation): Promise<Decision>;
+  observe(input: Observation, audibleTabs?: readonly number[]): Promise<Decision>;
   flush(now: number): Promise<readonly Decision[]>;
 }
 

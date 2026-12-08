@@ -121,7 +121,8 @@ export function statusLabel(status: ScrobbleEvent['status']): string {
 export function resumeSource(event: ScrobbleEvent): string | undefined {
   try {
     const url = new URL(event.state.url);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return undefined;
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+      return undefined;
     const position = event.state.position;
     if (
       event.startedOnly &&

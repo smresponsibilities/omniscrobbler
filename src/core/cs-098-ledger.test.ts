@@ -304,14 +304,16 @@ describe('CS-098 ledger behavioral contract', () => {
   );
 
   it('checkpoints the latest position without announcing or completing another capture', async () => {
-    const state = { ...event('Resume fixture').state, duration: 100, progress: 0, position: 0 };
+    const state = {
+      ...event('Resume fixture').state,
+      duration: 100,
+      progress: 0,
+      position: 0,
+    };
     const started = await trackHeartbeat(state, 33);
     expect(started?.startedOnly).toBe(true);
     expect(
-      await trackHeartbeat(
-        { ...state, capturedAt: NOW + 20_000, progress: 0.2, position: 20 },
-        33,
-      ),
+      await trackHeartbeat({ ...state, capturedAt: NOW + 20_000, progress: 0.2, position: 20 }, 33),
     ).toBeNull();
     expect(
       await trackHeartbeat(

@@ -174,7 +174,14 @@ export default defineBackground(() => {
               database: await applicationLedgerDatabase(),
               diagnostic: () => {},
             });
-            const outcome = await arbitration.observe({
+            const audibleTabs =
+              !reading && tab.audible !== true
+                ? await browser.tabs
+                    .query({ audible: true })
+                    .then((tabs) => tabs.flatMap((item) => (item.id === undefined ? [] : [item.id])))
+                    .catch(() => undefined)
+                : undefined;
+            const observation = {
               tabId,
               documentId,
               canonicalKey:
@@ -188,7 +195,7 @@ export default defineBackground(() => {
                   state.season ?? null,
                   state.episode ?? null,
                 ]),
-              kind: reading ? 'reading' : 'video',
+              kind: reading ? ('reading' as const) : ('video' as const),
               progress: state.progress,
               observedAt,
               audible: tab.audible === true,
@@ -198,7 +205,8 @@ export default defineBackground(() => {
               explicitReplay,
               preview: !reading && state.duration !== undefined && state.duration < 5,
               unit: reading ? state.chapter : undefined,
-            });
+            };
+            const outcome = await arbitration.observe(observation, audibleTabs);
             // Delay unstable reading units until the persisted quiet deadline is met.
             // Paused beats still reach the tracker to stop dwell accumulation.
             if (reading && !state.paused && outcome.readingReady === false) return [];

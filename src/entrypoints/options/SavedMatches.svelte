@@ -45,7 +45,9 @@ async function reset() {
 
 <section class="card">
   <h2>Saved matching decisions</h2>
-  <p class="muted">Review remembered matches and exclusions. Resetting them does not change history.</p>
+  <p class="muted">
+    Review remembered matches and exclusions. Resetting them does not change history.
+  </p>
   <button
     class="ghost"
     aria-expanded={open}
@@ -90,7 +92,8 @@ async function reset() {
         <button class="ghost" onclick={() => void reset()}>Clear all matching decisions</button>
         <button class="ghost" onclick={() => (confirmReset = false)}>Cancel</button>
       {:else}
-        <button class="ghost" onclick={() => (confirmReset = true)}>Reset matching decisions…</button>
+        <button class="ghost" onclick={() => (confirmReset = true)}>Reset matching decisions…</button
+        >
       {/if}
     {/if}
   {/if}

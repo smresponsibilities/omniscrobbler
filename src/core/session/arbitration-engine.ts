@@ -73,7 +73,7 @@ export const createArbitration: ArbitrationImplementation['createArbitration'] =
     });
   }
 
-  async function observe(input: Observation): Promise<Decision> {
+  async function observe(input: Observation, audibleTabs?: readonly number[]): Promise<Decision> {
     if (!valid(input)) return { commit: false, reason: 'stale' };
     const result = await change(input.observedAt, (data): Decision => {
       const primary = data.sessions.find((row) => row.observation.tabId === data.primaryTab);
@@ -91,14 +91,24 @@ export const createArbitration: ArbitrationImplementation['createArbitration'] =
       )
         return reject('stale');
       if (input.preview) return reject('preview');
+      // The native audio indicator can change between content-script samples.
+      // Refresh only the known primary's audio priority, never elect an unrelated tab.
+      const primaryPriority = primary
+        ? priority({
+            ...primary.observation,
+            audible: audibleTabs
+              ? audibleTabs.includes(primary.observation.tabId)
+              : primary.observation.audible,
+          })
+        : 0;
       const livePrimary =
         primary &&
         input.observedAt - primary.observation.observedAt <= LEASE &&
-        priority(primary.observation) >= 3;
+        primaryPriority >= 3;
       if (
         livePrimary &&
         primary.observation.tabId !== input.tabId &&
-        priority(input) < priority(primary.observation)
+        priority(input) < primaryPriority
       )
         return reject('background');
       // Two simultaneously active tabs of the same known source item are not two watches.

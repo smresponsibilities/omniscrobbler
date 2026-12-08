@@ -42,6 +42,28 @@ beforeEach(() => {
 afterEach(() => database.close());
 
 describe('CS-109 arbitration', () => {
+  it('protects a primary that became audible since its last heartbeat', async () => {
+    const a = engine();
+    await a.observe(observation({ audible: false, progress: 0 }));
+    const next = await a.observe(
+      observation({ tabId: 2, audible: false, focused: true, observedAt: 101_000 }),
+      [1],
+    );
+    expect(next).toMatchObject({ primaryTab: 1, reason: 'background', commit: false });
+    expect(next.occurrenceId).toBeUndefined();
+  });
+
+  it('does not treat unrelated audible tabs as the primary', async () => {
+    const a = engine();
+    await a.observe(observation({ audible: false, progress: 0 }));
+    const next = await a.observe(
+      observation({ tabId: 2, audible: false, focused: true, observedAt: 101_000 }),
+      [99],
+    );
+    expect(next.reason).toBeUndefined();
+    expect(next.primaryTab).toBe(2);
+  });
+
   it('preserves audible primary against muted background autoplay', async () => {
     const a = engine();
     await a.observe(observation());
