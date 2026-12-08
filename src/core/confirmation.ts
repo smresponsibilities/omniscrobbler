@@ -164,14 +164,19 @@ export async function getCorrection(rawTitle: string): Promise<PositionCorrectio
 export async function mapPendingUnit(id: string, correction: PositionCorrection): Promise<boolean> {
   if (!usesLedger()) return false;
   const fields = Object.entries(correction);
-  if (!fields.length || fields.some(([key, value]) =>
-    !['season', 'episode', 'chapter'].includes(key) ||
-    typeof value !== 'number' ||
-    !Number.isFinite(value) ||
-    value < (key === 'season' ? 0 : 1) ||
-    value > Number.MAX_SAFE_INTEGER ||
-    (key !== 'chapter' && !Number.isSafeInteger(value))
-  )) return false;
+  if (
+    !fields.length ||
+    fields.some(
+      ([key, value]) =>
+        !['season', 'episode', 'chapter'].includes(key) ||
+        typeof value !== 'number' ||
+        !Number.isFinite(value) ||
+        value < (key === 'season' ? 0 : 1) ||
+        value > Number.MAX_SAFE_INTEGER ||
+        (key !== 'chapter' && !Number.isSafeInteger(value)),
+    )
+  )
+    return false;
   return (await applicationLedger()).mutate(id, (prior) => {
     const row = prior.event;
     if (
@@ -181,14 +186,16 @@ export async function mapPendingUnit(id: string, correction: PositionCorrection)
       prior.jobs.length ||
       prior.receipts.length ||
       prior.archiveReceipts?.length
-    ) return null;
-    const allowed = row.state.kind === 'show'
-      ? ['season', 'episode']
-      : row.state.kind === 'anime'
-        ? ['episode']
-        : row.state.kind === 'manga' || row.state.kind === 'novel'
-          ? ['chapter']
-          : [];
+    )
+      return null;
+    const allowed =
+      row.state.kind === 'show'
+        ? ['season', 'episode']
+        : row.state.kind === 'anime'
+          ? ['episode']
+          : row.state.kind === 'manga' || row.state.kind === 'novel'
+            ? ['chapter']
+            : [];
     if (fields.some(([key]) => !allowed.includes(key))) return null;
     return {
       ...prior,

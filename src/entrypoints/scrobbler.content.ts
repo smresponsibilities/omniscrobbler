@@ -317,11 +317,13 @@ export default defineContentScript({
                     if (disposed || readGeneration !== generation || route !== location.href) {
                       return false;
                     }
-                    return (await browser.runtime.sendMessage({
-                      type: 'review-start-title',
-                      id: event.id,
-                      title,
-                    })) === true;
+                    return (
+                      (await browser.runtime.sendMessage({
+                        type: 'review-start-title',
+                        id: event.id,
+                        title,
+                      })) === true
+                    );
                   },
                 });
               }

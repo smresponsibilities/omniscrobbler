@@ -110,10 +110,12 @@ describe('DEF-016 background message and permission boundary', () => {
   });
 
   it('does not accept a malformed title review or a storage-only review', async () => {
-    expect(await receive({ type: 'review-start-title', id: 'evt', title: ' ' }, sender))
-      .toBeUndefined();
-    expect(await receive({ type: 'review-start-title', id: 'evt', title: 'Correct' }, sender))
-      .toBeUndefined();
+    expect(
+      await receive({ type: 'review-start-title', id: 'evt', title: ' ' }, sender),
+    ).toBeUndefined();
+    expect(
+      await receive({ type: 'review-start-title', id: 'evt', title: 'Correct' }, sender),
+    ).toBeUndefined();
   });
 
   it('does not claim messages from an untrusted sender', () => {

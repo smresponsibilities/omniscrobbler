@@ -100,21 +100,35 @@ export async function removeSavedMatch(key: string): Promise<boolean> {
   const selected = pins.find((pin) => 'pin:' + keyOf(pin.lookup) === key);
   if (!selected && !aliases.includes(key)) return false;
   const related = selected
-    ? (await Promise.all(aliases.map(async (alias) => ({
-        alias,
-        linked: await linkedPin(alias, selected),
-      })))).filter((row) => row.linked).map((row) => row.alias)
+    ? (
+        await Promise.all(
+          aliases.map(async (alias) => ({
+            alias,
+            linked: await linkedPin(alias, selected),
+          })),
+        )
+      )
+        .filter((row) => row.linked)
+        .map((row) => row.alias)
     : [key];
   const removePins = selected
     ? [selected]
-    : (await Promise.all(pins.map(async (pin) => ({
-        pin,
-        linked: await linkedPin(key, pin),
-      })))).filter((row) => row.linked).map((row) => row.pin);
+    : (
+        await Promise.all(
+          pins.map(async (pin) => ({
+            pin,
+            linked: await linkedPin(key, pin),
+          })),
+        )
+      )
+        .filter((row) => row.linked)
+        .map((row) => row.pin);
   for (const pin of removePins) await resolver?.unpin(pin.lookup);
   const scopes = new Set(related.map((alias) => alias.slice(alias.indexOf(':') + 1)));
   await update('resolveCache', (cache) =>
-    cache ? Object.fromEntries(Object.entries(cache).filter(([scope]) => !scopes.has(scope))) : null,
+    cache
+      ? Object.fromEntries(Object.entries(cache).filter(([scope]) => !scopes.has(scope)))
+      : null,
   );
   if (related.length) await browser.storage.local.remove(related);
   return true;

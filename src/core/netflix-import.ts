@@ -125,9 +125,13 @@ export function mergeNetflixActivity(
   const before = map.size;
   for (const row of incoming) map.set(activityKey(row), row);
   const rows = [...map.values()].sort(
-    (a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title) || a.ordinal - b.ordinal,
+    (a, b) =>
+      b.date.localeCompare(a.date) || a.title.localeCompare(b.title) || a.ordinal - b.ordinal,
   );
-  if (rows.length > MAX_ROWS || new TextEncoder().encode(JSON.stringify(rows)).length > MAX_NETFLIX_BYTES) {
+  if (
+    rows.length > MAX_ROWS ||
+    new TextEncoder().encode(JSON.stringify(rows)).length > MAX_NETFLIX_BYTES
+  ) {
     throw new Error('Imported activity exceeds the local limit. No rows were changed.');
   }
   return { rows, added: map.size - before };

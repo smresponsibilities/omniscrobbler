@@ -67,7 +67,8 @@ describe('createPageToast', () => {
     click(root.querySelector('[data-action="edit"]'), doc);
     const input = root.querySelector<HTMLInputElement>('input')!;
     input.value = 'Corrected';
-    root.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
+    const SubmitEvent = doc.defaultView?.Event ?? Event;
+    root.querySelector('form')?.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
     await vi.waitFor(() => expect(onReviewTitle).toHaveBeenCalledWith('Corrected'));
     expect(root.textContent).toContain('Title saved for review');
     expect(root.querySelector('.title')?.textContent).toBe('Corrected');

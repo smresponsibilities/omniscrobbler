@@ -25,7 +25,9 @@ let confirmClear = $state(false);
 let limit = $state(20);
 let filter = $state('');
 let revision = 0;
-const shown = $derived(rows.filter((row) => row.title.toLowerCase().includes(filter.trim().toLowerCase())));
+const shown = $derived(
+  rows.filter((row) => row.title.toLowerCase().includes(filter.trim().toLowerCase())),
+);
 
 async function load() {
   rows = await listNetflixActivity();
@@ -117,7 +119,12 @@ async function clear() {
   </label>
   <label>
     Netflix CSV
-    <input type="file" accept=".csv,text/csv" disabled={busy} onchange={(e) => void choose(e.currentTarget.files?.[0])} />
+    <input
+      type="file"
+      accept=".csv,text/csv"
+      disabled={busy}
+      onchange={(e) => void choose(e.currentTarget.files?.[0])}
+    />
   </label>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if note}<p role="status">{note}</p>{/if}
@@ -126,26 +133,42 @@ async function clear() {
     {#each preview.slice(0, 5) as row (activityKey(row))}
       <p>{row.date} — {row.title}</p>
     {/each}
-    <button class="primary" disabled={busy || !added} onclick={() => void commit()}>Import locally</button>
+    <button class="primary" disabled={busy || !added} onclick={() => void commit()}
+      >Import locally</button
+    >
   {/if}
   {#if rows.length}
     <p>{rows.length} imported activity rows</p>
-    <input type="search" aria-label="Filter imported viewing activity" bind:value={filter} oninput={() => (limit = 20)} />
+    <input
+      type="search"
+      aria-label="Filter imported viewing activity"
+      bind:value={filter}
+      oninput={() => (limit = 20)}
+    />
     <ul>
       {#each shown.slice(0, limit) as row (activityKey(row))}
         <li>{row.date} — {row.title}</li>
       {/each}
     </ul>
-    {#if shown.length > limit}<button class="ghost" onclick={() => (limit += 20)}>Show more</button>{/if}
+    {#if shown.length > limit}<button class="ghost" onclick={() => (limit += 20)}>Show more</button
+      >{/if}
     {#if confirmClear}
-      <button class="ghost" disabled={busy} onclick={() => void clear()}>Clear imported activity</button>
+      <button class="ghost" disabled={busy} onclick={() => void clear()}
+        >Clear imported activity</button
+      >
       <button class="ghost" onclick={() => (confirmClear = false)}>Cancel</button>
     {:else}
       <button class="ghost" onclick={() => (confirmClear = true)}>Clear imported activity…</button>
     {/if}
   {/if}
 </details>
+
 <style>
-label { display: block; margin: 0.5rem 0; }
-li { overflow-wrap: anywhere; }
+label {
+  display: block;
+  margin: 0.5rem 0;
+}
+li {
+  overflow-wrap: anywhere;
+}
 </style>

@@ -460,7 +460,8 @@ export function createPageToast(doc: Document): PageToast {
       const submit = reviewForm.querySelector<HTMLButtonElement>('button[type="submit"]');
       if (submit) submit.disabled = false;
     }
-    if (editBtn) editBtn.style.display = opts.onReviewTitle && opts.mode === 'started' ? '' : 'none';
+    if (editBtn)
+      editBtn.style.display = opts.onReviewTitle && opts.mode === 'started' ? '' : 'none';
 
     const status = statusLabel(opts.mode);
     eyebrowEl.textContent = opts.detail ? `${status} · ${opts.detail}` : status;

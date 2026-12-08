@@ -270,10 +270,7 @@ describe('continue watching and reading', () => {
     expect(continueItems([old, latest, other]).map((row) => row.id)).toEqual(['other', 'latest']);
     expect(continueItems([old, latest, finished, other]).map((row) => row.id)).toEqual(['other']);
     expect(
-      continueItems([
-        old,
-        { ...latest, status: 'failed', lastError: 'Cancelled by user' },
-      ]),
+      continueItems([old, { ...latest, status: 'failed', lastError: 'Cancelled by user' }]),
     ).toEqual([]);
   });
 });

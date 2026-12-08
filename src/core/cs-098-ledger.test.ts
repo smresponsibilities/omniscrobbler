@@ -458,14 +458,14 @@ describe('CS-098 ledger behavioral contract', () => {
   it('maps a pending split-season episode without changing the captured unit or dispatching', async () => {
     const row = event('mapped', { status: 'needs-confirmation' });
     row.state = { ...row.state, kind: 'anime', episode: 24 };
-    await (await import('./ledger/runtime')).applicationLedger().then((ledger) =>
-      ledger.importHistory([row]),
-    );
+    await (
+      await import('./ledger/runtime')
+    )
+      .applicationLedger()
+      .then((ledger) => ledger.importHistory([row]));
     const ledger = await (await import('./ledger/runtime')).applicationLedger();
     await ledger.mutate(row.id, (prior) =>
-      prior.event
-        ? { ...prior, event: { ...prior.event, status: 'needs-confirmation' } }
-        : null,
+      prior.event ? { ...prior, event: { ...prior.event, status: 'needs-confirmation' } } : null,
     );
     expect(await mapPendingUnit(row.id, { episode: 12 })).toBe(true);
     expect(await mapPendingUnit(row.id, { episode: 13 })).toBe(true);

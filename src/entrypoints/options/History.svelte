@@ -293,11 +293,18 @@ onMount(() => {
   {#if unfinished.length}
     <details bind:open={showContinue} class="continue">
       <summary>Continue watching and reading ({unfinished.length})</summary>
-      <p class="muted">Recent unfinished items. YouTube resumes at the saved time; other sources reopen the page.</p>
+      <p class="muted">
+        Recent unfinished items. YouTube resumes at the saved time; other sources reopen the page.
+      </p>
       <div class="continue-grid">
         {#each unfinished as row (row.id)}
           {#if resumeSource(row)}
-            <a href={resumeSource(row)} target="_blank" rel="noopener noreferrer" class="continue-item">
+            <a
+              href={resumeSource(row)}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="continue-item"
+            >
               <strong>{eventDisplayTitle(row)}</strong>
               <span class="muted">
                 {mediaLabel(row.state) || kindLabel(row.state.kind)} ·
@@ -495,9 +502,23 @@ onMount(() => {
 <NetflixImport />
 
 <style>
-.continue { margin-bottom: 1rem; }
-.continue-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.5rem; }
-.continue-item { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.continue {
+  margin-bottom: 1rem;
+}
+.continue-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.5rem;
+}
+.continue-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
 
 p {
   margin: 0.4rem 0;

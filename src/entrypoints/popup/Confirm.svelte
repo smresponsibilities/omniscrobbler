@@ -40,12 +40,15 @@ async function saveUnit(event: ScrobbleEvent) {
   busy = event.id;
   error = null;
   try {
-    const correction = event.state.kind === 'show'
-      ? { season, episode }
-      : event.state.kind === 'anime'
-        ? { episode }
-        : { chapter };
-    const valid = Object.fromEntries(Object.entries(correction).filter(([, value]) => value !== undefined));
+    const correction =
+      event.state.kind === 'show'
+        ? { season, episode }
+        : event.state.kind === 'anime'
+          ? { episode }
+          : { chapter };
+    const valid = Object.fromEntries(
+      Object.entries(correction).filter(([, value]) => value !== undefined),
+    );
     if (!(await mapPendingUnit(event.id, valid))) {
       error = 'Enter valid units. This capture may no longer be editable.';
       return;
@@ -199,23 +202,44 @@ onMount(() => {
             {#if event.state.kind === 'manga' || event.state.kind === 'novel'}
               Chapter {event.state.chapter ?? 'unknown'}
             {:else}
-              {#if event.state.kind === 'show'}Season {event.state.season ?? 'unknown'} · {/if}
+              {#if event.state.kind === 'show'}Season {event.state.season ?? 'unknown'} ·
+              {/if}
               Episode {event.state.episode ?? 'unknown'}
             {/if}
           </p>
           {#if unitId === event.id}
             {#if event.state.kind === 'show'}
-              <label>Provider season <input type="number" min="0" step="1" bind:value={season} /></label>
+              <label
+                >Provider season <input type="number" min="0" step="1" bind:value={season} /></label
+              >
             {/if}
             {#if event.state.kind === 'show' || event.state.kind === 'anime'}
-              <label>Provider episode <input type="number" min="1" step="1" bind:value={episode} /></label>
+              <label
+                >Provider episode <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  bind:value={episode}
+                /></label
+              >
             {:else}
-              <label>Provider chapter <input type="number" min="1" step="any" bind:value={chapter} /></label>
+              <label
+                >Provider chapter <input
+                  type="number"
+                  min="1"
+                  step="any"
+                  bind:value={chapter}
+                /></label
+              >
             {/if}
-            <button class="ghost" disabled={busy !== null} onclick={() => void saveUnit(event)}>Save unit for this capture</button>
+            <button class="ghost" disabled={busy !== null} onclick={() => void saveUnit(event)}
+              >Save unit for this capture</button
+            >
             <button class="ghost" onclick={() => (unitId = null)}>Cancel</button>
           {:else}
-            <button class="ghost" disabled={busy !== null} onclick={() => editUnit(event)}>Correct episode or chapter…</button>
+            <button class="ghost" disabled={busy !== null} onclick={() => editUnit(event)}
+              >Correct episode or chapter…</button
+            >
           {/if}
         {/if}
         {#if event.resolved}

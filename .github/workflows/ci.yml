@@ -17,13 +17,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      - name: Temporary P1 formatter and test diagnostics
-        if: failure()
-        run: |
-          pnpm exec prettier --write src
-          git diff -- src
-          pnpm check
-          pnpm test
       - run: pnpm check
       - run: pnpm test
       - run: pnpm build
