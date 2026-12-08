@@ -59,6 +59,8 @@ export interface ScrobbleEvent {
   startedOnly?: boolean;
   /** User-entered title for explicit pre-delivery review; never treated as a provider ID. */
   reviewTitle?: string;
+  /** Original unit evidence retained when the user maps a pending occurrence. */
+  capturedUnit?: { season?: number; episode?: number; chapter?: number };
 }
 
 /** Canonical identity of the title, after resolution. */

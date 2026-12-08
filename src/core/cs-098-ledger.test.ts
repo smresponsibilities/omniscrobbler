@@ -24,6 +24,7 @@ import { exportStore, importStore } from './backup';
 import { deleteHistoryEntry, requestStartReview } from './history';
 import { cancelEvent, drain, enqueue, queuedEvents } from './queue';
 import { trackHeartbeat } from './tracker';
+import { mapPendingUnit } from './confirmation';
 import { resumePendingCaptures } from './messages';
 import { get, onLocalChange } from './storage';
 
@@ -452,6 +453,30 @@ describe('CS-098 ledger behavioral contract', () => {
     expect(await rows('sessions')).toEqual([
       expect.objectContaining({ occurrenceId: started?.id, rawTitle: state.rawTitle }),
     ]);
+  });
+
+  it('maps a pending split-season episode without changing the captured unit or dispatching', async () => {
+    const row = event('mapped', { status: 'needs-confirmation' });
+    row.state = { ...row.state, kind: 'anime', episode: 24 };
+    await (await import('./ledger/runtime')).applicationLedger().then((ledger) =>
+      ledger.importHistory([row]),
+    );
+    const ledger = await (await import('./ledger/runtime')).applicationLedger();
+    await ledger.mutate(row.id, (prior) =>
+      prior.event
+        ? { ...prior, event: { ...prior.event, status: 'needs-confirmation' } }
+        : null,
+    );
+    expect(await mapPendingUnit(row.id, { episode: 12 })).toBe(true);
+    expect(await mapPendingUnit(row.id, { episode: 13 })).toBe(true);
+    expect(await mapPendingUnit(row.id, { episode: 1.5 })).toBe(false);
+    expect(await mapPendingUnit(row.id, { chapter: 4 })).toBe(false);
+    expect(await ledger.getEvent(row.id)).toMatchObject({
+      capturedUnit: { episode: 24 },
+      state: { episode: 13 },
+      status: 'needs-confirmation',
+    });
+    expect(await queuedEvents()).toEqual([]);
   });
 
   it('cancels an incomplete occurrence without sending or resurrecting it', async () => {

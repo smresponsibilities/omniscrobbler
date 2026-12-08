@@ -189,6 +189,14 @@ export function portableEvent(value: unknown): ScrobbleEvent | undefined {
   if (resolved) event.resolved = resolved;
   if (value.corrected === true) event.corrected = true;
   if (value.startedOnly === true) event.startedOnly = true;
+  if (isRecord(value.capturedUnit)) {
+    const unit: NonNullable<ScrobbleEvent['capturedUnit']> = {};
+    for (const field of ['season', 'episode', 'chapter'] as const) {
+      const raw = value.capturedUnit[field];
+      if (finite(raw) && raw >= 0) unit[field] = raw;
+    }
+    event.capturedUnit = unit;
+  }
   if (textField(value.reviewTitle, 500)) event.reviewTitle = value.reviewTitle;
   // Arbitrary backend errors can contain request URLs or credentials.
   if (value.lastError === 'Cancelled by user') event.lastError = value.lastError;
