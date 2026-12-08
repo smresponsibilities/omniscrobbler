@@ -316,7 +316,9 @@ async function main() {
     for (const [category, count] of catalog) {
       await settings.getByRole('button', { name: category, exact: true }).click();
       const rows = settings.locator('.site-list li');
-      await until('initial category page', async () => (await rows.count()) === Math.min(12, count));
+      await until('initial category page', async () => {
+        return (await rows.count()) === Math.min(12, count);
+      });
       await settings.screenshot({
         path: path.join(screenDir, category.replace(/[^a-z]/gi, '-') + '.png'),
       });
