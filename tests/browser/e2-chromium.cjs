@@ -301,6 +301,62 @@ async function main() {
     await siteSearch.fill('');
     await settings.getByRole('button', { name: 'All', exact: true }).click();
     assert.equal(await settings.locator('.site-list li').count(), 0);
+    const screenDir = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'e4-screens-chromium');
+    await fs.mkdir(screenDir, { recursive: true });
+    const catalog = [
+      ['Video Platforms', 28],
+      ['Movies & TV', 61],
+      ['Anime', 15],
+      ['Manga & Manhwa', 21],
+      ['Webtoons', 17],
+      ['Books & Web Novels', 41],
+    ];
+    await settings.screenshot({ path: path.join(screenDir, 'sites-all.png') });
+    const seen = new Set();
+    for (const [category, count] of catalog) {
+      await settings.getByRole('button', { name: category, exact: true }).click();
+      const rows = settings.locator('.site-list li');
+      await until('initial category page', async () => (await rows.count()) === Math.min(12, count));
+      await settings.screenshot({
+        path: path.join(screenDir, category.replace(/[^a-z]/gi, '-') + '.png'),
+      });
+      while ((await rows.count()) < count) {
+        const previous = await rows.count();
+        await settings.getByRole('button', { name: /^Show more/ }).click();
+        await until('expanded catalog', async () => (await rows.count()) > previous);
+      }
+      assert.equal(await rows.count(), count);
+      for (const label of await rows.locator('.name').allTextContents()) {
+        assert(label.trim());
+        assert(!seen.has(label), 'duplicate catalog label: ' + label);
+        seen.add(label);
+      }
+    }
+    assert.equal(seen.size, 183);
+    console.log('PASS CHROMIUM all 183 catalog rows render');
+    await settings.getByRole('button', { name: 'All', exact: true }).click();
+    for (const [tab, heading] of [
+      ['history', 'History'],
+      ['stats', 'Activity'],
+      ['accounts', 'Accounts'],
+      ['preferences', 'Cleanup rules'],
+    ]) {
+      await settings.goto(url + '/options.html#' + tab);
+      await settings.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout });
+      await settings.screenshot({ path: path.join(screenDir, tab + '.png'), fullPage: true });
+      if (tab === 'preferences') {
+        await settings.getByText('AI tie-breaker', { exact: true }).first().click();
+        await settings.getByRole('heading', { name: 'Backup', exact: true }).waitFor({ timeout });
+        await settings.screenshot({
+          path: path.join(screenDir, 'preferences-expanded.png'),
+          fullPage: true,
+        });
+      }
+    }
+    await settings.goto(url + '/popup.html');
+    await settings.getByText('Playing', { exact: true }).waitFor({ timeout });
+    await settings.screenshot({ path: path.join(screenDir, 'popup.png'), fullPage: true });
+    await settings.goto(url + '/options.html#sites');
     // Never replace permissions.contains or remove. Fail setup if the browser did not accept the profile grant.
     assert.equal(
       await settings.evaluate((p) => chrome.permissions.contains({ origins: [p] }), pattern),

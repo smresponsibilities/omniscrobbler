@@ -200,6 +200,36 @@ try:
     search.send_keys("\ue009", "a", "\ue003")
     driver.find_element(By.XPATH, "//button[normalize-space()='All']").click()
     wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".site-list li")) == 0)
+    screen_dir = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "e4-screens-firefox"
+    screen_dir.mkdir(parents=True, exist_ok=True)
+    driver.save_screenshot(str(screen_dir / "sites-all.png"))
+    seen = set()
+    for category, count in [("Video Platforms", 28), ("Movies & TV", 61), ("Anime", 15), ("Manga & Manhwa", 21), ("Webtoons", 17), ("Books & Web Novels", 41)]:
+        driver.find_element(By.XPATH, f"//button[normalize-space()='{category}']").click()
+        wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".site-list li")) == min(12, count))
+        driver.save_screenshot(str(screen_dir / (category.replace(" ", "-") + ".png")))
+        while len(driver.find_elements(By.CSS_SELECTOR, ".site-list li")) < count:
+            previous = len(driver.find_elements(By.CSS_SELECTOR, ".site-list li"))
+            driver.find_element(By.XPATH, "//button[starts-with(normalize-space(), 'Show more')]").click()
+            wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".site-list li")) > previous)
+        rows = driver.find_elements(By.CSS_SELECTOR, ".site-list .name")
+        assert len(rows) == count
+        for row in rows:
+            assert row.text and row.text not in seen
+            seen.add(row.text)
+    assert len(seen) == 183
+    print("PASS FIREFOX all 183 catalog rows render", flush=True)
+    for tab, heading in [("history", "History"), ("stats", "Activity"), ("accounts", "Accounts"), ("preferences", "Cleanup rules")]:
+        driver.get(base + "/options.html#" + tab)
+        wait.until(lambda d: d.find_element(By.XPATH, f"//h2[normalize-space()='{heading}']"))
+        driver.save_full_page_screenshot(str(screen_dir / (tab + ".png")))
+        if tab == "preferences":
+            driver.find_element(By.XPATH, "//summary[normalize-space()='AI tie-breaker']").click()
+            driver.save_full_page_screenshot(str(screen_dir / "preferences-expanded.png"))
+    driver.get(base + "/popup.html")
+    wait.until(lambda d: "Playing" in d.find_element(By.TAG_NAME, "body").text)
+    driver.save_screenshot(str(screen_dir / "popup.png"))
+    driver.get(base + "/options.html#sites")
     wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")).send_keys(PATTERN)
     driver.find_element(By.XPATH, "//button[normalize-space()='Add site']").click()
     wait.until(lambda d: script("return (await browser.scripting.getRegisteredContentScripts()).some(row=>row.id==='http://127.0.0.1/*');"))

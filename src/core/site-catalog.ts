@@ -198,7 +198,7 @@ export const SITE_CATALOG: readonly SiteCatalogEntry[] = [
     id: 'ok',
     label: 'Odnoklassniki',
     category: 'video-platforms',
-    patterns: ['*://*.ok.ru/*'],
+    patterns: ['*://ok.ru/*', '*://www.ok.ru/*', '*://m.ok.ru/*'],
     connectorType: 'generic',
   },
   {

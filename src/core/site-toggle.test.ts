@@ -75,6 +75,7 @@ vi.mock('wxt/browser', async () => ({
   },
 }));
 
+import { SITE_CATALOG } from './site-catalog';
 import { isTrackingAllowed, reconcileSiteRegistrations } from './site-registration';
 import {
   buildGrantBannerPattern,
@@ -315,5 +316,20 @@ describe('DEF-024 registration boundaries and races', () => {
     );
     await enableSite(pattern);
     expect(executeCalls.map((entry) => entry.tabId)).toEqual([10]);
+  });
+});
+
+describe('every catalog site: simulated permission lifecycle', () => {
+  it.each(SITE_CATALOG)('$label: grant, reconcile, revoke', async (site) => {
+    const expected = [...new Set(site.patterns)].sort();
+    expect(await enableSites(site.patterns)).toBe(true);
+    expect((await listGrantedSites()).map((entry) => entry.pattern)).toEqual(expected);
+    registered.clear();
+    await reconcileSiteRegistrations();
+    expect([...registered].sort()).toEqual(expected);
+    for (const pattern of site.patterns) await disableSite(pattern);
+    expect(await listGrantedSites()).toEqual([]);
+    expect(granted.size).toBe(0);
+    expect(registered.size).toBe(0);
   });
 });

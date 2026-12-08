@@ -4,6 +4,16 @@ import { BOOK_TEMPLATES } from './book-templates';
 import { SITE_CATALOG, filterSiteCatalog, groupSiteCatalog } from './site-catalog';
 
 describe('site catalog', () => {
+  it('never silently drops a declared catalog site', () => {
+    const visibleIds = groupSiteCatalog().flatMap((group) => group.sites.map((site) => site.id));
+    expect(visibleIds.slice().sort()).toEqual(SITE_CATALOG.map((site) => site.id).sort());
+  });
+
+  it.each(SITE_CATALOG)('finds $label by its unique id in global search', (site) => {
+    const results = filterSiteCatalog(groupSiteCatalog(), site.id, 'all');
+    expect(results.flatMap((group) => group.sites).map((entry) => entry.id)).toContain(site.id);
+  });
+
   it('covers all six media categories with non-empty preloaded lists', () => {
     const groups = groupSiteCatalog();
     expect(groups.map((g) => g.id)).toEqual([
