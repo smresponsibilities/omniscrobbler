@@ -53,8 +53,8 @@ def snapshot():
     return script("""
       const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('omniscrobbler-ledger');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
       try{return await new Promise((resolve,reject)=>{
-        const tx=db.transaction(['events','sessions','meta']);
-        const reads=Object.fromEntries(['events','sessions','meta'].map(name=>[name,tx.objectStore(name).getAll()]));
+        const tx=db.transaction(['events','sessions','meta','queue']);
+        const reads=Object.fromEntries(['events','sessions','meta','queue'].map(name=>[name,tx.objectStore(name).getAll()]));
         tx.oncomplete=()=>resolve(Object.fromEntries(Object.entries(reads).map(([name,req])=>[name,req.result])));
         tx.onabort=()=>reject(tx.error);
       });}finally{db.close();}
