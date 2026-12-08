@@ -378,24 +378,27 @@ describe('CS-098 ledger behavioral contract', () => {
     expect(await queuedEvents()).toEqual([]);
   });
 
-  it.each([8, 19, 45])('records a known %s-second video locally without delivery', async (duration) => {
-    const state = {
-      ...event('Short video').state,
-      connectorId: 'youtube',
-      url: 'https://www.youtube.com/watch?v=short123',
-      duration,
-      progress: 0,
-    };
-    const started = await trackHeartbeat(state, 33);
-    expect(started?.startedOnly).toBe(true);
-    expect(
-      await trackHeartbeat({ ...state, progress: 1, capturedAt: NOW + duration * 1000 }, 33),
-    ).toBeNull();
-    expect(await rows('events')).toEqual([
-      expect.objectContaining({ id: started?.id, startedOnly: true }),
-    ]);
-    expect(await queuedEvents()).toEqual([]);
-  });
+  it.each([8, 19, 45])(
+    'records a known %s-second video locally without delivery',
+    async (duration) => {
+      const state = {
+        ...event('Short video').state,
+        connectorId: 'youtube',
+        url: 'https://www.youtube.com/watch?v=short123',
+        duration,
+        progress: 0,
+      };
+      const started = await trackHeartbeat(state, 33);
+      expect(started?.startedOnly).toBe(true);
+      expect(
+        await trackHeartbeat({ ...state, progress: 1, capturedAt: NOW + duration * 1000 }, 33),
+      ).toBeNull();
+      expect(await rows('events')).toEqual([
+        expect.objectContaining({ id: started?.id, startedOnly: true }),
+      ]);
+      expect(await queuedEvents()).toEqual([]);
+    },
+  );
 
   it('records a recognized live stream once without completing it', async () => {
     const state = {
@@ -428,14 +431,9 @@ describe('CS-098 ledger behavioral contract', () => {
     };
     const started = await trackHeartbeat(state, 33);
     expect(
-      await trackHeartbeat(
-        { ...state, duration: 8, rawTitle: 'Ad', capturedAt: NOW + 1000 },
-        33,
-      ),
+      await trackHeartbeat({ ...state, duration: 8, rawTitle: 'Ad', capturedAt: NOW + 1000 }, 33),
     ).toBeNull();
-    expect(await rows('events')).toEqual([
-      expect.objectContaining({ id: started?.id, state }),
-    ]);
+    expect(await rows('events')).toEqual([expect.objectContaining({ id: started?.id, state })]);
   });
 
   it('does not create a start or replace the active ID when a short ad interrupts playback', async () => {

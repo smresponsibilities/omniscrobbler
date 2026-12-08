@@ -122,7 +122,10 @@ export function createKOSync(
           percentage < 0 ||
           percentage > 1
         ) {
-          throw new HttpError(400, 'KOSync requires explicit whole-document progress for this unit');
+          throw new HttpError(
+            400,
+            'KOSync requires explicit whole-document progress for this unit',
+          );
         }
         if (!/^[a-f0-9]{32}$/i.test(cfg.userkey))
           throw new HttpError(400, 'KOSync requires an MD5 authentication key');

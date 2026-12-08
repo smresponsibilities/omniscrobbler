@@ -1,9 +1,5 @@
 import type { Connector, MediaState } from '../types';
-import {
-  readReadingState,
-  currentReaderProgress,
-  type DocumentLike,
-} from './generic-reading';
+import { readReadingState, currentReaderProgress, type DocumentLike } from './generic-reading';
 import { BOOK_TEMPLATES, isBookDocument, readBookMetadata } from '../core/book-templates';
 
 /**

@@ -107,8 +107,8 @@ async function connect(e: Event) {
     </label>
     <p class="muted">
       Map the source URL to the actual KOReader document digest and its native chapter or volume
-      positions and whole-document fractions (0–1). Older mappings without percentages are not
-      sent until updated. Example:
+      positions and whole-document fractions (0–1). Older mappings without percentages are not sent
+      until updated. Example:
       <code
         >{'{"https://example.com/book":{"digest":"0123456789abcdef0123456789abcdef","positions":{"chapter:1":"56"},"percentages":{"chapter:1":0.12}}}'}</code
       >

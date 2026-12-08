@@ -118,33 +118,36 @@ describe('hardcover backend', () => {
     expect(capturedBody.variables.object.status_id).toBe(2); // Reading, not whole-book Read
   });
 
-  it.each([0.4, 1])('keeps chapter progress %s as currently reading, not Read', async (progress) => {
-    store.set(HARDCOVER_TOKEN_KEY, { token: 'hc_test_token' });
+  it.each([0.4, 1])(
+    'keeps chapter progress %s as currently reading, not Read',
+    async (progress) => {
+      store.set(HARDCOVER_TOKEN_KEY, { token: 'hc_test_token' });
 
-    let capturedBody: any;
-    const fetchMock = vi.fn().mockImplementation(async (_url, init) => {
-      capturedBody = JSON.parse(init.body);
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          data: { me: [{ id: 7 }], user_books: [], insert_user_book: { id: 99, error: null } },
-        }),
-      };
-    });
+      let capturedBody: any;
+      const fetchMock = vi.fn().mockImplementation(async (_url, init) => {
+        capturedBody = JSON.parse(init.body);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: { me: [{ id: 7 }], user_books: [], insert_user_book: { id: 99, error: null } },
+          }),
+        };
+      });
 
-    const backend = createHardcover({ fetchImpl: fetchMock });
-    const inProgressEvent = fakeEvent({
-      state: {
-        ...fakeEvent().state,
-        progress,
-        chapter: 14,
-      },
-    });
+      const backend = createHardcover({ fetchImpl: fetchMock });
+      const inProgressEvent = fakeEvent({
+        state: {
+          ...fakeEvent().state,
+          progress,
+          chapter: 14,
+        },
+      });
 
-    await backend.scrobble(inProgressEvent);
-    expect(capturedBody.variables.object.status_id).toBe(2); // Currently Reading
-  });
+      await backend.scrobble(inProgressEvent);
+      expect(capturedBody.variables.object.status_id).toBe(2); // Currently Reading
+    },
+  );
 
   it('throws HttpError 401 when API token is invalid or rejected', async () => {
     store.set(HARDCOVER_TOKEN_KEY, { token: 'bad_token' });
