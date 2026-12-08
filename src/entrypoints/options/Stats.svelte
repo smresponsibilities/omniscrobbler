@@ -130,7 +130,10 @@ onMount(() => {
 
 <section class="card">
   <h2>Activity</h2>
-  <p class="muted">Activity charts count completed local captures, not unfinished starts or cancelled records. Delivery outcomes are separate.</p>
+  <p class="muted">
+    Activity charts count completed local captures, not unfinished starts or cancelled records.
+    Delivery outcomes are separate.
+  </p>
   {#if error}
     <p class="alert danger" role="alert">Unable to refresh statistics: {error}</p>
   {/if}
@@ -167,8 +170,8 @@ onMount(() => {
 
   {#if analysis}
     <p class="muted">
-      Completed activity records: {analysis.activeOccurrences} · Current streak: {analysis.currentStreak} days · Longest
-      streak: {analysis.longestStreak} days
+      Completed activity records: {analysis.activeOccurrences} · Current streak: {analysis.currentStreak}
+      days · Longest streak: {analysis.longestStreak} days
     </p>
     <h3>Media kinds</h3>
     <ul>

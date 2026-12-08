@@ -307,11 +307,19 @@ onMount(() => {
 </details>
 
 <style>
-.settings-fold { margin-top: 0; }
-.settings-fold > summary h2 { display: inline; }
+.settings-fold {
+  margin-top: 0;
+}
+.settings-fold > summary h2 {
+  display: inline;
+}
 @media (max-width: 480px) {
-  .form { grid-template-columns: minmax(0, 1fr); }
-  li { flex-wrap: wrap; }
+  .form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  li {
+    flex-wrap: wrap;
+  }
 }
 
 p {

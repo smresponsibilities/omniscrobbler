@@ -50,24 +50,26 @@ let refreshVersion = 0;
 async function refresh() {
   const version = ++refreshVersion;
   try {
-  const history = usesLedger()
-    ? (
-        await Promise.all(
-          registry.map(async (backend) => (await applicationLedger()).accountEvidence(backend.id)),
-        )
-      ).flat()
-    : ((await get('history')) ?? []);
-  const nextRows = await accountRows(registry, history);
-  const permissions = await Promise.all(
-    registry.map(async (backend) => {
-      const feature = backend.capabilities.consentFeature;
-      return [backend.id, await hasDataConsent(feature)] as const;
-    }),
-  );
-  if (version !== refreshVersion) return;
-  rows = nextRows;
-  consentById = Object.fromEntries(permissions);
-  loadError = '';
+    const history = usesLedger()
+      ? (
+          await Promise.all(
+            registry.map(async (backend) =>
+              (await applicationLedger()).accountEvidence(backend.id),
+            ),
+          )
+        ).flat()
+      : ((await get('history')) ?? []);
+    const nextRows = await accountRows(registry, history);
+    const permissions = await Promise.all(
+      registry.map(async (backend) => {
+        const feature = backend.capabilities.consentFeature;
+        return [backend.id, await hasDataConsent(feature)] as const;
+      }),
+    );
+    if (version !== refreshVersion) return;
+    rows = nextRows;
+    consentById = Object.fromEntries(permissions);
+    loadError = '';
   } catch {
     if (version === refreshVersion) loadError = 'Unable to load accounts. Try again.';
   } finally {
@@ -182,40 +184,40 @@ onMount(() => {
                 : 'no deliveries yet'}
             </span>
             <div class="actions">
-            {#if entry.connected && inlineForm(entry.id)}
-              <button
-                class="ghost"
-                disabled={busy === entry.id}
-                onclick={() => disconnect(entry.id)}
-              >
-                Disconnect
-              </button>
-              <button
-                disabled={busy === entry.id}
-                onclick={() => (openForm = openForm === entry.id ? null : entry.id)}
-              >
-                {openForm === entry.id ? 'Close' : 'Edit'}
-              </button>
-            {:else if entry.connected}
-              <button disabled={busy === entry.id} onclick={() => disconnect(entry.id)}>
-                Disconnect
-              </button>
-            {:else if !inlineForm(entry.id)}
-              <button
-                class="primary"
-                disabled={busy === entry.id}
-                onclick={() => connect(entry.id)}
-              >
-                Connect
-              </button>
-            {:else}
-              <button
-                disabled={busy === entry.id}
-                onclick={() => (openForm = openForm === entry.id ? null : entry.id)}
-              >
-                {openForm === entry.id ? 'Cancel' : 'Connect'}
-              </button>
-            {/if}
+              {#if entry.connected && inlineForm(entry.id)}
+                <button
+                  class="ghost"
+                  disabled={busy === entry.id}
+                  onclick={() => disconnect(entry.id)}
+                >
+                  Disconnect
+                </button>
+                <button
+                  disabled={busy === entry.id}
+                  onclick={() => (openForm = openForm === entry.id ? null : entry.id)}
+                >
+                  {openForm === entry.id ? 'Close' : 'Edit'}
+                </button>
+              {:else if entry.connected}
+                <button disabled={busy === entry.id} onclick={() => disconnect(entry.id)}>
+                  Disconnect
+                </button>
+              {:else if !inlineForm(entry.id)}
+                <button
+                  class="primary"
+                  disabled={busy === entry.id}
+                  onclick={() => connect(entry.id)}
+                >
+                  Connect
+                </button>
+              {:else}
+                <button
+                  disabled={busy === entry.id}
+                  onclick={() => (openForm = openForm === entry.id ? null : entry.id)}
+                >
+                  {openForm === entry.id ? 'Cancel' : 'Connect'}
+                </button>
+              {/if}
             </div>
           </div>
 
@@ -288,11 +290,30 @@ li:first-child {
   align-items: center;
   gap: 0.25rem 0.5rem;
 }
-.name { grid-area: name; font-weight: 650; overflow-wrap: anywhere; }
-.head > .badge { grid-area: status; justify-self: start; max-width: 100%; overflow-wrap: anywhere; }
-.supports { grid-area: supports; }
-.delivery { grid-area: delivery; }
-.actions { grid-area: actions; display: flex; flex-wrap: wrap; gap: 0.25rem; justify-content: flex-end; }
+.name {
+  grid-area: name;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.head > .badge {
+  grid-area: status;
+  justify-self: start;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.supports {
+  grid-area: supports;
+}
+.delivery {
+  grid-area: delivery;
+}
+.actions {
+  grid-area: actions;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  justify-content: flex-end;
+}
 @media (max-width: 900px) {
   .head {
     grid-template-columns: minmax(0, 1fr) auto;

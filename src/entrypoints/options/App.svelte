@@ -26,7 +26,14 @@ onMount(() => {
 </script>
 
 <div class="page">
-  <a class="skip" href="#settings-content" onclick={(e) => { e.preventDefault(); document.getElementById('settings-content')?.focus(); }}>Skip to settings content</a>
+  <a
+    class="skip"
+    href="#settings-content"
+    onclick={(e) => {
+      e.preventDefault();
+      document.getElementById('settings-content')?.focus();
+    }}>Skip to settings content</a
+  >
   <header class="page-head">
     <h1>OmniScrobbler</h1>
   </header>
@@ -61,9 +68,23 @@ onMount(() => {
 </div>
 
 <style>
-.skip { position: absolute; top: -100px; left: 1rem; padding: 0.5rem; background: var(--surface); color: var(--text); z-index: 2; }
-.skip:focus { top: 0.5rem; }
-.rail a:focus-visible, .skip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.skip {
+  position: absolute;
+  top: -100px;
+  left: 1rem;
+  padding: 0.5rem;
+  background: var(--surface);
+  color: var(--text);
+  z-index: 2;
+}
+.skip:focus {
+  top: 0.5rem;
+}
+.rail a:focus-visible,
+.skip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .page {
   min-height: 100vh;
   padding: 1.25rem 1rem 3rem;

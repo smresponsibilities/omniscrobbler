@@ -162,7 +162,10 @@ function rowMeta(event: ScrobbleEvent): string {
   {#if firstRun}
     <section class="card hy-first">
       <h2>Start tracking</h2>
-      <p class="muted">Choose a site, allow access, then play a video or open a reader. Your starts appear in History. Connected services are optional.</p>
+      <p class="muted">
+        Choose a site, allow access, then play a video or open a reader. Your starts appear in
+        History. Connected services are optional.
+      </p>
       <button class="primary" type="button" onclick={() => onOpenOptions('sites')}>
         Choose sites to track
       </button>
