@@ -17,6 +17,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - name: Temporary E4 formatting diagnostic
+        if: failure()
+        run: |
+          pnpm exec prettier --write src/entrypoints/options/Sites.svelte src/entrypoints/popup/PopupView.svelte tests/browser/e2-chromium.cjs
+          git diff -- src/entrypoints/options/Sites.svelte src/entrypoints/popup/PopupView.svelte tests/browser/e2-chromium.cjs
       - run: pnpm check
       - run: pnpm test
       - run: pnpm build

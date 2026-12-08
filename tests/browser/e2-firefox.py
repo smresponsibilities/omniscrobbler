@@ -186,6 +186,18 @@ try:
     assert script("return await browser.permissions.contains({origins:['http://127.0.0.1/*']});")
     script("await browser.storage.local.set({settings:{thresholds:{minDurationSeconds:5,videoThreshold:0.5}}});")
     driver.get(base + "/options.html#sites")
+    wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='All']"))
+    assert len(driver.find_elements(By.CSS_SELECTOR, ".site-list li")) == 0
+    driver.find_element(By.XPATH, "//button[normalize-space()='Manga & Manhwa']").click()
+    wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".site-list li")) == 12)
+    driver.find_element(By.XPATH, "//button[normalize-space()='All']").click()
+    wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".site-list li")) == 0)
+    search = driver.find_element(By.CSS_SELECTOR, "input[aria-label='Filter preloaded sites']")
+    search.send_keys("MangaDex")
+    wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".site-list li")) == 1)
+    assert "MangaDex" in driver.find_element(By.CSS_SELECTOR, ".site-list li").text
+    search.clear()
+    wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".site-list li")) == 0)
     wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")).send_keys(PATTERN)
     driver.find_element(By.XPATH, "//button[normalize-space()='Add site']").click()
     wait.until(lambda d: script("return (await browser.scripting.getRegisteredContentScripts()).some(row=>row.id==='http://127.0.0.1/*');"))

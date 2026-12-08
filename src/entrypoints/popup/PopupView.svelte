@@ -72,6 +72,12 @@ const stepLabel = $derived.by(() => {
 
 const stepAvailable = $derived(Boolean(onStep) && stepLabel !== null);
 
+const sessionKindLabel = $derived.by(() => {
+  if (!session) return '';
+  if (session.connectorId === 'youtube' || session.connectorId === 'generic-video') return 'Video';
+  return kindLabel(session.kind);
+});
+
 const stampText = $derived.by(() => {
   if (!session) return '';
   if (session.kind === 'manga' || session.kind === 'novel') {
@@ -174,10 +180,7 @@ function rowMeta(event: ScrobbleEvent): string {
             </div>
             <div class="hy-info">
               <p class="hy-eyebrow">
-                {(session.connectorId === 'youtube' || session.connectorId === 'generic-video'
-                  ? 'Video'
-                  : kindLabel(session.kind)
-                ).toUpperCase()} · {connectorLabel(
+                {sessionKindLabel.toUpperCase()} · {connectorLabel(
                   session.connectorId,
                 ).toUpperCase()}
               </p>

@@ -285,6 +285,20 @@ async function main() {
     });
     const settings = await ctx.newPage();
     await settings.goto(url + '/options.html#sites');
+    await settings.getByRole('button', { name: 'All', exact: true }).waitFor({ timeout });
+    assert.equal(await settings.locator('.site-list li').count(), 0);
+    await settings.getByRole('button', { name: 'Manga & Manhwa', exact: true }).click();
+    await until('category shows a bounded list', async () => {
+      return (await settings.locator('.site-list li').count()) === 12;
+    });
+    await settings.getByRole('button', { name: 'All', exact: true }).click();
+    assert.equal(await settings.locator('.site-list li').count(), 0);
+    const siteSearch = settings.getByRole('searchbox', { name: 'Filter preloaded sites' });
+    await siteSearch.fill('MangaDex');
+    await settings.getByRole('checkbox', { name: 'MangaDex', exact: true }).waitFor({ timeout });
+    assert.equal(await settings.locator('.site-list li').count(), 1);
+    await siteSearch.fill('');
+    assert.equal(await settings.locator('.site-list li').count(), 0);
     // Never replace permissions.contains or remove. Fail setup if the browser did not accept the profile grant.
     assert.equal(
       await settings.evaluate((p) => chrome.permissions.contains({ origins: [p] }), pattern),

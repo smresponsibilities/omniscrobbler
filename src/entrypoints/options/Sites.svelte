@@ -84,8 +84,7 @@ async function toggleSite(id: string, patterns: readonly string[], next: boolean
   } catch {
     actionError = 'Could not update site access. Try again.';
   } finally {
-    busy = null;
-    await refresh();
+    await refresh().finally(() => (busy = null));
   }
 }
 
@@ -237,11 +236,7 @@ onMount(() => {
             <span class="muted">
               {site.lastRead ? `last read ${formatRelativeTime(site.lastRead)}` : 'never read'}
             </span>
-            <button
-              class="danger"
-              disabled={busy !== null}
-              onclick={() => revoke(site.pattern)}
-            >
+            <button class="danger" disabled={busy !== null} onclick={() => revoke(site.pattern)}>
               Revoke
             </button>
           </li>
@@ -275,9 +270,7 @@ onMount(() => {
     <h2>Preloaded site lists</h2>
     <span class="muted">{allGroups.reduce((n, g) => n + g.sites.length, 0)} sites</span>
   </div>
-  <p class="muted">
-    Choose a category or search for a site. Tracking starts only after you allow access.
-  </p>
+  <p class="muted">Choose a category or search for a site. Tracking starts only after you allow access.</p>
 
   <div class="controls">
     <input
