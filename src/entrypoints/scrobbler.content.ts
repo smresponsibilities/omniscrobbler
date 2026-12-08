@@ -271,11 +271,7 @@ export default defineContentScript({
           onCancel,
         });
 
-        if (
-          !state.paused &&
-          !shownTrackingKeys.has(key) &&
-          !dismissedKeys.has(key)
-        ) {
+        if (!state.paused && !shownTrackingKeys.has(key) && !dismissedKeys.has(key)) {
           shownTrackingKeys.add(key);
           toast.show({
             ...toastOpts('tracking', state.rawTitle),

@@ -496,6 +496,20 @@ describe('CS-101 single-pass exact analytics', () => {
     expect(result.daily.at(-1)?.count).toBe(1);
   });
 
+  it('exports a started record without counting it as completed activity', async () => {
+    const row = occurrence('started');
+    row.status = 'pending';
+    row.startedOnly = true;
+    row.state.progress = 0;
+    await seed([row]);
+    expect(JSON.parse((await exported('json')).text()).occurrences[0]).toMatchObject({
+      id: row.id,
+      startedOnly: true,
+      progress: 0,
+    });
+    expect((await analytics({ topLimit: 2 })).activeOccurrences).toBe(0);
+  });
+
   it('ranks explicitly corrected titles without overwriting captured evidence', async () => {
     const row = occurrence('a', 'movie', NOW, 'Captured title');
     row.corrected = true;

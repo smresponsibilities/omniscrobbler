@@ -606,7 +606,7 @@ export class Ledger {
           undoUntil: undefined,
           nextAttemptAt: undefined,
         },
-        sessions: prior.sessions.map((row) => ({ ...row, scrobbled: true })),
+        sessions: prior.sessions.map((row) => ({ ...row, scrobbled: true, cancelled: true })),
       };
     });
   }

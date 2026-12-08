@@ -53,6 +53,7 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       !current ||
       current.status !== 'pending' ||
       !current.resolutionPending ||
+      current.startedOnly ||
       isCancelledEvent(current)
     )
       return;

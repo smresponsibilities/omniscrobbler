@@ -4,7 +4,8 @@ This inventory describes all 183 opt-in catalog entries, not 183 live-certified 
 
 ## Tracking versus recording
 
-- Tracking starts after a recognized reader/player is detected. Completion-based history uses the configured consumption safeguards (default video 80% plus observed playback; reading 90% and 30 seconds of active dwell). Changing chapters alone never marks a chapter complete.
+- A durable local Started entry is recorded after a recognized reader/player is detected. Completion of that same occurrence uses the configured consumption safeguards (default video 80% plus observed playback; reading 90% and 30 seconds of active dwell). Changing chapters alone never marks a chapter complete.
+- Started records are excluded from completed-activity statistics and provider delivery. Incomplete starts are retained in local backups and marked in exports, but skipped by append-only encrypted history sync until completed.
 - Trakt writes watched history; AniList and MAL advance completed unit counts. Never translate a playback-start observation into those remote completion writes.
 - Dedicated adapter means site-specific code exists, not a current live pass. Best-effort detection may fail on unexpected layouts, cross-origin embedded players, DRM-managed players, canvas readers, paywalls, or region/account restrictions. No bypass is attempted.
 - Book catalog metadata is not reading evidence. A description or review cannot mark a book read.

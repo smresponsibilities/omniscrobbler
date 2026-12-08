@@ -85,6 +85,16 @@ describe('popup shell', () => {
   });
 });
 
+describe('started history', () => {
+  it('does not imply that a local start was sent or completed', () => {
+    const body = popup({
+      history: [event({ status: 'pending', startedOnly: true })],
+    });
+    expect(body).toContain('STARTED');
+    expect(body).not.toContain('>SENT<');
+  });
+});
+
 describe('popup, nothing playing', () => {
   it('says so instead of leaving an empty hero', () => {
     expect(popup()).toContain('Nothing playing');

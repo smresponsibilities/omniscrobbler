@@ -16,6 +16,7 @@ function portable(value: unknown): ScrobbleEvent {
     id: row.id,
     state: { ...row.state, url: url.href },
     ...(row.resolved ? { resolved: row.resolved } : {}),
+    ...(row.startedOnly ? { startedOnly: true } : {}),
     createdAt: row.createdAt,
     status: 'pending',
     attempts: 0,

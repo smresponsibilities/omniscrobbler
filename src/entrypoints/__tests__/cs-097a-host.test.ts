@@ -149,6 +149,25 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     expect(read).toHaveBeenCalledTimes(before);
   });
 
+  it('shows a durable Started toast before completion and retains the same occurrence ID', async () => {
+    const h = host();
+    const completed = queued(sample('A'));
+    const started = { ...completed, status: 'pending' as const, startedOnly: true };
+    sendMessage.mockResolvedValueOnce([started]);
+    h.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show.mock.calls.find(([value]) => value.mode === 'started')?.[0]).toMatchObject({
+      eventId: completed.id,
+      title: started.state.rawTitle,
+    });
+    sendMessage.mockResolvedValueOnce([completed]);
+    h.document.dispatchEvent(new Event('playing'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show.mock.calls.find(([value]) => value.mode === 'scrobbling')?.[0]).toMatchObject({
+      eventId: completed.id,
+    });
+  });
+
   it('delivers the exact heartbeat response ID to the scrobbling toast and Cancel', async () => {
     const h = host();
     const event = queued(sample('A'));
