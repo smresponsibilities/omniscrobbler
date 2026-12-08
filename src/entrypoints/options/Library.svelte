@@ -11,7 +11,13 @@ import {
   type LibraryTitle,
   type PersonalEntry,
 } from '../../core/library';
-import { eventDisplayTitle, kindLabel, mediaLabel, resumeSource, statusLabel } from '../../ui/format';
+import {
+  eventDisplayTitle,
+  kindLabel,
+  mediaLabel,
+  resumeSource,
+  statusLabel,
+} from '../../ui/format';
 import type { ScrobbleEvent } from '../../types';
 
 let titles = $state<LibraryTitle[]>([]);
@@ -167,7 +173,12 @@ async function remove() {
 }
 
 async function clear() {
-  if (!window.confirm('Delete all favourites, ratings, private notes and reminder dates? History stays unchanged.')) return;
+  if (
+    !window.confirm(
+      'Delete all favourites, ratings, private notes and reminder dates? History stays unchanged.',
+    )
+  )
+    return;
   saving = true;
   try {
     await clearPersonalEntries();
@@ -182,7 +193,11 @@ async function clear() {
 
 function today(): string {
   const date = new Date();
-  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-');
 }
 
 onMount(() => {
@@ -205,10 +220,19 @@ onMount(() => {
   {#if selected}
     <button class="ghost" disabled={saving} onclick={closeTitle}>Back to library</button>
     <h3>{selected.title}</h3>
-    <label><input type="checkbox" bind:checked={selected.favourite} disabled={saving} /> Favourite</label>
+    <label
+      ><input type="checkbox" bind:checked={selected.favourite} disabled={saving} /> Favourite</label
+    >
     <label class="field">
       Rating (1–10, optional)
-      <input type="number" min="1" max="10" step="1" bind:value={selected.rating} disabled={saving} />
+      <input
+        type="number"
+        min="1"
+        max="10"
+        step="1"
+        bind:value={selected.rating}
+        disabled={saving}
+      />
     </label>
     <label class="field">
       Private note
@@ -242,11 +266,21 @@ onMount(() => {
     {:else if !occurrences.length}
       <p class="muted">No retained occurrences for this identity.</p>
     {/if}
-    {#if detailMore}<button disabled={detailLoading} onclick={loadOccurrences}>Load more</button>{/if}
+    {#if detailMore}<button disabled={detailLoading} onclick={loadOccurrences}>Load more</button
+      >{/if}
   {:else}
     <div class="actions">
-      <input type="search" placeholder="Find a title" aria-label="Find a library title" bind:value={query} oninput={() => (page = 0)} />
-      <label><input type="checkbox" bind:checked={favouritesOnly} onchange={() => (page = 0)} /> Favourites only</label>
+      <input
+        type="search"
+        placeholder="Find a title"
+        aria-label="Find a library title"
+        bind:value={query}
+        oninput={() => (page = 0)}
+      />
+      <label
+        ><input type="checkbox" bind:checked={favouritesOnly} onchange={() => (page = 0)} /> Favourites
+        only</label
+      >
       <button disabled={loading || saving} onclick={refresh}>Refresh</button>
     </div>
     {#if loading}
@@ -260,20 +294,28 @@ onMount(() => {
           <span class="muted">
             {row.item ? kindLabel(row.item.latest.state.kind) : 'Saved details'} ·
             {row.item?.completed ?? 0} completed · {row.item?.started ?? 0} started
-            {#if row.saved?.favourite} · Favourite{/if}
-            {#if row.saved?.rating} · {row.saved.rating}/10{/if}
-            {#if row.saved?.reminder && row.saved.reminder <= today()} · Check due{/if}
+            {#if row.saved?.favourite}
+              · Favourite{/if}
+            {#if row.saved?.rating}
+              · {row.saved.rating}/10{/if}
+            {#if row.saved?.reminder && row.saved.reminder <= today()}
+              · Check due{/if}
           </span>
         </button>
       {/each}
       <div class="actions">
         <button disabled={page === 0} onclick={() => page--}>Previous</button>
         <span>{page + 1} / {Math.ceil(rows.length / PAGE_SIZE)}</span>
-        <button disabled={(page + 1) * PAGE_SIZE >= rows.length} onclick={() => page++}>Next</button>
+        <button disabled={(page + 1) * PAGE_SIZE >= rows.length} onclick={() => page++}>Next</button
+        >
       </div>
     {/if}
-    <p class="muted">Personal details are not sent to services or included in history exports or encrypted sync.</p>
-    <button class="ghost" disabled={saving || loading || !personal.length} onclick={clear}>Clear personal details…</button>
+    <p class="muted">
+      Personal details are not sent to services or included in history exports or encrypted sync.
+    </p>
+    <button class="ghost" disabled={saving || loading || !personal.length} onclick={clear}
+      >Clear personal details…</button
+    >
   {/if}
 </section>
 
@@ -285,7 +327,8 @@ onMount(() => {
   gap: 0.5rem;
   margin: 0.75rem 0;
 }
-.title-row, .occurrence {
+.title-row,
+.occurrence {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;

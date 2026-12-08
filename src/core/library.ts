@@ -43,10 +43,7 @@ export function libraryKey(event: ScrobbleEvent): string {
   return JSON.stringify(['occurrence', event.id]);
 }
 
-export function collectLibraryTitle(
-  titles: Map<string, LibraryTitle>,
-  event: ScrobbleEvent,
-): void {
+export function collectLibraryTitle(titles: Map<string, LibraryTitle>, event: ScrobbleEvent): void {
   if (event.lastError === 'Cancelled by user') return;
   const key = libraryKey(event);
   const prior = titles.get(key);
@@ -104,7 +101,10 @@ export async function savePersonalEntry(entry: PersonalEntry): Promise<void> {
     if (entry.favourite || entry.rating !== undefined || entry.note || entry.reminder) {
       entries.push(entry);
     }
-    if (entries.length > 1000 || new TextEncoder().encode(JSON.stringify(entries)).length > 1024 * 1024) {
+    if (
+      entries.length > 1000 ||
+      new TextEncoder().encode(JSON.stringify(entries)).length > 1024 * 1024
+    ) {
       throw new Error('Personal library storage limit reached.');
     }
     return entries;

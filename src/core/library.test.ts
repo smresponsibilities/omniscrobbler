@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ScrobbleEvent } from '../types';
-import { collectLibraryTitle, libraryKey, validatePersonalEntry, type LibraryTitle } from './library';
+import {
+  collectLibraryTitle,
+  libraryKey,
+  validatePersonalEntry,
+  type LibraryTitle,
+} from './library';
 
 function occurrence(id: string, url: string, connectorId = 'generic-video'): ScrobbleEvent {
   return {

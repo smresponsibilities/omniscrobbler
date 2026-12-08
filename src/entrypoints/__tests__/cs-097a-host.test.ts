@@ -2,16 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaState, ScrobbleEvent } from '../../types';
 import type { PageToastOptions } from '../../core/page-toast';
 
-const { captured, sendMessage, show, hide, markLastRead, read, readSettings, settingsListeners } = vi.hoisted(() => ({
-  captured: { main: undefined as (() => Promise<void>) | undefined },
-  readSettings: vi.fn<() => Promise<{ settings?: unknown }>>(),
-  settingsListeners: new Set<(changes: Record<string, { newValue?: unknown }>, area: string) => void>(),
-  sendMessage: vi.fn<(message: unknown) => Promise<unknown>>(),
-  show: vi.fn<(options: PageToastOptions) => void>(),
-  hide: vi.fn(),
-  markLastRead: vi.fn(async () => {}),
-  read: vi.fn<() => MediaState | null>(),
-}));
+const { captured, sendMessage, show, hide, markLastRead, read, readSettings, settingsListeners } =
+  vi.hoisted(() => ({
+    captured: { main: undefined as (() => Promise<void>) | undefined },
+    readSettings: vi.fn<() => Promise<{ settings?: unknown }>>(),
+    settingsListeners: new Set<
+      (changes: Record<string, { newValue?: unknown }>, area: string) => void
+    >(),
+    sendMessage: vi.fn<(message: unknown) => Promise<unknown>>(),
+    show: vi.fn<(options: PageToastOptions) => void>(),
+    hide: vi.fn(),
+    markLastRead: vi.fn(async () => {}),
+    read: vi.fn<() => MediaState | null>(),
+  }));
 
 vi.hoisted(() => {
   (globalThis as unknown as Record<string, unknown>).defineContentScript = (def: {
