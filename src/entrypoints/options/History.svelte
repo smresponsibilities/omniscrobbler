@@ -213,6 +213,7 @@ function statusClass(entry: ScrobbleEvent): string {
 function statusText(entry: ScrobbleEvent): string {
   if (entry.status === 'failed' && isCancelledEvent(entry)) return 'Void';
   if (hasUncertainDelivery(entry)) return 'Uncertain';
+  if (entry.startedOnly) return 'Started';
   return statusLabel(entry.status);
 }
 
@@ -388,13 +389,15 @@ onMount(() => {
               <button class="ghost" onclick={() => startMetadataEdit(entry)}>Edit title/type</button
               >
             {/if}
-            <button
-              class="ghost edit-btn"
-              aria-label="Edit position for {entry.state.rawTitle}"
-              onclick={() => startEdit(entry)}
-            >
-              Edit
-            </button>
+            {#if !entry.startedOnly}
+              <button
+                class="ghost edit-btn"
+                aria-label="Edit position for {entry.state.rawTitle}"
+                onclick={() => startEdit(entry)}
+              >
+                Edit
+              </button>
+            {/if}
             <button
               class="ghost icon-btn"
               aria-label="Delete {entry.state.rawTitle}"

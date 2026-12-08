@@ -273,9 +273,9 @@ onMount(() => {
 <section class="card">
   <h2>Scrobble thresholds</h2>
   <p class="muted">
-    Tracking begins when a player or reader is detected. These settings control when it is recorded
-    as watched or read, including delivery to connected services. Navigating to the next chapter
-    alone does not complete the previous one.
+    A local Started entry appears when a player or reader is detected. These settings control when
+    it is recorded as watched or read, including delivery to connected services. Navigating to the
+    next chapter alone does not complete the previous one.
   </p>
 
   <div class="form">

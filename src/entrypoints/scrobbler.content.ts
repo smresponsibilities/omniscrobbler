@@ -262,7 +262,7 @@ export default defineContentScript({
           cardTop: palette.cardTop,
           cardBot: palette.cardBot,
         };
-        const toastOpts = (mode: 'tracking' | 'scrobbling', title: string) => ({
+        const toastOpts = (mode: 'tracking' | 'started' | 'scrobbling', title: string) => ({
           mode,
           title,
           detail: positionLabel(state) ?? undefined,
@@ -273,7 +273,6 @@ export default defineContentScript({
 
         if (
           !state.paused &&
-          state.progress > 0 &&
           !shownTrackingKeys.has(key) &&
           !dismissedKeys.has(key)
         ) {
@@ -313,6 +312,12 @@ export default defineContentScript({
               return;
             }
             if (disposed || readGeneration !== generation || route !== location.href) return;
+            if (event.startedOnly) {
+              if (!dismissedKeys.has(key)) {
+                toast.show({ ...toastOpts('started', event.state.rawTitle), eventId: event.id });
+              }
+              return;
+            }
             if (!shownScrobblingIds.has(event.id)) {
               shownScrobblingIds.add(event.id);
               toast.show({

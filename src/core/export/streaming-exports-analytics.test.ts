@@ -373,7 +373,7 @@ describe('CS-101 portable UTF-8 exports', () => {
     expect(JSON.parse((await exported('json')).text())).toMatchObject({ occurrences: [] });
     const csv = await exported('csv');
     expect(csv.text()).toBe(
-      'id,created_at,kind,title,url,creator,season,episode,chapter,volume,progress,deliveries\r\n',
+      'id,created_at,kind,title,url,creator,season,episode,chapter,volume,progress,started_only,deliveries\r\n',
     );
     expect(csv.manifest.occurrenceCount).toBe(0);
   });

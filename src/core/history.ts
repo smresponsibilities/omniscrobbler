@@ -151,6 +151,7 @@ export async function correctHistoryEntry(
       const entry = prior.event;
       if (
         !entry ||
+        entry.startedOnly ||
         isCancelledEvent(entry) ||
         entry.status === 'needs-confirmation' ||
         prior.jobs.some((job) => job.status === 'inflight') ||
@@ -265,6 +266,7 @@ export async function correctHistoryEntry(
 export function canEditLocalMetadata(entry: ScrobbleEvent): boolean {
   return (
     entry.status === 'pending' &&
+    !entry.startedOnly &&
     entry.resolutionPending !== true &&
     !entry.destinationIds?.length &&
     !Object.values(entry.delivered).some(Boolean) &&

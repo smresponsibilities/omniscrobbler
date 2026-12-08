@@ -53,7 +53,8 @@ function eligibleActivity(event: ScrobbleEvent): boolean {
     event.createdAt >= 0 &&
     !isCancelledEvent(event) &&
     event.status !== 'needs-confirmation' &&
-    !event.resolutionPending
+    !event.resolutionPending &&
+    !event.startedOnly
   );
 }
 

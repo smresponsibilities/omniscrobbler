@@ -12,6 +12,8 @@ feature works with zero accounts connected.**
 - Notes video playback (movies, series, anime) on streaming sites you opt into, one origin at
   a time.
 - Notes reading progress (manga, manhwa, webtoons, web novels) on reader sites you opt into.
+- Records a local Started entry on actual playback or reader detection, then promotes that same
+  occurrence when consumption qualifies. Started entries never mark items completed on a service.
 - Turns both into a local history you can browse, search, correct, export, and import.
 - Optionally sends completed items to Trakt, AniList, Simkl, MyAnimeList, Kitsu, NeoDB, or any
   generic webhook endpoint (which covers self-hosted trackers such as Yamtrack, Watcharr, and

@@ -101,7 +101,8 @@ function eligibleActivity(event: ScrobbleEvent): boolean {
   return (
     !(event.status === 'failed' && event.lastError === 'Cancelled by user') &&
     event.status !== 'needs-confirmation' &&
-    !event.resolutionPending
+    !event.resolutionPending &&
+    !event.startedOnly
   );
 }
 
@@ -140,6 +141,7 @@ function project(
     chapter: finitePositive(state.chapter),
     volume: finitePositive(state.volume),
     progress: Math.min(1, state.progress),
+    ...(event.startedOnly ? { startedOnly: true } : {}),
     deliveries,
   };
 }

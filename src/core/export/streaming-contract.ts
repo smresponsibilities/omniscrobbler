@@ -38,6 +38,7 @@ export interface PortableOccurrence {
   readonly chapter?: number;
   readonly volume?: number;
   readonly progress: number;
+  readonly startedOnly?: boolean;
   readonly deliveries: readonly PortableDelivery[];
 }
 

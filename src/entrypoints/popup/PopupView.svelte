@@ -127,6 +127,7 @@ function stampFor(event: ScrobbleEvent): { text: string; cls: string } {
   }
   if (event.status === 'queued') return { text: 'QUEUED', cls: 'warn' };
   if (event.status === 'needs-confirmation') return { text: 'NEEDS REVIEW', cls: 'warn' };
+  if (event.startedOnly) return { text: 'STARTED', cls: 'void' };
   return { text: 'PENDING', cls: 'void' };
 }
 

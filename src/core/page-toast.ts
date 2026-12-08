@@ -9,7 +9,7 @@ export interface ToastTint {
 }
 
 export interface PageToastOptions {
-  mode: 'tracking' | 'scrobbling';
+  mode: 'tracking' | 'started' | 'scrobbling';
   title: string;
   /** Position line, e.g. "S1E12" or "Ch 4"; appended after the status label. */
   detail?: string;
@@ -164,6 +164,7 @@ const TOAST_CSS = `
 `;
 function statusLabel(mode: PageToastOptions['mode'] | 'cancelled'): string {
   if (mode === 'scrobbling') return 'Scrobbling';
+  if (mode === 'started') return 'Started';
   if (mode === 'cancelled') return 'Cancelled';
   return 'Tracking';
 }
