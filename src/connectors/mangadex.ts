@@ -39,7 +39,9 @@ export function readMangaDexState(
   // Both captured reader DOMs contain a real series link, chapter metadata and page images.
   // A title or a chapter-shaped URL alone is not evidence of readable content.
   const series = doc.querySelector('.md--reader-header .reader--header-manga')?.textContent?.trim();
-  const position = doc.querySelector('.md--reader-header .reader--meta.chapter')?.textContent?.trim();
+  const position = doc
+    .querySelector('.md--reader-header .reader--meta.chapter')
+    ?.textContent?.trim();
   const image = doc.querySelector('.md--reader-pages .md--page img[src]');
   if (!series || !position || !image) return null;
   const chapter = /\bch(?:apter)?\.?\s*(\d+(?:\.\d+)?)/i.exec(position);

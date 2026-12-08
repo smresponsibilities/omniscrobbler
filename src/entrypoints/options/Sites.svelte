@@ -245,7 +245,9 @@ onMount(() => {
           <li>
             <span class="pattern" title={site.pattern}>{displayHost(site.pattern)}</span>
             <span class="muted">
-              {site.lastRead ? `last activity ${formatRelativeTime(site.lastRead)}` : 'No activity yet'}
+              {site.lastRead
+                ? `last activity ${formatRelativeTime(site.lastRead)}`
+                : 'No activity yet'}
             </span>
             <button class="danger" disabled={busy !== null} onclick={() => revoke(site.pattern)}>
               Revoke

@@ -290,7 +290,8 @@ onMount(() => {
             <span class="title" title={entry.state.rawTitle}>{entry.state.rawTitle}</span>
             <span class="muted">
               {#if entry.state.creator}{entry.state.creator} ·{/if}
-              {#if mediaLabel(entry.state)}{mediaLabel(entry.state)} · {/if}
+              {#if mediaLabel(entry.state)}{mediaLabel(entry.state)} ·
+              {/if}
               {connectorLabel(entry.state.connectorId)} ·
               {formatRelativeTime(entry.createdAt)}
             </span>

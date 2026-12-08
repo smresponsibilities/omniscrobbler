@@ -172,20 +172,23 @@ describe('mangadex connector', () => {
     ['Oneshot', 'Haru no Umebi - Oneshot', undefined],
     ['Special', 'Haru no Umebi - Special', undefined],
     ['Vol. 4, Ch. 35', 'Haru no Umebi - Chapter 35', 35],
-  ] as const)('reads a real reader with %s and stable page-independent identity', (position, title, chapter) => {
-    const { document } = parseHTML(
-      `<html><head><title>1 | ${position} - Haru no Umebi - MangaDex</title></head><body><div class="md--reader-header"><a class="reader--header-manga">Haru no Umebi</a><div class="reader--meta chapter">${position}</div><div class="reader--meta page">Pg. 1 / 79</div></div><div class="md--reader-pages"><div class="md--page"><img src="blob:https://mangadex.org/page"></div></div></body></html>`,
-    );
-    const state = readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 1);
-    expect(state?.rawTitle).toBe(title);
-    expect(state?.chapter).toBe(chapter);
-    expect(state?.progress).toBe(1 / 79);
-    document.title = `79 | ${position} - Haru no Umebi - MangaDex`;
-    document.querySelector('.reader--meta.page')!.textContent = 'Pg. 79 / 79';
-    const end = readMangaDexState(document as unknown as DocumentLike, chapterUrl, 2000, 0);
-    expect(end?.rawTitle).toBe(title);
-    expect(end?.progress).toBe(1);
-  });
+  ] as const)(
+    'reads a real reader with %s and stable page-independent identity',
+    (position, title, chapter) => {
+      const { document } = parseHTML(
+        `<html><head><title>1 | ${position} - Haru no Umebi - MangaDex</title></head><body><div class="md--reader-header"><a class="reader--header-manga">Haru no Umebi</a><div class="reader--meta chapter">${position}</div><div class="reader--meta page">Pg. 1 / 79</div></div><div class="md--reader-pages"><div class="md--page"><img src="blob:https://mangadex.org/page"></div></div></body></html>`,
+      );
+      const state = readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 1);
+      expect(state?.rawTitle).toBe(title);
+      expect(state?.chapter).toBe(chapter);
+      expect(state?.progress).toBe(1 / 79);
+      document.title = `79 | ${position} - Haru no Umebi - MangaDex`;
+      document.querySelector('.reader--meta.page')!.textContent = 'Pg. 79 / 79';
+      const end = readMangaDexState(document as unknown as DocumentLike, chapterUrl, 2000, 0);
+      expect(end?.rawTitle).toBe(title);
+      expect(end?.progress).toBe(1);
+    },
+  );
 
   it('rejects chapter-looking titles without reader images', () => {
     const { document } = parseHTML('<title>Chapter 35 - MangaDex</title><h1>Loading</h1>');
