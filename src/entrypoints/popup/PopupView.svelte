@@ -5,7 +5,7 @@ import { hasUncertainDelivery, isCancelledEvent, type QueueSummary } from '../..
 import { coverPalette, thumbGradient } from '../../ui/cover-tint';
 import { connectorLabel } from '../../ui/connector-groups';
 import { formatRelativeTime, kindLabel, mediaLabel } from '../../ui/format';
-import type { MediaKind, ScrobbleEvent, TrackerSession } from '../../types';
+import type { ScrobbleEvent, TrackerSession } from '../../types';
 
 /**
  * Everything the popup shows, with every value handed in by the container. No storage reads and
@@ -13,7 +13,6 @@ import type { MediaKind, ScrobbleEvent, TrackerSession } from '../../types';
  * `PopupView.test.ts`. `children` is where the container slots in the confirmation prompt.
  */
 const RECENT_LIMIT = 8;
-const VIDEO_KINDS: MediaKind[] = ['movie', 'show', 'anime'];
 
 interface Props {
   session: TrackerSession | null;
@@ -74,19 +73,22 @@ const stepLabel = $derived.by(() => {
 const stepAvailable = $derived(Boolean(onStep) && stepLabel !== null);
 
 const stampText = $derived.by(() => {
-  if (!session) return 'Film';
+  if (!session) return '';
+  if (session.kind === 'manga' || session.kind === 'novel') {
+    if (session.chapter !== undefined) return `Ch ${session.chapter}`;
+    if (session.volume !== undefined) return `Vol ${session.volume}`;
+    return kindLabel(session.kind);
+  }
   if (session.episode !== undefined) return `Ep ${session.episode}`;
-  if (session.chapter !== undefined) return `Ch ${session.chapter}`;
-  return 'Film';
+  if (session.connectorId === 'generic-video' || session.connectorId === 'youtube') return 'Video';
+  return session.kind === 'movie' ? 'Film' : kindLabel(session.kind);
 });
 
 const progressPercent = $derived(
   session ? Math.round(Math.min(1, Math.max(0, session.bestProgress)) * 100) : 0,
 );
 
-const showHairline = $derived(
-  Boolean(session) && VIDEO_KINDS.includes(session!.kind) && session!.bestProgress > 0,
-);
+const showHairline = $derived(Boolean(session) && session!.bestProgress > 0);
 
 const destinationText = $derived(destinations.join(' · ') || 'Local only');
 
@@ -172,7 +174,10 @@ function rowMeta(event: ScrobbleEvent): string {
             </div>
             <div class="hy-info">
               <p class="hy-eyebrow">
-                {kindLabel(session.kind).toUpperCase()} · {connectorLabel(
+                {(session.connectorId === 'youtube' || session.connectorId === 'generic-video'
+                  ? 'Video'
+                  : kindLabel(session.kind)
+                ).toUpperCase()} · {connectorLabel(
                   session.connectorId,
                 ).toUpperCase()}
               </p>

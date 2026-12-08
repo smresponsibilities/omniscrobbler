@@ -116,6 +116,20 @@ describe('popup, playing', () => {
     expect(body).toContain('Ch 4');
   });
 
+  it.each([
+    ['manga', 'mangadex', 'Manga'],
+    ['novel', 'royal-road', 'Novel'],
+    ['anime', 'crunchyroll', 'Anime'],
+    ['show', 'netflix', 'Series'],
+    ['movie', 'youtube', 'Video'],
+    ['movie', 'generic-video', 'Video'],
+    ['movie', 'netflix', 'Film'],
+  ] as const)('uses a meaningful cover stamp for %s on %s', (kind, connectorId, stamp) => {
+    const body = popup({ session: session({ kind, connectorId }) });
+    expect(body).toContain(`>${stamp}</span>`);
+    if (stamp !== 'Film') expect(body).not.toContain('>Film</span>');
+  });
+
   it('omits the stepper when no onStep handler is provided', () => {
     const body = popup({ session: session({ season: 2, episode: 5 }) });
     expect(body).not.toContain('S2 E5');
