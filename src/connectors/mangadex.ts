@@ -10,7 +10,7 @@ import {
 export const mangadex: Connector = {
   id: 'mangadex',
   kind: 'manga',
-  matches: ['*://mangadex.org/chapter/*'],
+  matches: ['*://mangadex.org/*'],
   read() {
     const doc = document as unknown as DocumentLike;
     return readMangaDexState(
@@ -28,23 +28,26 @@ export function readMangaDexState(
   now: number,
   scroll = 0,
 ): MediaState | null {
+  let page: URL;
+  try {
+    page = new URL(url);
+  } catch {
+    return null;
+  }
+  // Own the whole origin so a series page cannot fall back to generic reading.
+  if (!/^\/chapter\/[^/]+(?:\/|$)/.test(page.pathname)) return null;
+
   // A default Open Graph title may remain "MangaDex" while the SPA reader loads.
   const candidates = [
     doc.title,
     doc.querySelector('meta[property="og:title"]')?.getAttribute('content'),
     doc.querySelector('h1')?.textContent,
   ];
+  const chapterMarker = /\b(?:ch(?:apter)?\.?\s*\d|c\d)/i;
+  const bareChapter = /^(?:ch(?:apter)?\.?\s*\d+(?:\.\d+)?|c\d+(?:\.\d+)?)(?:\s*[:–-].*)?$/i;
   const title = candidates
     .map((value) => value?.replace(/\s*[-|]\s*MangaDex$/i, '').trim())
-    .find(
-      (value) =>
-        value &&
-        !/^MangaDex$/i.test(value) &&
-        /\b(?:ch(?:apter)?\.?\s*\d|c\d)/i.test(value) &&
-        !/^(?:ch(?:apter)?\.?\s*\d+(?:\.\d+)?|c\d+(?:\.\d+)?)(?:\s*[:–-].*)?$/i.test(
-          value,
-        ),
-    );
+    .find((value) => value && chapterMarker.test(value) && !bareChapter.test(value));
   if (!title) return null;
 
   const state = readReadingState(doc, url, now, scroll);

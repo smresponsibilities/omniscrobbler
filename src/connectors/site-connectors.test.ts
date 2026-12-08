@@ -145,6 +145,13 @@ describe('site connector pickConnector', () => {
 describe('mangadex connector', () => {
   const chapterUrl = 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/1';
 
+  it('claims series pages but never records them as chapters', () => {
+    const { doc } = loadFixture('mangadex-chapter.html');
+    const url = 'https://mangadex.org/title/7f9915f2-3c98-4eb6-ac6f-f0bb489c8cb7/series';
+    expect(pickConnector(url, doc, connectors)?.id).toBe('mangadex');
+    expect(readMangaDexState(doc, url, 1000, 1)).toBeNull();
+  });
+
   it('ignores a site-name-only loading shell', () => {
     const { document } = parseHTML(
       '<html><head><title>MangaDex</title><meta property="og:title" content="MangaDex"></head><body></body></html>',
@@ -198,6 +205,7 @@ describe('webtoons connector', () => {
   it.each([
     'https://www.webtoons.com/en/fantasy/tower-of-sky/list?title_no=1',
     'https://www.webtoons.com/en/fantasy/tower-of-sky/ep-12/viewer?title_no=1&episode_no=12',
+    'https://www.webtoons.com/en/romance/lore-olympus/episode-1/prologue/viewer?title_no=1720&episode_no=1',
   ])('rejects non-reader and error pages at %s', (url) => {
     const { document } = parseHTML(
       '<html><head><title>WEBTOON</title></head><body><h1>404</h1></body></html>',
