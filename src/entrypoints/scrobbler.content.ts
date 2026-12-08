@@ -6,6 +6,7 @@ import { originPattern } from '../core/site-toggle';
 import { markLastRead } from '../core/last-read';
 import { createPageToast } from '../core/page-toast';
 import { coverPalette } from '../ui/cover-tint';
+import { coverStamp } from '../ui/format';
 import type { Connector, MediaState, ScrobbleEvent } from '../types';
 
 const TICK_MS = 10_000;
@@ -54,6 +55,7 @@ export function createDynamicConnector(pick: () => Connector | null): Connector 
 export function startHeartbeats(deps: HeartbeatDeps): () => void {
   let stopped = false;
   let hiddenAt: number | null = null;
+  let activeVideo = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   let scrollTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -76,7 +78,7 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
     if (deps.isHidden()) {
       if (hiddenAt === null) {
         hiddenAt = Date.now();
-      } else if (Date.now() - hiddenAt > HIDE_LIMIT_MS) {
+      } else if (!activeVideo && Date.now() - hiddenAt > HIDE_LIMIT_MS) {
         suspendPolling();
         return;
       }
@@ -90,6 +92,13 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
       reportError(error);
       return;
     }
+    activeVideo =
+      state !== null &&
+      state.kind !== 'novel' &&
+      state.kind !== 'manga' &&
+      !state.paused &&
+      typeof state.duration === 'number' &&
+      Number.isFinite(state.duration);
     if (state !== null) {
       const reading = state.kind === 'novel' || state.kind === 'manga';
       deps.send(reading && deps.isHidden() ? { ...state, paused: true } : state);
@@ -100,7 +109,6 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
   const unsubscribeVisibility = deps.onVisibilityChange(() => {
     if (stopped) return;
     if (timer === undefined) {
-      if (deps.isHidden()) return;
       hiddenAt = null;
       timer = setInterval(tick, TICK_MS);
     }
@@ -159,6 +167,7 @@ export function positionLabel(state: MediaState): string | null {
   if (state.season !== undefined && state.episode !== undefined) {
     return `S${state.season}E${state.episode}`;
   }
+  if (state.episode !== undefined) return `Ep ${state.episode}`;
   if (state.chapter !== undefined) {
     return `Ch ${state.chapter}`;
   }
@@ -167,9 +176,7 @@ export function positionLabel(state: MediaState): string | null {
 
 /** Serif stamp on the toast cover plate: "Ep 12", "Ch 4", "Film". */
 export function posterTextFor(state: MediaState): string {
-  if (state.episode !== undefined) return `Ep ${state.episode}`;
-  if (state.chapter !== undefined) return `Ch ${state.chapter}`;
-  return 'Film';
+  return coverStamp(state);
 }
 
 export default defineContentScript({
@@ -316,6 +323,9 @@ export default defineContentScript({
         window.addEventListener('hashchange', handler);
         document.addEventListener('yt-navigate-finish', handler);
         document.addEventListener('playing', handler, true);
+        document.addEventListener('pause', handler, true);
+        document.addEventListener('ended', handler, true);
+        document.addEventListener('seeked', handler, true);
         document.addEventListener('loadedmetadata', handler, true);
         return () => {
           document.removeEventListener('visibilitychange', handler);
@@ -323,6 +333,9 @@ export default defineContentScript({
           window.removeEventListener('hashchange', handler);
           document.removeEventListener('yt-navigate-finish', handler);
           document.removeEventListener('playing', handler, true);
+          document.removeEventListener('pause', handler, true);
+          document.removeEventListener('ended', handler, true);
+          document.removeEventListener('seeked', handler, true);
           document.removeEventListener('loadedmetadata', handler, true);
         };
       },

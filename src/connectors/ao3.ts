@@ -61,6 +61,13 @@ export function readAo3State(
   now: number,
   progress: number,
 ): MediaState | null {
+  // A search result, work listing or login page is not a reading session.
+  try {
+    if (!/^\/works\/\d+(?:\/chapters\/\d+)?\/?$/.test(new URL(url).pathname)) return null;
+  } catch {
+    return null;
+  }
+  if (!doc.querySelector('#chapters .userstuff, #chapters.userstuff')) return null;
   const base = readReadingState(doc, url, now, progress);
   if (!base) return null;
 

@@ -55,6 +55,12 @@ export function readRoyalRoadState(
   now: number,
   progress: number,
 ): MediaState | null {
+  try {
+    if (!/^\/fiction\/\d+\/[^/]+\/chapter\/\d+(?:\/|$)/.test(new URL(url).pathname)) return null;
+  } catch {
+    return null;
+  }
+  if (!doc.querySelector('.chapter-content, #chapter-content')) return null;
   const base = readReadingState(doc, url, now, progress);
   if (!base) return null;
 

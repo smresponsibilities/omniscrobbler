@@ -76,9 +76,9 @@ describe('formatRelativeTime', () => {
 });
 
 describe('mediaLabel', () => {
-  it('names the season and episode, defaulting the season to 1', () => {
+  it('names the season and episode without inventing a season', () => {
     expect(mediaLabel({ kind: 'show', season: 2, episode: 5 })).toBe('S2E5');
-    expect(mediaLabel({ kind: 'show', episode: 7 })).toBe('S1E7');
+    expect(mediaLabel({ kind: 'show', episode: 7 })).toBe('Ep 7');
     expect(mediaLabel({ kind: 'anime', season: 1, episode: 12 })).toBe('S1E12');
   });
 

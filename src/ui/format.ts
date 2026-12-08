@@ -50,7 +50,7 @@ type LabeledState = Pick<MediaState, 'kind'> &
  */
 export function mediaLabel(state: LabeledState): string | null {
   if (state.episode !== undefined) {
-    return `S${state.season ?? 1}E${state.episode}`;
+    return state.season === undefined ? `Ep ${state.episode}` : `S${state.season}E${state.episode}`;
   }
   if (state.chapter !== undefined) {
     const chapter = `Chapter ${state.chapter}`;
@@ -69,6 +69,18 @@ const KIND_LABELS: Record<MediaKind, string> = {
 
 export function kindLabel(kind: MediaKind): string {
   return KIND_LABELS[kind];
+}
+
+type CoverState = Pick<MediaState, 'kind' | 'connectorId'> &
+  Partial<Pick<MediaState, 'episode' | 'chapter'>>;
+
+export function coverStamp(state: CoverState): string {
+  if (state.kind === 'manga' || state.kind === 'novel') {
+    return state.chapter === undefined ? kindLabel(state.kind) : `Ch ${state.chapter}`;
+  }
+  if (state.episode !== undefined) return `Ep ${state.episode}`;
+  if (state.connectorId === 'youtube' || state.connectorId === 'generic-video') return 'Video';
+  return state.kind === 'movie' ? 'Film' : kindLabel(state.kind);
 }
 
 const STATUS_LABELS: Record<ScrobbleEvent['status'], string> = {

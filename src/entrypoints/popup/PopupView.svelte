@@ -4,7 +4,7 @@ import { newestFirst } from '../../core/history';
 import { hasUncertainDelivery, isCancelledEvent, type QueueSummary } from '../../core/queue';
 import { coverPalette, thumbGradient } from '../../ui/cover-tint';
 import { connectorLabel } from '../../ui/connector-groups';
-import { formatRelativeTime, kindLabel, mediaLabel } from '../../ui/format';
+import { coverStamp, formatRelativeTime, kindLabel, mediaLabel } from '../../ui/format';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 
 /**
@@ -65,7 +65,11 @@ const palette = $derived(
 
 const stepLabel = $derived.by(() => {
   if (!session) return null;
-  if (session.episode !== undefined) return `S${session.season ?? 1} E${session.episode}`;
+  if (session.episode !== undefined) {
+    return session.season === undefined
+      ? `Ep ${session.episode}`
+      : `S${session.season} E${session.episode}`;
+  }
   if (session.chapter !== undefined) return `Ch ${session.chapter}`;
   return null;
 });
@@ -78,16 +82,7 @@ const sessionKindLabel = $derived.by(() => {
   return kindLabel(session.kind);
 });
 
-const stampText = $derived.by(() => {
-  if (!session) return '';
-  if (session.kind === 'manga' || session.kind === 'novel') {
-    if (session.chapter !== undefined) return `Ch ${session.chapter}`;
-    return kindLabel(session.kind);
-  }
-  if (session.episode !== undefined) return `Ep ${session.episode}`;
-  if (session.connectorId === 'generic-video' || session.connectorId === 'youtube') return 'Video';
-  return session.kind === 'movie' ? 'Film' : kindLabel(session.kind);
-});
+const stampText = $derived(session ? coverStamp(session) : '');
 
 const progressPercent = $derived(
   session ? Math.round(Math.min(1, Math.max(0, session.bestProgress)) * 100) : 0,

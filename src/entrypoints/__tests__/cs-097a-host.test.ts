@@ -116,6 +116,16 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     });
   });
 
+  it('samples pause, end and seek events immediately, not on the next timer', () => {
+    const h = host();
+    h.start();
+    for (const event of ['pause', 'ended', 'seeked']) {
+      h.document.dispatchEvent(new Event(event));
+    }
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(sendMessage).toHaveBeenCalledTimes(4);
+  });
+
   it('stops timers and navigation callbacks when the page is unloaded', async () => {
     const h = host();
     h.start();

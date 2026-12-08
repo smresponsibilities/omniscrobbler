@@ -25,7 +25,12 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
-import { createDynamicConnector, formatToastDetail, startHeartbeats } from '../scrobbler.content';
+import {
+  createDynamicConnector,
+  formatToastDetail,
+  posterTextFor,
+  startHeartbeats,
+} from '../scrobbler.content';
 
 function state(id: string): MediaState {
   return {
@@ -176,6 +181,15 @@ describe('startHeartbeats', () => {
     expect(h.readCalls()).toBe(readsAfterLimit);
   });
 
+  it('keeps sampling a playing video in a hidden tab past five minutes', () => {
+    const video = { ...state('Background video'), duration: 3600 };
+    const h = harness({ reads: Array.from({ length: 40 }, () => video) });
+    h.setHidden(true);
+    vi.advanceTimersByTime(360_000);
+    expect(h.sent.length).toBeGreaterThan(30);
+    h.stop();
+  });
+
   it('resets the hidden clock when the document becomes visible again', () => {
     const h = harness();
     h.setHidden(true);
@@ -300,6 +314,19 @@ describe('createDynamicConnector', () => {
       read: () => ({ ...state('Real Video'), connectorId: 'generic-video', kind: 'movie' }),
     };
     expect(dynamic.read()?.connectorId).toBe('generic-video');
+  });
+});
+
+describe('cover stamps on the page toast', () => {
+  it.each([
+    ['manga', 'mangadex', 'Manga'],
+    ['novel', 'royal-road', 'Novel'],
+    ['anime', 'crunchyroll', 'Anime'],
+    ['show', 'netflix', 'Series'],
+    ['movie', 'youtube', 'Video'],
+    ['movie', 'netflix', 'Film'],
+  ] as const)('labels %s via %s as %s', (kind, connectorId, expected) => {
+    expect(posterTextFor({ ...state('Title'), kind, connectorId })).toBe(expected);
   });
 });
 

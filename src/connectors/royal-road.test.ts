@@ -60,7 +60,10 @@ describe('readRoyalRoadState fixture', () => {
   });
 
   it('reads the chapter number out of the fiction title when the heading lacks one', () => {
-    const doc = loadFixture('text-novel.html');
+    const { document } = parseHTML(
+      '<title>The Quiet Kingdom - Chapter 89</title><h1>The Quiet Kingdom</h1><div class="chapter-content">Text</div>',
+    );
+    const doc = document as unknown as DocumentLike;
     const state = readRoyalRoadState(
       doc,
       'https://www.royalroad.com/fiction/1/x/chapter/9/y',
@@ -68,6 +71,19 @@ describe('readRoyalRoadState fixture', () => {
       1,
     );
     expect(state?.chapter).toBe(89);
+  });
+
+  it('rejects a fiction overview and an error shell on a chapter URL', () => {
+    expect(
+      readRoyalRoadState(
+        loadFixture('royalroad-chapter.html'),
+        'https://www.royalroad.com/fiction/12345/delve',
+        0,
+        1,
+      ),
+    ).toBeNull();
+    const { document } = parseHTML('<title>Chapter not found</title>');
+    expect(readRoyalRoadState(document as unknown as DocumentLike, CHAPTER_URL, 0, 1)).toBeNull();
   });
 
   it('returns null when the page has no title to report', () => {
