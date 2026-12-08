@@ -464,7 +464,11 @@ export function step(
   }
 
   // An incomplete short/live observation is never promoted to provider completion.
-  if (state.live || state.duration === undefined || state.duration < thresholds.minDurationSeconds) {
+  if (
+    state.live ||
+    state.duration === undefined ||
+    state.duration < thresholds.minDurationSeconds
+  ) {
     return { session, event: null };
   }
   const minimumObserved = Math.min(30, state.duration * 0.1);

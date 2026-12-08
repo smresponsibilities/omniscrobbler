@@ -1,9 +1,8 @@
 import type { Connector, MediaState } from '../types';
 import {
   readReadingState,
-  scrollDepth,
+  currentReaderProgress,
   type DocumentLike,
-  type ScrollingDocumentLike,
 } from './generic-reading';
 import { BOOK_TEMPLATES, isBookDocument, readBookMetadata } from '../core/book-templates';
 
@@ -24,12 +23,14 @@ export const bookTemplate: Connector = {
   kind: 'novel',
   matches: [],
   read() {
-    return readBookState(
+    const { progress, visible } = currentReaderProgress();
+    const state = readBookState(
       document as unknown as DocumentLike,
       location.href,
       Date.now(),
-      scrollDepth(document as unknown as ScrollingDocumentLike),
+      progress,
     );
+    return state ? { ...state, paused: !visible } : null;
   },
 };
 

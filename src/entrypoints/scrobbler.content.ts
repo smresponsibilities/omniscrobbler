@@ -98,8 +98,8 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
       state.kind !== 'novel' &&
       state.kind !== 'manga' &&
       !state.paused &&
-      typeof state.duration === 'number' &&
-      Number.isFinite(state.duration);
+      (state.live === true ||
+        (typeof state.duration === 'number' && Number.isFinite(state.duration)));
     if (state !== null) {
       const reading = state.kind === 'novel' || state.kind === 'manga';
       deps.send(reading && deps.isHidden() ? { ...state, paused: true } : state);

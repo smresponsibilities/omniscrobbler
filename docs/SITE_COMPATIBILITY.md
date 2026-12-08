@@ -230,3 +230,10 @@ Evidence is deliberately marked unverified for the current build. Earlier observ
 ## Acceptance record for a live test
 
 Record exact commit, browser version, site and operation (play, pause, resume, end, chapter transition, blocked or error page), detected title/kind/unit, progress evidence, occurrence ID and resulting local status. Record permission grants, tracking intent and registered scripts separately. A blocked site must remain blocked/unverified; substitute an accessible legal representative, not a fabricated pass. No provider mutation without explicit user authorization.
+
+## P0 consumption safety follow-up
+
+- Dedicated YouTube watch/shorts/live routes with stable IDs and real active player evidence can create local Started history for videos of 5 seconds or longer and recognized infinite-duration streams. The configured minimum duration still governs completed delivery. Unknown short generic players and clips under 5 seconds remain excluded. This is deliberately conservative; short-video recognition across other sites and unmarked pre-roll ads still need live evidence.
+- Generic readers and book-template runtime use visible reader-container geometry rather than entire-document scroll. Missing, offscreen or unmeasurable reader surfaces do not start active reading. Explicit chapter markers are required rather than guessing from numeric work IDs. Special/fractional units remain local when a provider cannot represent them exactly.
+- Hardcover and NeoDB do not infer whole-book completion from chapter-local progress. Existing completed status is preserved. KOReader/KOSync requires an explicit document fraction for each mapped native position (a `percentages` object alongside `positions`); legacy mappings are retained but delivery fails safely until updated. No automatic estimation from chapter scroll.
+- Live external-site certification remains outstanding. Fixture tests and CI do not prove that every listed website works.

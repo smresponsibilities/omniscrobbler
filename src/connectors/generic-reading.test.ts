@@ -8,6 +8,7 @@ import { parseHTML } from 'linkedom';
 import {
   hasReaderContent,
   parseChapter,
+  readerViewportProgress,
   readReadingState,
   scrollDepth,
   type DocumentLike,
@@ -202,5 +203,39 @@ describe('generic reader evidence', () => {
     const { doc } = loadFixture('text-novel.html');
     expect(hasReaderContent(doc, 'https://reader.example/chapter/89')).toBe(true);
     expect(hasReaderContent(doc, 'https://reader.example/chapter/89', true)).toBe(false);
+  });
+});
+
+describe('reader viewport progress', () => {
+  it('ignores a reader below the fold and a reader already above the viewport', () => {
+    expect(readerViewportProgress({ top: 900, bottom: 1900, height: 1000 }, 800)).toEqual({
+      visible: false,
+      progress: 0,
+    });
+    expect(readerViewportProgress({ top: -1000, bottom: 0, height: 1000 }, 800)).toEqual({
+      visible: false,
+      progress: 0,
+    });
+  });
+
+  it('measures actual reader geometry instead of surrounding page height', () => {
+    expect(readerViewportProgress({ top: -100, bottom: 900, height: 1000 }, 400)).toEqual({
+      visible: true,
+      progress: 0.5,
+    });
+    expect(readerViewportProgress({ top: 0, bottom: 400, height: 400 }, 800)).toEqual({
+      visible: true,
+      progress: 1,
+    });
+  });
+
+  it('uses the scrollable reader container rather than treating its viewport as complete', () => {
+    expect(
+      readerViewportProgress({ top: 0, bottom: 400, height: 400 }, 800, {
+        scrollTop: 200,
+        clientHeight: 400,
+        scrollHeight: 1200,
+      }),
+    ).toEqual({ visible: true, progress: 0.5 });
   });
 });

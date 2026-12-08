@@ -155,6 +155,47 @@ export function hasReaderContent(doc: DocumentLike, url: string, mangaOnly = fal
   return Boolean(text && text.length >= 80);
 }
 
+/** Measure the reader surface rather than comments, footers or the full document. */
+export function readerViewportProgress(
+  rect: { top: number; bottom: number; height: number },
+  viewport: number,
+  scroll?: { scrollTop: number; scrollHeight: number; clientHeight: number },
+): { progress: number; visible: boolean } {
+  if (
+    !Number.isFinite(viewport) ||
+    viewport <= 0 ||
+    !Number.isFinite(rect.height) ||
+    rect.height <= 0 ||
+    !Number.isFinite(rect.top) ||
+    !Number.isFinite(rect.bottom) ||
+    rect.bottom <= 0 ||
+    rect.top >= viewport
+  ) {
+    return { progress: 0, visible: false };
+  }
+  const visibleBottom = Math.min(viewport, rect.bottom);
+  const fraction = (visibleBottom - rect.top) / rect.height;
+  const depth =
+    scroll && scroll.scrollHeight > scroll.clientHeight && scroll.clientHeight > 0
+      ? (scroll.scrollTop + Math.min(scroll.clientHeight, visibleBottom - Math.max(0, rect.top))) /
+        scroll.scrollHeight
+      : fraction;
+  return {
+    progress: Number.isFinite(depth) ? Math.max(0, Math.min(1, depth)) : 0,
+    visible: true,
+  };
+}
+
+export function currentReaderProgress(): { progress: number; visible: boolean } {
+  const reader = document.querySelector<HTMLElement>(
+    '#reader, #chapter-content, .reading-content, .reader-content, .chapter-content, #chapter[data-chapter], [data-reader-content], #comic, #_imageList',
+  );
+  if (!reader) return { progress: 0, visible: false };
+  const style = getComputedStyle(reader);
+  const scroll = /^(auto|scroll)$/.test(style.overflowY) ? reader : undefined;
+  return readerViewportProgress(reader.getBoundingClientRect(), window.innerHeight, scroll);
+}
+
 export const genericReading: Connector = {
   id: 'generic-reading',
   kind: 'novel',
@@ -162,11 +203,8 @@ export const genericReading: Connector = {
   read() {
     const doc = document as unknown as DocumentLike;
     if (!hasReaderContent(doc, location.href, this.kind === 'manga')) return null;
-    return readReadingState(
-      doc,
-      location.href,
-      Date.now(),
-      scrollDepth(document as unknown as ScrollingDocumentLike),
-    );
+    const { progress, visible } = currentReaderProgress();
+    const state = readReadingState(doc, location.href, Date.now(), progress);
+    return state ? { ...state, paused: !visible } : null;
   },
 };

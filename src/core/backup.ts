@@ -105,7 +105,8 @@ function portableState(value: unknown): MediaState | undefined {
     if (finite(field) && field >= 0) state[key] = field;
   }
   if (textField(value.creator, 4096)) state.creator = value.creator;
-  if (value.live === true && state.duration === undefined && state.progress === 0) state.live = true;
+  if (value.live === true && state.duration === undefined && state.progress === 0)
+    state.live = true;
   return state;
 }
 
