@@ -235,7 +235,7 @@ describe('popup, recent scrobbles', () => {
     expect(body.indexOf('The Newest One')).toBeLessThan(body.indexOf('Solo Leveling'));
     expect(body).toContain('QUEUED');
     expect(body).toContain('SENT');
-    expect(body).toContain('S1E3');
+    expect(body).toContain('Ep 3');
   });
 
   it('stamps a user-cancelled event as VOID and never as a failure', () => {
