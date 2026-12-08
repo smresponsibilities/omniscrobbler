@@ -68,6 +68,14 @@ function popup(overrides: Partial<PopupProps> = {}): string {
 }
 
 describe('popup shell', () => {
+  it('exposes accessible progress and a direct history link during capture', () => {
+    const body = popup({ session: session(), onBlockTitle: () => {} });
+    expect(body).toContain('role="progressbar"');
+    expect(body).toContain('aria-valuenow="42"');
+    expect(body).toContain('Block title');
+    expect(body).toContain('View history');
+  });
+
   it('renders the segmented Playing / Sites / Accounts pills and a settings action', () => {
     const body = popup();
     expect(body).toContain('Playing');

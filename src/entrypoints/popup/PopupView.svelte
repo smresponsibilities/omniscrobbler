@@ -4,7 +4,7 @@ import { newestFirst } from '../../core/history';
 import { hasUncertainDelivery, isCancelledEvent, type QueueSummary } from '../../core/queue';
 import { coverPalette, thumbGradient } from '../../ui/cover-tint';
 import { connectorLabel } from '../../ui/connector-groups';
-import { coverStamp, formatRelativeTime, kindLabel, mediaLabel } from '../../ui/format';
+import { coverStamp, eventDisplayTitle, formatRelativeTime, kindLabel, mediaLabel } from '../../ui/format';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 
 /**
@@ -29,6 +29,7 @@ interface Props {
   onToggle: (next: boolean) => void;
   onSync: () => void;
   onCancel?: (id: string) => void;
+  onBlockTitle?: (title: string) => void;
   /** Step the active session's episode or chapter by delta (-1 or +1). */
   onStep?: (delta: number) => void;
   /** Optional tab:"sites" | "accounts" routes the options page directly. */
@@ -50,12 +51,14 @@ let {
   onToggle,
   onSync,
   onCancel,
+  onBlockTitle,
   onStep,
   onOpenOptions,
   children,
 }: Props = $props();
 
 const recent = $derived(newestFirst(history, RECENT_LIMIT));
+let confirmBlock = $state<string | null>(null);
 
 const firstRun = $derived(!tracked && history.length === 0 && !session);
 
@@ -180,6 +183,7 @@ function rowMeta(event: ScrobbleEvent): string {
                 ).toUpperCase()}
               </p>
               <h2 class="hy-title">{session.rawTitle}</h2>
+              <p class="muted">{session.scrobbled ? 'Recorded' : session.lastPaused ? 'Paused' : 'Tracking'}</p>
               {#if stepAvailable}
                 <span class="hy-stepper tnum">
                   <button
@@ -202,7 +206,14 @@ function rowMeta(event: ScrobbleEvent): string {
                 </span>
               {/if}
               {#if showHairline}
-                <div class="hy-hairline" aria-hidden="true">
+                <div
+                  class="hy-hairline"
+                  role="progressbar"
+                  aria-label="Highest observed progress"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={progressPercent}
+                >
                   <span style="--hy-w: {progressPercent}"></span>
                 </div>
               {/if}
@@ -228,6 +239,27 @@ function rowMeta(event: ScrobbleEvent): string {
         {/if}
       </div>
     </section>
+
+    {#if session && onBlockTitle}
+      <div class="card">
+        {#if confirmBlock === session.rawTitle}
+          <p class="muted">Block future titles containing “{session.rawTitle}” on every site?</p>
+          <button
+            class="ghost"
+            onclick={() => {
+              if (session) onBlockTitle?.(session.rawTitle);
+              confirmBlock = null;
+            }}
+          >Block future matches</button>
+          <button class="ghost" onclick={() => (confirmBlock = null)}>Cancel</button>
+        {:else}
+          <button class="ghost" onclick={() => (confirmBlock = session?.rawTitle ?? null)}>
+            Block title…
+          </button>
+        {/if}
+        <button class="ghost" onclick={() => onOpenOptions('history')}>Edit history</button>
+      </div>
+    {/if}
 
     {#if !pattern}
       <p class="muted hy-cant">This page cannot be tracked. Open a normal website tab.</p>
@@ -293,7 +325,10 @@ function rowMeta(event: ScrobbleEvent): string {
     {/if}
 
     <section class="card hy-recent">
-      <h2>Recent</h2>
+      <div class="split">
+        <h2>Recent</h2>
+        <button class="ghost" onclick={() => onOpenOptions('history')}>View history</button>
+      </div>
       {#if recent.length === 0}
         <p class="empty">No scrobbles yet.</p>
       {:else}
@@ -307,7 +342,7 @@ function rowMeta(event: ScrobbleEvent): string {
                 aria-hidden="true"
               ></span>
               <span class="hy-recent-main">
-                <span class="hy-recent-title">{event.state.rawTitle}</span>
+                <span class="hy-recent-title">{eventDisplayTitle(event)}</span>
                 <span class="muted">{rowMeta(event)}</span>
               </span>
               <span class="hy-stamp mono {stampFor(event).cls}">{stampFor(event).text}</span>

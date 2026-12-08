@@ -4,8 +4,10 @@ import { onMount } from 'svelte';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { get, onLocalChange } from '../../core/storage';
 import {
+  canEditLocalMetadata,
   clearHistory,
   correctHistoryEntry,
+  correctLocalMetadata,
   deleteHistoryEntry,
   filterHistory,
   filterHistoryByPeriod,
@@ -14,8 +16,8 @@ import {
 import { hasUncertainDelivery, isCancelledEvent, retryEvent } from '../../core/queue';
 import { connectorLabel } from '../../ui/connector-groups';
 import { thumbGradient } from '../../ui/cover-tint';
-import { formatRelativeTime, mediaLabel, statusLabel } from '../../ui/format';
-import type { ScrobbleEvent } from '../../types';
+import { eventDisplayTitle, formatRelativeTime, kindLabel, mediaLabel, statusLabel } from '../../ui/format';
+import type { MediaKind, ScrobbleEvent } from '../../types';
 
 const PAGE_SIZE = 50;
 
@@ -37,12 +39,38 @@ let editingId = $state<string | null>(null);
 let editSeason = $state<number | undefined>();
 let editEpisode = $state<number | undefined>();
 let editChapter = $state<number | undefined>();
+let metadataId = $state<string | null>(null);
+let editTitle = $state('');
+let editKind = $state<MediaKind>('movie');
+const mediaKinds: MediaKind[] = ['movie', 'show', 'anime', 'manga', 'novel'];
 
 function startEdit(entry: ScrobbleEvent) {
+  metadataId = null;
   editingId = entry.id;
   editSeason = entry.state.season;
   editEpisode = entry.state.episode;
   editChapter = entry.state.chapter;
+}
+
+function startMetadataEdit(entry: ScrobbleEvent) {
+  editingId = null;
+  metadataId = entry.id;
+  editTitle = eventDisplayTitle(entry);
+  editKind = entry.state.kind;
+}
+
+async function saveMetadata(id: string) {
+  actionError = null;
+  try {
+    if (!(await correctLocalMetadata(id, { title: editTitle, kind: editKind }))) {
+      actionError = 'Only local, completed records can change title or media type.';
+      return;
+    }
+    metadataId = null;
+    await refresh();
+  } catch {
+    actionError = 'Unable to save metadata.';
+  }
 }
 
 function cancelEdit() {
@@ -242,6 +270,7 @@ onMount(() => {
   {/if}
   <p class="alert">
     Deleting stops queued delivery, but cannot undo a request already sent or in progress.
+    Edits to delivered records change local history only.
   </p>
 
   <div class="filters">
@@ -287,7 +316,7 @@ onMount(() => {
             aria-hidden="true"
           ></span>
           <span class="main">
-            <span class="title" title={entry.state.rawTitle}>{entry.state.rawTitle}</span>
+            <span class="title" title={entry.state.rawTitle}>{eventDisplayTitle(entry)}</span>
             <span class="muted">
               {#if entry.state.creator}{entry.state.creator} ·{/if}
               {#if mediaLabel(entry.state)}{mediaLabel(entry.state)} ·
@@ -299,7 +328,18 @@ onMount(() => {
               <span class="muted error inline" title={entry.lastError}>{entry.lastError}</span>
             {/if}
           </span>
-          {#if editingId === entry.id}
+          {#if metadataId === entry.id}
+            <div class="edit-inputs metadata-editor">
+              <input aria-label="Corrected title" bind:value={editTitle} maxlength="500" />
+              <select aria-label="Corrected media type" bind:value={editKind}>
+                {#each mediaKinds as kind (kind)}
+                  <option value={kind}>{kindLabel(kind)}</option>
+                {/each}
+              </select>
+              <button class="primary" onclick={() => saveMetadata(entry.id)}>Save locally</button>
+              <button class="ghost" onclick={() => (metadataId = null)}>Cancel</button>
+            </div>
+          {:else if editingId === entry.id}
             <span class="edit-inputs">
               {#if entry.state.kind === 'manga' || entry.state.kind === 'novel'}
                 <label class="edit-field">
@@ -325,10 +365,9 @@ onMount(() => {
               <button class="ghost cancel-btn" onclick={cancelEdit}>Cancel</button>
             </span>
           {:else}
+            <span class="badge {statusClass(entry)}">{statusText(entry)}</span>
             {#if entry.corrected}
-              <span class="badge ok">corrected</span>
-            {:else}
-              <span class="badge {statusClass(entry)}">{statusText(entry)}</span>
+              <span class="muted">Edited</span>
             {/if}
             {#if entry.status === 'failed' && !isCancelledEvent(entry)}
               <button
@@ -338,6 +377,9 @@ onMount(() => {
               >
                 Retry
               </button>
+            {/if}
+            {#if canEditLocalMetadata(entry)}
+              <button class="ghost" onclick={() => startMetadataEdit(entry)}>Edit title/type</button>
             {/if}
             <button
               class="ghost edit-btn"
@@ -431,8 +473,19 @@ li {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  flex-wrap: wrap;
   padding: 0.35rem 0;
   border-top: 1px solid var(--border);
+}
+
+.metadata-editor {
+  flex-basis: 100%;
+  flex-wrap: wrap;
+}
+
+.metadata-editor input {
+  min-width: 0;
+  flex: 1;
 }
 
 .main {

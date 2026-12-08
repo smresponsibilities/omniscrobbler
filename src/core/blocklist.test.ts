@@ -12,6 +12,7 @@ vi.mock('wxt/browser', async () => ({
 import {
   EMPTY_BLOCKLIST,
   blocklist,
+  blockTitle,
   formatList,
   isBlocked,
   parseList,
@@ -112,4 +113,12 @@ describe('DEF-017 path and port qualified blocklist', () => {
     expect(siteBlocked('http://localhost:5174/private/a', list)).toBe(false);
     expect(siteBlocked('http://localhost:5173/public/a', list)).toBe(false);
   });
+});
+
+it('adds a quick title block without losing settings or duplicating entries', async () => {
+  store.set('settings', { blocklist: { titles: ['Trailer'], sites: ['example.com'] }, theme: 'dark' });
+  await blockTitle(' A Movie ');
+  await blockTitle('a movie');
+  expect(await blocklist()).toEqual({ titles: ['Trailer', 'A Movie'], sites: ['example.com'] });
+  expect(store.get('settings')).toMatchObject({ theme: 'dark' });
 });

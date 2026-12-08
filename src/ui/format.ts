@@ -83,6 +83,13 @@ export function coverStamp(state: CoverState): string {
   return state.kind === 'movie' ? 'Film' : kindLabel(state.kind);
 }
 
+/** Prefer an explicit local user correction while retaining the captured raw title. */
+export function eventDisplayTitle(event: ScrobbleEvent): string {
+  return event.corrected && event.resolved?.source === 'user'
+    ? event.resolved.title
+    : event.state.rawTitle;
+}
+
 const STATUS_LABELS: Record<ScrobbleEvent['status'], string> = {
   pending: 'Pending',
   'needs-confirmation': 'Needs review',

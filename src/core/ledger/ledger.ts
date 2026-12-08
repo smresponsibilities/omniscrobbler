@@ -1016,7 +1016,13 @@ export class Ledger {
           return;
         }
         const row = cursor.value as ScrobbleEvent;
-        if (!needle || row.state.rawTitle.toLowerCase().includes(needle)) rows.push(row);
+        if (
+          !needle ||
+          row.state.rawTitle.toLowerCase().includes(needle) ||
+          row.resolved?.title.toLowerCase().includes(needle)
+        ) {
+          rows.push(row);
+        }
         if (rows.length === limit) finish(rows);
         else cursor.continue();
       });

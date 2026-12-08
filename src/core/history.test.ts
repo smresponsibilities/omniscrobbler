@@ -17,6 +17,7 @@ import {
   appendHistory,
   clearHistory,
   correctHistoryEntry,
+  correctLocalMetadata,
   deleteHistoryEntry,
   filterHistory,
   filterHistoryByPeriod,
@@ -218,5 +219,29 @@ describe('DEF-028 history deletion and stale undo', () => {
     expect(await correctHistoryEntry(raw.id, { episode: 9 })).toBeNull();
     expect(store.get('history')).toEqual([other]);
     expect(store.get('queue')).toEqual([]);
+  });
+});
+
+describe('local-only metadata correction', () => {
+  it('corrects a local title and kind without modifying raw evidence or creating a delivery', async () => {
+    const raw = { ...event('Wrong raw title'), status: 'pending' as const };
+    store.set('history', [raw]);
+    const corrected = await correctLocalMetadata(raw.id, { title: 'Right title', kind: 'anime' });
+    expect(corrected?.state.rawTitle).toBe('Wrong raw title');
+    expect(corrected?.state.kind).toBe('anime');
+    expect(corrected?.resolved).toMatchObject({ title: 'Right title', ids: {}, source: 'user' });
+    expect(filterHistory([corrected!], 'Right title')).toHaveLength(1);
+    expect(store.get('queue')).toBeUndefined();
+  });
+
+  it('never rewrites delivered, queued or still resolving metadata', async () => {
+    const sent = event('Sent');
+    const pending = { ...event('Resolving'), status: 'pending' as const, resolutionPending: true };
+    const local = { ...event('Queued'), status: 'pending' as const };
+    store.set('history', [sent, pending, local]);
+    store.set('queue', [local]);
+    for (const row of [sent, pending, local]) {
+      expect(await correctLocalMetadata(row.id, { title: 'New', kind: 'show' })).toBeNull();
+    }
   });
 });
