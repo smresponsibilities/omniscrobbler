@@ -35,11 +35,12 @@ const PAGE_SIZE = 30;
 
 const rows = $derived.by(() => {
   const map = new Map(titles.map((item) => [item.key, item]));
+  const savedByKey = new Map(personal.map((entry) => [entry.key, entry]));
   const keys = new Set([...map.keys(), ...personal.map((entry) => entry.key)]);
   return [...keys]
     .map((key) => {
       const item = map.get(key);
-      const saved = personal.find((entry) => entry.key === key);
+      const saved = savedByKey.get(key);
       return {
         key,
         item,

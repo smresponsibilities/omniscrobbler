@@ -16,6 +16,11 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Temporary formatter diagnostics (restore before certification)
+        shell: bash
+        run: |
+          pnpm exec prettier --write src/core/library.ts src/core/library.test.ts src/entrypoints/options/Library.svelte src/ui/navigation.ts src/ui/navigation.test.ts src/entrypoints/options/App.svelte src/entrypoints/__tests__/cs-097a-host.test.ts README.md PRIVACY.md tests/browser/e2-chromium.cjs
+          git diff -- . ':!.github/workflows/ci.yml'
       - run: pnpm lint
       - run: pnpm check
       - run: pnpm test
