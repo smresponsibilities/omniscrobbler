@@ -16,7 +16,13 @@ import {
 import { hasUncertainDelivery, isCancelledEvent, retryEvent } from '../../core/queue';
 import { connectorLabel } from '../../ui/connector-groups';
 import { thumbGradient } from '../../ui/cover-tint';
-import { eventDisplayTitle, formatRelativeTime, kindLabel, mediaLabel, statusLabel } from '../../ui/format';
+import {
+  eventDisplayTitle,
+  formatRelativeTime,
+  kindLabel,
+  mediaLabel,
+  statusLabel,
+} from '../../ui/format';
 import type { MediaKind, ScrobbleEvent } from '../../types';
 
 const PAGE_SIZE = 50;
@@ -269,8 +275,8 @@ onMount(() => {
     <p class="alert" role="alert">{actionError}</p>
   {/if}
   <p class="alert">
-    Deleting stops queued delivery, but cannot undo a request already sent or in progress.
-    Edits to delivered records change local history only.
+    Deleting stops queued delivery, but cannot undo a request already sent or in progress. Edits to
+    delivered records change local history only.
   </p>
 
   <div class="filters">
@@ -379,7 +385,8 @@ onMount(() => {
               </button>
             {/if}
             {#if canEditLocalMetadata(entry)}
-              <button class="ghost" onclick={() => startMetadataEdit(entry)}>Edit title/type</button>
+              <button class="ghost" onclick={() => startMetadataEdit(entry)}>Edit title/type</button
+              >
             {/if}
             <button
               class="ghost edit-btn"

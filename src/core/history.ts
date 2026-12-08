@@ -309,7 +309,9 @@ export async function correctLocalMetadata(
   }
   let result: ScrobbleEvent | null = null;
   if (usesLedger()) {
-    const saved = await (await applicationLedger()).mutate(id, (prior) => {
+    const saved = await (
+      await applicationLedger()
+    ).mutate(id, (prior) => {
       const entry = prior.event;
       if (!entry || !canEditLocalMetadata(entry) || prior.jobs.length || prior.receipts.length) {
         return null;

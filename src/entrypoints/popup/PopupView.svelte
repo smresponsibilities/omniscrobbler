@@ -4,7 +4,13 @@ import { newestFirst } from '../../core/history';
 import { hasUncertainDelivery, isCancelledEvent, type QueueSummary } from '../../core/queue';
 import { coverPalette, thumbGradient } from '../../ui/cover-tint';
 import { connectorLabel } from '../../ui/connector-groups';
-import { coverStamp, eventDisplayTitle, formatRelativeTime, kindLabel, mediaLabel } from '../../ui/format';
+import {
+  coverStamp,
+  eventDisplayTitle,
+  formatRelativeTime,
+  kindLabel,
+  mediaLabel,
+} from '../../ui/format';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 
 /**
@@ -183,7 +189,9 @@ function rowMeta(event: ScrobbleEvent): string {
                 ).toUpperCase()}
               </p>
               <h2 class="hy-title">{session.rawTitle}</h2>
-              <p class="muted">{session.scrobbled ? 'Recorded' : session.lastPaused ? 'Paused' : 'Tracking'}</p>
+              <p class="muted">
+                {session.scrobbled ? 'Recorded' : session.lastPaused ? 'Paused' : 'Tracking'}
+              </p>
               {#if stepAvailable}
                 <span class="hy-stepper tnum">
                   <button
@@ -249,8 +257,8 @@ function rowMeta(event: ScrobbleEvent): string {
             onclick={() => {
               if (session) onBlockTitle?.(session.rawTitle);
               confirmBlock = null;
-            }}
-          >Block future matches</button>
+            }}>Block future matches</button
+          >
           <button class="ghost" onclick={() => (confirmBlock = null)}>Cancel</button>
         {:else}
           <button class="ghost" onclick={() => (confirmBlock = session?.rawTitle ?? null)}>

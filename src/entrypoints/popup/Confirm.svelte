@@ -109,7 +109,9 @@ onMount(() => {
     {#each pending as event (event.id)}
       <article>
         <p class="raw">{event.state.rawTitle}</p>
-        <p class="muted">{kindLabel(event.state.kind)} · {connectorLabel(event.state.connectorId)}</p>
+        <p class="muted">
+          {kindLabel(event.state.kind)} · {connectorLabel(event.state.connectorId)}
+        </p>
         {#if event.resolved}
           <!-- Only ever the optional tie-breaker's suggestion (CS-043), which is capped below the
                auto-resolve bar: nothing has been sent, and picking it is the user's decision. -->

@@ -116,9 +116,18 @@ describe('DEF-017 path and port qualified blocklist', () => {
 });
 
 it('adds a quick title block without losing settings or duplicating entries', async () => {
-  store.set('settings', { blocklist: { titles: ['Trailer'], sites: ['example.com'] }, theme: 'dark' });
+  store.set('settings', {
+    blocklist: { titles: ['Trailer'], sites: ['example.com'] },
+    theme: 'dark',
+  });
   await blockTitle(' A Movie ');
   await blockTitle('a movie');
   expect(await blocklist()).toEqual({ titles: ['Trailer', 'A Movie'], sites: ['example.com'] });
   expect(store.get('settings')).toMatchObject({ theme: 'dark' });
+});
+
+it('does not mutate the default empty blocklist when adding a first title', async () => {
+  await blockTitle('First title');
+  expect(EMPTY_BLOCKLIST.titles).toEqual([]);
+  expect(await blocklist()).toEqual({ titles: ['First title'], sites: [] });
 });

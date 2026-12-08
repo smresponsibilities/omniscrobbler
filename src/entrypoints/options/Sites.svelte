@@ -240,8 +240,8 @@ onMount(() => {
 
   {#if recovery.length > 0}
     <p class="alert" role="status">
-      {recovery.length} previously enabled origin(s) lost browser permission. Tracking is off for
-      those origins until you grant access again.
+      {recovery.length} previously enabled origin(s) lost browser permission. Tracking is off for those
+      origins until you grant access again.
     </p>
     <button
       class="ghost"

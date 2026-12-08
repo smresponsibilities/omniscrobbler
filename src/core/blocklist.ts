@@ -152,9 +152,9 @@ export async function blockTitle(rawTitle: string): Promise<void> {
   if (!title || title.length > 500) throw new Error('Invalid blocked title');
   await update('settings', (settings) => {
     const list = parseBlocklist(settings?.blocklist);
-    if (!list.titles.some((entry) => entry.toLowerCase() === title.toLowerCase())) {
-      list.titles.push(title);
-    }
-    return { ...settings, blocklist: list };
+    const titles = list.titles.some((entry) => entry.toLowerCase() === title.toLowerCase())
+      ? list.titles
+      : [...list.titles, title];
+    return { ...settings, blocklist: { ...list, titles } };
   });
 }

@@ -141,9 +141,11 @@ export function hasReaderContent(doc: DocumentLike, url: string, mangaOnly = fal
   );
   if (panels.length > 0) return true;
   if (mangaOnly) return false;
-  const text = doc.querySelector(
-    '#chapter-content, .chapter-content, #chapter[data-chapter], [data-reader-content], .reader-content, .reading-content',
-  )?.textContent?.trim();
+  const text = doc
+    .querySelector(
+      '#chapter-content, .chapter-content, #chapter[data-chapter], [data-reader-content], .reader-content, .reading-content',
+    )
+    ?.textContent?.trim();
   return Boolean(text && text.length >= 80);
 }
 
