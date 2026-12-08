@@ -994,7 +994,11 @@ async function main() {
     );
     assert.equal(await toast(newTab).count(), 0);
     const revoked = await snapshot(history);
-    assert(!entry(revoked, titles.revoke));
+    // An authorized start before revocation is legitimate local evidence, but it must
+    // never become a completion or a provider write after access is removed.
+    const revokedStart = entry(revoked, titles.revoke);
+    assert(!revokedStart || revokedStart.startedOnly === true);
+    assert(!revoked.queue.some((job) => job.eventId === revokedStart?.id));
     assert(!entry(revoked, titles.ungranted));
     assert(!revoked.sessions.some((row) => row.url.startsWith(fixture.origin)));
     assert.equal(

@@ -86,6 +86,35 @@ describe('popup shell', () => {
 });
 
 describe('started history', () => {
+  it.each([
+    ['movie', 'generic-video', 'https://vimeo.com/123', 'VIDEO', 'VIMEO'],
+    ['movie', 'generic-video', 'https://www.hulu.com/watch/123', 'MOVIE', 'HULU'],
+    ['anime', 'crunchyroll', 'https://www.crunchyroll.com/watch/ABC', 'ANIME', 'CRUNCHYROLL'],
+    ['manga', 'mangadex', 'https://mangadex.org/chapter/123', 'MANGA', 'MANGADEX'],
+    ['manga', 'webtoons', 'https://www.webtoons.com/en/viewer', 'MANGA', 'WEBTOONS'],
+    [
+      'novel',
+      'royal-road',
+      'https://www.royalroad.com/fiction/1/x/chapter/1',
+      'NOVEL',
+      'ROYAL ROAD',
+    ],
+  ] as const)(
+    'renders the correct media and site label for %s on %s',
+    (kind, connectorId, url, label, brand) => {
+      const active = session({ kind, connectorId, url, rawTitle: 'Fixture work' });
+      const row = event({ status: 'pending', startedOnly: true });
+      row.state = { ...row.state, kind, connectorId, url, rawTitle: active.rawTitle };
+      const body = popup({ session: active, history: [row] });
+      expect(body).toContain(label);
+      expect(body).toContain(brand);
+      expect(body).toContain('STARTED');
+      expect(body).toContain('Fixture work');
+      expect(body).not.toContain('>SENT<');
+    },
+  );
+
+
   it('does not imply that a local start was sent or completed', () => {
     const body = popup({
       history: [event({ status: 'pending', startedOnly: true })],

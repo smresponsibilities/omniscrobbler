@@ -303,6 +303,22 @@ describe('CS-098 ledger behavioral contract', () => {
     },
   );
 
+  it('cancels an incomplete occurrence without sending or resurrecting it', async () => {
+    const state = { ...event('Cancelled start').state, duration: 100, progress: 0 };
+    const started = await trackHeartbeat(state, 33);
+    expect(started?.startedOnly).toBe(true);
+    expect(await cancelEvent(started!.id)).toBe(true);
+    for (const [index, progress] of [0.1, 0.2, 0.5, 0.8, 1].entries()) {
+      expect(
+        await trackHeartbeat({ ...state, capturedAt: NOW + (index + 1) * 10_000, progress }, 33),
+      ).toBeNull();
+    }
+    expect(await queuedEvents()).toEqual([]);
+    expect(await rows('events')).toEqual([
+      expect.objectContaining({ id: started?.id, status: 'failed', lastError: 'Cancelled by user' }),
+    ]);
+  });
+
   it('revision hint refreshes logical history subscribers without a legacy history write', async () => {
     const notify = vi.fn();
     const unsubscribe = onLocalChange(notify, (key) => key === 'history');

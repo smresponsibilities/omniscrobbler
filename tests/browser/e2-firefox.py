@@ -301,7 +301,7 @@ try:
         driver.find_element(By.ID, "play").click()
         wait.until(lambda d: d.execute_script("return document.querySelector('video').currentTime >= 14"))
         driver.switch_to.window(history)
-        wait.until(lambda d: any(row["state"]["rawTitle"] == title and row["status"] == status and not row.get("resolutionPending") for row in snapshot()["events"]))
+        wait.until(lambda d: any(row["state"]["rawTitle"] == title and row["status"] == status and not row.get("startedOnly") and not row.get("resolutionPending") for row in snapshot()["events"]))
         event = next(row for row in snapshot()["events"] if row["state"]["rawTitle"] == title)
         if route == "cs105Pin":
             assert event["resolved"]["ids"]["trakt"] == 7105
@@ -333,7 +333,7 @@ try:
     driver.switch_to.window(secondary)
     driver.close()
     driver.switch_to.window(history)
-    wait.until(lambda d: any(row["state"]["rawTitle"] == "Saffron Lighthouse" and not row.get("resolutionPending") for row in snapshot()["events"]))
+    wait.until(lambda d: any(row["state"]["rawTitle"] == "Saffron Lighthouse" and not row.get("startedOnly") and not row.get("resolutionPending") for row in snapshot()["events"]))
     primary_event = next(row for row in snapshot()["events"] if row["state"]["rawTitle"] == "Saffron Lighthouse")
     driver.switch_to.window(media)
     driver.refresh()
