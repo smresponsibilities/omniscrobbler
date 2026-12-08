@@ -79,7 +79,13 @@ async function refreshDestinations() {
 }
 
 async function cancelScrobble(id: string) {
-  await cancelEvent(id);
+  try {
+    toggleNote = (await cancelEvent(id))
+      ? 'Capture cancelled.'
+      : 'Cannot cancel this capture. It may already be delivered or in progress.';
+  } catch {
+    toggleNote = 'Unable to cancel this capture.';
+  }
   await refresh();
 }
 

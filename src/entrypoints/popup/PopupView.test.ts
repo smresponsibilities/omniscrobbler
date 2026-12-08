@@ -86,6 +86,26 @@ describe('popup shell', () => {
 });
 
 describe('started history', () => {
+  it('offers cancellation for a durable start without implying a pending provider delivery', () => {
+    const body = popup({
+      session: session({ occurrenceId: 'evt-1' }),
+      history: [event({ status: 'pending', startedOnly: true })],
+      onCancel: () => {},
+      onBlockTitle: () => {},
+    });
+    expect(body).toContain('Cancel this capture');
+    expect(body).not.toContain('About to scrobble');
+  });
+
+  it('does not offer cancellation for a previously completed session', () => {
+    const body = popup({
+      session: session({ occurrenceId: 'evt-1', scrobbled: true }),
+      onCancel: () => {},
+      onBlockTitle: () => {},
+    });
+    expect(body).not.toContain('Cancel this capture');
+  });
+
   it.each([
     ['movie', 'generic-video', 'https://vimeo.com/123', 'VIDEO', 'VIMEO'],
     ['movie', 'generic-video', 'https://www.hulu.com/watch/123', 'MOVIE', 'HULU'],

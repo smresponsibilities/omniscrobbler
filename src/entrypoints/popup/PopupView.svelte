@@ -256,6 +256,14 @@ function rowMeta(event: ScrobbleEvent): string {
 
     {#if session && onBlockTitle}
       <div class="card">
+        {#if onCancel && session.occurrenceId && !session.scrobbled && !session.cancelled}
+          <button
+            class="ghost"
+            onclick={() => {
+              if (session?.occurrenceId) onCancel?.(session.occurrenceId);
+            }}>Cancel this capture</button
+          >
+        {/if}
         {#if confirmBlock === session.rawTitle}
           <p class="muted">Block future titles containing “{session.rawTitle}” on every site?</p>
           <button
