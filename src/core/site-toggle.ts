@@ -92,18 +92,17 @@ export async function listGrantedSites(): Promise<GrantedSite[]> {
   const [permissions, scripts] = await Promise.all([browser.permissions.getAll(), trackedSites()]);
   const origins = new Set(permissions.origins ?? []);
   const stamps = await lastReads();
-  return [...new Set(scripts.filter((id) => origins.has(id)))]
-    .sort()
-    .map((pattern) => {
-      let lastRead = stamps[pattern];
-      for (const [observed, at] of Object.entries(stamps)) {
-        // Content scripts stamp concrete origins; catalog grants can be wildcard origins.
-        if (matchesSite(pattern, observed.replace(/\*$/, ''))) {
-          lastRead = lastRead === undefined ? at : Math.max(lastRead, at);
-        }
+  const patterns = [...new Set(scripts.filter((id) => origins.has(id)))].sort();
+  return patterns.map((pattern) => {
+    let lastRead = stamps[pattern];
+    for (const [observed, at] of Object.entries(stamps)) {
+      // Content scripts stamp concrete origins; catalog grants can be wildcard origins.
+      if (matchesSite(pattern, observed.replace(/\*$/, ''))) {
+        lastRead = lastRead === undefined ? at : Math.max(lastRead, at);
       }
-      return { pattern, lastRead };
-    });
+    }
+    return { pattern, lastRead };
+  });
 }
 
 /** Stop injecting on this origin, then drop the host permission. */
