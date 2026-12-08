@@ -248,12 +248,22 @@ export async function trackHeartbeat(
       const event = next.event
         ? { ...next.event, id: occurrenceId, resolutionPending: true }
         : started;
+      // Refresh incomplete local history without announcing a new capture or enqueuing it.
+      const checkpoint =
+        !event && continuing && next.session && !next.session.cancelled && !next.session.scrobbled
+          ? {
+              ...makeEvent(next.session, state),
+              id: occurrenceId,
+              startedOnly: true,
+              resolutionPending: false,
+            }
+          : undefined;
       if (next.session) sessions[key] = next.session;
       else delete sessions[key];
       const ledger = await applicationLedger();
       const committed = await ledger.changeSessions((current) => {
         if (JSON.stringify(current) !== JSON.stringify(originalSessions)) return null;
-        return { sessions, event };
+        return { sessions, event, checkpoint };
       });
       if (committed && event) result = event;
       return;

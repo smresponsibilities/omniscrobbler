@@ -50,6 +50,21 @@ function playing(
 }
 
 describe('generic-video fixtures', () => {
+  it('does not report buffering, seeking or ended playback as active', () => {
+    const { doc, videos } = loadFixture('bare-video.html');
+    const video = videos[0]!;
+    playing(video, { duration: 120, currentTime: 0 });
+    video.readyState = 2;
+    expect(readVideoState(doc, '', 0)?.paused).toBe(true);
+    video.readyState = 3;
+    expect(readVideoState(doc, '', 0)?.paused).toBe(false);
+    video.seeking = true;
+    expect(readVideoState(doc, '', 0)?.paused).toBe(true);
+    video.seeking = false;
+    video.ended = true;
+    expect(readVideoState(doc, '', 0)?.paused).toBe(true);
+  });
+
   it('reads a JSON-LD episode page: title, kind, season and episode', () => {
     const { doc, videos } = loadFixture('episode-jsonld.html');
     playing(videos[0], { duration: 2400, currentTime: 600 });

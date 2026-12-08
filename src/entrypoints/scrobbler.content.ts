@@ -340,7 +340,10 @@ export default defineContentScript({
         document.addEventListener('playing', handler, true);
         document.addEventListener('pause', handler, true);
         document.addEventListener('ended', handler, true);
+        document.addEventListener('seeking', handler, true);
         document.addEventListener('seeked', handler, true);
+        document.addEventListener('waiting', handler, true);
+        document.addEventListener('stalled', handler, true);
         document.addEventListener('loadedmetadata', handler, true);
         return () => {
           document.removeEventListener('visibilitychange', handler);
@@ -350,7 +353,10 @@ export default defineContentScript({
           document.removeEventListener('playing', handler, true);
           document.removeEventListener('pause', handler, true);
           document.removeEventListener('ended', handler, true);
+          document.removeEventListener('seeking', handler, true);
           document.removeEventListener('seeked', handler, true);
+          document.removeEventListener('waiting', handler, true);
+          document.removeEventListener('stalled', handler, true);
           document.removeEventListener('loadedmetadata', handler, true);
         };
       },

@@ -331,6 +331,9 @@ onMount(() => {
               {connectorLabel(entry.state.connectorId, entry.state.url)} ·
               {formatRelativeTime(entry.createdAt)}
             </span>
+            {#if entry.startedOnly && !isCancelledEvent(entry)}
+              <span class="muted">Last position: {Math.round(entry.state.progress * 100)}%</span>
+            {/if}
             {#if entry.lastError && !isCancelledEvent(entry)}
               <span class="muted error inline" title={entry.lastError}>{entry.lastError}</span>
             {/if}

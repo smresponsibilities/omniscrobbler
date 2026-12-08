@@ -303,6 +303,33 @@ describe('CS-098 ledger behavioral contract', () => {
     },
   );
 
+  it('checkpoints the latest position without announcing or completing another capture', async () => {
+    const state = { ...event('Resume fixture').state, duration: 100, progress: 0, position: 0 };
+    const started = await trackHeartbeat(state, 33);
+    expect(started?.startedOnly).toBe(true);
+    expect(
+      await trackHeartbeat(
+        { ...state, capturedAt: NOW + 20_000, progress: 0.2, position: 20 },
+        33,
+      ),
+    ).toBeNull();
+    expect(
+      await trackHeartbeat(
+        { ...state, capturedAt: NOW + 21_000, progress: 0.1, position: 10, paused: true },
+        33,
+      ),
+    ).toBeNull();
+    expect(await rows('events')).toEqual([
+      expect.objectContaining({
+        id: started?.id,
+        createdAt: NOW,
+        startedOnly: true,
+        state: expect.objectContaining({ progress: 0.1, position: 10, paused: true }),
+      }),
+    ]);
+    expect(await queuedEvents()).toEqual([]);
+  });
+
   it('does not create a start or replace the active ID when a short ad interrupts playback', async () => {
     const state = { ...event('Main feature').state, duration: 100, progress: 0 };
     const started = await trackHeartbeat(state, 33);

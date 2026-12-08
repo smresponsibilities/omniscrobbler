@@ -797,11 +797,12 @@ export class Ledger {
     });
   }
 
-  /** Capture and the session transition share one commit, including forward-chapter completion. */
+  /** Capture, local resume checkpoint and session transition share one commit. */
   async changeSessions(
     transition: (current: Record<string, TrackerSession>) => {
       sessions: Record<string, TrackerSession>;
       event?: ScrobbleEvent;
+      checkpoint?: ScrobbleEvent;
     } | null,
   ): Promise<boolean> {
     const revision = await this.db.transact<number | null>(
@@ -834,7 +835,24 @@ export class Ledger {
               });
             };
             if (!next.event) {
-              commit();
+              const checkpoint = next.checkpoint;
+              if (!checkpoint) {
+                commit();
+                return;
+              }
+              readRequest(tx, events.get(checkpoint.id), (existing: ScrobbleEvent | undefined) => {
+                if (
+                  existing?.startedOnly &&
+                  existing.status === 'pending' &&
+                  !existing.resolutionPending &&
+                  checkpoint.state.capturedAt >= existing.state.capturedAt &&
+                  (checkpoint.state.paused !== existing.state.paused ||
+                    checkpoint.state.capturedAt - existing.state.capturedAt >= 15_000)
+                ) {
+                  events.put({ ...existing, state: checkpoint.state });
+                }
+                commit();
+              });
               return;
             }
             const event = next.event;

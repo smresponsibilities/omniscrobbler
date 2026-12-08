@@ -12,6 +12,9 @@ export interface VideoElementLike {
   duration?: number;
   currentTime?: number;
   paused?: boolean;
+  seeking?: boolean;
+  ended?: boolean;
+  readyState?: number;
   textContent?: string | null;
   getAttribute?(name: string): string | null;
   getBoundingClientRect(): { width: number; height: number };
@@ -84,6 +87,16 @@ function getVideoDataAttr(video: VideoElementLike, name: string): string | undef
   return typeof val === 'string' && val.length > 0 ? val : undefined;
 }
 
+/** A play request is not rendered playback. HAVE_FUTURE_DATA is readyState 3. */
+function isPlaying(video: VideoElementLike): boolean {
+  return (
+    video.paused === false &&
+    video.seeking !== true &&
+    video.ended !== true &&
+    (video.readyState === undefined || video.readyState >= 3)
+  );
+}
+
 /**
  * Generic video fallback: read the largest visible player on the page. Title sources, in
  * order per ARCHITECTURE.md section 4: JSON-LD (`Movie`, `TVEpisode`, `VideoObject`),
@@ -104,7 +117,7 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
   const video =
     comparable.find(
       (v) =>
-        v.paused === false &&
+        isPlaying(v) &&
         typeof v.duration === 'number' &&
         Number.isFinite(v.duration) &&
         v.duration >= 5 &&
@@ -219,7 +232,7 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
     position: currentTime,
     duration,
     progress: Math.max(0, Math.min(1, currentTime / duration)),
-    paused: video.paused ?? true,
+    paused: !isPlaying(video),
     capturedAt: now,
   };
   return setExtraction(state, evidence);
