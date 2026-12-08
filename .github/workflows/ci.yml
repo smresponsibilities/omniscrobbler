@@ -17,6 +17,14 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - name: E4 temporary formatter and test diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          pnpm exec prettier --write src/connectors/generic-reading.ts src/core/blocklist.test.ts src/core/history.ts src/entrypoints/options/History.svelte src/entrypoints/options/Sites.svelte src/entrypoints/popup/Confirm.svelte src/entrypoints/popup/PopupView.svelte
+          git diff -- src/connectors/generic-reading.ts src/core/blocklist.test.ts src/core/history.ts src/entrypoints/options/History.svelte src/entrypoints/options/Sites.svelte src/entrypoints/popup/Confirm.svelte src/entrypoints/popup/PopupView.svelte
+          pnpm check
+          pnpm test
       - run: pnpm check
       - run: pnpm test
       - run: pnpm build
