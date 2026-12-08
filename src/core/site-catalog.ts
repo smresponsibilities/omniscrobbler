@@ -1,4 +1,4 @@
-import { permissionPattern } from './site-pattern';
+import { matchesSite, permissionPattern } from './site-pattern';
 
 export type SiteCategoryId =
   'video-platforms' | 'movies-tv' | 'anime' | 'manga' | 'webtoons' | 'books-novels';
@@ -1325,6 +1325,11 @@ export const SITE_CATALOG: readonly SiteCatalogEntry[] = [
     connectorType: 'generic',
   },
 ];
+
+/** Branded UI labels use parsed origin matching, not connector implementation names. */
+export function catalogSiteForUrl(url: string): SiteCatalogEntry | undefined {
+  return SITE_CATALOG.find((entry) => entry.patterns.some((pattern) => matchesSite(pattern, url)));
+}
 
 export function groupSiteCatalog(
   entries: readonly SiteCatalogEntry[] = SITE_CATALOG,

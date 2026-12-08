@@ -328,7 +328,7 @@ onMount(() => {
               {#if entry.state.creator}{entry.state.creator} ·{/if}
               {#if mediaLabel(entry.state)}{mediaLabel(entry.state)} ·
               {/if}
-              {connectorLabel(entry.state.connectorId)} ·
+              {connectorLabel(entry.state.connectorId, entry.state.url)} ·
               {formatRelativeTime(entry.createdAt)}
             </span>
             {#if entry.lastError && !isCancelledEvent(entry)}

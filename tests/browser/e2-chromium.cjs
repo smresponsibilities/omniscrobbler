@@ -411,9 +411,17 @@ async function main() {
       media.locator('video').evaluate((video) => video.currentTime > 0.25 && !video.paused),
     );
     console.log('E2 PLAYBACK STARTED', titles.cancel);
+    await until('local start before completion', async () => {
+      const state = await snapshot(history);
+      return entry(state, titles.cancel)?.startedOnly === true && state.queue.length === 0;
+    });
+    const started = entry(await snapshot(history), titles.cancel);
+    assert(started?.id);
     await toast(media).getByText('Scrobbling', { exact: true }).waitFor({ timeout: 40000 });
     const queued = await snapshot(history);
     const cancelled = entry(queued, titles.cancel);
+    assert.equal(cancelled?.id, started.id);
+    assert.equal(cancelled?.startedOnly, false);
     assert(
       cancelled &&
         cancelled.status === 'queued' &&

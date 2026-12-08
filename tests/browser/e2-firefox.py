@@ -238,6 +238,11 @@ try:
     media = driver.current_window_handle
     driver.get(ORIGIN + "/deliver")
     driver.find_element(By.ID, "play").click()
+    driver.switch_to.window(history)
+    wait.until(lambda d: any(row["state"]["rawTitle"] == "Fixture Delivery Film" and row.get("startedOnly") is True for row in snapshot()["events"]))
+    started = next(row for row in snapshot()["events"] if row["state"]["rawTitle"] == "Fixture Delivery Film")
+    assert not any(job["eventId"] == started["id"] for job in snapshot()["queue"])
+    driver.switch_to.window(media)
     wait.until(lambda d: d.execute_script("return document.querySelector('video').currentTime >= 14"))
     driver.switch_to.window(history)
     driver.get(base + "/options.html#history")
@@ -245,6 +250,8 @@ try:
     state = snapshot()
     rows = [row for row in state["events"] if row["state"]["rawTitle"] == "Fixture Delivery Film"]
     assert len(rows) == 1 and rows[0]["status"] == "pending", rows
+    wait.until(lambda d: any(row["id"] == started["id"] and row.get("startedOnly") is False for row in snapshot()["events"]))
+    assert len([row for row in snapshot()["events"] if row["state"]["rawTitle"] == "Fixture Delivery Film"]) == 1
     assert any(session.get("occurrenceId") == rows[0]["id"] and session.get("watchedSeconds", 0) > 0 for session in state["sessions"])
     driver.refresh()
     wait.until(lambda d: "Fixture Delivery Film" in d.find_element(By.TAG_NAME, "body").text)

@@ -123,7 +123,7 @@ onMount(() => {
       <article>
         <p class="raw">{event.state.rawTitle}</p>
         <p class="muted">
-          {kindLabel(event.state.kind)} · {connectorLabel(event.state.connectorId)}
+          {kindLabel(event.state.kind)} · {connectorLabel(event.state.connectorId, event.state.url)}
         </p>
         {#if event.resolved}
           <!-- Only ever the optional tie-breaker's suggestion (CS-043), which is capped below the

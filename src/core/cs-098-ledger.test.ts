@@ -259,13 +259,23 @@ describe('CS-098 ledger behavioral contract', () => {
     ]);
   });
 
-  it.each(['movie', 'show', 'anime', 'manga', 'novel'] as const)(
-    'records %s on start and promotes the same occurrence only after consumption',
-    async (kind) => {
+  it.each([
+    ['movie', 'youtube', 'https://www.youtube.com/watch?v=fixture'],
+    ['movie', 'netflix', 'https://www.netflix.com/watch/1'],
+    ['show', 'netflix', 'https://www.netflix.com/watch/2'],
+    ['anime', 'crunchyroll', 'https://www.crunchyroll.com/watch/ABC'],
+    ['manga', 'mangadex', 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc'],
+    ['manga', 'webtoons', 'https://www.webtoons.com/en/x/viewer?title_no=1&episode_no=1'],
+    ['novel', 'royal-road', 'https://www.royalroad.com/fiction/1/x/chapter/1'],
+  ] as const)(
+    'records %s on %s at start and promotes the same occurrence only after consumption',
+    async (kind, connectorId, url) => {
       const reading = kind === 'manga' || kind === 'novel';
       const state = {
         ...event('Start fixture').state,
         kind,
+        connectorId,
+        url,
         progress: 0,
         duration: reading ? undefined : 100,
         ...(reading ? { chapter: 1 } : {}),

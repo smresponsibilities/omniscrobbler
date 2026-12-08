@@ -3,6 +3,8 @@ import {
   formatDuration,
   formatPercent,
   formatRelativeTime,
+  coverStamp,
+  displayKind,
   kindLabel,
   mediaLabel,
   statusLabel,
@@ -95,6 +97,22 @@ describe('mediaLabel', () => {
   it('returns null when there is nothing to name', () => {
     expect(mediaLabel({ kind: 'movie' })).toBeNull();
     expect(mediaLabel({ kind: 'show' })).toBeNull();
+  });
+});
+
+describe('six-category display labels', () => {
+  it.each([
+    ['movie', 'generic-video', 'https://vimeo.com/123', 'Video', 'Video'],
+    ['movie', 'generic-video', 'https://www.hulu.com/watch/123', 'Movie', 'Film'],
+    ['show', 'netflix', 'https://www.netflix.com/watch/123', 'Series', 'Series'],
+    ['anime', 'generic-video', 'https://www.hidive.com/watch/123', 'Anime', 'Anime'],
+    ['manga', 'mangadex', 'https://mangadex.org/chapter/123', 'Manga', 'Manga'],
+    ['manga', 'webtoons', 'https://www.webtoons.com/en/viewer', 'Manga', 'Manga'],
+    ['novel', 'royal-road', 'https://www.royalroad.com/fiction/1/x/chapter/1', 'Novel', 'Novel'],
+  ] as const)('labels %s on %s correctly', (kind, connectorId, url, label, stamp) => {
+    const state = { kind, connectorId, url };
+    expect(displayKind(state)).toBe(label);
+    expect(coverStamp(state)).toBe(stamp);
   });
 });
 

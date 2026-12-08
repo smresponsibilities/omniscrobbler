@@ -1,4 +1,5 @@
 import type { MediaKind, MediaState, ScrobbleEvent } from '../types';
+import { catalogSiteForUrl } from '../core/site-catalog';
 
 /**
  * Display formatting shared by the popup and the options page. Everything here is pure so
@@ -72,20 +73,29 @@ export function kindLabel(kind: MediaKind): string {
 }
 
 type CoverState = Pick<MediaState, 'kind' | 'connectorId'> &
-  Partial<Pick<MediaState, 'episode' | 'chapter'>>;
+  Partial<Pick<MediaState, 'episode' | 'chapter' | 'url'>>;
+
+export function displayKind(state: CoverState): string {
+  if (state.kind !== 'movie') return kindLabel(state.kind);
+  const category = state.url ? catalogSiteForUrl(state.url)?.category : undefined;
+  if (category === 'movies-tv') return 'Movie';
+  if (
+    category === 'video-platforms' ||
+    state.connectorId === 'youtube' ||
+    state.connectorId === 'generic-video'
+  ) {
+    return 'Video';
+  }
+  return 'Movie';
+}
 
 export function coverStamp(state: CoverState): string {
   if (state.kind === 'manga' || state.kind === 'novel') {
     return state.chapter === undefined ? kindLabel(state.kind) : `Ch ${state.chapter}`;
   }
   if (state.episode !== undefined) return `Ep ${state.episode}`;
-  if (
-    state.kind === 'movie' &&
-    (state.connectorId === 'youtube' || state.connectorId === 'generic-video')
-  ) {
-    return 'Video';
-  }
-  return state.kind === 'movie' ? 'Film' : kindLabel(state.kind);
+  const label = displayKind(state);
+  return label === 'Movie' ? 'Film' : label;
 }
 
 /** Prefer an explicit local user correction while retaining the captured raw title. */

@@ -6,9 +6,9 @@ import { coverPalette, thumbGradient } from '../../ui/cover-tint';
 import { connectorLabel } from '../../ui/connector-groups';
 import {
   coverStamp,
+  displayKind,
   eventDisplayTitle,
   formatRelativeTime,
-  kindLabel,
   mediaLabel,
 } from '../../ui/format';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
@@ -85,16 +85,7 @@ const stepLabel = $derived.by(() => {
 
 const stepAvailable = $derived(Boolean(onStep) && stepLabel !== null);
 
-const sessionKindLabel = $derived.by(() => {
-  if (!session) return '';
-  if (
-    session.kind === 'movie' &&
-    (session.connectorId === 'youtube' || session.connectorId === 'generic-video')
-  ) {
-    return 'Video';
-  }
-  return kindLabel(session.kind);
-});
+const sessionKindLabel = $derived(session ? displayKind(session) : '');
 
 const stampText = $derived(session ? coverStamp(session) : '');
 
@@ -133,7 +124,7 @@ function stampFor(event: ScrobbleEvent): { text: string; cls: string } {
 
 function rowMeta(event: ScrobbleEvent): string {
   const position = mediaLabel(event.state);
-  const site = connectorLabel(event.state.connectorId);
+  const site = connectorLabel(event.state.connectorId, event.state.url);
   return `${position ? position + ' · ' : ''}${site} · ${formatRelativeTime(event.createdAt)}`;
 }
 </script>
@@ -192,6 +183,7 @@ function rowMeta(event: ScrobbleEvent): string {
               <p class="hy-eyebrow">
                 {sessionKindLabel.toUpperCase()} · {connectorLabel(
                   session.connectorId,
+                  session.url,
                 ).toUpperCase()}
               </p>
               <h2 class="hy-title">{session.rawTitle}</h2>
