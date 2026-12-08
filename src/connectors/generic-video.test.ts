@@ -233,6 +233,14 @@ describe('readStreamingVideoState', () => {
     ).toBeNull();
   });
 
+  it('does not classify an anime episode as a regular TV series', () => {
+    const { doc, videos } = loadFixture('netflix-episode.html');
+    playing(videos[0], { duration: 2400, currentTime: 1200, paused: false });
+    expect(
+      readStreamingVideoState('crunchyroll', 'anime', doc, 'https://crunchyroll.com/watch/1', 500),
+    ).toMatchObject({ kind: 'anime', season: 3, episode: 12 });
+  });
+
   it('keeps site default kind like anime when JSON-LD type is VideoObject', () => {
     const { doc, videos } = loadFixture('movie-og.html');
     playing(videos[0], { duration: 1440, currentTime: 720, paused: false });

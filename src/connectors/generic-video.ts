@@ -250,7 +250,11 @@ export function readStreamingVideoState(
       ? entity['@type']
       : '';
   const kind: MediaKind =
-    type.includes('TVEpisode') || state.kind === 'show' ? 'show' : defaultKind;
+    defaultKind === 'anime'
+      ? 'anime'
+      : type.includes('TVEpisode') || state.kind === 'show'
+        ? 'show'
+        : defaultKind;
   const result = { ...state, connectorId, kind };
   const evidence = getExtraction(state);
   return evidence ? setExtraction(result, evidence) : result;
