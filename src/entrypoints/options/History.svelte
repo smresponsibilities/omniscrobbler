@@ -6,6 +6,7 @@ import { get, onLocalChange } from '../../core/storage';
 import {
   canEditLocalMetadata,
   clearHistory,
+  continueItems,
   correctHistoryEntry,
   correctLocalMetadata,
   deleteHistoryEntry,
@@ -31,6 +32,8 @@ import type { MediaKind, ScrobbleEvent } from '../../types';
 const PAGE_SIZE = 50;
 
 let all = $state<ScrobbleEvent[]>([]);
+let unfinished = $state<ScrobbleEvent[]>([]);
+let showContinue = $state(false);
 const indexed = usesLedger();
 let total = $state(0);
 let more = $state(false);
@@ -136,16 +139,18 @@ async function refresh() {
   try {
     if (indexed) {
       const ledger = await applicationLedger();
-      const [rows, count] = await Promise.all([
+      const [rows, count, recent] = await Promise.all([
         ledger.historyPage(PAGE_SIZE + 1, cursors[page], {
           query,
           since: sinceDate ? new Date(sinceDate + 'T00:00:00').getTime() : undefined,
           until: untilDate ? new Date(untilDate + 'T23:59:59.999').getTime() : undefined,
         }),
         ledger.historyCount(),
+        ledger.historyPage(200),
       ]);
       if (disposed || version !== refreshVersion) return;
       all = rows.slice(0, PAGE_SIZE);
+      unfinished = continueItems(recent);
       total = count;
       more = rows.length > PAGE_SIZE;
       if (!all.length && page > 0) {
@@ -158,6 +163,7 @@ async function refresh() {
     const rows = (await get('history')) ?? [];
     if (disposed || version !== refreshVersion) return;
     all = rows;
+    unfinished = continueItems(rows);
     page = Math.min(page, pageCount - 1);
   } catch {
     if (!disposed && version === refreshVersion) actionError ??= 'Unable to load history.';
@@ -282,6 +288,34 @@ onMount(() => {
     Deleting stops queued delivery, but cannot undo a request already sent or in progress. Edits to
     delivered records change local history only.
   </p>
+
+  {#if unfinished.length}
+    <details bind:open={showContinue} class="continue">
+      <summary>Continue watching and reading ({unfinished.length})</summary>
+      <p class="muted">Recent unfinished items. YouTube resumes at the saved time; other sources reopen the page.</p>
+      <div class="continue-grid">
+        {#each unfinished as row (row.id)}
+          {#if resumeSource(row)}
+            <a href={resumeSource(row)} target="_blank" rel="noopener noreferrer" class="continue-item">
+              <strong>{eventDisplayTitle(row)}</strong>
+              <span class="muted">
+                {mediaLabel(row.state) || kindLabel(row.state.kind)} ·
+                {connectorLabel(row.state.connectorId, row.state.url)}
+              </span>
+              <span class="muted">
+                {row.state.live
+                  ? 'Live'
+                  : row.state.position !== undefined
+                    ? formatDuration(row.state.position)
+                    : Math.round(row.state.progress * 100) + '%'}
+              </span>
+            </a>
+          {/if}
+        {/each}
+      </div>
+      <p class="muted">Up to 12 items from the latest 200 history records.</p>
+    </details>
+  {/if}
 
   <div class="filters">
     <input
@@ -458,6 +492,10 @@ onMount(() => {
 </section>
 
 <style>
+.continue { margin-bottom: 1rem; }
+.continue-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.5rem; }
+.continue-item { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+
 p {
   margin: 0.4rem 0;
 }

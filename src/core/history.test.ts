@@ -16,6 +16,7 @@ import {
   HISTORY_LIMIT,
   appendHistory,
   clearHistory,
+  continueItems,
   correctHistoryEntry,
   correctLocalMetadata,
   deleteHistoryEntry,
@@ -243,5 +244,36 @@ describe('local-only metadata correction', () => {
     for (const row of [sent, pending, local]) {
       expect(await correctLocalMetadata(row.id, { title: 'New', kind: 'show' })).toBeNull();
     }
+  });
+});
+
+describe('continue watching and reading', () => {
+  it('keeps the latest unfinished source and suppresses an older completed or cancelled unit', () => {
+    const item = (id: string, createdAt: number, startedOnly: boolean): ScrobbleEvent => ({
+      ...event('Same title'),
+      id,
+      createdAt,
+      startedOnly,
+      status: startedOnly ? 'pending' : 'sent',
+      state: {
+        ...event('Same title').state,
+        connectorId: 'youtube',
+        url: 'https://www.youtube.com/watch?v=a',
+        capturedAt: createdAt,
+      },
+    });
+    const old = item('old', 1, true);
+    const latest = item('latest', 2, true);
+    const finished = item('completed', 3, false);
+    const other = item('other', 4, true);
+    other.state.url = 'https://www.youtube.com/watch?v=b';
+    expect(continueItems([old, latest, other]).map((row) => row.id)).toEqual(['other', 'latest']);
+    expect(continueItems([old, latest, finished, other]).map((row) => row.id)).toEqual(['other']);
+    expect(
+      continueItems([
+        old,
+        { ...latest, status: 'failed', lastError: 'Cancelled by user' },
+      ]),
+    ).toEqual([]);
   });
 });

@@ -1,3 +1,4 @@
+import { sourceMediaKey } from './media-identity';
 import { applicationLedger, usesLedger } from './ledger/runtime';
 import { get, set, update, withStorageLock } from './storage';
 import { getUndoWindowMs, hasTakenDelivery, isCancelledEvent, withQueueState } from './queue';
@@ -354,4 +355,30 @@ export async function requestStartReview(id: string, rawTitle: string): Promise<
     }
     return { ...prior, event: { ...prior.event, reviewTitle: title } };
   });
+}
+
+/** Latest occurrence per source unit, not per title. A newer completion supersedes an old start. */
+export function continueItems(events: readonly ScrobbleEvent[], limit = 12): ScrobbleEvent[] {
+  const seen = new Set<string>();
+  const result: ScrobbleEvent[] = [];
+  for (const row of newestFirst(events)) {
+    const state = row.state;
+    const key =
+      sourceMediaKey(state) ??
+      JSON.stringify([
+        state.connectorId,
+        state.kind,
+        state.url,
+        state.rawTitle,
+        state.season,
+        state.episode,
+        state.chapter,
+      ]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!row.startedOnly || row.status !== 'pending' || isCancelledEvent(row)) continue;
+    result.push(row);
+    if (result.length >= limit) break;
+  }
+  return result;
 }
