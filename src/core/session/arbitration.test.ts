@@ -60,8 +60,48 @@ describe('CS-109 arbitration', () => {
       observation({ tabId: 2, audible: false, focused: true, observedAt: 101_000 }),
       [99],
     );
-    expect(next.reason).toBeUndefined();
-    expect(next.primaryTab).toBe(2);
+    expect(next.reason).toBe('background');
+    const stable = await a.observe(
+      observation({ tabId: 2, audible: false, focused: true, observedAt: 104_000 }),
+      [99],
+    );
+    expect(stable.reason).toBeUndefined();
+    expect(stable.primaryTab).toBe(2);
+  });
+
+  it('rejects a transient focused silent contender even if native audio is temporarily absent', async () => {
+    const a = engine();
+    await a.observe(observation({ audible: false, progress: 0 }));
+    expect(
+      await a.observe(
+        observation({ tabId: 2, audible: false, focused: true, observedAt: 101_000 }),
+        [],
+      ),
+    ).toMatchObject({ reason: 'background', primaryTab: 1 });
+    expect(
+      await a.observe(
+        observation({ tabId: 2, audible: false, focused: false, observedAt: 104_000 }),
+        [],
+      ),
+    ).toMatchObject({ reason: 'background', primaryTab: 1 });
+  });
+
+  it('does not erase recent positive primary audio evidence with an empty native query', async () => {
+    const a = engine();
+    await a.observe(observation());
+    expect(
+      await a.observe(
+        observation({ tabId: 2, audible: false, focused: true, observedAt: 101_000 }),
+        [],
+      ),
+    ).toMatchObject({ reason: 'background', primaryTab: 1 });
+  });
+
+  it('allows a solitary muted player to start immediately', async () => {
+    const a = engine();
+    const first = await a.observe(observation({ audible: false, progress: 0 }));
+    expect(first.occurrenceId).toBeTruthy();
+    expect(first.reason).toBeUndefined();
   });
 
   it('preserves audible primary against muted background autoplay', async () => {

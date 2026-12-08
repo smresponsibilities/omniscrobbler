@@ -25,6 +25,7 @@ interface Journal {
   key: string;
   sessions: Session[];
   primaryTab?: number;
+  contender?: { tabId: number; canonicalKey: string; since: number };
 }
 
 function priority(input: Observation): number {
@@ -93,13 +94,10 @@ export const createArbitration: ArbitrationImplementation['createArbitration'] =
       if (input.preview) return reject('preview');
       // The native audio indicator can change between content-script samples.
       // Refresh only the known primary's audio priority, never elect an unrelated tab.
+      const nativePrimaryAudio =
+        primary !== undefined && audibleTabs?.includes(primary.observation.tabId) === true;
       const primaryPriority = primary
-        ? priority({
-            ...primary.observation,
-            audible: audibleTabs
-              ? audibleTabs.includes(primary.observation.tabId)
-              : primary.observation.audible,
-          })
+        ? Math.max(priority(primary.observation), nativePrimaryAudio ? 3 : 0)
         : 0;
       const livePrimary =
         primary &&
@@ -111,6 +109,35 @@ export const createArbitration: ArbitrationImplementation['createArbitration'] =
         priority(input) < primaryPriority
       )
         return reject('background');
+      // A newly focused silent player must establish stable focus before displacing an
+      // existing active video. Native audible flags can lag a tab switch on either browser.
+      // A solitary player, audible takeover or PiP does not incur this debounce.
+      if (
+        primary &&
+        primary.observation.kind === 'video' &&
+        input.kind === 'video' &&
+        primary.observation.tabId !== input.tabId &&
+        primary.observation.playing &&
+        input.observedAt - primary.observation.observedAt <= LEASE &&
+        input.playing &&
+        !input.audible &&
+        !input.pip
+      ) {
+        if (!input.focused) {
+          if (data.contender?.tabId === input.tabId) delete data.contender;
+          return reject('background');
+        }
+        const contender = data.contender;
+        if (contender?.tabId !== input.tabId || contender.canonicalKey !== input.canonicalKey) {
+          data.contender = {
+            tabId: input.tabId,
+            canonicalKey: input.canonicalKey,
+            since: input.observedAt,
+          };
+          return reject('background');
+        }
+        if (input.observedAt - contender.since < QUIET) return reject('background');
+      }
       // Two simultaneously active tabs of the same known source item are not two watches.
       // Keep the existing owner during the lease; a later independent watch is still possible.
       if (
@@ -127,7 +154,10 @@ export const createArbitration: ArbitrationImplementation['createArbitration'] =
       ) {
         return reject('background');
       }
-      if (input.playing) data.primaryTab = input.tabId;
+      if (input.playing) {
+        if (data.primaryTab !== input.tabId) delete data.contender;
+        data.primaryTab = input.tabId;
+      }
       const same =
         prior &&
         prior.observation.canonicalKey === input.canonicalKey &&

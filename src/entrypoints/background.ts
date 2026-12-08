@@ -177,9 +177,11 @@ export default defineBackground(() => {
             const audibleTabs =
               !reading && tab.audible !== true
                 ? await browser.tabs
-                    .query({ audible: true })
+                    .query({})
                     .then((tabs) =>
-                      tabs.flatMap((item) => (item.id === undefined ? [] : [item.id])),
+                      tabs.flatMap((item) =>
+                        item.id !== undefined && item.audible === true ? [item.id] : [],
+                      ),
                     )
                     .catch(() => undefined)
                 : undefined;

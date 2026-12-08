@@ -342,7 +342,14 @@ try:
     driver.switch_to.window(history)
     state = snapshot()
     assert [row["id"] for row in state["events"] if row["state"]["rawTitle"] == "Saffron Lighthouse"] == [primary_event["id"]]
-    assert not any(row["state"]["rawTitle"] == "Velvet Observatory" for row in state["events"])
+    secondary_rows = [row for row in state["events"] if row["state"]["rawTitle"] == "Velvet Observatory"]
+    if secondary_rows:
+        print("CS-109 FIREFOX SECONDARY EVIDENCE", json.dumps({
+            "events": secondary_rows,
+            "arbitration": next((row for row in state["meta"] if row["key"] == "cs-109:arbitration"), None),
+            "sessions": [row for row in state["sessions"] if row.get("tabId") in (primary_tab, secondary_tab)],
+        }), flush=True)
+    assert not secondary_rows
     with urlopen(ORIGIN + "/evidence", timeout=5) as response:
         assert not any(row.get("type") == "mutation" for row in json.load(response))
     print("PASS CS-109 FIREFOX native audible arbitration and reload deduplication", flush=True)
