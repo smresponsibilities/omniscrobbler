@@ -23,7 +23,10 @@ import SavedMatches from './SavedMatches.svelte';
 
 <Backup />
 
-<EncryptedHistory />
+<details class="card ai-fold">
+  <summary>Encrypted history sync</summary>
+  <EncryptedHistory />
+</details>
 
 <style>
 .ai-fold {

@@ -130,6 +130,7 @@ onMount(() => {
 
 <section class="card">
   <h2>Activity</h2>
+  <p class="muted">Activity charts count completed local captures, not unfinished starts or cancelled records. Delivery outcomes are separate.</p>
   {#if error}
     <p class="alert danger" role="alert">Unable to refresh statistics: {error}</p>
   {/if}
@@ -146,7 +147,7 @@ onMount(() => {
     <div class="tile">
       <span class="value">{thisWeek}</span>
       <span class="muted">
-        this week
+        completed this week
         {#if weekComparison.delta !== 0}
           <span class="delta {weekComparison.delta > 0 ? 'up' : 'down'}">
             ({weekComparison.delta > 0 ? '+' : ''}{weekComparison.delta}%)
@@ -166,7 +167,7 @@ onMount(() => {
 
   {#if analysis}
     <p class="muted">
-      Active records: {analysis.activeOccurrences} · Current streak: {analysis.currentStreak} days · Longest
+      Completed activity records: {analysis.activeOccurrences} · Current streak: {analysis.currentStreak} days · Longest
       streak: {analysis.longestStreak} days
     </p>
     <h3>Media kinds</h3>

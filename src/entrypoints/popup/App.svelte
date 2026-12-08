@@ -234,5 +234,8 @@ async function syncNow() {
   }}
 >
   <Confirm />
-  <DiagnosticPanel />
+  <details class="card">
+    <summary>Troubleshoot tracking</summary>
+    <DiagnosticPanel />
+  </details>
 </PopupView>

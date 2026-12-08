@@ -37,6 +37,8 @@ function inlineForm(id: string): boolean {
 }
 
 let rows = $state<AccountRow[]>([]);
+let loading = $state(true);
+let loadError = $state('');
 let busy = $state<string | null>(null);
 let openForm = $state<string | null>(null);
 let consentById = $state<Record<string, boolean>>({});
@@ -47,6 +49,7 @@ let controller: AbortController | undefined;
 let refreshVersion = 0;
 async function refresh() {
   const version = ++refreshVersion;
+  try {
   const history = usesLedger()
     ? (
         await Promise.all(
@@ -64,6 +67,12 @@ async function refresh() {
   if (version !== refreshVersion) return;
   rows = nextRows;
   consentById = Object.fromEntries(permissions);
+  loadError = '';
+  } catch {
+    if (version === refreshVersion) loadError = 'Unable to load accounts. Try again.';
+  } finally {
+    if (version === refreshVersion) loading = false;
+  }
 }
 
 function connectedForm() {
@@ -134,6 +143,7 @@ onMount(() => {
   const unsubscribe = onDataConsentChange(() => void refresh());
   const unsubscribeStorage = onLocalChange(() => void refresh());
   return () => {
+    refreshVersion++;
     controller?.abort();
     unsubscribe();
     unsubscribeStorage();
@@ -144,12 +154,17 @@ onMount(() => {
 <section class="card">
   <h2>Accounts</h2>
   <p class="muted">
-    Nothing leaves this browser until you connect a service. Disconnecting removes the stored token;
-    your local history is untouched.
+    Tracking history stays local unless you enable a connected service or another optional network
+    feature. Disconnecting removes its stored token; your local history is untouched.
   </p>
 
   {#if connectionError}<p class="alert danger" role="alert">{connectionError}</p>{/if}
-  {#if rows.length === 0}
+  {#if loading}
+    <p role="status" class="muted">Loading accounts…</p>
+  {:else if loadError}
+    <p role="alert">{loadError}</p>
+    <button class="ghost" onclick={() => void refresh()}>Retry loading accounts</button>
+  {:else if rows.length === 0}
     <p class="empty">No backends registered.</p>
   {:else}
     <ul>
@@ -161,11 +176,12 @@ onMount(() => {
               {entry.connected ? (entry.accountName ?? 'connected') : 'not connected'}
             </span>
             <span class="muted supports">{supports(entry.id)}</span>
-            <span class="muted">
+            <span class="muted delivery">
               {entry.lastDeliveryAt
                 ? `last delivery ${formatRelativeTime(entry.lastDeliveryAt)}`
                 : 'no deliveries yet'}
             </span>
+            <div class="actions">
             {#if entry.connected && inlineForm(entry.id)}
               <button
                 class="ghost"
@@ -200,6 +216,7 @@ onMount(() => {
                 {openForm === entry.id ? 'Cancel' : 'Connect'}
               </button>
             {/if}
+            </div>
           </div>
 
           {#if capability(entry.id)?.uiAuthKind === 'device-code' && busy === entry.id}
@@ -265,18 +282,21 @@ li:first-child {
 }
 
 .head {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) auto;
+  grid-template-areas: 'name status supports actions' 'name status delivery actions';
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 0.25rem 0.5rem;
 }
-
-.name {
-  font-weight: 650;
-  min-width: 6.5rem;
-}
-
-.supports {
-  margin-left: auto;
+.name { grid-area: name; font-weight: 650; overflow-wrap: anywhere; }
+.head > .badge { grid-area: status; justify-self: start; max-width: 100%; overflow-wrap: anywhere; }
+.supports { grid-area: supports; }
+.delivery { grid-area: delivery; }
+.actions { grid-area: actions; display: flex; flex-wrap: wrap; gap: 0.25rem; justify-content: flex-end; }
+@media (max-width: 900px) {
+  .head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'name actions' 'status actions' 'supports supports' 'delivery delivery';
+  }
 }
 </style>

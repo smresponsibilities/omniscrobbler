@@ -3,9 +3,9 @@
 A browser extension that automatically notes what you watch and read, keeps that history on
 your own machine, and optionally syncs it to the tracking services you already use.
 
-**Privacy, in one line: your history never leaves your browser unless you personally connect
-a tracking service. There is no telemetry, no analytics, and no account requirement — every
-feature works with zero accounts connected.**
+**Local-first: there is no telemetry or product analytics, and local capture needs no account.
+Optional connected services, AI matching, community connectors and encrypted sync have their own
+network operations. See [PRIVACY.md](PRIVACY.md) before enabling them.**
 
 ## What it does
 
@@ -63,8 +63,7 @@ headers configured per endpoint.
 - It does not watch pages you have not granted it access to. Site access is granted one origin
   at a time and revoked whenever you want; a fresh install holds no site permissions at all.
 - It has no recommendations, no social features, and no accounts of its own.
-- It collects nothing. The only network calls it ever makes are direct requests from your
-  browser to a tracking service you connected yourself.
+- It does not collect telemetry. Optional network features are documented in [PRIVACY.md](PRIVACY.md).
 
 ## Install from source
 
@@ -84,16 +83,17 @@ Then load the built extension:
 2. Enable Developer mode.
 3. Click "Load unpacked" and select the generated `.output/chrome-mv3` directory.
 
-For development with reload-on-save, run `pnpm dev` instead of `pnpm build`. A Firefox build
-(`pnpm build:firefox`) is planned for Phase 7.
+For development with reload-on-save, run `pnpm dev` instead of `pnpm build`. Build Firefox with
+`pnpm build:firefox` and load the generated manifest through `about:debugging` for temporary testing.
 
 Before opening a pull request, run the checks from [CONTRIBUTING.md](CONTRIBUTING.md):
 `pnpm lint`, `pnpm test`, and `pnpm build`.
 
 ## Status
 
-Early development. The popup and the options page work end to end and the local log is complete;
-the backends and the resolver are still being built. Progress and the full backlog live in
+Chromium and Firefox builds, local history, resolver, destination adapters and browser fixture
+journeys are implemented. Actual site support varies; see the compatibility inventory. Store and
+live-site certification are separate from automated tests. Progress and the full backlog live in
 [docs/TICKETS.md](docs/TICKETS.md).
 
 ## Documentation

@@ -161,7 +161,8 @@ function rowMeta(event: ScrobbleEvent): string {
 
   {#if firstRun}
     <section class="card hy-first">
-      <p class="muted">Scrobbles stay local until you connect services.</p>
+      <h2>Start tracking</h2>
+      <p class="muted">Choose a site, allow access, then play a video or open a reader. Your starts appear in History. Connected services are optional.</p>
       <button class="primary" type="button" onclick={() => onOpenOptions('sites')}>
         Choose sites to track
       </button>
@@ -413,7 +414,9 @@ function rowMeta(event: ScrobbleEvent): string {
 
 <style>
 .hy-popup {
-  width: 376px;
+  width: min(376px, 100vw);
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   padding: 0.75rem;
   display: flex;
   flex-direction: column;
