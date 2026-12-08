@@ -177,15 +177,17 @@ export default defineBackground(() => {
             const outcome = await arbitration.observe({
               tabId,
               documentId,
-              canonicalKey: sourceMediaKey(state) ?? JSON.stringify([
-                new URL(state.url).origin,
-                state.connectorId,
-                state.kind,
-                state.rawTitle,
-                state.year ?? null,
-                state.season ?? null,
-                state.episode ?? null,
-              ]),
+              canonicalKey:
+                sourceMediaKey(state) ??
+                JSON.stringify([
+                  new URL(state.url).origin,
+                  state.connectorId,
+                  state.kind,
+                  state.rawTitle,
+                  state.year ?? null,
+                  state.season ?? null,
+                  state.episode ?? null,
+                ]),
               kind: reading ? 'reading' : 'video',
               progress: state.progress,
               observedAt,

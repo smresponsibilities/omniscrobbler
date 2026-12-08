@@ -129,7 +129,11 @@ export function hasReaderContent(doc: DocumentLike, url: string, mangaOnly = fal
   } catch {
     return false;
   }
-  if (!/(?:^|[\/_-])(?:chapter|chapters|episode|episodes|read|reader|view|viewer)(?:[\/_-]|\d|$)/i.test(path)) {
+  if (
+    !/(?:^|[\/_-])(?:chapter|chapters|episode|episodes|read|reader|view|viewer)(?:[\/_-]|\d|$)/i.test(
+      path,
+    )
+  ) {
     return false;
   }
   const panels = doc.querySelectorAll(

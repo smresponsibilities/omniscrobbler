@@ -141,15 +141,18 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
 }
 
 function mediaItemKey(state: MediaState): string {
-  return sourceMediaKey(state) ?? [
-    state.connectorId,
-    state.url,
-    state.kind,
-    state.rawTitle.trim().toLowerCase(),
-    state.season ?? '',
-    state.episode ?? '',
-    state.chapter ?? '',
-  ].join(':');
+  return (
+    sourceMediaKey(state) ??
+    [
+      state.connectorId,
+      state.url,
+      state.kind,
+      state.rawTitle.trim().toLowerCase(),
+      state.season ?? '',
+      state.episode ?? '',
+      state.chapter ?? '',
+    ].join(':')
+  );
 }
 
 export function formatToastDetail(state: MediaState): string {

@@ -5,6 +5,7 @@ import { matchesSite, originPattern, permissionPattern } from './site-pattern';
 export const CONTENT_SCRIPT_PATH = '/content-scripts/scrobbler.js' as const;
 const INTENT = 'trackedSiteIntent';
 const LOCK = 'site-registrations';
+const RECOVERY = 'siteAccessRecovery';
 
 async function intent(): Promise<string[]> {
   const raw = await get(INTENT);
@@ -18,6 +19,31 @@ async function intent(): Promise<string[]> {
         ),
       ]
     : [];
+}
+
+/** Historical missing permissions are suggestions only; they never authorize tracking. */
+export async function sitesNeedingAccess(): Promise<string[]> {
+  const raw = await get(RECOVERY);
+  return Array.isArray(raw)
+    ? [
+        ...new Set(
+          raw
+            .filter((item): item is string => typeof item === 'string')
+            .map(permissionPattern)
+            .filter(Boolean),
+        ),
+      ]
+    : [];
+}
+
+async function forgetRecovery(pattern: string): Promise<void> {
+  const previous = await sitesNeedingAccess();
+  if (previous.includes(pattern)) {
+    await set(
+      RECOVERY,
+      previous.filter((item) => item !== pattern),
+    );
+  }
 }
 
 async function granted(pattern: string): Promise<boolean> {
@@ -68,6 +94,7 @@ export async function registerSite(origin: string): Promise<void> {
     ) {
       await register(pattern);
     }
+    await forgetRecovery(pattern);
   });
 }
 
@@ -86,6 +113,7 @@ export async function unregisterSite(origin: string): Promise<void> {
     ) {
       await unregister(pattern);
     }
+    await forgetRecovery(pattern);
     await pruneSessions([pattern]);
   });
 }
@@ -128,6 +156,10 @@ export async function reconcileSiteRegistrations(): Promise<{ restored: string[]
     const scripts = await browser.scripting.getRegisteredContentScripts();
     const registered = new Set(scripts.map((script) => script.id));
     const revoked = desired.filter((pattern) => !allowed.includes(pattern));
+    const recovery = [...new Set([...(await sitesNeedingAccess()), ...revoked])].filter(
+      (pattern) => !allowed.includes(pattern),
+    );
+    await set(RECOVERY, recovery);
     for (const id of registered) {
       if (allowed.includes(id)) continue;
       await unregister(id);

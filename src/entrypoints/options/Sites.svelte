@@ -2,7 +2,7 @@
 import { onMount } from 'svelte';
 import { browser } from 'wxt/browser';
 import { onLocalChange } from '../../core/storage';
-import { reconcileSiteRegistrations } from '../../core/site-registration';
+import { reconcileSiteRegistrations, sitesNeedingAccess } from '../../core/site-registration';
 import {
   buildGrantBannerPattern,
   disableSite,
@@ -24,6 +24,8 @@ const allGroups = groupSiteCatalog();
 
 let sites = $state<GrantedSite[]>([]);
 let registered = $state<string[]>([]);
+let recovery = $state<string[]>([]);
+let recoveryOpen = $state(false);
 let loading = $state(true);
 let busy = $state<string | null>(null);
 let searchQuery = $state('');
@@ -65,8 +67,10 @@ function displayHost(pattern: string): string {
 }
 
 async function refresh() {
-  sites = await listGrantedSites();
-  registered = sites.map((site) => site.pattern);
+  const [current, missing] = await Promise.all([listGrantedSites(), sitesNeedingAccess()]);
+  sites = current;
+  recovery = missing;
+  registered = current.map((site) => site.pattern);
 }
 
 function siteEnabled(patterns: readonly string[]): boolean {
@@ -117,6 +121,18 @@ async function revoke(pattern: string) {
   }
 }
 
+async function restoreAccess(pattern: string) {
+  busy = pattern;
+  actionError = '';
+  try {
+    if (!(await enableSites([pattern]))) actionError = 'Access was not restored.';
+  } catch {
+    actionError = 'Unable to restore access. Try again.';
+  } finally {
+    await refresh().finally(() => (busy = null));
+  }
+}
+
 async function addCustomSite(event: SubmitEvent) {
   event.preventDefault();
   customSiteError = '';
@@ -133,9 +149,10 @@ async function addCustomSite(event: SubmitEvent) {
       return;
     }
     customSite = '';
+  } catch {
+    customSiteError = 'Unable to enable this site. Try again.';
   } finally {
-    busy = null;
-    await refresh();
+    await refresh().finally(() => (busy = null));
   }
 }
 
@@ -203,7 +220,7 @@ onMount(() => {
   <section class="card grant-banner" aria-label="Grant site permission">
     <div class="grant-copy">
       <h2>Allow permission</h2>
-      <p class="muted mono pattern" title={pendingGrant}>{pendingGrant}</p>
+      <p class="muted mono pattern" title={pendingGrant}>{displayHost(pendingGrant)}</p>
       <p class="muted">
         Granting access lets this site be tracked immediately, without reloading the page.
       </p>
@@ -220,6 +237,38 @@ onMount(() => {
     <h2>Tracked sites</h2>
     <span class="muted">{loading ? '…' : sites.length}</span>
   </div>
+
+  {#if recovery.length > 0}
+    <p class="alert" role="status">
+      {recovery.length} previously enabled origin(s) lost browser permission. Tracking is off for
+      those origins until you grant access again.
+    </p>
+    <button
+      class="ghost"
+      aria-expanded={recoveryOpen}
+      onclick={() => (recoveryOpen = !recoveryOpen)}
+    >
+      {recoveryOpen ? 'Hide access recovery' : 'Review lost access'}
+    </button>
+    {#if recoveryOpen}
+      <ul>
+        {#each recovery.slice(0, PAGE_SIZE) as origin (origin)}
+          <li>
+            <span class="pattern" title={origin}>{displayHost(origin)}</span>
+            <button disabled={busy !== null} onclick={() => restoreAccess(origin)}>
+              Restore access
+            </button>
+            <button class="ghost" disabled={busy !== null} onclick={() => revoke(origin)}>
+              Forget
+            </button>
+          </li>
+        {/each}
+      </ul>
+      {#if recovery.length > PAGE_SIZE}
+        <p class="muted">More origins appear as you resolve these.</p>
+      {/if}
+    {/if}
+  {/if}
 
   {#if loading}
     <p class="muted" role="status">Loading site access…</p>
@@ -284,7 +333,8 @@ onMount(() => {
     <span class="muted">{allGroups.reduce((n, g) => n + g.sites.length, 0)} sites</span>
   </div>
   <p class="muted">
-    Choose a category or search for a site. Tracking starts only after you allow access.
+    Choose a category or search for a site. Access does not guarantee that every player or reader
+    works.
   </p>
 
   <div class="controls">
@@ -362,7 +412,7 @@ onMount(() => {
                 <input
                   type="checkbox"
                   checked={siteEnabled(site.patterns)}
-                  disabled={busy !== null}
+                  disabled={loading || busy !== null}
                   onchange={(event) =>
                     toggleSite(site.id, site.patterns, event.currentTarget.checked)}
                 />
@@ -370,7 +420,12 @@ onMount(() => {
                 <span class="name">{site.label}</span>
               </label>
               <span class="muted patterns" title={site.patterns.join(' ')}>
-                {site.patterns.map(displayHost).join(', ')}
+                {site.connectorType === 'site'
+                  ? 'Dedicated adapter'
+                  : site.connectorType === 'book'
+                    ? 'Book metadata + reader evidence'
+                    : 'Best-effort detection'}
+                · {site.patterns.map(displayHost).join(', ')}
               </span>
             </li>
           {/each}

@@ -36,6 +36,7 @@ vi.mock('wxt/browser', async () => ({
 import {
   logRegisteredSites,
   reconcileSiteRegistrations,
+  sitesNeedingAccess,
   registerSite,
   unregisterSite,
 } from './site-registration';
@@ -100,6 +101,16 @@ describe('reconcileSiteRegistrations', () => {
         persistAcrossSessions: true,
       },
     ]);
+  });
+
+  it('records a lost grant for explicit recovery without registering it again', async () => {
+    store.set('grants', ['*://a.example/*']);
+    await reconcileSiteRegistrations();
+    expect(await sitesNeedingAccess()).toEqual(['*://b.example/*']);
+    expect(store.get('trackedSiteIntent')).toEqual(['*://a.example/*']);
+    expect(registerContentScripts).not.toHaveBeenCalled();
+    await unregisterSite('*://b.example/*');
+    expect(await sitesNeedingAccess()).toEqual([]);
   });
 
   it('skips origins already registered and survives individual registration errors', async () => {
