@@ -1,11 +1,12 @@
 <script lang="ts">
-import { clearSavedMatches, listSavedMatches } from '../../core/saved-matches';
+import { clearSavedMatches, listSavedMatches, removeSavedMatch } from '../../core/saved-matches';
 
 let open = $state(false);
 let rows = $state<Awaited<ReturnType<typeof listSavedMatches>>>([]);
 let loaded = $state(false);
 let busy = $state(false);
 let confirmReset = $state(false);
+let forgetKey = $state<string | null>(null);
 let note = $state('');
 let query = $state('');
 let limit = $state(20);
@@ -23,6 +24,22 @@ async function refresh() {
     loaded = true;
   } catch {
     note = 'Unable to load saved matches.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function forget(key: string) {
+  busy = true;
+  forgetKey = null;
+  try {
+    const removed = await removeSavedMatch(key);
+    await refresh();
+    note = removed
+      ? 'Decision forgotten. Automatic matching may run again.'
+      : 'This decision has already changed. The list was refreshed.';
+  } catch {
+    note = 'Unable to forget this decision.';
   } finally {
     busy = false;
   }
@@ -79,6 +96,16 @@ async function reset() {
             <li>
               <strong>{row.label}</strong>
               <span class="muted detail">{row.detail}</span>
+              {#if forgetKey === row.key}
+                <button class="ghost" onclick={() => void forget(row.key)}>Forget decision</button>
+                <button class="ghost" onclick={() => (forgetKey = null)}>Cancel</button>
+              {:else}
+                <button
+                  class="ghost"
+                  aria-label={'Forget ' + row.label}
+                  onclick={() => (forgetKey = row.key)}>Forget…</button
+                >
+              {/if}
             </li>
           {/each}
         </ul>

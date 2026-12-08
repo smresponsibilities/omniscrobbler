@@ -207,6 +207,9 @@ function eligible(lookup: Lookup, candidate: Candidate): boolean {
 
 export function validatePin(pin: Pin): void {
   validateLookup(pin.lookup);
+  if (pin.decisionKey !== undefined && !/^alias:.{1,8192}$/.test(pin.decisionKey)) {
+    throw new Error('Invalid pin decision key');
+  }
   validateCandidate(pin.candidate);
   if (!eligible(pin.lookup, pin.candidate)) throw new Error('Pin identity mismatch');
 }

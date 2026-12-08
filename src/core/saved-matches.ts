@@ -1,6 +1,11 @@
 import { browser } from 'wxt/browser';
 import { applicationLedgerDatabase, usesLedger } from './ledger/runtime';
-import { createResolver } from './resolver/fuzzy-engine';
+import { createResolver, keyOf, normalize } from './resolver/fuzzy-engine';
+import { update } from './storage';
+import { effectiveRules } from './rules-editor';
+import { cleanTitle } from './resolver/clean';
+import type { Pin } from './resolver/resolver-contract';
+import type { MediaKind } from '../types';
 
 interface SavedMatch {
   key: string;
@@ -49,9 +54,9 @@ export async function listSavedMatches(): Promise<SavedMatch[]> {
     };
   });
   const pins = (await (await graph())?.exportPins()) ?? [];
-  for (const [index, pin] of pins.entries()) {
+  for (const pin of pins) {
     rows.push({
-      key: 'pin:' + index,
+      key: 'pin:' + keyOf(pin.lookup),
       label: pin.candidate.media.title,
       detail: pin.lookup.title + ' · ' + pin.lookup.site,
     });
@@ -67,4 +72,50 @@ export async function clearSavedMatches(): Promise<void> {
   keys.push(...Object.keys(values).filter((key) => key.startsWith('resolve:')));
   await (await graph())?.clearMatches();
   await browser.storage.local.remove(keys);
+}
+
+/** Match the paired correction without relying on a mutable array index. */
+async function linkedPin(key: string, pin: Pin): Promise<boolean> {
+  if (!key.startsWith('alias:')) return false;
+  if (pin.decisionKey) return pin.decisionKey === key;
+  const scope = key.slice('alias:'.length);
+  if (scope.startsWith('v2:')) {
+    return readable(scope.slice(3)) === pin.lookup.site;
+  }
+  const parts = scope.split(':');
+  if (parts.length !== 3 || parts[0] !== pin.lookup.kind) return false;
+  const source = readable(parts[2]!);
+  const origin = source.slice(source.indexOf('@') + 1);
+  if (!source.includes('@') || origin !== pin.lookup.site) return false;
+  const title = cleanTitle(readable(parts[1]!), await effectiveRules(), parts[0] as MediaKind);
+  return normalize(title) === normalize(pin.lookup.title);
+}
+
+/** Forget a stored decision and its linked exact cache/pin, not the user's history. */
+export async function removeSavedMatch(key: string): Promise<boolean> {
+  const values = await browser.storage.local.get(null);
+  const resolver = await graph();
+  const pins = (await resolver?.exportPins()) ?? [];
+  const aliases = decisionKeys(values);
+  const selected = pins.find((pin) => 'pin:' + keyOf(pin.lookup) === key);
+  if (!selected && !aliases.includes(key)) return false;
+  const related = selected
+    ? (await Promise.all(aliases.map(async (alias) => ({
+        alias,
+        linked: await linkedPin(alias, selected),
+      })))).filter((row) => row.linked).map((row) => row.alias)
+    : [key];
+  const removePins = selected
+    ? [selected]
+    : (await Promise.all(pins.map(async (pin) => ({
+        pin,
+        linked: await linkedPin(key, pin),
+      })))).filter((row) => row.linked).map((row) => row.pin);
+  for (const pin of removePins) await resolver?.unpin(pin.lookup);
+  const scopes = new Set(related.map((alias) => alias.slice(alias.indexOf(':') + 1)));
+  await update('resolveCache', (cache) =>
+    cache ? Object.fromEntries(Object.entries(cache).filter(([scope]) => !scopes.has(scope))) : null,
+  );
+  if (related.length) await browser.storage.local.remove(related);
+  return true;
 }

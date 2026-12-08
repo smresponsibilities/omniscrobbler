@@ -20,6 +20,7 @@ async function rememberPin(event: ScrobbleEvent, alias: ResolvedMedia): Promise<
   });
   const title = cleanTitle(event.state.rawTitle, await effectiveRules(), event.state.kind);
   await graph.pin({
+    decisionKey: decisionKey('alias', event.state),
     lookup: lookupFor(event.state, title),
     candidate: { key: identityKey(alias), media: alias },
   });

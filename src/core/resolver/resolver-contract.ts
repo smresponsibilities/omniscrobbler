@@ -20,6 +20,8 @@ export type Resolution =
   | { readonly status: 'ambiguous' | 'miss' };
 
 export interface Pin {
+  /** Exact storage decision associated with a user-created pin. */
+  readonly decisionKey?: string;
   readonly lookup: Lookup;
   readonly candidate: Candidate;
 }
