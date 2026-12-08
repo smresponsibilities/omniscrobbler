@@ -100,7 +100,7 @@ export function coverStamp(state: CoverState): string {
 
 /** Prefer an explicit local user correction while retaining the captured raw title. */
 export function eventDisplayTitle(event: ScrobbleEvent): string {
-  return event.corrected && event.resolved?.source === 'user'
+  return (event.corrected || event.reviewTitle) && event.resolved?.source === 'user'
     ? event.resolved.title
     : (event.reviewTitle ?? event.state.rawTitle);
 }

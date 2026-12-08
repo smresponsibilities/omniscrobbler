@@ -92,7 +92,8 @@ async function reset() {
         <button class="ghost" onclick={() => void reset()}>Clear all matching decisions</button>
         <button class="ghost" onclick={() => (confirmReset = false)}>Cancel</button>
       {:else}
-        <button class="ghost" onclick={() => (confirmReset = true)}>Reset matching decisions…</button
+        <button class="ghost" onclick={() => (confirmReset = true)}
+          >Reset matching decisions…</button
         >
       {/if}
     {/if}

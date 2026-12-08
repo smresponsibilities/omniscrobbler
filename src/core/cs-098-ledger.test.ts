@@ -24,6 +24,7 @@ import { exportStore, importStore } from './backup';
 import { deleteHistoryEntry, requestStartReview } from './history';
 import { cancelEvent, drain, enqueue, queuedEvents } from './queue';
 import { trackHeartbeat } from './tracker';
+import { resumePendingCaptures } from './messages';
 import { get, onLocalChange } from './storage';
 
 const NAME = 'omniscrobbler-ledger';
@@ -323,7 +324,29 @@ describe('CS-098 ledger behavioral contract', () => {
       }),
     ]);
     expect(await requestStartReview(started!.id, 'Too late')).toBe(false);
+    const scrobble = vi.fn(async () => {});
+    const search = vi.fn(async () => []);
+    const backend: Backend = {
+      id: 'trakt',
+      supports: ['movie'],
+      isConnected: async () => true,
+      connect: async () => {},
+      disconnect: async () => {},
+      search,
+      scrobble,
+    };
+    await resumePendingCaptures({ candidates: [backend] });
+    expect(await rows('events')).toEqual([
+      expect.objectContaining({
+        id: started?.id,
+        reviewTitle: 'Correct title',
+        status: 'needs-confirmation',
+        resolutionPending: false,
+      }),
+    ]);
     expect(await queuedEvents()).toEqual([]);
+    expect(search).not.toHaveBeenCalled();
+    expect(scrobble).not.toHaveBeenCalled();
   });
 
   it('checkpoints the latest position without announcing or completing another capture', async () => {

@@ -181,7 +181,11 @@ onMount(() => {
             value={queries[event.id] ?? event.reviewTitle ?? ''}
             oninput={(e) => (queries[event.id] = e.currentTarget.value)}
           />
-          <button disabled={searching || manualSearchId !== null || !(queries[event.id] ?? event.reviewTitle)?.trim()}>
+          <button
+            disabled={searching ||
+              manualSearchId !== null ||
+              !(queries[event.id] ?? event.reviewTitle)?.trim()}
+          >
             Search
           </button>
         </form>
