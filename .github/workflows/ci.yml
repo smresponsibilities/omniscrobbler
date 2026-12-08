@@ -17,6 +17,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - name: Temporary E4 formatting diagnostic
+        if: failure()
+        run: |
+          pnpm exec prettier --write src/connectors/mangadex.ts src/connectors/site-connectors.test.ts src/entrypoints/options/History.svelte src/entrypoints/options/Sites.svelte test/fixtures/mangadex-chapter.html
+          git diff -- src/connectors/mangadex.ts src/connectors/site-connectors.test.ts src/entrypoints/options/History.svelte src/entrypoints/options/Sites.svelte test/fixtures/mangadex-chapter.html
       - run: pnpm check
       - run: pnpm test
       - run: pnpm build
