@@ -329,3 +329,16 @@ describe('batoto connector', () => {
     });
   });
 });
+
+describe('reader route and content guard', () => {
+  it.each([
+    [readBatotoState, 'https://bato.to/chapter/12'],
+    [readAsuraScansState, 'https://asurascans.com/chapter/15'],
+    [readToonilyState, 'https://toonily.com/tower-of-sky/chapter-15'],
+  ] as const)('rejects reader-shaped error routes without reader panels', (read, url) => {
+    const { document } = parseHTML(
+      '<html><head><title>Chapter not found</title></head><body><p>Error</p></body></html>',
+    );
+    expect(read(document as unknown as DocumentLike, url, 1000, 1)).toBeNull();
+  });
+});

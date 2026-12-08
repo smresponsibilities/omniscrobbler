@@ -1,5 +1,6 @@
 import type { Connector, MediaState } from '../types';
 import {
+  hasReaderContent,
   readReadingState,
   scrollDepth,
   type DocumentLike,
@@ -9,7 +10,7 @@ import {
 export const batoto: Connector = {
   id: 'batoto',
   kind: 'manga',
-  matches: ['*://bato.to/chapter/*'],
+  matches: ['*://*.bato.to/*'],
   read() {
     const doc = document as unknown as DocumentLike;
     return readBatotoState(
@@ -27,6 +28,7 @@ export function readBatotoState(
   now: number,
   scroll = 0,
 ): MediaState | null {
+  if (!hasReaderContent(doc, url, true)) return null;
   const state = readReadingState(doc, url, now, scroll);
   if (!state) return null;
   state.connectorId = 'batoto';

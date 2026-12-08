@@ -120,13 +120,38 @@ export function scrollDepth(doc: ScrollingDocumentLike): number {
   return Math.min(1, Math.max(0, (scrolled + viewport) / height));
 }
 
+// A generic fallback must not equate arbitrary paragraphs, a description, or a gallery
+// with consumption. Reader selectors are conservative hints, not site certification.
+export function hasReaderContent(doc: DocumentLike, url: string, mangaOnly = false): boolean {
+  let path: string;
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    return false;
+  }
+  if (!/(?:^|[\/_-])(?:chapter|chapters|episode|episodes|read|reader|view|viewer)(?:[\/_-]|\d|$)/i.test(path)) {
+    return false;
+  }
+  const panels = doc.querySelectorAll(
+    '#reader img[src], #chapter-content img[src], .reading-content img[src], .reader-content img[src], .chapter-content img[src], #comic img[src], #_imageList img[src]',
+  );
+  if (panels.length > 0) return true;
+  if (mangaOnly) return false;
+  const text = doc.querySelector(
+    '#chapter-content, .chapter-content, #chapter[data-chapter], [data-reader-content], .reader-content, .reading-content',
+  )?.textContent?.trim();
+  return Boolean(text && text.length >= 80);
+}
+
 export const genericReading: Connector = {
   id: 'generic-reading',
   kind: 'novel',
   matches: [],
   read() {
+    const doc = document as unknown as DocumentLike;
+    if (!hasReaderContent(doc, location.href, this.kind === 'manga')) return null;
     return readReadingState(
-      document as unknown as DocumentLike,
+      doc,
       location.href,
       Date.now(),
       scrollDepth(document as unknown as ScrollingDocumentLike),

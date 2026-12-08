@@ -148,7 +148,7 @@ function withKind(connector: Connector, kind: MediaKind): Connector {
     ...connector,
     kind,
     read() {
-      const state = connector.read();
+      const state = connector.read.call(this);
       if (state) state.kind = kind;
       return state;
     },

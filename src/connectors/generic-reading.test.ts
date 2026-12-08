@@ -5,7 +5,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseHTML } from 'linkedom';
-import { parseChapter, readReadingState, scrollDepth, type DocumentLike } from './generic-reading';
+import {
+  hasReaderContent,
+  parseChapter,
+  readReadingState,
+  scrollDepth,
+  type DocumentLike,
+} from './generic-reading';
 
 function loadFixture(name: string): {
   doc: DocumentLike;
@@ -170,5 +176,24 @@ describe('DEF-025 reading metadata boundary', () => {
     );
     expect(result).not.toBeNull();
     expect(result?.chapter).toBeUndefined();
+  });
+});
+
+describe('generic reader evidence', () => {
+  it('does not turn a listing or error page into a reading session', () => {
+    const { doc } = loadFixture('text-novel.html');
+    expect(hasReaderContent(doc, 'https://reader.example/books')).toBe(false);
+    const { document } = parseHTML(
+      '<html><head><title>Error</title></head><body>Not found</body></html>',
+    );
+    expect(
+      hasReaderContent(document as unknown as DocumentLike, 'https://reader.example/chapter/1'),
+    ).toBe(false);
+  });
+
+  it('recognizes explicit chapter content on a reader route', () => {
+    const { doc } = loadFixture('text-novel.html');
+    expect(hasReaderContent(doc, 'https://reader.example/chapter/89')).toBe(true);
+    expect(hasReaderContent(doc, 'https://reader.example/chapter/89', true)).toBe(false);
   });
 });
