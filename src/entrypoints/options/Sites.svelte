@@ -270,7 +270,9 @@ onMount(() => {
     <h2>Preloaded site lists</h2>
     <span class="muted">{allGroups.reduce((n, g) => n + g.sites.length, 0)} sites</span>
   </div>
-  <p class="muted">Choose a category or search for a site. Tracking starts only after you allow access.</p>
+  <p class="muted">
+    Choose a category or search for a site. Tracking starts only after you allow access.
+  </p>
 
   <div class="controls">
     <input
