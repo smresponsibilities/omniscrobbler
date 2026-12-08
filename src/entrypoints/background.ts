@@ -11,7 +11,7 @@ import {
   reconcileSiteRegistrations,
 } from '../core/site-registration';
 import { handleHeartbeat, resumePendingCaptures } from '../core/messages';
-import { migrateSessions, type CaptureArbitration } from '../core/tracker';
+import { cancelTracking, migrateSessions, type CaptureArbitration } from '../core/tracker';
 import { createArbitration } from '../core/session/arbitration-engine';
 import { connectedBackends, registry } from '../backends';
 import { cancelEvent, drain, queuedEvents } from '../core/queue';
@@ -282,6 +282,27 @@ export default defineBackground(() => {
         }
         return events;
       });
+    }
+    if (type === 'cancel-tracking') {
+      const state = (message as { state?: unknown }).state;
+      const tabId = sender.tab?.id;
+      const href = sender.tab?.url;
+      if (
+        !validMediaState(state) ||
+        !trustedContent(sender, browser.runtime.id, state.url) ||
+        tabId === undefined ||
+        !href
+      ) {
+        return undefined;
+      }
+      const source = sourceMediaKey(state);
+      if (href !== state.url && (!source || source !== sourceMediaKey({ ...state, url: href }))) {
+        return undefined;
+      }
+      return (async () => {
+        if (!(await isTrackingAllowed(state.url))) return false;
+        return cancelTracking(state, tabId);
+      })();
     }
     // User clicked Cancel in the on-page toast or popup.
     if (type === 'cancel-scrobble') {

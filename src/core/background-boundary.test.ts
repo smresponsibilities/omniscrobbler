@@ -18,7 +18,10 @@ vi.mock('./messages', () => ({
   handleHeartbeat: heartbeat,
   resumePendingCaptures: async () => {},
 }));
-vi.mock('./tracker', () => ({ migrateSessions: async () => {} }));
+vi.mock('./tracker', () => ({
+  migrateSessions: async () => {},
+  cancelTracking: vi.fn(async () => true),
+}));
 vi.mock('./site-registration', () => ({
   reconcileSiteRegistrations: reconcile,
   isTrackingAllowed: allowed,
@@ -149,6 +152,18 @@ describe('DEF-016 background message and permission boundary', () => {
   ])('rejects malformed state %j before tracker mutation', async (invalid) => {
     await receive({ type: 'heartbeat', state: { ...state, ...invalid } }, sender);
     expect(heartbeat).not.toHaveBeenCalled();
+  });
+
+  it('allows tracking cancellation only for the active authorized media route', async () => {
+    expect(await receive({ type: 'cancel-tracking', state }, sender)).toBe(true);
+    expect(
+      await receive({ type: 'cancel-tracking', state }, {
+        ...sender,
+        tab: { ...sender.tab, url: 'https://example.com/other' },
+      }),
+    ).toBeUndefined();
+    allowed.mockResolvedValueOnce(false);
+    expect(await receive({ type: 'cancel-tracking', state }, sender)).toBe(false);
   });
 
   it('rejects sync-now from a tab but permits trusted extension UI', async () => {

@@ -110,6 +110,8 @@ export interface TrackerSession {
   lastSeenAt: number;
   /** one scrobble per session, ever */
   scrobbled: boolean;
+  /** User suppressed this in-progress occurrence; no completion should be written. */
+  cancelled?: boolean;
   occurrenceId?: string;
   tabId?: number;
   lastProgress?: number;

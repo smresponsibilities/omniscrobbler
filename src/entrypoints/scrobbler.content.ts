@@ -238,8 +238,13 @@ export default defineContentScript({
         const onCancel = (): boolean | Promise<boolean> => {
           const id = activeEventByKey.get(key);
           if (!id) {
-            cancelledKeys.add(key);
-            return true;
+            return browser.runtime.sendMessage({ type: 'cancel-tracking', state }).then(
+              (accepted) => {
+                if (accepted === true) cancelledKeys.add(key);
+                return accepted === true;
+              },
+              () => false,
+            );
           }
           return browser.runtime.sendMessage({ type: 'cancel-scrobble', id }).then(
             (accepted) => {

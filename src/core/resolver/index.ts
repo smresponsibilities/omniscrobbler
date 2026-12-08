@@ -105,7 +105,7 @@ export async function resolveEvent(
   const query = cleanTitle(state.rawTitle, await effectiveRules(), state.kind);
   const local = await graph?.resolve(lookupFor(state, query));
   const ambiguous = !userChoice && local?.status === 'ambiguous';
-  if (local?.status === 'hit') {
+  if (local?.status === 'hit' && (local.source === 'pin' || !sourceMediaKey(state))) {
     return {
       resolved: local.source === 'pin' ? local.media : (userChoice ?? local.media),
       needsConfirmation: false,
@@ -179,7 +179,7 @@ export async function resolveEvent(
       };
     }
   }
-  if (resolved) {
+  if (resolved && !searchAmbiguous) {
     if (!userChoice) {
       await writeCache(state, resolved);
       if (graph && Object.keys(resolved.ids).length) {

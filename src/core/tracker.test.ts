@@ -14,6 +14,7 @@ vi.mock('wxt/browser', async () => ({
 import { generateOccurrenceId } from './id';
 import {
   DEFAULT_THRESHOLDS,
+  cancelTracking,
   selectSession,
   step,
   trackHeartbeat,
@@ -57,6 +58,23 @@ beforeEach(() => {
 });
 
 describe('tracker: scrobble decisions', () => {
+  it('retains a tracking cancellation through later heartbeats and allows an explicit replay', async () => {
+    const state = beat({ progress: 0.2 });
+    await trackHeartbeat(state, 11);
+    expect(await cancelTracking(state, 11)).toBe(true);
+    expect(await trackHeartbeat(beat({ progress: 0.85 }), 11)).toBeNull();
+    expect(await trackHeartbeat(beat({ progress: 0.95 }), 11)).toBeNull();
+    expect(store.get('history') ?? []).toEqual([]);
+    await trackHeartbeat(beat({ progress: 0.05 }), 11, undefined, undefined, {
+      explicitReplay: true,
+    });
+    let recorded = null;
+    for (const progress of [0.2, 0.4, 0.6, 0.8, 0.9]) {
+      recorded = (await trackHeartbeat(beat({ progress }), 11)) ?? recorded;
+    }
+    expect(recorded?.id).toBeTruthy();
+  });
+
   it('scrobbles once when normal playback crosses 80%', async () => {
     const states = await run([
       beat({ progress: 0.1 }),

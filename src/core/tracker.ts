@@ -4,7 +4,7 @@ import { applicationLedger, usesLedger } from './ledger/runtime';
 import { get, set, update, withStorageLock } from './storage';
 import { generateOccurrenceId } from './id';
 import { appendHistory } from './history';
-import { withQueueState } from './queue';
+import { cancelEvent, withQueueState } from './queue';
 import type { MediaState, ScrobbleEvent, TrackerSession } from '../types';
 
 export interface ScrobbleThresholds {
@@ -197,7 +197,8 @@ export async function trackHeartbeat(
     let replayedOccurrence: string | undefined;
     // Only an explicit replay of completed video can reset its observed coverage.
     if (
-      previous?.scrobbled &&
+      previous &&
+      (previous.scrobbled || previous.cancelled) &&
       sameIdentity(previous, state) &&
       arbitration?.explicitReplay &&
       state.kind !== 'novel' &&
@@ -265,6 +266,55 @@ export async function trackHeartbeat(
     await set('sessions', sessions);
   });
   return result;
+}
+
+/**
+ * Persist a tracking cancellation before the capture exists. A simultaneous completed
+ * capture is cancelled through the existing receipt-aware queue path, never erased blindly.
+ */
+export async function cancelTracking(state: MediaState, tabId: number): Promise<boolean> {
+  let accepted = false;
+  let completed: string | undefined;
+  await migrateSessions();
+  await withStorageLock('sessions', async () => {
+    const key = sessionKey(state, tabId);
+    const transition = (current: Record<string, TrackerSession>) => {
+      const previous = current[key];
+      if (previous && !sameIdentity(previous, state)) return null;
+      if (previous?.scrobbled) {
+        completed = previous.occurrenceId;
+        return null;
+      }
+      if (previous?.cancelled) {
+        accepted = true;
+        return null;
+      }
+      const session = previous ?? freshSession(state);
+      return {
+        sessions: {
+          ...current,
+          [key]: {
+            ...session,
+            tabId,
+            occurrenceId: session.occurrenceId ?? generateOccurrenceId(session.startedAt),
+            cancelled: true,
+          },
+        },
+      };
+    };
+    if (usesLedger()) {
+      const ledger = await applicationLedger();
+      const committed = await ledger.changeSessions(transition);
+      accepted ||= committed;
+    } else {
+      const next = transition((await get('sessions')) ?? {});
+      if (next) {
+        await set('sessions', next.sessions);
+        accepted = true;
+      }
+    }
+  });
+  return completed ? cancelEvent(completed) : accepted;
 }
 
 function observedPlayback(
@@ -360,7 +410,7 @@ export function step(
     lastPaused: state.paused,
   };
 
-  if (session.scrobbled) return { session, event: null };
+  if (session.scrobbled || session.cancelled) return { session, event: null };
 
   if (isReading) {
     return shouldScrobbleForReading(session, state, thresholds);

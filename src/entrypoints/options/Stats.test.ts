@@ -51,7 +51,13 @@ const weekMs = dayMs * 7;
 it('uses an explicitly corrected title in the activity ranking', () => {
   const row = event('Captured title', now);
   row.corrected = true;
-  row.resolved = { kind: 'movie', title: 'Corrected title', ids: {}, confidence: 1, source: 'user' };
+  row.resolved = {
+    kind: 'movie',
+    title: 'Corrected title',
+    ids: {},
+    confidence: 1,
+    source: 'user',
+  };
   expect(topTitles([row])).toEqual([{ title: 'Corrected title', count: 1 }]);
   expect(row.state.rawTitle).toBe('Captured title');
 });

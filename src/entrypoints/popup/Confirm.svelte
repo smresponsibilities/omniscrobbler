@@ -171,8 +171,7 @@ onMount(() => {
             disabled={busy !== null}
             onclick={() => {
               if (selected?.id === event.id) choose(event, selected.choice);
-            }}
-            >Confirm and continue</button
+            }}>Confirm and continue</button
           >
           <button class="ghost" onclick={() => (selected = null)}>Cancel</button>
         {/if}
