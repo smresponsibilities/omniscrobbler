@@ -37,7 +37,9 @@ async function searchCandidates(
   }
   if (!(await hasDataConsent('tracker'))) return [];
   const title =
-    manualTitle ?? cleanTitle(event.state.rawTitle, await effectiveRules(), event.state.kind);
+    manualTitle ??
+    event.reviewTitle ??
+    cleanTitle(event.state.rawTitle, await effectiveRules(), event.state.kind);
   for (const backend of backendsFor(event.state.kind)) {
     if (!(await backend.isConnected().catch(() => false))) continue;
     try {
@@ -77,7 +79,7 @@ async function refresh() {
 }
 
 async function searchAgain(event: ScrobbleEvent) {
-  const title = (queries[event.id] ?? '').trim();
+  const title = (queries[event.id] ?? event.reviewTitle ?? '').trim();
   if (!title || title.length > 500 || manualSearchId) return;
   const current = revision;
   manualSearchId = event.id;
@@ -154,6 +156,7 @@ onMount(() => {
     {#each pending as event (event.id)}
       <article>
         <p class="raw">{event.state.rawTitle}</p>
+        {#if event.reviewTitle}<p class="muted">Review as: {event.reviewTitle}</p>{/if}
         <p class="muted">
           {kindLabel(event.state.kind)} · {connectorLabel(event.state.connectorId, event.state.url)}
         </p>
@@ -175,10 +178,10 @@ onMount(() => {
             aria-label="Search corrected title for {event.state.rawTitle}"
             placeholder="Search a different title"
             maxlength="500"
-            value={queries[event.id] ?? ''}
+            value={queries[event.id] ?? event.reviewTitle ?? ''}
             oninput={(e) => (queries[event.id] = e.currentTarget.value)}
           />
-          <button disabled={searching || manualSearchId !== null || !queries[event.id]?.trim()}>
+          <button disabled={searching || manualSearchId !== null || !(queries[event.id] ?? event.reviewTitle)?.trim()}>
             Search
           </button>
         </form>

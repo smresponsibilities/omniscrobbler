@@ -187,6 +187,7 @@ export function portableEvent(value: unknown): ScrobbleEvent | undefined {
   if (resolved) event.resolved = resolved;
   if (value.corrected === true) event.corrected = true;
   if (value.startedOnly === true) event.startedOnly = true;
+  if (textField(value.reviewTitle, 500)) event.reviewTitle = value.reviewTitle;
   // Arbitrary backend errors can contain request URLs or credentials.
   if (value.lastError === 'Cancelled by user') event.lastError = value.lastError;
   return event;

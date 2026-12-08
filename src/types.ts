@@ -55,6 +55,8 @@ export interface ScrobbleEvent {
   resolutionPending?: boolean;
   /** Local playback/reading start, not a completed item or delivery request. */
   startedOnly?: boolean;
+  /** User-entered title for explicit pre-delivery review; never treated as a provider ID. */
+  reviewTitle?: string;
 }
 
 /** Canonical identity of the title, after resolution. */

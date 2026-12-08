@@ -872,7 +872,12 @@ export class Ledger {
                   !existing.resolutionPending &&
                   Object.keys(existing.delivered).length === 0
                 ) {
-                  events.put({ ...event, createdAt: existing.createdAt, startedOnly: false });
+                  events.put({
+                    ...event,
+                    createdAt: existing.createdAt,
+                    startedOnly: false,
+                    ...(existing.reviewTitle ? { reviewTitle: existing.reviewTitle } : {}),
+                  });
                   commit();
                   return;
                 }

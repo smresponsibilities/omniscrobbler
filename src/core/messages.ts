@@ -67,6 +67,32 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
     const supporting = candidates.filter((backend) =>
       backend.supports.includes(current.state.kind),
     );
+    if (ledger && current.reviewTitle) {
+      // Explicit user correction requires review, even if a previous automatic match exists.
+      // With no connected target, retain the title as a local correction instead.
+      if (!supporting.length) {
+        await finishLocal(current);
+        result.events = [current];
+        return;
+      }
+      const saved = await ledger.mutate(current.id, (prior) =>
+        prior.event?.status === 'pending' &&
+        prior.event.resolutionPending &&
+        !prior.jobs.length &&
+        !isCancelledEvent(prior.event)
+          ? {
+              ...prior,
+              event: {
+                ...prior.event,
+                status: 'needs-confirmation',
+                resolutionPending: false,
+              },
+            }
+          : null,
+      );
+      if (saved) result.events = [{ ...current, status: 'needs-confirmation' }];
+      return;
+    }
     const resolution = await resolveEvent(current, {
       candidates: supporting,
       requirePending: true,

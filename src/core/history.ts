@@ -336,3 +336,22 @@ export async function correctLocalMetadata(
   });
   return result;
 }
+
+/** Edit a local start without altering raw capture, coverage, or an already resolved delivery. */
+export async function requestStartReview(id: string, rawTitle: string): Promise<boolean> {
+  const title = rawTitle.trim();
+  if (!title || title.length > 500 || !usesLedger()) return false;
+  return (await applicationLedger()).mutate(id, (prior) => {
+    if (
+      !prior.event?.startedOnly ||
+      prior.event.status !== 'pending' ||
+      prior.event.resolutionPending ||
+      prior.jobs.length ||
+      prior.receipts.length ||
+      prior.archiveReceipts?.length
+    ) {
+      return null;
+    }
+    return { ...prior, event: { ...prior.event, reviewTitle: title } };
+  });
+}

@@ -21,7 +21,7 @@ vi.mock('wxt/browser', async () => ({
 
 import { browser } from 'wxt/browser';
 import { exportStore, importStore } from './backup';
-import { deleteHistoryEntry } from './history';
+import { deleteHistoryEntry, requestStartReview } from './history';
 import { cancelEvent, drain, enqueue, queuedEvents } from './queue';
 import { trackHeartbeat } from './tracker';
 import { get, onLocalChange } from './storage';
@@ -302,6 +302,29 @@ describe('CS-098 ledger behavioral contract', () => {
       expect(await queuedEvents()).toEqual([]);
     },
   );
+
+  it('preserves a user review title through checkpoints and completion without changing raw evidence', async () => {
+    const state = { ...event('Captured title').state, duration: 100, progress: 0 };
+    const started = await trackHeartbeat(state, 33);
+    expect(await requestStartReview(started!.id, 'Correct title')).toBe(true);
+    for (let index = 1; index <= 9; index++) {
+      await trackHeartbeat(
+        { ...state, capturedAt: NOW + index * 10_000, progress: index / 10 },
+        33,
+      );
+    }
+    expect(await rows('events')).toEqual([
+      expect.objectContaining({
+        id: started?.id,
+        reviewTitle: 'Correct title',
+        startedOnly: false,
+        resolutionPending: true,
+        state: expect.objectContaining({ rawTitle: 'Captured title' }),
+      }),
+    ]);
+    expect(await requestStartReview(started!.id, 'Too late')).toBe(false);
+    expect(await queuedEvents()).toEqual([]);
+  });
 
   it('checkpoints the latest position without announcing or completing another capture', async () => {
     const state = {

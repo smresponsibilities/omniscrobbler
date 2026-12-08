@@ -102,7 +102,7 @@ export function coverStamp(state: CoverState): string {
 export function eventDisplayTitle(event: ScrobbleEvent): string {
   return event.corrected && event.resolved?.source === 'user'
     ? event.resolved.title
-    : event.state.rawTitle;
+    : (event.reviewTitle ?? event.state.rawTitle);
 }
 
 const STATUS_LABELS: Record<ScrobbleEvent['status'], string> = {

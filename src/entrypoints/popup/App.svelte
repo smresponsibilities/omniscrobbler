@@ -4,7 +4,7 @@ import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { onMount } from 'svelte';
 import { connectedBackends } from '../../backends';
 import { blockTitle } from '../../core/blocklist';
-import { correctHistoryEntry } from '../../core/history';
+import { correctHistoryEntry, requestStartReview } from '../../core/history';
 import { get, onLocalChange } from '../../core/storage';
 import { selectSession } from '../../core/tracker';
 import {
@@ -76,6 +76,17 @@ async function refresh() {
 async function refreshDestinations() {
   const connected = await connectedBackends().catch(() => []);
   destinations = connected.map((backend) => connectorLabel(backend.id));
+}
+
+async function reviewCurrentTitle(id: string, title: string) {
+  try {
+    toggleNote = (await requestStartReview(id, title))
+      ? 'Title saved. Confirm the match before delivery when this item completes.'
+      : 'This capture can no longer be edited before delivery.';
+  } catch {
+    toggleNote = 'Unable to save the title for review.';
+  }
+  await refresh();
 }
 
 async function cancelScrobble(id: string) {
@@ -211,6 +222,7 @@ async function syncNow() {
   onToggle={setTracked}
   onSync={syncNow}
   onCancel={cancelScrobble}
+  onReviewTitle={reviewCurrentTitle}
   onBlockTitle={blockFutureTitle}
   onStep={session?.scrobbled ? stepSession : undefined}
   onOpenOptions={(tab) => {

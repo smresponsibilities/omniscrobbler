@@ -35,6 +35,7 @@ interface Props {
   onToggle: (next: boolean) => void;
   onSync: () => void;
   onCancel?: (id: string) => void;
+  onReviewTitle?: (id: string, title: string) => void;
   onBlockTitle?: (title: string) => void;
   /** Step the active session's episode or chapter by delta (-1 or +1). */
   onStep?: (delta: number) => void;
@@ -57,6 +58,7 @@ let {
   onToggle,
   onSync,
   onCancel,
+  onReviewTitle,
   onBlockTitle,
   onStep,
   onOpenOptions,
@@ -65,6 +67,9 @@ let {
 
 const recent = $derived(newestFirst(history, RECENT_LIMIT));
 let confirmBlock = $state<string | null>(null);
+let reviewId = $state<string | null>(null);
+let reviewTitle = $state('');
+const activeRecord = $derived(history.find((row) => row.id === session?.occurrenceId));
 
 const firstRun = $derived(!tracked && history.length === 0 && !session);
 
@@ -187,6 +192,9 @@ function rowMeta(event: ScrobbleEvent): string {
                 ).toUpperCase()}
               </p>
               <h2 class="hy-title">{session.rawTitle}</h2>
+              {#if activeRecord?.reviewTitle}
+                <p class="muted">Review as: {activeRecord.reviewTitle}</p>
+              {/if}
               <p class="muted">
                 {session.cancelled
                   ? 'Cancelled'
@@ -263,6 +271,29 @@ function rowMeta(event: ScrobbleEvent): string {
               if (session?.occurrenceId) onCancel?.(session.occurrenceId);
             }}>Cancel this capture</button
           >
+        {/if}
+        {#if onReviewTitle && session.occurrenceId && !session.scrobbled && !session.cancelled}
+          {#if reviewId === session.occurrenceId}
+            <form
+              onsubmit={(e) => {
+                e.preventDefault();
+                if (session?.occurrenceId) onReviewTitle?.(session.occurrenceId, reviewTitle);
+                reviewId = null;
+              }}
+            >
+              <input aria-label="Title to review" maxlength="500" bind:value={reviewTitle} />
+              <button disabled={!reviewTitle.trim()}>Save for review</button>
+              <button type="button" class="ghost" onclick={() => (reviewId = null)}>Cancel</button>
+            </form>
+          {:else}
+            <button
+              class="ghost"
+              onclick={() => {
+                reviewId = session?.occurrenceId ?? null;
+                reviewTitle = activeRecord?.reviewTitle ?? session?.rawTitle ?? '';
+              }}>Correct title…</button
+            >
+          {/if}
         {/if}
         {#if confirmBlock === session.rawTitle}
           <p class="muted">Block future titles containing “{session.rawTitle}” on every site?</p>
