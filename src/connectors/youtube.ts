@@ -25,7 +25,7 @@ export function readYouTubeState(doc: DocumentLike, url: string, now: number): M
   if (!isWatchUrl(url)) return null;
   if (doc.querySelector('#movie_player.ad-showing')) return null;
 
-  const state = readVideoState(doc, url, now);
+  const state = readVideoState(doc, url, now, true);
   if (!state) return null;
 
   let heading = '';

@@ -101,9 +101,15 @@ function isPlaying(video: VideoElementLike): boolean {
  * Generic video fallback: read the largest visible player on the page. Title sources, in
  * order per ARCHITECTURE.md section 4: JSON-LD (`Movie`, `TVEpisode`, `VideoObject`),
  * Open Graph `og:title` + video meta, then `document.title`. Returns null when there is no visible
- * video, the duration is not finite, or it is shorter than 5 seconds.
+ * video, the duration is not finite, or it is shorter than 5 seconds. A dedicated adapter
+ * may explicitly opt into live playback; this produces a start-only observation.
  */
-export function readVideoState(doc: DocumentLike, url: string, now: number): MediaState | null {
+export function readVideoState(
+  doc: DocumentLike,
+  url: string,
+  now: number,
+  allowLive = false,
+): MediaState | null {
   if (!Number.isSafeInteger(now) || now < 0) return null;
   const visible = Array.from(doc.querySelectorAll('video')).filter((v) => {
     const rect = v.getBoundingClientRect();
@@ -119,18 +125,18 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
       (v) =>
         isPlaying(v) &&
         typeof v.duration === 'number' &&
-        Number.isFinite(v.duration) &&
-        v.duration >= 5 &&
+        ((Number.isFinite(v.duration) && v.duration >= 5) ||
+          (allowLive && v.duration === Infinity)) &&
         typeof v.currentTime === 'number' &&
         Number.isFinite(v.currentTime) &&
         v.currentTime >= 0,
     ) ?? largest;
   if (!video) return null;
   const { duration, currentTime } = video;
+  const live = allowLive && duration === Infinity;
   if (
     typeof duration !== 'number' ||
-    !Number.isFinite(duration) ||
-    duration < 5 ||
+    (!live && (!Number.isFinite(duration) || duration < 5)) ||
     typeof currentTime !== 'number' ||
     !Number.isFinite(currentTime) ||
     currentTime < 0
@@ -230,8 +236,8 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
     ...(season !== undefined ? { season } : {}),
     ...(episode !== undefined ? { episode } : {}),
     position: currentTime,
-    duration,
-    progress: Math.max(0, Math.min(1, currentTime / duration)),
+    ...(live ? { live: true } : { duration }),
+    progress: live ? 0 : Math.max(0, Math.min(1, currentTime / duration)),
     paused: !isPlaying(video),
     capturedAt: now,
   };

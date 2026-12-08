@@ -76,6 +76,16 @@ describe('youtube connector', () => {
     expect(state?.rawTitle).toBe('Big Buck Bunny');
   });
 
+  it('represents a recognized live player without serializing Infinity as duration', () => {
+    const state = readYouTubeState(
+      ytDoc({ heading: 'Live broadcast', video: { duration: Infinity, currentTime: 40 } }),
+      'https://www.youtube.com/live/abc',
+      1000,
+    );
+    expect(state).toMatchObject({ live: true, position: 40, progress: 0, paused: false });
+    expect(state?.duration).toBeUndefined();
+  });
+
   it('returns null when an ad is showing or URL is not a watch page', () => {
     expect(
       readYouTubeState(

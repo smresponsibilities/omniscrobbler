@@ -358,6 +358,7 @@ function observedPlayback(
   // Only plausible forward playback between adjacent active samples contributes.
   if (
     !previous.lastPaused &&
+    previous.lastDuration === state.duration &&
     elapsed > 0 &&
     elapsed <= 30 &&
     to > from &&
@@ -401,12 +402,28 @@ export function step(
   }
 
   if (!isReading) {
+    const knownVideo = state.connectorId === 'youtube' && sourceMediaKey(state) !== undefined;
     const durationValid =
       typeof state.duration === 'number' &&
       Number.isFinite(state.duration) &&
       state.duration >= thresholds.minDurationSeconds;
-    // Trailers, live streams and previews never open or disturb a session.
-    if (!durationValid) return { session: previous ?? null, event: null };
+    // Only a known YouTube item may bypass the completion duration gate for local history.
+    // Short generic previews and ads must not overwrite a normal playback session.
+    const localStart =
+      knownVideo &&
+      ((state.live === true && state.duration === undefined && state.progress === 0) ||
+        (typeof state.duration === 'number' &&
+          Number.isFinite(state.duration) &&
+          state.duration >= 5 &&
+          state.duration < thresholds.minDurationSeconds));
+    const changedToShort =
+      previous &&
+      sameIdentity(previous, state) &&
+      (previous.lastDuration ?? 0) >= thresholds.minDurationSeconds &&
+      !durationValid;
+    if ((!durationValid && !localStart) || changedToShort) {
+      return { session: previous ?? null, event: null };
+    }
   }
 
   // Navigating away never supplies consumption evidence for the previous chapter.
@@ -437,6 +454,7 @@ export function step(
       : {}),
     lastProgress: state.progress,
     lastPaused: state.paused,
+    ...(state.duration !== undefined ? { lastDuration: state.duration } : {}),
   };
 
   if (session.scrobbled || session.cancelled) return { session, event: null };
@@ -445,7 +463,11 @@ export function step(
     return shouldScrobbleForReading(session, state, thresholds);
   }
 
-  const minimumObserved = Math.min(30, (state.duration ?? 0) * 0.1);
+  // An incomplete short/live observation is never promoted to provider completion.
+  if (state.live || state.duration === undefined || state.duration < thresholds.minDurationSeconds) {
+    return { session, event: null };
+  }
+  const minimumObserved = Math.min(30, state.duration * 0.1);
   if (
     (session.watchedSeconds ?? 0) >= minimumObserved &&
     (session.bestProgress >= thresholds.videoThreshold || state.progress >= END_EPSILON)
@@ -521,6 +543,7 @@ function freshSession(state: MediaState): TrackerSession {
     scrobbled: false,
     lastProgress: state.progress,
     lastPaused: state.paused,
+    ...(state.duration !== undefined ? { lastDuration: state.duration } : {}),
     watchedSeconds: 0,
     observedIntervals: [],
   };

@@ -16,6 +16,8 @@ export interface MediaState {
   /** video: seconds. reading: undefined. */
   position?: number;
   duration?: number;
+  /** A recognized live player; no finite duration or completion fraction exists. */
+  live?: boolean;
   /** 0..1. video: position/duration. reading: scroll depth or page/pages. */
   progress: number;
   paused: boolean;
@@ -120,6 +122,7 @@ export interface TrackerSession {
   tabId?: number;
   lastProgress?: number;
   lastPaused?: boolean;
+  lastDuration?: number;
   watchedSeconds?: number;
   /** Observed active reading time, excluding hidden/paused or missing heartbeats. */
   readingDwellMs?: number;

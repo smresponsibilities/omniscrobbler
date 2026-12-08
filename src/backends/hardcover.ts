@@ -165,7 +165,9 @@ export function createHardcover(
         if (!Array.isArray(library.user_books))
           throw new BeforeMediaMutationError(new Error('Missing Hardcover library'));
         const existing = library.user_books[0];
-        const statusId = event.state.progress >= 0.95 ? 3 : 2;
+        // No current reader adapter establishes whole-book completion. A chapter at 100%
+        // is not a finished book; preserve an existing Read status but never infer one.
+        const statusId = 2;
         if (existing && (existing.status_id === 3 || existing.status_id === statusId)) return;
         const action = existing ? 'update_user_book' : 'insert_user_book';
         const mutation = existing

@@ -115,10 +115,10 @@ describe('hardcover backend', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(capturedBody.variables.object.book_id).toBe(1042);
-    expect(capturedBody.variables.object.status_id).toBe(3); // Read
+    expect(capturedBody.variables.object.status_id).toBe(2); // Reading, not whole-book Read
   });
 
-  it('marks status as currently reading (status_id 2) when progress is below completion threshold', async () => {
+  it.each([0.4, 1])('keeps chapter progress %s as currently reading, not Read', async (progress) => {
     store.set(HARDCOVER_TOKEN_KEY, { token: 'hc_test_token' });
 
     let capturedBody: any;
@@ -137,7 +137,8 @@ describe('hardcover backend', () => {
     const inProgressEvent = fakeEvent({
       state: {
         ...fakeEvent().state,
-        progress: 0.4,
+        progress,
+        chapter: 14,
       },
     });
 
