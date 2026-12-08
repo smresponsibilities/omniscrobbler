@@ -315,7 +315,11 @@ describe('CS-098 ledger behavioral contract', () => {
     }
     expect(await queuedEvents()).toEqual([]);
     expect(await rows('events')).toEqual([
-      expect.objectContaining({ id: started?.id, status: 'failed', lastError: 'Cancelled by user' }),
+      expect.objectContaining({
+        id: started?.id,
+        status: 'failed',
+        lastError: 'Cancelled by user',
+      }),
     ]);
   });
 

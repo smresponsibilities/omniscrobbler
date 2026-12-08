@@ -92,13 +92,7 @@ describe('started history', () => {
     ['anime', 'crunchyroll', 'https://www.crunchyroll.com/watch/ABC', 'ANIME', 'CRUNCHYROLL'],
     ['manga', 'mangadex', 'https://mangadex.org/chapter/123', 'MANGA', 'MANGADEX'],
     ['manga', 'webtoons', 'https://www.webtoons.com/en/viewer', 'MANGA', 'WEBTOONS'],
-    [
-      'novel',
-      'royal-road',
-      'https://www.royalroad.com/fiction/1/x/chapter/1',
-      'NOVEL',
-      'ROYAL ROAD',
-    ],
+    ['novel', 'royal-road', 'https://royalroad.com/fiction/1/x/chapter/1', 'NOVEL', 'ROYAL ROAD'],
   ] as const)(
     'renders the correct media and site label for %s on %s',
     (kind, connectorId, url, label, brand) => {
@@ -113,7 +107,6 @@ describe('started history', () => {
       expect(body).not.toContain('>SENT<');
     },
   );
-
 
   it('does not imply that a local start was sent or completed', () => {
     const body = popup({
