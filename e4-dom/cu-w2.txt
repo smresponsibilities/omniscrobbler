@@ -1,0 +1,56 @@
+﻿Window: "New Tab - Google Chrome" (HWND: 38406190, App: process:C:\Program Files\Google\Chrome\Application\chrome.exe)
+
+Accessibility Tree:
+0 window New Tab - Google Chrome [-8, 0, 1750, 1102]
+	1 pane [1, 0, 1732, 1093]
+	2 pane New Tab - Google Chrome [1, 0, 1734, 1094]
+		3 pane [1, 0, 1734, 1094]
+			4 pane [1, 0, 1734, 1094]
+				5 pane [1562, 1, 172, 49]
+					6 button (clickable) Minimize [1562, 1, 57, 49]
+					7 button (clickable) Maximize [1618, 1, 58, 49]
+					8 button (clickable) Close [1676, 1, 59, 49]
+				9 pane [1, 0, 1734, 1094]
+					10 pane [1, 50, 1734, 58]
+						11 toolbar [1, 50, 1734, 58]
+							12 button (clickable) Back [8, 58, 43, 43]
+							13 button (clickable) Forward [53, 58, 43, 43]
+							14 button (clickable) Reload [98, 58, 43, 43]
+							15 group [152, 58, 1475, 43]
+								16 document (clickable) Search icon [158, 64, 31, 31]
+								17 edit (settable) Address and search bar [198, 64, 1404, 31]
+								18 pane 
+							19 button You [1638, 58, 43, 43]
+							20 button Chrome [1683, 58, 43, 43]
+					21 pane [1, 108, 1734, 987]
+						22 pane [1, 109, 1734, 986]
+							23 pane 
+						24 pane [1, 108, 1734, 2]
+					25 pane [1, 0, 1562, 52]
+						26 pane [8, 0, 36, 52]
+							27 button Tab search [8, 8, 36, 36]
+						28 pane [36, 0, 321, 52]
+							29 tab [36, 0, 321, 52]
+								30 tabitem New Tab [36, 0, 321, 52]
+									31 button (clickable) Close [306, 9, 34, 34]
+							32 pane [36, 0, 321, 52]
+						33 button (clickable) New Tab [348, 0, 36, 52]
+						34 pane [398, 0, 1164, 52]
+					35 pane 
+		36 pane Restore pages? [1316, 95, 419, 200]
+			37 pane [1316, 95, 419, 200]
+			38 text Restore pages? [1316, 95, 421, 200]
+				39 pane [1316, 95, 421, 200]
+					40 pane [1316, 95, 421, 200]
+						41 pane [1350, 126, 313, 31]
+							42 text Restore pages? [1350, 126, 313, 31]
+						43 button (clickable) Close [1677, 126, 30, 28]
+						44 pane [1325, 156, 403, 128]
+							45 pane [1325, 166, 403, 26]
+								46 text Chrome didn't shut down correctly. [1350, 166, 353, 26]
+							47 pane [1325, 211, 403, 73]
+								48 pane 
+								49 pane 
+								50 button (clickable) Restore [1606, 211, 97, 48]
+
+

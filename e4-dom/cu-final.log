@@ -1,0 +1,37 @@
+﻿HISTORY "OmniScrobbler\nSites\nHistory\nStats\nAccounts\nPreferences\nHISTORY\n6 on page Â· 6 total\n\nDeleting stops queued delivery, but cannot undo a request already sent or in progress.\n\nFrom\nTo\nÂ¡Ups! No podemos encontrar esta pÃ¡gina. :: WEBTOON\nChapter 1 Â· 10 min ago\nPending\nEdit\nPage not found :: WEBTOON\nwebtoons Â· 20 min ago\nPending\nEdit\nArt - Black Apron - Max Level Archmaid\nroyal-road Â· 23 min ago\nPending\nEdit\nMangaDex\nmangadex Â· 30 min ago\nPending\nEdit\nBig buck bunny 720p 5mb\ngeneric-video Â· 55 min ago\nPending\nEdit\nBig buck bunny 720p 5mb\ngeneric-video Â· 56 min ago\nPending\nEdit\nDelete allâ€¦"
+LEDGER {
+ "events": [
+  {
+   "title": "Big buck bunny 720p 5mb",
+   "status": "pending",
+   "connector": "generic-video"
+  },
+  {
+   "title": "Big buck bunny 720p 5mb",
+   "status": "pending",
+   "connector": "generic-video"
+  },
+  {
+   "title": "MangaDex",
+   "status": "pending",
+   "connector": "mangadex"
+  },
+  {
+   "title": "Art - Black Apron - Max Level Archmaid",
+   "status": "pending",
+   "connector": "royal-road"
+  },
+  {
+   "title": "Page not found :: WEBTOON",
+   "status": "pending",
+   "connector": "webtoons"
+  },
+  {
+   "title": "Â¡Ups! No podemos encontrar esta pÃ¡gina. :: WEBTOON",
+   "status": "pending",
+   "connector": "webtoons"
+  }
+ ],
+ "queue": 0
+}
+

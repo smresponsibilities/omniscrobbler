@@ -1,0 +1,28 @@
+﻿CHIP Video Platforms -> Enable all (27)
+ALLOW_OUT TARGET Allow at screen (1012,450) size 83x48 | CLICKED | 
+CHIP Movies & TV -> Enable all (61)
+ALLOW_OUT TARGET Allow at screen (1012,450) size 83x48 | CLICKED | 
+CHIP Anime -> Enable all (15)
+ALLOW_OUT TARGET Allow at screen (1012,450) size 83x48 | CLICKED | 
+CHIP Manga & Manhwa -> Enable all (21)
+ALLOW_OUT TARGET Allow at screen (1012,450) size 83x48 | CLICKED | 
+CHIP Webtoons -> Enable all (17)
+ALLOW_OUT TARGET Allow at screen (1012,450) size 83x48 | CLICKED | 
+CHIP Books & Web Novels -> Enable all (41)
+ALLOW_OUT TARGET Allow at screen (1012,450) size 83x48 | CLICKED | 
+STATE {
+ "scriptCount": 1,
+ "probe": {
+  "youtube": true,
+  "netflix": true,
+  "crunchyroll": true,
+  "mangadex": true,
+  "webtoons": true,
+  "royalroad": true,
+  "wattpad": true,
+  "ao3": true,
+  "tubi": true,
+  "plex": true
+ }
+}
+

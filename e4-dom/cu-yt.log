@@ -1,0 +1,19 @@
+﻿YT_TITLE Me at the zoo - YouTube
+YT_PLAY_FALLBACK TimeoutError: locator.click: Timeout 6000ms exceeded.
+Call log:
+[2m  - waiting 
+YT_MOUSE_CLICKED
+YT_T1 {"t":11,"paused":true}
+YT_T2 {"t":11,"paused":true}
+YT_T3 {"t":11,"paused":true}
+YT_T4 {"t":11,"paused":true}
+YT_T5 {"t":11,"paused":true}
+YT_T6 {"t":11,"paused":true}
+YT_T7 {"t":11,"paused":true}
+YT_T8 {"t":11,"paused":true}
+YT_T9 {"t":11,"paused":true}
+YT_T10 {"t":11,"paused":true}
+YT_T11 {"t":11,"paused":true}
+YT_T12 {"t":11,"paused":true}
+YT_TOAST {"present":true,"state":"tracking","eyebrow":"Tracking","title":"Me at the zoo"}
+
