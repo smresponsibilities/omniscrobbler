@@ -121,11 +121,16 @@ export function sessionKey(state: Pick<MediaState, 'url' | 'connectorId'>, tabId
 export function selectSession(
   sessions: Record<string, TrackerSession>,
   tabId?: number,
+  url?: string,
 ): [string, TrackerSession] | undefined {
   const recent = Object.entries(sessions)
     .filter(([, session]) => Date.now() - session.lastSeenAt <= SESSION_TTL)
     .sort((a, b) => b[1].lastSeenAt - a[1].lastSeenAt);
-  return recent.find(([, session]) => tabId !== undefined && session.tabId === tabId) ?? recent[0];
+  if (tabId === undefined) return recent[0];
+  // A popup on a new or navigated tab must never show another tab's previous media.
+  return recent.find(
+    ([, session]) => session.tabId === tabId && (url === undefined || session.url === url),
+  );
 }
 
 /** Import legacy state once without guessing a tab identity. */

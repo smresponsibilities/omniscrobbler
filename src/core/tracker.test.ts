@@ -394,6 +394,9 @@ describe('DEF-028 active-tab session selection', () => {
     const b = { ...a, tabId: 12, rawTitle: 'Other tab', lastSeenAt: now };
     expect(selectSession({ a, b }, 11)).toEqual(['a', a]);
     expect(selectSession({ a, b }, 12)).toEqual(['b', b]);
+    expect(selectSession({ a, b }, 13)).toBeUndefined();
+    expect(selectSession({ a, b }, 11, 'https://a.example/watch')).toEqual(['a', a]);
+    expect(selectSession({ a, b }, 11, 'https://a.example/list')).toBeUndefined();
   });
 });
 

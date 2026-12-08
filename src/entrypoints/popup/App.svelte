@@ -48,7 +48,10 @@ let refreshVersion = 0;
 async function refresh() {
   const version = ++refreshVersion;
   const [active] = await browser.tabs.query({ active: true, currentWindow: true });
-  const selected = selectSession((await get('sessions')) ?? {}, active?.id);
+  const selected =
+    active?.id !== undefined && active.url
+      ? selectSession((await get('sessions')) ?? {}, active.id, active.url)
+      : undefined;
   const recent = usesLedger()
     ? await (await applicationLedger()).historyPage(20)
     : ((await get('history')) ?? []);
