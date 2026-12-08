@@ -6,6 +6,7 @@ import { getExtraction } from '../core/extractors/provenance';
 import { originPattern } from '../core/site-toggle';
 import { markLastRead } from '../core/last-read';
 import { createPageToast } from '../core/page-toast';
+import { notificationModeFromSettings, type NotificationMode } from '../core/notification-mode';
 import { coverPalette } from '../ui/cover-tint';
 import { coverStamp } from '../ui/format';
 import type { Connector, MediaState, ScrobbleEvent } from '../types';
@@ -185,15 +186,34 @@ export function posterTextFor(state: MediaState): string {
 
 export default defineContentScript({
   registration: 'runtime',
-  main() {
+  async main() {
     const hostGlobals = globalThis as Record<string, unknown>;
     if (hostGlobals[CONTENT_GUARD_KEY]) return;
     hostGlobals[CONTENT_GUARD_KEY] = true;
+
+    let notificationMode: NotificationMode = 'all';
+    let settingsChanged = false;
+    const onSettingsChanged: Parameters<typeof browser.storage.onChanged.addListener>[0] = (
+      changes,
+      area,
+    ) => {
+      if (area !== 'local' || !changes.settings) return;
+      settingsChanged = true;
+      notificationMode = notificationModeFromSettings(changes.settings.newValue);
+    };
+    browser.storage.onChanged.addListener(onSettingsChanged);
+    try {
+      const stored = await browser.storage.local.get('settings');
+      if (!settingsChanged) notificationMode = notificationModeFromSettings(stored.settings);
+    } catch {
+      // A failed preference read must never disable capture or its completion undo notice.
+    }
 
     const toast = createPageToast(document);
     const cancelledKeys = new Set<string>();
     const dismissedKeys = new Set<string>();
     const shownTrackingKeys = new Set<string>();
+    const shownStartedIds = new Set<string>();
     const shownScrobblingIds = new Set<string>();
     const activeEventByKey = new Map<string, string>();
 
@@ -271,7 +291,12 @@ export default defineContentScript({
           onCancel,
         });
 
-        if (!state.paused && !shownTrackingKeys.has(key) && !dismissedKeys.has(key)) {
+        if (
+          notificationMode === 'all' &&
+          !state.paused &&
+          !shownTrackingKeys.has(key) &&
+          !dismissedKeys.has(key)
+        ) {
           shownTrackingKeys.add(key);
           toast.show({
             ...toastOpts('tracking', state.rawTitle),
@@ -309,10 +334,16 @@ export default defineContentScript({
             }
             if (disposed || readGeneration !== generation || route !== location.href) return;
             if (event.startedOnly) {
-              if (!dismissedKeys.has(key)) {
+              if (
+                notificationMode === 'all' &&
+                !dismissedKeys.has(key) &&
+                !shownStartedIds.has(event.id)
+              ) {
+                shownStartedIds.add(event.id);
                 toast.show({
                   ...toastOpts('started', event.state.rawTitle),
                   eventId: event.id,
+                  onDismiss: () => dismissedKeys.add(key),
                   onReviewTitle: async (title) => {
                     if (disposed || readGeneration !== generation || route !== location.href) {
                       return false;
@@ -382,6 +413,7 @@ export default defineContentScript({
       generation++;
       stop();
       document.removeEventListener('click', onReplayClick, true);
+      browser.storage.onChanged.removeListener(onSettingsChanged);
       toast.hide();
       window.removeEventListener('pageshow', resumeCachedPage);
       window.removeEventListener('pagehide', onPageHide);

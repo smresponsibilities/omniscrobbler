@@ -45,7 +45,8 @@ const TOAST_CSS = `
   .card {
     display: flex;
     flex-direction: column;
-    width: 280px;
+    box-sizing: border-box;
+    width: min(280px, calc(100vw - 32px));
     border-radius: 16px;
     background: linear-gradient(155deg, rgba(64, 38, 45, 0.96) 0%, rgba(30, 18, 22, 0.98) 100%);
     border: 1px solid rgba(255, 210, 222, 0.12);
@@ -109,6 +110,8 @@ const TOAST_CSS = `
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px;
     margin-top: 2px;
   }
   button {
@@ -217,6 +220,7 @@ export function createPageToast(doc: Document): PageToast {
   let reviewForm: HTMLFormElement | null = null;
   let reviewInput: HTMLInputElement | null = null;
   let countdownEl: HTMLElement | null = null;
+  let reviewAttempt = 0;
 
   function clearTimer(): void {
     if (timer !== undefined) {
@@ -297,6 +301,7 @@ export function createPageToast(doc: Document): PageToast {
       const opts = currentOpts;
       if (!opts) return;
       clearTimer();
+      reviewAttempt++;
       if (reviewForm) reviewForm.hidden = true;
       if (editBtn) editBtn.style.display = 'none';
       if (cancelBtn) cancelBtn.style.display = 'none';
@@ -356,27 +361,36 @@ export function createPageToast(doc: Document): PageToast {
     editBtn.addEventListener('click', () => {
       if (!currentOpts?.onReviewTitle || !reviewForm || !reviewInput) return;
       clearTimer();
-      reviewInput.value = currentOpts.title;
+      reviewInput.value = titleEl?.textContent ?? currentOpts.title;
       message.textContent = '';
+      save.disabled = false;
       reviewForm.hidden = false;
       reviewInput.focus();
     });
     close.addEventListener('click', () => {
+      reviewAttempt++;
       if (reviewForm) reviewForm.hidden = true;
       editBtn?.focus();
       clearTimer();
       timer = setTimeout(hide, 8000);
+    });
+    reviewForm.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close.click();
+      }
     });
     reviewForm.addEventListener('submit', (event) => {
       event.preventDefault();
       const opts = currentOpts;
       const title = reviewInput?.value.trim();
       if (!opts?.onReviewTitle || !title || title.length > 500 || save.disabled) return;
+      const attempt = ++reviewAttempt;
       save.disabled = true;
       message.textContent = 'Saving…';
       void opts.onReviewTitle(title).then(
         (accepted) => {
-          if (currentOpts !== opts) return;
+          if (currentOpts !== opts || reviewAttempt !== attempt) return;
           save.disabled = false;
           if (!accepted) {
             message.textContent = 'Capture changed or is no longer editable.';
@@ -385,10 +399,11 @@ export function createPageToast(doc: Document): PageToast {
           if (titleEl) titleEl.textContent = title;
           if (eyebrowEl) eyebrowEl.textContent = 'Title saved for review';
           if (reviewForm) reviewForm.hidden = true;
+          editBtn?.focus();
           timer = setTimeout(hide, 8000);
         },
         () => {
-          if (currentOpts !== opts) return;
+          if (currentOpts !== opts || reviewAttempt !== attempt) return;
           save.disabled = false;
           message.textContent = 'Unable to save title.';
         },
@@ -455,6 +470,7 @@ export function createPageToast(doc: Document): PageToast {
     }
     clearTimer();
     currentOpts = opts;
+    reviewAttempt++;
     if (reviewForm) {
       reviewForm.hidden = true;
       const submit = reviewForm.querySelector<HTMLButtonElement>('button[type="submit"]');
@@ -507,6 +523,7 @@ export function createPageToast(doc: Document): PageToast {
   function hide(): void {
     clearTimer();
     currentOpts = null;
+    reviewAttempt++;
     if (!host) return;
     host.setAttribute('data-visible', 'false');
     if (host.style) host.style.display = 'none';

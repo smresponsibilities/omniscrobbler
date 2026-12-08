@@ -77,6 +77,47 @@ describe('createPageToast', () => {
     toast.hide();
   });
 
+  it('preserves the original title when a review request is refused', async () => {
+    const doc = setupDom();
+    const toast = createPageToast(doc);
+    const onReviewTitle = vi.fn(async (_title: string) => false);
+    toast.show({ mode: 'started', title: 'Original', onCancel: () => {}, onReviewTitle });
+    const { root } = rootOf(doc);
+    click(root.querySelector('[data-action="edit"]'), doc);
+    root.querySelector<HTMLInputElement>('input')!.value = 'Corrected';
+    const SubmitEvent = doc.defaultView?.Event ?? Event;
+    root.querySelector('form')?.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
+    await vi.waitFor(() => {
+      expect(root.querySelector('.review [role="status"]')?.textContent).toBe(
+        'Capture changed or is no longer editable.',
+      );
+      expect(root.querySelector('.title')?.textContent).toBe('Original');
+    });
+    toast.hide();
+  });
+
+  it('does not replace a cancellation with a late title acknowledgement', async () => {
+    const doc = setupDom();
+    const toast = createPageToast(doc);
+    let acknowledge!: (accepted: boolean) => void;
+    const onReviewTitle = () =>
+      new Promise<boolean>((resolve) => {
+        acknowledge = resolve;
+      });
+    toast.show({ mode: 'started', title: 'Original', onCancel: () => true, onReviewTitle });
+    const { root } = rootOf(doc);
+    click(root.querySelector('[data-action="edit"]'), doc);
+    root.querySelector<HTMLInputElement>('input')!.value = 'Corrected';
+    const SubmitEvent = doc.defaultView?.Event ?? Event;
+    root.querySelector('form')?.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
+    click(root.querySelector('[data-action="cancel"]'), doc);
+    acknowledge(true);
+    await Promise.resolve();
+    expect(root.querySelector('.eyebrow')?.textContent).toBe('Cancelled');
+    expect(root.querySelector('.title')?.textContent).toBe('Original');
+    toast.hide();
+  });
+
   it('shows a plain tracking state with no percent sign anywhere', () => {
     const doc = setupDom();
     const toast = createPageToast(doc);

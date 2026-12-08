@@ -21,6 +21,7 @@ export function activeChainsCount(): number {
  * keyed by numeric media id rather than by a storage key.
  */
 export interface SettingsStorage {
+  notificationMode?: 'all' | 'completion-only';
   thresholds?: {
     videoThreshold?: number;
     minDurationSeconds?: number;
