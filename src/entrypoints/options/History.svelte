@@ -1,5 +1,6 @@
 <script lang="ts">
 import { browser } from 'wxt/browser';
+import NetflixImport from './NetflixImport.svelte';
 import { onMount } from 'svelte';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { get, onLocalChange } from '../../core/storage';
@@ -490,6 +491,8 @@ onMount(() => {
     </div>
   {/if}
 </section>
+
+<NetflixImport />
 
 <style>
 .continue { margin-bottom: 1rem; }
