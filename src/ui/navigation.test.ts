@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_TAB, OPTIONS_TABS, hashForTab, tabFromHash } from './navigation';
 
 describe('OPTIONS_TABS', () => {
-  it('is exactly the five consolidated sections in order', () => {
+  it('is exactly the six consolidated sections in order', () => {
     expect(OPTIONS_TABS.map((tab) => tab.id)).toEqual([
       'sites',
       'history',
+      'library',
       'stats',
       'accounts',
       'preferences',
@@ -13,6 +14,7 @@ describe('OPTIONS_TABS', () => {
     expect(OPTIONS_TABS.map((tab) => tab.label)).toEqual([
       'Sites',
       'History',
+      'Library',
       'Stats',
       'Accounts',
       'Preferences',

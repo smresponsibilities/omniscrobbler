@@ -1,0 +1,120 @@
+import type { ScrobbleEvent } from '../types';
+import { sourceMediaKey } from './media-identity';
+import { get, update } from './storage';
+
+export const LIBRARY_KEY = 'personal-library';
+export interface PersonalEntry {
+  key: string;
+  title: string;
+  favourite: boolean;
+  rating?: number;
+  note: string;
+  reminder: string;
+}
+
+export interface LibraryTitle {
+  key: string;
+  latest: ScrobbleEvent;
+  completed: number;
+  started: number;
+}
+
+/** Never group unrelated unresolved titles merely because their names match. */
+export function libraryKey(event: ScrobbleEvent): string {
+  const state = event.state;
+  const ids = Object.entries(event.resolved?.ids ?? {})
+    .filter(([, id]) => typeof id === 'number' || (typeof id === 'string' && id.length > 0))
+    .sort(([a], [b]) => a.localeCompare(b));
+  if (ids.length && event.resolved?.kind === state.kind) {
+    return JSON.stringify(['provider', state.kind, ids.map(([key, id]) => [key, String(id)])]);
+  }
+  const source = sourceMediaKey(state);
+  if (source) {
+    const url = new URL(state.url);
+    if (state.connectorId === 'webtoons') {
+      return JSON.stringify(['webtoons', state.kind, url.searchParams.get('title_no')]);
+    }
+    if (state.connectorId === 'royal-road' || state.connectorId === 'ao3') {
+      const work = /^\/(?:fiction|works)\/(\d+)(?:\/|$)/.exec(url.pathname)?.[1];
+      if (work) return JSON.stringify([state.connectorId, state.kind, work]);
+    }
+    return JSON.stringify(['source', source]);
+  }
+  return JSON.stringify(['occurrence', event.id]);
+}
+
+export function collectLibraryTitle(
+  titles: Map<string, LibraryTitle>,
+  event: ScrobbleEvent,
+): void {
+  if (event.lastError === 'Cancelled by user') return;
+  const key = libraryKey(event);
+  const prior = titles.get(key);
+  if (prior) {
+    if (event.startedOnly) prior.started++;
+    else prior.completed++;
+    if (event.createdAt > prior.latest.createdAt) prior.latest = event;
+  } else {
+    titles.set(key, {
+      key,
+      latest: event,
+      completed: event.startedOnly ? 0 : 1,
+      started: event.startedOnly ? 1 : 0,
+    });
+  }
+}
+
+export function validatePersonalEntry(entry: PersonalEntry): boolean {
+  return (
+    typeof entry.key === 'string' &&
+    entry.key.length > 0 &&
+    entry.key.length <= 4096 &&
+    typeof entry.title === 'string' &&
+    entry.title.length > 0 &&
+    entry.title.length <= 4096 &&
+    typeof entry.favourite === 'boolean' &&
+    typeof entry.note === 'string' &&
+    entry.note.length <= 2000 &&
+    (entry.rating === undefined ||
+      (Number.isInteger(entry.rating) && entry.rating >= 1 && entry.rating <= 10)) &&
+    typeof entry.reminder === 'string' &&
+    (entry.reminder === '' ||
+      (/^\d{4}-\d{2}-\d{2}$/.test(entry.reminder) &&
+        Number.isFinite(Date.parse(entry.reminder)) &&
+        new Date(entry.reminder).toISOString().slice(0, 10) === entry.reminder))
+  );
+}
+
+export function personalEntries(raw: unknown): PersonalEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (entry): entry is PersonalEntry =>
+      typeof entry === 'object' && entry !== null && validatePersonalEntry(entry),
+  );
+}
+
+export async function loadPersonalEntries(): Promise<PersonalEntry[]> {
+  return personalEntries(await get(LIBRARY_KEY));
+}
+
+export async function savePersonalEntry(entry: PersonalEntry): Promise<void> {
+  if (!validatePersonalEntry(entry)) throw new Error('Invalid personal library entry.');
+  await update(LIBRARY_KEY, (raw) => {
+    const entries = personalEntries(raw).filter((item) => item.key !== entry.key);
+    if (entry.favourite || entry.rating !== undefined || entry.note || entry.reminder) {
+      entries.push(entry);
+    }
+    if (entries.length > 1000 || new TextEncoder().encode(JSON.stringify(entries)).length > 1024 * 1024) {
+      throw new Error('Personal library storage limit reached.');
+    }
+    return entries;
+  });
+}
+
+export async function removePersonalEntry(key: string): Promise<void> {
+  await update(LIBRARY_KEY, (raw) => personalEntries(raw).filter((item) => item.key !== key));
+}
+
+export async function clearPersonalEntries(): Promise<void> {
+  await update(LIBRARY_KEY, () => null);
+}

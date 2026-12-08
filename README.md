@@ -65,6 +65,11 @@ headers configured per endpoint.
 - It has no recommendations, no social features, and no accounts of its own.
 - It does not collect telemetry. Optional network features are documented in [PRIVACY.md](PRIVACY.md).
 
+The Library groups history by confirmed provider identifiers or known source work identifiers,
+with separate entries when identity is uncertain. Personal ratings, favourites and notes are local
+only; they are not part of history backup or encrypted history sync. Reminder dates are manually
+set and displayed in the Library, not automatic release discovery or push notifications.
+
 ## Install from source
 
 Prerequisites: Node.js 20 or newer and pnpm 10 (`corepack enable` is the easiest way to get

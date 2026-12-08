@@ -220,7 +220,7 @@ try:
             seen.add(row.text)
     assert len(seen) == 183
     print("PASS FIREFOX all 183 catalog rows render", flush=True)
-    for tab, heading in [("history", "History"), ("stats", "Activity"), ("accounts", "Accounts"), ("preferences", "Cleanup rules")]:
+    for tab, heading in [("history", "History"), ("stats", "Activity"), ("library", "Library"), ("accounts", "Accounts"), ("preferences", "Cleanup rules")]:
         driver.get(base + "/options.html#" + tab)
         wait.until(lambda d: d.find_element(By.XPATH, f"//h2[normalize-space()='{heading}']"))
         driver.save_full_page_screenshot(str(screen_dir / (tab + ".png")))

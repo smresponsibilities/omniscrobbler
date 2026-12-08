@@ -342,6 +342,7 @@ async function main() {
       ['history', 'History'],
       ['stats', 'Activity'],
       ['accounts', 'Accounts'],
+      ['library', 'Library'],
       ['preferences', 'Cleanup rules'],
     ]) {
       await settings.goto(url + '/options.html#' + tab);

@@ -1,0 +1,308 @@
+<script lang="ts">
+import { onMount } from 'svelte';
+import { applicationLedger } from '../../core/ledger/runtime';
+import {
+  clearPersonalEntries,
+  collectLibraryTitle,
+  libraryKey,
+  loadPersonalEntries,
+  removePersonalEntry,
+  savePersonalEntry,
+  type LibraryTitle,
+  type PersonalEntry,
+} from '../../core/library';
+import { eventDisplayTitle, kindLabel, mediaLabel, resumeSource, statusLabel } from '../../ui/format';
+import type { ScrobbleEvent } from '../../types';
+
+let titles = $state<LibraryTitle[]>([]);
+let personal = $state<PersonalEntry[]>([]);
+let loading = $state(true);
+let saving = $state(false);
+let error = $state('');
+let notice = $state('');
+let query = $state('');
+let favouritesOnly = $state(false);
+let page = $state(0);
+let selected = $state<PersonalEntry | null>(null);
+let occurrences = $state<ScrobbleEvent[]>([]);
+let detailLoading = $state(false);
+let detailMore = $state(false);
+let detailCursor: [number, string] | undefined;
+let generation = 0;
+let detailGeneration = 0;
+let disposed = false;
+const PAGE_SIZE = 30;
+
+const rows = $derived.by(() => {
+  const map = new Map(titles.map((item) => [item.key, item]));
+  const keys = new Set([...map.keys(), ...personal.map((entry) => entry.key)]);
+  return [...keys]
+    .map((key) => {
+      const item = map.get(key);
+      const saved = personal.find((entry) => entry.key === key);
+      return {
+        key,
+        item,
+        saved,
+        title: item ? eventDisplayTitle(item.latest) : (saved?.title ?? ''),
+      };
+    })
+    .filter(
+      (row) =>
+        (!favouritesOnly || row.saved?.favourite) &&
+        row.title.toLowerCase().includes(query.trim().toLowerCase()),
+    );
+});
+const visible = $derived(rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE));
+
+async function refresh() {
+  const version = ++generation;
+  loading = true;
+  error = '';
+  try {
+    const ledger = await applicationLedger();
+    const stored = await loadPersonalEntries();
+    const map = new Map<string, LibraryTitle>();
+    let cursor: [number, string] | undefined;
+    for (;;) {
+      const batch = await ledger.historyPage(250, cursor);
+      if (disposed || version !== generation) return;
+      for (const event of batch) collectLibraryTitle(map, event);
+      if (batch.length < 250) break;
+      const tail = batch.at(-1)!;
+      cursor = [tail.createdAt, tail.id];
+    }
+    personal = stored;
+    titles = [...map.values()];
+    page = 0;
+  } catch {
+    if (!disposed && version === generation) error = 'Unable to load the library. Try Refresh.';
+  } finally {
+    if (!disposed && version === generation) loading = false;
+  }
+}
+
+function openTitle(key: string, title: string, saved?: PersonalEntry) {
+  selected = saved ? { ...saved } : { key, title, favourite: false, note: '', reminder: '' };
+  detailGeneration++;
+  detailCursor = undefined;
+  occurrences = [];
+  detailMore = true;
+  notice = '';
+  void loadOccurrences();
+}
+
+async function loadOccurrences() {
+  if (!selected) return;
+  const version = ++detailGeneration;
+  const key = selected.key;
+  detailLoading = true;
+  error = '';
+  try {
+    const ledger = await applicationLedger();
+    const matches: ScrobbleEvent[] = [];
+    let cursor = detailCursor;
+    let more = true;
+    while (matches.length < 50 && more) {
+      const batch = await ledger.historyPage(250, cursor);
+      if (disposed || version !== detailGeneration) return;
+      more = batch.length === 250;
+      for (const event of batch) {
+        cursor = [event.createdAt, event.id];
+        if (libraryKey(event) === key && event.lastError !== 'Cancelled by user') {
+          matches.push(event);
+        }
+        if (matches.length === 50) {
+          more = true;
+          break;
+        }
+      }
+    }
+    detailCursor = cursor;
+    detailMore = more;
+    occurrences = [...occurrences, ...matches];
+  } catch {
+    if (!disposed && version === detailGeneration) error = 'Unable to load occurrences.';
+  } finally {
+    if (!disposed && version === detailGeneration) detailLoading = false;
+  }
+}
+
+function closeTitle() {
+  detailGeneration++;
+  selected = null;
+  detailLoading = false;
+  notice = '';
+}
+
+async function save() {
+  if (!selected) return;
+  saving = true;
+  error = '';
+  notice = '';
+  try {
+    await savePersonalEntry({ ...selected });
+    personal = await loadPersonalEntries();
+    notice = 'Saved on this device.';
+  } catch {
+    error = 'Could not save. Check the rating, date and storage limit.';
+  } finally {
+    saving = false;
+  }
+}
+
+async function remove() {
+  if (!selected || !window.confirm('Delete the private details for this title?')) return;
+  saving = true;
+  try {
+    await removePersonalEntry(selected.key);
+    personal = await loadPersonalEntries();
+    closeTitle();
+  } catch {
+    error = 'Unable to delete personal details.';
+  } finally {
+    saving = false;
+  }
+}
+
+async function clear() {
+  if (!window.confirm('Delete all favourites, ratings, private notes and reminder dates? History stays unchanged.')) return;
+  saving = true;
+  try {
+    await clearPersonalEntries();
+    personal = [];
+    closeTitle();
+  } catch {
+    error = 'Unable to clear personal details.';
+  } finally {
+    saving = false;
+  }
+}
+
+function today(): string {
+  const date = new Date();
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+}
+
+onMount(() => {
+  void refresh();
+  return () => {
+    disposed = true;
+    generation++;
+    detailGeneration++;
+  };
+});
+</script>
+
+<section class="card">
+  <h2>Library</h2>
+  <p class="muted">
+    Your watched and read titles, with personal details kept on this device. Unverified identities
+    remain separate rather than being guessed from names.
+  </p>
+  {#if error}<p role="alert">{error}</p>{/if}
+  {#if selected}
+    <button class="ghost" disabled={saving} onclick={closeTitle}>Back to library</button>
+    <h3>{selected.title}</h3>
+    <label><input type="checkbox" bind:checked={selected.favourite} disabled={saving} /> Favourite</label>
+    <label class="field">
+      Rating (1–10, optional)
+      <input type="number" min="1" max="10" step="1" bind:value={selected.rating} disabled={saving} />
+    </label>
+    <label class="field">
+      Private note
+      <textarea rows="4" maxlength="2000" bind:value={selected.note} disabled={saving}></textarea>
+    </label>
+    <label class="field">
+      Check again on
+      <input type="date" bind:value={selected.reminder} disabled={saving} />
+    </label>
+    <p class="muted">A manually chosen date shown in Library; not automatic release detection.</p>
+    <div class="actions">
+      <button class="primary" disabled={saving} onclick={save}>Save personal details</button>
+      <button class="ghost" disabled={saving} onclick={remove}>Delete personal details</button>
+    </div>
+    {#if notice}<p role="status">{notice}</p>{/if}
+    <h3>Occurrences</h3>
+    {#each occurrences as event (event.id)}
+      <div class="occurrence">
+        <span>{mediaLabel(event.state) || kindLabel(event.state.kind)}</span>
+        <span class="muted">
+          {new Date(event.createdAt).toLocaleString()} ·
+          {event.startedOnly ? 'Started' : statusLabel(event.status)}
+        </span>
+        {#if resumeSource(event)}
+          <a href={resumeSource(event)} target="_blank" rel="noopener noreferrer">Open source</a>
+        {/if}
+      </div>
+    {/each}
+    {#if detailLoading}
+      <p role="status">Loading occurrences…</p>
+    {:else if !occurrences.length}
+      <p class="muted">No retained occurrences for this identity.</p>
+    {/if}
+    {#if detailMore}<button disabled={detailLoading} onclick={loadOccurrences}>Load more</button>{/if}
+  {:else}
+    <div class="actions">
+      <input type="search" placeholder="Find a title" aria-label="Find a library title" bind:value={query} oninput={() => (page = 0)} />
+      <label><input type="checkbox" bind:checked={favouritesOnly} onchange={() => (page = 0)} /> Favourites only</label>
+      <button disabled={loading || saving} onclick={refresh}>Refresh</button>
+    </div>
+    {#if loading}
+      <p role="status">Loading library…</p>
+    {:else if !visible.length}
+      <p class="muted">No matching titles. Watch or read something on an enabled site first.</p>
+    {:else}
+      {#each visible as row (row.key)}
+        <button class="title-row" onclick={() => openTitle(row.key, row.title, row.saved)}>
+          <strong>{row.title}</strong>
+          <span class="muted">
+            {row.item ? kindLabel(row.item.latest.state.kind) : 'Saved details'} ·
+            {row.item?.completed ?? 0} completed · {row.item?.started ?? 0} started
+            {#if row.saved?.favourite} · Favourite{/if}
+            {#if row.saved?.rating} · {row.saved.rating}/10{/if}
+            {#if row.saved?.reminder && row.saved.reminder <= today()} · Check due{/if}
+          </span>
+        </button>
+      {/each}
+      <div class="actions">
+        <button disabled={page === 0} onclick={() => page--}>Previous</button>
+        <span>{page + 1} / {Math.ceil(rows.length / PAGE_SIZE)}</span>
+        <button disabled={(page + 1) * PAGE_SIZE >= rows.length} onclick={() => page++}>Next</button>
+      </div>
+    {/if}
+    <p class="muted">Personal details are not sent to services or included in history exports or encrypted sync.</p>
+    <button class="ghost" disabled={saving || loading || !personal.length} onclick={clear}>Clear personal details…</button>
+  {/if}
+</section>
+
+<style>
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+.title-row, .occurrence {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.7rem;
+  margin: 0.4rem 0;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.title-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.field {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.75rem 0;
+}
+</style>

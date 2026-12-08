@@ -9,6 +9,7 @@ import {
 } from '../../ui/navigation';
 import Sites from './Sites.svelte';
 import History from './History.svelte';
+import Library from './Library.svelte';
 import Stats from './Stats.svelte';
 import Accounts from './Accounts.svelte';
 import Preferences from './Preferences.svelte';
@@ -56,6 +57,8 @@ onMount(() => {
         <Sites />
       {:else if tab === 'history'}
         <History />
+      {:else if tab === 'library'}
+        <Library />
       {:else if tab === 'stats'}
         <Stats />
       {:else if tab === 'accounts'}
