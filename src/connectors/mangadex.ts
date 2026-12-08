@@ -1,6 +1,5 @@
 import type { Connector, MediaState } from '../types';
 import {
-  parseChapter,
   readReadingState,
   scrollDepth,
   type DocumentLike,
@@ -37,25 +36,30 @@ export function readMangaDexState(
   // Own the whole origin so a series page cannot fall back to generic reading.
   if (!/^\/chapter\/[^/]+(?:\/|$)/.test(page.pathname)) return null;
 
-  // A default Open Graph title may remain "MangaDex" while the SPA reader loads.
-  const candidates = [
-    doc.title,
-    doc.querySelector('meta[property="og:title"]')?.getAttribute('content'),
-    doc.querySelector('h1')?.textContent,
-  ];
-  const chapterMarker = /\b(?:ch(?:apter)?\.?\s*\d|c\d)/i;
-  const bareChapter = /^(?:ch(?:apter)?\.?\s*\d+(?:\.\d+)?|c\d+(?:\.\d+)?)(?:\s*[:–-].*)?$/i;
-  const title = candidates
-    .map((value) => value?.replace(/\s*[-|]\s*MangaDex$/i, '').trim())
-    .find((value) => value && chapterMarker.test(value) && !bareChapter.test(value));
-  if (!title) return null;
+  // Both captured reader DOMs contain a real series link, chapter metadata and page images.
+  // A title or a chapter-shaped URL alone is not evidence of readable content.
+  const series = doc.querySelector('.md--reader-header .reader--header-manga')?.textContent?.trim();
+  const position = doc.querySelector('.md--reader-header .reader--meta.chapter')?.textContent?.trim();
+  const image = doc.querySelector('.md--reader-pages .md--page img[src]');
+  if (!series || !position || !image) return null;
+  const chapter = /\bch(?:apter)?\.?\s*(\d+(?:\.\d+)?)/i.exec(position);
+  const number = chapter ? Number(chapter[1]) : undefined;
+  const title = chapter ? `${series} - Chapter ${number}` : `${series} - ${position}`;
+  // Paged mode may fit entirely in the viewport even on the first page.
+  const pageText = doc.querySelector('.md--reader-header .reader--meta.page')?.textContent ?? '';
+  const pages = /(?:Pg\.?|Page)\s*(\d+)\s*\/\s*(\d+)/i.exec(pageText);
+  if (pages) {
+    const current = Number(pages[1]);
+    const total = Number(pages[2]);
+    if (current < 1 || total < current) return null;
+    scroll = current / total;
+  }
 
   const state = readReadingState(doc, url, now, scroll);
   if (!state) return null;
   state.rawTitle = title;
-  const chapter = parseChapter(title);
   delete state.chapter;
-  if (chapter?.chapter !== undefined) state.chapter = chapter.chapter;
+  if (number !== undefined) state.chapter = number;
   state.connectorId = 'mangadex';
   state.kind = 'manga';
   return state;

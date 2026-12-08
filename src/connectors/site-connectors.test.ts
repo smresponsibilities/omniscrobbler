@@ -159,16 +159,40 @@ describe('mangadex connector', () => {
     expect(readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 1)).toBeNull();
   });
 
-  it('prefers chapter-bearing document title over stale site-name metadata', () => {
+  it('prefers reader metadata over stale site-name metadata', () => {
     const { document } = parseHTML(
-      '<html><head><title>Tower of Sky - Chapter 12.5 - MangaDex</title><meta property="og:title" content="MangaDex"></head><body></body></html>',
+      '<html><head><title>MangaDex</title><meta property="og:title" content="MangaDex"></head><body><div class="md--reader-header"><a class="reader--header-manga">Tower of Sky</a><div class="reader--meta chapter">Ch. 12.5</div></div><div class="md--reader-pages"><div class="md--page"><img src="page.png"></div></div></body></html>',
     );
     expect(
       readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 0.9),
     ).toMatchObject({ rawTitle: 'Tower of Sky - Chapter 12.5', chapter: 12.5, progress: 0.9 });
   });
 
-  it('reads chapter from URL and overrides kind to manga', () => {
+  it.each([
+    ['Oneshot', 'Haru no Umebi - Oneshot', undefined],
+    ['Special', 'Haru no Umebi - Special', undefined],
+    ['Vol. 4, Ch. 35', 'Haru no Umebi - Chapter 35', 35],
+  ] as const)('reads a real reader with %s and stable page-independent identity', (position, title, chapter) => {
+    const { document } = parseHTML(
+      `<html><head><title>1 | ${position} - Haru no Umebi - MangaDex</title></head><body><div class="md--reader-header"><a class="reader--header-manga">Haru no Umebi</a><div class="reader--meta chapter">${position}</div><div class="reader--meta page">Pg. 1 / 79</div></div><div class="md--reader-pages"><div class="md--page"><img src="blob:https://mangadex.org/page"></div></div></body></html>`,
+    );
+    const state = readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 1);
+    expect(state?.rawTitle).toBe(title);
+    expect(state?.chapter).toBe(chapter);
+    expect(state?.progress).toBe(1 / 79);
+    document.title = `79 | ${position} - Haru no Umebi - MangaDex`;
+    document.querySelector('.reader--meta.page')!.textContent = 'Pg. 79 / 79';
+    const end = readMangaDexState(document as unknown as DocumentLike, chapterUrl, 2000, 0);
+    expect(end?.rawTitle).toBe(title);
+    expect(end?.progress).toBe(1);
+  });
+
+  it('rejects chapter-looking titles without reader images', () => {
+    const { document } = parseHTML('<title>Chapter 35 - MangaDex</title><h1>Loading</h1>');
+    expect(readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 1)).toBeNull();
+  });
+
+  it('reads chapter from reader metadata and overrides kind to manga', () => {
     const { doc } = loadFixture('mangadex-chapter.html');
     const state = readMangaDexState(doc, 'https://mangadex.org/chapter/12.5/', 1000);
     expect(state).toMatchObject({

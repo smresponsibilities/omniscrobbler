@@ -82,7 +82,6 @@ const stampText = $derived.by(() => {
   if (!session) return '';
   if (session.kind === 'manga' || session.kind === 'novel') {
     if (session.chapter !== undefined) return `Ch ${session.chapter}`;
-    if (session.volume !== undefined) return `Vol ${session.volume}`;
     return kindLabel(session.kind);
   }
   if (session.episode !== undefined) return `Ep ${session.episode}`;
@@ -118,13 +117,14 @@ function stampFor(event: ScrobbleEvent): { text: string; cls: string } {
       : { text: 'FAIL', cls: 'danger' };
   }
   if (event.status === 'queued') return { text: 'QUEUED', cls: 'warn' };
-  return { text: 'LOCAL', cls: 'void' };
+  if (event.status === 'needs-confirmation') return { text: 'NEEDS REVIEW', cls: 'warn' };
+  return { text: 'PENDING', cls: 'void' };
 }
 
 function rowMeta(event: ScrobbleEvent): string {
   const position = mediaLabel(event.state);
-  const site = connectorLabel(event.state.connectorId).toLowerCase();
-  return `${position ?? site} · ${formatRelativeTime(event.createdAt)}`;
+  const site = connectorLabel(event.state.connectorId);
+  return `${position ? position + ' · ' : ''}${site} · ${formatRelativeTime(event.createdAt)}`;
 }
 </script>
 

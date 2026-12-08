@@ -12,6 +12,7 @@ import {
   newestFirst,
 } from '../../core/history';
 import { hasUncertainDelivery, isCancelledEvent, retryEvent } from '../../core/queue';
+import { connectorLabel } from '../../ui/connector-groups';
 import { thumbGradient } from '../../ui/cover-tint';
 import { formatRelativeTime, mediaLabel, statusLabel } from '../../ui/format';
 import type { ScrobbleEvent } from '../../types';
@@ -289,7 +290,8 @@ onMount(() => {
             <span class="title" title={entry.state.rawTitle}>{entry.state.rawTitle}</span>
             <span class="muted">
               {#if entry.state.creator}{entry.state.creator} ·{/if}
-              {mediaLabel(entry.state) ?? entry.state.connectorId} ·
+              {#if mediaLabel(entry.state)}{mediaLabel(entry.state)} · {/if}
+              {connectorLabel(entry.state.connectorId)} ·
               {formatRelativeTime(entry.createdAt)}
             </span>
             {#if entry.lastError && !isCancelledEvent(entry)}

@@ -24,6 +24,7 @@ const allGroups = groupSiteCatalog();
 
 let sites = $state<GrantedSite[]>([]);
 let registered = $state<string[]>([]);
+let loading = $state(true);
 let busy = $state<string | null>(null);
 let searchQuery = $state('');
 let activeCategory = $state<SiteCategoryId | 'all'>('all');
@@ -44,7 +45,9 @@ const grantLabel = $derived.by(() =>
 let customSite = $state('');
 let customSiteError = $state('');
 
-const visibleGroups = $derived(filterSiteCatalog(allGroups, searchQuery, activeCategory));
+const visibleGroups = $derived(
+  filterSiteCatalog(allGroups, searchQuery, searchQuery.trim() ? 'all' : activeCategory),
+);
 
 function selectCategory(category: SiteCategoryId | 'all') {
   activeCategory = category;
@@ -64,6 +67,7 @@ function displayHost(pattern: string): string {
 async function refresh() {
   sites = await listGrantedSites();
   registered = sites.map((site) => site.pattern);
+  loading = false;
 }
 
 function siteEnabled(patterns: readonly string[]): boolean {
@@ -209,10 +213,12 @@ onMount(() => {
 <section class="card">
   <div class="split">
     <h2>Tracked sites</h2>
-    <span class="muted">{sites.length}</span>
+    <span class="muted">{loading ? '…' : sites.length}</span>
   </div>
 
-  {#if sites.length === 0}
+  {#if loading}
+    <p class="muted" role="status">Loading site access…</p>
+  {:else if sites.length === 0}
     <p class="empty">
       No sites tracked yet. Enable sites from the preloaded lists below or flip “Track this site” in
       the popup.
@@ -234,7 +240,7 @@ onMount(() => {
           <li>
             <span class="pattern" title={site.pattern}>{displayHost(site.pattern)}</span>
             <span class="muted">
-              {site.lastRead ? `last read ${formatRelativeTime(site.lastRead)}` : 'never read'}
+              {site.lastRead ? `last activity ${formatRelativeTime(site.lastRead)}` : 'No activity yet'}
             </span>
             <button class="danger" disabled={busy !== null} onclick={() => revoke(site.pattern)}>
               Revoke
@@ -282,6 +288,9 @@ onMount(() => {
       bind:value={searchQuery}
       oninput={() => (groupLimits = {})}
     />
+    {#if searchQuery.trim()}
+      <p class="muted">Searching all categories.</p>
+    {/if}
     <div class="pills" role="group" aria-label="Site categories">
       <button
         class:active-pill={activeCategory === 'all'}
@@ -318,11 +327,13 @@ onMount(() => {
           onclick={() => toggleGroup(group.id)}
         >
           <span>{group.label}</span>
-          <span class="muted">{enabledCount}/{group.sites.length} enabled</span>
+          <span class="muted">
+            {loading ? 'Checking access…' : `${enabledCount}/${group.sites.length} enabled`}
+          </span>
         </button>
         <button
           class="ghost small"
-          disabled={busy !== null || enabledCount === group.sites.length}
+          disabled={loading || busy !== null || enabledCount === group.sites.length}
           onclick={() =>
             enableCategory(
               group.id,
