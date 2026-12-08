@@ -359,7 +359,7 @@ export function createPageToast(doc: Document): PageToast {
     const status = statusLabel(opts.mode);
     eyebrowEl.textContent = opts.detail ? `${status} · ${opts.detail}` : status;
     titleEl.textContent = opts.title;
-    plateBadgeEl.textContent = opts.posterText ?? 'Film';
+    plateBadgeEl.textContent = opts.posterText ?? 'Media';
     const gradient =
       opts.tint?.posterGradient ?? 'linear-gradient(150deg, #333a5e 0%, #14161f 100%)';
     plateEl.setAttribute('style', `background:${gradient}`);

@@ -61,7 +61,7 @@ describe('readRoyalRoadState fixture', () => {
 
   it('reads the chapter number out of the fiction title when the heading lacks one', () => {
     const { document } = parseHTML(
-      '<title>The Quiet Kingdom - Chapter 89</title><h1>The Quiet Kingdom</h1><div class="chapter-content">Text</div>',
+      '<html><head><title>The Quiet Kingdom - Chapter 89</title></head><body><h1>The Quiet Kingdom</h1><div class="chapter-content">Text</div></body></html>',
     );
     const doc = document as unknown as DocumentLike;
     const state = readRoyalRoadState(
