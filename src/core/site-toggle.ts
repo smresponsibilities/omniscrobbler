@@ -94,7 +94,16 @@ export async function listGrantedSites(): Promise<GrantedSite[]> {
   const stamps = await lastReads();
   return [...new Set(scripts.filter((id) => origins.has(id)))]
     .sort()
-    .map((pattern) => ({ pattern, lastRead: stamps[pattern] }));
+    .map((pattern) => {
+      let lastRead = stamps[pattern];
+      for (const [observed, at] of Object.entries(stamps)) {
+        // Content scripts stamp concrete origins; catalog grants can be wildcard origins.
+        if (matchesSite(pattern, observed.replace(/\*$/, ''))) {
+          lastRead = lastRead === undefined ? at : Math.max(lastRead, at);
+        }
+      }
+      return { pattern, lastRead };
+    });
 }
 
 /** Stop injecting on this origin, then drop the host permission. */

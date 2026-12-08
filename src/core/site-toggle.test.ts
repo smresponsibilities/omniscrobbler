@@ -197,6 +197,18 @@ describe('listGrantedSites', () => {
     expect(sites.map((site) => site.pattern)).toEqual(['https://example.com/*']);
   });
 
+  it('shows the latest matching concrete origin activity for wildcard grants', async () => {
+    await enableSite('*://*.example.com/*');
+    await enableSite('https://other.com/*');
+    store.set('lastRead:https://www.example.com/*', 42_000);
+    store.set('lastRead:http://example.com/*', 43_000);
+    store.set('lastRead:https://example.com.evil.com/*', 99_000);
+    expect(await listGrantedSites()).toEqual([
+      { pattern: '*://*.example.com/*', lastRead: 43_000 },
+      { pattern: 'https://other.com/*', lastRead: undefined },
+    ]);
+  });
+
   it('attaches the connector-written last-read timestamp when one exists', async () => {
     const pattern = 'https://example.com/*';
     await enableSite(pattern);

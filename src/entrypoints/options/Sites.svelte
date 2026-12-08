@@ -67,7 +67,6 @@ function displayHost(pattern: string): string {
 async function refresh() {
   sites = await listGrantedSites();
   registered = sites.map((site) => site.pattern);
-  loading = false;
 }
 
 function siteEnabled(patterns: readonly string[]): boolean {
@@ -177,8 +176,14 @@ function clearGrantQuery() {
 onMount(() => {
   pendingGrant = buildGrantBannerPattern(typeof location !== 'undefined' ? location.search : '');
   void (async () => {
-    await reconcileSiteRegistrations();
-    await refresh();
+    try {
+      await reconcileSiteRegistrations();
+      await refresh();
+    } catch {
+      actionError = 'Unable to load site access. Reload this page to try again.';
+    } finally {
+      loading = false;
+    }
   })();
   // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
   const unsubscribe = onLocalChange(() => void refresh());
