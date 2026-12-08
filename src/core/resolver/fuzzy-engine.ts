@@ -323,6 +323,12 @@ export function createResolver(deps: ResolverDependencies): Resolver {
         graph.pins = graph.pins.filter((row) => keyOf(row.lookup) !== keyOf(lookup));
       });
     },
+    async clearMatches() {
+      await change((graph) => {
+        graph.pins = [];
+        graph.entries = [];
+      });
+    },
     exportPins() {
       return change((graph) =>
         graph.pins.slice().sort((a, b) => order(keyOf(a.lookup), keyOf(b.lookup))),

@@ -40,6 +40,7 @@ export interface Resolver {
   pin(pin: Pin): Promise<void>;
   unpin(lookup: Lookup): Promise<void>;
   exportPins(): Promise<readonly Pin[]>;
+  clearMatches(): Promise<void>;
   importPins(pins: readonly Pin[], missingOnly?: boolean): Promise<void>;
 }
 

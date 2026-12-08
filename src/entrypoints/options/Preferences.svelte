@@ -9,9 +9,12 @@ import Ai from './Ai.svelte';
 import Backup from './Backup.svelte';
 import Rules from './Rules.svelte';
 import EncryptedHistory from './EncryptedHistory.svelte';
+import SavedMatches from './SavedMatches.svelte';
 </script>
 
 <Rules />
+
+<SavedMatches />
 
 <details class="card ai-fold">
   <summary>AI tie-breaker</summary>
