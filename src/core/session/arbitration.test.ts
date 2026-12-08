@@ -52,6 +52,20 @@ describe('CS-109 arbitration', () => {
     ).toMatchObject({ primaryTab: 1, commit: false, reason: 'background' });
   });
 
+  it('suppresses concurrent duplicate source IDs without blocking a later separate watch', async () => {
+    const a = engine();
+    const canonicalKey = 'source:youtube:movie:abc';
+    const first = await a.observe(observation({ canonicalKey }));
+    const concurrent = await a.observe(
+      observation({ canonicalKey, tabId: 2, documentId: 'doc-2', observedAt: 101_000 }),
+    );
+    expect(concurrent.reason).toBe('background');
+    const later = await a.observe(
+      observation({ canonicalKey, tabId: 2, documentId: 'doc-2', observedAt: 140_000 }),
+    );
+    expect(later.occurrenceId).not.toBe(first.occurrenceId);
+  });
+
   it('does not allow an audible hover preview to steal a PiP primary', async () => {
     const a = engine();
     await a.observe(observation({ pip: true, focused: false }));

@@ -126,6 +126,16 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     expect(sendMessage).toHaveBeenCalledTimes(4);
   });
 
+  it('resumes a restored back-forward-cache page without double injection', () => {
+    const h = host();
+    h.start();
+    h.window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+    h.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    expect(read).toHaveBeenCalledTimes(2);
+    h.start();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it('stops timers and navigation callbacks when the page is unloaded', async () => {
     const h = host();
     h.start();

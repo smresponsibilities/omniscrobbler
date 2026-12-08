@@ -1,3 +1,4 @@
+import { sourceMediaKey } from './media-identity';
 import { browser } from 'wxt/browser';
 import { applicationLedger, usesLedger } from './ledger/runtime';
 import { get, set, update, withStorageLock } from './storage';
@@ -275,7 +276,6 @@ function observedPlayback(
   // Only plausible forward playback between adjacent active samples contributes.
   if (
     !previous.lastPaused &&
-    !state.paused &&
     elapsed > 0 &&
     elapsed <= 30 &&
     to > from &&
@@ -369,6 +369,7 @@ export function step(
     connectorId: state.connectorId,
     kind: state.kind,
     url: state.url,
+    rawTitle: state.rawTitle,
     ...(state.chapter !== undefined ? { chapter: state.chapter } : {}),
     bestProgress: Math.max(prior.bestProgress, state.progress),
     lastSeenAt: state.capturedAt,
@@ -433,7 +434,11 @@ function shouldScrobbleForReading(
 }
 
 function sameIdentity(session: TrackerSession, state: MediaState): boolean {
-  if (session.kind !== state.kind || session.rawTitle !== state.rawTitle) return false;
+  if (session.kind !== state.kind) return false;
+  const priorSource = sourceMediaKey(session);
+  const nextSource = sourceMediaKey(state);
+  if (priorSource || nextSource) return priorSource === nextSource;
+  if (session.rawTitle !== state.rawTitle) return false;
   if (state.kind === 'novel' || state.kind === 'manga') {
     return (
       session.connectorId === state.connectorId &&

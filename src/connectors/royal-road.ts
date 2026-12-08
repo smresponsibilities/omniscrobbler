@@ -45,7 +45,7 @@ function chapterFrom(doc: DocumentLike, rawTitle: string): number | undefined {
     const parsed = text ? parseChapter(text) : null;
     if (parsed?.chapter !== undefined) return parsed.chapter;
   }
-  return parseChapter(rawTitle)?.chapter;
+  return parseChapter(rawTitle)?.chapter ?? parseChapter(doc.title)?.chapter;
 }
 
 /** Pure read: generic reading title/kind with Royal Road's chapter number and scroll depth. */

@@ -1,3 +1,4 @@
+import { sourceMediaKey } from '../core/media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../core/ledger/runtime';
 import { createTriageEngine } from '../core/triage/engine';
 import { createInspector, validId } from '../core/triage/inspector';
@@ -176,7 +177,7 @@ export default defineBackground(() => {
             const outcome = await arbitration.observe({
               tabId,
               documentId,
-              canonicalKey: JSON.stringify([
+              canonicalKey: sourceMediaKey(state) ?? JSON.stringify([
                 new URL(state.url).origin,
                 state.connectorId,
                 state.kind,

@@ -1,3 +1,4 @@
+import { sourceMediaKey } from '../core/media-identity';
 import { browser } from 'wxt/browser';
 import { pickConnector, type DocumentLike } from '../connectors';
 import { pageGlobals } from '../connectors/cms-globals';
@@ -140,7 +141,7 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
 }
 
 function mediaItemKey(state: MediaState): string {
-  return [
+  return sourceMediaKey(state) ?? [
     state.connectorId,
     state.url,
     state.kind,
@@ -194,6 +195,7 @@ export default defineContentScript({
     const activeEventByKey = new Map<string, string>();
 
     let replayRequested = false;
+    let replayGeneration = 0;
     const onReplayClick = (event: MouseEvent) => {
       if (event.isTrusted && event.target instanceof HTMLVideoElement && event.target.ended) {
         replayRequested = true;
@@ -220,10 +222,14 @@ export default defineContentScript({
       connector,
       immediate: true,
       send: (state) => {
-        const key = mediaItemKey(state);
-        const readGeneration = generation;
         const explicitReplay = replayRequested && !state.paused && state.progress <= 0.1;
+        if (explicitReplay) {
+          replayGeneration++;
+          generation++;
+        }
         if (explicitReplay || state.progress > 0.1) replayRequested = false;
+        const key = JSON.stringify([mediaItemKey(state), replayGeneration]);
+        const readGeneration = generation;
         if (cancelledKeys.has(key)) return;
 
         const onCancel = (): boolean | Promise<boolean> => {
@@ -347,11 +353,21 @@ export default defineContentScript({
       stop();
       document.removeEventListener('click', onReplayClick, true);
       toast.hide();
-      window.removeEventListener('pagehide', teardown);
-      window.removeEventListener('unload', teardown);
+      window.removeEventListener('pageshow', resumeCachedPage);
+      window.removeEventListener('pagehide', onPageHide);
       delete hostGlobals[CONTENT_GUARD_KEY];
     };
-    window.addEventListener('pagehide', teardown);
-    window.addEventListener('unload', teardown);
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        toast.hide();
+        return;
+      }
+      teardown();
+    };
+    const resumeCachedPage = (event: PageTransitionEvent) => {
+      if (event.persisted) document.dispatchEvent(new Event('visibilitychange'));
+    };
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', resumeCachedPage);
   },
 });

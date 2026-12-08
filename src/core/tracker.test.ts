@@ -84,6 +84,21 @@ describe('tracker: scrobble decisions', () => {
     expect(generateOccurrenceId(10_000)).not.toBe(event?.id);
   });
 
+  it('records plausible final playback on pause before the next polling tick', async () => {
+    const first = beat({ progress: 0.7 });
+    const last = beat({ progress: 0.85, paused: true });
+    expect(step(step(undefined, first).session ?? undefined, last).event).not.toBeNull();
+  });
+
+  it('does not carry observed coverage between distinct same-title source videos', async () => {
+    const a = beat({ connectorId: 'youtube', url: 'https://youtube.com/watch?v=first' });
+    const b = beat({ connectorId: 'youtube', url: 'https://youtube.com/watch?v=second' });
+    const first = step(undefined, a);
+    const next = step(first.session ?? undefined, { ...b, progress: 0.85 });
+    expect(next.event).toBeNull();
+    expect(next.session?.watchedSeconds).toBe(0);
+  });
+
   it('scrobbles when the player reaches the end', async () => {
     const states = await run([beat({ progress: 0.79 }), beat({ progress: 1 })]);
     expect(states).toHaveLength(1);

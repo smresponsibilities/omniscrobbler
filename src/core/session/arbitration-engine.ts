@@ -101,6 +101,22 @@ export const createArbitration: ArbitrationImplementation['createArbitration'] =
         priority(input) < priority(primary.observation)
       )
         return reject('background');
+      // Two simultaneously active tabs of the same known source item are not two watches.
+      // Keep the existing owner during the lease; a later independent watch is still possible.
+      if (
+        input.canonicalKey.startsWith('source:') &&
+        !input.explicitReplay &&
+        data.sessions.some(
+          (row) =>
+            row.observation.tabId !== input.tabId &&
+            row.observation.canonicalKey === input.canonicalKey &&
+            row.observation.playing &&
+            input.observedAt >= row.observation.observedAt &&
+            input.observedAt - row.observation.observedAt <= LEASE,
+        )
+      ) {
+        return reject('background');
+      }
       if (input.playing) data.primaryTab = input.tabId;
       const same =
         prior &&
