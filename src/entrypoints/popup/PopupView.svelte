@@ -195,7 +195,13 @@ function rowMeta(event: ScrobbleEvent): string {
               </p>
               <h2 class="hy-title">{session.rawTitle}</h2>
               <p class="muted">
-                {session.scrobbled ? 'Recorded' : session.lastPaused ? 'Paused' : 'Tracking'}
+                {session.scrobbled
+                  ? 'Recorded'
+                  : Date.now() - session.lastSeenAt > 60_000
+                    ? 'Last detected'
+                    : session.lastPaused
+                      ? 'Paused'
+                      : 'Tracking'}
               </p>
               {#if stepAvailable}
                 <span class="hy-stepper tnum">

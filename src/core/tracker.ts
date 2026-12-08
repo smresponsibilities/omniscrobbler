@@ -130,7 +130,12 @@ export function selectSession(
   if (tabId === undefined) return recent[0];
   // A popup on a new or navigated tab must never show another tab's previous media.
   return recent.find(
-    ([, session]) => session.tabId === tabId && (url === undefined || session.url === url),
+    ([, session]) => {
+      if (session.tabId !== tabId) return false;
+      if (url === undefined || session.url === url) return true;
+      const source = sourceMediaKey(session);
+      return source !== undefined && source === sourceMediaKey({ ...session, url });
+    },
   );
 }
 
@@ -219,17 +224,13 @@ export async function trackHeartbeat(
     });
     const continuing = previous !== undefined && sameIdentity(previous, state);
     const occurrenceId =
-      previous && (continuing || next.event)
+      previous && continuing
         ? (previous.occurrenceId ?? generateOccurrenceId(previous.startedAt))
         : arbitration?.occurrenceId && arbitration.occurrenceId !== replayedOccurrence
           ? arbitration.occurrenceId
           : generateOccurrenceId(state.capturedAt);
     if (next.session) {
-      next.session.occurrenceId = continuing
-        ? occurrenceId
-        : next.event && previous
-          ? generateOccurrenceId(state.capturedAt)
-          : occurrenceId;
+      next.session.occurrenceId = occurrenceId;
       next.session.tabId = tabId;
     }
     if (usesLedger()) {
@@ -331,34 +332,7 @@ export function step(
     if (!durationValid) return { session: previous ?? null, event: null };
   }
 
-  // Forward chapter navigation completes the chapter that was left, not the new one.
-  // Start the new chapter independently even if the previous chapter was already recorded.
-  if (
-    isReading &&
-    previous &&
-    previous.kind === state.kind &&
-    previous.connectorId === state.connectorId &&
-    previous.rawTitle === state.rawTitle &&
-    previous.chapter !== undefined &&
-    state.chapter !== undefined &&
-    state.chapter > previous.chapter &&
-    !previous.scrobbled &&
-    previous.bestProgress >= 0.5 &&
-    !state.paused &&
-    !previous.lastPaused &&
-    (previous.readingDwellMs ?? 0) + activeReadingInterval(previous, state) >= 10_000
-  ) {
-    const session = state.paused || state.progress <= 0 ? null : freshSession(state);
-    const completed: MediaState = {
-      ...state,
-      url: previous.url,
-      chapter: previous.chapter,
-      progress: previous.bestProgress,
-      paused: false,
-    };
-    return { session, event: makeEvent(previous, completed) };
-  }
-
+  // Navigating away never supplies consumption evidence for the previous chapter.
   const continuing = previous !== undefined && sameIdentity(previous, state);
   // A session opens only on active playback; a paused or idle beat also closes out a
   // title change instead of opening the new identity half-watched.

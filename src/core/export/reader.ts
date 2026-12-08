@@ -1,4 +1,5 @@
 import type { MediaKind, ScrobbleEvent } from '../../types';
+import { eventDisplayTitle } from '../../ui/format';
 import { archivedReceiptRange } from '../ledger/backfill-records';
 import { readRequest, type LedgerDatabase } from '../ledger/database';
 import type { LedgerJob, LedgerReceipt } from '../ledger/ledger';
@@ -131,7 +132,7 @@ function project(
     id: safeText(event.id),
     createdAt: event.createdAt,
     kind: state.kind,
-    title: safeText(state.rawTitle),
+    title: safeText(eventDisplayTitle(event)),
     url: safeUrl(state.url),
     creator: typeof state.creator === 'string' ? safeText(state.creator) : undefined,
     season: finitePositive(state.season),

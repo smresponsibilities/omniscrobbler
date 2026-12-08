@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import { get, update } from '../storage';
+import { sourceMediaKey } from '../media-identity';
 import type { MediaState, ResolvedMedia } from '../../types';
 
 export const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -22,7 +23,15 @@ function prefix(state: MediaState): string {
 }
 
 export function resolutionKey(state: MediaState): string {
-  return prefix(state) + encodeURIComponent(state.connectorId);
+  const source = sourceMediaKey(state);
+  if (source) return 'v2:' + encodeURIComponent(source);
+  let origin = '';
+  try {
+    origin = new URL(state.url).origin;
+  } catch {
+    // Legacy records can lack a URL.
+  }
+  return prefix(state) + encodeURIComponent(state.connectorId + (origin ? '@' + origin : ''));
 }
 
 export function decisionKey(type: 'alias' | 'not-media', state: MediaState): string {
@@ -32,7 +41,7 @@ export function decisionKey(type: 'alias' | 'not-media', state: MediaState): str
 export async function isNotMedia(state: MediaState): Promise<boolean> {
   return Boolean(
     (await get(decisionKey('not-media', state))) ??
-    (await get(`not-media:${normalizedTitle(state.rawTitle)}`)),
+    (!sourceMediaKey(state) && (await get(`not-media:${normalizedTitle(state.rawTitle)}`))),
   );
 }
 
@@ -85,7 +94,9 @@ export async function invalidateResolution(state: MediaState): Promise<void> {
   await update('resolveCache', (raw) => {
     const cache = (raw as Cache | undefined) ?? {};
     return Object.fromEntries(
-      Object.entries(cache).filter(([key]) => !key.startsWith(prefix(state))),
+      Object.entries(cache).filter(
+        ([key]) => key !== resolutionKey(state) && !key.startsWith(prefix(state)),
+      ),
     );
   });
   // Old unversioned entries are never read: remove the matching legacy key lazily.

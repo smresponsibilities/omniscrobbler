@@ -1,5 +1,6 @@
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../ledger/runtime';
 import { get, update } from '../storage';
+import { sourceMediaKey } from '../media-identity';
 import { capHistory } from '../history';
 import { isCancelledEvent, withQueueState } from '../queue';
 import { hasDataConsent } from '../data-consent';
@@ -85,7 +86,7 @@ export async function resolveEvent(
   const scoped = (await get(decisionKey('alias', state))) as ResolvedMedia | undefined;
   const legacy = (await get(`alias:${normalizedTitle(state.rawTitle)}`)) as
     ResolvedMedia | undefined;
-  const alias = scoped ?? legacy;
+  const alias = scoped ?? (sourceMediaKey(state) ? undefined : legacy);
   const userChoice =
     alias?.kind === state.kind &&
     (state.year === undefined || alias.year === undefined || alias.year === state.year)

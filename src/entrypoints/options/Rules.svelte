@@ -273,8 +273,9 @@ onMount(() => {
 <section class="card">
   <h2>Scrobble thresholds</h2>
   <p class="muted">
-    Control when watching and reading trigger a scrobble. Defaults: 80% video progress, 60s minimum
-    duration, 90% scroll depth with 30s dwell time.
+    Tracking begins when a player or reader is detected. These settings control when it is
+    recorded as watched or read, including delivery to connected services. Navigating to the next
+    chapter alone does not complete the previous one.
   </p>
 
   <div class="form">

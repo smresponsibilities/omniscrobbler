@@ -1,4 +1,5 @@
 import { readRequest } from '../ledger/database';
+import { sourceMediaKey } from '../media-identity';
 import type { MediaState, ResolvedMedia } from '../../types';
 import type {
   Candidate,
@@ -108,7 +109,7 @@ export function keyOf(lookup: Lookup): string {
 export function lookupFor(state: MediaState, title = state.rawTitle): Lookup {
   let site = state.connectorId;
   try {
-    site = new URL(state.url).origin;
+    site = sourceMediaKey(state) ?? new URL(state.url).origin;
   } catch {
     // Historical fixtures can lack a URL.
   }

@@ -237,13 +237,12 @@ describe('tracker: reading scrobble decisions', () => {
     expect(states.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('scrobbles on chapter change for same title', async () => {
+  it('does not complete a partially read chapter merely by navigating forward', async () => {
     const states1 = await run([
       readingBeat({ chapter: 1, rawTitle: 'Series Title', progress: 0.6 }),
       readingBeat({ chapter: 2, rawTitle: 'Series Title' }),
     ]);
-    expect(states1).toHaveLength(1);
-    expect(states1[0]).toMatchObject({ chapter: 1, progress: 0.6 });
+    expect(states1).toHaveLength(0);
   });
 
   it('records each completed chapter once in a continuous reading session', async () => {
@@ -257,14 +256,16 @@ describe('tracker: reading scrobble decisions', () => {
 
   it('records the chapter just left, including its URL and progress', async () => {
     const states = await run([
-      readingBeat({ chapter: 1, url: 'https://reader.example.com/1', progress: 0.7 }),
+      ...[0.2, 0.5, 0.8, 0.95].map((progress) =>
+        readingBeat({ chapter: 1, url: 'https://reader.example.com/1', progress }),
+      ),
       readingBeat({ chapter: 2, url: 'https://reader.example.com/2', progress: 0 }),
       ...[0.2, 0.5, 0.8, 1].map((progress) =>
         readingBeat({ chapter: 2, url: 'https://reader.example.com/2', progress }),
       ),
     ]);
     expect(states.map((state) => [state.chapter, state.url, state.progress])).toEqual([
-      [1, 'https://reader.example.com/1', 0.7],
+      [1, 'https://reader.example.com/1', 0.95],
       [2, 'https://reader.example.com/2', 1],
     ]);
   });
@@ -291,7 +292,7 @@ describe('tracker: reading scrobble decisions', () => {
   it('chapter 12.5 survives the whole path', async () => {
     await trackHeartbeat(readingBeat({ chapter: 12, rawTitle: 'Series Title', progress: 0.6 }));
     const states = await run([readingBeat({ chapter: 12.5, rawTitle: 'Series Title' })]);
-    expect(states[0]?.chapter).toBe(12);
+    expect(states).toHaveLength(0);
     const fractional = await run([
       ...[0.4, 0.7, 1].map((progress) =>
         readingBeat({ chapter: 12.5, rawTitle: 'Series Title', progress }),
@@ -426,6 +427,12 @@ describe('DEF-028 active-tab session selection', () => {
     expect(selectSession({ a, b }, 13)).toBeUndefined();
     expect(selectSession({ a, b }, 11, 'https://a.example/watch')).toEqual(['a', a]);
     expect(selectSession({ a, b }, 11, 'https://a.example/list')).toBeUndefined();
+    const youtube = { ...a, connectorId: 'youtube', url: 'https://youtube.com/watch?v=abc' };
+    expect(selectSession({ youtube }, 11, 'https://youtube.com/watch?v=abc&t=4')).toEqual([
+      'youtube',
+      youtube,
+    ]);
+    expect(selectSession({ youtube }, 11, 'https://youtube.com/watch?v=other')).toBeUndefined();
   });
 });
 
