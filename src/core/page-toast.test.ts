@@ -69,9 +69,11 @@ describe('createPageToast', () => {
     input.value = 'Corrected';
     const SubmitEvent = doc.defaultView?.Event ?? Event;
     root.querySelector('form')?.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
-    await vi.waitFor(() => expect(onReviewTitle).toHaveBeenCalledWith('Corrected'));
-    expect(root.textContent).toContain('Title saved for review');
-    expect(root.querySelector('.title')?.textContent).toBe('Corrected');
+    await vi.waitFor(() => {
+      expect(onReviewTitle).toHaveBeenCalledWith('Corrected');
+      expect(root.querySelector('.eyebrow')?.textContent).toBe('Title saved for review');
+      expect(root.querySelector('.title')?.textContent).toBe('Corrected');
+    });
     toast.hide();
   });
 
