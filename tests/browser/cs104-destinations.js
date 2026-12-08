@@ -28,7 +28,11 @@ async (mode, origin) => {
           username: 'fixture',
           userkey: 'a'.repeat(32),
           documentMappings: {
-            [origin + '/deliver']: { digest: 'b'.repeat(32), positions: { 'chapter:1': '1' } },
+            [origin + '/deliver']: {
+              digest: 'b'.repeat(32),
+              positions: { 'chapter:1': '1' },
+              percentages: { 'chapter:1': 0.12 },
+            },
           },
         },
         ryot: { url: origin + '/backend/graphql', token: 'fixture-token', userId: 'fixture-user' },
