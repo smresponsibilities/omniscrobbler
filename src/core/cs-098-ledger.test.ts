@@ -303,6 +303,24 @@ describe('CS-098 ledger behavioral contract', () => {
     },
   );
 
+  it('does not create a start or replace the active ID when a short ad interrupts playback', async () => {
+    const state = { ...event('Main feature').state, duration: 100, progress: 0 };
+    const started = await trackHeartbeat(state, 33);
+    expect(started?.startedOnly).toBe(true);
+    expect(
+      await trackHeartbeat(
+        { ...state, rawTitle: 'Advertisement', duration: 8, capturedAt: NOW + 1000 },
+        33,
+      ),
+    ).toBeNull();
+    expect(await rows('events')).toEqual([
+      expect.objectContaining({ id: started?.id, startedOnly: true, state }),
+    ]);
+    expect(await rows('sessions')).toEqual([
+      expect.objectContaining({ occurrenceId: started?.id, rawTitle: state.rawTitle }),
+    ]);
+  });
+
   it('cancels an incomplete occurrence without sending or resurrecting it', async () => {
     const state = { ...event('Cancelled start').state, duration: 100, progress: 0 };
     const started = await trackHeartbeat(state, 33);

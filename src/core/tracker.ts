@@ -221,6 +221,9 @@ export async function trackHeartbeat(
         (state.duration === undefined || state.duration < thresholds.minDurationSeconds),
       thresholdMet: Boolean(next.event || next.session?.scrobbled),
     });
+    // step returns the original object for rejected samples (ads, invalid duration,
+    // malformed progress). Never reassign its occurrence ID or manufacture a start.
+    if (next.session && next.session === previous) return;
     const continuing = previous !== undefined && sameIdentity(previous, state);
     const occurrenceId =
       previous && continuing
