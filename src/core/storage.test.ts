@@ -119,7 +119,7 @@ describe('storage wrapper', () => {
     const rejected = expect(failed).rejects.toThrow('QUOTA_BYTES exceeded');
     const recovered = update('settings', (current) => {
       expect(current).toEqual(original);
-      return { ...current, notificationMode: 'completion-only' };
+      return { ...current, notificationMode: 'completion-only' as const };
     });
     await rejected;
     await recovered;
