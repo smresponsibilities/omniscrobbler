@@ -14,6 +14,9 @@ describe('site policies', () => {
     expect(policyFor('https://example.com:8443', [rule])).toBeUndefined();
     expect(allowedCandidates(event, backends, [rule])).toEqual([]);
   });
+  it('never automatically routes custom connector records to any backend', () => {
+    expect(allowedCandidates({ ...event, state: { ...event.state, connectorId: 'custom-video' } }, backends, [])).toEqual([]);
+  });
   it('intersects configured routing with frozen intent', () => {
     const rule = { origin: 'https://example.com', destinations: ['trakt'] };
     expect(allowedCandidates(event, backends, [rule])).toEqual([{ id: 'trakt' }]);

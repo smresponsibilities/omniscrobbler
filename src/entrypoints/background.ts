@@ -273,6 +273,7 @@ export default defineBackground(() => {
           canCapture: async () =>
             (tabId === undefined || documents.get(tabId) === documentId) &&
             (await isTrackingAllowed(state.url)) &&
+            ((state.connectorId === 'custom-video') === !!matchingCustomRule(state.url, await loadCustomRules())) &&
             (!musicOrigin(state.url) || (await get('settings'))?.musicCapture === true) &&
             (tabId === undefined || documents.get(tabId) === documentId),
           onDecision: (value) => {

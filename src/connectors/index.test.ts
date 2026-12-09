@@ -230,7 +230,8 @@ const UNREACHABLE = ['mangastream'];
  * Listing them keeps the accounting above honest; a new file is either a connector that must be
  * selectable or an entry here saying why it is not.
  */
-const SUPPORT = ['cms-globals'];
+// youtube-music is called by the YouTube connector for the reserved music origin.
+const SUPPORT = ['cms-globals', 'youtube-music'];
 
 /** A page whose only signal is its own metadata: schema.org `Book` JSON-LD, or `og:type=books.book`. */
 function bookPage(): DocumentLike {
