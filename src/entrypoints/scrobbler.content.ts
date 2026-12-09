@@ -503,7 +503,7 @@ export default defineContentScript({
             readerWake = setTimeout(() => {
               readerWake = undefined;
               const ready =
-                /^\/chapter\//.test(location.pathname) &&
+                location.pathname.startsWith('/chapter/') &&
                 !!document.querySelector('.md--reader-header .reader--header-manga') &&
                 !!document.querySelector('.md--reader-header .reader--meta.chapter') &&
                 !!document.querySelector('.md--reader-pages .md--page img[src]');
