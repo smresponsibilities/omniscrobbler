@@ -32,7 +32,12 @@ async function runUi(app, verifyServedBuild) {
       await action();
       results.push({ name, status: 'PASS', durationMs: Date.now() - started });
     } catch (error) {
-      results.push({ name, status: 'FAIL', error: String(error), durationMs: Date.now() - started });
+      results.push({
+        name,
+        status: 'FAIL',
+        error: String(error),
+        durationMs: Date.now() - started,
+      });
       await page.screenshot({ path: path.join(evidence, name + '-failure.png') }).catch(() => {});
     }
     console.log(results.at(-1));
@@ -87,7 +92,9 @@ async function runUi(app, verifyServedBuild) {
   async function go(id, label, heading) {
     await page.goto(opts + '#' + id);
     await page.getByRole('heading', { name: heading, exact: true }).waitFor();
-    const active = page.getByRole('navigation', { name: 'Settings sections' }).locator('[aria-current="page"]');
+    const active = page
+      .getByRole('navigation', { name: 'Settings sections' })
+      .locator('[aria-current="page"]');
     assert.equal(await active.count(), 1);
     assert.equal((await active.textContent()).trim(), label);
   }
@@ -109,7 +116,9 @@ async function runUi(app, verifyServedBuild) {
         await check(name, async () => {
           await go(id, label, heading);
           if (id === 'sites')
-            await page.getByText('Loading site access…', { exact: true }).waitFor({ state: 'hidden' });
+            await page
+              .getByText('Loading site access…', { exact: true })
+              .waitFor({ state: 'hidden' });
           await screen(name, true);
         });
       }
@@ -120,7 +129,10 @@ async function runUi(app, verifyServedBuild) {
       await page.reload();
       await page.getByRole('heading', { name: 'Tracked sites', exact: true }).waitFor();
       await page.keyboard.press('Tab');
-      assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Skip to settings content');
+      assert.equal(
+        await page.evaluate(() => document.activeElement.textContent.trim()),
+        'Skip to settings content',
+      );
       await page.keyboard.press('Enter');
       assert.equal(await page.evaluate(() => document.activeElement.id), 'settings-content');
       const nav = page.getByRole('navigation', { name: 'Settings sections' });
@@ -287,7 +299,11 @@ async function runUi(app, verifyServedBuild) {
     await app.ctx.tracing.stop({ path: path.join(evidence, 'ui-trace.zip') });
     await page.close();
   }
-  assert.equal(results.filter((result) => result.status === 'FAIL').length, 0, 'UI failures: see evidence');
+  assert.equal(
+    results.filter((result) => result.status === 'FAIL').length,
+    0,
+    'UI failures: see evidence',
+  );
 }
 
 module.exports = { runUi };

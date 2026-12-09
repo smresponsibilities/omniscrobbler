@@ -131,7 +131,9 @@ function doctor(target, profile) {
   if (!existsSync(join(root, 'node_modules'))) blockers.push('Run pnpm install --frozen-lockfile.');
   if (memory < 1.25) {
     if (process.env.GITHUB_ACTIONS === 'true' && platform() === 'darwin' && gib(totalmem()) >= 6)
-      warnings.push('Hosted macOS free memory excludes reclaimable cache; build remains a hard gate.');
+      warnings.push(
+        'Hosted macOS free memory excludes reclaimable cache; build remains a hard gate.',
+      );
     else blockers.push('Free at least 1.25 GiB RAM before a build or browser test.');
   }
   if (freeDisk < 2) blockers.push('Free at least 2 GiB disk space.');
