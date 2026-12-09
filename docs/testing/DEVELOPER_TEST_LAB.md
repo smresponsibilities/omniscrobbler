@@ -154,3 +154,11 @@ Assumption inversion: a previously successful save can be followed by an invalid
 ### Learning course isolation
 
 The selected course and form values were mutable while a storage lock was being acquired. All learning mutations now capture the course ID when the action begins, and form submissions capture their input strings before awaiting storage. Switching courses invalidates pending playlist reads and clears course-specific drafts; the course panel is keyed so its file input and disclosure state are also reset. Manually editing a links draft invalidates any outstanding CSV preview. The UI regression submits a mixed valid/invalid batch (atomic rejection), then duplicate video aliases (one lesson), switches courses, checks that drafts do not leak, and returns to verify the first course retains its lessons. A new hosted run is required to certify this test.
+
+### Blocklist write rejection and recovery
+
+The blocklist editor previously left its last success message visible when a later write rejected, and could submit empty defaults before the initial read completed. It now gates editing on a successful initial load, disables duplicate submissions during persistence, clears old success, retains the rejected draft, and announces failure. Reload is required after an initial read failure.
+
+The installed-extension case `blocklist-save-failure-recovery` rejects the settings Web Lock in the isolated browser page, verifies unchanged stored settings and retained input, restores the native method, and verifies successful retry and reload. This is injected lock failure, not real quota exhaustion. The storage wrapper regression separately injects a quota rejection before mutation and verifies that a queued write observes the committed value and can recover. Neither test requires a production fault-injection API. Chromium hosted execution and the pinned repository checks are required before claiming certification.
+
+Storage failure contract: https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/set

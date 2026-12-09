@@ -29,6 +29,9 @@ let saved = $state('');
 let blockedTitles = $state('');
 let blockedSites = $state('');
 let blockedSaved = $state('');
+let blockedError = $state('');
+let blockedReady = $state(false);
+let blockedSaving = $state(false);
 
 // The preview runs the same cleanTitle chain the resolver uses, draft included.
 let preview = $state(previewRules('', [], { name: '', source: '' }));
@@ -78,14 +81,29 @@ function move(name: string, direction: number) {
 }
 
 async function loadBlocklist() {
-  const list = await blocklist();
-  blockedTitles = formatList(list.titles);
-  blockedSites = formatList(list.sites);
+  try {
+    const list = await blocklist();
+    blockedTitles = formatList(list.titles);
+    blockedSites = formatList(list.sites);
+    blockedReady = true;
+  } catch {
+    blockedError = 'Could not load the blocklist. Reload this page before editing.';
+  }
 }
 
 async function saveBlocklist() {
-  await persistBlocklist({ titles: parseList(blockedTitles), sites: parseList(blockedSites) });
-  blockedSaved = 'Saved. Blocked pages are never recorded, not even locally.';
+  if (!blockedReady || blockedSaving) return;
+  blockedSaving = true;
+  blockedSaved = '';
+  blockedError = '';
+  try {
+    await persistBlocklist({ titles: parseList(blockedTitles), sites: parseList(blockedSites) });
+    blockedSaved = 'Saved. Blocked pages are never recorded, not even locally.';
+  } catch {
+    blockedError = 'Could not save the blocklist. Your changes have not been saved. Try again.';
+  } finally {
+    blockedSaving = false;
+  }
 }
 
 import {
@@ -262,15 +280,28 @@ onMount(() => {
   <div class="form">
     <label class="field">
       Titles (one per line)
-      <textarea rows="4" placeholder="Trailer" bind:value={blockedTitles}></textarea>
+      <textarea
+        rows="4"
+        placeholder="Trailer"
+        bind:value={blockedTitles}
+        disabled={!blockedReady || blockedSaving}></textarea>
     </label>
     <label class="field">
       Sites (one per line)
-      <textarea rows="4" placeholder="twitch.tv" bind:value={blockedSites}></textarea>
+      <textarea
+        rows="4"
+        placeholder="twitch.tv"
+        bind:value={blockedSites}
+        disabled={!blockedReady || blockedSaving}></textarea>
     </label>
   </div>
 
-  <button class="primary" onclick={saveBlocklist}>Save blocklist</button>
+  <button class="primary" disabled={!blockedReady || blockedSaving} onclick={saveBlocklist}>
+    Save blocklist
+  </button>
+  {#if blockedError}
+    <p class="error" role="alert">{blockedError}</p>
+  {/if}
   {#if blockedSaved}
     <p class="alert" role="status">{blockedSaved}</p>
   {/if}

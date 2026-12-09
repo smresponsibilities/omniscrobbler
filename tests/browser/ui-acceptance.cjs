@@ -463,6 +463,67 @@ async function runUi(app, verifyServedBuild) {
       await page.getByText('Cleanup rules', { exact: true }).click();
       assert.equal(await page.getByRole('button', { name: 'Delete CI invalid rule' }).count(), 0);
     });
+    await check('blocklist-save-failure-recovery', async () => {
+      await go(...tabs[7]);
+      const panel = page.locator('details').filter({
+        has: page.getByRole('heading', { name: 'Blocked titles and sites', exact: true }),
+      });
+      await panel.locator('summary').click();
+      const titles = panel.getByLabel('Titles (one per line)');
+      const sites = panel.getByLabel('Sites (one per line)');
+      const save = panel.getByRole('button', { name: 'Save blocklist' });
+      await titles.fill('CI blocked title');
+      await sites.fill('blocked.example');
+      await save.click();
+      await panel.getByRole('status').waitFor();
+      const stored = await page.evaluate(
+        async () => (await chrome.storage.local.get('settings')).settings,
+      );
+      assert.deepEqual(stored.blocklist, {
+        titles: ['CI blocked title'],
+        sites: ['blocked.example'],
+      });
+      await titles.fill('CI rejected title');
+      // Inject a rejected lock acquisition in this disposable extension page only.
+      await page.evaluate(() => {
+        const locks = navigator.locks;
+        const request = locks.request.bind(locks);
+        if (Object.hasOwn(locks, 'request')) throw new Error('Unexpected own request method');
+        Object.defineProperty(locks, 'request', {
+          configurable: true,
+          value: (name, ...args) =>
+            name === 'omni:storage:settings'
+              ? Promise.reject(new Error('CI simulated storage lock failure'))
+              : request(name, ...args),
+        });
+      });
+      try {
+        await save.click();
+        await panel.getByRole('alert').waitFor();
+        assert.equal(await panel.getByRole('status').count(), 0);
+        assert.equal(await titles.inputValue(), 'CI rejected title');
+        assert.deepEqual(
+          await page.evaluate(async () => (await chrome.storage.local.get('settings')).settings),
+          stored,
+        );
+        await screen('blocklist-write-rejected', true);
+      } finally {
+        await page.evaluate(() => delete navigator.locks.request);
+      }
+      await save.click();
+      await panel.getByRole('status').waitFor();
+      assert.equal(await panel.getByRole('alert').count(), 0);
+      await page.reload();
+      await panel.locator('summary').click();
+      await page.waitForFunction(() => {
+        const input = Array.from(document.querySelectorAll('textarea')).find((element) =>
+          element.labels?.[0]?.textContent.includes('Titles (one per line)'),
+        );
+        return input?.value === 'CI rejected title';
+      });
+      assert.equal(await sites.inputValue(), 'blocked.example');
+      await screen('blocklist-recovered', true);
+    });
     await check('thresholds-save-reject-recover', async () => {
       await go(...tabs[7]);
       const panel = page.locator('details').filter({
