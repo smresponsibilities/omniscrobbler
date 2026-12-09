@@ -76,6 +76,7 @@ History filters combine title, date, media type, source hostname or connector, a
 status across the full ledger, not just the current page.
 Preferences supports explicit episode-range mappings scoped to an exact hostname, raw title and
 source season. The observed episode is retained; rules never rewrite existing receipts.
+The popup and options support system, light and dark appearance preferences.
 
 ## Install from source
 

@@ -14,6 +14,9 @@ import Rules from './Rules.svelte';
 import EncryptedHistory from './EncryptedHistory.svelte';
 import SavedMatches from './SavedMatches.svelte';
 import EpisodeRules from './EpisodeRules.svelte';
+import { themeMode, type ThemeMode } from '../../ui/appearance';
+
+let appearance = $state<ThemeMode>('system');
 
 let notificationMode = $state<NotificationMode>('all');
 let loading = $state(true);
@@ -22,7 +25,9 @@ let notice = $state('');
 
 onMount(async () => {
   try {
-    notificationMode = notificationModeFromSettings(await get('settings'));
+    const settings = await get('settings');
+    notificationMode = notificationModeFromSettings(settings);
+    appearance = themeMode(settings);
   } catch {
     notice = 'Could not load notification preferences.';
   } finally {
@@ -34,8 +39,8 @@ async function saveNotifications() {
   saving = true;
   notice = '';
   try {
-    await update('settings', (current) => ({ ...current, notificationMode }));
-    notice = 'Saved. Applies to new notifications in open tabs.';
+    await update('settings', (current) => ({ ...current, notificationMode, themeMode: appearance }));
+    notice = 'Saved. Appearance and new notification preferences updated.';
   } catch {
     notice = 'Could not save notification preferences. Try again.';
   } finally {
@@ -45,7 +50,15 @@ async function saveNotifications() {
 </script>
 
 <section class="card">
-  <h2>Page notifications</h2>
+  <h2>Appearance and page notifications</h2>
+  <label class="field">
+    Extension theme
+    <select bind:value={appearance} disabled={loading || saving}>
+      <option value="system">Follow system</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </label>
   <p class="muted">
     Choose which notices appear on the page. Tracking and connected-service delivery are unchanged.
   </p>
@@ -58,7 +71,7 @@ async function saveNotifications() {
   </label>
   <p class="muted">Completion notices retain the cancellation window in both modes.</p>
   <button class="primary" disabled={loading || saving} onclick={saveNotifications}>
-    Save notifications
+    Save preferences
   </button>
   {#if notice}<p role="status">{notice}</p>{/if}
 </section>

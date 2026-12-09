@@ -232,17 +232,20 @@ export function createPageToast(doc: Document): PageToast {
   }
 
   function ensureMounted(): boolean {
-    if (host && rootContainer) return true;
-    const parent = doc.body ?? doc.documentElement;
+    const fullscreen = doc.fullscreenElement;
+    const container = fullscreen && !['VIDEO', 'IFRAME', 'CANVAS'].includes(fullscreen.tagName);
+    const parent = (container ? fullscreen : undefined) ?? doc.body ?? doc.documentElement;
     if (!parent) return false;
+    if (host && rootContainer) {
+      if (host.parentElement !== parent) parent.appendChild(host);
+      return true;
+    }
 
     const existing = doc.getElementById(HOST_ID);
     host = existing ?? doc.createElement('div');
     host.id = HOST_ID;
     host.setAttribute('data-visible', 'false');
-    if (!existing) {
-      parent.appendChild(host);
-    }
+    if (host.parentElement !== parent) parent.appendChild(host);
 
     if (host.shadowRoot) {
       rootContainer = host.shadowRoot;
