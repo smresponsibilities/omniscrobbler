@@ -3,6 +3,7 @@ import { onMount } from 'svelte';
 import MusicImport from './MusicImport.svelte';
 import GameImport from './GameImport.svelte';
 import GameSessions from './GameSessions.svelte';
+import NativeMediaImport from './NativeMediaImport.svelte';
 import MusicCapture from './MusicCapture.svelte';
 import LongformActivity from './LongformActivity.svelte';
 import PdfBookmarks from './PdfBookmarks.svelte';
@@ -412,6 +413,7 @@ function download(format: 'json' | 'jsonl') {
 <MusicImport />
 <GameImport />
 <GameSessions />
+<NativeMediaImport />
 
 <style>
 p,
