@@ -22,3 +22,7 @@ Remaining: paged and long-strip native acceptance, multi-tab release versus cano
 ## Verification
 
 New pure and simulated-runtime regressions exercise production connector methods, not inserted ledger events. They are not live site acceptance. CI, browser fixture journeys and real-site native testing must certify this branch before any merge.
+
+## Source identity hardening
+
+MangaDex source keys now require a correctly structured UUID instead of any 36-character hexadecimal/hyphen string. Credential-bearing and non-HTTP(S) URLs cannot produce source keys. Webtoons title and episode IDs are single, positive decimal parameters; leading-zero aliases normalize to the same key, while conflicting/repeated parameters and zero IDs have no stable key. This reduces alias-based duplicate capture without claiming different MangaDex translation releases are the same occurrence. No provider writes or chapter-number inference were introduced. See the MangaDex API schema linked above and https://api.sh/docs/webtoon-episode for examples of title/episode viewer parameters.

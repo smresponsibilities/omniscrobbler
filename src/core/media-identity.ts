@@ -2,6 +2,13 @@ import type { MediaState, TrackerSession } from '../types';
 
 type SourceMedia = Pick<MediaState | TrackerSession, 'connectorId' | 'url' | 'kind'>;
 
+function positiveDecimalId(params: URLSearchParams, name: string): string | undefined {
+  const values = params.getAll(name);
+  if (values.length !== 1 || !/^\d{1,20}$/.test(values[0]!)) return undefined;
+  const normalized = values[0]!.replace(/^0+/, '');
+  return normalized || undefined;
+}
+
 /** Known source IDs are stronger than mutable display titles or reader page counters. */
 export function sourceMediaKey(state: SourceMedia): string | undefined {
   let url: URL;
@@ -10,6 +17,8 @@ export function sourceMediaKey(state: SourceMedia): string | undefined {
   } catch {
     return undefined;
   }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+    return undefined;
   const host = url.hostname.toLowerCase();
   const on = (domain: string) => host === domain || host.endsWith('.' + domain);
   let id: string | null | undefined;
@@ -27,16 +36,15 @@ export function sourceMediaKey(state: SourceMedia): string | undefined {
       break;
     case 'mangadex':
       if (on('mangadex.org')) {
-        id = /^\/chapter\/([0-9a-f-]{36})(?:\/|$)/i.exec(url.pathname)?.[1]?.toLowerCase();
+        id = /^\/chapter\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i
+          .exec(url.pathname)?.[1]?.toLowerCase();
       }
       break;
     case 'webtoons':
       if (on('webtoons.com') && /\/viewer\/?$/.test(url.pathname)) {
-        const series = url.searchParams.get('title_no');
-        const episode = url.searchParams.get('episode_no');
-        if (series && episode && /^\d+$/.test(series) && /^\d+$/.test(episode)) {
-          id = series + ':' + episode;
-        }
+        const series = positiveDecimalId(url.searchParams, 'title_no');
+        const episode = positiveDecimalId(url.searchParams, 'episode_no');
+        if (series && episode) id = series + ':' + episode;
       }
       break;
     case 'netflix':
