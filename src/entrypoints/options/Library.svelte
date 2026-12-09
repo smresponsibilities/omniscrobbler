@@ -345,7 +345,7 @@ onMount(() => {
       >
       <label>
         Collection
-        <select bind:value={tagFilter} onchange={() => (page = 0)}>
+        <select aria-label="Collection" bind:value={tagFilter} onchange={() => (page = 0)}>
           <option value="">All collections</option>
           {#each tags as tag (tag)}
             <option value={tag}>{tag}</option>

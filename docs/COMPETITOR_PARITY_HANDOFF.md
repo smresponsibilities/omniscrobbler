@@ -14,6 +14,12 @@ a claim that all 183 catalog rows work in production.
   Vimeo/Twitch VOD resume links, explicit AniList next-airing lookup, digest notifications.
   These are implementations, not live-site certification.
 
+The diagnostic run at `29c6644b` passed 2,045 tests, 110 files and zero Svelte warnings/errors;
+Firefox fixture passed. Release audit rejected the new optional notification permission, and
+Chromium timed out locating the collection filter. `94297944` corrects the permission/disclosure
+contract and restores CI; the subsequent commit adds explicit select labels. Both fixes still
+require exact-head verification.
+
 ## Local agent: first run
 
 Use a clean worktree of the latest PR head, not master, and a fresh disposable browser profile.

@@ -1,0 +1,96 @@
+# Plan reconciliation — 2026-12-09
+
+## Decision
+
+Do not confuse the earlier P0/P1/P2 competitor UI backlog with the full R0–R4 category roadmap.
+The latter also contains learning, spoken audio, articles, PDFs and music, followed by optional
+desktop and broader interoperability. Finish release reliability and daily-use parity before
+advertising any of those categories. This is a source-level reconciliation, not a new live audit.
+
+## Evidence and current gates
+
+- PRs #35–#43 are closed and merged: CS-104, 105, 109, 106, 108, 107, 110 and SBOM fixes.
+  The historical ticket entries still say draft/open in places; their detailed results are
+  retained as historical evidence, not the current PR status. Do not redo these tickets.
+- PR #44 remains draft, unmerged. At `29c6644b`, diagnostic CI passed 2,045 tests (110 files),
+  zero Svelte errors/warnings, both builds, and the Trakt probe; Firefox passed. Chromium failed
+  at the collection-filter locator; the release audit rejected optional notification permission.
+- `94297944` applies the exact formatter patch, restores CI, and changes the strict manifest
+  contract to exactly one optional API permission (notifications), with disclosure tests.
+  Explicit control labels address the Chromium locator failure. Certification remains pending.
+- Last fully green checkpoint for all four workflows: `8ff9c64c` (2,028 tests). Do not label the
+  later commit fully certified until its own four workflows pass.
+- Manual E4 remains: representative dated live-site playback/reading, native permission/consent
+  prompts, real provider acceptance, real process-kill scratch recovery, AMO identity/reviewer
+  disclosure and owner-authorized store policy/preflight. See COMPETITOR_PARITY_HANDOFF.md.
+- No store publishing, signing, tag, owner credential use or actual provider write is authorized
+  by fixture results. No claim of 183 live verified sites.
+
+## R0: release blockers and correctness
+
+| Work | Status | Acceptance |
+| --- | --- | --- |
+| IndexedDB ledger, stable occurrence/outbox, retries and uncertainty | Merged | Preserve existing tests and receipts; run real restart and offline flows |
+| Portable backup, scratch cleanup, multipart restore, migration preview | Merged | Real OS termination and large-profile recovery still manual |
+| Resolver graph, offline cache, arbitration, extractor canary | Merged | Actual live selector quality, cache benchmarks and scheduled canary remain |
+| Capture/reading safety, short and live YouTube | PR #44 | Actual ad, route, short/live, rewatch, chapter and multi-tab checks |
+| Optional notifications permission, disclosures and reproducible bundles | PR #44 | Exact-head release audit plus native permission tests |
+| Retention and quota management | Partial | User-controlled retention, estimate usage, preview deletion, no silent loss |
+
+## R1: daily-use engineering remaining
+
+| Slice | Current baseline | Next concrete implementation |
+| --- | --- | --- |
+| R1-A identity | Exact pins, regex cleanup, episode-range rules and one-off edits | Per-destination episode mapping with conflict preview; work/edition/ISBN separation; preserve raw unit |
+| R1-B local journal actions | History edit/delete, block, cancel, retries | Explicit manual local record/completion, bulk preview and reversible local actions; never auto-send |
+| R1-C resume | Source URL, YouTube/Vimeo/Twitch timestamp links | Source-specific resume adapters, explicit alternate-source mapping, reading bookmarks |
+| R1-D provider lifecycle | Completion queue and receipts | Separate explicit Now Playing/remote progress contract, single completion authority, uncertain outcome handling |
+| R1-E library | Local tags, ratings, notes, favourites, dates | Stable work IDs across changing provider-ID sets, user status/wishlist, manual edges, selective export |
+| R1-F discovery | Explicit AniList schedule lookup | Opt-in bounded polling by confirmed ID, release notifications, chapter-source discovery and stale/rate-limit rules |
+| R1-G connector authoring | Catalog, templates, diagnostics | Guided connector wizard, selector test/preview, safe fixture export, per-site thresholds/routing |
+| R1-H interoperability | Backup, Netflix and YouTube imports | Additional documented export formats (Prime feasibility), tracker import dry-run and rollback, CSV/JSONL |
+| R1-I interface | Filters, library, theme, digests, skip link | Native fullscreen/PiP validation, accessibility, localization, 200% zoom, all loading/error/empty states |
+| R1-J account features | Local rating/favourite | Explicit provider-specific rating/favourite operations with independent receipts and no silent upload |
+
+A user-defined mapping currently transforms the completed event before all destination resolution;
+it is not a verified destination-specific mapping database. Do not advertise universal MAL-Sync
+episode parity. The personal library is a projection, not a stable canonical work/edition graph.
+
+## R2: learning pilot (P1 in category roadmap)
+
+Not implemented as a distinct category. Introduce an explicit user-selected course/lesson relation
+rather than relabel every YouTube video. Design schema/versioning and destination capability fences
+first, ensuring learning never routes to film/anime trackers. Start with one chosen YouTube
+playlist and local manual lessons. Test reorder, repeated videos, 3 sessions, offline restart,
+exact resume and inert export. Add a second verified provider before cross-provider claims.
+No LMS grades, certificates, automatic quiz answers or fabricated completion.
+
+## R3: spoken audio and long-form reading (P1/P2)
+
+Not implemented as dedicated categories. Podcast GUID/episode, audiobook edition/chapter,
+foreground article dwell and explicit PDF reader/page progress need distinct evidence models.
+Pilot a user-approved source per category. Keep local-only until destination contracts are checked.
+Never infer ordinary browsing or retain full article/document content.
+
+## R4: optional expansion (P2/P3)
+
+Music track identity/listening pilot after demand validation; Last.fm/ListenBrainz feasibility.
+Native games and other external media only via approved imports/companion. The knowledge graph
+needs stable work/unit IDs, manually authored typed edges, unlink/deletion integrity and selective
+exports; tags alone do not establish graph support. Desktop D0 remains a standalone Rust/Go
+comparison spike after extension evidence and frozen wire contracts: Windows GSMTC, Linux MPRIS,
+explicit per-app consent, user-restricted IPC, no double writer. No desktop app is certified.
+
+## Execution order
+
+1. Repair exact-head CI and release gate; finish E4 manual certification in parallel.
+2. R1-A/B/E local identity and journal semantics, then R1-C/G source-aware resume/authoring.
+3. R1-F/H/I opt-in discovery/import/polish. R1-D/J only after provider contract and disposable
+   account evidence; never layer Trakt stop over sync/history.
+4. Ship the extension when owner release gates pass, without claiming optional category parity.
+5. Introduce category schema and pilot R2, R3 and R4 in separate reviewed PRs; desktop D0 is
+   independent, not a prerequisite to extension release.
+
+Sources of truth: PLAN.md, COMPETITIVE_ROADMAP.md, LOCAL_LEDGER_AND_GRAPH.md, DESKTOP_SCROBBLER.md,
+TICKETS.md, SITE_COMPATIBILITY.md and COMPETITOR_PARITY_HANDOFF.md. Historical claims are not
+automatically recertified by this reconciliation.

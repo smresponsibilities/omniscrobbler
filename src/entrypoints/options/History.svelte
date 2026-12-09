@@ -369,7 +369,7 @@ onMount(() => {
   <div class="filters">
     <label class="date-filter">
       Media type
-      <select bind:value={kindFilter} onchange={resetPage}>
+      <select aria-label="Media type" bind:value={kindFilter} onchange={resetPage}>
         <option value="">All types</option>
         {#each mediaKinds as kind (kind)}
           <option value={kind}>{kindLabel(kind)}</option>
@@ -378,7 +378,7 @@ onMount(() => {
     </label>
     <label class="date-filter">
       Status
-      <select bind:value={statusFilter} onchange={resetPage}>
+      <select aria-label="Status" bind:value={statusFilter} onchange={resetPage}>
         <option value="">All statuses</option>
         <option value="started">Started</option>
         <option value="completed">Completed locally</option>
