@@ -34,8 +34,31 @@ export function selectedLearningVideos(raw: unknown): Set<string> {
     if (!course || !Array.isArray(course.lessons)) continue;
     for (const lesson of course.lessons.slice(0, 250)) {
       if (typeof lesson?.videoId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(lesson.videoId))
-        result.add(lesson.videoId);
+        result.add('youtube:' + lesson.videoId);
+      else if (typeof lesson?.vimeoId === 'string' && /^\d{1,15}$/.test(lesson.vimeoId)) result.add('vimeo:' + lesson.vimeoId);
     }
   }
   return result;
+}
+
+export function vimeoId(raw: string): string | undefined {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return undefined;
+    const match = ['vimeo.com', 'www.vimeo.com'].includes(url.hostname)
+      ? /^\/(\d{1,15})\/?$/.exec(url.pathname)
+      : url.hostname === 'player.vimeo.com' ? /^\/video\/(\d{1,15})\/?$/.exec(url.pathname) : null;
+    // Private/unlisted tokens are not retained or used for a reconstructed resume URL.
+    if (url.searchParams.has('h')) return undefined;
+    return match?.[1];
+  } catch { return undefined; }
+}
+export function learningVideoKey(raw: string): string | undefined {
+  const yt = youtubeId(raw, 'video');
+  if (yt) return 'youtube:' + yt;
+  const vimeo = vimeoId(raw);
+  return vimeo ? 'vimeo:' + vimeo : undefined;
+}
+export function lessonKey(lesson: { videoId?: string; vimeoId?: string }): string | undefined {
+  return lesson.videoId ? 'youtube:' + lesson.videoId : lesson.vimeoId ? 'vimeo:' + lesson.vimeoId : undefined;
 }

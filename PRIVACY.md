@@ -66,3 +66,5 @@ Airing watches are disabled until explicitly enabled for a confirmed AniList ani
 Custom reader rules inspect the user-selected title, chapter label and content-surface layout on an enabled origin. Chapter body text and panel images are not retained or sent. Custom reader captures remain local-only.
 
 Opt-in MangaDex chapter watches query the selected public manga UUID and translation language at most every 12 hours per watch and one request per 15 minutes globally, subject to host/data permissions. Local labels, last discovered chapter and seen state stay local. No automatic chapter opening or reading completion; removal stops future polling.
+
+Learning also accepts public Vimeo numeric video identities, using the same local-only playback evidence and user-selected course boundary. No private access token is retained.

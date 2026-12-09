@@ -125,10 +125,9 @@ function download() {
 <section class="card stack">
   <h2>Learning · local pilot</h2>
   <p class="muted">
-    Create a course and explicitly add its YouTube videos or manual lessons. Playlist links are
+    Create a course and explicitly add its YouTube/Vimeo videos or manual lessons. Playlist links are
     bookmarks, not automatically fetched. Selected videos are tracked locally instead of being sent
-    to film or anime trackers. Existing history and queued deliveries are unchanged. Enable YouTube
-    in Sites to observe playback.
+    to film or anime trackers. Existing history and queued deliveries are unchanged. Enable the respective site in Sites to observe playback.
   </p>
   <form class="stack" onsubmit={create}>
     <label class="field"
@@ -161,6 +160,7 @@ function download() {
         rel="noopener noreferrer">Open chosen playlist</a
       >{/if}
     <form class="stack" onsubmit={lesson}>
+      <p class="muted">Public Vimeo video links are also accepted; private links with access tokens are not supported.</p>
       <label class="field"
         >Lesson title <input type="text" bind:value={lessonTitle} maxlength="200" required /></label
       >
@@ -181,7 +181,7 @@ function download() {
       >
       {#if playlistPreview}<p role="status">{playlistPreview}</p>{/if}
       <p class="muted">
-        Paste one YouTube URL per line. Duplicates are skipped; invalid links reject the whole
+        Paste one public YouTube or Vimeo URL per line. Duplicates are skipped; invalid links reject the whole
         batch.
       </p>
       <label class="field"

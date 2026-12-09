@@ -7,7 +7,7 @@ import { originPattern } from '../core/site-toggle';
 import { markLastRead } from '../core/last-read';
 import { createPageToast } from '../core/page-toast';
 import { notificationModeFromSettings, type NotificationMode } from '../core/notification-mode';
-import { LEARNING_KEY, selectedLearningVideos, youtubeId } from '../core/learning-selection';
+import { LEARNING_KEY, selectedLearningVideos, learningVideoKey } from '../core/learning-selection';
 import { musicOrigin } from '../core/music-observation';
 import {
   CUSTOM_VIDEO_KEY,
@@ -350,8 +350,7 @@ export default defineContentScript({
         });
 
         const learningVideo =
-          state.connectorId === 'youtube' &&
-          learningVideos.has(youtubeId(state.url, 'video') ?? '');
+          learningVideos.has(learningVideoKey(state.url) ?? '');
         const musicVideo = state.connectorId === 'youtube-music';
         if (learningVideo || musicVideo) toast.hide();
         if (
@@ -399,8 +398,7 @@ export default defineContentScript({
             }
             if (disposed || readGeneration !== generation || route !== location.href) return;
             if (
-              state.connectorId === 'youtube' &&
-              learningVideos.has(youtubeId(state.url, 'video') ?? '')
+              learningVideos.has(learningVideoKey(state.url) ?? '')
             )
               return;
             if (event.startedOnly) {
