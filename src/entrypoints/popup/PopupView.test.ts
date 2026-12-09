@@ -257,16 +257,17 @@ describe('popup, delivery health', () => {
   });
 });
 describe('popup, recent scrobbles', () => {
-  it('distinguishes pending local history and records that need review', () => {
+  it('distinguishes local completion, processing and records that need review', () => {
     const body = popup({
       history: [
-        event({ id: 'pending', status: 'pending' }),
+        event({ id: 'local', status: 'pending', resolutionPending: false }),
+        event({ id: 'processing', status: 'pending', resolutionPending: true }),
         event({ id: 'review', status: 'needs-confirmation' }),
       ],
     });
-    expect(body).toContain('PENDING');
+    expect(body).toContain('>LOCAL</span>');
+    expect(body).toContain('>PROCESSING</span>');
     expect(body).toContain('NEEDS REVIEW');
-    expect(body).not.toContain('>LOCAL</span>');
   });
 
   it('lists the newest events first with mono status stamps', () => {

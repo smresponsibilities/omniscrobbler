@@ -136,7 +136,7 @@ export function hasReaderContent(doc: DocumentLike, url: string, mangaOnly = fal
     return false;
   }
   if (
-    !/(?:^|[\/_-])(?:chapter|chapters|episode|episodes|read|reader|view|viewer)(?:[\/_-]|\d|$)/i.test(
+    !/(?:^|[/_-])(?:chapter|chapters|episode|episodes|read|reader|view|viewer)(?:[/_-]|\d|$)/i.test(
       path,
     )
   ) {

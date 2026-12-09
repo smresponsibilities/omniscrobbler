@@ -117,6 +117,15 @@ export function statusLabel(status: ScrobbleEvent['status']): string {
   return STATUS_LABELS[status];
 }
 
+/** Pending is a storage status, not necessarily an outstanding remote delivery. */
+export function localRecordStatus(
+  event: Pick<ScrobbleEvent, 'status' | 'startedOnly' | 'resolutionPending'>,
+): string {
+  if (event.startedOnly) return 'Started';
+  if (event.status === 'pending') return event.resolutionPending ? 'Processing' : 'Local';
+  return statusLabel(event.status);
+}
+
 /** Reopening is user initiated. Only known timestamp support changes the source URL. */
 export function resumeSource(event: ScrobbleEvent): string | undefined {
   try {

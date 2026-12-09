@@ -11,6 +11,7 @@ import {
   kindLabel,
   mediaLabel,
   statusLabel,
+  localRecordStatus,
 } from './format';
 
 describe('formatPercent', () => {
@@ -126,6 +127,16 @@ describe('kindLabel', () => {
     expect(kindLabel('anime')).toBe('Anime');
     expect(kindLabel('manga')).toBe('Manga');
     expect(kindLabel('novel')).toBe('Novel');
+  });
+});
+
+describe('local record status', () => {
+  it('distinguishes local completion from processing and an incomplete start', () => {
+    expect(localRecordStatus({ status: 'pending' })).toBe('Local');
+    expect(localRecordStatus({ status: 'pending', resolutionPending: false })).toBe('Local');
+    expect(localRecordStatus({ status: 'pending', resolutionPending: true })).toBe('Processing');
+    expect(localRecordStatus({ status: 'pending', startedOnly: true })).toBe('Started');
+    expect(localRecordStatus({ status: 'queued' })).toBe('Queued');
   });
 });
 

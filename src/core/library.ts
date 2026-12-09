@@ -62,13 +62,20 @@ export function collectLibraryTitle(titles: Map<string, LibraryTitle>, event: Sc
   }
 }
 
+function hasControlCharacter(text: string): boolean {
+  return Array.from(text).some((character) => {
+    const code = character.charCodeAt(0);
+    return code <= 31 || code === 127;
+  });
+}
+
 /** Small, case-insensitively unique labels; old saved entries need no migration. */
 export function parseLibraryTags(text: string): string[] {
   const tags = new Map<string, string>();
   for (const raw of text.split(',')) {
     const tag = raw.trim();
     if (!tag) continue;
-    if (tag.length > 40 || /[\u0000-\u001f\u007f]/.test(tag)) {
+    if (tag.length > 40 || hasControlCharacter(tag)) {
       throw new Error('Tags must contain at most 40 printable characters.');
     }
     if (!tags.has(tag.toLowerCase())) tags.set(tag.toLowerCase(), tag);
@@ -99,7 +106,8 @@ export function validatePersonalEntry(entry: PersonalEntry): boolean {
             tag.trim() === tag &&
             tag.length > 0 &&
             tag.length <= 40 &&
-            !/[,\u0000-\u001f\u007f]/.test(tag),
+            !tag.includes(',') &&
+            !hasControlCharacter(tag),
         ) &&
         new Set(entry.tags.map((tag) => tag.toLowerCase())).size === entry.tags.length)) &&
     typeof entry.reminder === 'string' &&

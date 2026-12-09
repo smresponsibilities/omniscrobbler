@@ -15,7 +15,8 @@ export function fakeStorage(
   const listeners = options.listeners ?? new Set<Listener>();
   function emit(changes: Changes, area: Area) {
     if (!Object.keys(changes).length) return;
-    for (const listener of [...listeners]) listener(structuredClone(changes), area);
+    // Snapshot: subscription changes during dispatch must not alter this notification.
+    for (const listener of Array.from(listeners)) listener(structuredClone(changes), area);
   }
 
   function storageArea(store: Map<string, unknown>, area: Area) {

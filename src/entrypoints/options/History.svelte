@@ -30,7 +30,7 @@ import {
   formatRelativeTime,
   kindLabel,
   mediaLabel,
-  statusLabel,
+  localRecordStatus,
 } from '../../ui/format';
 import type { MediaKind, ScrobbleEvent } from '../../types';
 
@@ -230,8 +230,7 @@ function statusClass(entry: ScrobbleEvent): string {
 function statusText(entry: ScrobbleEvent): string {
   if (entry.status === 'failed' && isCancelledEvent(entry)) return 'Void';
   if (hasUncertainDelivery(entry)) return 'Uncertain';
-  if (entry.startedOnly) return 'Started';
-  return statusLabel(entry.status);
+  return localRecordStatus(entry);
 }
 
 function hasFilters(): boolean {

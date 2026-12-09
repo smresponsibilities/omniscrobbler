@@ -265,11 +265,11 @@ describe('tracker: reading scrobble decisions', () => {
   });
 
   it('records each completed chapter once in a continuous reading session', async () => {
-    const states = await run([
-      ...[1, 2, 3].flatMap((chapter) =>
+    const states = await run(
+      [1, 2, 3].flatMap((chapter) =>
         [0.2, 0.5, 0.8, 1, 1].map((progress) => readingBeat({ chapter, progress })),
       ),
-    ]);
+    );
     expect(states.map((state) => state.chapter)).toEqual([1, 2, 3]);
   });
 
@@ -312,11 +312,11 @@ describe('tracker: reading scrobble decisions', () => {
     await trackHeartbeat(readingBeat({ chapter: 12, rawTitle: 'Series Title', progress: 0.6 }));
     const states = await run([readingBeat({ chapter: 12.5, rawTitle: 'Series Title' })]);
     expect(states).toHaveLength(0);
-    const fractional = await run([
-      ...[0.4, 0.7, 1].map((progress) =>
+    const fractional = await run(
+      [0.4, 0.7, 1].map((progress) =>
         readingBeat({ chapter: 12.5, rawTitle: 'Series Title', progress }),
       ),
-    ]);
+    );
     expect(fractional).toHaveLength(1);
     expect(fractional[0]?.chapter).toBe(12.5);
   });

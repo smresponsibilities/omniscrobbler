@@ -3,6 +3,10 @@
 // would bundle this test into the extension.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Connector, MediaState } from '../../types';
+import { parseHTML } from 'linkedom';
+import { readMangaDexState } from '../../connectors/mangadex';
+import { validMediaState } from '../../core/message-boundary';
+import type { DocumentLike } from '../../connectors/generic-reading';
 
 const { captured } = vi.hoisted(() => ({
   captured: { def: undefined as { registration?: string; main?: () => void } | undefined },
@@ -120,6 +124,55 @@ describe('content script registration', () => {
   it('declares a runtime-registered content script', () => {
     expect(captured.def?.registration).toBe('runtime');
     expect(typeof captured.def?.main).toBe('function');
+  });
+});
+
+describe('MangaDex SPA reader heartbeat', () => {
+  it('recovers from a series route and loading shell into the saved oneshot reader shape', () => {
+    const { document } = parseHTML(
+      '<html><head><title>MangaDex</title></head><body></body></html>',
+    );
+    let url = 'https://mangadex.org/title/2490ecf4-0eee-4349-8752-de63262d50e4/haru-no-umebi';
+    const sent: MediaState[] = [];
+    const connector = createDynamicConnector(() => ({
+      id: 'mangadex',
+      kind: 'manga',
+      matches: [],
+      read: () => readMangaDexState(document as unknown as DocumentLike, url, Date.now(), 0),
+    }));
+    const stop = startHeartbeats({
+      connector,
+      send: (sample) => sent.push(sample),
+      isHidden: () => false,
+      onVisibilityChange: () => () => {},
+      immediate: true,
+    });
+    try {
+      expect(sent).toEqual([]);
+      url = 'https://mangadex.org/chapter/88c830d7-2892-45a5-9e8c-b26ce590d605';
+      vi.advanceTimersByTime(10000);
+      expect(sent).toEqual([]);
+      document.title = '1 | Oneshot - Haru no Umebi - MangaDex';
+      document.body.innerHTML =
+        '<div class="md--reader-header"><a class="reader--header-manga">Haru no Umebi</a><div class="reader--meta chapter">Oneshot</div><div class="reader--meta page">Pg. 1 / 79</div></div><div class="md--reader-pages"><div class="md--page"><img src="blob:https://mangadex.org/page"></div></div>';
+      vi.advanceTimersByTime(10000);
+      expect(sent).toHaveLength(1);
+      expect(validMediaState(sent[0])).toBe(true);
+      expect(sent[0]).toMatchObject({
+        kind: 'manga',
+        connectorId: 'mangadex',
+        rawTitle: 'Haru no Umebi - Oneshot',
+        progress: 1 / 79,
+        paused: false,
+      });
+      expect(sent[0]?.chapter).toBeUndefined();
+      document.querySelector('.reader--meta.page')!.textContent = 'Pg. 2 / 79';
+      vi.advanceTimersByTime(10000);
+      expect(sent[1]?.progress).toBe(2 / 79);
+      expect(sent[1]?.rawTitle).toBe(sent[0]?.rawTitle);
+    } finally {
+      stop();
+    }
   });
 });
 
