@@ -1,0 +1,8 @@
+STEP reimport: {"clicked":"import-unavailable","status":null,"count":"4 native observations"}
+STEP error-empty: {"status":"Invalid file, identity conflict or storage limit.","count":"4 native observations"}
+STEP error-malformed: {"status":"Invalid file, identity conflict or storage limit.","count":"4 native observations"}
+STEP error-conflict: {"status":"Invalid file, identity conflict or storage limit.","count":"4 native observations"}
+STEP error-whitespace: {"status":"Invalid file, identity conflict or storage limit.","count":"4 native observations"}
+STEP clear: {"dialog":"Clear imported native observations? The original file remains unchanged.","status":"Local native observations cleared.","count":"0 native observations"}
+STEP storage-final: {"keys":["ledgerRev","siteAccessRecovery","trackedSiteIntent"],"native":null}
+ERROR-STEPS-DONE

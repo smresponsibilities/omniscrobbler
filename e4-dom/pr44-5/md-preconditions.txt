@@ -1,0 +1,1 @@
+﻿PRECONDITION-OK 2026-12-09T21:02:23.325Z grant=true registrations=[*://*.mangadex.org/* persist=true] extID=mjancgodgcmcfapfabgobeeamenighom

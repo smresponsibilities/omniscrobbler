@@ -1,0 +1,14 @@
+STEP storage-before: {"keys":{"ledgerRev":1,"siteAccessRecovery":2,"trackedSiteIntent":2}}
+STEP good-preview: {"text":"4 new of 4 observations","importDisabled":false}
+STEP good-imported: {"note":"4 observations imported.","rows":["Import an explicitly recorded GSMTC or MPRIS JSONL file. Snapshots are separate from completed\n    listens and never delivered to a provider. No native messaging or automatic filesystem access.\n    Browser-player snapshots are excluded.","4 observations imported.","4 native observations","E4 Audit Artist — GSMTC Tagged Probe · Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic · Playing · 17 / 300s · 12/9/2026, 11:18:08 PM","E4 Audit Artist — GSMTC Tagged Probe · Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic · Playing · 11 / 300s · 12/9/2026, 11:18:03 PM","E4 Audit Artist — GSMTC Tagged Probe · Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic · Playing · 11 / 300s · 12/9/2026, 11:17:58 PM","E4 Audit Artist — GSMTC Tagged Probe · Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic · Playing · 5 / 300s · 12/9/2026, 11:17:53 PM"]}
+STEP storage-delta: {"changed":["imports:native-media:v1"]}
+STEP persistence: {"countLine":"4 native observations"}
+STEP duplicate-preview: {"text":"0 new of 4 observations","importDisabled":true}
+STEP history-view: {"info":"{\"heading\":\"History\",\"bodyLen\":943}"}
+STEP error-empty: {"note":"Import an explicitly recorded GSMTC or MPRIS JSONL file. Snapshots are separate from completed\n    listens and never delivered to a provider. No native messaging or automatic filesystem access.\n    Browser-player snapshots are excluded.","rows":"4 native observations"}
+STEP error-malformed: {"note":"Import an explicitly recorded GSMTC or MPRIS JSONL file. Snapshots are separate from completed\n    listens and never delivered to a provider. No native messaging or automatic filesystem access.\n    Browser-player snapshots are excluded.","rows":"4 native observations"}
+STEP error-conflict: {"note":"Import an explicitly recorded GSMTC or MPRIS JSONL file. Snapshots are separate from completed\n    listens and never delivered to a provider. No native messaging or automatic filesystem access.\n    Browser-player snapshots are excluded.","rows":"4 native observations"}
+STEP error-whitespace: {"note":"Import an explicitly recorded GSMTC or MPRIS JSONL file. Snapshots are separate from completed\n    listens and never delivered to a provider. No native messaging or automatic filesystem access.\n    Browser-player snapshots are excluded.","rows":"4 native observations"}
+STEP clear: {"dialog":"Clear imported native observations? The original file remains unchanged.","countLine":"Local native observations cleared."}
+STEP storage-final: {"keys":["ledgerRev","siteAccessRecovery","trackedSiteIntent"],"nativeRows":null}
+IMPORT-TEST-DONE
