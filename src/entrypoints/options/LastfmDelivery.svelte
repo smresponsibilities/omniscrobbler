@@ -100,7 +100,8 @@ async function finish() {
 }
 async function send() {
   if (
-    autoActive || backgroundActive ||
+    autoActive ||
+    backgroundActive ||
     !listen ||
     !session ||
     !window.confirm('Submit this observed listen to Last.fm account ' + session.name + '?')
@@ -134,9 +135,10 @@ async function send() {
     requests are not replayed.
   </p>
   <div class="split">
-    <button disabled={busy || autoActive || backgroundActive} onclick={host}>Allow Last.fm access</button><button
-      disabled={busy || autoActive || backgroundActive}
-      onclick={consent}>Allow tracker data access</button
+    <button disabled={busy || autoActive || backgroundActive} onclick={host}
+      >Allow Last.fm access</button
+    ><button disabled={busy || autoActive || backgroundActive} onclick={consent}
+      >Allow tracker data access</button
     >
   </div>
   <label class="field"
@@ -163,7 +165,9 @@ async function send() {
   >
   {#if pending}<a href={pending.url} target="_blank" rel="noopener noreferrer"
       >Approve access on Last.fm</a
-    ><button disabled={busy || autoActive || backgroundActive} onclick={finish}>Finish authorization</button>{/if}
+    ><button disabled={busy || autoActive || backgroundActive} onclick={finish}
+      >Finish authorization</button
+    >{/if}
   {#if session}<p>Authorized account: {session.name}</p>
     <button
       disabled={busy || autoActive || backgroundActive}
@@ -175,14 +179,18 @@ async function send() {
       }}>Clear session</button
     >{/if}
   <label class="field"
-    >Observed listen for Last.fm <select bind:value={selected} disabled={busy || autoActive || backgroundActive}
+    >Observed listen for Last.fm <select
+      bind:value={selected}
+      disabled={busy || autoActive || backgroundActive}
       ><option value="">Choose one</option>{#each available as row (row.id)}<option value={row.id}
           >{row.artist} — {row.title} · {new Date(row.listenedAt).toLocaleString()}</option
         >{/each}</select
     ></label
   >
-  <button class="primary" disabled={busy || autoActive || backgroundActive || !session || !listen} onclick={send}
-    >Submit selected listen to Last.fm</button
+  <button
+    class="primary"
+    disabled={busy || autoActive || backgroundActive || !session || !listen}
+    onclick={send}>Submit selected listen to Last.fm</button
   >
   <MusicAutoSession
     account={session?.name ?? ''}
@@ -194,7 +202,21 @@ async function send() {
     }}
     onactive={(value) => (autoActive = value)}
   />
-  <BackgroundMusic provider="lastfm" disabled={busy||autoActive} authorization={()=>session ? {provider:'lastfm',account:session.name,apiKey:key.trim(),secret:secret.trim(),session} : undefined} onactive={(value)=>backgroundActive=value} />
+  <BackgroundMusic
+    provider="lastfm"
+    disabled={busy || autoActive}
+    authorization={() =>
+      session
+        ? {
+            provider: 'lastfm',
+            account: session.name,
+            apiKey: key.trim(),
+            secret: secret.trim(),
+            session,
+          }
+        : undefined}
+    onactive={(value) => (backgroundActive = value)}
+  />
   {#if note}<p role="status">{note}</p>{/if}
   <p>{receipts.length} durable Last.fm attempt(s)</p>
   {#each receipts.slice(-20).reverse() as receipt (receipt.id)}<p>

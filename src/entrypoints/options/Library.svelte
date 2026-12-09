@@ -340,7 +340,7 @@ onMount(() => {
       {#key selected.key}
         <LibraryWorkLink libraryKey={selected.key} kind={selectedItem.latest.state.kind} />
         {#if typeof animeId === 'number' && (selectedItem.latest.state.kind === 'anime' || selectedItem.latest.state.kind === 'manga')}
-          <AnilistAccountActions target={{id:animeId,kind:selectedItem.latest.state.kind}} />
+          <AnilistAccountActions target={{ id: animeId, kind: selectedItem.latest.state.kind }} />
         {/if}
       {/key}
     {/if}

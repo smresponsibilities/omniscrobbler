@@ -26,7 +26,8 @@ export function longformStep(
   owner: string,
 ): LongformRecord | undefined {
   if (
-    !isLongformConnector(state.connectorId) || state.connectorId === 'custom-pdf' ||
+    !isLongformConnector(state.connectorId) ||
+    state.connectorId === 'custom-pdf' ||
     state.kind !== 'movie' ||
     !owner ||
     !state.rawTitle.trim() ||
@@ -172,7 +173,10 @@ export async function routeLongform(
   if (!owner || !canCapture || !(await canCapture())) return true;
   if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
     return true;
-  if (state.connectorId === 'custom-pdf') { await recordPdfObservation(state, owner); return true; }
+  if (state.connectorId === 'custom-pdf') {
+    await recordPdfObservation(state, owner);
+    return true;
+  }
   await update(LONGFORM_KEY, (raw) => {
     const rows = read(raw);
     const prior = rows.find(

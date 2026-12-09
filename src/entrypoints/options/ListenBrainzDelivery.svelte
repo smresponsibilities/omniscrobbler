@@ -83,16 +83,31 @@ async function presence() {
   busy = true;
   try {
     const sample = await currentMusic();
-    if (!sample) { note = 'No unique fresh active track observed.'; return; }
-    if (!window.confirm('Publish Now Playing: ' + sample.artist + ' — ' + sample.title + ' to ' + account + '?')) return;
+    if (!sample) {
+      note = 'No unique fresh active track observed.';
+      return;
+    }
+    if (
+      !window.confirm(
+        'Publish Now Playing: ' + sample.artist + ' — ' + sample.title + ' to ' + account + '?',
+      )
+    )
+      return;
     const result = await publishNowPlaying(sample, account, token.trim());
-    note = result === 'accepted' ? 'Now Playing accepted; no completed listen submitted.' : 'Presence outcome uncertain; no replay scheduled.';
-  } catch { note = 'Unable to publish presence. Check playback, account and permission.'; }
-  finally { busy = false; }
+    note =
+      result === 'accepted'
+        ? 'Now Playing accepted; no completed listen submitted.'
+        : 'Presence outcome uncertain; no replay scheduled.';
+  } catch {
+    note = 'Unable to publish presence. Check playback, account and permission.';
+  } finally {
+    busy = false;
+  }
 }
 async function send() {
   if (
-    autoActive || backgroundActive ||
+    autoActive ||
+    backgroundActive ||
     !listen ||
     !account ||
     !window.confirm('Submit this observed listen to ListenBrainz account ' + account + '?')
@@ -123,13 +138,16 @@ async function send() {
   <summary>ListenBrainz delivery</summary>
   <p class="muted">
     Send one qualified locally observed listen after reviewing the account and track, or explicitly
-    enable a temporary automatic session. No imported or manually entered sessions. Token stays in this view unless background delivery is separately authorized. Accepted and uncertain receipts remain after local music history is cleared to
-    prevent replay. Even rejected requests are not automatically retried.
+    enable a temporary automatic session. No imported or manually entered sessions. Token stays in
+    this view unless background delivery is separately authorized. Accepted and uncertain receipts
+    remain after local music history is cleared to prevent replay. Even rejected requests are not
+    automatically retried.
   </p>
   <div class="split">
-    <button onclick={host} disabled={busy || autoActive || backgroundActive}>Allow ListenBrainz access</button><button
-      onclick={consent}
-      disabled={busy || autoActive || backgroundActive}>Allow tracker data access</button
+    <button onclick={host} disabled={busy || autoActive || backgroundActive}
+      >Allow ListenBrainz access</button
+    ><button onclick={consent} disabled={busy || autoActive || backgroundActive}
+      >Allow tracker data access</button
     >
   </div>
   <label class="field"
@@ -141,9 +159,13 @@ async function send() {
       oninput={() => (account = '')}
     /></label
   >
-  <button onclick={validate} disabled={busy || autoActive || backgroundActive || !token.trim()}>Validate account</button
+  <button onclick={validate} disabled={busy || autoActive || backgroundActive || !token.trim()}
+    >Validate account</button
   >
-  {#if account}<p>Account: {account}</p><button disabled={busy||autoActive||backgroundActive} onclick={presence}>Publish current track as Now Playing</button>{/if}
+  {#if account}<p>Account: {account}</p>
+    <button disabled={busy || autoActive || backgroundActive} onclick={presence}
+      >Publish current track as Now Playing</button
+    >{/if}
   <label class="field"
     >Observed listen <select bind:value={selected} disabled={busy || autoActive || backgroundActive}
       ><option value="">Choose one</option>{#each available as row (row.id)}<option value={row.id}
@@ -151,8 +173,10 @@ async function send() {
         >{/each}</select
     ></label
   >
-  <button class="primary" disabled={busy || autoActive || backgroundActive || !account || !listen} onclick={send}
-    >Submit selected listen</button
+  <button
+    class="primary"
+    disabled={busy || autoActive || backgroundActive || !account || !listen}
+    onclick={send}>Submit selected listen</button
   >
   <MusicAutoSession
     {account}
@@ -161,7 +185,15 @@ async function send() {
     send={(id, signal) => submitObservedListen(id, account, token.trim(), signal)}
     onactive={(value) => (autoActive = value)}
   />
-  <BackgroundMusic provider="listenbrainz" disabled={busy||autoActive} authorization={()=>account && token.trim() ? {provider:'listenbrainz',account,token:token.trim()} : undefined} onactive={(value)=>backgroundActive=value} />
+  <BackgroundMusic
+    provider="listenbrainz"
+    disabled={busy || autoActive}
+    authorization={() =>
+      account && token.trim()
+        ? { provider: 'listenbrainz', account, token: token.trim() }
+        : undefined}
+    onactive={(value) => (backgroundActive = value)}
+  />
   {#if note}<p role="status">{note}</p>{/if}
   <p>{receipts.length} durable delivery attempt(s)</p>
   {#each receipts.slice(-20).reverse() as receipt (receipt.id)}<p>

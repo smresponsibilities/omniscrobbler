@@ -1,5 +1,9 @@
 <script lang="ts">
-import { JOURNAL_RESTORE_LIMIT, previewJournalRestore, restoreJournal } from '../../core/journal-restore';
+import {
+  JOURNAL_RESTORE_LIMIT,
+  previewJournalRestore,
+  restoreJournal,
+} from '../../core/journal-restore';
 import type { Journal } from '../../core/journal';
 let { onrestored }: { onrestored: () => Promise<void> } = $props();
 let raw = '';
@@ -28,7 +32,12 @@ async function choose(file?: File) {
   }
 }
 async function restore() {
-  if (!preview || busy || !window.confirm('Restore these local journal records into the empty journal?')) return;
+  if (
+    !preview ||
+    busy ||
+    !window.confirm('Restore these local journal records into the empty journal?')
+  )
+    return;
   busy = true;
   try {
     await restoreJournal(raw);
@@ -40,15 +49,38 @@ async function restore() {
     note = error instanceof Error ? error.message : 'Restore failed.';
     preview = null;
     raw = '';
-  } finally { busy = false; }
+  } finally {
+    busy = false;
+  }
 }
 </script>
+
 <details class="card">
   <summary>Restore journal JSON</summary>
-  <p class="muted">Restore an OmniScrobbler Journal JSON export only into an empty journal. Preview counts before restoring. Omitted private notes and activity cannot be recovered from a selective export. JSONL and merging existing journals are not supported. Captured history and delivery receipts are untouched.</p>
-  <label class="field">Journal JSON file <input type="file" accept=".json,application/json" disabled={busy} onchange={(event)=>{const file=event.currentTarget.files?.[0];event.currentTarget.value='';void choose(file);}} /></label>
+  <p class="muted">
+    Restore an OmniScrobbler Journal JSON export only into an empty journal. Preview counts before
+    restoring. Omitted private notes and activity cannot be recovered from a selective export. JSONL
+    and merging existing journals are not supported. Captured history and delivery receipts are
+    untouched.
+  </p>
+  <label class="field"
+    >Journal JSON file <input
+      type="file"
+      accept=".json,application/json"
+      disabled={busy}
+      onchange={(event) => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        void choose(file);
+      }}
+    /></label
+  >
   {#if preview}
-    <p>{preview.works.length} works · {preview.editions?.length ?? 0} editions · {preview.occurrences.length} sessions · {preview.edges.length} relationships · {preview.readingBookmarks?.length ?? 0} bookmarks · {preview.libraryLinks?.length ?? 0} identity links</p>
+    <p>
+      {preview.works.length} works · {preview.editions?.length ?? 0} editions · {preview.occurrences
+        .length} sessions · {preview.edges.length} relationships · {preview.readingBookmarks
+        ?.length ?? 0} bookmarks · {preview.libraryLinks?.length ?? 0} identity links
+    </p>
     <button class="primary" disabled={busy} onclick={restore}>Restore previewed journal</button>
   {/if}
   {#if note}<p role="status">{note}</p>{/if}

@@ -1,6 +1,10 @@
 <script lang="ts">
 import { onDestroy, onMount } from 'svelte';
-import { clearPlaylistCache, loadPlaylistCache, savePlaylistCache } from '../../core/playlist-cache';
+import {
+  clearPlaylistCache,
+  loadPlaylistCache,
+  savePlaylistCache,
+} from '../../core/playlist-cache';
 import { browser } from 'wxt/browser';
 import { requestDataConsent } from '../../core/data-consent';
 import { discoverPlaylist, PLAYLIST_API, type PlaylistVideo } from '../../core/playlist-preview';
@@ -10,7 +14,7 @@ let rows = $state<PlaylistVideo[]>([]);
 let note = $state('');
 let busy = $state(false);
 let keep = $state(false);
-let cachedAt = $state<number|undefined>();
+let cachedAt = $state<number | undefined>();
 let revision = 0;
 let expiry: ReturnType<typeof setTimeout> | undefined;
 function clear() {
@@ -23,20 +27,31 @@ function clear() {
   expiry = undefined;
 }
 onDestroy(clear);
-onMount(()=>{
-  const version=revision;
-  void loadPlaylistCache().then(value=>{
-    if(version!==revision||!value)return;
-    url='https://www.youtube.com/playlist?list='+value.id;
-    rows=value.videos;
-    cachedAt=value.fetchedAt;
-    note='Saved discovery preview; not a permanent course import.';
-    expiry=setTimeout(clear,Math.max(0,Math.min(15*60*1000,value.fetchedAt+24*3600000-Date.now())));
-  }).catch(()=>{});
+onMount(() => {
+  const version = revision;
+  void loadPlaylistCache()
+    .then((value) => {
+      if (version !== revision || !value) return;
+      url = 'https://www.youtube.com/playlist?list=' + value.id;
+      rows = value.videos;
+      cachedAt = value.fetchedAt;
+      note = 'Saved discovery preview; not a permanent course import.';
+      expiry = setTimeout(
+        clear,
+        Math.max(0, Math.min(15 * 60 * 1000, value.fetchedAt + 24 * 3600000 - Date.now())),
+      );
+    })
+    .catch(() => {});
 });
-async function forget(){
-  clear();cachedAt=undefined;
-  try{await clearPlaylistCache();note='Saved discovery deleted.';}catch{note='Unable to delete saved discovery.';}
+async function forget() {
+  clear();
+  cachedAt = undefined;
+  try {
+    await clearPlaylistCache();
+    note = 'Saved discovery deleted.';
+  } catch {
+    note = 'Unable to delete saved discovery.';
+  }
 }
 async function host() {
   try {
@@ -61,7 +76,11 @@ async function preview() {
   try {
     const result = await discoverPlaylist(url.trim(), key.trim());
     if (version !== revision) return;
-    if (keep) { await savePlaylistCache(url.trim(),result); if (version!==revision) return; cachedAt=Date.now(); }
+    if (keep) {
+      await savePlaylistCache(url.trim(), result);
+      if (version !== revision) return;
+      cachedAt = Date.now();
+    }
     rows = result.videos;
     note = result.truncated
       ? 'First 250 items maximum; more pages exist.'
@@ -83,8 +102,9 @@ async function preview() {
   <summary>Live YouTube playlist discovery</summary>
   <p class="muted">
     Use your own enabled YouTube Data API key to inspect a public playlist. Results are transient,
-    capped at five pages. Optionally retain one discovery preview locally for up to 24 hours. No API data is copied into persistent courses. Use user-owned playlist CSV or manually curated lesson links for
-    durable learning records.
+    capped at five pages. Optionally retain one discovery preview locally for up to 24 hours. No API
+    data is copied into persistent courses. Use user-owned playlist CSV or manually curated lesson
+    links for durable learning records.
   </p>
   <div class="split">
     <button disabled={busy} onclick={host}>Allow YouTube API access</button><button
@@ -103,8 +123,13 @@ async function preview() {
       disabled={busy}
     /></label
   >
-  <label><input type="checkbox" bind:checked={keep} disabled={busy}/> Keep one discovery preview for up to 24 hours</label>
-  {#if cachedAt}<p>Saved preview: {new Date(cachedAt).toLocaleString()} · expires within 24 hours.</p>{/if}
+  <label
+    ><input type="checkbox" bind:checked={keep} disabled={busy} /> Keep one discovery preview for up to
+    24 hours</label
+  >
+  {#if cachedAt}<p>
+      Saved preview: {new Date(cachedAt).toLocaleString()} · expires within 24 hours.
+    </p>{/if}
   <button disabled={busy} onclick={forget}>Delete saved discovery</button>
   <div class="split">
     <button class="primary" disabled={busy || !key || !url} onclick={preview}

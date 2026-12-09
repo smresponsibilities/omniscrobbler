@@ -120,7 +120,10 @@ function create(event: SubmitEvent) {
     const fields = { title, creator, edition, note };
     void run((value) => editWork(value, id, fields), 'Work metadata updated.');
     editing = '';
-    title = ''; creator = ''; edition = ''; note = '';
+    title = '';
+    creator = '';
+    edition = '';
+    note = '';
     return;
   }
   void run(
@@ -194,8 +197,19 @@ function download(format: 'json' | 'jsonl') {
     <label class="field"
       >Private note <textarea maxlength="2000" bind:value={note}></textarea></label
     >
-    <button class="primary" disabled={busy} type="submit">{editing ? "Save metadata" : "Add work"}</button>
-    {#if editing}<button type="button" onclick={() => { editing = ""; title = ""; creator = ""; edition = ""; note = ""; }}>Cancel edit</button>{/if}
+    <button class="primary" disabled={busy} type="submit"
+      >{editing ? 'Save metadata' : 'Add work'}</button
+    >
+    {#if editing}<button
+        type="button"
+        onclick={() => {
+          editing = '';
+          title = '';
+          creator = '';
+          edition = '';
+          note = '';
+        }}>Cancel edit</button
+      >{/if}
   </form>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
@@ -243,7 +257,19 @@ function download(format: 'json' | 'jsonl') {
         ></label
       >
       <p>{work.note}</p>
-      <button disabled={busy} onclick={() => { if (!work) return; editing = work.id; title = work.title; creator = work.creator; edition = work.edition; note = work.note; category = work.category; status = work.status; }}>Edit work metadata in form above</button>
+      <button
+        disabled={busy}
+        onclick={() => {
+          if (!work) return;
+          editing = work.id;
+          title = work.title;
+          creator = work.creator;
+          edition = work.edition;
+          note = work.note;
+          category = work.category;
+          status = work.status;
+        }}>Edit work metadata in form above</button
+      >
       {#if work.category === 'book'}
         <h2>Book editions</h2>
         <p class="muted">

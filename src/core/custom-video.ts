@@ -45,7 +45,8 @@ export function validCustomRule(raw: unknown): raw is CustomVideoRule {
       value.kind === 'novel' ||
       value.kind === 'podcast' ||
       value.kind === 'audiobook' ||
-      value.kind === 'article' || value.kind === 'pdf') &&
+      value.kind === 'article' ||
+      value.kind === 'pdf') &&
     (!isLongformKind(value.kind) || value.path !== '/') &&
     (value.kind === 'manga' || value.kind === 'novel'
       ? typeof value.chapterSelector === 'string' &&
@@ -292,7 +293,15 @@ export function readCustomLongform(
     if (rule.kind === 'pdf') {
       if (inactive) return null;
       const evidence = visiblePdfPage(surface, doc);
-      return evidence ? { ...base, position: evidence.page, duration: evidence.pages, progress: evidence.page / evidence.pages, paused: false } : null;
+      return evidence
+        ? {
+            ...base,
+            position: evidence.page,
+            duration: evidence.pages,
+            progress: evidence.page / evidence.pages,
+            paused: false,
+          }
+        : null;
     }
     if (rule.kind === 'article') {
       const view = doc.defaultView;

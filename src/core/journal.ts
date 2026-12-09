@@ -442,13 +442,20 @@ export function editWork(
   const work = data.works.find((row) => row.id === id);
   if (!work) throw new Error('Work no longer exists.');
   const title = fields.title.trim();
-  if (!title || title.length > 200 || fields.creator.length > 200 ||
-      fields.edition.length > 200 || fields.note.length > 2000)
+  if (
+    !title ||
+    title.length > 200 ||
+    fields.creator.length > 200 ||
+    fields.edition.length > 200 ||
+    fields.note.length > 2000
+  )
     throw new Error('Invalid work details.');
   return {
     ...data,
-    works: data.works.map((row) => row.id === id
-      ? { ...row, title, creator: fields.creator, edition: fields.edition, note: fields.note }
-      : row),
+    works: data.works.map((row) =>
+      row.id === id
+        ? { ...row, title, creator: fields.creator, edition: fields.edition, note: fields.note }
+        : row,
+    ),
   };
 }
