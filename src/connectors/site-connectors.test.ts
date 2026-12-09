@@ -326,7 +326,8 @@ describe('webtoons connector', () => {
 
   it('accepts unambiguous leading-zero ID aliases', () => {
     const { doc } = loadFixture('webtoons-chapter.html');
-    const url = 'https://www.webtoons.com/en/fantasy/series/ep-2/viewer?title_no=001&episode_no=002';
+    const url =
+      'https://www.webtoons.com/en/fantasy/series/ep-2/viewer?title_no=001&episode_no=002';
     expect(readWebtoonsState(doc, url, 1000, 0.5)).toMatchObject({ chapter: 2, progress: 0.5 });
   });
 
