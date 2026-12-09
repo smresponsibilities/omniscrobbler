@@ -16,6 +16,9 @@ import {
   readCustomVideo,
   readCustomReader,
   customConnectorId,
+  customMediaKind,
+  isLongformConnector,
+  readCustomLongform,
   type CustomVideoRule,
 } from '../core/custom-video';
 import { coverPalette } from '../ui/cover-tint';
@@ -288,12 +291,14 @@ export default defineContentScript({
       if (rule)
         return {
           id: customConnectorId(rule),
-          kind: rule.kind ?? 'movie',
+          kind: customMediaKind(rule),
           matches: [],
           read: () =>
-            customConnectorId(rule) === 'custom-reader'
-              ? readCustomReader(document, location.href, rule, Date.now())
-              : readCustomVideo(document, location.href, rule, Date.now()),
+            isLongformConnector(customConnectorId(rule))
+              ? readCustomLongform(document, location.href, rule, Date.now())
+              : customConnectorId(rule) === 'custom-reader'
+                ? readCustomReader(document, location.href, rule, Date.now())
+                : readCustomVideo(document, location.href, rule, Date.now()),
         };
       return pickConnector(
         location.href,
@@ -353,7 +358,7 @@ export default defineContentScript({
         });
 
         const learningVideo = learningVideos.has(learningVideoKey(state.url) ?? '');
-        const musicVideo = state.connectorId === 'youtube-music';
+        const musicVideo = state.connectorId === 'youtube-music' || isLongformConnector(state.connectorId);
         if (learningVideo || musicVideo) toast.hide();
         if (
           !learningVideo &&

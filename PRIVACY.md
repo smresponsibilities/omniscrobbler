@@ -80,3 +80,5 @@ Optional Playnite 10 native session pilot uses a separately installed, explicitl
 Imported activity retention is user-initiated, local-only and previewed before deletion. Unknown-date rows are retained. No automatic cleanup of imported activity or delivery receipts is performed.
 
 Optional temporary music delivery sessions send only newly qualified observed listens after explicit account-specific authorization, while the Journal view stays open. Credentials remain transient; sessions expire after eight hours or 100 attempts and stop on rejection, uncertainty or view closure. Existing/imported listens are not replayed. Durable receipts remain independent of local history.
+
+Optional R3 long-form connectors are explicitly configured for an exact query-free page. Local podcast/audiobook-part playback intervals and article viewport dwell/position are stored separately from ordinary media history. No page body text, audio content, URL tokens or provider delivery. Remove the rule to stop capture; observations have independent deletion and export.

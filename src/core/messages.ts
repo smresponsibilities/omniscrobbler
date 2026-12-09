@@ -10,11 +10,13 @@ import { get, update, withStorageLock } from './storage';
 import { applyUnitRule, loadUnitRules } from './unit-rules';
 import { routeLearning } from './learning';
 import { routeMusic } from './music-capture';
+import { routeLongform } from './longform';
 import type { Backend, MediaState, ResolvedMedia, ScrobbleEvent } from '../types';
 
 export interface HeartbeatDeps {
   candidates?: readonly Backend[];
   tabId?: number;
+  longformOwner?: string;
   onAmbiguous?: () => void;
   arbitration?: CaptureArbitration;
   canCapture?: () => Promise<boolean>;
@@ -207,6 +209,7 @@ export async function handleHeartbeat(
 ): Promise<ScrobbleEvent[]> {
   const settings = await get('settings');
   if (isBlocked(state, parseBlocklist(settings?.blocklist)) || (await isNotMedia(state))) return [];
+  if (await routeLongform(state, deps.longformOwner, deps.canCapture)) return [];
   if (await routeMusic(state, deps.arbitration?.occurrenceId, deps.canCapture)) return [];
   if (await routeLearning(state, deps.arbitration?.occurrenceId, deps.canCapture)) return [];
   const event = await trackHeartbeat(

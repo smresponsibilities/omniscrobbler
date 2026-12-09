@@ -6,6 +6,7 @@ import { originPattern } from '../../core/site-pattern';
 import {
   customOrigin,
   customSelectorsValid,
+  isLongformKind,
   matchingCustomRule,
   validCustomRule,
   type CustomVideoRule,
@@ -16,7 +17,7 @@ let url = $state('');
 let prefix = $state('/watch');
 let title = $state('h1');
 let player = $state('video');
-let kind = $state<'movie' | 'manga' | 'novel'>('movie');
+let kind = $state<NonNullable<CustomVideoRule['kind']>>('movie');
 let chapter = $state('.chapter-number');
 let busy = $state(true);
 let note = $state('');
@@ -28,7 +29,7 @@ const rule = $derived({
   titleSelector: title.trim(),
   playerSelector: player.trim(),
   kind,
-  ...(kind !== 'movie' ? { chapterSelector: chapter.trim() } : {}),
+  ...(kind === 'manga' || kind === 'novel' ? { chapterSelector: chapter.trim() } : {}),
 });
 const fingerprint = $derived(JSON.stringify(rule));
 onMount(async () => {
@@ -89,6 +90,7 @@ async function preview() {
           )
         )
           return null;
+        if (['podcast', 'audiobook', 'article'].includes(config.kind ?? '') && (path !== config.path || location.search || location.hash)) return null;
         const titles = document.querySelectorAll(config.titleSelector);
         const players = document.querySelectorAll(config.playerSelector);
         const found = players[0];
@@ -114,6 +116,8 @@ async function preview() {
           players: players.length,
           titlePresent: !!titles[0]?.textContent?.trim(),
           video: found?.tagName === 'VIDEO',
+          audio: found?.tagName === 'AUDIO',
+          article: found !== document.body && found !== document.documentElement && (found?.textContent?.trim().length ?? 0) >= 200,
           reader:
             readerContent &&
             chapters.length === 1 &&
@@ -131,8 +135,8 @@ async function preview() {
       found.titles !== 1 ||
       found.players !== 1 ||
       !found.titlePresent ||
-      (current.kind === 'movie' ? !found.video : !found.reader) ||
-      !found.visible
+      (current.kind === 'movie' ? !found.video : current.kind === 'article' ? !found.article : isLongformKind(current.kind) ? !found.audio : !found.reader) ||
+      (!isLongformKind(current.kind) || current.kind === 'article' ? !found.visible : false)
     ) {
       error =
         'Preview failed: require one title and one visible video or chapter surface with explicit chapter number.';
@@ -206,11 +210,11 @@ async function remove(origin: string) {
   <label class="field"
     >Media type <select bind:value={kind} disabled={busy}
       ><option value="movie">Video</option><option value="manga">Manga chapter</option><option
-        value="novel">Novel chapter</option
+        value="novel">Novel chapter</option><option value="podcast">Podcast episode</option><option value="audiobook">Audiobook part</option><option value="article">Article</option
       ></select
     ></label
   >
-  {#if kind !== 'movie'}<label class="field"
+  {#if kind === 'manga' || kind === 'novel'}<label class="field"
       >Chapter number CSS selector <input
         bind:value={chapter}
         disabled={busy}
@@ -218,12 +222,13 @@ async function remove(origin: string) {
       /></label
     >{/if}
   <label class="field"
-    >Video or chapter-content CSS selector <input
+    >Video, audio or reading-content CSS selector <input
       bind:value={player}
       disabled={busy}
       maxlength="300"
     /></label
   >
+  {#if isLongformKind(kind)}<p class="muted">Use the exact individual item path, not a prefix. URLs with query strings or fragments are excluded. Audio must use an HTML audio element. Only foreground observations are stored, locally in Journal.</p>{/if}
   <div class="split">
     <button disabled={busy} onclick={preview}>Preview on open tab</button><button
       class="primary"

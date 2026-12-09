@@ -4,7 +4,7 @@ import { deliverLibraryReminders } from '../core/library-reminders';
 import { tickAiringWatches } from '../core/airing-watch';
 import { tickChapterWatches } from '../core/chapter-watch';
 import { musicOrigin, musicSample } from '../core/music-observation';
-import { customCaptureMatches, matchingCustomRule } from '../core/custom-video';
+import { customCaptureMatches, isLongformConnector, matchingCustomRule } from '../core/custom-video';
 import { loadCustomRules } from '../core/custom-video-store';
 import { blockTitle } from '../core/blocklist';
 import { sourceMediaKey } from '../core/media-identity';
@@ -176,6 +176,19 @@ export default defineBackground(() => {
         if (!(await isTrackingAllowed(state.url))) return [];
         const custom = matchingCustomRule(state.url, await loadCustomRules());
         if (!customCaptureMatches(state, custom)) return [];
+        if (isLongformConnector(state.connectorId)) {
+          if (tabId === undefined || documentId === undefined) return [];
+          const tab = await browser.tabs.get(tabId).catch(() => undefined);
+          if (!tab || documents.get(tabId) !== documentId || tab.url !== state.url) return [];
+          if (tab.active !== true || (state.connectorId !== 'custom-article' && tab.audible !== true)) state.paused = true;
+          return handleHeartbeat(state, {
+            longformOwner: documentId + ':' + tabId,
+            canCapture: async () => documents.get(tabId) === documentId &&
+              (await isTrackingAllowed(state.url)) &&
+              customCaptureMatches(state, matchingCustomRule(state.url, await loadCustomRules())) &&
+              documents.get(tabId) === documentId,
+          });
+        }
         if (
           musicOrigin(state.url) &&
           ((await get('settings'))?.musicCapture !== true || !musicSample(state))

@@ -4,6 +4,7 @@ import MusicImport from './MusicImport.svelte';
 import GameImport from './GameImport.svelte';
 import GameSessions from './GameSessions.svelte';
 import MusicCapture from './MusicCapture.svelte';
+import LongformActivity from './LongformActivity.svelte';
 import {
   addWork,
   addOccurrence,
@@ -275,6 +276,7 @@ function download(format: 'json' | 'jsonl') {
     </div>
   </section>
 {/if}
+<LongformActivity />
 <MusicCapture />
 <MusicImport />
 <GameImport />
