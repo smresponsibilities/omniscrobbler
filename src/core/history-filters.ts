@@ -1,6 +1,7 @@
 import type { MediaKind, ScrobbleEvent } from '../types';
 
-export type HistoryStatus = 'started' | 'completed' | 'review' | 'queued' | 'sent' | 'failed' | 'void';
+export type HistoryStatus =
+  'started' | 'completed' | 'review' | 'queued' | 'sent' | 'failed' | 'void';
 
 export interface HistoryFilters {
   query?: string;
@@ -31,7 +32,8 @@ export function matchesHistory(row: ScrobbleEvent, filters: HistoryFilters): boo
     } catch {
       // A malformed historical URL is not a valid hostname.
     }
-    if (!host.includes(source) && !row.state.connectorId.toLowerCase().includes(source)) return false;
+    if (!host.includes(source) && !row.state.connectorId.toLowerCase().includes(source))
+      return false;
   }
   const cancelled = row.status === 'failed' && row.lastError === 'Cancelled by user';
   switch (filters.status) {

@@ -8,7 +8,9 @@ describe('library collections', () => {
 
   it('rejects excessive or non-printable tags', () => {
     expect(() => parseLibraryTags('x'.repeat(41))).toThrow();
-    expect(() => parseLibraryTags(Array.from({ length: 13 }, (_, i) => String(i)).join(','))).toThrow();
+    expect(() =>
+      parseLibraryTags(Array.from({ length: 13 }, (_, i) => String(i)).join(',')),
+    ).toThrow();
     expect(() => parseLibraryTags('a\nb')).toThrow();
   });
 

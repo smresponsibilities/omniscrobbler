@@ -1,6 +1,12 @@
 <script lang="ts">
 import { onMount } from 'svelte';
-import { loadUnitRules, removeUnitRule, saveUnitRule, unitRuleKey, type UnitRule } from '../../core/unit-rules';
+import {
+  loadUnitRules,
+  removeUnitRule,
+  saveUnitRule,
+  unitRuleKey,
+  type UnitRule,
+} from '../../core/unit-rules';
 
 let rules = $state<UnitRule[]>([]);
 let hostname = $state('');
@@ -69,12 +75,13 @@ async function remove(rule: UnitRule) {
 <details class="card">
   <summary>Episode numbering rules</summary>
   <p class="muted">
-    Convert a known absolute or split-season episode range into destination numbering. Use the
-    exact raw captured title and hostname. Blank source season matches only captures without a
-    season. Rules never guess identities, rewrite old history or bypass destination matching.
+    Convert a known absolute or split-season episode range into destination numbering. Use the exact
+    raw captured title and hostname. Blank source season matches only captures without a season.
+    Rules never guess identities, rewrite old history or bypass destination matching.
   </p>
   <form onsubmit={save}>
-    <label>Source hostname <input bind:value={hostname} required placeholder="example.com" /></label>
+    <label>Source hostname <input bind:value={hostname} required placeholder="example.com" /></label
+    >
     <label>Exact raw title <input bind:value={title} maxlength="500" required /></label>
     <label>
       Media type
@@ -84,12 +91,28 @@ async function remove(rule: UnitRule) {
       </select>
     </label>
     {#if kind === 'show'}
-      <label>Source season (optional) <input type="number" min="0" bind:value={sourceSeason} /></label>
-      <label>Destination season <input type="number" min="0" bind:value={targetSeason} required /></label>
+      <label
+        >Source season (optional) <input type="number" min="0" bind:value={sourceSeason} /></label
+      >
+      <label
+        >Destination season <input
+          type="number"
+          min="0"
+          bind:value={targetSeason}
+          required
+        /></label
+      >
     {/if}
     <label>First source episode <input type="number" min="0" bind:value={first} required /></label>
     <label>Last source episode <input type="number" min="0" bind:value={last} required /></label>
-    <label>First destination episode <input type="number" min="0" bind:value={targetFirst} required /></label>
+    <label
+      >First destination episode <input
+        type="number"
+        min="0"
+        bind:value={targetFirst}
+        required
+      /></label
+    >
     {#if first !== undefined && last !== undefined && targetFirst !== undefined && last >= first}
       <p>Preview: {first}–{last} → {targetFirst}–{targetFirst + last - first}</p>
     {/if}
@@ -99,8 +122,11 @@ async function remove(rule: UnitRule) {
   {#if notice}<p role="status">{notice}</p>{/if}
   {#each rules as rule (unitRuleKey(rule))}
     <p>
-      {rule.hostname} · {rule.title} · {rule.first}–{rule.last} → {rule.targetFirst}–{rule.targetFirst + rule.last - rule.first}
-      {#if rule.kind === 'show'} · Season {rule.targetSeason}{/if}
+      {rule.hostname} · {rule.title} · {rule.first}–{rule.last} → {rule.targetFirst}–{rule.targetFirst +
+        rule.last -
+        rule.first}
+      {#if rule.kind === 'show'}
+        · Season {rule.targetSeason}{/if}
       <button class="ghost" disabled={busy} onclick={() => remove(rule)}>Remove rule</button>
     </p>
   {/each}

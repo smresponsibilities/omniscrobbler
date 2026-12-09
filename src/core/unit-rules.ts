@@ -16,7 +16,9 @@ export interface UnitRule {
 }
 
 function integer(value: unknown, min: number): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= 100000;
+  return (
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= 100000
+  );
 }
 
 export function validUnitRule(raw: unknown): raw is UnitRule {

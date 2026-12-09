@@ -16,10 +16,6 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Diagnostic exact formatter patch
-        run: |
-          pnpm exec prettier --write src/core/history-filters.ts src/core/library-tags.test.ts src/entrypoints/options/Library.svelte src/core/unit-rules.ts src/core/unit-rules.test.ts src/entrypoints/options/EpisodeRules.svelte src/core/messages.ts
-          git diff -- . ':!.github/workflows/ci.yml'
       - run: pnpm lint
       - run: pnpm check
       - run: pnpm test

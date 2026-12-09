@@ -32,7 +32,9 @@ let favouritesOnly = $state(false);
 let tagFilter = $state('');
 let tagDraft = $state('');
 const tags = $derived(
-  [...new Set(personal.flatMap((entry) => entry.tags ?? []).map((tag) => tag.toLowerCase()))].sort(),
+  [
+    ...new Set(personal.flatMap((entry) => entry.tags ?? []).map((tag) => tag.toLowerCase())),
+  ].sort(),
 );
 let page = $state(0);
 let selected = $state<PersonalEntry | null>(null);
