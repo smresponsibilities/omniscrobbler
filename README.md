@@ -166,10 +166,12 @@ Learning supports explicitly selected public Vimeo watch/player URLs alongside Y
 
 Explicit ListenBrainz delivery is opt-in per observed listen. A user-entered token is used only in the open view to validate the account and submit the selected artist, track and original listening timestamp to ListenBrainz. No token is persisted. Local account/outcome/timestamp/occurrence receipts prevent repeated submissions and are retained independently of cleared observed history; no automatic retries or background music delivery.
 
-Explicit Last.fm delivery uses the user's registered API application key and secret, Last.fm hosted authorization and a transient session key. Credentials are held only in the open view. Only the selected observed artist, track, original timestamp and duration are submitted after confirmation. Separate durable account/outcome/occurrence receipts are retained to prevent replay. No background Last.fm delivery.
+Explicit Last.fm delivery uses the user's registered API application key and secret, Last.fm hosted authorization and a transient session key. Credentials are held only in the open view. Only the selected observed artist, track, original timestamp and duration are submitted after confirmation. Separate durable account/outcome/occurrence receipts are retained to prevent replay. No background Last.fm delivery outside the open authorized view.
 
 Optional live YouTube playlist preview sends the public playlist ID and user-provided transient API key to the official YouTube Data API. Returned IDs/titles are view-only, cleared on leaving or after 15 minutes, and not stored in courses or exports. No background refresh or hidden API calls.
 
 Optional Playnite 10 native session pilot uses a separately installed, explicitly enabled local script extension. It records game UUID/title, SDK-reported session duration and stop timestamp in a local file. The browser imports only a user-selected file with preview and deduplication. No native messaging, background filesystem access or automatic upload.
 
 Preferences includes approximate per-import storage usage and explicit UTC-date retention previews. Deletion is limited to a single imported activity store; stale previews are rejected and verified history, queue and receipts are not changed.
+
+Optional temporary music delivery sessions send only newly qualified observed listens after explicit account-specific authorization, while the Journal view stays open. Credentials remain transient; sessions expire after eight hours or 100 attempts and stop on rejection, uncertainty or view closure. Existing/imported listens are not replayed. Durable receipts remain independent of local history.

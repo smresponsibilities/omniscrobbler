@@ -57,7 +57,7 @@ Playnite snapshot imports retain only the local game UUID, title and cumulative 
 
 Optional Library date reminders reuse the existing notifications grant and display only a count of titles due that day. Manual date reminders do not use external polling. Playnite snapshots retain only local game UUIDs, titles and cumulative playtime; imported game activity stays local.
 
-Optional YouTube Music capture is off by default, requires explicit site access and stores track title, artist, video ID and local playback evidence only. No music data is automatically sent to any provider. Ordinary film/anime delivery does not apply to YouTube Music.
+Optional YouTube Music capture is off by default, requires explicit site access and stores track title, artist, video ID and local playback evidence only. Music data is not sent unless a separate provider delivery action or temporary automatic session is authorized. Ordinary film/anime delivery does not apply to YouTube Music.
 
 Custom video selector rules are stored locally. Preview checks only title presence and video element counts on a user-selected, already enabled matching tab. Custom captures are local-only by default and do not automatically resolve or deliver to providers.
 
@@ -71,10 +71,12 @@ Learning also accepts public Vimeo numeric video identities, using the same loca
 
 Explicit ListenBrainz delivery is opt-in per observed listen. A user-entered token is used only in the open view to validate the account and submit the selected artist, track and original listening timestamp to ListenBrainz. No token is persisted. Local account/outcome/timestamp/occurrence receipts prevent repeated submissions and are retained independently of cleared observed history; no automatic retries or background music delivery.
 
-Explicit Last.fm delivery uses the user's registered API application key and secret, Last.fm hosted authorization and a transient session key. Credentials are held only in the open view. Only the selected observed artist, track, original timestamp and duration are submitted after confirmation. Separate durable account/outcome/occurrence receipts are retained to prevent replay. No background Last.fm delivery.
+Explicit Last.fm delivery uses the user's registered API application key and secret, Last.fm hosted authorization and a transient session key. Credentials are held only in the open view. Only the selected observed artist, track, original timestamp and duration are submitted after confirmation. Separate durable account/outcome/occurrence receipts are retained to prevent replay. No background Last.fm delivery outside the open authorized view.
 
 Optional live YouTube playlist preview sends the public playlist ID and user-provided transient API key to the official YouTube Data API. Returned IDs/titles are view-only, cleared on leaving or after 15 minutes, and not stored in courses or exports. No background refresh or hidden API calls.
 
 Optional Playnite 10 native session pilot uses a separately installed, explicitly enabled local script extension. It records game UUID/title, SDK-reported session duration and stop timestamp in a local file. The browser imports only a user-selected file with preview and deduplication. No native messaging, background filesystem access or automatic upload.
 
 Imported activity retention is user-initiated, local-only and previewed before deletion. Unknown-date rows are retained. No automatic cleanup of imported activity or delivery receipts is performed.
+
+Optional temporary music delivery sessions send only newly qualified observed listens after explicit account-specific authorization, while the Journal view stays open. Credentials remain transient; sessions expire after eight hours or 100 attempts and stop on rejection, uncertainty or view closure. Existing/imported listens are not replayed. Durable receipts remain independent of local history.

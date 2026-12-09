@@ -218,15 +218,18 @@ export async function sendLastfm(
   apiKey: string,
   secret: string,
   session: LastfmSession,
+  signal?: AbortSignal,
 ): Promise<ListenReceipt['outcome']> {
   if (typeof navigator === 'undefined' || !navigator.locks?.request)
     throw new Error('Cross-context submission lock unavailable.');
   let settled: ListenReceipt['outcome'] = 'uncertain';
   await withStorageLock('lastfm-submit', async () => {
+    signal?.throwIfAborted();
     const row = (await listObservedListens()).find((item) => item.id === id);
     if (!row) throw new Error('Observed listen no longer exists.');
     const form = scrobbleForm(row, apiKey, secret, session);
     await access();
+    signal?.throwIfAborted();
     await update(LASTFM_RECEIPTS_KEY, (raw) => {
       const receipts = receiptRows(raw);
       if (receipts.some((item) => item.id === id) || receipts.length >= 5000)
@@ -236,8 +239,10 @@ export async function sendLastfm(
     let outcome: ListenReceipt['outcome'] = 'uncertain';
     try {
       await access();
+      signal?.throwIfAborted();
       const { response, body } = await consentFetch('tracker').json(ROOT, {
         method: 'POST',
+        signal,
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: form.toString(),
         credentials: 'omit',

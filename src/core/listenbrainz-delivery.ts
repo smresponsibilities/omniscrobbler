@@ -109,11 +109,13 @@ export async function submitObservedListen(
   id: string,
   expectedAccount: string,
   token: string,
+  signal?: AbortSignal,
 ): Promise<ListenReceipt['outcome']> {
   if (typeof navigator === 'undefined' || !navigator.locks?.request)
     throw new Error('Cross-context submission lock unavailable.');
   let settled: ListenReceipt['outcome'] = 'uncertain';
   await withStorageLock('listenbrainz-submit', async () => {
+    signal?.throwIfAborted();
     const row = (await listObservedListens()).find((item) => item.id === id);
     if (!row) throw new Error('Observed listen no longer exists.');
     const payload = listenPayload(row);
@@ -121,6 +123,7 @@ export async function submitObservedListen(
     if (account !== expectedAccount) throw new Error('Account changed. Validate and review again.');
     await access();
     // Reserve before dispatch. If the worker/page dies, the durable uncertain marker survives.
+    signal?.throwIfAborted();
     await update(MUSIC_RECEIPTS_KEY, (raw) => {
       const receipts = receiptRows(raw);
       if (receipts.some((item) => item.id === id))
@@ -133,8 +136,10 @@ export async function submitObservedListen(
     let outcome: ListenReceipt['outcome'] = 'uncertain';
     try {
       await access();
+      signal?.throwIfAborted();
       const { response, body } = await consentFetch('tracker').json(ROOT + 'submit-listens', {
         method: 'POST',
+        signal,
         headers: headers(token),
         credentials: 'omit',
         redirect: 'error',

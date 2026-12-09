@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import MusicAutoSession from './MusicAutoSession.svelte';
 import { browser } from 'wxt/browser';
 import { requestDataConsent } from '../../core/data-consent';
 import {
@@ -22,6 +23,7 @@ let session = $state<LastfmSession | null>(null);
 let selected = $state('');
 let receipts = $state<ListenReceipt[]>([]);
 let busy = $state(true);
+let autoActive = $state(false);
 let note = $state('');
 let disposed = false;
 const available = $derived(
@@ -96,6 +98,7 @@ async function finish() {
 }
 async function send() {
   if (
+    autoActive ||
     !listen ||
     !session ||
     !window.confirm('Submit this observed listen to Last.fm account ' + session.name + '?')
@@ -121,23 +124,23 @@ async function send() {
 </script>
 
 <details class="card">
-  <summary>Last.fm · explicit single-listen delivery</summary>
+  <summary>Last.fm delivery</summary>
   <p class="muted">
     Requires your own registered Last.fm API application credentials. Authorization happens on
-    Last.fm, not in OmniScrobbler. No account password, persistent API secret, or automatic
-    submission. Each qualified listen requires confirmation; rejected and uncertain requests are not
-    replayed.
+    Last.fm, not in OmniScrobbler. No account password or persistent API secret. Confirm an
+    individual listen or explicitly authorize a temporary automatic session. Rejected and uncertain
+    requests are not replayed.
   </p>
   <div class="split">
-    <button disabled={busy} onclick={host}>Allow Last.fm access</button><button
-      disabled={busy}
+    <button disabled={busy || autoActive} onclick={host}>Allow Last.fm access</button><button
+      disabled={busy || autoActive}
       onclick={consent}>Allow tracker data access</button
     >
   </div>
   <label class="field"
     >Last.fm API key <input
       bind:value={key}
-      disabled={busy}
+      disabled={busy || autoActive}
       maxlength="32"
       autocomplete="off"
       oninput={reset}
@@ -147,19 +150,19 @@ async function send() {
     >Last.fm application secret <input
       type="password"
       bind:value={secret}
-      disabled={busy}
+      disabled={busy || autoActive}
       maxlength="32"
       autocomplete="off"
       oninput={reset}
     /></label
   >
-  <button disabled={busy || !key || !secret} onclick={begin}>Start Last.fm authorization</button>
+  <button disabled={busy || autoActive || !key || !secret} onclick={begin}>Start Last.fm authorization</button>
   {#if pending}<a href={pending.url} target="_blank" rel="noopener noreferrer"
       >Approve access on Last.fm</a
-    ><button disabled={busy} onclick={finish}>Finish authorization</button>{/if}
+    ><button disabled={busy || autoActive} onclick={finish}>Finish authorization</button>{/if}
   {#if session}<p>Authorized account: {session.name}</p>
     <button
-      disabled={busy}
+      disabled={busy || autoActive}
       onclick={() => {
         reset();
         key = '';
@@ -168,15 +171,25 @@ async function send() {
       }}>Clear session</button
     >{/if}
   <label class="field"
-    >Observed listen for Last.fm <select bind:value={selected} disabled={busy}
+    >Observed listen for Last.fm <select bind:value={selected} disabled={busy || autoActive}
       ><option value="">Choose one</option>{#each available as row (row.id)}<option value={row.id}
           >{row.artist} — {row.title} · {new Date(row.listenedAt).toLocaleString()}</option
         >{/each}</select
     ></label
   >
-  <button class="primary" disabled={busy || !session || !listen} onclick={send}
+  <button class="primary" disabled={busy || autoActive || !session || !listen} onclick={send}
     >Submit selected listen to Last.fm</button
   >
+  <MusicAutoSession
+    account={session?.name ?? ''}
+    disabled={busy}
+    receipts={listLastfmReceipts}
+    send={(id, signal) => {
+      if (!session) throw new Error('Last.fm authorization expired.');
+      return sendLastfm(id, key.trim(), secret.trim(), session, signal);
+    }}
+    onactive={(value) => (autoActive = value)}
+  />
   {#if note}<p role="status">{note}</p>{/if}
   <p>{receipts.length} durable Last.fm attempt(s)</p>
   {#each receipts.slice(-20).reverse() as receipt (receipt.id)}<p>
