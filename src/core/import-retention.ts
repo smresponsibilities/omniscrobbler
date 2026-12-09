@@ -89,6 +89,8 @@ export async function previewRetention(key: ImportSource, day: string): Promise<
 /** Explicit, single-store commit. A stale preview cannot delete newly imported data. */
 export async function commitRetention(preview: RetentionPreview): Promise<number> {
   source(preview.key);
+  if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
+    throw new Error('Cross-context storage locking unavailable. No rows changed.');
   let removed = 0;
   await update(preview.key, (raw) => {
     const input = rows(raw);

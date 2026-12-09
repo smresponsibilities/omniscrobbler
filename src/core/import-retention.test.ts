@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
 vi.mock('wxt/browser', async () => ({
@@ -6,7 +6,13 @@ vi.mock('wxt/browser', async () => ({
 }));
 import { commitRetention, importUsage, planRetention, previewRetention } from './import-retention';
 
-beforeEach(() => store.clear());
+beforeEach(() => {
+  store.clear();
+  vi.stubGlobal('navigator', {
+    locks: { request: (_name: string, run: () => Promise<void>) => run() },
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
 
 describe('explicit imported history retention', () => {
   it('keeps cutoff day and malformed dates rather than guessing', () => {
@@ -34,6 +40,16 @@ describe('explicit imported history retention', () => {
       planRetention('imports:playnite-sessions:v1', [{ stoppedAt: 1700000000 }], '2026-01-01')
         .removed,
     ).toBe(1);
+  });
+
+  it('refuses destructive changes without cross-context storage locking', async () => {
+    const key = 'imports:netflix';
+    const original = [{ date: '2025-01-01' }];
+    store.set(key, original);
+    const preview = await previewRetention(key, '2026-01-01');
+    vi.stubGlobal('navigator', {});
+    await expect(commitRetention(preview)).rejects.toThrow('locking unavailable');
+    expect(store.get(key)).toEqual(original);
   });
 
   it('refuses a stale preview and never touches receipts, history or unrelated imports', async () => {

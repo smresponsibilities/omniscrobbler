@@ -80,7 +80,10 @@ async function remove() {
     Delete rows before this UTC date
     <input type="date" bind:value={day} disabled={busy} onchange={() => (preview = null)} />
   </label>
-  <p class="muted">Keep the cutoff day itself. Preserve any row with an invalid date.</p>
+  <p class="muted">
+    Keep the cutoff day itself. Preserve any row with an invalid date. Deletion requires browser
+    support for cross-context storage locking.
+  </p>
   <button disabled={busy || !day} onclick={inspect}>Preview deletion</button>
   {#if preview && preview.key === key && preview.day === day}
     <p role="status">
