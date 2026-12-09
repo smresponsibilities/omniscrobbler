@@ -543,12 +543,16 @@ async function main() {
       await library.getByRole('checkbox', { name: 'Favourite', exact: true }).check();
       await library.getByLabel('Rating (1–10, optional)').fill('8');
       await library.getByLabel('Private note').fill('Local fixture note');
+      await library.getByLabel('Collection tags (comma separated)').fill('Fixture, Sci-fi');
       await library.getByRole('button', { name: 'Save personal details' }).click();
       await library.getByText('Saved on this device.', { exact: true }).waitFor({ timeout });
       await library.reload();
       await library.getByRole('checkbox', { name: 'Favourites only' }).check();
+      await library.getByLabel('Collection', { exact: true }).selectOption('sci-fi');
       await library.getByRole('button', { name: new RegExp(titles.deliver) }).click();
       assert.equal(await library.getByLabel('Private note').inputValue(), 'Local fixture note');
+      const tags = await library.getByLabel('Collection tags (comma separated)').inputValue();
+      assert.equal(tags, 'Fixture, Sci-fi');
       assert.equal(await library.getByLabel('Rating (1–10, optional)').inputValue(), '8');
       await library.setViewportSize({ width: 360, height: 800 });
       await library.locator('.skip').focus();
@@ -570,6 +574,34 @@ async function main() {
     } finally {
       await library.close();
     }
+    // New history filters and local imports must not create new delivery jobs.
+    await history.getByLabel('Status', { exact: true }).selectOption('sent');
+    await titleText(history, titles.deliver).waitFor({ timeout });
+    await history.getByLabel('Filter history by source').fill('no-match.invalid');
+    await history.getByText('Nothing matches that filter.').waitFor({ timeout });
+    await history.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await titleText(history, titles.deliver).waitFor({ timeout });
+    const originalEvents = (await snapshot(history)).events.length;
+    await history.getByText('Import YouTube viewing activity', { exact: true }).click();
+    await history.getByLabel('YouTube watch-history JSON').setInputFiles({
+      name: 'watch-history.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify([{
+        header: 'YouTube',
+        title: 'Watched Fixture import',
+        titleUrl: 'https://www.youtube.com/watch?v=abcdefghijk',
+        time: '2026-12-01T10:00:00Z',
+      }])),
+    });
+    await history.getByText('1 unique valid rows · 1 new · 0 skipped').waitFor({ timeout });
+    await history.getByRole('button', { name: 'Import locally', exact: true }).click();
+    await history.getByText('1 new activity rows imported locally.').waitFor({ timeout });
+    assert.equal((await snapshot(history)).events.length, originalEvents);
+    await history.getByText('Clear YouTube activity…', { exact: true }).waitFor({ timeout });
+    history.once('dialog', (dialog) => dialog.accept());
+    await history.getByText('Clear YouTube activity…', { exact: true }).click();
+    await history.getByText('Imported YouTube activity cleared.').waitFor({ timeout });
+    console.log('PASS CHROMIUM history filters and isolated YouTube import');
     // E2-04: the destination receives a POST, but never returns its acknowledgement
     // before the actual MV3 worker is terminated. No injected ledger rows.
     await media.goto(fixture.origin + '/uncertain');

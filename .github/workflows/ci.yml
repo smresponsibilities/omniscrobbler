@@ -18,7 +18,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Diagnostic exact formatter patch
         run: |
-          pnpm exec prettier --write src/ui/appearance.ts src/ui/appearance.test.ts src/ui/theme.css src/ui/format.ts src/ui/format.test.ts src/core/page-toast.ts src/core/airing-schedule.ts src/core/airing-schedule.test.ts src/core/digest.ts src/core/digest.test.ts src/entrypoints/options/Preferences.svelte src/entrypoints/options/Library.svelte src/entrypoints/options/History.svelte src/entrypoints/options/DigestPreferences.svelte src/entrypoints/background.ts wxt.config.ts
+          pnpm exec prettier --write src/ui/appearance.ts src/ui/appearance.test.ts src/ui/theme.css src/ui/format.ts src/ui/format.test.ts src/core/page-toast.ts src/core/page-toast.test.ts tests/browser/e2-chromium.cjs src/core/airing-schedule.ts src/core/airing-schedule.test.ts src/core/digest.ts src/core/digest.test.ts src/entrypoints/options/Preferences.svelte src/entrypoints/options/Library.svelte src/entrypoints/options/History.svelte src/entrypoints/options/DigestPreferences.svelte src/entrypoints/background.ts wxt.config.ts
           git diff -- . ':!.github/workflows/ci.yml'
       - run: pnpm lint
       - run: pnpm check

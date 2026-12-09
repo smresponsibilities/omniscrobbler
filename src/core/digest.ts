@@ -37,7 +37,7 @@ export async function deliverDigest(now = Date.now()): Promise<void> {
     if (mode === 'off' || !browser.notifications) return;
     if (!(await browser.permissions.contains({ permissions: ['notifications'] }))) return;
     const period = previousPeriod(mode, now);
-    const checkpoint = await get(KEY);
+    const checkpoint = await get(KEY + ':' + mode);
     if (checkpoint === period.key) return;
     const ledger = await applicationLedger();
     let cursor: [number, string] | undefined;
@@ -60,7 +60,7 @@ export async function deliverDigest(now = Date.now()): Promise<void> {
     if (digestMode((await get('settings'))?.digestMode) !== mode) return;
     if (!(await browser.permissions.contains({ permissions: ['notifications'] }))) return;
     // Reserve before emitting: never duplicate after a worker crash. A crash can miss a digest.
-    await update(KEY, () => period.key);
+    await update(KEY + ':' + mode, () => period.key);
     if (!watched && !read) return;
     await browser.notifications.create('omni-digest-' + period.key, {
       type: 'basic',

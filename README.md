@@ -114,6 +114,9 @@ live-site certification are separate from automated tests. Progress and the full
 
 ## Documentation
 
+- [docs/COMPETITOR_PARITY_HANDOFF.md](docs/COMPETITOR_PARITY_HANDOFF.md) — P0–P2 parity gaps,
+  fixture evidence, and the local browser/account certification checklist.
+
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — the layers, the data contracts, the scrobble
   rules, and the failure model. Every design decision in the project lives here.
 - [docs/PLAN.md](docs/PLAN.md) — the phases, their exit criteria, and their order.

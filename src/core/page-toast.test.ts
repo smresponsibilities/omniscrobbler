@@ -131,6 +131,23 @@ describe('createPageToast', () => {
     toast.hide();
   });
 
+  it('relocates an existing toast when container fullscreen changes', () => {
+    const doc = setupDom();
+    const player = doc.createElement('div');
+    doc.body.appendChild(player);
+    const toast = createPageToast(doc);
+    toast.show({ mode: 'started', title: 'Fixture', onCancel: () => {} });
+    const host = rootOf(doc).host;
+    expect(host?.parentElement).toBe(doc.body);
+    Object.defineProperty(doc, 'fullscreenElement', { configurable: true, value: player });
+    doc.dispatchEvent(new (doc.defaultView?.Event ?? Event)('fullscreenchange'));
+    expect(host?.parentElement).toBe(player);
+    Object.defineProperty(doc, 'fullscreenElement', { configurable: true, value: null });
+    doc.dispatchEvent(new (doc.defaultView?.Event ?? Event)('fullscreenchange'));
+    expect(host?.parentElement).toBe(doc.body);
+    toast.hide();
+  });
+
   it('shows a plain tracking state with no percent sign anywhere', () => {
     const doc = setupDom();
     const toast = createPageToast(doc);
