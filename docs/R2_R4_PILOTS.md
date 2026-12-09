@@ -21,3 +21,7 @@ connected tracker, reordering, repeated sessions, worker restart, multiple cours
 deletion, export and offline use. Verify no provider requests for selected playback. Test journal
 work duplicates, distinct editions, links, deletion, status and selective export, 320px viewport
 and keyboard. Cross-provider learning remains blocked until a second real provider is verified.
+
+The association is effective on subsequent heartbeat routing; already in-flight or queued ordinary
+scrobbles are not cancelled retroactively. Existing page tracking toasts are not yet adapted to
+learning-specific cancellation or status. Use the Learning view to inspect and remove evidence.

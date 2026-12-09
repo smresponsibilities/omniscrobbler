@@ -40,6 +40,7 @@ export function youtubeId(raw: string, kind: 'video' | 'playlist'): string | und
     if (hosts.includes(url.hostname)) {
       if (kind === 'playlist' && url.pathname === '/playlist') id = url.searchParams.get(key);
       if (kind === 'video' && url.pathname === '/watch') id = url.searchParams.get(key);
+      if (kind === 'video') id ??= /^\/(?:shorts|live)\/([A-Za-z0-9_-]{11})\/?$/.exec(url.pathname)?.[1];
       if (url.searchParams.getAll(key).length > 1) return undefined;
     } else if (kind === 'video' && url.hostname === 'youtu.be') {
       id = /^\/([A-Za-z0-9_-]{11})\/?$/.exec(url.pathname)?.[1];
@@ -62,7 +63,20 @@ const boundedTitle = (value: string) => {
 export function learning(raw: unknown): Learning {
   if (raw === undefined || raw === null) return { version: 1, courses: [] };
   const value = raw as Learning;
-  if (value.version !== 1 || !Array.isArray(value.courses)) {
+  if (
+    value.version !== 1 || !Array.isArray(value.courses) || value.courses.length > 50 ||
+    value.courses.some((course) =>
+      !course || typeof course.id !== 'string' || typeof course.title !== 'string' ||
+      (course.playlistId !== undefined && !/^[A-Za-z0-9_-]{10,100}$/.test(course.playlistId)) ||
+      !Array.isArray(course.lessons) || course.lessons.length > 250 ||
+      course.lessons.some((lesson) =>
+        !lesson || typeof lesson.id !== 'string' || typeof lesson.title !== 'string' ||
+        (lesson.videoId !== undefined && (typeof lesson.videoId !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(lesson.videoId))) ||
+        typeof lesson.manualDone !== 'boolean' || typeof lesson.observedDone !== 'boolean' ||
+        !Number.isFinite(lesson.position) || lesson.position < 0
+      )
+    )
+  ) {
     throw new Error('Unsupported learning data. Preserve the existing data.');
   }
   return value;
@@ -125,6 +139,10 @@ export async function readLearning(): Promise<Learning> {
 }
 
 export async function changeLearning(edit: (data: Learning) => Learning): Promise<void> {
+  await withStorageLock(LOCK, () => writeLearning(edit));
+}
+
+async function writeLearning(edit: (data: Learning) => Learning): Promise<void> {
   await update(LEARNING_KEY, (raw) => {
     const next = edit(learning(raw));
     if (new TextEncoder().encode(JSON.stringify(next)).length > LIMIT) {
@@ -162,12 +180,14 @@ export function observeLesson(
   occurrence: string,
   thresholds: Awaited<ReturnType<typeof getThresholds>>,
 ): Lesson {
-  if (state.live || !state.duration || !Number.isFinite(state.duration)) return lesson;
+  if (state.kind !== 'movie' || state.live || !state.duration || !Number.isFinite(state.duration)) return lesson;
   const previous = lesson.occurrence === occurrence ? lesson.session : undefined;
   if (previous && state.capturedAt <= previous.lastSeenAt) return lesson;
   const normalized = { ...state, url: 'https://www.youtube.com/watch?v=' + lesson.videoId, rawTitle: lesson.title };
   const result = step(previous, normalized, thresholds);
   if (!result.session) return lesson;
+  // Bound persisted interval fragmentation; refuse to manufacture completion from a truncated history.
+  if ((result.session.observedIntervals?.length ?? 0) > 512) return lesson;
   return {
     ...lesson,
     occurrence,
@@ -194,7 +214,7 @@ export async function routeLearning(
     if (!routed || !occurrence || (canCapture && !(await canCapture()))) return;
     const thresholds = await getThresholds();
     if (canCapture && !(await canCapture())) return;
-    await changeLearning((current) => ({
+    await writeLearning((current) => ({
       ...current,
       courses: current.courses.map((course) => ({
         ...course,

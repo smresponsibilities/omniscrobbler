@@ -12,6 +12,7 @@ vi.mock('wxt/browser', async () => ({
 }));
 
 import { handleHeartbeat } from './messages';
+import { addCourse, addLesson, learning, readLearning, LEARNING_KEY } from './learning';
 
 /** A connected backend whose search returns a scripted candidate list. */
 function fakeBackend(
@@ -61,6 +62,40 @@ async function history(): Promise<ScrobbleEvent[]> {
 beforeEach(() => {
   store.clear();
   clock = 0;
+});
+
+describe('learning routing boundary', () => {
+  it('routes selected YouTube lessons locally and never searches or queues a provider', async () => {
+    let data = addCourse(learning(undefined), 'Course', '');
+    data = addLesson(data, data.courses[0]!.id, 'Lesson', 'https://youtu.be/abcdefghijk');
+    store.set(LEARNING_KEY, data);
+    const backend = fakeBackend([CANDIDATE]);
+    const search = vi.spyOn(backend, 'search');
+    const options = { candidates: [backend], arbitration: { occurrenceId: 'lesson-one' } };
+    for (const progress of [0.1, 0.4, 0.7, 0.9]) {
+      expect(await handleHeartbeat(beat({
+        connectorId: 'youtube', url: 'https://www.youtube.com/watch?v=abcdefghijk',
+        position: progress * 100, progress,
+      }), options)).toEqual([]);
+    }
+    expect((await readLearning()).courses[0]?.lessons[0]?.observedDone).toBe(true);
+    expect(await history()).toEqual([]);
+    expect(store.get('queue')).toBeUndefined();
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it('suppresses selected playback without permission or arbitration evidence', async () => {
+    let data = addCourse(learning(undefined), 'Course', '');
+    data = addLesson(data, data.courses[0]!.id, 'Lesson', 'https://youtu.be/abcdefghijk');
+    store.set(LEARNING_KEY, data);
+    const state = beat({ connectorId: 'youtube', url: 'https://www.youtube.com/watch?v=abcdefghijk' });
+    expect(await handleHeartbeat(state)).toEqual([]);
+    expect(await handleHeartbeat(state, {
+      arbitration: { occurrenceId: 'lesson-one' }, canCapture: async () => false,
+    })).toEqual([]);
+    expect(await readLearning()).toEqual(data);
+    expect(await history()).toEqual([]);
+  });
 });
 
 describe('handleHeartbeat', () => {

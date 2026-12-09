@@ -16,6 +16,7 @@ let busy = $state(true);
 let error = $state('');
 let note = $state('');
 let generation = 0;
+let writing = false;
 let disposed = false;
 const course = $derived(data.courses.find((item) => item.id === selected));
 const done = $derived(course?.lessons.filter((lesson) => lesson.manualDone || lesson.observedDone).length ?? 0);
@@ -30,7 +31,7 @@ async function refresh() {
   } catch {
     if (!disposed && version === generation) error = 'Unable to read learning data.';
   } finally {
-    if (!disposed && version === generation) busy = false;
+    if (!disposed && version === generation && !writing) busy = false;
   }
 }
 onMount(() => {
@@ -40,6 +41,8 @@ onMount(() => {
 });
 
 async function run(edit: (value: Learning) => Learning, message: string) {
+  if (writing) return;
+  writing = true;
   busy = true;
   error = '';
   note = '';
@@ -50,6 +53,7 @@ async function run(edit: (value: Learning) => Learning, message: string) {
   } catch (cause) {
     error = cause instanceof Error ? cause.message : 'Unable to save.';
   } finally {
+    writing = false;
     busy = false;
   }
 }
