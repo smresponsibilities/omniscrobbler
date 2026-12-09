@@ -7,7 +7,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 if (-not $AllowCapture) { throw 'Explicit -AllowCapture is required.' }
-if ($App.Length -gt 200 -or $App -match 'chrome|chromium|firefox|brave|edge|opera|vivaldi|browser') { throw 'Browser players are excluded.' }
+if ([string]::IsNullOrWhiteSpace($App) -or $App.Length -gt 200 -or $App -match 'chrome|chromium|firefox|brave|edge|opera|vivaldi|browser') { throw 'Browser players are excluded.' }
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
 $null=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties,Windows.Media.Control,ContentType=WindowsRuntime]
@@ -28,18 +28,54 @@ $stream=[IO.File]::Open($path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[I
 $encoding=New-Object System.Text.UTF8Encoding($false)
 $writer=New-Object System.IO.StreamWriter($stream,$encoding)
 $timer=[Diagnostics.Stopwatch]::StartNew()
+$unavailableSince=$null
+$observations=0
 try {
     while ($timer.Elapsed.TotalMinutes -lt $Minutes -and $stream.Length -lt 2093056) {
         $sessions=@($manager.GetSessions() | Where-Object {$_.SourceAppUserModelId -ceq $App})
-        if ($sessions.Count -ne 1) { Write-Warning 'Exact unique source no longer available.'; break }
+        if ($sessions.Count -gt 1) { Write-Warning 'Ambiguous exact source; recording stopped.'; break }
+        if ($sessions.Count -eq 0) {
+            if ($null -eq $unavailableSince) {
+                $unavailableSince=$timer.Elapsed.TotalSeconds
+                Write-Warning 'Selected source temporarily unavailable; no observation recorded.'
+            }
+            if ($timer.Elapsed.TotalSeconds-$unavailableSince -ge 30) {
+                Write-Warning 'Selected source unavailable for 30 seconds; recording stopped.'
+                break
+            }
+            Start-Sleep -Seconds 5
+            continue
+        }
         $session=$sessions[0]
-        $first=Await-Operation ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
-        $playback=$session.GetPlaybackInfo()
-        $timeline=$session.GetTimelineProperties()
-        $second=Await-Operation ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
-        $status=$playback.PlaybackStatus.ToString()
+        try {
+            $first=Await-Operation ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+            $playback=$session.GetPlaybackInfo()
+            $timeline=$session.GetTimelineProperties()
+            $second=Await-Operation ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+            $status=$playback.PlaybackStatus.ToString()
+            $finalStatus=$session.GetPlaybackInfo().PlaybackStatus.ToString()
+        } catch {
+            if ($null -eq $unavailableSince) { $unavailableSince=$timer.Elapsed.TotalSeconds }
+            if ($timer.Elapsed.TotalSeconds-$unavailableSince -ge 30) {
+                Write-Warning 'Selected source did not provide a stable snapshot; recording stopped.'
+                break
+            }
+            Start-Sleep -Seconds 5
+            continue
+        }
+        # Recheck the exact selection after asynchronous WinRT reads. Never switch apps.
+        $current=@($manager.GetSessions() | Where-Object {$_.SourceAppUserModelId -ceq $App})
+        if ($current.Count -gt 1) { Write-Warning 'Ambiguous exact source; recording stopped.'; break }
+        if ($current.Count -eq 0) {
+            if ($null -eq $unavailableSince) { $unavailableSince=$timer.Elapsed.TotalSeconds }
+            if ($timer.Elapsed.TotalSeconds-$unavailableSince -ge 30) { break }
+            Start-Sleep -Seconds 5
+            continue
+        }
+        $unavailableSince=$null
+        if ($timer.Elapsed.TotalMinutes -ge $Minutes) { break }
         if ($first.Title -ceq $second.Title -and $first.Artist -ceq $second.Artist -and
-            $status -eq $session.GetPlaybackInfo().PlaybackStatus.ToString() -and
+            $status -eq $finalStatus -and
             $status -in @('Playing','Paused','Stopped')) {
             $duration=($timeline.EndTime-$timeline.StartTime).TotalSeconds
             $position=($timeline.Position-$timeline.StartTime).TotalSeconds
@@ -53,8 +89,11 @@ try {
                 if ($stream.Length + $encoding.GetByteCount($line) + 2 -gt 2097152) { break }
                 $writer.WriteLine($line)
                 $writer.Flush()
+                $observations++
             }
         }
         Start-Sleep -Seconds 5
     }
 } finally { $writer.Dispose(); $stream.Dispose() }
+Write-Host ("Recorded {0} native observation(s)." -f $observations)
+if ($observations -eq 0) { throw 'No eligible native observations were recorded.' }

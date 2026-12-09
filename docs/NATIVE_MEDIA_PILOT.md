@@ -21,8 +21,18 @@ For a disposable test app with a verified ID:
 .\tools\native-media-gsmtc.ps1 -App '<verified SourceAppUserModelId>' -Output native.jsonl -Minutes 10 -AllowCapture
 ```
 
+The Windows recorder tolerates up to 30 seconds of temporary loss of the
+same explicitly selected app or transient snapshot errors, within the requested
+capture window. It records nothing while the source is absent, stops on
+ambiguity, and fails when zero eligible observations were recorded. It never
+switches to another app. Use a fresh output file and a longer media fixture
+with nonempty title and artist tags for acceptance; test interruption and
+reappearance as separate OS snapshots, not as continuous listening coverage.
+
 No automatic authorization, no policy bypass. Neither OS recorder has been
-certified on a real player. Windows WinRT bridge, MPRIS names, metadata changes,
+certified on a real player. The local E4 VLC loop test at 6157132d was partial:
+the exact source disappeared and the output contained zero observations. The
+bounded recovery change requires a fresh Windows PowerShell 5.1 retest. Windows WinRT bridge, MPRIS names, metadata changes,
 multi-session behavior, pause/seek, suspend, UTF-8, output bounds, missing app,
 and import deduplication require local tests. These scripts are not release
 installers and should not be represented as a complete native product.
