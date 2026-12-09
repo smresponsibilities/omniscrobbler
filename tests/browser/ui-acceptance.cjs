@@ -100,6 +100,8 @@ async function runUi(app, verifyServedBuild) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await check('navigation-keyboard-reload-back', async () => {
       await go(...tabs[0]);
+      await page.reload();
+      await page.getByRole('heading', { name: 'Tracked sites', exact: true }).waitFor();
       await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Skip to settings content');
       await page.keyboard.press('Enter');

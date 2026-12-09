@@ -65,12 +65,12 @@ jobs:
             E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/chrome.json" \
             node tests/browser/e2-chromium.cjs
       - name: Run isolated installed-extension reader journey (Linux grant setup)
-        if: '!cancelled() && runner.os == ''Linux'' && steps.ui.conclusion != ''skipped'''
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.ui.conclusion != 'skipped' }}
         run: |
           export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
           pnpm lab browser chrome --suite manga-spa --expected "$(git rev-parse HEAD)"
       - name: Real Linux media capture and Journal import
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.ui.conclusion != 'skipped' }}
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mpv mpv-mpris playerctl dbus ffmpeg
@@ -97,3 +97,42 @@ jobs:
           if-no-files-found: warn
           include-hidden-files: true
           retention-days: 14
+
+  firefox-ui:
+    name: Production Firefox UI / Ubuntu
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lab build firefox --expected "$(git rev-parse HEAD)"
+      - name: Install Firefox automation and axe
+        run: |
+          python -m venv "$RUNNER_TEMP/omni-ui-python"
+          "$RUNNER_TEMP/omni-ui-python/bin/pip" install selenium==4.41.0
+          npm install --prefix "$RUNNER_TEMP/omni-axe" --no-audit --no-fund axe-core@4.10.3
+          firefox --version
+      - name: Audit installed production Firefox screens
+        run: |
+          export E2_EVIDENCE_DIR="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          export E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json"
+          export E2_AXE="$RUNNER_TEMP/omni-axe/node_modules/axe-core/axe.min.js"
+          "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/ui-firefox.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: hosted-firefox-ui-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            .output/omni-test/firefox.json
+            .output/omni-test/evidence/firefox-ui/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: warn
