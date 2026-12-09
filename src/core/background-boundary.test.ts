@@ -168,9 +168,8 @@ describe('DEF-016 background message and permission boundary', () => {
     await expect(receive(message, sender)).resolves.toBe(true);
     expect(ledgerFixture.block).toHaveBeenCalledExactlyOnceWith(state.rawTitle);
     ledgerFixture.block.mockClear();
-    await expect(
-      receive(message, { ...sender, tab: { ...sender.tab, id: 99 } }),
-    ).resolves.toBe(false);
+    const otherTab = { ...sender, tab: { ...sender.tab, id: 99 } };
+    await expect(receive(message, otherTab)).resolves.toBe(false);
     expect(ledgerFixture.block).not.toHaveBeenCalled();
   });
 

@@ -1012,9 +1012,8 @@ async function main() {
       () => media.locator('video').evaluate((v) => v.currentTime >= 14),
       30000,
     );
-    const blocked = (await snapshot(history)).events.filter(
-      (row) => row.state.rawTitle === titles.block,
-    );
+    const blockedRows = (await snapshot(history)).events;
+    const blocked = blockedRows.filter((row) => row.state.rawTitle === titles.block);
     assert.equal(blocked.length, 1);
     assert.equal(blocked[0].startedOnly, true);
     assert(!fixture.requests.some((req) => req.type === 'search' && req.query === titles.block));
