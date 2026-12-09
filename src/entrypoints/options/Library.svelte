@@ -3,6 +3,7 @@ import { onMount } from 'svelte';
 import { localDate } from '../../core/library-reminders';
 import AiringWatches from './AiringWatches.svelte';
 import ChapterWatches from './ChapterWatches.svelte';
+import LibraryWorkLink from './LibraryWorkLink.svelte';
 import { nextAiringEpisode, type AiringEpisode } from '../../core/airing-schedule';
 import { applicationLedger } from '../../core/ledger/runtime';
 import {
@@ -48,6 +49,7 @@ let schedule = $state<AiringEpisode | null>(null);
 let scheduleNote = $state('');
 let scheduleBusy = $state(false);
 let scheduleVersion = 0;
+const selectedItem = $derived(titles.find((item) => item.key === selected?.key));
 const animeId = $derived(
   titles.find((item) => item.key === selected?.key)?.latest.resolved?.ids.anilist,
 );
@@ -332,6 +334,11 @@ onMount(() => {
         >
       {/if}
       {#if scheduleNote}<p role="status">{scheduleNote}</p>{/if}
+    {/if}
+    {#if selectedItem}
+      {#key selected.key}
+        <LibraryWorkLink libraryKey={selected.key} kind={selectedItem.latest.state.kind} />
+      {/key}
     {/if}
     <h3>Occurrences</h3>
     {#each occurrences as event (event.id)}

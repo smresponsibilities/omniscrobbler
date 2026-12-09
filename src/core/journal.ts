@@ -1,5 +1,6 @@
 import { get, update } from './storage';
 import { canonicalIsbn } from './isbn';
+import type { MediaKind } from '../types';
 
 export const JOURNAL_KEY = 'journal:v1';
 export const CATEGORIES = [
@@ -56,6 +57,12 @@ export interface Edge {
   to: string;
   relation: Relation;
 }
+export interface LibraryWorkLink {
+  key: string;
+  kind: MediaKind;
+  workId: string;
+  editionId?: string;
+}
 export interface Journal {
   version: 1;
   works: Work[];
@@ -63,6 +70,7 @@ export interface Journal {
   edges: Edge[];
   /** Additive v1 field; legacy free-text editions remain untouched. */
   editions?: WorkEdition[];
+  libraryLinks?: LibraryWorkLink[];
 }
 
 export function journal(raw: unknown): Journal {
@@ -78,6 +86,7 @@ export function journal(raw: unknown): Journal {
     throw new Error('Unsupported journal data; existing data preserved.');
   }
   validateEditions(value);
+  validateLibraryLinks(value);
   return value;
 }
 
@@ -143,6 +152,7 @@ export function deleteWork(data: Journal, id: string): Journal {
     ...data,
     works: data.works.filter((work) => work.id !== id),
     ...(data.editions ? { editions: data.editions.filter((edition) => edition.workId !== id) } : {}),
+    ...(data.libraryLinks ? { libraryLinks: data.libraryLinks.filter((link) => link.workId !== id) } : {}),
     occurrences: data.occurrences.filter((row) => row.workId !== id),
     edges: data.edges.filter((edge) => edge.from !== id && edge.to !== id),
   };
@@ -155,7 +165,7 @@ export function journalExport(data: Journal, includeActivity = false, includeNot
     works: data.works.map(({ note, ...work }) => (includeNotes ? { ...work, note } : work)),
     edges: data.edges,
     ...(data.editions ? { editions: data.editions } : {}),
-    ...(includeActivity ? { occurrences: data.occurrences } : {}),
+    ...(includeActivity ? { occurrences: data.occurrences, ...(data.libraryLinks ? { libraryLinks: data.libraryLinks } : {}) } : {}),
   };
 }
 
@@ -167,6 +177,7 @@ export function journalJsonl(data: Journal, includeActivity = false, includeNote
       ...exported.works.map((work) => JSON.stringify({ type: 'work', ...work })),
       ...(exported.editions ?? []).map((edition) => JSON.stringify({ type: 'edition', ...edition })),
       ...exported.edges.map((edge) => JSON.stringify({ type: 'relationship', ...edge })),
+      ...(exported.libraryLinks ?? []).map((link) => JSON.stringify({ type: 'library-link', ...link })),
       ...(exported.occurrences ?? []).map((row) => JSON.stringify({ type: 'occurrence', ...row })),
     ].join('\n') + '\n'
   );
@@ -230,7 +241,39 @@ export function saveEdition(
 }
 
 export function removeEdition(data: Journal, id: string): Journal {
-  if (data.occurrences.some((row) => row.editionId === id))
-    throw new Error('Remove or keep the associated sessions before deleting this edition.');
+  if (data.occurrences.some((row) => row.editionId === id) || data.libraryLinks?.some((link) => link.editionId === id))
+    throw new Error('Unlink the associated Library identities and remove associated sessions before deleting this edition.');
   return { ...data, editions: (data.editions ?? []).filter((row) => row.id !== id) };
+}
+
+export function compatibleWork(kind: MediaKind, category: Category): boolean {
+  if (kind === 'movie') return category === 'film';
+  if (kind === 'show' || kind === 'anime') return category === 'series';
+  return (kind === 'manga' || kind === 'novel') && category === 'book';
+}
+
+function validateLibraryLinks(data: Journal): void {
+  const links = data.libraryLinks;
+  if (links === undefined) return;
+  if (!Array.isArray(links) || links.length > 2000) throw new Error('Invalid Library links.');
+  const keys = new Set<string>();
+  for (const link of links) {
+    if (!link || typeof link.key !== 'string' || !link.key || link.key.length > 4096 || keys.has(link.key) ||
+      !data.works.some((work) => work.id === link.workId && compatibleWork(link.kind, work.category)) ||
+      (link.editionId !== undefined && !(data.editions ?? []).some((edition) => edition.id === link.editionId && edition.workId === link.workId)))
+      throw new Error('Invalid or conflicting Library link.');
+    keys.add(link.key);
+  }
+}
+
+export function linkLibraryWork(data: Journal, link: LibraryWorkLink): Journal {
+  validateLibraryLinks(data);
+  const next = { ...data, libraryLinks: [...(data.libraryLinks ?? []).filter((row) => row.key !== link.key), { ...link }] };
+  validateLibraryLinks(next);
+  return next;
+}
+
+export function unlinkLibraryWork(data: Journal, key: string): Journal {
+  validateLibraryLinks(data);
+  return { ...data, libraryLinks: (data.libraryLinks ?? []).filter((row) => row.key !== key) };
 }

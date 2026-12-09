@@ -181,3 +181,5 @@ Optional R3 long-form connectors are explicitly configured for an exact query-fr
 Manual PDF bookmarks keep a user-entered title, edition, page and total pages locally with an independent identity. They do not inspect, upload, open or retain documents or file paths, and never infer reading completion.
 
 Journal books support separately identified local editions with optional checksum-validated ISBN-10/13, normalized to ISBN-13, and explicit session-to-edition links. Legacy free-text labels are preserved. No automatic title merging, remote ISBN lookup, provider mutation or inferred completion.
+
+Explicit Library-to-Journal links associate one or more captured identity keys with a user-created canonical work and optionally a book edition. No history or receipt is rewritten. Links are local and excluded from default selective Journal export unless activity is included.
