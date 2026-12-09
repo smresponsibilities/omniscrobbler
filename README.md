@@ -72,6 +72,8 @@ set and displayed in the Library, not automatic release discovery or push notifi
 
 Import Netflix viewing activity CSV or Google Takeout YouTube `watch-history.json` in History.
 Imports are local-only activity, not completed scrobbles or provider delivery requests.
+History filters combine title, date, media type, source hostname or connector, and capture/delivery
+status across the full ledger, not just the current page.
 
 ## Install from source
 

@@ -5,6 +5,7 @@ import YouTubeImport from './YouTubeImport.svelte';
 import { onMount } from 'svelte';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { get, onLocalChange } from '../../core/storage';
+import { matchesHistory, type HistoryFilters, type HistoryStatus } from '../../core/history-filters';
 import {
   canEditLocalMetadata,
   clearHistory,
@@ -12,8 +13,6 @@ import {
   correctHistoryEntry,
   correctLocalMetadata,
   deleteHistoryEntry,
-  filterHistory,
-  filterHistoryByPeriod,
   newestFirst,
 } from '../../core/history';
 import { hasUncertainDelivery, isCancelledEvent, retryEvent } from '../../core/queue';
@@ -43,6 +42,9 @@ let cursors: Array<[number, string] | undefined> = [undefined];
 let query = $state('');
 let sinceDate = $state('');
 let untilDate = $state('');
+let kindFilter = $state<MediaKind | ''>('');
+let sourceFilter = $state('');
+let statusFilter = $state<HistoryStatus | ''>('');
 let page = $state(0);
 let confirmingClear = $state(false);
 let actionError = $state<string | null>(null);
@@ -119,15 +121,19 @@ async function saveEdit(id: string) {
   }
 }
 
-const byPeriod = $derived(
-  filterHistoryByPeriod(all, {
-    since: sinceDate ? new Date(`${sinceDate}T00:00:00`).getTime() : undefined,
-    until: untilDate ? new Date(`${untilDate}T23:59:59.999`).getTime() : undefined,
-  }),
-);
+const filters = $derived<HistoryFilters>({
+  query,
+  since: sinceDate ? new Date(sinceDate + 'T00:00:00').getTime() : undefined,
+  until: untilDate ? new Date(untilDate + 'T23:59:59.999').getTime() : undefined,
+  kind: kindFilter,
+  source: sourceFilter,
+  status: statusFilter,
+});
 
 // Newest first: the thing you just watched is the thing you are looking for.
-const filtered = $derived(indexed ? all : newestFirst(filterHistory(byPeriod, query)));
+const filtered = $derived(
+  indexed ? all : newestFirst(all.filter((row) => matchesHistory(row, filters))),
+);
 const pageCount = $derived(
   indexed
     ? Math.max(1, Math.ceil(total / PAGE_SIZE))
@@ -142,11 +148,7 @@ async function refresh() {
     if (indexed) {
       const ledger = await applicationLedger();
       const [rows, count, recent] = await Promise.all([
-        ledger.historyPage(PAGE_SIZE + 1, cursors[page], {
-          query,
-          since: sinceDate ? new Date(sinceDate + 'T00:00:00').getTime() : undefined,
-          until: untilDate ? new Date(untilDate + 'T23:59:59.999').getTime() : undefined,
-        }),
+        ledger.historyPage(PAGE_SIZE + 1, cursors[page], filters),
         ledger.historyCount(),
         ledger.historyPage(200),
       ]);
@@ -229,7 +231,9 @@ function statusText(entry: ScrobbleEvent): string {
 }
 
 function hasFilters(): boolean {
-  return Boolean(query.trim() || sinceDate || untilDate);
+  return Boolean(
+    query.trim() || sinceDate || untilDate || kindFilter || sourceFilter.trim() || statusFilter,
+  );
 }
 
 function resetPage() {
@@ -255,6 +259,9 @@ function clearFilters() {
   query = '';
   sinceDate = '';
   untilDate = '';
+  kindFilter = '';
+  sourceFilter = '';
+  statusFilter = '';
   resetPage();
 }
 
@@ -279,7 +286,7 @@ onMount(() => {
     <span class="muted">
       {indexed
         ? `${shown.length} on page · ${total} total`
-        : `${filtered.length}${query ? ` of ${all.length}` : ''} entries`}
+        : `${filtered.length}${hasFilters() ? ` of ${all.length}` : ''} entries`}
     </span>
   </div>
 
@@ -352,6 +359,41 @@ onMount(() => {
         oninput={resetPage}
       />
     </label>
+  </div>
+
+  <div class="filters">
+    <label class="date-filter">
+      Media type
+      <select bind:value={kindFilter} onchange={resetPage}>
+        <option value="">All types</option>
+        {#each mediaKinds as kind (kind)}
+          <option value={kind}>{kindLabel(kind)}</option>
+        {/each}
+      </select>
+    </label>
+    <label class="date-filter">
+      Status
+      <select bind:value={statusFilter} onchange={resetPage}>
+        <option value="">All statuses</option>
+        <option value="started">Started</option>
+        <option value="completed">Completed locally</option>
+        <option value="review">Needs review</option>
+        <option value="queued">Queued</option>
+        <option value="sent">Sent</option>
+        <option value="failed">Failed</option>
+        <option value="void">Cancelled</option>
+      </select>
+    </label>
+    <input
+      type="search"
+      placeholder="Source hostname or connector…"
+      aria-label="Filter history by source"
+      bind:value={sourceFilter}
+      oninput={resetPage}
+    />
+    {#if hasFilters() && filtered.length}
+      <button class="ghost" onclick={clearFilters}>Clear filters</button>
+    {/if}
   </div>
 
   {#if filtered.length === 0}

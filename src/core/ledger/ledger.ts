@@ -1,4 +1,5 @@
 import type { ScrobbleEvent, TrackerSession } from '../../types';
+import { matchesHistory, type HistoryFilters } from '../history-filters';
 import { LedgerDatabase, readRequest, scan } from './database';
 import { triageAuditRange, triageMetadataRange } from '../triage/records';
 import {
@@ -1032,7 +1033,7 @@ export class Ledger {
   historyPage(
     limit = 100,
     before?: Cursor,
-    filters: { query?: string; since?: number; until?: number } = {},
+    filters: HistoryFilters = {},
   ): Promise<ScrobbleEvent[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
       return Promise.reject(new RangeError('History page size must be 1–1000'));
@@ -1047,7 +1048,6 @@ export class Ledger {
       }
       const useBefore = before && indexedDB.cmp(before, upper) < 0;
       const range = IDBKeyRange.bound(lower, useBefore ? before : upper, false, !!useBefore);
-      const needle = filters.query?.trim().toLowerCase();
       const rows: ScrobbleEvent[] = [];
       const req = index.openCursor(range, 'prev');
       readRequest(tx, req, (cursor) => {
@@ -1056,13 +1056,7 @@ export class Ledger {
           return;
         }
         const row = cursor.value as ScrobbleEvent;
-        if (
-          !needle ||
-          row.state.rawTitle.toLowerCase().includes(needle) ||
-          row.resolved?.title.toLowerCase().includes(needle)
-        ) {
-          rows.push(row);
-        }
+        if (matchesHistory(row, filters)) rows.push(row);
         if (rows.length === limit) finish(rows);
         else cursor.continue();
       });
