@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import { localDate } from '../../core/library-reminders';
+import AiringWatches from './AiringWatches.svelte';
 import { nextAiringEpisode, type AiringEpisode } from '../../core/airing-schedule';
 import { applicationLedger } from '../../core/ledger/runtime';
 import {
@@ -255,6 +256,8 @@ onMount(() => {
   };
 });
 </script>
+
+<AiringWatches id={typeof animeId === 'number' && titles.find((item) => item.key === selected?.key)?.latest.state.kind === 'anime' ? animeId : undefined} title={selected?.title} />
 
 <section class="card">
   <h2>Library</h2>

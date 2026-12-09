@@ -42,7 +42,7 @@ Open source under GPL-3.0. See the project repository for source and issue repor
 
 An explicit Library schedule lookup sends only the confirmed AniList anime ID to AniList's public
 GraphQL endpoint, after checking the existing host access and tracker data permissions. It does not
-send a title, history, credentials, or a provider mutation. There is no background schedule polling.
+send a title, history, credentials, or a provider mutation. Separate per-anime opt-in airing watches can poll confirmed IDs in the background.
 
 Optional weekly/monthly activity digest notifications are off by default and require the browser's
 notifications permission. Only local aggregate counts are displayed; no titles or URLs are sent.
@@ -55,8 +55,10 @@ Optional site-specific policies are stored locally and can restrict automatic me
 
 Playnite snapshot imports retain only the local game UUID, title and cumulative playtime. They are local-only and can be cleared separately; no native process or filesystem access is used.
 
-Optional Library date reminders reuse the existing notifications grant and display only a count of titles due that day. No external polling occurs. Playnite snapshots retain only local game UUIDs, titles and cumulative playtime; imported game activity stays local.
+Optional Library date reminders reuse the existing notifications grant and display only a count of titles due that day. Manual date reminders do not use external polling. Playnite snapshots retain only local game UUIDs, titles and cumulative playtime; imported game activity stays local.
 
 Optional YouTube Music capture is off by default, requires explicit site access and stores track title, artist, video ID and local playback evidence only. No music data is automatically sent to any provider. Ordinary film/anime delivery does not apply to YouTube Music.
 
 Custom video selector rules are stored locally. Preview checks only title presence and video element counts on a user-selected, already enabled matching tab. Custom captures are local-only by default and do not automatically resolve or deliver to providers.
+
+Airing watches are disabled until explicitly enabled for a confirmed AniList anime ID. Polling sends only that ID to AniList, with existing host/data consent, at most once every 12 hours per title and once per 15 minutes overall. Remove watches to stop. Optional due notifications display counts only, not titles; availability is not verified.

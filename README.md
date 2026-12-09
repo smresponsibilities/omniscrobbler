@@ -79,7 +79,7 @@ source season. The observed episode is retained; rules never rewrite existing re
 The popup and options support system, light and dark appearance preferences.
 Continue links support timestamps for YouTube, Vimeo and Twitch VODs. The Library can request the
 next scheduled anime episode from AniList when a confirmed AniList ID is available and the user
-explicitly checks it. Automatic schedule polling is not implemented.
+explicitly checks it. A separate opt-in airing watch polls only confirmed IDs, at bounded intervals, and can be removed at any time.
 
 ## Install from source
 

@@ -107,3 +107,5 @@ receipts and live account tests. YouTube API data retention requirements must be
 unbounded persistent API metadata or hidden polling.
 
 Custom video wizard now has exact-origin/path selectors, explicit live-tab preview and local-only video capture. Reader selectors and cross-frame players remain unsupported; live preview and browser acceptance are required.
+
+Automatic AniList airing watches added: per-title opt-in, maximum 25, bounded rate and persistent backoff, removable watch list, scheduled-time alerts. Chapter discovery remains unimplemented; no claim of real availability.
