@@ -612,15 +612,23 @@ async function main() {
       await learningPage.getByLabel('Course title').fill('Fixture course');
       await learningPage.getByRole('button', { name: 'Create course' }).click();
       await learningPage.getByLabel('Lesson title').fill('Fixture lesson');
-      await learningPage.getByLabel('YouTube video URL (optional)').fill('https://youtu.be/abcdefghijk');
+      await learningPage
+        .getByLabel('YouTube video URL (optional)')
+        .fill('https://youtu.be/abcdefghijk');
       await learningPage.getByRole('button', { name: 'Add lesson' }).click();
       await learningPage.getByRole('checkbox', { name: 'Self-reported complete' }).check();
       await learningPage.getByText('1 / 1 lessons marked complete').waitFor({ timeout });
       await learningPage.reload();
       await learningPage.getByText('1 / 1 lessons marked complete').waitFor({ timeout });
-      assert.equal(await learningPage.getByRole('link', { name: 'Resume lesson' }).getAttribute('href'), 'https://www.youtube.com/watch?v=abcdefghijk');
+      assert.equal(
+        await learningPage.getByRole('link', { name: 'Resume lesson' }).getAttribute('href'),
+        'https://www.youtube.com/watch?v=abcdefghijk',
+      );
       await learningPage.setViewportSize({ width: 360, height: 800 });
-      await learningPage.screenshot({ path: path.join(screenDir, 'learning-local.png'), fullPage: true });
+      await learningPage.screenshot({
+        path: path.join(screenDir, 'learning-local.png'),
+        fullPage: true,
+      });
       await learningPage.goto(url + '/options.html#journal');
       await learningPage.getByLabel('Title', { exact: true }).fill('Fixture music work');
       await learningPage.getByRole('button', { name: 'Add work' }).click();
@@ -633,15 +641,22 @@ async function main() {
       await learningPage.getByLabel('ListenBrainz monthly JSONL').setInputFiles({
         name: '12.jsonl',
         mimeType: 'application/json',
-        buffer: Buffer.from(JSON.stringify({
-          listened_at: 1700000000,
-          track_metadata: { artist_name: 'Fixture artist', track_name: 'Fixture track' },
-        })),
+        buffer: Buffer.from(
+          JSON.stringify({
+            listened_at: 1700000000,
+            track_metadata: { artist_name: 'Fixture artist', track_name: 'Fixture track' },
+          }),
+        ),
       });
-      await learningPage.getByText('1 valid unique · 1 new · 0 repeated · 0 skipped').waitFor({ timeout });
+      await learningPage
+        .getByText('1 valid unique · 1 new · 0 repeated · 0 skipped')
+        .waitFor({ timeout });
       await learningPage.getByRole('button', { name: 'Import listens locally' }).click();
       await learningPage.getByText('1 new listens imported locally.').waitFor({ timeout });
-      await learningPage.screenshot({ path: path.join(screenDir, 'journal-local.png'), fullPage: true });
+      await learningPage.screenshot({
+        path: path.join(screenDir, 'journal-local.png'),
+        fullPage: true,
+      });
       assert.equal((await snapshot(history)).events.length, originalEvents);
       assert.equal(mutations(fixture, titles.deliver).length, 1);
       console.log('PASS CHROMIUM learning, manual journal and isolated music import');

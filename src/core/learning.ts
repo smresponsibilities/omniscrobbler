@@ -41,17 +41,30 @@ export function learning(raw: unknown): Learning {
   if (raw === undefined || raw === null) return { version: 1, courses: [] };
   const value = raw as Learning;
   if (
-    value.version !== 1 || !Array.isArray(value.courses) || value.courses.length > 50 ||
-    value.courses.some((course) =>
-      !course || typeof course.id !== 'string' || typeof course.title !== 'string' ||
-      (course.playlistId !== undefined && !/^[A-Za-z0-9_-]{10,100}$/.test(course.playlistId)) ||
-      !Array.isArray(course.lessons) || course.lessons.length > 250 ||
-      course.lessons.some((lesson) =>
-        !lesson || typeof lesson.id !== 'string' || typeof lesson.title !== 'string' ||
-        (lesson.videoId !== undefined && (typeof lesson.videoId !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(lesson.videoId))) ||
-        typeof lesson.manualDone !== 'boolean' || typeof lesson.observedDone !== 'boolean' ||
-        !Number.isFinite(lesson.position) || lesson.position < 0
-      )
+    value.version !== 1 ||
+    !Array.isArray(value.courses) ||
+    value.courses.length > 50 ||
+    value.courses.some(
+      (course) =>
+        !course ||
+        typeof course.id !== 'string' ||
+        typeof course.title !== 'string' ||
+        (course.playlistId !== undefined && !/^[A-Za-z0-9_-]{10,100}$/.test(course.playlistId)) ||
+        !Array.isArray(course.lessons) ||
+        course.lessons.length > 250 ||
+        course.lessons.some(
+          (lesson) =>
+            !lesson ||
+            typeof lesson.id !== 'string' ||
+            typeof lesson.title !== 'string' ||
+            (lesson.videoId !== undefined &&
+              (typeof lesson.videoId !== 'string' ||
+                !/^[A-Za-z0-9_-]{11}$/.test(lesson.videoId))) ||
+            typeof lesson.manualDone !== 'boolean' ||
+            typeof lesson.observedDone !== 'boolean' ||
+            !Number.isFinite(lesson.position) ||
+            lesson.position < 0,
+        ),
     )
   ) {
     throw new Error('Unsupported learning data. Preserve the existing data.');
@@ -65,7 +78,10 @@ export function addCourse(data: Learning, title: string, playlistUrl: string): L
   if (data.courses.length >= 50) throw new Error('At most 50 courses.');
   return {
     ...data,
-    courses: [...data.courses, { id: crypto.randomUUID(), title: boundedTitle(title), playlistId, lessons: [] }],
+    courses: [
+      ...data.courses,
+      { id: crypto.randomUUID(), title: boundedTitle(title), playlistId, lessons: [] },
+    ],
   };
 }
 
@@ -79,23 +95,42 @@ export function addLesson(data: Learning, courseId: string, title: string, url: 
     }
     return {
       ...course,
-      lessons: [...course.lessons, {
-        id: crypto.randomUUID(), title: boundedTitle(title), videoId,
-        manualDone: false, observedDone: false, position: 0,
-      }],
+      lessons: [
+        ...course.lessons,
+        {
+          id: crypto.randomUUID(),
+          title: boundedTitle(title),
+          videoId,
+          manualDone: false,
+          observedDone: false,
+          position: 0,
+        },
+      ],
     };
   });
 }
 
 export function editCourse(data: Learning, id: string, edit: (course: Course) => Course): Learning {
   if (!data.courses.some((course) => course.id === id)) throw new Error('Course no longer exists.');
-  return { ...data, courses: data.courses.map((course) => course.id === id ? edit(course) : course) };
+  return {
+    ...data,
+    courses: data.courses.map((course) => (course.id === id ? edit(course) : course)),
+  };
 }
 
-export function editLesson(data: Learning, courseId: string, id: string, edit: (lesson: Lesson) => Lesson): Learning {
+export function editLesson(
+  data: Learning,
+  courseId: string,
+  id: string,
+  edit: (lesson: Lesson) => Lesson,
+): Learning {
   return editCourse(data, courseId, (course) => {
-    if (!course.lessons.some((lesson) => lesson.id === id)) throw new Error('Lesson no longer exists.');
-    return { ...course, lessons: course.lessons.map((lesson) => lesson.id === id ? edit(lesson) : lesson) };
+    if (!course.lessons.some((lesson) => lesson.id === id))
+      throw new Error('Lesson no longer exists.');
+    return {
+      ...course,
+      lessons: course.lessons.map((lesson) => (lesson.id === id ? edit(lesson) : lesson)),
+    };
   });
 }
 
@@ -142,10 +177,20 @@ export function learningExport(data: Learning) {
     version: 1,
     provenance: 'local-learning',
     courses: data.courses.map((course) => ({
-      id: course.id, title: course.title, playlistId: course.playlistId,
-      lessons: course.lessons.map(({ id, title, videoId, manualDone, observedDone, position, duration }) => ({
-        id, title, videoId, manualDone, observedDone, position, duration,
-      })),
+      id: course.id,
+      title: course.title,
+      playlistId: course.playlistId,
+      lessons: course.lessons.map(
+        ({ id, title, videoId, manualDone, observedDone, position, duration }) => ({
+          id,
+          title,
+          videoId,
+          manualDone,
+          observedDone,
+          position,
+          duration,
+        }),
+      ),
     })),
   };
 }
@@ -157,10 +202,15 @@ export function observeLesson(
   occurrence: string,
   thresholds: Awaited<ReturnType<typeof getThresholds>>,
 ): Lesson {
-  if (state.kind !== 'movie' || state.live || !state.duration || !Number.isFinite(state.duration)) return lesson;
+  if (state.kind !== 'movie' || state.live || !state.duration || !Number.isFinite(state.duration))
+    return lesson;
   const previous = lesson.occurrence === occurrence ? lesson.session : undefined;
   if (previous && state.capturedAt <= previous.lastSeenAt) return lesson;
-  const normalized = { ...state, url: 'https://www.youtube.com/watch?v=' + lesson.videoId, rawTitle: lesson.title };
+  const normalized = {
+    ...state,
+    url: 'https://www.youtube.com/watch?v=' + lesson.videoId,
+    rawTitle: lesson.title,
+  };
   const result = step(previous, normalized, thresholds);
   if (!result.session) return lesson;
   // Bound persisted interval fragmentation; refuse to manufacture completion from a truncated history.
@@ -187,7 +237,9 @@ export async function routeLearning(
   let routed = false;
   await withStorageLock(LOCK, async () => {
     const data = await readLearning();
-    routed = data.courses.some((course) => course.lessons.some((lesson) => lesson.videoId === videoId));
+    routed = data.courses.some((course) =>
+      course.lessons.some((lesson) => lesson.videoId === videoId),
+    );
     if (!routed || !occurrence || (canCapture && !(await canCapture()))) return;
     const thresholds = await getThresholds();
     if (canCapture && !(await canCapture())) return;
@@ -195,8 +247,11 @@ export async function routeLearning(
       ...current,
       courses: current.courses.map((course) => ({
         ...course,
-        lessons: course.lessons.map((lesson) => lesson.videoId === videoId
-          ? observeLesson(lesson, state, occurrence, thresholds) : lesson),
+        lessons: course.lessons.map((lesson) =>
+          lesson.videoId === videoId
+            ? observeLesson(lesson, state, occurrence, thresholds)
+            : lesson,
+        ),
       })),
     }));
   });

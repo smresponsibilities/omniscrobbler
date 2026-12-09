@@ -10,7 +10,8 @@ export function youtubeId(raw: string, kind: 'video' | 'playlist'): string | und
     if (hosts.includes(url.hostname)) {
       if (kind === 'playlist' && url.pathname === '/playlist') id = url.searchParams.get(key);
       if (kind === 'video' && url.pathname === '/watch') id = url.searchParams.get(key);
-      if (kind === 'video') id ??= /^\/(?:shorts|live)\/([A-Za-z0-9_-]{11})\/?$/.exec(url.pathname)?.[1];
+      if (kind === 'video')
+        id ??= /^\/(?:shorts|live)\/([A-Za-z0-9_-]{11})\/?$/.exec(url.pathname)?.[1];
       if (url.searchParams.getAll(key).length > 1) return undefined;
     } else if (kind === 'video' && url.hostname === 'youtu.be') {
       id = /^\/([A-Za-z0-9_-]{11})\/?$/.exec(url.pathname)?.[1];
@@ -27,11 +28,13 @@ export function youtubeId(raw: string, kind: 'video' | 'playlist'): string | und
 /** UI hint only; the background makes the authoritative routing decision. */
 export function selectedLearningVideos(raw: unknown): Set<string> {
   const result = new Set<string>();
-  if (!raw || typeof raw !== 'object' || !('courses' in raw) || !Array.isArray(raw.courses)) return result;
+  if (!raw || typeof raw !== 'object' || !('courses' in raw) || !Array.isArray(raw.courses))
+    return result;
   for (const course of raw.courses.slice(0, 50)) {
     if (!course || !Array.isArray(course.lessons)) continue;
     for (const lesson of course.lessons.slice(0, 250)) {
-      if (typeof lesson?.videoId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(lesson.videoId)) result.add(lesson.videoId);
+      if (typeof lesson?.videoId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(lesson.videoId))
+        result.add(lesson.videoId);
     }
   }
   return result;

@@ -4,7 +4,8 @@
  * the same view and the back button works.
  */
 
-export type TabId = 'sites' | 'history' | 'library' | 'stats' | 'accounts' | 'preferences' | 'learning' | 'journal';
+export type TabId =
+  'sites' | 'history' | 'library' | 'stats' | 'accounts' | 'preferences' | 'learning' | 'journal';
 
 export interface OptionsTab {
   id: TabId;

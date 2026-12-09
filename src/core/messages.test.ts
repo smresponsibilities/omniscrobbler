@@ -73,10 +73,17 @@ describe('learning routing boundary', () => {
     const search = vi.spyOn(backend, 'search');
     const options = { candidates: [backend], arbitration: { occurrenceId: 'lesson-one' } };
     for (const progress of [0.1, 0.4, 0.7, 0.9]) {
-      expect(await handleHeartbeat(beat({
-        connectorId: 'youtube', url: 'https://www.youtube.com/watch?v=abcdefghijk',
-        position: progress * 100, progress,
-      }), options)).toEqual([]);
+      expect(
+        await handleHeartbeat(
+          beat({
+            connectorId: 'youtube',
+            url: 'https://www.youtube.com/watch?v=abcdefghijk',
+            position: progress * 100,
+            progress,
+          }),
+          options,
+        ),
+      ).toEqual([]);
     }
     expect((await readLearning()).courses[0]?.lessons[0]?.observedDone).toBe(true);
     expect(await history()).toEqual([]);
@@ -88,11 +95,17 @@ describe('learning routing boundary', () => {
     let data = addCourse(learning(undefined), 'Course', '');
     data = addLesson(data, data.courses[0]!.id, 'Lesson', 'https://youtu.be/abcdefghijk');
     store.set(LEARNING_KEY, data);
-    const state = beat({ connectorId: 'youtube', url: 'https://www.youtube.com/watch?v=abcdefghijk' });
+    const state = beat({
+      connectorId: 'youtube',
+      url: 'https://www.youtube.com/watch?v=abcdefghijk',
+    });
     expect(await handleHeartbeat(state)).toEqual([]);
-    expect(await handleHeartbeat(state, {
-      arbitration: { occurrenceId: 'lesson-one' }, canCapture: async () => false,
-    })).toEqual([]);
+    expect(
+      await handleHeartbeat(state, {
+        arbitration: { occurrenceId: 'lesson-one' },
+        canCapture: async () => false,
+      }),
+    ).toEqual([]);
     expect(await readLearning()).toEqual(data);
     expect(await history()).toEqual([]);
   });

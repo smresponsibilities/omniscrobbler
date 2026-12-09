@@ -2,9 +2,20 @@
 import { onMount } from 'svelte';
 import MusicImport from './MusicImport.svelte';
 import {
-  addWork, addOccurrence, linkWorks, deleteWork, journalExport, journalJsonl,
-  readJournal, changeJournal, CATEGORIES, RELATIONS,
-  type Journal, type Category, type Relation, type WorkStatus,
+  addWork,
+  addOccurrence,
+  linkWorks,
+  deleteWork,
+  journalExport,
+  journalJsonl,
+  readJournal,
+  changeJournal,
+  CATEGORIES,
+  RELATIONS,
+  type Journal,
+  type Category,
+  type Relation,
+  type WorkStatus,
 } from '../../core/journal';
 let data = $state<Journal>({ version: 1, works: [], occurrences: [], edges: [] });
 let selected = $state('');
@@ -26,37 +37,58 @@ let error = $state('');
 let notice = $state('');
 let busy = $state(true);
 const work = $derived(data.works.find((item) => item.id === selected));
-const visible = $derived(data.works.filter((item) => item.title.toLowerCase().includes(query.trim().toLowerCase())));
+const visible = $derived(
+  data.works.filter((item) => item.title.toLowerCase().includes(query.trim().toLowerCase())),
+);
 
 async function refresh() {
   try {
     data = await readJournal();
     if (!data.works.some((item) => item.id === selected)) selected = data.works[0]?.id ?? '';
-  } catch { error = 'Unable to read journal.'; }
-  finally { busy = false; }
+  } catch {
+    error = 'Unable to read journal.';
+  } finally {
+    busy = false;
+  }
 }
-onMount(() => { void refresh(); });
+onMount(() => {
+  void refresh();
+});
 async function run(edit: (value: Journal) => Journal, message: string) {
-  busy = true; error = ''; notice = '';
+  busy = true;
+  error = '';
+  notice = '';
   try {
     await changeJournal(edit);
     await refresh();
     notice = message;
-  } catch (cause) { error = cause instanceof Error ? cause.message : 'Unable to save.'; }
-  finally { busy = false; }
+  } catch (cause) {
+    error = cause instanceof Error ? cause.message : 'Unable to save.';
+  } finally {
+    busy = false;
+  }
 }
 function create(event: SubmitEvent) {
   event.preventDefault();
-  void run((value) => addWork(value, { title, category, creator, edition, status, note }), 'Work saved locally.');
+  void run(
+    (value) => addWork(value, { title, category, creator, edition, status, note }),
+    'Work saved locally.',
+  );
 }
 function addSession(event: SubmitEvent) {
   event.preventDefault();
   if (minutes === undefined) return;
   const duration = minutes;
-  void run((value) => addOccurrence(value, { workId: selected, date, minutes: duration, completed }), 'Self-reported session added.');
+  void run(
+    (value) => addOccurrence(value, { workId: selected, date, minutes: duration, completed }),
+    'Self-reported session added.',
+  );
 }
 function download(format: 'json' | 'jsonl') {
-  const text = format === 'json' ? JSON.stringify(journalExport(data, includeActivity, includeNotes), null, 2) : journalJsonl(data, includeActivity, includeNotes);
+  const text =
+    format === 'json'
+      ? JSON.stringify(journalExport(data, includeActivity, includeNotes), null, 2)
+      : journalJsonl(data, includeActivity, includeNotes);
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
@@ -68,14 +100,40 @@ function download(format: 'json' | 'jsonl') {
 
 <section class="card stack">
   <h2>Private journal · manual pilot</h2>
-  <p class="muted">Log music, games, books and other works yourself. Entries have stable local identities, optional edition information and user-authored relationships. No automatic OS capture, provider delivery or verified listening claims.</p>
+  <p class="muted">
+    Log music, games, books and other works yourself. Entries have stable local identities, optional
+    edition information and user-authored relationships. No automatic OS capture, provider delivery
+    or verified listening claims.
+  </p>
   <form class="stack" onsubmit={create}>
-    <label class="field">Title <input type="text" required maxlength="200" bind:value={title} /></label>
-    <label class="field">Category <select bind:value={category}>{#each CATEGORIES as item (item)}<option value={item}>{item}</option>{/each}</select></label>
-    <label class="field">Creator / artist <input type="text" maxlength="200" bind:value={creator} /></label>
-    <label class="field">Edition / release / platform <input type="text" maxlength="200" bind:value={edition} /></label>
-    <label class="field">Status <select bind:value={status}><option value="planned">Planned</option><option value="active">In progress</option><option value="finished">Finished (self-reported)</option></select></label>
-    <label class="field">Private note <textarea maxlength="2000" bind:value={note}></textarea></label>
+    <label class="field"
+      >Title <input type="text" required maxlength="200" bind:value={title} /></label
+    >
+    <label class="field"
+      >Category <select bind:value={category}
+        >{#each CATEGORIES as item (item)}<option value={item}>{item}</option>{/each}</select
+      ></label
+    >
+    <label class="field"
+      >Creator / artist <input type="text" maxlength="200" bind:value={creator} /></label
+    >
+    <label class="field"
+      >Edition / release / platform <input
+        type="text"
+        maxlength="200"
+        bind:value={edition}
+      /></label
+    >
+    <label class="field"
+      >Status <select bind:value={status}
+        ><option value="planned">Planned</option><option value="active">In progress</option><option
+          value="finished">Finished (self-reported)</option
+        ></select
+      ></label
+    >
+    <label class="field"
+      >Private note <textarea maxlength="2000" bind:value={note}></textarea></label
+    >
     <button class="primary" disabled={busy} type="submit">Add work</button>
   </form>
   {#if error}<p role="alert">{error}</p>{/if}
@@ -86,48 +144,140 @@ function download(format: 'json' | 'jsonl') {
   <section class="card stack">
     <h2>Works</h2>
     <input type="search" aria-label="Search journal" bind:value={query} />
-    <label class="field">Select work <select aria-label="Select work" bind:value={selected}>
-      {#each visible as item (item.id)}<option value={item.id}>{item.title} · {item.category}</option>{/each}
-    </select></label>
+    <label class="field"
+      >Select work <select aria-label="Select work" bind:value={selected}>
+        {#each visible as item (item.id)}<option value={item.id}
+            >{item.title} · {item.category}</option
+          >{/each}
+      </select></label
+    >
     {#if work}
       <strong>{work.title}</strong>
       <p>{work.creator} {work.edition} · {work.status}</p>
-      <label class="field">Change status <select value={work.status} disabled={busy} onchange={(event) => {
-        const next = event.currentTarget.value as WorkStatus;
-        void run((value) => ({ ...value, works: value.works.map((item) => item.id === selected ? { ...item, status: next } : item) }), 'Status saved.');
-      }}><option value="planned">Planned</option><option value="active">In progress</option><option value="finished">Finished (self-reported)</option></select></label>
+      <label class="field"
+        >Change status <select
+          value={work.status}
+          disabled={busy}
+          onchange={(event) => {
+            const next = event.currentTarget.value as WorkStatus;
+            void run(
+              (value) => ({
+                ...value,
+                works: value.works.map((item) =>
+                  item.id === selected ? { ...item, status: next } : item,
+                ),
+              }),
+              'Status saved.',
+            );
+          }}
+          ><option value="planned">Planned</option><option value="active">In progress</option
+          ><option value="finished">Finished (self-reported)</option></select
+        ></label
+      >
       <p>{work.note}</p>
       <form class="stack" onsubmit={addSession}>
         <label class="field">Session date <input type="date" bind:value={date} required /></label>
-        <label class="field">Reported minutes <input type="number" min="0" max="1440" bind:value={minutes} required /></label>
+        <label class="field"
+          >Reported minutes <input
+            type="number"
+            min="0"
+            max="1440"
+            bind:value={minutes}
+            required
+          /></label
+        >
         <label><input type="checkbox" bind:checked={completed} /> Self-reported completion</label>
         <button class="primary" disabled={busy} type="submit">Log session</button>
       </form>
-      {#each data.occurrences.filter((item) => item.workId === selected).slice(-30).reverse() as row (row.id)}
-        <div class="split"><span>{row.date} · {row.minutes} min{row.completed ? ' · completed' : ''} · self-reported</span><button class="ghost" disabled={busy} onclick={() => run((value) => ({ ...value, occurrences: value.occurrences.filter((item) => item.id !== row.id) }), 'Session removed.')}>Remove</button></div>
+      {#each data.occurrences
+        .filter((item) => item.workId === selected)
+        .slice(-30)
+        .reverse() as row (row.id)}
+        <div class="split">
+          <span
+            >{row.date} · {row.minutes} min{row.completed ? ' · completed' : ''} · self-reported</span
+          ><button
+            class="ghost"
+            disabled={busy}
+            onclick={() =>
+              run(
+                (value) => ({
+                  ...value,
+                  occurrences: value.occurrences.filter((item) => item.id !== row.id),
+                }),
+                'Session removed.',
+              )}>Remove</button
+          >
+        </div>
       {/each}
       <h2>Relationships</h2>
-      <label class="field">Related work <select bind:value={target}><option value="">Choose a work</option>{#each data.works.filter((item) => item.id !== selected) as item (item.id)}<option value={item.id}>{item.title}</option>{/each}</select></label>
-      <label class="field">Relationship <select bind:value={relation}>{#each RELATIONS as item (item)}<option value={item}>{item}</option>{/each}</select></label>
-      <button disabled={busy || !target} onclick={() => run((value) => linkWorks(value, selected, target, relation), 'Relationship saved.')}>Link works</button>
+      <label class="field"
+        >Related work <select bind:value={target}
+          ><option value="">Choose a work</option
+          >{#each data.works.filter((item) => item.id !== selected) as item (item.id)}<option
+              value={item.id}>{item.title}</option
+            >{/each}</select
+        ></label
+      >
+      <label class="field"
+        >Relationship <select bind:value={relation}
+          >{#each RELATIONS as item (item)}<option value={item}>{item}</option>{/each}</select
+        ></label
+      >
+      <button
+        disabled={busy || !target}
+        onclick={() =>
+          run((value) => linkWorks(value, selected, target, relation), 'Relationship saved.')}
+        >Link works</button
+      >
       {#each data.edges.filter((edge) => edge.from === selected || edge.to === selected) as edge (edge.id)}
-        <div class="split"><span>{data.works.find((item) => item.id === edge.from)?.title} → {edge.relation} → {data.works.find((item) => item.id === edge.to)?.title}</span><button class="ghost" disabled={busy} onclick={() => run((value) => ({ ...value, edges: value.edges.filter((item) => item.id !== edge.id) }), 'Relationship removed.')}>Unlink</button></div>
+        <div class="split">
+          <span
+            >{data.works.find((item) => item.id === edge.from)?.title} → {edge.relation} → {data.works.find(
+              (item) => item.id === edge.to,
+            )?.title}</span
+          ><button
+            class="ghost"
+            disabled={busy}
+            onclick={() =>
+              run(
+                (value) => ({ ...value, edges: value.edges.filter((item) => item.id !== edge.id) }),
+                'Relationship removed.',
+              )}>Unlink</button
+          >
+        </div>
       {/each}
-      <button class="danger" disabled={busy} onclick={() => {
-        if (window.confirm('Delete this work, its sessions and all its relationships?')) void run((value) => deleteWork(value, selected), 'Work deleted.');
-      }}>Delete work</button>
+      <button
+        class="danger"
+        disabled={busy}
+        onclick={() => {
+          if (window.confirm('Delete this work, its sessions and all its relationships?'))
+            void run((value) => deleteWork(value, selected), 'Work deleted.');
+        }}>Delete work</button
+      >
     {/if}
   </section>
   <section class="card stack">
     <h2>Selective export</h2>
-    <p class="muted">Exports work identity and links. Private notes and dated sessions are excluded by default. Nothing is sent to a tracking provider.</p>
+    <p class="muted">
+      Exports work identity and links. Private notes and dated sessions are excluded by default.
+      Nothing is sent to a tracking provider.
+    </p>
     <label><input type="checkbox" bind:checked={includeNotes} /> Include private notes</label>
     <label><input type="checkbox" bind:checked={includeActivity} /> Include dated sessions</label>
-    <div class="split"><button onclick={() => download('json')}>Export JSON</button><button onclick={() => download('jsonl')}>Export JSONL</button></div>
+    <div class="split">
+      <button onclick={() => download('json')}>Export JSON</button><button
+        onclick={() => download('jsonl')}>Export JSONL</button
+      >
+    </div>
   </section>
 {/if}
 <MusicImport />
 
 <style>
-p, strong, span { overflow-wrap: anywhere; }
+p,
+strong,
+span {
+  overflow-wrap: anywhere;
+}
 </style>

@@ -301,7 +301,9 @@ export default defineContentScript({
           onCancel,
         });
 
-        const learningVideo = state.connectorId === 'youtube' && learningVideos.has(youtubeId(state.url, 'video') ?? '');
+        const learningVideo =
+          state.connectorId === 'youtube' &&
+          learningVideos.has(youtubeId(state.url, 'video') ?? '');
         if (learningVideo) toast.hide();
         if (
           !learningVideo &&
@@ -346,7 +348,11 @@ export default defineContentScript({
               return;
             }
             if (disposed || readGeneration !== generation || route !== location.href) return;
-            if (state.connectorId === 'youtube' && learningVideos.has(youtubeId(state.url, 'video') ?? '')) return;
+            if (
+              state.connectorId === 'youtube' &&
+              learningVideos.has(youtubeId(state.url, 'video') ?? '')
+            )
+              return;
             if (event.startedOnly) {
               if (
                 notificationMode === 'all' &&

@@ -1,8 +1,17 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import {
-  addCourse, addLesson, changeLearning, editCourse, editLesson, learningExport,
-  moveLesson, readLearning, resumeLesson, LEARNING_KEY, type Learning,
+  addCourse,
+  addLesson,
+  changeLearning,
+  editCourse,
+  editLesson,
+  learningExport,
+  moveLesson,
+  readLearning,
+  resumeLesson,
+  LEARNING_KEY,
+  type Learning,
 } from '../../core/learning';
 import { onLocalChange } from '../../core/storage';
 
@@ -19,7 +28,9 @@ let generation = 0;
 let writing = false;
 let disposed = false;
 const course = $derived(data.courses.find((item) => item.id === selected));
-const done = $derived(course?.lessons.filter((lesson) => lesson.manualDone || lesson.observedDone).length ?? 0);
+const done = $derived(
+  course?.lessons.filter((lesson) => lesson.manualDone || lesson.observedDone).length ?? 0,
+);
 
 async function refresh() {
   const version = ++generation;
@@ -27,7 +38,8 @@ async function refresh() {
     const result = await readLearning();
     if (disposed || version !== generation) return;
     data = result;
-    if (!result.courses.some((item) => item.id === selected)) selected = result.courses[0]?.id ?? '';
+    if (!result.courses.some((item) => item.id === selected))
+      selected = result.courses[0]?.id ?? '';
   } catch {
     if (!disposed && version === generation) error = 'Unable to read learning data.';
   } finally {
@@ -36,8 +48,14 @@ async function refresh() {
 }
 onMount(() => {
   void refresh();
-  const off = onLocalChange(() => void refresh(), (key) => key === LEARNING_KEY);
-  return () => { disposed = true; off(); };
+  const off = onLocalChange(
+    () => void refresh(),
+    (key) => key === LEARNING_KEY,
+  );
+  return () => {
+    disposed = true;
+    off();
+  };
 });
 
 async function run(edit: (value: Learning) => Learning, message: string) {
@@ -68,7 +86,9 @@ async function lesson(event: SubmitEvent) {
   await run((value) => addLesson(value, id, lessonTitle, lessonUrl), 'Lesson added.');
 }
 function download() {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(learningExport(data), null, 2)], { type: 'application/json' }));
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(learningExport(data), null, 2)], { type: 'application/json' }),
+  );
   const link = document.createElement('a');
   link.href = url;
   link.download = 'omniscrobbler-learning.json';
@@ -79,16 +99,27 @@ function download() {
 
 <section class="card stack">
   <h2>Learning · local pilot</h2>
-  <p class="muted">Create a course and explicitly add its YouTube videos or manual lessons. Playlist links are bookmarks, not automatically fetched. Selected videos are tracked locally instead of being sent to film or anime trackers. Existing history and queued deliveries are unchanged. Enable YouTube in Sites to observe playback.</p>
+  <p class="muted">
+    Create a course and explicitly add its YouTube videos or manual lessons. Playlist links are
+    bookmarks, not automatically fetched. Selected videos are tracked locally instead of being sent
+    to film or anime trackers. Existing history and queued deliveries are unchanged. Enable YouTube
+    in Sites to observe playback.
+  </p>
   <form class="stack" onsubmit={create}>
-    <label class="field">Course title <input type="text" bind:value={title} maxlength="200" required /></label>
-    <label class="field">YouTube playlist URL (optional) <input type="url" bind:value={playlist} /></label>
+    <label class="field"
+      >Course title <input type="text" bind:value={title} maxlength="200" required /></label
+    >
+    <label class="field"
+      >YouTube playlist URL (optional) <input type="url" bind:value={playlist} /></label
+    >
     <button class="primary" disabled={busy} type="submit">Create course</button>
   </form>
   {#if data.courses.length}
-    <label class="field">Course <select aria-label="Course" bind:value={selected}>
-      {#each data.courses as item (item.id)}<option value={item.id}>{item.title}</option>{/each}
-    </select></label>
+    <label class="field"
+      >Course <select aria-label="Course" bind:value={selected}>
+        {#each data.courses as item (item.id)}<option value={item.id}>{item.title}</option>{/each}
+      </select></label
+    >
     <button disabled={busy} onclick={download}>Export learning JSON</button>
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
@@ -99,38 +130,115 @@ function download() {
   <section class="card stack">
     <h2>{course.title}</h2>
     <p>{done} / {course.lessons.length} lessons marked complete</p>
-    {#if course.playlistId}<a href={'https://www.youtube.com/playlist?list=' + course.playlistId} target="_blank" rel="noopener noreferrer">Open chosen playlist</a>{/if}
+    {#if course.playlistId}<a
+        href={'https://www.youtube.com/playlist?list=' + course.playlistId}
+        target="_blank"
+        rel="noopener noreferrer">Open chosen playlist</a
+      >{/if}
     <form class="stack" onsubmit={lesson}>
-      <label class="field">Lesson title <input type="text" bind:value={lessonTitle} maxlength="200" required /></label>
-      <label class="field">YouTube video URL (optional) <input type="url" bind:value={lessonUrl} /></label>
+      <label class="field"
+        >Lesson title <input type="text" bind:value={lessonTitle} maxlength="200" required /></label
+      >
+      <label class="field"
+        >YouTube video URL (optional) <input type="url" bind:value={lessonUrl} /></label
+      >
       <button class="primary" disabled={busy} type="submit">Add lesson</button>
     </form>
     {#each course.lessons as item, i (item.id)}
       <div class="card stack">
         <strong>{i + 1}. {item.title}</strong>
-        <p class="muted">{item.observedDone ? 'Observed playback threshold met' : 'No verified playback completion'}{item.manualDone ? ' · Self-reported complete' : ''}</p>
-        {#if item.duration}<p>Saved position: {Math.floor(item.position)} / {Math.floor(item.duration)} seconds (not watched duration)</p>{/if}
-        {#if resumeLesson(item)}<a href={resumeLesson(item)} target="_blank" rel="noopener noreferrer">Resume lesson</a>{/if}
-        <label><input type="checkbox" checked={item.manualDone} disabled={busy} onchange={(event) => {
-          const checked = event.currentTarget.checked;
-          void run((value) => editLesson(value, selected, item.id, (prior) => ({ ...prior, manualDone: checked })), 'Manual status saved.');
-        }} /> Self-reported complete</label>
+        <p class="muted">
+          {item.observedDone
+            ? 'Observed playback threshold met'
+            : 'No verified playback completion'}{item.manualDone ? ' · Self-reported complete' : ''}
+        </p>
+        {#if item.duration}<p>
+            Saved position: {Math.floor(item.position)} / {Math.floor(item.duration)} seconds (not watched
+            duration)
+          </p>{/if}
+        {#if resumeLesson(item)}<a
+            href={resumeLesson(item)}
+            target="_blank"
+            rel="noopener noreferrer">Resume lesson</a
+          >{/if}
+        <label
+          ><input
+            type="checkbox"
+            checked={item.manualDone}
+            disabled={busy}
+            onchange={(event) => {
+              const checked = event.currentTarget.checked;
+              void run(
+                (value) =>
+                  editLesson(value, selected, item.id, (prior) => ({
+                    ...prior,
+                    manualDone: checked,
+                  })),
+                'Manual status saved.',
+              );
+            }}
+          /> Self-reported complete</label
+        >
         <div class="actions">
-          <button disabled={busy || i === 0} onclick={() => run((value) => moveLesson(value, selected, item.id, -1), 'Lesson moved.')}>Move up</button>
-          <button disabled={busy || i === (course?.lessons.length ?? 0) - 1} onclick={() => run((value) => moveLesson(value, selected, item.id, 1), 'Lesson moved.')}>Move down</button>
-          <button class="danger" disabled={busy} onclick={() => {
-            if (window.confirm('Remove this lesson and its local learning evidence?')) void run((value) => editCourse(value, selected, (prior) => ({ ...prior, lessons: prior.lessons.filter((entry) => entry.id !== item.id) })), 'Lesson removed.');
-          }}>Remove lesson</button>
+          <button
+            disabled={busy || i === 0}
+            onclick={() =>
+              run((value) => moveLesson(value, selected, item.id, -1), 'Lesson moved.')}
+            >Move up</button
+          >
+          <button
+            disabled={busy || i === (course?.lessons.length ?? 0) - 1}
+            onclick={() => run((value) => moveLesson(value, selected, item.id, 1), 'Lesson moved.')}
+            >Move down</button
+          >
+          <button
+            class="danger"
+            disabled={busy}
+            onclick={() => {
+              if (window.confirm('Remove this lesson and its local learning evidence?'))
+                void run(
+                  (value) =>
+                    editCourse(value, selected, (prior) => ({
+                      ...prior,
+                      lessons: prior.lessons.filter((entry) => entry.id !== item.id),
+                    })),
+                  'Lesson removed.',
+                );
+            }}>Remove lesson</button
+          >
         </div>
       </div>
     {/each}
-    <button class="danger" disabled={busy} onclick={() => {
-      if (window.confirm('Delete this course and its lessons? Existing scrobble history is unchanged.')) void run((value) => ({ ...value, courses: value.courses.filter((item) => item.id !== selected) }), 'Course deleted.');
-    }}>Delete course</button>
+    <button
+      class="danger"
+      disabled={busy}
+      onclick={() => {
+        if (
+          window.confirm(
+            'Delete this course and its lessons? Existing scrobble history is unchanged.',
+          )
+        )
+          void run(
+            (value) => ({
+              ...value,
+              courses: value.courses.filter((item) => item.id !== selected),
+            }),
+            'Course deleted.',
+          );
+      }}>Delete course</button
+    >
   </section>
 {/if}
 
 <style>
-.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-strong, h2, p { overflow-wrap: anywhere; }
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+strong,
+h2,
+p {
+  overflow-wrap: anywhere;
+}
 </style>
