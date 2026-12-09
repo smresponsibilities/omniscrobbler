@@ -19,6 +19,7 @@ const f = vi.hoisted(() => ({
   host: true,
   consent: true,
   now: 100000,
+  consentDelay: 0,
   validate: vi.fn(async () => 'Alice'),
   send: vi.fn(
     async (
@@ -64,7 +65,13 @@ vi.mock('./storage', () => ({
     return next;
   },
 }));
-vi.mock('./data-consent', () => ({ hasDataConsent: async () => f.consent }));
+vi.mock('./data-consent', () => ({
+  hasDataConsent: async () => {
+    f.now += f.consentDelay;
+    f.consentDelay = 0;
+    return f.consent;
+  },
+}));
 vi.mock('./music-capture', () => ({ listObservedListens: async () => f.rows }));
 vi.mock('./listenbrainz-delivery', () => ({
   LISTENBRAINZ_ORIGIN: 'https://api.listenbrainz.org/*',
@@ -99,6 +106,7 @@ beforeEach(() => {
   f.rows.length = 0;
   f.capture = f.host = f.consent = true;
   f.now = 100000;
+  f.consentDelay = 0;
   vi.clearAllMocks();
   f.validate.mockResolvedValue('Alice');
   vi.stubGlobal('navigator', {
@@ -189,6 +197,38 @@ describe('background music authorization lifecycle (mocked browser)', () => {
     expect(f.values.has(key)).toBe(false);
     await tickBackgroundMusic();
     expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects expiry reached while waiting for the final permission check', async () => {
+    await startBackgroundMusic(auth);
+    qualify();
+    let dispatched = false;
+    f.send.mockImplementationOnce(async (_id, _account, _token, _signal, guard) => {
+      f.consentDelay = 8 * 3600000;
+      await guard?.();
+      dispatched = true;
+      return 'accepted';
+    });
+    await tickBackgroundMusic();
+    expect(dispatched).toBe(false);
+    expect(await backgroundMusicStatus('listenbrainz')).toBeUndefined();
+  });
+
+  it('paces the next background attempt from the previous completion', async () => {
+    await startBackgroundMusic(auth);
+    qualify();
+    f.send.mockImplementationOnce(async (_id, _account, _token, _signal, guard) => {
+      await guard?.();
+      f.now += 20000;
+      return 'accepted';
+    });
+    await tickBackgroundMusic();
+    f.rows[0] = { ...f.rows[0]!, id: 'second', listenedAt: f.now };
+    await tickBackgroundMusic();
+    expect(f.send).toHaveBeenCalledTimes(1);
+    f.now += 15000;
+    await tickBackgroundMusic();
+    expect(f.send).toHaveBeenCalledTimes(2);
   });
 
   it('revokes both destinations when capture or permissions are removed', async () => {

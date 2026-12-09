@@ -116,6 +116,23 @@ describe('automatic music session', () => {
     expect(x.status).toHaveBeenLastCalledWith(false, expect.any(String));
   });
 
+  it('paces the next view attempt from the previous completion', async () => {
+    const x = fixture();
+    x.send.mockImplementationOnce(async (id) => {
+      x.advance(20000);
+      x.receipts.push({ id, account: 'alice', outcome: 'accepted', at: 120001 });
+      return 'accepted';
+    });
+    x.rows.push(row('first', x.advance(1)), row('second', x.advance(1)));
+    await x.session.tick();
+    await x.session.tick();
+    expect(x.send).toHaveBeenCalledTimes(1);
+    x.advance(15000);
+    await x.session.tick();
+    expect(x.send).toHaveBeenCalledTimes(2);
+    expect(x.send.mock.calls[1]?.[0]).toBe('second');
+  });
+
   it('refuses a large backlog or expired authorization window', async () => {
     const x = fixture();
     for (let i = 0; i < 11; i++) x.rows.push(row(String(i), x.advance(1)));

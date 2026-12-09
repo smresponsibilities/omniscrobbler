@@ -258,15 +258,14 @@ async function tick(provider: MusicProvider) {
         pending: plan.row.id,
       };
       await storage.set({ [key(provider)]: pending });
+      let lastChecked = pending.last;
       const beforeDispatch = async () => {
-        const at = Date.now();
-        if (
-          at < pending.last ||
-          at - pending.started >= MAX_AGE ||
-          !(await allowed(provider)) ||
-          (await stopping(provider))
-        )
+        if (!(await allowed(provider)) || (await stopping(provider)))
           throw new Error('Background music authorization ended.');
+        const at = Date.now();
+        if (at < lastChecked || at - pending.started >= MAX_AGE)
+          throw new Error('Background music authorization ended.');
+        lastChecked = at;
       };
       await beforeDispatch();
       const outcome =
@@ -286,12 +285,19 @@ async function tick(provider: MusicProvider) {
               undefined,
               beforeDispatch,
             );
-      if (outcome !== 'accepted' || (await stopping(provider))) {
+      const stopped = await stopping(provider);
+      const finished = Date.now();
+      if (
+        outcome !== 'accepted' ||
+        stopped ||
+        finished < lastChecked ||
+        finished - pending.started >= MAX_AGE
+      ) {
         await clear();
         return;
       }
       const { pending: _pending, ...next } = pending;
-      await storage.set({ [key(provider)]: next });
+      await storage.set({ [key(provider)]: { ...next, last: finished } });
     } catch {
       await clear();
     }

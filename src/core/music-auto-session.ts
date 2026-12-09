@@ -75,7 +75,6 @@ export function musicAutoSession(deps: MusicAutoDependencies) {
       const row = pending[0];
       if (!row) return;
       await guard();
-      next = now() + MIN_GAP;
       attempts++;
       const outcome = await deps.send(row.id, controller.signal, guard);
       if (!active) return;
@@ -83,6 +82,13 @@ export function musicAutoSession(deps: MusicAutoDependencies) {
         stop('Delivery ' + outcome + '. Automatic delivery stopped; check your provider history.');
         return;
       }
+      const finished = now();
+      if (finished < last || finished - started >= MAX_AGE) {
+        stop('Automatic delivery session expired. Review and authorize a new session.');
+        return;
+      }
+      last = finished;
+      next = finished + MIN_GAP;
       deps.status(true, attempts + ' new listen(s) accepted during this session.');
     } catch {
       stop('Automatic delivery stopped after a storage, permission or network error.');
