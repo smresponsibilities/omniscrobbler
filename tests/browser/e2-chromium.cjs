@@ -1559,7 +1559,16 @@ async function main() {
     if (!profile) await fs.rm(dir, { recursive: true, force: true });
   }
 }
-main().catch((error) => {
+async function run() {
+  const journey = process.env.E2_JOURNEY ?? 'all';
+  if (journey === 'all') return main();
+  if (journey !== 'manga-spa') throw new Error('Unknown Chromium journey: ' + journey);
+  if (profile) throw new Error('Focused journeys require a fresh disposable profile.');
+  await readerSpaJourney();
+  console.log('PASS focused Chromium journey: manga-spa');
+}
+
+run().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

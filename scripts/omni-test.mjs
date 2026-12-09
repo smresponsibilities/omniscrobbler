@@ -349,12 +349,71 @@ function runFocused(target, expected, suite, rerun) {
   }
 }
 
+function runBrowser(target, expected, suite) {
+  if (target !== 'chrome' || suite !== 'manga-spa')
+    throw new Error('Available focused browser suite: chrome --suite manga-spa.');
+  const stamp = readStamp(target, expected);
+  const preflight = doctor(target);
+  if (preflight.blockers.length || preflight.processes?.automation) {
+    console.log(JSON.stringify(preflight, null, 2));
+    process.exitCode = 2;
+    return;
+  }
+  if (process.env.E2_PROFILE) throw new Error('Unset E2_PROFILE for the disposable journey.');
+  const check = spawnSync(
+    process.execPath,
+    ['-e', 'require("playwright");'],
+    { cwd: root, encoding: 'utf8', timeout: 10_000 },
+  );
+  if (check.status !== 0) {
+    console.error('BLOCKED: Install the pinned Playwright runner outside the repository (see lab docs).');
+    process.exitCode = 2;
+    return;
+  }
+  const lockPath = join(lab, 'build.lock');
+  const fd = openSync(lockPath, 'wx');
+  const started = Date.now();
+  try {
+    const result = spawnSync(process.execPath, ['tests/browser/e2-chromium.cjs'], {
+      cwd: root,
+      env: { ...process.env, E2_JOURNEY: suite },
+      stdio: 'inherit',
+      windowsHide: true,
+      timeout: 5 * 60_000,
+    });
+    const report = {
+      schema: 1,
+      scope: 'synthetic-browser',
+      sha: stamp.sha,
+      digest: stamp.digest,
+      target,
+      suite,
+      durationMs: Date.now() - started,
+      exitCode: result.status,
+      status: result.status === 0 && !result.error ? 'PASS' : 'FAIL',
+    };
+    const directory = join(lab, 'evidence', stamp.sha, target);
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(
+      join(directory, suite + '-' + randomUUID() + '.json'),
+      JSON.stringify(report, null, 2) + '\n',
+      { flag: 'wx' },
+    );
+    console.log(JSON.stringify(report, null, 2));
+    if (report.status !== 'PASS') process.exitCode = 1;
+  } finally {
+    closeSync(fd);
+    unlinkSync(lockPath);
+  }
+}
+
 function main(args) {
   const [action = 'help', target = 'chrome', ...flags] = args;
   if (action === 'help' || action === '--help') {
     console.log(
       'Usage: pnpm lab doctor|build|verify|probe-script chrome|firefox [--expected SHA] [--runtime FILE] [--profile DIR]\n' +
         '       pnpm lab check chrome|firefox --suite reader|access|delivery|native|lab|all [--expected SHA] [--rerun yes]\n' +
+        '       pnpm lab browser chrome --suite manga-spa [--expected SHA]\n' +
         '       pnpm lab fixtures\n' +
         '       pnpm lab fixture chrome --media FILE\n' +
         'Exit: 0 PASS, 1 invalid/failed, 2 blocked. No provider writes or permission grants.',
@@ -379,6 +438,7 @@ function main(args) {
   const allowed = {
     doctor: ['--expected', '--profile'],
     check: ['--expected', '--suite', '--rerun'],
+    browser: ['--expected', '--suite'],
     build: ['--expected'],
     verify: ['--expected', '--runtime'],
     'probe-script': ['--expected'],
@@ -402,6 +462,8 @@ function main(args) {
     if (opts.has('--rerun') && opts.get('--rerun') !== 'yes')
       throw new Error('Use --rerun yes to bypass reusable evidence.');
     runFocused(target, expected, opts.get('--suite'), opts.get('--rerun') === 'yes');
+  } else if (action === 'browser') {
+    runBrowser(target, expected, opts.get('--suite'));
   } else if (action === 'build') {
     build(target, expected);
   } else if (action === 'verify' || action === 'probe-script') {

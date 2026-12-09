@@ -59,3 +59,20 @@ pnpm lab check chrome --suite all --expected FULL_CANDIDATE_SHA
 Each fixed suite runs sequentially and stops on the first failure. The runner writes versioned JSON and Markdown reports under `.output/omni-test/evidence/<sha>/<target>/`, plus a latest JSON pointer. No raw browser URLs, titles, provider credentials, logs or local profile paths are written by the reporter. It reuses only complete PASS evidence for the same source SHA, suite, argument vectors, target, Node, pnpm and platform; use `--rerun yes` for dependency, browser or environment changes or suspected regressions. The browser target is a report grouping, not actual browser execution. The native suite is import-contract testing, not physical media capture. A failed or dirty/changed source cannot generate reusable PASS evidence. Doctor blockers are printed as JSON and exit 2 before executing the suite; they are not cached.
 
 These are synthetic regressions, not live acceptance certificates. The existing real-browser CI and operator-controlled provider gates remain separate.
+
+## Focused real-browser fixture (Chromium)
+
+The existing MangaDex SPA journey can now run independently on a stamped **production** build, without an injected test transport, media encoder or full delivery/export suite. It uses a newly created disposable browser profile, controlled HTML responses and the existing production connector; no real provider account is used. The full CI command remains the default when E2_JOURNEY is absent.
+
+Install the same pinned Playwright version as browser CI in a separate tools directory. Windows PowerShell example:
+
+```powershell
+$tools = Join-Path $env:TEMP 'omni-playwright'
+npm install --prefix $tools --no-audit --no-fund playwright@1.59.0
+& (Join-Path $tools 'node_modules/.bin/playwright.cmd') install chromium
+$env:NODE_PATH = Join-Path $tools 'node_modules'
+pnpm lab build chrome --expected FULL_CANDIDATE_SHA
+pnpm lab browser chrome --suite manga-spa --expected FULL_CANDIDATE_SHA
+```
+
+Use bundled Chromium rather than branded Chrome for automated unpacked extension loading, per [Playwright's extension guide](https://playwright.dev/docs/chrome-extensions). This command validates the source/build stamp, blocks on lab lock or detected automation, launches only the reader journey, and saves a source/digest-bound JSON result. Native grants are not covered: the existing disposable-profile grant setup is retained. Real MangaDex access, provider delivery and Firefox acceptance are not implied. If the browser runner cannot launch, inspect its output and install its prerequisites; no existing personal profile is touched. No automatic process killing or lock deletion outside the runner's own lock.

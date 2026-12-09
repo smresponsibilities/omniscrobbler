@@ -5,6 +5,7 @@ on:
       - 'tests/browser/**'
       - 'src/**'
       - 'wxt.config.ts'
+      - 'scripts/omni-test*.mjs'
       - '.github/workflows/cs-097b-browser.yml'
 permissions:
   contents: read
