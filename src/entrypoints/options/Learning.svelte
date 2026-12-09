@@ -192,7 +192,12 @@ function download() {
           supported.
         </p>
         <label class="field"
-          >Lesson title <input type="text" bind:value={lessonTitle} maxlength="200" required /></label
+          >Lesson title <input
+            type="text"
+            bind:value={lessonTitle}
+            maxlength="200"
+            required
+          /></label
         >
         <label class="field"
           >YouTube video URL (optional) <input type="url" bind:value={lessonUrl} /></label
@@ -211,8 +216,8 @@ function download() {
         >
         {#if playlistPreview}<p role="status">{playlistPreview}</p>{/if}
         <p class="muted">
-          Paste one public YouTube or Vimeo URL per line. Duplicates are skipped; invalid links reject
-          the whole batch.
+          Paste one public YouTube or Vimeo URL per line. Duplicates are skipped; invalid links
+          reject the whole batch.
         </p>
         <label class="field"
           >Lesson links <textarea
@@ -222,8 +227,7 @@ function download() {
             oninput={() => {
               ++previewRevision;
               playlistPreview = '';
-            }}
-          ></textarea></label
+            }}></textarea></label
         >
         <button disabled={busy || !links.trim()} onclick={importLinks}>Add links</button>
       </details>
@@ -233,7 +237,9 @@ function download() {
           <p class="muted">
             {item.observedDone
               ? 'Observed playback threshold met'
-              : 'No verified playback completion'}{item.manualDone ? ' · Self-reported complete' : ''}
+              : 'No verified playback completion'}{item.manualDone
+              ? ' · Self-reported complete'
+              : ''}
           </p>
           {#if item.duration}<p>
               Saved position: {Math.floor(item.position)} / {Math.floor(item.duration)} seconds (not watched
