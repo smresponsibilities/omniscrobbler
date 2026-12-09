@@ -46,9 +46,8 @@ function timestamp(raw: unknown): string | undefined {
   if (canonical.slice(0, 19) !== raw.slice(0, 19)) return undefined;
   // Retain sub-millisecond precision so separate export events do not collapse.
   const fraction = (match[3] ?? '').slice(1).padEnd(9, '0').replace(/0+$/, '');
-  return fraction
-    ? canonical.slice(0, 19) + '.' + fraction + 'Z'
-    : canonical.slice(0, 19) + 'Z';
+  const base = canonical.slice(0, 19);
+  return fraction ? base + '.' + fraction + 'Z' : base + 'Z';
 }
 
 export function youtubeActivityKey(row: YouTubeActivity): string {
