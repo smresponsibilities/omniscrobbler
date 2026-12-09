@@ -19,7 +19,11 @@ function fixture() {
   const receipts: ListenReceipt[] = [];
   const status = vi.fn();
   const send = vi.fn(
-    async (id: string, _signal: AbortSignal): Promise<ListenReceipt['outcome']> => {
+    async (
+      id: string,
+      _signal: AbortSignal,
+      _guard: () => Promise<void>,
+    ): Promise<ListenReceipt['outcome']> => {
       receipts.push({ id, account: 'alice', outcome: 'accepted', at: now });
       return 'accepted';
     },
@@ -37,7 +41,7 @@ function fixture() {
 describe('automatic music session', () => {
   it('sends future listens only, serializes ticks and skips durable receipts', async () => {
     const x = fixture();
-    x.rows.push(row('new', x.advance(1)), row('later', x.advance(1)));
+    x.rows.push(row('same-time', 100000), row('new', x.advance(1)), row('later', x.advance(1)));
     await Promise.all([x.session.tick(), x.session.tick()]);
     expect(x.send).toHaveBeenCalledTimes(1);
     expect(x.send.mock.calls[0]?.[0]).toBe('new');

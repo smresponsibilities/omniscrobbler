@@ -14,6 +14,7 @@ import {
   type ListenReceipt,
 } from '../../core/listenbrainz-delivery';
 import { currentMusic } from '../../core/music-capture';
+import { withForegroundMusic } from '../../core/music-background';
 import { onLocalChange } from '../../core/storage';
 import type { ObservedListen } from '../../core/music-observation';
 let { rows }: { rows: ObservedListen[] } = $props();
@@ -93,7 +94,11 @@ async function presence() {
       )
     )
       return;
-    const result = await publishNowPlaying(sample, account, token.trim());
+    const target = account;
+    const credential = token.trim();
+    const result = await withForegroundMusic('listenbrainz', () =>
+      publishNowPlaying(sample, target, credential),
+    );
     note =
       result === 'accepted'
         ? 'Now Playing accepted; no completed listen submitted.'
@@ -115,7 +120,12 @@ async function send() {
     return;
   busy = true;
   try {
-    const outcome = await submitObservedListen(listen.id, account, token.trim());
+    const id = listen.id;
+    const target = account;
+    const credential = token.trim();
+    const outcome = await withForegroundMusic('listenbrainz', () =>
+      submitObservedListen(id, target, credential),
+    );
     note =
       outcome === 'accepted'
         ? 'ListenBrainz accepted the request.'
@@ -179,10 +189,11 @@ async function send() {
     onclick={send}>Submit selected listen</button
   >
   <MusicAutoSession
+    provider="listenbrainz"
     {account}
     disabled={busy || backgroundActive}
     receipts={listMusicReceipts}
-    send={(id, signal) => submitObservedListen(id, account, token.trim(), signal)}
+    send={(id, signal, guard) => submitObservedListen(id, account, token.trim(), signal, guard)}
     onactive={(value) => (autoActive = value)}
   />
   <BackgroundMusic

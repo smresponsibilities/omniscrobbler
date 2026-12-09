@@ -9,7 +9,12 @@ const MAX_BACKLOG = 10;
 export interface MusicAutoDependencies {
   listens: () => Promise<ObservedListen[]>;
   receipts: () => Promise<ListenReceipt[]>;
-  send: (id: string, signal: AbortSignal) => Promise<ListenReceipt['outcome']>;
+  send: (
+    id: string,
+    signal: AbortSignal,
+    guard: () => Promise<void>,
+  ) => Promise<ListenReceipt['outcome']>;
+  canContinue?: () => Promise<void>;
   now?: () => number;
   status: (active: boolean, message: string) => void;
 }
@@ -39,6 +44,15 @@ export function musicAutoSession(deps: MusicAutoDependencies) {
     if (at < next) return;
     busy = true;
     try {
+      const guard = async () => {
+        controller.signal.throwIfAborted();
+        await deps.canContinue?.();
+        controller.signal.throwIfAborted();
+        const current = now();
+        if (current < started || current - started >= MAX_AGE)
+          throw new Error('Automatic delivery session expired.');
+      };
+      await guard();
       const [rows, receipts] = await Promise.all([deps.listens(), deps.receipts()]);
       if (!active) return;
       const delivered = new Set(receipts.map((receipt) => receipt.id));
@@ -46,7 +60,7 @@ export function musicAutoSession(deps: MusicAutoDependencies) {
         .filter(
           (row) =>
             Number.isSafeInteger(row.listenedAt) &&
-            row.listenedAt >= started &&
+            row.listenedAt > started &&
             row.listenedAt <= at &&
             !delivered.has(row.id),
         )
@@ -57,9 +71,10 @@ export function musicAutoSession(deps: MusicAutoDependencies) {
       }
       const row = pending[0];
       if (!row) return;
-      next = at + MIN_GAP;
+      await guard();
+      next = now() + MIN_GAP;
       attempts++;
-      const outcome = await deps.send(row.id, controller.signal);
+      const outcome = await deps.send(row.id, controller.signal, guard);
       if (!active) return;
       if (outcome !== 'accepted') {
         stop('Delivery ' + outcome + '. Automatic delivery stopped; check your provider history.');

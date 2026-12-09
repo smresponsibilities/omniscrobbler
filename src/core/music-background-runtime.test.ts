@@ -6,12 +6,14 @@ import {
   startBackgroundMusic,
   stopBackgroundMusic,
   tickBackgroundMusic,
+  withForegroundMusic,
 } from './music-background';
 import type { ObservedListen } from './music-observation';
 
 const f = vi.hoisted(() => ({
   values: new Map<string, unknown>(),
   locks: new Map<string, Promise<void>>(),
+  modes: new Set<string>(),
   rows: [] as ObservedListen[],
   capture: true,
   host: true,
@@ -93,12 +95,30 @@ function qualify() {
 beforeEach(() => {
   f.values.clear();
   f.locks.clear();
+  f.modes.clear();
   f.rows.length = 0;
   f.capture = f.host = f.consent = true;
   f.now = 100000;
   vi.clearAllMocks();
   f.validate.mockResolvedValue('Alice');
-  vi.stubGlobal('navigator', { locks: { request: vi.fn() } });
+  vi.stubGlobal('navigator', {
+    locks: {
+      request: async (
+        key: string,
+        options: { ifAvailable: boolean },
+        work: (lock: object | null) => Promise<unknown>,
+      ) => {
+        expect(options.ifAvailable).toBe(true);
+        if (f.modes.has(key)) return work(null);
+        f.modes.add(key);
+        try {
+          return await work({});
+        } finally {
+          f.modes.delete(key);
+        }
+      },
+    },
+  });
   vi.spyOn(Date, 'now').mockImplementation(() => f.now);
 });
 afterEach(() => {
@@ -182,6 +202,35 @@ describe('background music authorization lifecycle (mocked browser)', () => {
     });
     await revokeBackgroundMusic();
     expect(f.values.size).toBe(0);
+  });
+
+  it('excludes manual and view work while background authorization exists', async () => {
+    await startBackgroundMusic(auth);
+    const work = vi.fn(async () => 'done');
+    await expect(withForegroundMusic('listenbrainz', work)).rejects.toThrow('background');
+    expect(work).not.toHaveBeenCalled();
+    await stopBackgroundMusic('listenbrainz');
+    await expect(withForegroundMusic('listenbrainz', work)).resolves.toBe('done');
+  });
+
+  it('rejects concurrent modes rather than deferring authorization until a view closes', async () => {
+    let finish!: () => void;
+    const view = withForegroundMusic(
+      'listenbrainz',
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    await expect(startBackgroundMusic(auth)).rejects.toThrow('Another music delivery mode');
+    await expect(withForegroundMusic('listenbrainz', async () => {})).rejects.toThrow(
+      'Another music delivery mode',
+    );
+    await expect(withForegroundMusic('lastfm', async () => 'independent')).resolves.toBe(
+      'independent',
+    );
+    finish();
+    await view;
+    await startBackgroundMusic(auth);
+    expect(f.values.has(key)).toBe(true);
   });
 
   it('refuses changed accounts without storing authorization', async () => {

@@ -14,6 +14,7 @@ import {
   type LastfmSession,
 } from '../../core/lastfm-delivery';
 import { onLocalChange } from '../../core/storage';
+import { withForegroundMusic } from '../../core/music-background';
 import type { ListenReceipt } from '../../core/listenbrainz-delivery';
 import type { ObservedListen } from '../../core/music-observation';
 let { rows }: { rows: ObservedListen[] } = $props();
@@ -109,7 +110,13 @@ async function send() {
     return;
   busy = true;
   try {
-    const outcome = await sendLastfm(listen.id, key.trim(), secret.trim(), session);
+    const id = listen.id;
+    const auth = session;
+    const apiKey = key.trim();
+    const apiSecret = secret.trim();
+    const outcome = await withForegroundMusic('lastfm', () =>
+      sendLastfm(id, apiKey, apiSecret, auth),
+    );
     note =
       outcome === 'accepted'
         ? 'Last.fm accepted the listen.'
@@ -193,12 +200,13 @@ async function send() {
     onclick={send}>Submit selected listen to Last.fm</button
   >
   <MusicAutoSession
+    provider="lastfm"
     account={session?.name ?? ''}
     disabled={busy || backgroundActive}
     receipts={listLastfmReceipts}
-    send={(id, signal) => {
+    send={(id, signal, guard) => {
       if (!session) throw new Error('Last.fm authorization expired.');
-      return sendLastfm(id, key.trim(), secret.trim(), session, signal);
+      return sendLastfm(id, key.trim(), secret.trim(), session, signal, guard);
     }}
     onactive={(value) => (autoActive = value)}
   />

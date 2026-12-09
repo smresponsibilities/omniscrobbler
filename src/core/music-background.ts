@@ -63,6 +63,30 @@ async function allowed(provider: MusicProvider): Promise<boolean> {
     (await hasDataConsent('tracker'))
   );
 }
+export async function requireAutomaticMusicAccess(provider: MusicProvider): Promise<void> {
+  if (!(await allowed(provider))) throw new Error('Music permissions required.');
+}
+
+/** Foreground work and background authorization share a non-queuing, provider-scoped lease. */
+export async function withForegroundMusic<T>(
+  provider: MusicProvider,
+  work: () => Promise<T>,
+): Promise<T> {
+  const storage = area();
+  return navigator.locks.request(
+    'omni:music-mode:' + provider,
+    { ifAvailable: true },
+    async (lock) => {
+      if (!lock) throw new Error('Another music delivery mode is active.');
+      if (
+        (await storage.get(key(provider)))[key(provider)] !== undefined ||
+        (await stopping(provider))
+      )
+        throw new Error('Stop the background authorization first.');
+      return work();
+    },
+  );
+}
 function validAuthorization(auth: MusicAuthorization): boolean {
   if (typeof auth.account !== 'string' || !auth.account.trim() || auth.account.length > 200)
     return false;
@@ -136,24 +160,26 @@ export function nextBackgroundListen(
   return { stop: false as const, row: pending[0] };
 }
 export async function startBackgroundMusic(auth: MusicAuthorization): Promise<void> {
-  await withStorageLock('background-music:' + auth.provider, async () => {
-    const storage = area();
-    // Session storage defaults to trusted extension contexts. Never broaden it.
-    await storage.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
-    if (!validAuthorization(auth)) throw new Error('Invalid music authorization.');
-    if (!(await allowed(auth.provider))) throw new Error('Music permissions required.');
-    if ((await stopping(auth.provider)) || (await read(auth.provider)))
-      throw new Error('Stop the existing authorization first.');
-    if (
-      auth.provider === 'listenbrainz' &&
-      (await validateListenBrainz(auth.token)) !== auth.account
-    )
-      throw new Error('Account changed.');
-    if ((await stopping(auth.provider)) || !(await allowed(auth.provider)))
-      throw new Error('Music authorization revoked.');
-    const now = Date.now();
-    await storage.set({ [key(auth.provider)]: { ...auth, started: now, last: now, attempts: 0 } });
-  });
+  await withForegroundMusic(auth.provider, () =>
+    withStorageLock('background-music:' + auth.provider, async () => {
+      const storage = area();
+      // Session storage defaults to trusted extension contexts. Never broaden it.
+      await storage.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
+      if (!validAuthorization(auth)) throw new Error('Invalid music authorization.');
+      if (!(await allowed(auth.provider))) throw new Error('Music permissions required.');
+      if ((await stopping(auth.provider)) || (await read(auth.provider)))
+        throw new Error('Stop the existing authorization first.');
+      if (
+        auth.provider === 'listenbrainz' &&
+        (await validateListenBrainz(auth.token)) !== auth.account
+      )
+        throw new Error('Account changed.');
+      if ((await stopping(auth.provider)) || !(await allowed(auth.provider)))
+        throw new Error('Music authorization revoked.');
+      const now = Date.now();
+      await storage.set({ [key(auth.provider)]: { ...auth, started: now, last: now, attempts: 0 } });
+    }),
+  );
 }
 export async function stopBackgroundMusic(provider: MusicProvider): Promise<void> {
   const storage = area();
