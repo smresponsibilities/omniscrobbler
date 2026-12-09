@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import ListenBrainzDelivery from './ListenBrainzDelivery.svelte';
 import { get, update, onLocalChange } from '../../core/storage';
 import { listObservedListens, clearObservedListens, MUSIC_KEY } from '../../core/music-capture';
 import { enableSites } from '../../core/site-toggle';
@@ -92,7 +93,7 @@ async function clear() {
   <p class="muted">
     Off by default. Only exact YouTube Music watch pages with matching player metadata and audible
     playback qualify. At least half of the track or four minutes must be observed; tracks of 30
-    seconds or less are excluded. No film/anime delivery, no music provider delivery. Browser
+    seconds or less are excluded. No automatic provider delivery. Explicit ListenBrainz submission is separate. Browser
     support varies.
   </p>
   <button class="primary" disabled={busy} onclick={toggle}
@@ -113,6 +114,8 @@ async function clear() {
   {#if rows.length}<button disabled={busy} onclick={download}>Export observed music JSON</button
     ><button class="danger" disabled={busy} onclick={clear}>Clear observed music…</button>{/if}
 </section>
+
+<ListenBrainzDelivery {rows} />
 
 <style>
 p {

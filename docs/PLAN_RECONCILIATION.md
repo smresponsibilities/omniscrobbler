@@ -115,3 +115,5 @@ Destination-scoped episode projections are implemented for ordinary durable deli
 Custom reader wizard extends the existing exact-origin connector rules with manga/novel kind, explicit chapter selector, content-surface progress and foreground gating. No whole-book completion or automatic provider delivery.
 
 MangaDex chapter discovery: explicit work/language subscriptions, bounded public feed polling, baseline and numeric chapter high-water, local unread indicators and links. Other chapter providers, OS alerts and live verification remain open.
+
+ListenBrainz now has explicit per-observed-listen submission, transient credentials and durable outcome receipts. Automatic music delivery, Last.fm authentication/submission and actual account acceptance remain open.

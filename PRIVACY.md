@@ -68,3 +68,5 @@ Custom reader rules inspect the user-selected title, chapter label and content-s
 Opt-in MangaDex chapter watches query the selected public manga UUID and translation language at most every 12 hours per watch and one request per 15 minutes globally, subject to host/data permissions. Local labels, last discovered chapter and seen state stay local. No automatic chapter opening or reading completion; removal stops future polling.
 
 Learning also accepts public Vimeo numeric video identities, using the same local-only playback evidence and user-selected course boundary. No private access token is retained.
+
+Explicit ListenBrainz delivery is opt-in per observed listen. A user-entered token is used only in the open view to validate the account and submit the selected artist, track and original listening timestamp to ListenBrainz. No token is persisted. Local account/outcome/timestamp/occurrence receipts prevent repeated submissions and are retained independently of cleared observed history; no automatic retries or background music delivery.
