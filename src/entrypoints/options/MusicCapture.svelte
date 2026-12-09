@@ -36,6 +36,14 @@ async function toggle() {
   } catch { error = 'Unable to change music capture.'; }
   finally { busy = false; }
 }
+function download() {
+  const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, provenance: 'observed-local-music', listens: rows }, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'omniscrobbler-observed-music.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 async function clear() {
   if (!window.confirm('Clear locally observed music listens? Imported music history remains unchanged.')) return;
   busy = true;
@@ -55,6 +63,6 @@ async function clear() {
     <p>{row.artist} — {row.title} · {Math.floor(row.observedSeconds)}s observed · {new Date(row.listenedAt).toLocaleString()}</p>
   {/each}
   {#if rows.length > limit}<button class="ghost" onclick={() => (limit += 20)}>Show more</button>{/if}
-  {#if rows.length}<button class="danger" disabled={busy} onclick={clear}>Clear observed music…</button>{/if}
+  {#if rows.length}<button disabled={busy} onclick={download}>Export observed music JSON</button><button class="danger" disabled={busy} onclick={clear}>Clear observed music…</button>{/if}
 </section>
 <style>p { overflow-wrap: anywhere; }</style>

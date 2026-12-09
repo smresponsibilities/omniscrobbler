@@ -95,3 +95,13 @@ explicit per-app consent, user-restricted IPC, no double writer. No desktop app 
 Sources of truth: PLAN.md, COMPETITIVE_ROADMAP.md, LOCAL_LEDGER_AND_GRAPH.md, DESKTOP_SCROBBLER.md,
 TICKETS.md, SITE_COMPATIBILITY.md and COMPETITOR_PARITY_HANDOFF.md. Historical claims are not
 automatically recertified by this reconciliation.
+
+## R2/R4 follow-up status
+
+PR #44 includes exact-origin site routing/threshold policies, Playnite cumulative snapshot import,
+YouTube playlist CSV/bulk lesson entry, opt-in Library date alerts and a local YouTube Music
+pilot. These are bounded implementation slices, not proof of live support. Still open: automatic
+playlist discovery and cross-provider course capture; native game sessions; automatic chapter/episode
+polling; provider-specific durable episode projections; custom connector authoring; music provider
+receipts and live account tests. YouTube API data retention requirements must be respected; no
+unbounded persistent API metadata or hidden polling.

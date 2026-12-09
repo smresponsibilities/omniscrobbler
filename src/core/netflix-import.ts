@@ -11,7 +11,7 @@ export interface ViewingActivity {
 }
 
 /** Bounded RFC 4180 subset. Quotes, escaped quotes, CRLF and multiline titles are supported. */
-function csvRows(text: string): string[][] {
+export function csvRows(text: string): string[][] {
   if (new TextEncoder().encode(text).length > MAX_NETFLIX_BYTES) {
     throw new Error('CSV exceeds 2 MiB.');
   }

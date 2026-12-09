@@ -18,7 +18,7 @@ export async function routeMusic(state: MediaState, occurrence: string | undefin
   if (!musicOrigin(state.url)) return false;
   if ((await get('settings'))?.musicCapture !== true || !occurrence || !/^[a-zA-Z0-9_-]{1,128}$/.test(occurrence)) return true;
   const sample = musicSample(state);
-  if (!sample || (canCapture && !(await canCapture()))) return true;
+  if (!sample || (canCapture && !(await canCapture())) || (await get('settings'))?.musicCapture !== true) return true;
   await update(MUSIC_KEY, (raw) => {
     const data = read(raw);
     const prior = Object.hasOwn(data.sessions, occurrence) ? data.sessions[occurrence] : undefined;

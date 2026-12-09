@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import { playlistLinks } from '../../core/playlist-import';
 import {
   addCourse,
   addLesson,
@@ -23,6 +24,8 @@ let playlist = $state('');
 let lessonTitle = $state('');
 let lessonUrl = $state('');
 let links = $state('');
+let playlistPreview = $state('');
+let previewRevision = 0;
 let busy = $state(true);
 let error = $state('');
 let note = $state('');
@@ -87,6 +90,21 @@ async function lesson(event: SubmitEvent) {
   const id = selected;
   await run((value) => addLesson(value, id, lessonTitle, lessonUrl), 'Lesson added.');
 }
+async function readPlaylist(file?: File) {
+  const version = ++previewRevision;
+  const courseId = selected;
+  playlistPreview = '';
+  if (!file) return;
+  try {
+    if (file.size > 128 * 1024) throw new Error('Playlist file exceeds 128 KiB.');
+    const result = playlistLinks(await file.text());
+    if (disposed || version !== previewRevision || selected !== courseId) return;
+    links = result.links;
+    playlistPreview = result.unique + ' unique video links; ' + result.duplicates + ' repeated IDs skipped. Review and press Add links.';
+  } catch (cause) {
+    if (version === previewRevision && !disposed) playlistPreview = cause instanceof Error ? cause.message : 'Unable to read playlist.';
+  }
+}
 function download() {
   const url = URL.createObjectURL(
     new Blob([JSON.stringify(learningExport(data), null, 2)], { type: 'application/json' }),
@@ -148,6 +166,8 @@ function download() {
     </form>
     <details>
       <summary>Add multiple lesson links</summary>
+      <label class="field">YouTube playlist videos CSV (optional)<input type="file" accept=".csv,text/csv" disabled={busy} onchange={(event) => void readPlaylist(event.currentTarget.files?.[0])} /></label>
+      {#if playlistPreview}<p role="status">{playlistPreview}</p>{/if}
       <p class="muted">Paste one YouTube URL per line. Duplicates are skipped; invalid links reject the whole batch.</p>
       <label class="field">Lesson links <textarea bind:value={links} maxlength="65536" rows="5"></textarea></label>
       <button disabled={busy || !links.trim()} onclick={() => run((value) => addLessonLinks(value, selected, links), 'Lesson links added.')}>Add links</button>

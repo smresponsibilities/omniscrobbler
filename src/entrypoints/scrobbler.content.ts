@@ -8,6 +8,7 @@ import { markLastRead } from '../core/last-read';
 import { createPageToast } from '../core/page-toast';
 import { notificationModeFromSettings, type NotificationMode } from '../core/notification-mode';
 import { LEARNING_KEY, selectedLearningVideos, youtubeId } from '../core/learning-selection';
+import { musicOrigin } from '../core/music-observation';
 import { coverPalette } from '../ui/cover-tint';
 import { coverStamp } from '../ui/format';
 import type { Connector, MediaState, ScrobbleEvent } from '../types';
@@ -194,6 +195,7 @@ export default defineContentScript({
 
     let notificationMode: NotificationMode = 'all';
     let settingsChanged = false;
+    let musicEnabled = false;
     let learningChanged = false;
     let learningVideos = new Set<string>();
     const onSettingsChanged: Parameters<typeof browser.storage.onChanged.addListener>[0] = (
@@ -204,6 +206,7 @@ export default defineContentScript({
       if (changes.settings) {
         settingsChanged = true;
         notificationMode = notificationModeFromSettings(changes.settings.newValue);
+        musicEnabled = changes.settings.newValue?.musicCapture === true;
       }
       if (changes[LEARNING_KEY]) {
         learningChanged = true;
@@ -213,7 +216,10 @@ export default defineContentScript({
     browser.storage.onChanged.addListener(onSettingsChanged);
     try {
       const stored = await browser.storage.local.get(['settings', LEARNING_KEY]);
-      if (!settingsChanged) notificationMode = notificationModeFromSettings(stored.settings);
+      if (!settingsChanged) {
+        notificationMode = notificationModeFromSettings(stored.settings);
+        musicEnabled = stored.settings?.musicCapture === true;
+      }
       if (!learningChanged) learningVideos = selectedLearningVideos(stored[LEARNING_KEY]);
     } catch {
       // A failed preference read must never disable capture or its completion undo notice.
@@ -244,6 +250,7 @@ export default defineContentScript({
         generation++;
         toast.hide();
       }
+      if (musicOrigin(location.href) && !musicEnabled) return null;
       return pickConnector(
         location.href,
         document as unknown as DocumentLike,

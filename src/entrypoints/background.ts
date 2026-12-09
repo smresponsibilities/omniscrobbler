@@ -1,6 +1,7 @@
 import { requestStartReview } from '../core/history';
 import { deliverDigest } from '../core/digest';
 import { deliverLibraryReminders } from '../core/library-reminders';
+import { musicOrigin, musicSample } from '../core/music-observation';
 import { blockTitle } from '../core/blocklist';
 import { sourceMediaKey } from '../core/media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../core/ledger/runtime';
@@ -167,6 +168,7 @@ export default defineBackground(() => {
       return (async () => {
         if (usesLedger()) await applicationLedger();
         if (!(await isTrackingAllowed(state.url))) return [];
+        if (musicOrigin(state.url) && ((await get('settings'))?.musicCapture !== true || !musicSample(state))) return [];
         let captureArbitration: CaptureArbitration | undefined;
         if (usesLedger() && tabId !== undefined && documentId !== undefined && sender.tab) {
           const tab = await browser.tabs.get(tabId).catch(() => undefined);
@@ -267,6 +269,7 @@ export default defineBackground(() => {
           canCapture: async () =>
             (tabId === undefined || documents.get(tabId) === documentId) &&
             (await isTrackingAllowed(state.url)) &&
+            (!musicOrigin(state.url) || (await get('settings'))?.musicCapture === true) &&
             (tabId === undefined || documents.get(tabId) === documentId),
           onDecision: (value) => {
             decision = value;
