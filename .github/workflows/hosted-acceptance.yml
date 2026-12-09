@@ -73,9 +73,9 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.ui.conclusion != 'skipped' }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mpv mpv-mpris playerctl dbus ffmpeg
+          sudo apt-get install -y --no-install-recommends mpv mpv-mpris playerctl dbus ffmpeg xvfb xauth
           evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/linux-mpris"
-          dbus-run-session -- bash tests/browser/native-mpris-ci.sh "$evidence"
+          dbus-run-session -- xvfb-run -a bash tests/browser/native-mpris-ci.sh "$evidence"
           export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
           E2_JOURNEY=native-import E2_NATIVE_OBSERVATIONS="$evidence/observations.jsonl" \
             E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/chrome.json" \

@@ -46,7 +46,18 @@ async function runUi(app, verifyServedBuild) {
   async function screen(name, audit = false) {
     const controls = await page.evaluate(() =>
       Array.from(document.querySelectorAll('button,input,select,textarea,a[href],summary'))
-        .filter((el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')
+        .filter((el) => {
+          if (!el.getClientRects().length || !el.checkVisibility({ visibilityProperty: true }))
+            return false;
+          for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+            if (
+              parent.matches('details:not([open])') &&
+              !parent.querySelector(':scope > summary')?.contains(el)
+            )
+              return false;
+          }
+          return true;
+        })
         .map((el) => ({
           tag: el.tagName.toLowerCase(),
           type: el.getAttribute('type'),
@@ -205,6 +216,44 @@ async function runUi(app, verifyServedBuild) {
       await page.getByText('1. CI fixture lesson', { exact: true }).first().waitFor();
       await screen('learning-populated', true);
     });
+    await check('learning-reorder-complete-cross-tab-delete', async () => {
+      await go(...tabs[3]);
+      await page.getByText('1. CI fixture lesson', { exact: true }).waitFor();
+      const lesson = (title) =>
+        page.locator('div.card').filter({ has: page.getByText(title, { exact: true }) });
+      const first = lesson('1. CI fixture lesson');
+      assert(await first.getByRole('button', { name: 'Move up' }).isDisabled());
+      assert(await first.getByRole('button', { name: 'Move down' }).isDisabled());
+      await page.getByLabel('Lesson title').fill('CI 日本語 • δεύτερο');
+      await page.getByRole('button', { name: 'Add lesson', exact: true }).click();
+      await page.getByText('2. CI 日本語 • δεύτερο', { exact: true }).waitFor();
+      const other = await app.ctx.newPage();
+      try {
+        await other.goto(opts + '#learning');
+        await other.getByText('2. CI 日本語 • δεύτερο', { exact: true }).waitFor();
+        await lesson('2. CI 日本語 • δεύτερο').getByRole('button', { name: 'Move up' }).click();
+        await page.getByText('1. CI 日本語 • δεύτερο', { exact: true }).waitFor();
+        await other.getByText('1. CI 日本語 • δεύτερο', { exact: true }).waitFor();
+        const top = lesson('1. CI 日本語 • δεύτερο');
+        await top.getByRole('checkbox', { name: 'Self-reported complete' }).check();
+        await page.getByText('1 / 2 lessons marked complete', { exact: true }).waitFor();
+        await other.getByText('1 / 2 lessons marked complete', { exact: true }).waitFor();
+        await page.reload();
+        await page.getByText('1 / 2 lessons marked complete', { exact: true }).waitFor();
+        assert(await top.getByRole('checkbox', { name: 'Self-reported complete' }).isChecked());
+        page.once('dialog', (dialog) => void dialog.dismiss());
+        await top.getByRole('button', { name: 'Remove lesson' }).click();
+        await page.getByText('1. CI 日本語 • δεύτερο', { exact: true }).waitFor();
+        page.once('dialog', (dialog) => void dialog.accept());
+        await top.getByRole('button', { name: 'Remove lesson' }).click();
+        await page.getByText('1. CI fixture lesson', { exact: true }).waitFor();
+        await other.getByText('1. CI fixture lesson', { exact: true }).waitFor();
+        await other.getByText('1. CI 日本語 • δεύτερο', { exact: true }).waitFor({ state: 'hidden' });
+        await screen('learning-cross-tab', true);
+      } finally {
+        await other.close();
+      }
+    });
     await check('journal-create-reload', async () => {
       await go(...tabs[4]);
       await page.getByLabel('Title', { exact: true }).fill('CI fixture book');
@@ -230,6 +279,21 @@ async function runUi(app, verifyServedBuild) {
         await page.locator('summary').filter({ hasText: label }).click();
       }
       await screen('preferences-expanded', true);
+    });
+    await check('preferences-disclosure-keyboard', async () => {
+      await go(...tabs[7]);
+      for (const name of ['Cleanup rules', 'Blocked titles and sites', 'Scrobble thresholds']) {
+        const summary = page.locator('summary').filter({ hasText: name });
+        const details = summary.locator('..');
+        const initial = await details.evaluate((element) => element.open);
+        await summary.focus();
+        await page.keyboard.press('Enter');
+        assert.equal(await details.evaluate((element) => element.open), !initial);
+        assert(await summary.evaluate((element) => document.activeElement === element));
+        await page.keyboard.press('Space');
+        assert.equal(await details.evaluate((element) => element.open), initial);
+      }
+      await screen('preferences-keyboard-disclosures', true);
     });
     for (const width of [320, 376]) {
       await check('popup-' + width, async () => {
