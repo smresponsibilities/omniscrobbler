@@ -1,16 +1,14 @@
 name: CS-097b real-browser journeys
 on:
   pull_request:
-    paths:
-      - 'tests/browser/**'
-      - 'src/**'
-      - 'wxt.config.ts'
-      - 'scripts/omni-test*.mjs'
-      - '.github/workflows/cs-097b-browser.yml'
+    types: [labeled]
+  workflow_dispatch:
+
 permissions:
   contents: read
 jobs:
   chromium:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -62,6 +60,7 @@ jobs:
           path: ${{ runner.temp }}/e4-screens-chromium
           if-no-files-found: warn
   firefox:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

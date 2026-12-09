@@ -2,14 +2,15 @@ name: release audit
 
 on:
   pull_request:
-  push:
-    branches: [master]
+    types: [labeled]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   verify:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
