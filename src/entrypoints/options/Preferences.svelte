@@ -13,6 +13,7 @@ import Backup from './Backup.svelte';
 import Rules from './Rules.svelte';
 import EncryptedHistory from './EncryptedHistory.svelte';
 import SavedMatches from './SavedMatches.svelte';
+import EpisodeRules from './EpisodeRules.svelte';
 
 let notificationMode = $state<NotificationMode>('all');
 let loading = $state(true);
@@ -65,6 +66,8 @@ async function saveNotifications() {
 <Rules />
 
 <SavedMatches />
+
+<EpisodeRules />
 
 <details class="card ai-fold">
   <summary>AI tie-breaker</summary>

@@ -6,6 +6,7 @@ import { isNotMedia } from './resolver/cache';
 import { connectedBackends } from '../backends';
 import { blocklist, eventBlocked, isBlocked, parseBlocklist } from './blocklist';
 import { get, update, withStorageLock } from './storage';
+import { applyUnitRule, loadUnitRules } from './unit-rules';
 import type { Backend, MediaState, ResolvedMedia, ScrobbleEvent } from '../types';
 
 export interface HeartbeatDeps {
@@ -46,19 +47,35 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
   const result: { events: ScrobbleEvent[] } = { events: [] };
   await withStorageLock(`resolve-occurrence:${event.id}`, async () => {
     const ledger = usesLedger() ? await applicationLedger() : undefined;
-    const current = ledger
+    const captured = ledger
       ? await ledger.getEvent(event.id)
       : ((await get('history')) ?? []).find((row) => row.id === event.id);
     if (
-      !current ||
-      current.status !== 'pending' ||
-      !current.resolutionPending ||
-      current.startedOnly ||
-      isCancelledEvent(current)
+      !captured ||
+      captured.status !== 'pending' ||
+      !captured.resolutionPending ||
+      captured.startedOnly ||
+      isCancelledEvent(captured)
     )
       return;
     // A durable queue row may precede its history projection after a storage interruption.
     if (!ledger && ((await get('queue')) ?? []).some((row) => row.id === event.id)) return;
+    const current = ledger ? applyUnitRule(captured, await loadUnitRules()) : captured;
+    if (ledger && current !== captured) {
+      const saved = await ledger.mutate(current.id, (prior) =>
+        prior.event?.status === 'pending' &&
+        prior.event.resolutionPending &&
+        !prior.event.capturedUnit &&
+        !prior.event.corrected &&
+        !prior.event.reviewTitle &&
+        !prior.jobs.length &&
+        !prior.receipts.length &&
+        !prior.archiveReceipts?.length
+          ? { ...prior, event: { ...prior.event, ...current } }
+          : null,
+      );
+      if (!saved) return;
+    }
     if (eventBlocked(current, await blocklist())) {
       await finishLocal(current);
       return;

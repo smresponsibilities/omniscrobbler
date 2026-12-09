@@ -74,6 +74,8 @@ Import Netflix viewing activity CSV or Google Takeout YouTube `watch-history.jso
 Imports are local-only activity, not completed scrobbles or provider delivery requests.
 History filters combine title, date, media type, source hostname or connector, and capture/delivery
 status across the full ledger, not just the current page.
+Preferences supports explicit episode-range mappings scoped to an exact hostname, raw title and
+source season. The observed episode is retained; rules never rewrite existing receipts.
 
 ## Install from source
 
