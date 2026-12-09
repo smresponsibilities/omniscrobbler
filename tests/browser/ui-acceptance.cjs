@@ -459,8 +459,8 @@ async function runUi(app, verifyServedBuild) {
       await page.reload();
       await panel.locator('summary').click();
       await page.waitForFunction(() => {
-        const input = Array.from(document.querySelectorAll('input')).find(
-          (element) => element.labels?.[0]?.textContent.includes('Minimum video duration'),
+        const input = Array.from(document.querySelectorAll('input')).find((element) =>
+          element.labels?.[0]?.textContent.includes('Minimum video duration'),
         );
         return input?.value === '65';
       });
