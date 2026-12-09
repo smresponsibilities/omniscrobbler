@@ -32,8 +32,7 @@ async function inspectSite(origin, tabId) {
   const scripts = await api.scripting.getRegisteredContentScripts();
   const stampKey = 'lastRead:' + pattern;
   const data = await api.storage.local.get(['trackedSiteIntent', stampKey]);
-  const intent =
-    Array.isArray(data.trackedSiteIntent) && data.trackedSiteIntent.some(matches);
+  const intent = Array.isArray(data.trackedSiteIntent) && data.trackedSiteIntent.some(matches);
   const registered = scripts.some(
     (script) =>
       script.matches?.some(matches) &&
@@ -74,11 +73,25 @@ async function inspectSite(origin, tabId) {
         });
         const records = await api.runtime.sendMessage({ type: 'triage-inspect', tabId });
         const allowedReasons = [
-          'background-session', 'preview-session', 'stale-session', 'unmatched-site',
-          'missing-host-permission', 'missing-consent', 'paused', 'short-playback',
-          'threshold-not-met', 'disabled-destination', 'missing-id', 'ambiguous-id',
-          'account-mismatch', 'rate-limited', 'capacity-rejected', 'transport-error',
-          'uncertain', 'eligible', 'delivered',
+          'background-session',
+          'preview-session',
+          'stale-session',
+          'unmatched-site',
+          'missing-host-permission',
+          'missing-consent',
+          'paused',
+          'short-playback',
+          'threshold-not-met',
+          'disabled-destination',
+          'missing-id',
+          'ambiguous-id',
+          'account-mismatch',
+          'rate-limited',
+          'capacity-rejected',
+          'transport-error',
+          'uncertain',
+          'eligible',
+          'delivered',
         ];
         report.tab = {
           status: 'probed',

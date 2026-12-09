@@ -361,13 +361,15 @@ function runBrowser(target, expected, suite) {
     return;
   }
   if (process.env.E2_PROFILE) throw new Error('Unset E2_PROFILE for the disposable journey.');
-  const check = spawnSync(
-    process.execPath,
-    ['-e', 'require("playwright");'],
-    { cwd: root, encoding: 'utf8', timeout: 10_000 },
-  );
+  const check = spawnSync(process.execPath, ['-e', 'require("playwright");'], {
+    cwd: root,
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
   if (check.status !== 0) {
-    console.error('BLOCKED: Install the pinned Playwright runner outside the repository (see lab docs).');
+    console.error(
+      'BLOCKED: Install the pinned Playwright runner outside the repository (see lab docs).',
+    );
     process.exitCode = 2;
     return;
   }
@@ -428,7 +430,16 @@ function main(args) {
     const key = flags[i];
     const value = flags[i + 1];
     if (
-      !['--expected', '--runtime', '--profile', '--media', '--suite', '--rerun', '--origin', '--tab'].includes(key) ||
+      ![
+        '--expected',
+        '--runtime',
+        '--profile',
+        '--media',
+        '--suite',
+        '--rerun',
+        '--origin',
+        '--tab',
+      ].includes(key) ||
       !value ||
       opts.has(key)
     )
@@ -469,7 +480,9 @@ function main(args) {
     if (!opts.has('--origin')) throw new Error('Provide --origin.');
     if (opts.has('--tab') && !/^\d+$/.test(opts.get('--tab')))
       throw new Error('Provide a numeric tab ID.');
-    console.log(siteProbeScript(opts.get('--origin'), opts.has('--tab') ? Number(opts.get('--tab')) : null));
+    console.log(
+      siteProbeScript(opts.get('--origin'), opts.has('--tab') ? Number(opts.get('--tab')) : null),
+    );
   } else if (action === 'browser') {
     runBrowser(target, expected, opts.get('--suite'));
   } else if (action === 'build') {
