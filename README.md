@@ -145,3 +145,5 @@ Learning and Journal are local pilots: explicit YouTube lesson selection, manual
 Journal also imports extracted ListenBrainz monthly listening history JSONL files with preview, exact deduplication and separate deletion. Imported activity is not verified playback.
 
 Sites supports exact-origin automatic destination allowlists, local-only mode and stricter per-site completion thresholds. Existing durable queue jobs are not rewritten.
+
+Playnite cumulative game-library snapshots can be imported with a preview and explicit replacement; see docs/PLAYNITE_EXPORT.md. Learning accepts batches of user-supplied video links.

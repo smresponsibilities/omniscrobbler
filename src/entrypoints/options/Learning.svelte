@@ -3,6 +3,7 @@ import { onMount } from 'svelte';
 import {
   addCourse,
   addLesson,
+  addLessonLinks,
   changeLearning,
   editCourse,
   editLesson,
@@ -21,6 +22,7 @@ let title = $state('');
 let playlist = $state('');
 let lessonTitle = $state('');
 let lessonUrl = $state('');
+let links = $state('');
 let busy = $state(true);
 let error = $state('');
 let note = $state('');
@@ -144,6 +146,12 @@ function download() {
       >
       <button class="primary" disabled={busy} type="submit">Add lesson</button>
     </form>
+    <details>
+      <summary>Add multiple lesson links</summary>
+      <p class="muted">Paste one YouTube URL per line. Duplicates are skipped; invalid links reject the whole batch.</p>
+      <label class="field">Lesson links <textarea bind:value={links} maxlength="65536" rows="5"></textarea></label>
+      <button disabled={busy || !links.trim()} onclick={() => run((value) => addLessonLinks(value, selected, links), 'Lesson links added.')}>Add links</button>
+    </details>
     {#each course.lessons as item, i (item.id)}
       <div class="card stack">
         <strong>{i + 1}. {item.title}</strong>

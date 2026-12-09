@@ -110,6 +110,25 @@ export function addLesson(data: Learning, courseId: string, title: string, url: 
   });
 }
 
+export function addLessonLinks(data: Learning, courseId: string, raw: string): Learning {
+  if (raw.length > 64 * 1024) throw new Error('Paste at most 64 KiB of links.');
+  const links = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (links.length > 250) throw new Error('At most 250 links.');
+  return editCourse(data, courseId, (course) => {
+    const seen = new Set(course.lessons.map((lesson) => lesson.videoId));
+    const lessons = [...course.lessons];
+    for (const link of links) {
+      const id = youtubeId(link, 'video');
+      if (!id) throw new Error('One or more links are invalid. No lessons added.');
+      if (seen.has(id)) continue;
+      if (lessons.length >= 250) throw new Error('At most 250 lessons per course.');
+      seen.add(id);
+      lessons.push({ id: crypto.randomUUID(), title: 'Video ' + id, videoId: id, manualDone: false, observedDone: false, position: 0 });
+    }
+    return { ...course, lessons };
+  });
+}
+
 export function editCourse(data: Learning, id: string, edit: (course: Course) => Course): Learning {
   if (!data.courses.some((course) => course.id === id)) throw new Error('Course no longer exists.');
   return {
