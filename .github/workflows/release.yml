@@ -80,7 +80,7 @@ jobs:
           cp .output/release-verified/omniscrobbler-chrome.zip .output/
           cp .output/release-verified/omniscrobbler-firefox.zip .output/
       - name: Attach the zips to the GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             .output/omniscrobbler-chrome.zip
