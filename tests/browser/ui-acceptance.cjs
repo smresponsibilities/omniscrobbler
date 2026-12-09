@@ -172,9 +172,9 @@ async function runUi(app, verifyServedBuild) {
       await page.getByRole('heading', { name: 'CI fixture course', exact: true }).waitFor();
       await page.getByLabel('Lesson title').fill('CI fixture lesson');
       await page.getByRole('button', { name: 'Add lesson', exact: true }).click();
-      await page.getByText('CI fixture lesson', { exact: true }).first().waitFor();
+      await page.getByText('1. CI fixture lesson', { exact: true }).first().waitFor();
       await page.reload();
-      await page.getByText('CI fixture lesson', { exact: true }).first().waitFor();
+      await page.getByText('1. CI fixture lesson', { exact: true }).first().waitFor();
       await screen('learning-populated', true);
     });
     await check('journal-create-reload', async () => {
@@ -250,12 +250,20 @@ async function runUi(app, verifyServedBuild) {
       await go(...tabs[1]);
       const filter = page.getByLabel('Filter history by title');
       await filter.fill('CI editable movie');
-      await page.getByRole('button', { name: 'Edit title/type', exact: true }).click();
+      await page
+        .locator('li')
+        .filter({ has: page.getByText('CI editable movie', { exact: true }) })
+        .getByRole('button', { name: 'Edit title/type', exact: true })
+        .click();
       await page.getByLabel('Corrected title').fill('CI renamed movie');
       await screen('history-edit-form', true);
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await page.getByText('CI editable movie', { exact: true }).first().waitFor();
-      await page.getByRole('button', { name: 'Edit title/type', exact: true }).click();
+      await page
+        .locator('li')
+        .filter({ has: page.getByText('CI editable movie', { exact: true }) })
+        .getByRole('button', { name: 'Edit title/type', exact: true })
+        .click();
       await page.getByLabel('Corrected title').fill('CI renamed movie');
       await page.getByRole('button', { name: 'Save locally', exact: true }).click();
       await filter.fill('');
@@ -296,9 +304,7 @@ async function runUi(app, verifyServedBuild) {
     });
     await check('invalid-site-and-empty-search', async () => {
       await go(...tabs[0]);
-      await page
-        .getByText('Loading site access…', { exact: true })
-        .waitFor({ state: 'hidden' });
+      await page.getByText('Loading site access…', { exact: true }).waitFor({ state: 'hidden' });
       const input = page.getByLabel('Custom site URL or pattern');
       const before = await page.evaluate(() => chrome.storage.local.get('trackedSiteIntent'));
       await input.fill('https://');
@@ -360,13 +366,19 @@ async function runUi(app, verifyServedBuild) {
       };
       await input.setInputFiles(invalid);
       await panel.getByText('Invalid file, identity conflict or storage limit.').waitFor();
-      assert.equal(await panel.getByRole('button', { name: 'Import native observations' }).count(), 0);
+      assert.equal(
+        await panel.getByRole('button', { name: 'Import native observations' }).count(),
+        0,
+      );
       await screen('native-invalid-import', true);
       await input.setInputFiles(valid);
       await panel.getByText('1 new of 1 observations', { exact: true }).waitFor();
       await input.setInputFiles(invalid);
       await panel.getByText('Invalid file, identity conflict or storage limit.').waitFor();
-      assert.equal(await panel.getByRole('button', { name: 'Import native observations' }).count(), 0);
+      assert.equal(
+        await panel.getByRole('button', { name: 'Import native observations' }).count(),
+        0,
+      );
       await input.setInputFiles(valid);
       await panel.getByText('1 new of 1 observations', { exact: true }).waitFor();
       await panel.getByRole('button', { name: 'Import native observations' }).click();
@@ -397,14 +409,14 @@ async function runUi(app, verifyServedBuild) {
       await backup.getByRole('alert').waitFor();
       await screen('backup-corrupt', true);
       await go(...tabs[1]);
-      await page.getByText('CI renamed movie', { exact: true }).first().waitFor();
+      await page.getByText('CI fractional chapter', { exact: true }).first().waitFor();
     });
     await check('history-clear-confirmation', async () => {
       await go(...tabs[1]);
       await page.getByRole('button', { name: 'Delete all…', exact: true }).click();
       await screen('history-clear-confirmation', true);
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-      await page.getByText('CI renamed movie', { exact: true }).first().waitFor();
+      await page.getByText('CI fractional chapter', { exact: true }).first().waitFor();
       await page.getByRole('button', { name: 'Delete all…', exact: true }).click();
       await page.getByRole('button', { name: 'Yes, delete all', exact: true }).click();
       await page.getByText('No scrobbles yet.').waitFor();

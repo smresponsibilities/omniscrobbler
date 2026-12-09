@@ -59,7 +59,7 @@
   --accent-text: #faf5f6;
   --ok: #137a54;
   --ok-soft: rgba(19, 122, 84, 0.1);
-  --warn: #9a5d08;
+  --warn: #895006;
   --warn-soft: rgba(154, 93, 8, 0.12);
   --danger: #be1e3a;
   --danger-soft: rgba(190, 30, 58, 0.1);
@@ -86,7 +86,7 @@
     --accent-text: #faf5f6;
     --ok: #137a54;
     --ok-soft: rgba(19, 122, 84, 0.1);
-    --warn: #9a5d08;
+    --warn: #895006;
     --warn-soft: rgba(154, 93, 8, 0.12);
     --danger: #be1e3a;
     --danger-soft: rgba(190, 30, 58, 0.1);
@@ -228,6 +228,7 @@ button.primary {
 }
 
 button.primary:hover:not(:disabled) {
+  background: var(--accent);
   filter: brightness(1.08);
 }
 

@@ -36,7 +36,7 @@ options.set_preference("network.proxy.http_port", 1)
 options.set_preference("network.proxy.ssl", "127.0.0.1")
 options.set_preference("network.proxy.ssl_port", 1)
 options.set_preference("network.proxy.no_proxies_on", "")
-driver = webdriver.Firefox(options=options, service=Service(log_output=str(out / "geckodriver.log")))
+driver = webdriver.Firefox(options=options, service=Service(service_args=["--allow-system-access"], log_output=str(out / "geckodriver.log")))
 driver.set_script_timeout(30)
 wait = WebDriverWait(driver, 15)
 results = []
