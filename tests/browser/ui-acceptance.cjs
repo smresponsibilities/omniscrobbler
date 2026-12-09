@@ -39,6 +39,23 @@ async function runUi(app, verifyServedBuild) {
   }
 
   async function screen(name, audit = false) {
+    const controls = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('button,input,select,textarea,a[href],summary'))
+        .filter((el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')
+        .map((el) => ({
+          tag: el.tagName.toLowerCase(),
+          type: el.getAttribute('type'),
+          label: (
+            el.getAttribute('aria-label') ||
+            Array.from(el.labels || []).map((label) => label.textContent).join(' ') ||
+            el.textContent ||
+            el.getAttribute('title') ||
+            ''
+          ).trim().slice(0, 200),
+          disabled: el.matches(':disabled,[aria-disabled="true"]'),
+        })),
+    );
+    await fs.writeFile(path.join(evidence, name + '-controls.json'), JSON.stringify(controls, null, 2));
     await page.evaluate(() => document.fonts.ready.then(() => true));
     const geometry = await page.evaluate(() => ({
       viewport: document.documentElement.clientWidth,
@@ -184,6 +201,86 @@ async function runUi(app, verifyServedBuild) {
         await settings.close();
       });
     }
+    await check('seed-populated-history', async () => {
+      await go(...tabs[1]);
+      await page.getByText('No scrobbles yet.').waitFor();
+      const seed = await fs.readFile(path.join(__dirname, 'ui-history-seed.js'), 'utf8');
+      await page.evaluate(seed);
+      await page.reload();
+      await page.getByText('CI editable movie', { exact: true }).first().waitFor();
+    });
+    await check('history-pagination-filters', async () => {
+      await go(...tabs[1]);
+      await page.getByText('CI editable movie', { exact: true }).first().waitFor();
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await page.getByText('CI history 60', { exact: true }).first().waitFor();
+      await page.getByRole('button', { name: 'Prev', exact: true }).click();
+      const filter = page.getByLabel('Filter history by title');
+      await filter.fill('CI fractional chapter');
+      await page.getByText('CI fractional chapter', { exact: true }).first().waitFor();
+      await page.getByLabel('Media type', { exact: true }).selectOption('movie');
+      await page.getByText('Nothing matches that filter.').waitFor();
+      await page.getByRole('button', { name: 'Clear filters', exact: true }).first().click();
+      await page.getByText('CI editable movie', { exact: true }).first().waitFor();
+      await screen('history-populated-desktop', true);
+      await page.setViewportSize({ width: 360, height: 800 });
+      await screen('history-populated-narrow', true);
+      await page.setViewportSize({ width: 1280, height: 900 });
+    });
+    await check('history-edit-persist-cancel', async () => {
+      await go(...tabs[1]);
+      const filter = page.getByLabel('Filter history by title');
+      await filter.fill('CI editable movie');
+      await page.getByRole('button', { name: 'Edit title/type', exact: true }).click();
+      await page.getByLabel('Corrected title').fill('CI renamed movie');
+      await screen('history-edit-form', true);
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await page.getByText('CI editable movie', { exact: true }).first().waitFor();
+      await page.getByRole('button', { name: 'Edit title/type', exact: true }).click();
+      await page.getByLabel('Corrected title').fill('CI renamed movie');
+      await page.getByRole('button', { name: 'Save locally', exact: true }).click();
+      await filter.fill('');
+      await page.getByText('CI renamed movie', { exact: true }).first().waitFor();
+      await page.reload();
+      await page.getByText('CI renamed movie', { exact: true }).first().waitFor();
+    });
+    await check('library-private-details', async () => {
+      await go(...tabs[2]);
+      await page.getByLabel('Find a library title').fill('CI fractional chapter');
+      await page.getByRole('button', { name: /CI fractional chapter/ }).click();
+      await page.getByLabel('Favourite', { exact: true }).check();
+      await page.getByLabel('Rating (1–10, optional)', { exact: true }).fill('8');
+      await page.getByLabel('Private note', { exact: true }).fill('CI private note');
+      await page.getByRole('button', { name: 'Save personal details', exact: true }).click();
+      await page.getByText('Saved on this device.', { exact: true }).waitFor();
+      await screen('library-detail', true);
+      await page.reload();
+      await page.getByLabel('Find a library title').fill('CI fractional chapter');
+      await page.getByRole('button', { name: /CI fractional chapter/ }).click();
+      assert.equal(await page.getByLabel('Private note', { exact: true }).inputValue(), 'CI private note');
+      assert.equal(await page.getByLabel('Favourite', { exact: true }).isChecked(), true);
+      page.once('dialog', (dialog) => void dialog.dismiss());
+      await page.getByRole('button', { name: 'Delete personal details', exact: true }).click();
+      assert.equal(await page.getByLabel('Private note', { exact: true }).inputValue(), 'CI private note');
+    });
+    await check('stats-populated', async () => {
+      await go(...tabs[5]);
+      await page.getByRole('img', { name: 'Scrobbles per week' }).waitFor();
+      await page.getByRole('img', { name: 'Daily scrobble heatmap' }).waitFor();
+      await screen('stats-populated', true);
+    });
+    await check('history-clear-confirmation', async () => {
+      await go(...tabs[1]);
+      await page.getByRole('button', { name: 'Delete all…', exact: true }).click();
+      await screen('history-clear-confirmation', true);
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await page.getByText('CI renamed movie', { exact: true }).first().waitFor();
+      await page.getByRole('button', { name: 'Delete all…', exact: true }).click();
+      await page.getByRole('button', { name: 'Yes, delete all', exact: true }).click();
+      await page.getByText('No scrobbles yet.').waitFor();
+      await page.reload();
+      await page.getByText('No scrobbles yet.').waitFor();
+    });
   } finally {
     results.push({ name: 'uncaught-page-errors', status: errors.length ? 'FAIL' : 'PASS', errors });
     await fs.writeFile(path.join(evidence, 'ui-results.json'), JSON.stringify(results, null, 2));
