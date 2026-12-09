@@ -33,6 +33,7 @@ export function longformStep(
   try { url = new URL(state.url); } catch { return prior; }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname === '/' || url.href.length > 2000) return prior;
   const audio = category !== 'article';
+  if (!audio && (state.duration !== undefined || state.position !== undefined || state.live)) return prior;
   if (audio && (typeof state.duration !== 'number' || !Number.isFinite(state.duration) ||
     state.duration < 30 || state.duration > 86400 || typeof state.position !== 'number' ||
     !Number.isFinite(state.position) || state.position < 0 || state.position > state.duration)) return prior;
@@ -76,6 +77,7 @@ export async function removeLongform(id: string): Promise<void> { await update(L
 export async function routeLongform(state: MediaState, owner?: string, canCapture?: () => Promise<boolean>): Promise<boolean> {
   if (!isLongformConnector(state.connectorId)) return false;
   if (!owner || !canCapture || !(await canCapture())) return true;
+  if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function') return true;
   await update(LONGFORM_KEY, raw => {
     const rows = read(raw);
     const prior = rows.find(row => row.url === state.url && row.title === state.rawTitle && 'custom-' + row.category === state.connectorId && row.duration === state.duration);

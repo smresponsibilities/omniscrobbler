@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { longformStep, routeLongform } from './longform';
-import { customRules, matchingCustomRule } from './custom-video';
+import { customRules, matchingCustomRule, readCustomLongform, customCaptureMatches } from './custom-video';
 import type { MediaState } from '../types';
 
 const base: MediaState = { connectorId: 'custom-podcast', kind: 'movie', url: 'https://example.com/episode/1', rawTitle: 'Episode', duration: 100, position: 0, progress: 0, paused: false, capturedAt: 1000 };
@@ -30,5 +30,22 @@ describe('local long-form evidence', () => {
     expect(matchingCustomRule(base.url + '?token=secret',[rule])).toBeUndefined();
     expect(await routeLongform(base)).toBe(true);
     expect(await routeLongform(base,'one',async () => false)).toBe(true);
+  });
+});
+
+describe('explicit R3 page extraction', () => {
+  const rule = { origin: 'https://example.com', path: '/episode/1', titleSelector: 'h1', playerSelector: 'audio', kind: 'audiobook' as const };
+  function fixture(muted = false, hidden = false, count = 1): Document {
+    const audio = { tagName: 'AUDIO', duration: 100, currentTime: 50, paused: false, seeking: false, ended: false, muted, volume: 1, readyState: 4 };
+    return { hidden, hasFocus: () => true, querySelectorAll: (selector: string) => selector === 'h1' ? [{ textContent: 'Part 1' }] : Array.from({length: count}, () => audio) } as unknown as Document;
+  }
+  it('extracts only the selected finite audio and treats mute/hidden as paused', () => {
+    const state = readCustomLongform(fixture(), base.url, rule, 1000);
+    expect(state).toMatchObject({ connectorId: 'custom-audiobook', progress: 0.5, paused: false });
+    expect(customCaptureMatches(state!, rule)).toBe(true);
+    expect(customCaptureMatches(state!)).toBe(false);
+    expect(readCustomLongform(fixture(true), base.url, rule, 1000)?.paused).toBe(true);
+    expect(readCustomLongform(fixture(false,true), base.url, rule, 1000)?.paused).toBe(true);
+    expect(readCustomLongform(fixture(false,false,2), base.url, rule, 1000)).toBeNull();
   });
 });

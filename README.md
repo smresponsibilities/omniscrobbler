@@ -177,3 +177,5 @@ Preferences includes approximate per-import storage usage and explicit UTC-date 
 Optional temporary music delivery sessions send only newly qualified observed listens after explicit account-specific authorization, while the Journal view stays open. Credentials remain transient; sessions expire after eight hours or 100 attempts and stop on rejection, uncertainty or view closure. Existing/imported listens are not replayed. Durable receipts remain independent of local history.
 
 Optional R3 long-form connectors are explicitly configured for an exact query-free page. Local podcast/audiobook-part playback intervals and article viewport dwell/position are stored separately from ordinary media history. No page body text, audio content, URL tokens or provider delivery. Remove the rule to stop capture; observations have independent deletion and export.
+
+Manual PDF bookmarks keep a user-entered title, edition, page and total pages locally with an independent identity. They do not inspect, upload, open or retain documents or file paths, and never infer reading completion.

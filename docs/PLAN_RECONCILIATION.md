@@ -127,3 +127,5 @@ All four workflows passed at `38333d97`: 2,103 tests in 129 files, zero Svelte e
 Temporary automatic ListenBrainz/Last.fm delivery sessions implemented with future-only eligibility, bounded dispatch, stop-on-uncertainty, durable receipt reuse and transient credentials. Background delivery after the options view closes remains intentionally unsupported pending a credential lifecycle and worker recovery design.
 
 R3 pilot: exact-page custom podcast/audiobook-part HTML audio and article surface observations, foreground evidence, isolated store, no whole-book or reading-completion claim, independent export/deletion. Native podcast GUID/ISBN mapping, PDF page evidence, broader sites and live certification remain open.
+
+Manual PDF page bookmarks implemented as separate self-reported local records with stable IDs, edition and page bounds. Automatic native PDF viewer evidence remains unimplemented; no file access or page-content extraction is claimed.
