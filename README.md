@@ -70,6 +70,9 @@ with separate entries when identity is uncertain. Personal ratings, favourites a
 only; they are not part of history backup or encrypted history sync. Reminder dates are manually
 set and displayed in the Library, not automatic release discovery or push notifications.
 
+Import Netflix viewing activity CSV or Google Takeout YouTube `watch-history.json` in History.
+Imports are local-only activity, not completed scrobbles or provider delivery requests.
+
 ## Install from source
 
 Prerequisites: Node.js 20 or newer and pnpm 10 (`corepack enable` is the easiest way to get
