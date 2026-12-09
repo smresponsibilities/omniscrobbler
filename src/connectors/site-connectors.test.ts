@@ -190,6 +190,22 @@ describe('mangadex connector', () => {
     },
   );
 
+  it('uses hydrated reader metadata even before the document title exists', () => {
+    const { document } = parseHTML(
+      '<html><head></head><body><div class="md--reader-header"><a class="reader--header-manga">Haru no Umebi</a><div class="reader--meta chapter">Oneshot</div><div class="reader--meta page">Pg. 1 / 79</div></div><div class="md--reader-pages"><div class="md--page"><img src="page.png"></div></div></body></html>',
+    );
+    const doc = document as unknown as DocumentLike;
+    expect(readMangaDexState(doc, chapterUrl, 1000, 0)).toMatchObject({
+      rawTitle: 'Haru no Umebi - Oneshot',
+      progress: 1 / 79,
+    });
+    document.querySelector('img')!.setAttribute('src', '');
+    expect(readMangaDexState(doc, chapterUrl, 1000, 0)).toBeNull();
+    document.querySelector('img')!.setAttribute('src', 'page.png');
+    document.querySelector('.reader--meta.page')!.textContent = 'Pg. 1 / 999999999999999999999';
+    expect(readMangaDexState(doc, chapterUrl, 1000, 0)).toBeNull();
+  });
+
   it('rejects chapter-looking titles without reader images', () => {
     const { document } = parseHTML('<title>Chapter 35 - MangaDex</title><h1>Loading</h1>');
     expect(readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 1)).toBeNull();

@@ -1,6 +1,5 @@
 import type { Connector, MediaState } from '../types';
 import {
-  readReadingState,
   scrollDepth,
   type DocumentLike,
   type ScrollingDocumentLike,
@@ -43,9 +42,11 @@ export function readMangaDexState(
     .querySelector('.md--reader-header .reader--meta.chapter')
     ?.textContent?.trim();
   const image = doc.querySelector('.md--reader-pages .md--page img[src]');
-  if (!series || !position || !image) return null;
+  if (!series || !position || !image?.getAttribute('src')?.trim()) return null;
   const chapter = /\bch(?:apter)?\.?\s*(\d+(?:\.\d+)?)/i.exec(position);
   const number = chapter ? Number(chapter[1]) : undefined;
+  if (number !== undefined && (!Number.isFinite(number) || number > Number.MAX_SAFE_INTEGER))
+    return null;
   const title = chapter ? `${series} - Chapter ${number}` : `${series} - ${position}`;
   // Paged mode may fit entirely in the viewport even on the first page.
   const pageText = doc.querySelector('.md--reader-header .reader--meta.page')?.textContent ?? '';
@@ -53,16 +54,30 @@ export function readMangaDexState(
   if (pages) {
     const current = Number(pages[1]);
     const total = Number(pages[2]);
-    if (current < 1 || total < current) return null;
+    if (!Number.isSafeInteger(current) || !Number.isSafeInteger(total) || current < 1 || total < current)
+      return null;
     scroll = current / total;
   }
 
-  const state = readReadingState(doc, url, now, scroll);
-  if (!state) return null;
-  state.rawTitle = title;
-  delete state.chapter;
-  if (number !== undefined) state.chapter = number;
-  state.connectorId = 'mangadex';
-  state.kind = 'manga';
-  return state;
+  // The verified reader header is the title authority, even while the SPA has
+  // no document title, h1 or Open Graph metadata. Do not depend on generic extraction.
+  if (
+    !Number.isSafeInteger(now) ||
+    now < 0 ||
+    !Number.isFinite(scroll) ||
+    scroll < 0 ||
+    scroll > 1 ||
+    title.length > 4096
+  )
+    return null;
+  return {
+    connectorId: 'mangadex',
+    kind: 'manga',
+    url,
+    rawTitle: title,
+    ...(number !== undefined ? { chapter: number } : {}),
+    progress: scroll,
+    paused: false,
+    capturedAt: now,
+  };
 }

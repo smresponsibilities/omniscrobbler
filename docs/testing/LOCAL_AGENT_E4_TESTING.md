@@ -24,7 +24,7 @@ pnpm exec web-ext lint --source-dir .output/firefox-mv3 --output json
 pnpm release-verify
 ```
 
-Stop at any failure. Compare the complete test count and all warnings against the exact candidate's CI logs; the previously verified PR #44 checkpoint 58f116cb passed 2151 tests in 145 files, with zero Svelte errors/warnings. Require zero lint and web-ext errors; document any remaining warnings without weakening checks. Record exit codes, exact commit, environment, archive hashes, SBOM hashes and lockfile hash from the release evidence. Validate the actual SBOM against the official CycloneDX 1.6 schema independently; do not equate generation or byte parity with schema validation.
+Stop at any failure. Compare the complete test count and all warnings against the exact candidate's CI logs; the verified PR #44 checkpoint 3fcfe0b passed 2164 tests in 145 files, with zero lint and Svelte errors/warnings. Require zero lint and web-ext errors; document any remaining warnings without weakening checks. Record exit codes, exact commit, environment, archive hashes, SBOM hashes and lockfile hash from the release evidence. Validate the actual SBOM against the official CycloneDX 1.6 schema independently; do not equate generation or byte parity with schema validation.
 
 For browser loopback parity, reproduce the complete setup and steps from [.github/workflows/cs-097b-browser.yml](../../.github/workflows/cs-097b-browser.yml) and [.github/workflows/trakt-device-probe.yml](../../.github/workflows/trakt-device-probe.yml) in disposable checkouts. These scripts require pinned browser runners, media generation, audio setup and fixture endpoint rewrites; running the final commands alone is insufficient. Require every journey declared by the exact candidate, including the trusted session and cross-page lock probes; historical journey counts are not a release gate. Never distribute fixture artifacts; rebuild unmodified production packages for manual tests.
 
@@ -57,3 +57,13 @@ Only the owner may approve the final report and configure the reviewed RELEASE_P
 - Revoke capture/host/data permission during preflight and restore permission: no silent resumption. Stop while a request is pending; distinguish pre-dispatch cancellation from uncertain remote outcome.
 - Interrupt a background stop in a disposable profile: the stop marker blocks all new modes, the UI exposes a recovery action, and explicit stop clears it without replay.
 - Verify native content-script denial for session credentials, worker restart retention and full browser exit clearing. Never use a daily-driver account or put credentials in evidence.
+
+## Focused live follow-up after the four local sessions
+
+Use [E4_LIVE_ACCEPTANCE_HANDOFF.md](E4_LIVE_ACCEPTANCE_HANDOFF.md) for the exact preconditions,
+step-by-step manual cases and stop conditions. Do not rerun expensive automated gates on a
+memory-starved machine just to reproduce already certified results. Rebuild on any source change,
+verify the actual installed directory and compare exact-head CI before live testing. A denied
+MangaDex permission, zero registrations or browser verification page is an invalid capture test,
+not a connector failure. The latest raw evidence at d0e5ff3 confirms precisely those preconditions
+were not met. Do not relabel blocked acceptance as a passed or unimplemented feature.

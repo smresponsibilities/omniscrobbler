@@ -85,13 +85,18 @@ try {
             continue
         }
         if ($timer.Elapsed.TotalMinutes -ge $Minutes) { break }
+        if ($null -ne $unavailableSince -and $timer.Elapsed.TotalSeconds-$unavailableSince -ge 30) {
+            Write-Warning 'Selected source did not recover within 30 seconds; recording stopped.'
+            break
+        }
         $recorded=$false
         if ($first.Title -ceq $second.Title -and $first.Artist -ceq $second.Artist -and
             $status -eq $finalStatus -and
             $status -in @('Playing','Paused','Stopped')) {
             $duration=($timeline.EndTime-$timeline.StartTime).TotalSeconds
             $position=($timeline.Position-$timeline.StartTime).TotalSeconds
-            if ($first.Title -and $first.Artist -and $first.Title.Length -le 500 -and
+            if (-not [string]::IsNullOrWhiteSpace($first.Title) -and
+                -not [string]::IsNullOrWhiteSpace($first.Artist) -and $first.Title.Length -le 500 -and
                 $first.Artist.Length -le 500 -and $duration -gt 0 -and $duration -le 86400 -and
                 $position -ge 0 -and $position -le $duration) {
                 $row=@{version=1;source='gsmtc';app=$App;title=[string]$first.Title;artist=[string]$first.Artist;

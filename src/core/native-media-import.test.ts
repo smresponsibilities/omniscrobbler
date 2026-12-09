@@ -20,6 +20,11 @@ describe('isolated native media observations', () => {
     expect(result[0]).not.toHaveProperty('completed');
     expect(mergeNativeMedia(result, result).added).toBe(0);
   });
+  it('rejects empty recordings instead of silently producing an empty preview', () => {
+    expect(() => parseNativeMedia('')).toThrow('No native observations in file.');
+    expect(() => parseNativeMedia('\uFEFF\r\n  \n')).toThrow('No native observations in file.');
+  });
+
   it('rejects browser sources, inconsistent timestamps and invalid position', () => {
     expect(() => parseNativeMedia(JSON.stringify({ ...row, app: 'Firefox' }))).toThrow();
     expect(() =>

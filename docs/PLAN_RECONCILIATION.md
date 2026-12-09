@@ -181,3 +181,20 @@ Additional Chromium native fixture: isolated profile with an exact MangaDex fixt
 ### E4 third-session follow-up (evidence 52857a8)
 
 The local run at d0f88ac passed 2162 tests and zero lint warnings/errors. The live MangaDex report remains a blocker: raw e4-mdspa.log records hydrated header but zero images at the sampled instant, no toast root and empty ledger; the narrative differs on root presence. Do not infer an extraction-marker bug from that evidence. The d0f88ac Chromium CI failed before reader navigation at the MangaDex checkbox locator, so the native SPA fixture was not certified. The fixture now uses the established custom-site grant path, verifies isolated content-script startup, then exercises delayed reader hydration and durable capture. Production recovery now re-executes the guarded content entry point on a permission-checked exact MangaDex chapter URL transition and wakes the heartbeat on coalesced reader DOM readiness changes; the image/reader evidence requirement is unchanged. Neither change certifies live Nuxt capture until retested. The Windows Media Player snapshots are valid evidence of initial recorder operation, not re-acquisition or qualified listens. The WinRT manager is refreshed during recovery; the native Journal import gets a real-browser duplicate-preview probe. The SBOM digest difference is explained by platform-specific optional package license metadata, not dependency identity drift. No license evidence was invented. Real Webtoons/YTM, duplicate tabs, remote accounts, and unsupported native environments remain blocked pending independent acceptance.
+
+### E4 fourth-session reconciliation (evidence d0e5ff3)
+
+Exact-head 3fcfe0b passed 2164 tests/145 files, all four workflows, zero lint and Svelte
+errors/warnings. Chromium log explicitly passed synthetic MangaDex oneshot startup/checkpoint,
+native observation import/duplicate preview and audible arbitration; Firefox passed its fixture
+suite. Evidence d0e5ff3 raw md-live-result.json has MANGADEX_GRANT=false, registrations=[], a
+browser-verification route and zero chapter links, so the fourth attempt cannot certify or refute
+the fixed live reader path. Earlier installed-bundle ambiguity further limits attribution. Keep
+live MangaDex, GSMTC reacquisition, real recorded-file import, YTM, provider and unsupported OS
+acceptance open. Corrected stale R2/R4 documentation: both authorized automatic music modes exist.
+
+Additional boundary fixes: MangaDex constructs state from verified reader metadata without an
+unrelated document-title dependency, rejects empty image source and invalid counter ranges; native
+JSONL rejects empty recordings instead of silently presenting no preview; GSMTC checks the recovery
+deadline after async reads and refuses whitespace-only artist/title. Regressions cover the reader
+and import changes. No claim of live acceptance or Windows execution of this new change.

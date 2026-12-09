@@ -51,6 +51,7 @@ export function parseNativeMedia(raw: string): NativeObservation[] {
     .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
     .filter((line) => line.trim());
+  if (!lines.length) throw new Error('No native observations in file.');
   if (lines.length > 5000) throw new Error('At most 5,000 native observations.');
   return mergeNativeMedia(
     [],
