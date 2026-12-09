@@ -6,6 +6,7 @@ import GameSessions from './GameSessions.svelte';
 import MusicCapture from './MusicCapture.svelte';
 import LongformActivity from './LongformActivity.svelte';
 import PdfBookmarks from './PdfBookmarks.svelte';
+import PdfObservations from './PdfObservations.svelte';
 import WorkResume from './WorkResume.svelte';
 import JournalRestore from './JournalRestore.svelte';
 import {
@@ -406,6 +407,7 @@ function download(format: 'json' | 'jsonl') {
 <JournalRestore onrestored={refresh} />
 <LongformActivity />
 <PdfBookmarks />
+<PdfObservations />
 <MusicCapture />
 <MusicImport />
 <GameImport />

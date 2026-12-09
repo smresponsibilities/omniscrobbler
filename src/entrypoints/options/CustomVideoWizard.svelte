@@ -91,7 +91,7 @@ async function preview() {
         )
           return null;
         if (
-          ['podcast', 'audiobook', 'article'].includes(config.kind ?? '') &&
+          ['podcast', 'audiobook', 'article', 'pdf'].includes(config.kind ?? '') &&
           (path !== config.path || location.search || location.hash)
         )
           return null;
@@ -121,6 +121,7 @@ async function preview() {
           titlePresent: !!titles[0]?.textContent?.trim(),
           video: found?.tagName === 'VIDEO',
           audio: found?.tagName === 'AUDIO',
+          pdf: !!found && found !== document.body && found !== document.documentElement && !!found.querySelector('.page[data-page-number]'),
           article:
             found !== document.body &&
             found !== document.documentElement &&
@@ -146,10 +147,11 @@ async function preview() {
         ? !found.video
         : current.kind === 'article'
           ? !found.article
+          : current.kind === 'pdf' ? !found.pdf
           : isLongformKind(current.kind)
             ? !found.audio
             : !found.reader) ||
-      (!isLongformKind(current.kind) || current.kind === 'article' ? !found.visible : false)
+      (!isLongformKind(current.kind) || ['article', 'pdf'].includes(current.kind) ? !found.visible : false)
     ) {
       error =
         'Preview failed: require one title and one visible video or chapter surface with explicit chapter number.';
@@ -226,7 +228,7 @@ async function remove(origin: string) {
         value="novel">Novel chapter</option
       ><option value="podcast">Podcast episode</option><option value="audiobook"
         >Audiobook part</option
-      ><option value="article">Article</option></select
+      ><option value="article">Article</option><option value="pdf">Web PDF viewer</option></select
     ></label
   >
   {#if kind === 'manga' || kind === 'novel'}<label class="field"
@@ -248,6 +250,7 @@ async function remove(origin: string) {
       excluded. Audio must use an HTML audio element. Only foreground observations are stored,
       locally in Journal.
     </p>{/if}
+  {#if kind === 'pdf'}<p class="muted">Select the exact web viewer container containing numbered .page[data-page-number] elements (PDF.js-style). Built-in PDF viewers and virtualized partial page lists are unsupported. No document text is collected.</p>{/if}
   <div class="split">
     <button disabled={busy} onclick={preview}>Preview on open tab</button><button
       class="primary"

@@ -1,4 +1,5 @@
 import type { MediaState } from '../types';
+import { visiblePdfPage } from './pdf-page-evidence';
 import { readerViewportProgress } from '../connectors/generic-reading';
 
 export const CUSTOM_VIDEO_KEY = 'custom-video:v1';
@@ -7,7 +8,7 @@ export interface CustomVideoRule {
   path: string;
   titleSelector: string;
   playerSelector: string;
-  kind?: 'movie' | 'manga' | 'novel' | 'podcast' | 'audiobook' | 'article';
+  kind?: 'movie' | 'manga' | 'novel' | 'podcast' | 'audiobook' | 'article' | 'pdf';
   chapterSelector?: string;
 }
 
@@ -44,7 +45,7 @@ export function validCustomRule(raw: unknown): raw is CustomVideoRule {
       value.kind === 'novel' ||
       value.kind === 'podcast' ||
       value.kind === 'audiobook' ||
-      value.kind === 'article') &&
+      value.kind === 'article' || value.kind === 'pdf') &&
     (!isLongformKind(value.kind) || value.path !== '/') &&
     (value.kind === 'manga' || value.kind === 'novel'
       ? typeof value.chapterSelector === 'string' &&
@@ -164,11 +165,11 @@ export function explicitCustomChapter(value: string): number | undefined {
   return Number.isFinite(number) && number > 0 && number <= 100000 ? number : undefined;
 }
 
-export function isLongformKind(kind: unknown): kind is 'podcast' | 'audiobook' | 'article' {
-  return kind === 'podcast' || kind === 'audiobook' || kind === 'article';
+export function isLongformKind(kind: unknown): kind is 'podcast' | 'audiobook' | 'article' | 'pdf' {
+  return kind === 'podcast' || kind === 'audiobook' || kind === 'article' || kind === 'pdf';
 }
 export function isLongformConnector(id: string): boolean {
-  return ['custom-podcast', 'custom-audiobook', 'custom-article'].includes(id);
+  return ['custom-podcast', 'custom-audiobook', 'custom-article', 'custom-pdf'].includes(id);
 }
 export function customConnectorId(rule: CustomVideoRule): string {
   if (isLongformKind(rule.kind)) return 'custom-' + rule.kind;
@@ -288,6 +289,11 @@ export function readCustomLongform(
       capturedAt: now,
     };
     const inactive = doc.hidden || !doc.hasFocus();
+    if (rule.kind === 'pdf') {
+      if (inactive) return null;
+      const evidence = visiblePdfPage(surface, doc);
+      return evidence ? { ...base, position: evidence.page, duration: evidence.pages, progress: evidence.page / evidence.pages, paused: false } : null;
+    }
     if (rule.kind === 'article') {
       const view = doc.defaultView;
       if (

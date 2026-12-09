@@ -190,7 +190,7 @@ export default defineBackground(() => {
           if (!tab || documents.get(tabId) !== documentId || tab.url !== state.url) return [];
           if (
             tab.active !== true ||
-            (state.connectorId !== 'custom-article' && tab.audible !== true)
+            (!['custom-article', 'custom-pdf'].includes(state.connectorId) && tab.audible !== true)
           )
             state.paused = true;
           return handleHeartbeat(state, {

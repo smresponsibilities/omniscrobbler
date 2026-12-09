@@ -101,7 +101,7 @@ export function allowedCandidates<T extends Pick<Backend, 'id'>>(
       'custom-reader',
       'custom-podcast',
       'custom-audiobook',
-      'custom-article',
+      'custom-article', 'custom-pdf',
     ].includes(event.state.connectorId)
   )
     return [];
