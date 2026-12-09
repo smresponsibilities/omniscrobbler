@@ -28,7 +28,7 @@ Connected destinations may receive media titles or identifiers, progress, timest
 
 Optional manual encrypted history synchronization sends an AES-GCM encrypted history operation log to a user-selected HTTPS WebDAV, S3-compatible object endpoint or existing private GitHub Gist containing an encrypted sync object after explicit approval and optional host permission. The endpoint receives request authentication and ciphertext; it does not receive the passphrase. URL queries and fragments, delivery credentials and active queue state are excluded from the synchronized history. Imported occurrences are local-only and are never automatically replayed. This preview synchronizes append-only occurrences, missing user pins (including media identities and site origins), and read-only triage audit evidence (occurrence IDs, receipt version digests, actions and timestamps). Existing local records and pins are not overwritten; conflicting pin choices block sync. Remote audit evidence never changes a local receipt or authorizes delivery. Remote tombstones are retained in the encrypted log but do not delete local records. Credentials and passphrases entered for this operation are not saved by the extension. The remote provider may retain encrypted objects until you remove them separately.
 
-Personal library favourites, ratings, notes and manually chosen reminder dates are stored only in the local browser profile. They are not transmitted to tracking destinations, included in history exports or encrypted history sync, or used for metadata lookups. They can be deleted individually or cleared from the Library. Clearing History does not automatically clear these separately saved personal entries.
+Personal library favourites, ratings, notes, collection tags and manually chosen reminder dates are stored only in the local browser profile. They are not transmitted to tracking destinations, included in history exports or encrypted history sync, or used for metadata lookups. They can be deleted individually or cleared from the Library. Clearing History does not automatically clear these separately saved personal entries.
 
 Imported Netflix and YouTube viewing activity is stored separately in the local browser profile.
 These imports are not verified completions, are not sent to providers, and are not included in
@@ -42,3 +42,6 @@ Open source under GPL-3.0. See the project repository for source and issue repor
 An explicit Library schedule lookup sends only the confirmed AniList anime ID to AniList's public
 GraphQL endpoint, after checking the existing host access and tracker data permissions. It does not
 send a title, history, credentials, or a provider mutation. There is no background schedule polling.
+
+Optional weekly/monthly activity digest notifications are off by default and require the browser's
+notifications permission. Only local aggregate counts are displayed; no titles or URLs are sent.

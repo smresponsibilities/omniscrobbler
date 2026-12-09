@@ -1,4 +1,5 @@
 import { requestStartReview } from '../core/history';
+import { deliverDigest } from '../core/digest';
 import { blockTitle } from '../core/blocklist';
 import { sourceMediaKey } from '../core/media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../core/ledger/runtime';
@@ -119,7 +120,10 @@ export default defineBackground(() => {
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === DRAIN_ALARM || alarm.name === UNDO_ALARM || alarm.name.startsWith('cs-108:'))
       void drainQueue();
-    if (alarm.name === DRAIN_ALARM && usesLedger()) void reconcileAniList().catch(() => {});
+    if (alarm.name === DRAIN_ALARM && usesLedger()) {
+      void reconcileAniList().catch(() => {});
+      void deliverDigest().catch(() => {});
+    }
   });
 
   void migrateSessions()

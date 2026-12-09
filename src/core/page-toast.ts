@@ -556,6 +556,8 @@ export function createPageToast(doc: Document): PageToast {
       countdownEl.classList.remove('active');
     }
 
+    doc.removeEventListener('fullscreenchange', relocate);
+    doc.addEventListener('fullscreenchange', relocate);
     host.setAttribute('data-visible', 'true');
     if (host.style) host.style.display = 'block';
 
@@ -563,7 +565,12 @@ export function createPageToast(doc: Document): PageToast {
     timer = setTimeout(() => hide(), autoHideMs);
   }
 
+  function relocate(): void {
+    if (currentOpts) ensureMounted();
+  }
+
   function hide(): void {
+    doc.removeEventListener('fullscreenchange', relocate);
     clearTimer();
     currentOpts = null;
     reviewAttempt++;

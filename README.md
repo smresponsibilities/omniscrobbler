@@ -133,3 +133,6 @@ tests, and a build in CI.
 
 [GPL-3.0](LICENSE), matching the license family of Pano Scrobbler, the project whose approach
 this one builds on.
+
+Optional weekly/monthly activity digests use local history and require an explicit browser
+notifications grant. Digests use the previous complete UTC calendar period and skip empty periods.

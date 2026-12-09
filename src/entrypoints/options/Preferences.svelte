@@ -14,6 +14,7 @@ import Rules from './Rules.svelte';
 import EncryptedHistory from './EncryptedHistory.svelte';
 import SavedMatches from './SavedMatches.svelte';
 import EpisodeRules from './EpisodeRules.svelte';
+import DigestPreferences from './DigestPreferences.svelte';
 import { themeMode, type ThemeMode } from '../../ui/appearance';
 
 let appearance = $state<ThemeMode>('system');
@@ -75,6 +76,8 @@ async function saveNotifications() {
   </button>
   {#if notice}<p role="status">{notice}</p>{/if}
 </section>
+
+<DigestPreferences />
 
 <Rules />
 
