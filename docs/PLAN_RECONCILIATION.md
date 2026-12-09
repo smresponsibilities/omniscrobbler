@@ -111,3 +111,5 @@ Custom video wizard now has exact-origin/path selectors, explicit live-tab previ
 Automatic AniList airing watches added: per-title opt-in, maximum 25, bounded rate and persistent backoff, removable watch list, scheduled-time alerts. Chapter discovery remains unimplemented; no claim of real availability.
 
 Destination-scoped episode projections are implemented for ordinary durable delivery, with explicit provider IDs, immutable queue-time numbering, original local evidence and portable history preservation. Conflicting identity pauses enqueueing. Historical backfill retains its independent mapping contract; live account verification remains pending.
+
+Custom reader wizard extends the existing exact-origin connector rules with manga/novel kind, explicit chapter selector, content-surface progress and foreground gating. No whole-book completion or automatic provider delivery.

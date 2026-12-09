@@ -14,6 +14,8 @@ import {
   customRules,
   matchingCustomRule,
   readCustomVideo,
+  readCustomReader,
+  customConnectorId,
   type CustomVideoRule,
 } from '../core/custom-video';
 import { coverPalette } from '../ui/cover-tint';
@@ -285,10 +287,10 @@ export default defineContentScript({
       const rule = matchingCustomRule(location.href, custom);
       if (rule)
         return {
-          id: 'custom-video',
-          kind: 'movie',
+          id: customConnectorId(rule),
+          kind: rule.kind ?? 'movie',
           matches: [],
-          read: () => readCustomVideo(document, location.href, rule, Date.now()),
+          read: () => customConnectorId(rule) === 'custom-reader' ? readCustomReader(document, location.href, rule, Date.now()) : readCustomVideo(document, location.href, rule, Date.now()),
         };
       return pickConnector(
         location.href,

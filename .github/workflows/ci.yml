@@ -18,7 +18,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Diagnostic exact formatter patch
         run: |
-          pnpm exec prettier --write src/types.ts src/core/unit-rules.ts src/core/unit-rules.test.ts src/core/ledger/ledger.ts src/core/ledger/ledger.test.ts src/core/queue.ts src/entrypoints/options/EpisodeRules.svelte src/core/backup.ts
+          pnpm exec prettier --write src/core/custom-video.ts src/core/custom-video.test.ts src/entrypoints/scrobbler.content.ts src/entrypoints/background.ts src/core/site-policy.ts src/entrypoints/options/CustomVideoWizard.svelte src/types.ts src/core/unit-rules.ts src/core/unit-rules.test.ts src/core/ledger/ledger.ts src/core/ledger/ledger.test.ts src/core/queue.ts src/entrypoints/options/EpisodeRules.svelte src/core/backup.ts
           git diff -- . ':!.github/workflows/ci.yml'
       - run: pnpm lint
       - run: pnpm check

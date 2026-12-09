@@ -3,7 +3,7 @@ import { deliverDigest } from '../core/digest';
 import { deliverLibraryReminders } from '../core/library-reminders';
 import { tickAiringWatches } from '../core/airing-watch';
 import { musicOrigin, musicSample } from '../core/music-observation';
-import { matchingCustomRule } from '../core/custom-video';
+import { customCaptureMatches, matchingCustomRule } from '../core/custom-video';
 import { loadCustomRules } from '../core/custom-video-store';
 import { blockTitle } from '../core/blocklist';
 import { sourceMediaKey } from '../core/media-identity';
@@ -173,7 +173,7 @@ export default defineBackground(() => {
         if (usesLedger()) await applicationLedger();
         if (!(await isTrackingAllowed(state.url))) return [];
         const custom = matchingCustomRule(state.url, await loadCustomRules());
-        if ((state.connectorId === 'custom-video') !== !!custom) return [];
+        if (!customCaptureMatches(state, custom)) return [];
         if (
           musicOrigin(state.url) &&
           ((await get('settings'))?.musicCapture !== true || !musicSample(state))
@@ -279,8 +279,7 @@ export default defineBackground(() => {
           canCapture: async () =>
             (tabId === undefined || documents.get(tabId) === documentId) &&
             (await isTrackingAllowed(state.url)) &&
-            (state.connectorId === 'custom-video') ===
-              !!matchingCustomRule(state.url, await loadCustomRules()) &&
+            customCaptureMatches(state, matchingCustomRule(state.url, await loadCustomRules())) &&
             (!musicOrigin(state.url) || (await get('settings'))?.musicCapture === true) &&
             (tabId === undefined || documents.get(tabId) === documentId),
           onDecision: (value) => {

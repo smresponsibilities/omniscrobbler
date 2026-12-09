@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   customRules,
+  explicitCustomChapter,
+  readCustomReader,
+  customCaptureMatches,
   matchingCustomRule,
   readCustomVideo,
   type CustomVideoRule,
@@ -48,5 +51,27 @@ describe('custom video connector', () => {
     expect(readCustomVideo(documentFixture(2), url, rule, 1000)).toBeNull();
     expect(readCustomVideo(documentFixture(1, Infinity), url, rule, 1000)).toBeNull();
     expect(readCustomVideo(documentFixture(1, 100, true), url, rule, 1000)?.paused).toBe(true);
+  });
+});
+
+describe('custom reader boundaries', () => {
+  const readerRule: CustomVideoRule = { ...rule, kind: 'novel', chapterSelector: '.chapter' };
+  function readerFixture(hidden = false, count = 1): Document {
+    const reader = { textContent: 'Chapter body '.repeat(20), getBoundingClientRect: () => ({ top: -100, bottom: 900, height: 1000, width: 400 }), closest: () => null };
+    return { hidden, hasFocus: () => true, defaultView: { innerHeight: 500, getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1', overflowY: 'visible' }) }, querySelectorAll: (selector: string) => selector === 'h1' ? [{textContent:'Book'}] : selector === '.chapter' ? [{textContent:'Chapter 12.5'}] : Array.from({length:count}, () => reader) } as unknown as Document;
+  }
+  it('requires explicit chapter markers, not arbitrary titles or UUIDs', () => {
+    expect(explicitCustomChapter('Chapter 12.5')).toBe(12.5);
+    expect(explicitCustomChapter('Book 2026')).toBeUndefined();
+    expect(explicitCustomChapter('Chapter 0')).toBeUndefined();
+  });
+  it('uses the chapter surface, pauses hidden documents, and rejects ambiguous selectors', () => {
+    const url = rule.origin + '/watch/1';
+    const state = readCustomReader(readerFixture(), url, readerRule, 1000);
+    expect(state).toMatchObject({ connectorId: 'custom-reader', chapter: 12.5, progress: 0.6, paused: false });
+    expect(customCaptureMatches(state!, readerRule)).toBe(true);
+    expect(customCaptureMatches({...state!, connectorId:'generic-reading'}, readerRule)).toBe(false);
+    expect(readCustomReader(readerFixture(true), url, readerRule, 1000)?.paused).toBe(true);
+    expect(readCustomReader(readerFixture(false, 2), url, readerRule, 1000)).toBeNull();
   });
 });

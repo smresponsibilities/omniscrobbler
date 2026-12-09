@@ -95,7 +95,7 @@ export function allowedCandidates<T extends Pick<Backend, 'id'>>(
   candidates: readonly T[],
   rules: readonly SitePolicy[],
 ): T[] {
-  if (event.state.connectorId === 'custom-video') return [];
+  if (['custom-video', 'custom-reader'].includes(event.state.connectorId)) return [];
   const selected = policyFor(event.state.url, rules)?.destinations;
   return candidates.filter(
     (backend) =>
