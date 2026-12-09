@@ -211,7 +211,8 @@ export async function applyAccountAction(
           response as { SaveMediaListEntry?: { id?: unknown; mediaId?: unknown; score?: unknown } }
         ).SaveMediaListEntry;
         if (
-          entry?.id !== current.entryId ||
+          !entry ||
+          entry.id !== current.entryId ||
           entry.mediaId !== current.target.id ||
           entry.score !== action.value * 10
         )
