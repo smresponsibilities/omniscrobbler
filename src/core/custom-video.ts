@@ -78,10 +78,11 @@ export function matchingCustomRule(
     return rules.find(
       (rule) =>
         rule.origin === origin &&
-        (isLongformKind(rule.kind) ? !parsed.search && !parsed.hash && parsed.pathname === rule.path :
-          rule.path === '/' ||
-          parsed.pathname === rule.path ||
-          parsed.pathname.startsWith(rule.path.endsWith('/') ? rule.path : rule.path + '/')),
+        (isLongformKind(rule.kind)
+          ? !parsed.search && !parsed.hash && parsed.pathname === rule.path
+          : rule.path === '/' ||
+            parsed.pathname === rule.path ||
+            parsed.pathname.startsWith(rule.path.endsWith('/') ? rule.path : rule.path + '/')),
     );
   } catch {
     return undefined;
@@ -178,7 +179,12 @@ export function customMediaKind(rule: CustomVideoRule): MediaState['kind'] {
 }
 
 export function customCaptureMatches(state: MediaState, rule?: CustomVideoRule): boolean {
-  if (!rule) return state.connectorId !== 'custom-video' && state.connectorId !== 'custom-reader' && !isLongformConnector(state.connectorId);
+  if (!rule)
+    return (
+      state.connectorId !== 'custom-video' &&
+      state.connectorId !== 'custom-reader' &&
+      !isLongformConnector(state.connectorId)
+    );
   return (
     state.connectorId === customConnectorId(rule) &&
     state.kind === customMediaKind(rule) &&
@@ -265,28 +271,75 @@ export function readCustomLongform(
   rule: CustomVideoRule,
   now: number,
 ): MediaState | null {
-  if (!isLongformKind(rule.kind) || !matchingCustomRule(url, [rule]) || !Number.isSafeInteger(now)) return null;
+  if (!isLongformKind(rule.kind) || !matchingCustomRule(url, [rule]) || !Number.isSafeInteger(now))
+    return null;
   try {
     const titles = doc.querySelectorAll(rule.titleSelector);
     const surfaces = doc.querySelectorAll(rule.playerSelector);
     const title = titles[0]?.textContent?.trim();
     const surface = surfaces[0] as HTMLElement | undefined;
-    if (titles.length !== 1 || surfaces.length !== 1 || !title || title.length > 500 || !surface) return null;
-    const base = { connectorId: customConnectorId(rule), kind: 'movie' as const, url, rawTitle: title, capturedAt: now };
+    if (titles.length !== 1 || surfaces.length !== 1 || !title || title.length > 500 || !surface)
+      return null;
+    const base = {
+      connectorId: customConnectorId(rule),
+      kind: 'movie' as const,
+      url,
+      rawTitle: title,
+      capturedAt: now,
+    };
     const inactive = doc.hidden || !doc.hasFocus();
     if (rule.kind === 'article') {
       const view = doc.defaultView;
-      if (!view || surface === doc.body || surface === doc.documentElement || (surface.textContent?.trim().length ?? 0) < 200) return null;
+      if (
+        !view ||
+        surface === doc.body ||
+        surface === doc.documentElement ||
+        (surface.textContent?.trim().length ?? 0) < 200
+      )
+        return null;
       const style = view.getComputedStyle(surface);
       const rect = surface.getBoundingClientRect();
-      if (rect.width <= 0 || style.display === 'none' || style.visibility !== 'visible' || style.opacity === '0' || surface.closest('[hidden], [aria-hidden="true"]')) return null;
-      const { progress, visible } = readerViewportProgress(rect, view.innerHeight, /^(auto|scroll)$/.test(style.overflowY) ? surface : undefined);
+      if (
+        rect.width <= 0 ||
+        style.display === 'none' ||
+        style.visibility !== 'visible' ||
+        style.opacity === '0' ||
+        surface.closest('[hidden], [aria-hidden="true"]')
+      )
+        return null;
+      const { progress, visible } = readerViewportProgress(
+        rect,
+        view.innerHeight,
+        /^(auto|scroll)$/.test(style.overflowY) ? surface : undefined,
+      );
       return { ...base, progress, paused: inactive || !visible };
     }
     if (surface.tagName !== 'AUDIO') return null;
     const audio = surface as HTMLAudioElement;
-    if (!Number.isFinite(audio.duration) || audio.duration < 30 || audio.duration > 86400 || !Number.isFinite(audio.currentTime) || audio.currentTime < 0 || audio.currentTime > audio.duration) return null;
-    return { ...base, position: audio.currentTime, duration: audio.duration, progress: audio.currentTime / audio.duration,
-      paused: inactive || audio.paused || audio.seeking || audio.ended || audio.muted || audio.volume === 0 || audio.readyState < 3 };
-  } catch { return null; }
+    if (
+      !Number.isFinite(audio.duration) ||
+      audio.duration < 30 ||
+      audio.duration > 86400 ||
+      !Number.isFinite(audio.currentTime) ||
+      audio.currentTime < 0 ||
+      audio.currentTime > audio.duration
+    )
+      return null;
+    return {
+      ...base,
+      position: audio.currentTime,
+      duration: audio.duration,
+      progress: audio.currentTime / audio.duration,
+      paused:
+        inactive ||
+        audio.paused ||
+        audio.seeking ||
+        audio.ended ||
+        audio.muted ||
+        audio.volume === 0 ||
+        audio.readyState < 3,
+    };
+  } catch {
+    return null;
+  }
 }

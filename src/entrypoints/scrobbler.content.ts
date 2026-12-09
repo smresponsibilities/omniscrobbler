@@ -358,7 +358,8 @@ export default defineContentScript({
         });
 
         const learningVideo = learningVideos.has(learningVideoKey(state.url) ?? '');
-        const musicVideo = state.connectorId === 'youtube-music' || isLongformConnector(state.connectorId);
+        const musicVideo =
+          state.connectorId === 'youtube-music' || isLongformConnector(state.connectorId);
         if (learningVideo || musicVideo) toast.hide();
         if (
           !learningVideo &&

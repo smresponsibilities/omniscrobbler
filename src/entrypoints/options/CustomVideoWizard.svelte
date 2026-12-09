@@ -90,7 +90,11 @@ async function preview() {
           )
         )
           return null;
-        if (['podcast', 'audiobook', 'article'].includes(config.kind ?? '') && (path !== config.path || location.search || location.hash)) return null;
+        if (
+          ['podcast', 'audiobook', 'article'].includes(config.kind ?? '') &&
+          (path !== config.path || location.search || location.hash)
+        )
+          return null;
         const titles = document.querySelectorAll(config.titleSelector);
         const players = document.querySelectorAll(config.playerSelector);
         const found = players[0];
@@ -117,7 +121,10 @@ async function preview() {
           titlePresent: !!titles[0]?.textContent?.trim(),
           video: found?.tagName === 'VIDEO',
           audio: found?.tagName === 'AUDIO',
-          article: found !== document.body && found !== document.documentElement && (found?.textContent?.trim().length ?? 0) >= 200,
+          article:
+            found !== document.body &&
+            found !== document.documentElement &&
+            (found?.textContent?.trim().length ?? 0) >= 200,
           reader:
             readerContent &&
             chapters.length === 1 &&
@@ -135,7 +142,13 @@ async function preview() {
       found.titles !== 1 ||
       found.players !== 1 ||
       !found.titlePresent ||
-      (current.kind === 'movie' ? !found.video : current.kind === 'article' ? !found.article : isLongformKind(current.kind) ? !found.audio : !found.reader) ||
+      (current.kind === 'movie'
+        ? !found.video
+        : current.kind === 'article'
+          ? !found.article
+          : isLongformKind(current.kind)
+            ? !found.audio
+            : !found.reader) ||
       (!isLongformKind(current.kind) || current.kind === 'article' ? !found.visible : false)
     ) {
       error =
@@ -210,8 +223,10 @@ async function remove(origin: string) {
   <label class="field"
     >Media type <select bind:value={kind} disabled={busy}
       ><option value="movie">Video</option><option value="manga">Manga chapter</option><option
-        value="novel">Novel chapter</option><option value="podcast">Podcast episode</option><option value="audiobook">Audiobook part</option><option value="article">Article</option
-      ></select
+        value="novel">Novel chapter</option
+      ><option value="podcast">Podcast episode</option><option value="audiobook"
+        >Audiobook part</option
+      ><option value="article">Article</option></select
     ></label
   >
   {#if kind === 'manga' || kind === 'novel'}<label class="field"
@@ -228,7 +243,11 @@ async function remove(origin: string) {
       maxlength="300"
     /></label
   >
-  {#if isLongformKind(kind)}<p class="muted">Use the exact individual item path, not a prefix. URLs with query strings or fragments are excluded. Audio must use an HTML audio element. Only foreground observations are stored, locally in Journal.</p>{/if}
+  {#if isLongformKind(kind)}<p class="muted">
+      Use the exact individual item path, not a prefix. URLs with query strings or fragments are
+      excluded. Audio must use an HTML audio element. Only foreground observations are stored,
+      locally in Journal.
+    </p>{/if}
   <div class="split">
     <button disabled={busy} onclick={preview}>Preview on open tab</button><button
       class="primary"
