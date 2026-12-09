@@ -10,8 +10,10 @@ import {
   listMusicReceipts,
   submitObservedListen,
   validateListenBrainz,
+  publishNowPlaying,
   type ListenReceipt,
 } from '../../core/listenbrainz-delivery';
+import { currentMusic } from '../../core/music-capture';
 import { onLocalChange } from '../../core/storage';
 import type { ObservedListen } from '../../core/music-observation';
 let { rows }: { rows: ObservedListen[] } = $props();
@@ -76,6 +78,18 @@ async function validate() {
     busy = false;
   }
 }
+async function presence() {
+  if (!account || busy || autoActive || backgroundActive) return;
+  busy = true;
+  try {
+    const sample = await currentMusic();
+    if (!sample) { note = 'No unique fresh active track observed.'; return; }
+    if (!window.confirm('Publish Now Playing: ' + sample.artist + ' — ' + sample.title + ' to ' + account + '?')) return;
+    const result = await publishNowPlaying(sample, account, token.trim());
+    note = result === 'accepted' ? 'Now Playing accepted; no completed listen submitted.' : 'Presence outcome uncertain; no replay scheduled.';
+  } catch { note = 'Unable to publish presence. Check playback, account and permission.'; }
+  finally { busy = false; }
+}
 async function send() {
   if (
     autoActive || backgroundActive ||
@@ -129,7 +143,7 @@ async function send() {
   >
   <button onclick={validate} disabled={busy || autoActive || backgroundActive || !token.trim()}>Validate account</button
   >
-  {#if account}<p>Account: {account}</p>{/if}
+  {#if account}<p>Account: {account}</p><button disabled={busy||autoActive||backgroundActive} onclick={presence}>Publish current track as Now Playing</button>{/if}
   <label class="field"
     >Observed listen <select bind:value={selected} disabled={busy || autoActive || backgroundActive}
       ><option value="">Choose one</option>{#each available as row (row.id)}<option value={row.id}

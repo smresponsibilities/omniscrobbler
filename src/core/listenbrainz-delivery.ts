@@ -1,7 +1,8 @@
 import { browser } from 'wxt/browser';
 import { consentFetch, hasDataConsent } from './data-consent';
 import { get, update, withStorageLock } from './storage';
-import { listObservedListens } from './music-capture';
+import { currentMusic, listObservedListens } from './music-capture';
+import type { MusicSample } from './music-observation';
 import type { ObservedListen } from './music-observation';
 
 export const LISTENBRAINZ_ORIGIN = 'https://api.listenbrainz.org/*';
@@ -157,4 +158,38 @@ export async function submitObservedListen(
     settled = outcome;
   });
   return settled;
+}
+
+export function nowPlayingPayload(sample: MusicSample) {
+  if (sample.paused || !sample.title.trim() || !sample.artist.trim() || sample.title.length > 500 || sample.artist.length > 500)
+    throw new Error('Invalid current music sample.');
+  return { listen_type: 'playing_now', payload: [{ track_metadata: { artist_name: sample.artist, track_name: sample.title } }] };
+}
+const PRESENCE_KEY = 'listenbrainz-presence-attempt:v1';
+/** Explicit transient presence only. No completion receipt or history mutation. */
+export async function publishNowPlaying(expected: MusicSample, account: string, token: string): Promise<'accepted'|'uncertain'> {
+  if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function') throw new Error('Cross-context locking unavailable.');
+  let result: 'accepted'|'uncertain' = 'uncertain';
+  await withStorageLock('listenbrainz-presence', async () => {
+    if (await validateListenBrainz(token) !== account) throw new Error('Account changed.');
+    const current = await currentMusic();
+    if (!current || current.videoId !== expected.videoId || current.title !== expected.title ||
+      current.artist !== expected.artist || current.duration !== expected.duration) throw new Error('Playback changed or is no longer observable.');
+    const now = Date.now();
+    await update(PRESENCE_KEY, (raw) => {
+      const prior = raw as {at?:unknown} | undefined;
+      if (prior && (typeof prior.at !== 'number' || now < prior.at || now-prior.at < 60000)) throw new Error('Wait before another presence attempt.');
+      return {at:now};
+    });
+    const fresh = await currentMusic();
+    if (!fresh || fresh.videoId !== current.videoId || fresh.title !== current.title || fresh.artist !== current.artist) return;
+    try {
+      await access();
+      const {response,body} = await consentFetch('tracker').json(ROOT+'submit-listens',{
+        method:'POST',headers:headers(token),body:JSON.stringify(nowPlayingPayload(fresh)),credentials:'omit',redirect:'error',
+      });
+      if (response.status===200 && (body as {status?:unknown}|null)?.status==='ok') result='accepted';
+    } catch { /* Never replay presence automatically. */ }
+  });
+  return result;
 }

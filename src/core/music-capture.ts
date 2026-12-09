@@ -5,6 +5,7 @@ import {
   musicSample,
   musicStep,
   type MusicSession,
+  type MusicSample,
   type ObservedListen,
 } from './music-observation';
 
@@ -73,4 +74,20 @@ export async function routeMusic(
     return result;
   });
   return true;
+}
+
+/** A fresh unique active observation, not a completed listen or remote presence claim. */
+export function currentMusicSample(data: unknown, now = Date.now()): MusicSample | undefined {
+  const sessions = Object.values(read(data).sessions);
+  const candidates = sessions.map((session) => session.last).filter((sample) =>
+    sample && sample.paused === false && Number.isSafeInteger(sample.at) &&
+    sample.at <= now && now - sample.at <= 15000 &&
+    typeof sample.title === 'string' && !!sample.title.trim() && sample.title.length <= 500 &&
+    typeof sample.artist === 'string' && !!sample.artist.trim() && sample.artist.length <= 500 &&
+    /^[A-Za-z0-9_-]{11}$/.test(sample.videoId));
+  return candidates.length === 1 ? candidates[0] : undefined;
+}
+export async function currentMusic(): Promise<MusicSample | undefined> {
+  if ((await get('settings'))?.musicCapture !== true) return undefined;
+  return currentMusicSample(await get(MUSIC_KEY));
 }
