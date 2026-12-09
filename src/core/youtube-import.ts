@@ -46,7 +46,9 @@ function timestamp(raw: unknown): string | undefined {
   if (canonical.slice(0, 19) !== raw.slice(0, 19)) return undefined;
   // Retain sub-millisecond precision so separate export events do not collapse.
   const fraction = (match[3] ?? '').slice(1).padEnd(9, '0').replace(/0+$/, '');
-  return fraction ? canonical.slice(0, 19) + '.' + fraction + 'Z' : canonical.slice(0, 19) + 'Z';
+  return fraction
+    ? canonical.slice(0, 19) + '.' + fraction + 'Z'
+    : canonical.slice(0, 19) + 'Z';
 }
 
 export function youtubeActivityKey(row: YouTubeActivity): string {
@@ -67,7 +69,7 @@ export function parseYouTubeActivity(text: string): { rows: YouTubeActivity[]; i
   for (const item of raw) {
     if (
       !record(item) ||
-      !['YouTube', 'YouTube Music'].includes(String(item.header)) ||
+      (item.header !== 'YouTube' && item.header !== 'YouTube Music') ||
       (Array.isArray(item.details) && item.details.length > 0) ||
       typeof item.title !== 'string' ||
       item.title.length > 4096
@@ -95,6 +97,7 @@ function validActivity(row: unknown): row is YouTubeActivity {
     typeof row.title === 'string' &&
     row.title.trim().length > 0 &&
     row.title.length <= 4096 &&
+    typeof row.time === 'string' &&
     timestamp(row.time) === row.time
   );
 }
@@ -110,10 +113,10 @@ export function mergeYouTubeActivity(
     const key = youtubeActivityKey(row);
     if (!map.has(key)) map.set(key, row);
   }
+  const timeKey = (row: YouTubeActivity) =>
+    row.time.slice(0, 19) + row.time.slice(19, -1).replace(/^\./, '').padEnd(9, '0');
   const rows = [...map.values()].sort(
-    (a, b) =>
-      Date.parse(b.time) - Date.parse(a.time) || b.time.localeCompare(a.time) ||
-      a.videoId.localeCompare(b.videoId),
+    (a, b) => timeKey(b).localeCompare(timeKey(a)) || a.videoId.localeCompare(b.videoId),
   );
   if (
     rows.length > MAX_ROWS ||

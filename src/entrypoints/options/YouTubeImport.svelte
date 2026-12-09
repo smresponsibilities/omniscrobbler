@@ -99,8 +99,8 @@ async function clear() {
 <details class="card">
   <summary>Import YouTube viewing activity</summary>
   <p class="muted">
-    Export YouTube history in JSON format from Google Takeout and select watch-history.json.
-    This imports viewing activity, not verified completions. Nothing is sent to a provider.
+    Export YouTube history in JSON format from Google Takeout and select watch-history.json. This
+    imports viewing activity, not verified completions. Nothing is sent to a provider.
   </p>
   <label>
     YouTube watch-history JSON

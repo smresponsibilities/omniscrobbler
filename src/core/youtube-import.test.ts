@@ -41,6 +41,7 @@ describe('YouTube Takeout activity', () => {
       ]),
     );
     expect(rows).toHaveLength(2);
+    expect(rows[0]?.time).toBe('2026-12-01T10:00:00.123457Z');
     expect(mergeYouTubeActivity(rows, rows).added).toBe(0);
   });
 
