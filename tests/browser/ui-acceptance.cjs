@@ -294,6 +294,111 @@ async function runUi(app, verifyServedBuild) {
       await page.getByRole('img', { name: 'Daily scrobble heatmap' }).waitFor();
       await screen('stats-populated', true);
     });
+    await check('invalid-site-and-empty-search', async () => {
+      await go(...tabs[0]);
+      await page
+        .getByText('Loading site access…', { exact: true })
+        .waitFor({ state: 'hidden' });
+      const input = page.getByLabel('Custom site URL or pattern');
+      const before = await page.evaluate(() => chrome.storage.local.get('trackedSiteIntent'));
+      await input.fill('https://');
+      await page.getByRole('button', { name: 'Add site', exact: true }).click();
+      await page.getByRole('alert').filter({ hasText: 'Enter a valid host' }).waitFor();
+      assert.deepEqual(
+        await page.evaluate(() => chrome.storage.local.get('trackedSiteIntent')),
+        before,
+      );
+      await page.getByLabel('Filter preloaded sites').fill('zzzz-no-fixture-match');
+      await page.getByText('No preloaded sites match that filter.').waitFor();
+      await screen('sites-invalid', true);
+    });
+    await check('invalid-rule-and-reload', async () => {
+      await go(...tabs[7]);
+      await page.getByText('Cleanup rules', { exact: true }).click();
+      const rule = page.getByPlaceholder('My rule');
+      await rule.fill('CI invalid rule');
+      await page.getByLabel('Pattern (regular expression)').fill('[');
+      await page.getByRole('button', { name: 'Save rule', exact: true }).click();
+      const section = page.locator('details').filter({
+        has: page.getByRole('heading', { name: 'Cleanup rules', exact: true }),
+      });
+      await section.getByRole('alert').waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Delete CI invalid rule' }).count(), 0);
+      await screen('preferences-invalid-rule', true);
+      await page.reload();
+      await page.getByText('Cleanup rules', { exact: true }).click();
+      assert.equal(await page.getByRole('button', { name: 'Delete CI invalid rule' }).count(), 0);
+    });
+    await check('native-import-invalid-and-valid-recovery', async () => {
+      await go(...tabs[4]);
+      const panel = page.locator('details').filter({
+        hasText: 'Native media observations · Windows / Linux pilot',
+      });
+      await panel.locator('summary').click();
+      const input = panel.getByLabel('Native media JSONL file');
+      const invalid = {
+        name: 'invalid.jsonl',
+        mimeType: 'application/x-ndjson',
+        buffer: Buffer.from('{not valid json'),
+      };
+      const valid = {
+        name: 'valid.jsonl',
+        mimeType: 'application/x-ndjson',
+        buffer: Buffer.from(
+          JSON.stringify({
+            version: 1,
+            source: 'mpris',
+            app: 'fixture-player',
+            artist: 'CI artist',
+            title: 'CI native recovery track',
+            position: 10,
+            duration: 100,
+            playing: true,
+            at: 1700000000000,
+          }),
+        ),
+      };
+      await input.setInputFiles(invalid);
+      await panel.getByText('Invalid file, identity conflict or storage limit.').waitFor();
+      assert.equal(await panel.getByRole('button', { name: 'Import native observations' }).count(), 0);
+      await screen('native-invalid-import', true);
+      await input.setInputFiles(valid);
+      await panel.getByText('1 new of 1 observations', { exact: true }).waitFor();
+      await input.setInputFiles(invalid);
+      await panel.getByText('Invalid file, identity conflict or storage limit.').waitFor();
+      assert.equal(await panel.getByRole('button', { name: 'Import native observations' }).count(), 0);
+      await input.setInputFiles(valid);
+      await panel.getByText('1 new of 1 observations', { exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Import native observations' }).click();
+      await panel.getByText('1 observations imported.', { exact: true }).waitFor();
+      await input.setInputFiles(valid);
+      await panel.getByText('0 new of 1 observations', { exact: true }).waitFor();
+      assert(await panel.getByRole('button', { name: 'Import native observations' }).isDisabled());
+      await page.reload();
+      await panel.locator('summary').click();
+      await panel.getByText('1 native observations', { exact: true }).waitFor();
+      page.once('dialog', (dialog) => void dialog.dismiss());
+      await panel.getByRole('button', { name: 'Clear native observations…' }).click();
+      await panel.getByText('1 native observations', { exact: true }).waitFor();
+      page.once('dialog', (dialog) => void dialog.accept());
+      await panel.getByRole('button', { name: 'Clear native observations…' }).click();
+      await panel.getByText('0 native observations', { exact: true }).waitFor();
+    });
+    await check('corrupt-backup-preserves-history', async () => {
+      await go(...tabs[7]);
+      const backup = page.locator('section').filter({
+        has: page.getByRole('heading', { name: 'Backup', exact: true }),
+      });
+      await backup.getByLabel('Import a backup file').setInputFiles({
+        name: 'broken.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from('{broken'),
+      });
+      await backup.getByRole('alert').waitFor();
+      await screen('backup-corrupt', true);
+      await go(...tabs[1]);
+      await page.getByText('CI renamed movie', { exact: true }).first().waitFor();
+    });
     await check('history-clear-confirmation', async () => {
       await go(...tabs[1]);
       await page.getByRole('button', { name: 'Delete all…', exact: true }).click();
