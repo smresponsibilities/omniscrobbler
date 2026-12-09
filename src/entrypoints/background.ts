@@ -1,4 +1,5 @@
 import { requestStartReview } from '../core/history';
+import { blockTitle } from '../core/blocklist';
 import { sourceMediaKey } from '../core/media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../core/ledger/runtime';
 import { createTriageEngine } from '../core/triage/engine';
@@ -163,7 +164,9 @@ export default defineBackground(() => {
         let captureArbitration: CaptureArbitration | undefined;
         if (usesLedger() && tabId !== undefined && documentId !== undefined && sender.tab) {
           const tab = await browser.tabs.get(tabId).catch(() => undefined);
-          if (tab && documents.get(tabId) === documentId) {
+          // A navigation or tab lookup failure must not bypass arbitration and create a start.
+          if (!tab || documents.get(tabId) !== documentId) return [];
+          {
             const reading = state.kind === 'novel' || state.kind === 'manga';
             const explicitReplay =
               !reading &&
@@ -211,7 +214,9 @@ export default defineBackground(() => {
               preview: !reading && state.duration !== undefined && state.duration < 5,
               unit: reading ? state.chapter : undefined,
             };
+            if (documents.get(tabId) !== documentId) return [];
             const outcome = await arbitration.observe(observation, audibleTabs);
+            if (documents.get(tabId) !== documentId) return [];
             // Delay unstable reading units until the persisted quiet deadline is met.
             // Paused beats still reach the tracker to stop dwell accumulation.
             if (reading && !state.paused && outcome.readingReady === false) return [];
@@ -252,7 +257,10 @@ export default defineBackground(() => {
             ambiguousIdentity = true;
           },
           arbitration: captureArbitration,
-          canCapture: () => isTrackingAllowed(state.url),
+          canCapture: async () =>
+            (tabId === undefined || documents.get(tabId) === documentId) &&
+            (await isTrackingAllowed(state.url)) &&
+            (tabId === undefined || documents.get(tabId) === documentId),
           onDecision: (value) => {
             decision = value;
           },
@@ -317,15 +325,14 @@ export default defineBackground(() => {
         return cancelTracking(state, tabId);
       })();
     }
-    if (type === 'review-start-title') {
+    if (type === 'review-start-title' || type === 'block-start-title') {
       const { id, title } = message as { id?: unknown; title?: unknown };
       if (
         typeof id !== 'string' ||
         !id.length ||
         id.length > 256 ||
-        typeof title !== 'string' ||
-        !title.trim() ||
-        title.length > 500 ||
+        (type === 'review-start-title' &&
+          (typeof title !== 'string' || !title.trim() || title.length > 500)) ||
         !usesLedger()
       ) {
         return undefined;
@@ -356,7 +363,13 @@ export default defineBackground(() => {
         ) {
           return false;
         }
-        return requestStartReview(id, title);
+        if (type === 'block-start-title') {
+          // Derive the title from the authorized occurrence, not a page-supplied string.
+          if (!row.state.rawTitle.trim() || row.state.rawTitle.trim().length > 500) return false;
+          await blockTitle(row.state.rawTitle);
+          return true;
+        }
+        return typeof title === 'string' && requestStartReview(id, title);
       })();
     }
     // User clicked Cancel in the on-page toast or popup.

@@ -118,6 +118,11 @@ describe('DEF-016 background message and permission boundary', () => {
     ).toBeUndefined();
   });
 
+  it('rejects a quick block without a durable owned occurrence', async () => {
+    expect(await receive({ type: 'block-start-title', id: 'evt' }, sender)).toBeUndefined();
+    expect(await receive({ type: 'block-start-title', id: 42 }, sender)).toBeUndefined();
+  });
+
   it('does not claim messages from an untrusted sender', () => {
     const respond = vi.fn();
     expect(rawReceive({ type: 'heartbeat', state }, { id: 'other' }, respond)).toBeUndefined();

@@ -22,6 +22,7 @@ export interface PageToastOptions {
   onCancel: () => void | boolean | Promise<void | boolean>;
   onDismiss?: () => void;
   onReviewTitle?: (title: string) => Promise<boolean>;
+  onBlockTitle?: () => Promise<boolean>;
 }
 
 export interface PageToast {
@@ -217,6 +218,7 @@ export function createPageToast(doc: Document): PageToast {
   let cancelBtn: HTMLButtonElement | null = null;
   let dismissBtn: HTMLButtonElement | null = null;
   let editBtn: HTMLButtonElement | null = null;
+  let blockBtn: HTMLButtonElement | null = null;
   let reviewForm: HTMLFormElement | null = null;
   let reviewInput: HTMLInputElement | null = null;
   let countdownEl: HTMLElement | null = null;
@@ -304,6 +306,7 @@ export function createPageToast(doc: Document): PageToast {
       reviewAttempt++;
       if (reviewForm) reviewForm.hidden = true;
       if (editBtn) editBtn.style.display = 'none';
+      if (blockBtn) blockBtn.style.display = 'none';
       if (cancelBtn) cancelBtn.style.display = 'none';
       if (countdownEl) {
         countdownEl.setAttribute('data-countdown', 'idle');
@@ -410,6 +413,37 @@ export function createPageToast(doc: Document): PageToast {
       );
     });
 
+    blockBtn = doc.createElement('button');
+    blockBtn.type = 'button';
+    blockBtn.className = 'edit';
+    blockBtn.textContent = 'Block title';
+    blockBtn.setAttribute('data-action', 'block');
+    blockBtn.addEventListener('click', (event) => {
+      // The open shadow root is visible to the host page. Synthetic clicks cannot block titles.
+      const opts = currentOpts;
+      if (!event.isTrusted || !opts?.onBlockTitle || !blockBtn || blockBtn.disabled) return;
+      if (!doc.defaultView?.confirm('Block future matches of this title? Existing history stays.'))
+        return;
+      clearTimer();
+      reviewAttempt++;
+      blockBtn.disabled = true;
+      if (reviewForm) reviewForm.hidden = true;
+      void opts.onBlockTitle().then(
+        (accepted) => finishBlock(accepted),
+        () => finishBlock(false),
+      );
+      function finishBlock(accepted: boolean) {
+        if (currentOpts !== opts) return;
+        if (blockBtn) blockBtn.disabled = false;
+        if (eyebrowEl) eyebrowEl.textContent = accepted ? 'Title blocked' : 'Block not confirmed';
+        if (accepted) {
+          if (blockBtn) blockBtn.style.display = 'none';
+          if (editBtn) editBtn.style.display = 'none';
+        }
+        timer = setTimeout(hide, 8000);
+      }
+    });
+
     dismissBtn = doc.createElement('button');
     dismissBtn.type = 'button';
     dismissBtn.className = 'dismiss';
@@ -434,6 +468,7 @@ export function createPageToast(doc: Document): PageToast {
 
     actions.appendChild(cancelBtn);
     actions.appendChild(editBtn);
+    actions.appendChild(blockBtn);
     actions.appendChild(dismissBtn);
 
     content.appendChild(eyebrowEl);
@@ -478,6 +513,11 @@ export function createPageToast(doc: Document): PageToast {
     }
     if (editBtn)
       editBtn.style.display = opts.onReviewTitle && opts.mode === 'started' ? '' : 'none';
+
+    if (blockBtn) {
+      blockBtn.disabled = false;
+      blockBtn.style.display = opts.onBlockTitle && opts.mode === 'started' ? '' : 'none';
+    }
 
     const status = statusLabel(opts.mode);
     eyebrowEl.textContent = opts.detail ? `${status} · ${opts.detail}` : status;

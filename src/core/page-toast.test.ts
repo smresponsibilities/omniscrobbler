@@ -118,6 +118,19 @@ describe('createPageToast', () => {
     toast.hide();
   });
 
+  it('does not allow a host-page synthetic click to block a title', () => {
+    const doc = setupDom();
+    const toast = createPageToast(doc);
+    const onBlockTitle = vi.fn(async () => true);
+    toast.show({ mode: 'started', title: 'Original', onCancel: () => {}, onBlockTitle });
+    const { root } = rootOf(doc);
+    const block = root.querySelector<HTMLButtonElement>('[data-action="block"]')!;
+    expect(block.style.display).toBe('');
+    click(block, doc);
+    expect(onBlockTitle).not.toHaveBeenCalled();
+    toast.hide();
+  });
+
   it('shows a plain tracking state with no percent sign anywhere', () => {
     const doc = setupDom();
     const toast = createPageToast(doc);
