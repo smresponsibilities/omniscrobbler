@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import SitePolicies from './SitePolicies.svelte';
 import { browser } from 'wxt/browser';
 import { onLocalChange } from '../../core/storage';
 import { reconcileSiteRegistrations, sitesNeedingAccess } from '../../core/site-registration';
@@ -326,6 +327,8 @@ onMount(() => {
   {#if customSiteError}<p class="error" role="alert">{customSiteError}</p>{/if}
   {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
 </section>
+
+<SitePolicies />
 
 <section class="card">
   <div class="split">

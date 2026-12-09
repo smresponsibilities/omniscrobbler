@@ -1,5 +1,6 @@
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from './ledger/runtime';
-import { connectedBackends } from '../backends';
+import { connectedBackends, registry } from '../backends';
+import { siteCandidates } from './site-policy';
 import { hasUsableId } from './resolver';
 import { enqueue, withQueueState } from './queue';
 import { get, set, update } from './storage';
@@ -59,7 +60,7 @@ export async function confirmChoice(
   if (choice.kind !== event.state.kind) throw new Error('Media type does not match this record');
   const alias: ResolvedMedia = { ...choice, confidence: 1, source: 'user' };
   const destinations = usesLedger()
-    ? (await connectedBackends())
+    ? (await connectedBackends(await siteCandidates(event, registry)))
         .filter(
           (backend) =>
             backend.supports.includes(event.state.kind) &&

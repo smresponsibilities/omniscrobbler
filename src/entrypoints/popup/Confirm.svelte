@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import { backendsFor } from '../../backends';
+import { siteCandidates } from '../../core/site-policy';
 import {
   confirmChoice,
   discardAsNotMedia,
@@ -77,7 +78,7 @@ async function searchCandidates(
     manualTitle ??
     event.reviewTitle ??
     cleanTitle(event.state.rawTitle, await effectiveRules(), event.state.kind);
-  for (const backend of backendsFor(event.state.kind)) {
+  for (const backend of await siteCandidates(event, backendsFor(event.state.kind))) {
     if (!(await backend.isConnected().catch(() => false))) continue;
     try {
       const rows = (await backend.search(title, event.state.kind)).filter(

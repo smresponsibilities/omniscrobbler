@@ -50,3 +50,5 @@ notifications permission. Only local aggregate counts are displayed; no titles o
 The local learning pilot stores user-selected YouTube video/playlist IDs, lesson progress and self-reported completion separately from scrobble history. Selected lesson playback does not create provider jobs. The manual journal stores user-entered works, editions, notes, relationships and self-reported sessions only on the device. Their separate exports are user-initiated; neither is included in automatic history synchronization or sent to tracking providers.
 
 ListenBrainz monthly JSONL imports retain track, artist, release, listening timestamp and optional recording MSID locally. Other metadata, including usernames and source URLs, is discarded. Imports do not trigger delivery and can be cleared separately.
+
+Optional site-specific policies are stored locally and can restrict automatic metadata lookups and destination delivery. They do not grant browser access or change existing delivery jobs.

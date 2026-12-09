@@ -3,7 +3,8 @@ import { trackHeartbeat, type CaptureArbitration } from './tracker';
 import { enqueue, isCancelledEvent, withQueueState } from './queue';
 import { resolveEvent, hasUsableId } from './resolver';
 import { isNotMedia } from './resolver/cache';
-import { connectedBackends } from '../backends';
+import { connectedBackends, registry } from '../backends';
+import { siteCandidates } from './site-policy';
 import { blocklist, eventBlocked, isBlocked, parseBlocklist } from './blocklist';
 import { get, update, withStorageLock } from './storage';
 import { applyUnitRule, loadUnitRules } from './unit-rules';
@@ -81,7 +82,13 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       await finishLocal(current);
       return;
     }
-    const candidates = await connectedBackends(deps.candidates);
+    const eligible = await siteCandidates(current, deps.candidates ?? registry);
+    if (!eligible.length) {
+      await finishLocal(current);
+      result.events = [current];
+      return;
+    }
+    const candidates = await connectedBackends(eligible);
     const supporting = candidates.filter((backend) =>
       backend.supports.includes(current.state.kind),
     );
@@ -147,7 +154,7 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       result.events = [current];
       return;
     }
-    const targets = supporting.filter(
+    const targets = (await siteCandidates(current, supporting)).filter(
       (backend) =>
         backend.needsResolution === false ||
         (resolution.resolved !== undefined && hasUsableId(backend, resolution.resolved)),

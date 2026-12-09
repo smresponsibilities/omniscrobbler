@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { applicationLedger, usesLedger } from './ledger/runtime';
 import { get, set, update, withStorageLock } from './storage';
 import { generateOccurrenceId } from './id';
+import { loadSitePolicies, policyFor, restrictThresholds } from './site-policy';
 import { appendHistory } from './history';
 import { cancelEvent, withQueueState } from './queue';
 import type { MediaState, ScrobbleEvent, TrackerSession } from '../types';
@@ -173,7 +174,7 @@ export async function trackHeartbeat(
   arbitration?: CaptureArbitration,
 ): Promise<ScrobbleEvent | null> {
   await migrateSessions();
-  const thresholds = await getThresholds();
+  const thresholds = restrictThresholds(await getThresholds(), policyFor(state.url, await loadSitePolicies()));
   const key = sessionKey(state, tabId);
   let result: ScrobbleEvent | null = null;
   await withStorageLock('sessions', async () => {
