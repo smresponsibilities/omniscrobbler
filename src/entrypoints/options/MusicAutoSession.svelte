@@ -1,5 +1,6 @@
 <script lang="ts">
-import { onDestroy } from 'svelte';
+import { onDestroy, onMount } from 'svelte';
+import { browser } from 'wxt/browser';
 import {
   requireAutomaticMusicAccess,
   withForegroundMusic,
@@ -32,6 +33,7 @@ let {
 let active = $state(false);
 let starting = $state(false);
 let disposed = false;
+let revoked = false;
 let message = $state('');
 let controller: ReturnType<typeof musicAutoSession> | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -62,11 +64,12 @@ async function start() {
     return;
   const expected = account;
   starting = true;
+  revoked = false;
   onactive(true);
   try {
     await withForegroundMusic(provider, async () => {
       await requireAutomaticMusicAccess(provider);
-      if (disposed || disabled || account !== expected) return;
+      if (disposed || revoked || disabled || account !== expected) return;
       await new Promise<void>((resolve) => {
         release = resolve;
         active = true;
@@ -74,7 +77,10 @@ async function start() {
         controller = musicAutoSession({
           listens: listObservedListens,
           receipts,
-          canContinue: () => requireAutomaticMusicAccess(provider),
+          canContinue: async () => {
+            if (revoked || account !== expected) throw new Error('Music authorization ended.');
+            await requireAutomaticMusicAccess(provider);
+          },
           send,
           status: (enabled, note) => {
             active = enabled;
@@ -105,6 +111,28 @@ async function start() {
     if (!disposed) onactive(false);
   }
 }
+onMount(() => {
+  const revoke = () => {
+    if (!starting) return;
+    revoked = true;
+    controller?.stop('Automatic delivery stopped after permission or capture changes.');
+  };
+  const changed = (changes: Record<string, unknown>, area: string) => {
+    if (area !== 'local' || !changes.settings) return;
+    const settings = changes.settings as {
+      oldValue?: { musicCapture?: unknown };
+      newValue?: { musicCapture?: unknown };
+    };
+    if (settings.oldValue?.musicCapture === true && settings.newValue?.musicCapture !== true)
+      revoke();
+  };
+  browser.permissions.onRemoved.addListener(revoke);
+  browser.storage.onChanged.addListener(changed);
+  return () => {
+    browser.permissions.onRemoved.removeListener(revoke);
+    browser.storage.onChanged.removeListener(changed);
+  };
+});
 onDestroy(() => {
   disposed = true;
   stop();

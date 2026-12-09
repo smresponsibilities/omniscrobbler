@@ -13,7 +13,7 @@ const row = (id: string, listenedAt: number): ObservedListen => ({
   observedSeconds: 50,
 });
 
-function fixture() {
+function fixture(canContinue?: () => Promise<void>) {
   let now = 100000;
   const rows = [row('old', now - 1)];
   const receipts: ListenReceipt[] = [];
@@ -32,6 +32,7 @@ function fixture() {
     listens: async () => rows,
     receipts: async () => receipts,
     send,
+    canContinue,
     status,
     now: () => now,
   });
@@ -84,6 +85,35 @@ describe('automatic music session', () => {
     x.advance(30000);
     await x.session.tick();
     expect(x.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends idle authorization on permission loss and never resumes after regrant', async () => {
+    let granted = true;
+    const x = fixture(async () => {
+      if (!granted) throw new Error('revoked');
+    });
+    granted = false;
+    await x.session.tick();
+    expect(x.status).toHaveBeenLastCalledWith(false, expect.stringContaining('permission'));
+    granted = true;
+    x.rows.push(row('new', x.advance(1)));
+    await x.session.tick();
+    expect(x.send).not.toHaveBeenCalled();
+  });
+
+  it('rechecks expiry after a delayed provider preflight', async () => {
+    const x = fixture();
+    let dispatched = false;
+    x.send.mockImplementationOnce(async (_id, _signal, guard) => {
+      x.advance(8 * 3600000);
+      await guard();
+      dispatched = true;
+      return 'accepted';
+    });
+    x.rows.push(row('new', x.advance(1)));
+    await x.session.tick();
+    expect(dispatched).toBe(false);
+    expect(x.status).toHaveBeenLastCalledWith(false, expect.any(String));
   });
 
   it('refuses a large backlog or expired authorization window', async () => {

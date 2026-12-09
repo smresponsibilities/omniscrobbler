@@ -28,6 +28,7 @@ export function musicAutoSession(deps: MusicAutoDependencies) {
   let busy = false;
   let attempts = 0;
   let next = started;
+  let last = started;
   function stop(message = 'Automatic delivery stopped.') {
     if (!active) return;
     active = false;
@@ -37,10 +38,11 @@ export function musicAutoSession(deps: MusicAutoDependencies) {
   async function tick() {
     if (!active || busy) return;
     const at = now();
-    if (at < started || at - started >= MAX_AGE || attempts >= MAX_ATTEMPTS) {
+    if (at < last || at - started >= MAX_AGE || attempts >= MAX_ATTEMPTS) {
       stop('Automatic delivery session expired. Review and authorize a new session.');
       return;
     }
+    last = at;
     if (at < next) return;
     busy = true;
     try {
@@ -49,8 +51,9 @@ export function musicAutoSession(deps: MusicAutoDependencies) {
         await deps.canContinue?.();
         controller.signal.throwIfAborted();
         const current = now();
-        if (current < started || current - started >= MAX_AGE)
+        if (current < last || current - started >= MAX_AGE)
           throw new Error('Automatic delivery session expired.');
+        last = current;
       };
       await guard();
       const [rows, receipts] = await Promise.all([deps.listens(), deps.receipts()]);
