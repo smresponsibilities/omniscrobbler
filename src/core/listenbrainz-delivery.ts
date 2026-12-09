@@ -208,16 +208,17 @@ export async function publishNowPlaying(
         throw new Error('Wait before another presence attempt.');
       return { at: now };
     });
-    const fresh = await currentMusic();
-    if (
-      !fresh ||
-      fresh.videoId !== current.videoId ||
-      fresh.title !== current.title ||
-      fresh.artist !== current.artist
-    )
-      return;
     try {
       await access();
+      const fresh = await currentMusic();
+      if (
+        !fresh ||
+        fresh.videoId !== current.videoId ||
+        fresh.title !== current.title ||
+        fresh.artist !== current.artist ||
+        fresh.duration !== current.duration
+      )
+        return;
       const { response, body } = await consentFetch('tracker').json(ROOT + 'submit-listens', {
         method: 'POST',
         headers: headers(token),

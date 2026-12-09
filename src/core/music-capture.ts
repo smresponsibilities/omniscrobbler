@@ -1,3 +1,4 @@
+import { browser } from 'wxt/browser';
 import type { MediaState } from '../types';
 import { get, update } from './storage';
 import {
@@ -102,6 +103,12 @@ export function currentMusicSample(data: unknown, now = Date.now()): MusicSample
         Number.isSafeInteger(sample.at) &&
         sample.at <= now &&
         now - sample.at <= 15000 &&
+        Number.isFinite(sample.duration) &&
+        sample.duration > 30 &&
+        sample.duration <= 86400 &&
+        Number.isFinite(sample.position) &&
+        sample.position >= 0 &&
+        sample.position <= sample.duration &&
         typeof sample.title === 'string' &&
         !!sample.title.trim() &&
         sample.title.length <= 500 &&
@@ -113,6 +120,10 @@ export function currentMusicSample(data: unknown, now = Date.now()): MusicSample
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 export async function currentMusic(): Promise<MusicSample | undefined> {
-  if ((await get('settings'))?.musicCapture !== true) return undefined;
+  if (
+    (await get('settings'))?.musicCapture !== true ||
+    !(await browser.permissions.contains({ origins: ['https://music.youtube.com/*'] }))
+  )
+    return undefined;
   return currentMusicSample(await get(MUSIC_KEY));
 }
