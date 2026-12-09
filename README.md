@@ -141,3 +141,5 @@ Optional weekly/monthly activity digests use local history and require an explic
 notifications grant. Digests use the previous complete UTC calendar period and skip empty periods.
 
 Learning and Journal are local pilots: explicit YouTube lesson selection, manual lessons, timestamp resume, self-reported work sessions, typed relationships and selective JSON/JSONL exports. No automatic playlist discovery, native music/game capture or new tracking destinations.
+
+Journal also imports extracted ListenBrainz monthly listening history JSONL files with preview, exact deduplication and separate deletion. Imported activity is not verified playback.

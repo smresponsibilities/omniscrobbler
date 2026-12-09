@@ -58,7 +58,7 @@ episode parity. The personal library is a projection, not a stable canonical wor
 
 ## R2: learning pilot (P1 in category roadmap)
 
-Not implemented as a distinct category. Introduce an explicit user-selected course/lesson relation
+Initial local pilot in PR #44; exact-head certification pending. Introduce an explicit user-selected course/lesson relation
 rather than relabel every YouTube video. Design schema/versioning and destination capability fences
 first, ensuring learning never routes to film/anime trackers. Start with one chosen YouTube
 playlist and local manual lessons. Test reorder, repeated videos, 3 sessions, offline restart,
@@ -74,7 +74,8 @@ Never infer ordinary browsing or retain full article/document content.
 
 ## R4: optional expansion (P2/P3)
 
-Music track identity/listening pilot after demand validation; Last.fm/ListenBrainz feasibility.
+Initial local manual journal and ListenBrainz JSONL import in PR #44; exact-head certification pending.
+Automatic music track identity/listening pilot after demand validation; Last.fm/ListenBrainz delivery feasibility.
 Native games and other external media only via approved imports/companion. The knowledge graph
 needs stable work/unit IDs, manually authored typed edges, unlink/deletion integrity and selective
 exports; tags alone do not establish graph support. Desktop D0 remains a standalone Rust/Go

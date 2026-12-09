@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import MusicImport from './MusicImport.svelte';
 import {
   addWork, addOccurrence, linkWorks, deleteWork, journalExport, journalJsonl,
   readJournal, changeJournal, CATEGORIES, RELATIONS,
@@ -125,6 +126,8 @@ function download(format: 'json' | 'jsonl') {
     <div class="split"><button onclick={() => download('json')}>Export JSON</button><button onclick={() => download('jsonl')}>Export JSONL</button></div>
   </section>
 {/if}
+<MusicImport />
+
 <style>
 p, strong, span { overflow-wrap: anywhere; }
 </style>

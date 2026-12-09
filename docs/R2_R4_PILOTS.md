@@ -25,3 +25,7 @@ and keyboard. Cross-provider learning remains blocked until a second real provid
 The association is effective on subsequent heartbeat routing; already in-flight or queued ordinary
 scrobbles are not cancelled retroactively. Existing page tracking toasts are not yet adapted to
 learning-specific cancellation or status. Use the Learning view to inspect and remove evidence.
+
+## Music import and provider boundary
+
+Official [ListenBrainz history exports](https://listenbrainz.readthedocs.io/en/latest/users/api/export.html) include monthly JSONL listen files. Import one extracted file at a time (4 MiB and 20,000 rows maximum; cumulative store has the same limits). Retain artist, track, release, listened timestamp and recording MSID; discard all other metadata. Reimports are idempotent for exact rows, different listen timestamps stay distinct. This is provider-reported activity, never a new verified listen or outgoing mutation. [Listen submission documentation](https://listenbrainz.readthedocs.io/en/latest/users/json.html) distinguishes transient playing-now from permanent listens. Any future adapter needs a separate listening-evidence contract, explicit opt-in and durable write identity.
