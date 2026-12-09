@@ -567,8 +567,17 @@ async function drainLedger(
       const original = await ledger.getEvent(job.eventId);
       let row: ScrobbleEvent | undefined;
       try {
-        row = original ? projectDestinationUnit(job.backfill ? { ...original, resolved: job.backfill.resolved, destinationUnits: undefined } : original, job.backendId) : undefined;
-      } catch { continue; }
+        row = original
+          ? projectDestinationUnit(
+              job.backfill
+                ? { ...original, resolved: job.backfill.resolved, destinationUnits: undefined }
+                : original,
+              job.backendId,
+            )
+          : undefined;
+      } catch {
+        continue;
+      }
       if (
         !row ||
         !backend.supports.includes(row.state.kind) ||
@@ -591,7 +600,12 @@ async function drainLedger(
       if (!(await ledger.claim(row.id, backend.id, token, now, force, job.accountId))) continue;
       const committed = await ledger.getEvent(row.id);
       if (!committed) continue;
-      const claimed = projectDestinationUnit(job.backfill ? { ...committed, resolved: job.backfill.resolved, destinationUnits: undefined } : committed, job.backendId);
+      const claimed = projectDestinationUnit(
+        job.backfill
+          ? { ...committed, resolved: job.backfill.resolved, destinationUnits: undefined }
+          : committed,
+        job.backendId,
+      );
       if (sdk && account) {
         const outcome = await executeDestination(
           sdk,

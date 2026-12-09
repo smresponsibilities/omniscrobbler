@@ -2,7 +2,13 @@ import type { MediaState, TrackerSession } from '../types';
 import { get, update, withStorageLock } from './storage';
 import { step, getThresholds } from './tracker';
 
-import { LEARNING_KEY, youtubeId, vimeoId, learningVideoKey, lessonKey } from './learning-selection';
+import {
+  LEARNING_KEY,
+  youtubeId,
+  vimeoId,
+  learningVideoKey,
+  lessonKey,
+} from './learning-selection';
 import { loadSitePolicies, policyFor, restrictThresholds } from './site-policy';
 export { LEARNING_KEY, youtubeId } from './learning-selection';
 const LOCK = 'learning-route';
@@ -62,7 +68,10 @@ export function learning(raw: unknown): Learning {
             (lesson.videoId !== undefined &&
               (typeof lesson.videoId !== 'string' ||
                 !/^[A-Za-z0-9_-]{11}$/.test(lesson.videoId))) ||
-            (lesson.vimeoId !== undefined && (typeof lesson.vimeoId !== 'string' || !/^\d{1,15}$/.test(lesson.vimeoId) || lesson.videoId !== undefined)) ||
+            (lesson.vimeoId !== undefined &&
+              (typeof lesson.vimeoId !== 'string' ||
+                !/^\d{1,15}$/.test(lesson.vimeoId) ||
+                lesson.videoId !== undefined)) ||
             typeof lesson.manualDone !== 'boolean' ||
             typeof lesson.observedDone !== 'boolean' ||
             !Number.isFinite(lesson.position) ||
@@ -91,7 +100,8 @@ export function addCourse(data: Learning, title: string, playlistUrl: string): L
 export function addLesson(data: Learning, courseId: string, title: string, url: string): Learning {
   const videoId = url.trim() ? youtubeId(url.trim(), 'video') : undefined;
   const vimeo = url.trim() ? vimeoId(url.trim()) : undefined;
-  if (url.trim() && !videoId && !vimeo) throw new Error('Use an exact public YouTube or Vimeo video URL, or leave it blank.');
+  if (url.trim() && !videoId && !vimeo)
+    throw new Error('Use an exact public YouTube or Vimeo video URL, or leave it blank.');
   return editCourse(data, courseId, (course) => {
     if (course.lessons.length >= 250) throw new Error('At most 250 lessons per course.');
     const key = lessonKey({ videoId, vimeoId: vimeo });
@@ -250,7 +260,9 @@ export function observeLesson(
   if (previous && state.capturedAt <= previous.lastSeenAt) return lesson;
   const normalized = {
     ...state,
-    url: lesson.vimeoId ? 'https://vimeo.com/' + lesson.vimeoId : 'https://www.youtube.com/watch?v=' + lesson.videoId,
+    url: lesson.vimeoId
+      ? 'https://vimeo.com/' + lesson.vimeoId
+      : 'https://www.youtube.com/watch?v=' + lesson.videoId,
     rawTitle: lesson.title,
   };
   const result = step(previous, normalized, thresholds);
@@ -282,16 +294,17 @@ export async function routeLearning(
       course.lessons.some((lesson) => lessonKey(lesson) === key),
     );
     if (!routed || !occurrence || (canCapture && !(await canCapture()))) return;
-    const thresholds = restrictThresholds(await getThresholds(), policyFor(state.url, await loadSitePolicies()));
+    const thresholds = restrictThresholds(
+      await getThresholds(),
+      policyFor(state.url, await loadSitePolicies()),
+    );
     if (canCapture && !(await canCapture())) return;
     await writeLearning((current) => ({
       ...current,
       courses: current.courses.map((course) => ({
         ...course,
         lessons: course.lessons.map((lesson) =>
-          lessonKey(lesson) === key
-            ? observeLesson(lesson, state, occurrence, thresholds)
-            : lesson,
+          lessonKey(lesson) === key ? observeLesson(lesson, state, occurrence, thresholds) : lesson,
         ),
       })),
     }));

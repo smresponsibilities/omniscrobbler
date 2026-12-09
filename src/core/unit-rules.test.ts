@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ScrobbleEvent } from '../types';
-import { applyUnitRule, freezeDestinationUnits, projectDestinationUnit, validUnitRule, type UnitRule } from './unit-rules';
+import {
+  applyUnitRule,
+  freezeDestinationUnits,
+  projectDestinationUnit,
+  validUnitRule,
+  type UnitRule,
+} from './unit-rules';
 
 const event: ScrobbleEvent = {
   id: 'fixture',
@@ -63,11 +69,24 @@ describe('explicit episode mapping', () => {
 });
 
 describe('destination-specific frozen episode mapping', () => {
-  const resolved = { ...event, destinationIds: ['trakt', 'simkl'], resolved: { kind: 'show' as const, title: 'Series', ids: { trakt: 123, simkl: 456 }, confidence: 1, source: 'user' as const } };
+  const resolved = {
+    ...event,
+    destinationIds: ['trakt', 'simkl'],
+    resolved: {
+      kind: 'show' as const,
+      title: 'Series',
+      ids: { trakt: 123, simkl: 456 },
+      confidence: 1,
+      source: 'user' as const,
+    },
+  };
   const trakt: UnitRule = { ...rule, destination: 'trakt', providerId: '123' };
   const simkl: UnitRule = { ...rule, destination: 'simkl', providerId: '456', targetFirst: 10 };
   it('preserves raw evidence and freezes different numbering for separate providers', () => {
-    const frozen = { ...resolved, destinationUnits: freezeDestinationUnits(resolved, [trakt, simkl]) };
+    const frozen = {
+      ...resolved,
+      destinationUnits: freezeDestinationUnits(resolved, [trakt, simkl]),
+    };
     expect(projectDestinationUnit(frozen, 'trakt').state).toMatchObject({ episode: 3, season: 3 });
     expect(projectDestinationUnit(frozen, 'simkl').state).toMatchObject({ episode: 12, season: 3 });
     expect(projectDestinationUnit(frozen, 'webhook').state.episode).toBe(42);
@@ -80,6 +99,11 @@ describe('destination-specific frozen episode mapping', () => {
     expect(() => freezeDestinationUnits(resolved, [trakt, { ...trakt, targetFirst: 2 }])).toThrow();
     expect(freezeDestinationUnits({ ...resolved, corrected: true }, [trakt])).toBeUndefined();
     const frozen = { ...resolved, destinationUnits: freezeDestinationUnits(resolved, [trakt]) };
-    expect(() => projectDestinationUnit({ ...frozen, resolved: { ...resolved.resolved, ids: { trakt: 999 } } }, 'trakt')).toThrow();
+    expect(() =>
+      projectDestinationUnit(
+        { ...frozen, resolved: { ...resolved.resolved, ids: { trakt: 999 } } },
+        'trakt',
+      ),
+    ).toThrow();
   });
 });
