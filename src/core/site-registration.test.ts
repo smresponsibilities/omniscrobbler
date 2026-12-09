@@ -81,7 +81,10 @@ describe('authorized MangaDex route recovery', () => {
     getTab.mockResolvedValue({ url: 'https://mangadex.org/title/series' });
     await recoverMangaDexReader(12, href);
     await recoverMangaDexReader(12, 'https://mangadex.org/title/series');
-    await recoverMangaDexReader(12, 'https://example.org/chapter/88c830d7-2892-45a5-9e8c-b26ce590d605');
+    await recoverMangaDexReader(
+      12,
+      'https://example.org/chapter/88c830d7-2892-45a5-9e8c-b26ce590d605',
+    );
     expect(executeScript).not.toHaveBeenCalled();
   });
 });

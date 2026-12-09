@@ -915,7 +915,9 @@ async function main() {
       await nativeInput.setInputFiles(nativeFile);
       await learningPage.getByText('1 new of 1 observations', { exact: true }).waitFor({ timeout });
       await learningPage.getByRole('button', { name: 'Import native observations' }).click();
-      await learningPage.getByText('1 observations imported.', { exact: true }).waitFor({ timeout });
+      await learningPage
+        .getByText('1 observations imported.', { exact: true })
+        .waitFor({ timeout });
       await nativeInput.setInputFiles(nativeFile);
       await learningPage.getByText('0 new of 1 observations', { exact: true }).waitFor({ timeout });
       assert.equal(
