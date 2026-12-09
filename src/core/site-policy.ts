@@ -68,6 +68,7 @@ export function restrictThresholds(global: ScrobbleThresholds, rule?: SitePolicy
   };
 }
 export function allowedCandidates<T extends Pick<Backend, 'id'>>(event: ScrobbleEvent, candidates: readonly T[], rules: readonly SitePolicy[]): T[] {
+  if (event.state.connectorId === 'custom-video') return [];
   const selected = policyFor(event.state.url, rules)?.destinations;
   return candidates.filter((backend) =>
     (selected === undefined || selected.includes(backend.id)) &&

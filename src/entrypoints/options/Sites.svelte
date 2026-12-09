@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import SitePolicies from './SitePolicies.svelte';
+import CustomVideoWizard from './CustomVideoWizard.svelte';
 import { browser } from 'wxt/browser';
 import { onLocalChange } from '../../core/storage';
 import { reconcileSiteRegistrations, sitesNeedingAccess } from '../../core/site-registration';
@@ -329,6 +330,7 @@ onMount(() => {
 </section>
 
 <SitePolicies />
+<CustomVideoWizard />
 
 <section class="card">
   <div class="split">

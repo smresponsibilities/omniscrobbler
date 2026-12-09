@@ -105,3 +105,5 @@ playlist discovery and cross-provider course capture; native game sessions; auto
 polling; provider-specific durable episode projections; custom connector authoring; music provider
 receipts and live account tests. YouTube API data retention requirements must be respected; no
 unbounded persistent API metadata or hidden polling.
+
+Custom video wizard now has exact-origin/path selectors, explicit live-tab preview and local-only video capture. Reader selectors and cross-frame players remain unsupported; live preview and browser acceptance are required.

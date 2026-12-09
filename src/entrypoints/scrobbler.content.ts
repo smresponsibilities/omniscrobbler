@@ -9,6 +9,7 @@ import { createPageToast } from '../core/page-toast';
 import { notificationModeFromSettings, type NotificationMode } from '../core/notification-mode';
 import { LEARNING_KEY, selectedLearningVideos, youtubeId } from '../core/learning-selection';
 import { musicOrigin } from '../core/music-observation';
+import { CUSTOM_VIDEO_KEY, customRules, matchingCustomRule, readCustomVideo, type CustomVideoRule } from '../core/custom-video';
 import { coverPalette } from '../ui/cover-tint';
 import { coverStamp } from '../ui/format';
 import type { Connector, MediaState, ScrobbleEvent } from '../types';
@@ -200,6 +201,13 @@ export default defineContentScript({
     let notificationMode: NotificationMode = 'all';
     let settingsChanged = false;
     let musicEnabled = false;
+    let customChanged = false;
+    let custom: CustomVideoRule[] = [];
+    let customInvalid = false;
+    function readCustomSettings(raw: unknown) {
+      try { custom = customRules(raw); customInvalid = false; }
+      catch { custom = []; customInvalid = true; }
+    }
     let learningChanged = false;
     let learningVideos = new Set<string>();
     const onSettingsChanged: Parameters<typeof browser.storage.onChanged.addListener>[0] = (
@@ -212,6 +220,10 @@ export default defineContentScript({
         notificationMode = notificationModeFromSettings(changes.settings.newValue);
         musicEnabled = musicOptIn(changes.settings.newValue);
       }
+      if (changes[CUSTOM_VIDEO_KEY]) {
+        customChanged = true;
+        readCustomSettings(changes[CUSTOM_VIDEO_KEY].newValue);
+      }
       if (changes[LEARNING_KEY]) {
         learningChanged = true;
         learningVideos = selectedLearningVideos(changes[LEARNING_KEY].newValue);
@@ -219,11 +231,12 @@ export default defineContentScript({
     };
     browser.storage.onChanged.addListener(onSettingsChanged);
     try {
-      const stored = await browser.storage.local.get(['settings', LEARNING_KEY]);
+      const stored = await browser.storage.local.get(['settings', LEARNING_KEY, CUSTOM_VIDEO_KEY]);
       if (!settingsChanged) {
         notificationMode = notificationModeFromSettings(stored.settings);
         musicEnabled = musicOptIn(stored.settings);
       }
+      if (!customChanged) readCustomSettings(stored[CUSTOM_VIDEO_KEY]);
       if (!learningChanged) learningVideos = selectedLearningVideos(stored[LEARNING_KEY]);
     } catch {
       // A failed preference read must never disable capture or its completion undo notice.
@@ -255,6 +268,12 @@ export default defineContentScript({
         toast.hide();
       }
       if (musicOrigin(location.href) && !musicEnabled) return null;
+      if (customInvalid) return null;
+      const rule = matchingCustomRule(location.href, custom);
+      if (rule) return {
+        id: 'custom-video', kind: 'movie', matches: [],
+        read: () => readCustomVideo(document, location.href, rule, Date.now()),
+      };
       return pickConnector(
         location.href,
         document as unknown as DocumentLike,

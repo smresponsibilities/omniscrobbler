@@ -2,6 +2,8 @@ import { requestStartReview } from '../core/history';
 import { deliverDigest } from '../core/digest';
 import { deliverLibraryReminders } from '../core/library-reminders';
 import { musicOrigin, musicSample } from '../core/music-observation';
+import { matchingCustomRule } from '../core/custom-video';
+import { loadCustomRules } from '../core/custom-video-store';
 import { blockTitle } from '../core/blocklist';
 import { sourceMediaKey } from '../core/media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../core/ledger/runtime';
@@ -168,6 +170,8 @@ export default defineBackground(() => {
       return (async () => {
         if (usesLedger()) await applicationLedger();
         if (!(await isTrackingAllowed(state.url))) return [];
+        const custom = matchingCustomRule(state.url, await loadCustomRules());
+        if ((state.connectorId === 'custom-video') !== !!custom) return [];
         if (musicOrigin(state.url) && ((await get('settings'))?.musicCapture !== true || !musicSample(state))) return [];
         let captureArbitration: CaptureArbitration | undefined;
         if (usesLedger() && tabId !== undefined && documentId !== undefined && sender.tab) {

@@ -153,3 +153,5 @@ Optional Library reminder alerts use an explicitly saved local date, including d
 Optional local YouTube Music pilot uses explicit site access, exact track identity and observed audible playback. It is disabled by default and never enters movie/anime delivery. No music destinations yet.
 
 User-owned YouTube playlist videos CSV exports can populate a reviewable lesson link list without an API key. Local music history has an independent export and clear action.
+
+The custom video connector wizard supports exact-origin/path CSS selector rules, live preview on an already granted tab, and local-only capture using real HTML video evidence. It does not accept JavaScript or remote connectors.
