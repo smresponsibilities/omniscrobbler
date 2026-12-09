@@ -246,7 +246,11 @@ describe('mangadex connector', () => {
 
   it('reads chapter from reader metadata and overrides kind to manga', () => {
     const { doc } = loadFixture('mangadex-chapter.html');
-    const state = readMangaDexState(doc, 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/', 1000);
+    const state = readMangaDexState(
+      doc,
+      'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/',
+      1000,
+    );
     expect(state).toMatchObject({
       connectorId: 'mangadex',
       kind: 'manga',
@@ -259,7 +263,11 @@ describe('mangadex connector', () => {
   describe('reading connectors attach nothing beyond MediaState', () => {
     it('mangadex adds no undeclared properties', () => {
       const { doc } = loadFixture('mangadex-chapter.html');
-      const state = readMangaDexState(doc, 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/', 1000);
+      const state = readMangaDexState(
+        doc,
+        'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/',
+        1000,
+      );
       expect(undeclaredKeys(state)).toEqual([]);
     });
 
