@@ -61,6 +61,8 @@ export interface ScrobbleEvent {
   reviewTitle?: string;
   /** Original unit evidence retained when the user maps a pending occurrence. */
   capturedUnit?: { season?: number; episode?: number; chapter?: number };
+  /** Frozen per-destination episode numbering; local evidence remains unchanged. */
+  destinationUnits?: Partial<Record<'trakt' | 'simkl' | 'anilist' | 'mal', { episode: number; season?: number; providerId: string }>>;
 }
 
 /** Canonical identity of the title, after resolution. */

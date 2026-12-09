@@ -43,6 +43,15 @@ afterEach(() => {
 });
 
 describe('CS-098 foundation', () => {
+  it('keeps frozen destination numbering in durable history without rewriting raw evidence', async () => {
+    const base = row('mapped');
+    const event = { ...base, state: { ...base.state, kind: 'show' as const, episode: 42 }, destinationIds: ['trakt'], destinationUnits: { trakt: { episode: 3, season: 2, providerId: '123' } } };
+    await ledger.migrate(async () => ({ history: [event] }));
+    expect(await ledger.enqueue(event, 100)).toBe(true);
+    const stored = await ledger.getEvent(event.id);
+    expect(stored?.destinationUnits).toEqual(event.destinationUnits);
+    expect(stored?.state.episode).toBe(42);
+  });
   it('creates the full v1 schema and bounded compound indexes', async () => {
     const native = await db.open();
     expect([...native.objectStoreNames].sort()).toEqual(

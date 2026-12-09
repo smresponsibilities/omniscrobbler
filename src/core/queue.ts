@@ -12,6 +12,7 @@ import { legacyConsentFeature } from '../backends/destination-registration';
 import { destinationObserver } from './hardening/runtime';
 import { emit, type EvidenceSink } from './hardening/evidence';
 import { rateLimitScheduler } from './sync/runtime-backoff';
+import { freezeDestinationUnits, loadUnitRules, projectDestinationUnit } from './unit-rules';
 
 /**
  * HTTP failure a backend adapter raises so the queue can classify it: 429 honours
@@ -141,7 +142,8 @@ export async function enqueue(
       (requirePending && (existing?.status !== 'pending' || !existing.resolutionPending))
     )
       return undefined;
-    const next = { ...event, undoUntil, nextAttemptAt: undoUntil };
+    const destinationUnits = freezeDestinationUnits(event, await loadUnitRules());
+    const next = { ...event, destinationUnits, undoUntil, nextAttemptAt: undoUntil };
     const accountIds = await enqueueAccountIds(event.destinationIds);
     if (
       !(await ledger.enqueue(next, Date.now(), { requireConfirmation, requirePending, accountIds }))
@@ -563,8 +565,10 @@ async function drainLedger(
         continue;
       }
       const original = await ledger.getEvent(job.eventId);
-      const row =
-        original && job.backfill ? { ...original, resolved: job.backfill.resolved } : original;
+      let row: ScrobbleEvent | undefined;
+      try {
+        row = original ? projectDestinationUnit(job.backfill ? { ...original, resolved: job.backfill.resolved, destinationUnits: undefined } : original, job.backendId) : undefined;
+      } catch { continue; }
       if (
         !row ||
         !backend.supports.includes(row.state.kind) ||
@@ -587,7 +591,7 @@ async function drainLedger(
       if (!(await ledger.claim(row.id, backend.id, token, now, force, job.accountId))) continue;
       const committed = await ledger.getEvent(row.id);
       if (!committed) continue;
-      const claimed = job.backfill ? { ...committed, resolved: job.backfill.resolved } : committed;
+      const claimed = projectDestinationUnit(job.backfill ? { ...committed, resolved: job.backfill.resolved, destinationUnits: undefined } : committed, job.backendId);
       if (sdk && account) {
         const outcome = await executeDestination(
           sdk,

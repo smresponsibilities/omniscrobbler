@@ -390,6 +390,7 @@ export class Ledger {
         status: 'queued',
         resolutionPending: false,
         destinationIds: [...new Set(event.destinationIds)],
+        ...(event.destinationUnits ? { destinationUnits: event.destinationUnits } : {}),
         undoUntil: event.undoUntil,
         nextAttemptAt: Math.max(now, event.undoUntil ?? 0),
       };

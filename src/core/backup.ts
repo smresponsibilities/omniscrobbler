@@ -1,5 +1,6 @@
 import { applicationLedger, historySnapshot, usesLedger } from './ledger/runtime';
 import { capHistory } from './history';
+import { validatedDestinationUnits } from './unit-rules';
 import { getMany, update } from './storage';
 import type { MediaKind, MediaState, ResolvedMedia, ScrobbleEvent } from '../types';
 
@@ -197,6 +198,10 @@ export function portableEvent(value: unknown): ScrobbleEvent | undefined {
     }
     event.capturedUnit = unit;
   }
+  try {
+    const units = validatedDestinationUnits(value.destinationUnits, state.kind);
+    if (units) event.destinationUnits = units;
+  } catch { return undefined; }
   if (textField(value.reviewTitle, 500)) event.reviewTitle = value.reviewTitle;
   // Arbitrary backend errors can contain request URLs or credentials.
   if (value.lastError === 'Cancelled by user') event.lastError = value.lastError;
