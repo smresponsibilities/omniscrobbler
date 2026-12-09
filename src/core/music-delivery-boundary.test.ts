@@ -1,0 +1,97 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { storage, permission, consent, fail } = vi.hoisted(() => ({
+  storage: new Map<string, unknown>(),
+  permission: { allowed: true },
+  consent: { allowed: true },
+  fail: { claim: false },
+}));
+vi.mock('wxt/browser', async () => ({
+  browser: {
+    storage: (await import('../test/fake-storage')).fakeStorage(storage, {
+      beforeSet: (entries) => {
+        if (fail.claim && Object.keys(entries).some((key) => key.startsWith('music-receipts:'))) throw new Error('Claim write failed');
+      },
+    }),
+    permissions: { contains: async () => permission.allowed },
+  },
+}));
+vi.mock('./data-consent', async (original) => {
+  const real = await original<typeof import('./data-consent')>();
+  return { ...real, hasDataConsent: async () => consent.allowed };
+});
+import { MUSIC_KEY } from './music-capture';
+import { MUSIC_RECEIPTS_KEY, listMusicReceipts, submitObservedListen } from './listenbrainz-delivery';
+import { LASTFM_RECEIPTS_KEY, listLastfmReceipts, sendLastfm } from './lastfm-delivery';
+
+const observed = { id: 'fixture-listen', videoId: 'abcdefghijk', title: 'Track', artist: 'Artist', listenedAt: 1700000000000, observedSeconds: 50, duration: 100 };
+const key = 'a'.repeat(32);
+const secret = 'b'.repeat(32);
+const session = { name: 'alice', key: 'c'.repeat(32) };
+const token = 'd'.repeat(32);
+
+function json(body: unknown, status = 200): Response { return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }); }
+function mockNetwork(options: {lost?: boolean; account?: string} = {}) {
+  return vi.fn(async (url: string | URL, init?: RequestInit) => {
+    const endpoint = new URL(url);
+    if (endpoint.pathname.endsWith('validate-token')) return json({valid:true,user_name:options.account ?? 'alice'});
+    if (endpoint.hostname === 'api.listenbrainz.org') {
+      expect(storage.get(MUSIC_RECEIPTS_KEY)).toEqual([expect.objectContaining({id:observed.id,outcome:'uncertain'})]);
+      expect(init?.method).toBe('POST');
+      expect(JSON.parse(String(init?.body)).payload[0].track_metadata).toEqual({artist_name:'Artist',track_name:'Track'});
+    } else {
+      expect(endpoint.hostname).toBe('ws.audioscrobbler.com');
+      expect(storage.get(LASTFM_RECEIPTS_KEY)).toEqual([expect.objectContaining({id:observed.id,outcome:'uncertain'})]);
+      expect(new URLSearchParams(String(init?.body)).get('timestamp')).toBe('1700000000');
+    }
+    if (options.lost) throw new Error('ack lost after dispatch');
+    return endpoint.hostname === 'api.listenbrainz.org' ? json({status:'ok'}) : json({scrobbles:{'@attr':{accepted:1,ignored:0},scrobble:{ignoredMessage:{code:'0'}}}});
+  });
+}
+beforeEach(() => {
+  storage.clear(); permission.allowed=true; consent.allowed=true; fail.claim=false;
+  storage.set(MUSIC_KEY,{version:1,sessions:{},listens:[observed]});
+  const chains=new Map<string,Promise<unknown>>();
+  vi.stubGlobal('navigator',{locks:{request: (name:string,run:()=>Promise<unknown>)=>{
+    const result=(chains.get(name)??Promise.resolve()).then(run);
+    chains.set(name,result.catch(()=>{}));
+    return result;
+  }}});
+});
+afterEach(()=>vi.unstubAllGlobals());
+describe('explicit music provider durable boundary',()=>{
+  it('serializes concurrent submissions and writes at most once for each provider',async()=>{
+    const network=mockNetwork();vi.stubGlobal('fetch',network);
+    const result=await Promise.allSettled([submitObservedListen(observed.id,'alice',token),submitObservedListen(observed.id,'alice',token)]);
+    expect(result.filter(row=>row.status==='fulfilled')).toHaveLength(1);
+    expect(network.mock.calls.filter(([url])=>String(url).includes('submit-listens'))).toHaveLength(1);
+    expect(await listMusicReceipts()).toEqual([expect.objectContaining({account:'alice',outcome:'accepted'})]);
+    expect(await sendLastfm(observed.id,key,secret,session)).toBe('accepted');
+    await expect(sendLastfm(observed.id,key,secret,session)).rejects.toThrow();
+    expect(network.mock.calls.filter(([url])=>String(url).includes('audioscrobbler'))).toHaveLength(1);
+    expect(await listLastfmReceipts()).toEqual([expect.objectContaining({account:'alice',outcome:'accepted'})]);
+    expect(JSON.stringify([...storage])).not.toContain(secret);
+    expect(JSON.stringify([...storage])).not.toContain(token);
+  });
+  it('retains uncertain outcomes after lost acknowledgements, with no replay',async()=>{
+    const network=mockNetwork({lost:true});vi.stubGlobal('fetch',network);
+    expect(await submitObservedListen(observed.id,'alice',token)).toBe('uncertain');
+    await expect(submitObservedListen(observed.id,'alice',token)).rejects.toThrow();
+    expect(await sendLastfm(observed.id,key,secret,session)).toBe('uncertain');
+    await expect(sendLastfm(observed.id,key,secret,session)).rejects.toThrow();
+    expect(await listMusicReceipts()).toEqual([expect.objectContaining({outcome:'uncertain'})]);
+    expect(await listLastfmReceipts()).toEqual([expect.objectContaining({outcome:'uncertain'})]);
+    expect(network.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(2);
+  });
+  it('never sends if the account differs, the claim fails or the cross-context lock is absent',async()=>{
+    const network=mockNetwork({account:'other'});vi.stubGlobal('fetch',network);
+    await expect(submitObservedListen(observed.id,'alice',token)).rejects.toThrow();
+    fail.claim=true;
+    await expect(sendLastfm(observed.id,key,secret,session)).rejects.toThrow();
+    vi.stubGlobal('navigator',{});
+    await expect(sendLastfm(observed.id,key,secret,session)).rejects.toThrow();
+    expect(network.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
+    expect(await listMusicReceipts()).toEqual([]);
+    expect(await listLastfmReceipts()).toEqual([]);
+  });
+});

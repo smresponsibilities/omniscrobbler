@@ -104,3 +104,30 @@ Do not rebuild the existing statistics, heatmaps, streaks, sync, receipts or per
 Use source-scoped fixtures and explicit permissions. Report PASS, FAIL, BLOCKED and NOT
 IMPLEMENTED separately, with exact SHA, browser/version, screenshots, sanitized network evidence
 and command outputs. No merge until the owner approves the evidence.
+
+## Additional R2/R4 and parity certification (latest extension branch)
+
+Read docs/R2_R4_PILOTS.md and docs/PLAYNITE_SESSIONS.md. These new implementations require
+specific local checks in addition to the original E4 checklist:
+
+- Custom reader: one visible chapter surface, explicit chapter selector, hidden/unfocused tab,
+  decimal chapter, wrong kind, rule removal, and zero ordinary provider mutations.
+- MangaDex watches: grant/deny/revoke API and data access; exact manga UUID and language; baseline,
+  higher chapter, duplicate translation, unavailable/future/external rows, 429 and removal during
+  a request. Check no reading completion is created.
+- Vimeo learning: select a public video, play in permitted top-level page, seek, pause, reload,
+  check timestamp resume and ensure selected video never enters ordinary provider delivery.
+- Live playlist preview: real registered API key, public playlist, multiple pages, quota error,
+  permissions and clearing. No API-derived metadata or key survives preview removal.
+- ListenBrainz and Last.fm: approved disposable accounts, user-entered credentials only; verify
+  exact account, qualified listen, request fields, one accepted receipt, 429/rejection, lost
+  response, concurrent options pages, and no second write. No live mutation without explicit
+  owner approval. Do not infer automatic delivery from these manual pilots.
+- Playnite 10: install generated script extension, enable, run and stop a test game, inspect
+  SDK duration and stopped timestamp, import twice, disable, check no further capture. Verify
+  local file size cap and uninstall. No support claim for Playnite 11 or non-Playnite processes.
+
+Remaining: automatic music delivery with persistent account consent and reconciliation,
+compliant durable live playlist import, general native capture and Playnite 11, other manga
+sources, chapter OS notifications, plus all earlier manual release gates. No new store claim
+until exact-head CI and real-service evidence are reviewed.

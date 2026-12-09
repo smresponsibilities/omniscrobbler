@@ -116,6 +116,6 @@ Custom reader wizard extends the existing exact-origin connector rules with mang
 
 MangaDex chapter discovery: explicit work/language subscriptions, bounded public feed polling, baseline and numeric chapter high-water, local unread indicators and links. Other chapter providers, OS alerts and live verification remain open.
 
-ListenBrainz now has explicit per-observed-listen submission, transient credentials and durable outcome receipts. Automatic music delivery, Last.fm authentication/submission and actual account acceptance remain open.
+ListenBrainz now has explicit per-observed-listen submission, transient credentials and durable outcome receipts. Last.fm also has a separate explicit submission pilot. Automatic music delivery and actual account acceptance remain open.
 
 Follow-up pilots now cover custom readers, MangaDex chapter watches, Vimeo learning, transient live YouTube playlist discovery, explicit ListenBrainz/Last.fm submissions and Playnite 10 event-file capture/import. They are bounded implementations, pending exact-head CI and real-provider/Windows certification; automatic music delivery, persistent API-derived course discovery and general native integration remain open.

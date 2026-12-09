@@ -140,7 +140,7 @@ this one builds on.
 Optional weekly/monthly activity digests use local history and require an explicit browser
 notifications grant. Digests use the previous complete UTC calendar period and skip empty periods.
 
-Learning and Journal are local pilots: explicit YouTube lesson selection, manual lessons, timestamp resume, self-reported work sessions, typed relationships and selective JSON/JSONL exports. No automatic playlist discovery, native music/game capture or new tracking destinations.
+Learning and Journal are local pilots: explicit YouTube lesson selection, manual lessons, timestamp resume, self-reported work sessions, typed relationships and selective JSON/JSONL exports. Additional opt-in playlist preview, local music capture, explicit music delivery and Playnite session import are separate pilots.
 
 Journal also imports extracted ListenBrainz monthly listening history JSONL files with preview, exact deduplication and separate deletion. Imported activity is not verified playback.
 
@@ -150,7 +150,7 @@ Playnite cumulative game-library snapshots can be imported with a preview and ex
 
 Optional Library reminder alerts use an explicitly saved local date, including dates chosen from an on-demand AniList lookup. The browser shows at most one count-only notification per chosen day, not background release discovery.
 
-Optional local YouTube Music pilot uses explicit site access, exact track identity and observed audible playback. It is disabled by default and never enters movie/anime delivery. No music destinations yet.
+Optional local YouTube Music pilot uses explicit site access, exact track identity and observed audible playback. It is disabled by default and never enters movie/anime delivery. ListenBrainz and Last.fm support separate explicit single-listen submission pilots; no automatic delivery.
 
 User-owned YouTube playlist videos CSV exports can populate a reviewable lesson link list without an API key. Local music history has an independent export and clear action.
 
