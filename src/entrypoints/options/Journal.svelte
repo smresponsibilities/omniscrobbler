@@ -9,6 +9,10 @@ import PdfBookmarks from './PdfBookmarks.svelte';
 import {
   addWork,
   addOccurrence,
+  saveEdition,
+  removeEdition,
+  EDITION_FORMATS,
+  type WorkEdition,
   linkWorks,
   deleteWork,
   journalExport,
@@ -33,6 +37,11 @@ let status = $state<WorkStatus>('planned');
 let date = $state(new Date().toISOString().slice(0, 10));
 let minutes = $state<number | undefined>(0);
 let completed = $state(false);
+let sessionEdition = $state('');
+let editionLabel = $state('');
+let editionIsbn = $state('');
+let editionFormat = $state<WorkEdition['format']>('print');
+let editEditionId = $state('');
 let target = $state('');
 let relation = $state<Relation>('related-to');
 let includeNotes = $state(false);
@@ -42,6 +51,25 @@ let error = $state('');
 let notice = $state('');
 let busy = $state(true);
 const work = $derived(data.works.find((item) => item.id === selected));
+const workEditions = $derived((data.editions ?? []).filter((item) => item.workId === selected));
+function resetEdition() {
+  editEditionId = '';
+  editionLabel = '';
+  editionIsbn = '';
+  editionFormat = 'print';
+}
+function editEdition(row: WorkEdition) {
+  editEditionId = row.id;
+  editionLabel = row.label;
+  editionIsbn = row.isbn ?? '';
+  editionFormat = row.format;
+}
+function submitEdition(event: SubmitEvent) {
+  event.preventDefault();
+  const fields = { workId: selected, label: editionLabel, isbn: editionIsbn, format: editionFormat };
+  const id = editEditionId || undefined;
+  void run((value) => saveEdition(value, fields, id), 'Edition saved locally.');
+}
 const visible = $derived(
   data.works.filter((item) => item.title.toLowerCase().includes(query.trim().toLowerCase())),
 );
@@ -85,7 +113,7 @@ function addSession(event: SubmitEvent) {
   if (minutes === undefined) return;
   const duration = minutes;
   void run(
-    (value) => addOccurrence(value, { workId: selected, date, minutes: duration, completed }),
+    (value) => addOccurrence(value, { workId: selected, date, minutes: duration, completed, ...(sessionEdition ? { editionId: sessionEdition } : {}) }),
     'Self-reported session added.',
   );
 }
@@ -150,7 +178,7 @@ function download(format: 'json' | 'jsonl') {
     <h2>Works</h2>
     <input type="search" aria-label="Search journal" bind:value={query} />
     <label class="field"
-      >Select work <select aria-label="Select work" bind:value={selected}>
+      >Select work <select aria-label="Select work" bind:value={selected} onchange={() => { sessionEdition = ''; resetEdition(); }}>
         {#each visible as item (item.id)}<option value={item.id}
             >{item.title} · {item.category}</option
           >{/each}
@@ -180,7 +208,22 @@ function download(format: 'json' | 'jsonl') {
         ></label
       >
       <p>{work.note}</p>
+      {#if work.category === 'book'}
+        <h2>Book editions</h2>
+        <p class="muted">Editions are separate identities under this work. ISBN checksums are validated, not verified against a catalog. Existing free-text edition labels stay unchanged.</p>
+        <form class="stack" onsubmit={submitEdition}>
+          <label class="field">Edition label <input required maxlength="200" bind:value={editionLabel} disabled={busy} /></label>
+          <label class="field">Format <select bind:value={editionFormat} disabled={busy}>{#each EDITION_FORMATS as format (format)}<option value={format}>{format}</option>{/each}</select></label>
+          <label class="field">ISBN-10 or ISBN-13 (optional) <input maxlength="32" bind:value={editionIsbn} disabled={busy} /></label>
+          <div class="split"><button class="primary" type="submit" disabled={busy}>{editEditionId ? 'Update edition' : 'Add edition'}</button><button type="button" onclick={resetEdition} disabled={busy}>New edition</button></div>
+        </form>
+        {#each workEditions as item (item.id)}
+          <p>{item.label} · {item.format}{item.isbn ? ' · ISBN ' + item.isbn : ''}</p>
+          <div class="split"><button disabled={busy} onclick={() => editEdition(item)}>Edit edition</button><button disabled={busy || data.occurrences.some((row) => row.editionId === item.id)} onclick={() => run((value) => removeEdition(value, item.id), 'Edition removed.')}>Remove edition</button></div>
+        {/each}
+      {/if}
       <form class="stack" onsubmit={addSession}>
+        {#if workEditions.length}<label class="field">Session edition <select bind:value={sessionEdition} disabled={busy}><option value="">Unspecified edition</option>{#each workEditions as item (item.id)}<option value={item.id}>{item.label}</option>{/each}</select></label>{/if}
         <label class="field">Session date <input type="date" bind:value={date} required /></label>
         <label class="field"
           >Reported minutes <input
@@ -200,7 +243,7 @@ function download(format: 'json' | 'jsonl') {
         .reverse() as row (row.id)}
         <div class="split">
           <span
-            >{row.date} · {row.minutes} min{row.completed ? ' · completed' : ''} · self-reported</span
+            >{row.date} · {row.minutes} min{row.completed ? ' · completed' : ''} · self-reported{row.editionId ? ' · ' + (workEditions.find((item) => item.id === row.editionId)?.label ?? 'edition') : ''}</span
           ><button
             class="ghost"
             disabled={busy}

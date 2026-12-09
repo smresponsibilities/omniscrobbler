@@ -129,3 +129,5 @@ Temporary automatic ListenBrainz/Last.fm delivery sessions implemented with futu
 R3 pilot: exact-page custom podcast/audiobook-part HTML audio and article surface observations, foreground evidence, isolated store, no whole-book or reading-completion claim, independent export/deletion. Native podcast GUID/ISBN mapping, PDF page evidence, broader sites and live certification remain open.
 
 Manual PDF page bookmarks implemented as separate self-reported local records with stable IDs, edition and page bounds. Automatic native PDF viewer evidence remains unimplemented; no file access or page-content extraction is claimed.
+
+R1 identity slice: Journal books now have explicit work-to-edition identities, ISBN checksum normalization, duplicate ISBN conflict rejection, stable session references and edition-aware JSON/JSONL export. Legacy records are unchanged. Canonical reconciliation of captured Library projections and provider edition lookup remain separate.

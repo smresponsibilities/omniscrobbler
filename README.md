@@ -179,3 +179,5 @@ Optional temporary music delivery sessions send only newly qualified observed li
 Optional R3 long-form connectors are explicitly configured for an exact query-free page. Local podcast/audiobook-part playback intervals and article viewport dwell/position are stored separately from ordinary media history. No page body text, audio content, URL tokens or provider delivery. Remove the rule to stop capture; observations have independent deletion and export.
 
 Manual PDF bookmarks keep a user-entered title, edition, page and total pages locally with an independent identity. They do not inspect, upload, open or retain documents or file paths, and never infer reading completion.
+
+Journal books support separately identified local editions with optional checksum-validated ISBN-10/13, normalized to ISBN-13, and explicit session-to-edition links. Legacy free-text labels are preserved. No automatic title merging, remote ISBN lookup, provider mutation or inferred completion.

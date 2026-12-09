@@ -1,4 +1,5 @@
 import { get, update } from './storage';
+import { canonicalIsbn } from './isbn';
 
 export const JOURNAL_KEY = 'journal:v1';
 export const CATEGORIES = [
@@ -33,9 +34,17 @@ export interface Work {
   status: WorkStatus;
   note: string;
 }
+export interface WorkEdition {
+  id: string;
+  workId: string;
+  label: string;
+  format: 'print' | 'ebook' | 'audiobook' | 'pdf' | 'other';
+  isbn?: string;
+}
 export interface ManualOccurrence {
   id: string;
   workId: string;
+  editionId?: string;
   date: string;
   minutes: number;
   completed: boolean;
@@ -52,6 +61,8 @@ export interface Journal {
   works: Work[];
   occurrences: ManualOccurrence[];
   edges: Edge[];
+  /** Additive v1 field; legacy free-text editions remain untouched. */
+  editions?: WorkEdition[];
 }
 
 export function journal(raw: unknown): Journal {
@@ -66,6 +77,7 @@ export function journal(raw: unknown): Journal {
   ) {
     throw new Error('Unsupported journal data; existing data preserved.');
   }
+  validateEditions(value);
   return value;
 }
 
@@ -92,6 +104,7 @@ export function addOccurrence(
   const date = new Date(input.date + 'T00:00:00Z');
   if (
     !data.works.some((work) => work.id === input.workId) ||
+    (input.editionId !== undefined && !(data.editions ?? []).some((edition) => edition.id === input.editionId && edition.workId === input.workId)) ||
     !/^\d{4}-\d{2}-\d{2}$/.test(input.date) ||
     !Number.isFinite(date.getTime()) ||
     date.toISOString().slice(0, 10) !== input.date ||
@@ -129,6 +142,7 @@ export function deleteWork(data: Journal, id: string): Journal {
   return {
     ...data,
     works: data.works.filter((work) => work.id !== id),
+    ...(data.editions ? { editions: data.editions.filter((edition) => edition.workId !== id) } : {}),
     occurrences: data.occurrences.filter((row) => row.workId !== id),
     edges: data.edges.filter((edge) => edge.from !== id && edge.to !== id),
   };
@@ -140,6 +154,7 @@ export function journalExport(data: Journal, includeActivity = false, includeNot
     provenance: 'manual-local-journal',
     works: data.works.map(({ note, ...work }) => (includeNotes ? { ...work, note } : work)),
     edges: data.edges,
+    ...(data.editions ? { editions: data.editions } : {}),
     ...(includeActivity ? { occurrences: data.occurrences } : {}),
   };
 }
@@ -150,6 +165,7 @@ export function journalJsonl(data: Journal, includeActivity = false, includeNote
     [
       JSON.stringify({ type: 'manifest', version: 1, provenance: exported.provenance }),
       ...exported.works.map((work) => JSON.stringify({ type: 'work', ...work })),
+      ...(exported.editions ?? []).map((edition) => JSON.stringify({ type: 'edition', ...edition })),
       ...exported.edges.map((edge) => JSON.stringify({ type: 'relationship', ...edge })),
       ...(exported.occurrences ?? []).map((row) => JSON.stringify({ type: 'occurrence', ...row })),
     ].join('\n') + '\n'
@@ -166,4 +182,55 @@ export async function changeJournal(edit: (data: Journal) => Journal): Promise<v
       throw new Error('Journal storage limit reached; export and delete old records.');
     return next;
   });
+}
+
+export const EDITION_FORMATS = ['print', 'ebook', 'audiobook', 'pdf', 'other'] as const;
+
+function validateEditions(data: Journal): void {
+  if (data.editions !== undefined) {
+    if (!Array.isArray(data.editions) || data.editions.length > 1000)
+      throw new Error('Invalid edition data.');
+    const ids = new Set<string>();
+    const isbns = new Set<string>();
+    for (const edition of data.editions) {
+      if (!edition || typeof edition.id !== 'string' || !edition.id || ids.has(edition.id) ||
+        !data.works.some((work) => work.id === edition.workId && work.category === 'book') ||
+        typeof edition.label !== 'string' || !edition.label.trim() || edition.label.length > 200 ||
+        !EDITION_FORMATS.includes(edition.format) ||
+        (edition.isbn !== undefined && (typeof edition.isbn !== 'string' || canonicalIsbn(edition.isbn) !== edition.isbn || isbns.has(edition.isbn))))
+        throw new Error('Invalid or conflicting edition data.');
+      ids.add(edition.id);
+      if (edition.isbn) isbns.add(edition.isbn);
+    }
+  }
+  if (data.occurrences.some((row) => row.editionId !== undefined &&
+      !(data.editions ?? []).some((edition) => edition.id === row.editionId && edition.workId === row.workId)))
+    throw new Error('Invalid session edition reference.');
+}
+
+export function saveEdition(
+  data: Journal,
+  input: Omit<WorkEdition, 'id' | 'isbn'> & { isbn?: string },
+  id?: string,
+): Journal {
+  validateEditions(data);
+  const rows = data.editions ?? [];
+  const previous = id ? rows.find((row) => row.id === id) : undefined;
+  if (id && (!previous || previous.workId !== input.workId)) throw new Error('Edition no longer exists or belongs to another work.');
+  const isbn = input.isbn?.trim() ? canonicalIsbn(input.isbn) : undefined;
+  if (input.isbn?.trim() && !isbn) throw new Error('Invalid ISBN checksum or format.');
+  const row: WorkEdition = { id: id ?? crypto.randomUUID(), workId: input.workId, label: input.label.trim(), format: input.format, ...(isbn ? { isbn } : {}) };
+  // Once a session references an edition, its format and ISBN cannot be repurposed.
+  if (previous && data.occurrences.some((item) => item.editionId === previous.id) &&
+      (previous.isbn !== row.isbn || previous.format !== row.format))
+    throw new Error('Existing sessions reference this edition. Create a separate edition instead.');
+  const next = { ...data, editions: [...rows.filter((item) => item.id !== row.id), row] };
+  validateEditions(next);
+  return next;
+}
+
+export function removeEdition(data: Journal, id: string): Journal {
+  if (data.occurrences.some((row) => row.editionId === id))
+    throw new Error('Remove or keep the associated sessions before deleting this edition.');
+  return { ...data, editions: (data.editions ?? []).filter((row) => row.id !== id) };
 }
