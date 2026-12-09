@@ -44,3 +44,5 @@ ListenBrainz explicit single-listen submission follows https://listenbrainz.read
 Last.fm explicit submit pilot follows desktop authorization and track.scrobble (https://www.last.fm/api/desktopauth and https://www.last.fm/api/show/track.scrobble). Requires registered app credentials; protocol MD5 signing has standard-vector tests. Only explicit accepted/ignored response is settled; uncertainty is not replayed. Real provider testing and approved app registration remain required.
 
 Live public playlist discovery uses playlistItems.list (https://developers.google.com/youtube/data/reference/rest/v3/playlistItems/list), transient credentials, max five pages, and no persistent API-derived course metadata. Durable course import remains user-owned CSV or curated links. See https://developers.google.com/youtube/terms/developer-policies for retention and other requirements; live API compliance review is still required.
+
+Native game-session pilot: tools/playnite-session-capture.psm1 and PLAYNITE_SESSIONS.md implement opt-in Playnite 10 event capture and manual browser import. Actual Windows SDK execution, Playnite 11, and general native capture remain open.
