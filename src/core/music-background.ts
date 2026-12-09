@@ -160,9 +160,11 @@ export async function stopBackgroundMusic(provider: MusicProvider): Promise<void
   });
 }
 export async function revokeBackgroundMusic() {
-  for (const provider of ['listenbrainz', 'lastfm'] as const) {
-    await stopBackgroundMusic(provider).catch(() => {});
-  }
+  await Promise.all(
+    (['listenbrainz', 'lastfm'] as const).map((provider) =>
+      stopBackgroundMusic(provider).catch(() => {}),
+    ),
+  );
 }
 export async function backgroundMusicStatus(provider: MusicProvider) {
   const session = await read(provider);
@@ -214,8 +216,8 @@ async function tick(provider: MusicProvider) {
         if (
           at < pending.last ||
           at - pending.started >= MAX_AGE ||
-          (await stopping(provider)) ||
-          !(await allowed(provider))
+          !(await allowed(provider)) ||
+          (await stopping(provider))
         )
           throw new Error('Background music authorization ended.');
       };

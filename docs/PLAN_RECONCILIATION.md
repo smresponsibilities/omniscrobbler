@@ -149,3 +149,9 @@ Optional YouTube playlist discovery cache stores one public playlist ID and up t
 Opt-in web PDF page observation supports an exact permitted query-free viewer page and a user-selected container with complete numbered page elements. Only current page number, total, title, URL and bounded foreground observation time are stored locally, not document contents or reading completion. Independent deletion; no provider delivery or native browser PDF viewer support.
 
 Native media observation pilot: explicit single-app Windows GSMTC and Linux MPRIS source-only recorders, bounded local JSONL, preview/deduplicated import and independent deletion. No automatic provider writes or completion inference. Actual OS runtime and standalone desktop certification remain open; see docs/NATIVE_MEDIA_PILOT.md.
+
+## Background music authorization follow-up
+
+The formatting-only recovery applied all 30 CI-produced patches and verified the resulting blob hash prefixes. The subsequent AniList missing-acknowledgement guard reached 2,140 passing tests across 144 files, with zero Svelte errors or warnings in main CI at `63817020`. Later commits require their own certification.
+
+Background music authorization now rechecks capture, source and destination host permissions and tracker consent, including before provider dispatch; permission removal conservatively revokes both destinations. A browser-session stop marker prevents a queued delivery from proceeding once its dispatch guard sees revocation. An already dispatched request cannot be recalled. The mocked lifecycle tests cover competing starts, permission loss, expiry, interrupted claims, stop before dispatch and account changes. They are not native-browser worker termination or credential isolation certification. Manual/open-view/background ownership across separate options pages, provider account acceptance, and actual alarm/permission events remain independent gates.
