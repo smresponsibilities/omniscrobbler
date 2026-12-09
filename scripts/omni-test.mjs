@@ -129,7 +129,11 @@ function doctor(target, profile) {
   if (Number(process.versions.node.split('.')[0]) !== 24) blockers.push('Use Node 24 (CI parity).');
   if (pnpm !== '10.6.5') blockers.push('Install pnpm 10.6.5.');
   if (!existsSync(join(root, 'node_modules'))) blockers.push('Run pnpm install --frozen-lockfile.');
-  if (memory < 1.25) blockers.push('Free at least 1.25 GiB RAM before a build or browser test.');
+  if (memory < 1.25) {
+    if (process.env.GITHUB_ACTIONS === 'true' && platform() === 'darwin' && gib(totalmem()) >= 6)
+      warnings.push('Hosted macOS free memory excludes reclaimable cache; build remains a hard gate.');
+    else blockers.push('Free at least 1.25 GiB RAM before a build or browser test.');
+  }
   if (freeDisk < 2) blockers.push('Free at least 2 GiB disk space.');
   if (present(join(lab, 'build.lock')))
     blockers.push('Another lab build or stale lab lock exists.');
@@ -402,11 +406,9 @@ function runBrowser(target, expected, suite) {
       exitCode: result.status,
       status: result.status === 0 && !result.error ? 'PASS' : 'FAIL',
     };
-    writeFileSync(
-      join(directory, 'result.json'),
-      JSON.stringify(report, null, 2) + '\n',
-      { flag: 'wx' },
-    );
+    writeFileSync(join(directory, 'result.json'), JSON.stringify(report, null, 2) + '\n', {
+      flag: 'wx',
+    });
     console.log(JSON.stringify(report, null, 2));
     if (report.status !== 'PASS') process.exitCode = 1;
   } finally {

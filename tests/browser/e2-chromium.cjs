@@ -162,19 +162,22 @@ async function diagnose(app, fixture) {
 async function verifyServedBuild(page) {
   if (!process.env.E2_BUILD_STAMP) return;
   const stamp = JSON.parse(await fs.readFile(process.env.E2_BUILD_STAMP, 'utf8'));
-  const proof = await page.evaluate(async (paths) => {
-    const files = [];
-    for (const name of paths) {
-      const response = await fetch(chrome.runtime.getURL(name), { cache: 'no-store' });
-      if (!response.ok) throw new Error('Cannot read installed extension asset: ' + name);
-      const bytes = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());
-      files.push([
-        name,
-        Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join(''),
-      ]);
-    }
-    return { version: chrome.runtime.getManifest().version, files };
-  }, stamp.files.map(([name]) => name));
+  const proof = await page.evaluate(
+    async (paths) => {
+      const files = [];
+      for (const name of paths) {
+        const response = await fetch(chrome.runtime.getURL(name), { cache: 'no-store' });
+        if (!response.ok) throw new Error('Cannot read installed extension asset: ' + name);
+        const bytes = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());
+        files.push([
+          name,
+          Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join(''),
+        ]);
+      }
+      return { version: chrome.runtime.getManifest().version, files };
+    },
+    stamp.files.map(([name]) => name),
+  );
   assert.equal(proof.version, stamp.version);
   assert.deepEqual(proof.files, stamp.files);
   const digest = createHash('sha256').update(JSON.stringify(proof.files)).digest('hex');
@@ -293,8 +296,10 @@ async function readerSpaJourney() {
     if (process.env.E2_EVIDENCE_DIR) {
       await reader.screenshot({ path: path.join(process.env.E2_EVIDENCE_DIR, 'reader.png') });
       await settings.goto(app.url + '/options.html#history');
+      const unfinished = settings.getByText(/Continue watching and reading/);
+      await unfinished.click();
       await settings.getByText('Haru no Umebi - Oneshot', { exact: true }).first().waitFor();
-      await settings.screenshot({ path: path.join(process.env.E2_EVIDENCE_DIR, 'journal.png') });
+      await settings.screenshot({ path: path.join(process.env.E2_EVIDENCE_DIR, 'history.png') });
     }
     console.log('PASS CHROMIUM MangaDex synthetic SPA oneshot start and stable checkpoint');
   } catch (error) {

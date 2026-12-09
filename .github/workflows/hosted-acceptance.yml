@@ -55,7 +55,8 @@ jobs:
           else
             node "$RUNNER_TEMP/omni-playwright/node_modules/playwright/cli.js" install chromium
           fi
-      - name: Run isolated installed-extension reader journey
+      - name: Run isolated installed-extension reader journey (Linux grant setup)
+        if: runner.os == 'Linux'
         run: |
           export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
           pnpm lab browser chrome --suite manga-spa --expected "$(git rev-parse HEAD)"
