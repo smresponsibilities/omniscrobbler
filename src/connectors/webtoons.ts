@@ -47,6 +47,15 @@ export function readWebtoonsState(
 
   const state = readReadingState(doc, url, now, scroll);
   if (!state) return null;
+  // Ambiguous or invalid explicit IDs must not degrade to title-based capture.
+  for (const key of ['title_no', 'episode_no']) {
+    const values = page.searchParams.getAll(key);
+    if (
+      values.length > 1 ||
+      (values.length === 1 && (!/^\d{1,20}$/.test(values[0]!) || /^0+$/.test(values[0]!)))
+    )
+      return null;
+  }
   const episode = page.searchParams.get('episode_no');
   const slug = page.pathname.split('/').filter(Boolean).at(-2) ?? '';
   const chapter = episode ?? /(?:^|-)ep-(\d+)$/.exec(slug)?.[1];

@@ -45,7 +45,7 @@ export function readMangaDexState(
   const title = chapter ? `${series} - Chapter ${number}` : `${series} - ${position}`;
   // Paged mode may fit entirely in the viewport even on the first page.
   const pageText = doc.querySelector('.md--reader-header .reader--meta.page')?.textContent ?? '';
-  const pages = /(?:Pg\.?|Page)\s*(\d+)\s*\/\s*(\d+)/i.exec(pageText);
+  const pages = /^\s*(?:Pg\.?|Page)\s*(\d+)\s*\/\s*(\d+)\s*$/i.exec(pageText);
   if (pageText.trim() && !pages) return null;
   if (pages) {
     const current = Number(pages[1]);

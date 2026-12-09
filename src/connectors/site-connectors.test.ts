@@ -212,6 +212,22 @@ describe('mangadex connector', () => {
     expect(readMangaDexState(doc, chapterUrl, 1000, 0)).toBeNull();
   });
 
+  it.each([
+    'Pg. 1 / 2.5',
+    'Pg. 1 / 2x',
+    'Pg. 1 / 2 / 3',
+    'loading Pg. 1 / 2',
+    'Pg. 1 / 2 pending',
+    'Pg. 0 / 2',
+    'Pg. 3 / 2',
+  ])('rejects a malformed or impossible counter (%s)', (counter) => {
+    const { document } = parseHTML(
+      '<div class="md--reader-header"><a class="reader--header-manga">Example</a><div class="reader--meta chapter">Ch. 1</div><div class="reader--meta page"></div></div><div class="md--reader-pages"><div class="md--page"><img src="page.png"></div></div>',
+    );
+    document.querySelector('.reader--meta.page')!.textContent = counter;
+    expect(readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 1)).toBeNull();
+  });
+
   it('rejects chapter-looking titles without reader images', () => {
     const { document } = parseHTML('<title>Chapter 35 - MangaDex</title><h1>Loading</h1>');
     expect(readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 1)).toBeNull();
@@ -291,6 +307,27 @@ describe('webtoons connector', () => {
     expect(
       readWebtoonsState(doc, 'https://www.webtoons.com/en/fantasy/2024/ep-12/viewer', 1000),
     ).toMatchObject({ chapter: 12 });
+  });
+
+  it.each([
+    'title_no=1&episode_no=2&episode_no=3',
+    'title_no=1&title_no=1&episode_no=2',
+    'title_no=0&episode_no=2',
+    'title_no=1&episode_no=0',
+    'title_no=1&episode_no=',
+    'title_no=1&episode_no=2.5',
+    'title_no=1&episode_no=2e1',
+    'title_no=1&episode_no=100000000000000000000',
+  ])('rejects ambiguous or invalid explicit IDs (%s)', (query) => {
+    const { doc } = loadFixture('webtoons-chapter.html');
+    const url = 'https://www.webtoons.com/en/fantasy/series/ep-2/viewer?' + query;
+    expect(readWebtoonsState(doc, url, 1000, 1)).toBeNull();
+  });
+
+  it('accepts unambiguous leading-zero ID aliases', () => {
+    const { doc } = loadFixture('webtoons-chapter.html');
+    const url = 'https://www.webtoons.com/en/fantasy/series/ep-2/viewer?title_no=001&episode_no=002';
+    expect(readWebtoonsState(doc, url, 1000, 0.5)).toMatchObject({ chapter: 2, progress: 0.5 });
   });
 
   it('declares the real viewer patterns, including www and m subdomains', () => {
