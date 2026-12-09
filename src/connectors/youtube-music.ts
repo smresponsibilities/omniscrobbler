@@ -8,7 +8,7 @@ export function readYouTubeMusic(doc: Document, url: string, now: number, metada
   const title = doc.querySelector('ytmusic-player-bar .title, ytmusic-track-info .ytmusicTrackInfoTitle')?.textContent?.trim();
   const artist = metadata.artist.trim();
   if (!title || !artist || title !== metadata.title.trim()) return null;
-  const players = [...doc.querySelectorAll('video, audio')].filter((player) =>
+  const players = [...doc.querySelectorAll<HTMLMediaElement>('video, audio')].filter((player) =>
     Number.isFinite(player.duration) && player.duration > 30 && player.readyState >= 3);
   const active = players.filter((player) => !player.paused && !player.seeking && !player.ended);
   if (active.length > 1 || (!active.length && players.length !== 1)) return null;
