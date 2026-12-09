@@ -48,7 +48,13 @@ export function saveBookmark(
   now = Date.now(),
 ): PdfBookmark[] {
   if (id && !rows.some((row) => row.id === id)) throw new Error('Bookmark no longer exists.');
-  const row = { ...fields, title: fields.title.trim(), edition: fields.edition.trim(), id: id ?? crypto.randomUUID(), updatedAt: now };
+  const row = {
+    ...fields,
+    title: fields.title.trim(),
+    edition: fields.edition.trim(),
+    id: id ?? crypto.randomUUID(),
+    updatedAt: now,
+  };
   if (!validPdfBookmark(row)) throw new Error('Enter a title and a page within the document.');
   const next = [row, ...rows.filter((item) => item.id !== row.id)];
   if (next.length > 500) throw new Error('At most 500 PDF bookmarks.');
@@ -59,7 +65,10 @@ export async function listPdfBookmarks(): Promise<PdfBookmark[]> {
   return read(await get(PDF_BOOKMARK_KEY));
 }
 
-export async function changePdfBookmark(fields: Omit<PdfBookmark, 'id' | 'updatedAt'>, id?: string): Promise<void> {
+export async function changePdfBookmark(
+  fields: Omit<PdfBookmark, 'id' | 'updatedAt'>,
+  id?: string,
+): Promise<void> {
   await update(PDF_BOOKMARK_KEY, (raw) => saveBookmark(read(raw), fields, id));
 }
 
