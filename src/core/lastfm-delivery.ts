@@ -219,6 +219,7 @@ export async function sendLastfm(
   secret: string,
   session: LastfmSession,
   signal?: AbortSignal,
+  beforeDispatch?: () => Promise<void>,
 ): Promise<ListenReceipt['outcome']> {
   if (typeof navigator === 'undefined' || !navigator.locks?.request)
     throw new Error('Cross-context submission lock unavailable.');
@@ -230,6 +231,7 @@ export async function sendLastfm(
     const form = scrobbleForm(row, apiKey, secret, session);
     await access();
     signal?.throwIfAborted();
+    await beforeDispatch?.();
     await update(LASTFM_RECEIPTS_KEY, (raw) => {
       const receipts = receiptRows(raw);
       if (receipts.some((item) => item.id === id) || receipts.length >= 5000)
@@ -240,6 +242,7 @@ export async function sendLastfm(
     try {
       await access();
       signal?.throwIfAborted();
+      await beforeDispatch?.();
       const { response, body } = await consentFetch('tracker').json(ROOT, {
         method: 'POST',
         signal,

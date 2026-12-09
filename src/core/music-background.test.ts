@@ -22,6 +22,21 @@ describe('restart-safe temporary background music', () => {
       ),
     ).toEqual({ stop: false, row: row('later', 1200) });
   });
+  it('paces overlapping alarm ticks and rejects non-integer timestamps', () => {
+    const active = { ...session, attempts: 1, last: 2000 };
+    const rows = [row('fractional', 1001.5), row('valid', 1500)];
+    expect(nextBackgroundListen(active, rows, [], 16999)).toEqual({
+      stop: false,
+      row: undefined,
+    });
+    expect(nextBackgroundListen(active, rows, [], 17000)).toEqual({
+      stop: false,
+      row: row('valid', 1500),
+    });
+    expect(nextBackgroundListen({ ...active, attempts: 100 }, rows, [], 17000)).toEqual({
+      stop: true,
+    });
+  });
   it('stops on interrupted claim, uncertain receipt, clock reversal, expiry or backlog', () => {
     expect(nextBackgroundListen({ ...session, pending: 'op' }, [], [], 2000)).toEqual({
       stop: true,

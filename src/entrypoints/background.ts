@@ -3,7 +3,7 @@ import { deliverDigest } from '../core/digest';
 import { deliverLibraryReminders } from '../core/library-reminders';
 import { tickAiringWatches } from '../core/airing-watch';
 import { tickChapterWatches } from '../core/chapter-watch';
-import { tickBackgroundMusic } from '../core/music-background';
+import { revokeBackgroundMusic, tickBackgroundMusic } from '../core/music-background';
 import { expirePlaylistCache } from '../core/playlist-cache';
 import { musicOrigin, musicSample } from '../core/music-observation';
 import {
@@ -116,7 +116,18 @@ export default defineBackground(() => {
   void reconcileSiteRegistrations()
     .then(() => logRegisteredSites())
     .catch(() => {});
-  browser.permissions.onRemoved?.addListener(() => reconcileSiteRegistrations().catch(() => {}));
+  browser.permissions.onRemoved?.addListener(() => {
+    void reconcileSiteRegistrations().catch(() => {});
+    void revokeBackgroundMusic();
+  });
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (
+      area === 'local' &&
+      changes.settings?.oldValue?.musicCapture === true &&
+      changes.settings?.newValue?.musicCapture !== true
+    )
+      void revokeBackgroundMusic();
+  });
   browser.runtime.onInstalled?.addListener(() => {
     purgeLegacyFeed();
     void reconcileSiteRegistrations();

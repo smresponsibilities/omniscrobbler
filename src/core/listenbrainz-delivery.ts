@@ -111,6 +111,7 @@ export async function submitObservedListen(
   expectedAccount: string,
   token: string,
   signal?: AbortSignal,
+  beforeDispatch?: () => Promise<void>,
 ): Promise<ListenReceipt['outcome']> {
   if (typeof navigator === 'undefined' || !navigator.locks?.request)
     throw new Error('Cross-context submission lock unavailable.');
@@ -125,6 +126,7 @@ export async function submitObservedListen(
     await access();
     // Reserve before dispatch. If the worker/page dies, the durable uncertain marker survives.
     signal?.throwIfAborted();
+    await beforeDispatch?.();
     await update(MUSIC_RECEIPTS_KEY, (raw) => {
       const receipts = receiptRows(raw);
       if (receipts.some((item) => item.id === id))
@@ -138,6 +140,7 @@ export async function submitObservedListen(
     try {
       await access();
       signal?.throwIfAborted();
+      await beforeDispatch?.();
       const { response, body } = await consentFetch('tracker').json(ROOT + 'submit-listens', {
         method: 'POST',
         signal,

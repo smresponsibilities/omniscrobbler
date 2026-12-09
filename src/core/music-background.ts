@@ -1,13 +1,15 @@
 import { browser } from 'wxt/browser';
 import { get, withStorageLock } from './storage';
+import { hasDataConsent } from './data-consent';
 import { listObservedListens } from './music-capture';
 import {
+  LISTENBRAINZ_ORIGIN,
   listMusicReceipts,
   submitObservedListen,
   validateListenBrainz,
   type ListenReceipt,
 } from './listenbrainz-delivery';
-import { listLastfmReceipts, sendLastfm, type LastfmSession } from './lastfm-delivery';
+import { LASTFM_ORIGIN, listLastfmReceipts, sendLastfm, type LastfmSession } from './lastfm-delivery';
 import type { ObservedListen } from './music-observation';
 
 export type MusicProvider = 'listenbrainz' | 'lastfm';
@@ -22,6 +24,7 @@ type Session = MusicAuthorization & {
 };
 export const BACKGROUND_MUSIC_KEY = 'background-music-session:v1';
 const MAX_AGE = 8 * 3600000;
+const MIN_GAP = 15000;
 interface SessionStorage {
   get(key: string): Promise<Record<string, unknown>>;
   set(values: Record<string, unknown>): Promise<void>;
@@ -41,6 +44,36 @@ function area(): SessionStorage {
 function key(provider: MusicProvider) {
   return BACKGROUND_MUSIC_KEY + ':' + provider;
 }
+function stopKey(provider: MusicProvider) {
+  return key(provider) + ':stop';
+}
+async function stopping(provider: MusicProvider): Promise<boolean> {
+  return (await area().get(stopKey(provider)))[stopKey(provider)] === true;
+}
+async function allowed(provider: MusicProvider): Promise<boolean> {
+  const origin = provider === 'listenbrainz' ? LISTENBRAINZ_ORIGIN : LASTFM_ORIGIN;
+  return (
+    (await get('settings'))?.musicCapture === true &&
+    (await browser.permissions.contains({ origins: ['https://music.youtube.com/*', origin] })) &&
+    (await hasDataConsent('tracker'))
+  );
+}
+function validAuthorization(auth: MusicAuthorization): boolean {
+  if (typeof auth.account !== 'string' || !auth.account.trim() || auth.account.length > 200)
+    return false;
+  if (auth.provider === 'listenbrainz')
+    return typeof auth.token === 'string' && /^[A-Za-z0-9_-]{16,256}$/.test(auth.token);
+  return (
+    auth.provider === 'lastfm' &&
+    auth.session?.name === auth.account &&
+    typeof auth.apiKey === 'string' &&
+    /^[a-f0-9]{32}$/i.test(auth.apiKey) &&
+    typeof auth.secret === 'string' &&
+    /^[a-f0-9]{32}$/i.test(auth.secret) &&
+    typeof auth.session.key === 'string' &&
+    /^[A-Za-z0-9_-]{16,128}$/.test(auth.session.key)
+  );
+}
 async function read(provider: MusicProvider): Promise<Session | undefined> {
   const raw = (await area().get(key(provider)))[key(provider)];
   if (raw === undefined) return undefined;
@@ -48,10 +81,11 @@ async function read(provider: MusicProvider): Promise<Session | undefined> {
   if (
     !value ||
     value.provider !== provider ||
-    typeof value.account !== 'string' ||
-    !value.account.trim() ||
+    !validAuthorization(value) ||
     !Number.isSafeInteger(value.started) ||
+    value.started < 0 ||
     !Number.isSafeInteger(value.last) ||
+    value.last < value.started ||
     !Number.isSafeInteger(value.attempts) ||
     value.attempts < 0 ||
     value.attempts > 100 ||
@@ -84,10 +118,16 @@ export function nextBackgroundListen(
   const delivered = new Set(receipts.map((row) => row.id));
   const pending = rows
     .filter(
-      (row) => row.listenedAt > session.started && row.listenedAt <= now && !delivered.has(row.id),
+      (row) =>
+        Number.isSafeInteger(row.listenedAt) &&
+        row.listenedAt > session.started &&
+        row.listenedAt <= now &&
+        !delivered.has(row.id),
     )
     .sort((a, b) => a.listenedAt - b.listenedAt || a.id.localeCompare(b.id));
   if (pending.length > 10) return { stop: true as const };
+  if (session.attempts > 0 && now - session.last < MIN_GAP)
+    return { stop: false as const, row: undefined };
   return { stop: false as const, row: pending[0] };
 }
 export async function startBackgroundMusic(auth: MusicAuthorization): Promise<void> {
@@ -95,30 +135,34 @@ export async function startBackgroundMusic(auth: MusicAuthorization): Promise<vo
     const storage = area();
     // Session storage defaults to trusted extension contexts. Never broaden it.
     await storage.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
-    if ((await get('settings'))?.musicCapture !== true)
-      throw new Error('Enable local music capture first.');
-    if (await read(auth.provider)) throw new Error('Stop the existing authorization first.');
+    if (!validAuthorization(auth)) throw new Error('Invalid music authorization.');
+    if (!(await allowed(auth.provider))) throw new Error('Music permissions required.');
+    if ((await stopping(auth.provider)) || (await read(auth.provider)))
+      throw new Error('Stop the existing authorization first.');
     if (
       auth.provider === 'listenbrainz' &&
       (await validateListenBrainz(auth.token)) !== auth.account
     )
       throw new Error('Account changed.');
-    if (
-      auth.provider === 'lastfm' &&
-      (auth.session.name !== auth.account ||
-        !/^[a-f0-9]{32}$/i.test(auth.apiKey) ||
-        !/^[a-f0-9]{32}$/i.test(auth.secret) ||
-        !/^[A-Za-z0-9_-]{16,128}$/.test(auth.session.key))
-    )
-      throw new Error('Invalid Last.fm authorization.');
+    if ((await stopping(auth.provider)) || !(await allowed(auth.provider)))
+      throw new Error('Music authorization revoked.');
     const now = Date.now();
     await storage.set({ [key(auth.provider)]: { ...auth, started: now, last: now, attempts: 0 } });
   });
 }
 export async function stopBackgroundMusic(provider: MusicProvider): Promise<void> {
+  const storage = area();
+  // Publish the stop request before waiting on a tick that may hold the delivery lock.
+  await storage.set({ [stopKey(provider)]: true });
   await withStorageLock('background-music:' + provider, async () => {
-    await area().remove(key(provider));
+    await storage.remove(key(provider));
+    await storage.remove(stopKey(provider));
   });
+}
+export async function revokeBackgroundMusic() {
+  for (const provider of ['listenbrainz', 'lastfm'] as const) {
+    await stopBackgroundMusic(provider).catch(() => {});
+  }
 }
 export async function backgroundMusicStatus(provider: MusicProvider) {
   const session = await read(provider);
@@ -133,11 +177,16 @@ export async function backgroundMusicStatus(provider: MusicProvider) {
 async function tick(provider: MusicProvider) {
   await withStorageLock('background-music:' + provider, async () => {
     const storage = area();
-    const session = await read(provider);
-    if (!session) return;
     const clear = () => storage.remove(key(provider));
     try {
-      if ((await get('settings'))?.musicCapture !== true) {
+      if (await stopping(provider)) {
+        await clear();
+        await storage.remove(stopKey(provider));
+        return;
+      }
+      const session = await read(provider);
+      if (!session) return;
+      if (!(await allowed(provider))) {
         await clear();
         return;
       }
@@ -160,15 +209,35 @@ async function tick(provider: MusicProvider) {
         pending: plan.row.id,
       };
       await storage.set({ [key(provider)]: pending });
-      if ((await get('settings'))?.musicCapture !== true) {
-        await clear();
-        return;
-      }
+      const beforeDispatch = async () => {
+        const at = Date.now();
+        if (
+          at < pending.last ||
+          at - pending.started >= MAX_AGE ||
+          (await stopping(provider)) ||
+          !(await allowed(provider))
+        )
+          throw new Error('Background music authorization ended.');
+      };
+      await beforeDispatch();
       const outcome =
         session.provider === 'listenbrainz'
-          ? await submitObservedListen(plan.row.id, session.account, session.token)
-          : await sendLastfm(plan.row.id, session.apiKey, session.secret, session.session);
-      if (outcome !== 'accepted') {
+          ? await submitObservedListen(
+              plan.row.id,
+              session.account,
+              session.token,
+              undefined,
+              beforeDispatch,
+            )
+          : await sendLastfm(
+              plan.row.id,
+              session.apiKey,
+              session.secret,
+              session.session,
+              undefined,
+              beforeDispatch,
+            );
+      if (outcome !== 'accepted' || (await stopping(provider))) {
         await clear();
         return;
       }
