@@ -25,6 +25,20 @@ function read(raw: unknown): MusicData {
 export async function listObservedListens(): Promise<ObservedListen[]> {
   return read(await get(MUSIC_KEY)).listens;
 }
+/** A previously reviewed occurrence must still exist unchanged before dispatch. */
+export async function requireObservedListen(expected: ObservedListen): Promise<void> {
+  const current = (await listObservedListens()).find((row) => row.id === expected.id);
+  if (
+    !current ||
+    current.videoId !== expected.videoId ||
+    current.title !== expected.title ||
+    current.artist !== expected.artist ||
+    current.listenedAt !== expected.listenedAt ||
+    current.duration !== expected.duration ||
+    current.observedSeconds !== expected.observedSeconds
+  )
+    throw new Error('Observed listen was removed or changed. Review the history again.');
+}
 export async function clearObservedListens(): Promise<void> {
   await update(MUSIC_KEY, () => null);
 }

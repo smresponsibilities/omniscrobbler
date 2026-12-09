@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { consentFetch, hasDataConsent } from './data-consent';
 import { get, update, withStorageLock } from './storage';
-import { listObservedListens } from './music-capture';
+import { listObservedListens, requireObservedListen } from './music-capture';
 import { listenPayload, type ListenReceipt } from './listenbrainz-delivery';
 import type { ObservedListen } from './music-observation';
 
@@ -232,6 +232,7 @@ export async function sendLastfm(
     await access();
     signal?.throwIfAborted();
     await beforeDispatch?.();
+    await requireObservedListen(row);
     await update(LASTFM_RECEIPTS_KEY, (raw) => {
       const receipts = receiptRows(raw);
       if (receipts.some((item) => item.id === id) || receipts.length >= 5000)
@@ -243,6 +244,8 @@ export async function sendLastfm(
       await access();
       signal?.throwIfAborted();
       await beforeDispatch?.();
+      await requireObservedListen(row);
+      signal?.throwIfAborted();
       const { response, body } = await consentFetch('tracker').json(ROOT, {
         method: 'POST',
         signal,

@@ -144,6 +144,53 @@ describe('explicit music provider durable boundary', () => {
     expect(await listLastfmReceipts()).toEqual([]);
   });
 
+  it('rejects removed or changed observations before reserving a receipt', async () => {
+    const network = mockNetwork();
+    vi.stubGlobal('fetch', network);
+    const clear = async () => {
+      storage.delete(MUSIC_KEY);
+    };
+    await expect(
+      submitObservedListen(observed.id, 'alice', token, undefined, clear),
+    ).rejects.toThrow('removed or changed');
+    storage.set(MUSIC_KEY, { version: 1, sessions: {}, listens: [observed] });
+    const change = async () => {
+      storage.set(MUSIC_KEY, {
+        version: 1,
+        sessions: {},
+        listens: [{ ...observed, title: 'Changed' }],
+      });
+    };
+    await expect(
+      sendLastfm(observed.id, key, secret, session, undefined, change),
+    ).rejects.toThrow('removed or changed');
+    expect(network.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+    expect(await listMusicReceipts()).toEqual([]);
+    expect(await listLastfmReceipts()).toEqual([]);
+  });
+
+  it('does not dispatch a cleared observation after reservation or permit blind replay', async () => {
+    const network = mockNetwork();
+    vi.stubGlobal('fetch', network);
+    for (const provider of ['listenbrainz', 'lastfm'] as const) {
+      storage.set(MUSIC_KEY, { version: 1, sessions: {}, listens: [observed] });
+      let calls = 0;
+      const clearAfterClaim = async () => {
+        if (++calls === 2) storage.delete(MUSIC_KEY);
+      };
+      const send = () =>
+        provider === 'listenbrainz'
+          ? submitObservedListen(observed.id, 'alice', token, undefined, clearAfterClaim)
+          : sendLastfm(observed.id, key, secret, session, undefined, clearAfterClaim);
+      expect(await send()).toBe('uncertain');
+      storage.set(MUSIC_KEY, { version: 1, sessions: {}, listens: [observed] });
+      await expect(send()).rejects.toThrow();
+    }
+    expect(network.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+    expect(await listMusicReceipts()).toEqual([expect.objectContaining({ outcome: 'uncertain' })]);
+    expect(await listLastfmReceipts()).toEqual([expect.objectContaining({ outcome: 'uncertain' })]);
+  });
+
   it('retains uncertain outcomes after lost acknowledgements, with no replay', async () => {
     const network = mockNetwork({ lost: true });
     vi.stubGlobal('fetch', network);

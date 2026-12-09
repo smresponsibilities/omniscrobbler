@@ -32,7 +32,7 @@ export function readYouTubeMusic(
     duration: player.duration,
     position,
     progress: position / player.duration,
-    paused: player.paused || player.seeking || player.ended,
+    paused: player.paused || player.seeking || player.ended || player.muted || player.volume === 0,
     capturedAt: now,
   };
 }

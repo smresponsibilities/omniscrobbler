@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { consentFetch, hasDataConsent } from './data-consent';
 import { get, update, withStorageLock } from './storage';
-import { currentMusic, listObservedListens } from './music-capture';
+import { currentMusic, listObservedListens, requireObservedListen } from './music-capture';
 import type { MusicSample } from './music-observation';
 import type { ObservedListen } from './music-observation';
 
@@ -105,7 +105,7 @@ export async function validateListenBrainz(token: string): Promise<string> {
   if (!result.response.ok) throw new Error('Token validation failed.');
   return tokenAccount(result.body);
 }
-/** No background writes. Claim before dispatch; never resend uncertain/accepted occurrences. */
+/** Authorized caller only. Claim before dispatch; never resend a previously attempted occurrence. */
 export async function submitObservedListen(
   id: string,
   expectedAccount: string,
@@ -127,6 +127,7 @@ export async function submitObservedListen(
     // Reserve before dispatch. If the worker/page dies, the durable uncertain marker survives.
     signal?.throwIfAborted();
     await beforeDispatch?.();
+    await requireObservedListen(row);
     await update(MUSIC_RECEIPTS_KEY, (raw) => {
       const receipts = receiptRows(raw);
       if (receipts.some((item) => item.id === id))
@@ -141,6 +142,8 @@ export async function submitObservedListen(
       await access();
       signal?.throwIfAborted();
       await beforeDispatch?.();
+      await requireObservedListen(row);
+      signal?.throwIfAborted();
       const { response, body } = await consentFetch('tracker').json(ROOT + 'submit-listens', {
         method: 'POST',
         signal,
