@@ -1,5 +1,6 @@
 import { requestStartReview } from '../core/history';
 import { deliverDigest } from '../core/digest';
+import { deliverLibraryReminders } from '../core/library-reminders';
 import { blockTitle } from '../core/blocklist';
 import { sourceMediaKey } from '../core/media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../core/ledger/runtime';
@@ -123,6 +124,7 @@ export default defineBackground(() => {
     if (alarm.name === DRAIN_ALARM && usesLedger()) {
       void reconcileAniList().catch(() => {});
       void deliverDigest().catch(() => {});
+      void deliverLibraryReminders().catch(() => {});
     }
   });
 

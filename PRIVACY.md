@@ -54,3 +54,5 @@ ListenBrainz monthly JSONL imports retain track, artist, release, listening time
 Optional site-specific policies are stored locally and can restrict automatic metadata lookups and destination delivery. They do not grant browser access or change existing delivery jobs.
 
 Playnite snapshot imports retain only the local game UUID, title and cumulative playtime. They are local-only and can be cleared separately; no native process or filesystem access is used.
+
+Optional Library date reminders reuse the existing notifications grant and display only a count of titles due that day. No external polling occurs. Playnite snapshots retain only local game UUIDs, titles and cumulative playtime; imported game activity stays local.

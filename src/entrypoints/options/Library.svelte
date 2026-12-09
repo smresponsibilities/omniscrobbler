@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import { localDate } from '../../core/library-reminders';
 import { nextAiringEpisode, type AiringEpisode } from '../../core/airing-schedule';
 import { applicationLedger } from '../../core/ledger/runtime';
 import {
@@ -287,7 +288,7 @@ onMount(() => {
       Check again on
       <input type="date" bind:value={selected.reminder} disabled={saving} />
     </label>
-    <p class="muted">A manually chosen date shown in Library; not automatic release detection.</p>
+    <p class="muted">A chosen date shown in Library. Optional alerts can be enabled in Preferences; this does not discover releases automatically.</p>
     <label class="field">
       Collection tags (comma separated)
       <input bind:value={tagDraft} maxlength="600" disabled={saving} />
@@ -305,9 +306,12 @@ onMount(() => {
       <button class="ghost" disabled={scheduleBusy} onclick={checkSchedule}
         >Check AniList schedule</button
       >
-      {#if schedule}<p>
-          Episode {schedule.episode} · {new Date(schedule.airingAt * 1000).toLocaleString()}
-        </p>{/if}
+      {#if schedule}
+        <p>Episode {schedule.episode} · {new Date(schedule.airingAt * 1000).toLocaleString()}</p>
+        <button class="ghost" disabled={saving} onclick={() => {
+          if (selected && schedule) selected.reminder = localDate(schedule.airingAt * 1000);
+        }}>Use airing date as reminder</button>
+      {/if}
       {#if scheduleNote}<p role="status">{scheduleNote}</p>{/if}
     {/if}
     <h3>Occurrences</h3>
