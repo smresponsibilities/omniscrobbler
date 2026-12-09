@@ -232,9 +232,9 @@ export function saveEdition(
   if (input.isbn?.trim() && !isbn) throw new Error('Invalid ISBN checksum or format.');
   const row: WorkEdition = { id: id ?? crypto.randomUUID(), workId: input.workId, label: input.label.trim(), format: input.format, ...(isbn ? { isbn } : {}) };
   // Once a session references an edition, its format and ISBN cannot be repurposed.
-  if (previous && data.occurrences.some((item) => item.editionId === previous.id) &&
+  if (previous && (data.occurrences.some((item) => item.editionId === previous.id) || data.libraryLinks?.some((item) => item.editionId === previous.id)) &&
       (previous.isbn !== row.isbn || previous.format !== row.format))
-    throw new Error('Existing sessions reference this edition. Create a separate edition instead.');
+    throw new Error('Existing sessions or Library links reference this edition. Create a separate edition instead.');
   const next = { ...data, editions: [...rows.filter((item) => item.id !== row.id), row] };
   validateEditions(next);
   return next;
