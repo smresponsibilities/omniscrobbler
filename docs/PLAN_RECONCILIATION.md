@@ -118,7 +118,7 @@ MangaDex chapter discovery: explicit work/language subscriptions, bounded public
 
 ListenBrainz now has explicit per-observed-listen submission, transient credentials and durable outcome receipts. Last.fm also has a separate explicit submission pilot. Automatic music delivery and actual account acceptance remain open.
 
-Follow-up pilots now cover custom readers, MangaDex chapter watches, Vimeo learning, transient live YouTube playlist discovery, explicit ListenBrainz/Last.fm submissions and Playnite 10 event-file capture/import. They are bounded implementations, pending exact-head CI and real-provider/Windows certification; automatic music delivery, persistent API-derived course discovery and general native integration remain open.
+Follow-up pilots now cover custom readers, MangaDex chapter watches, Vimeo learning, transient live YouTube playlist discovery, explicit ListenBrainz/Last.fm submissions and Playnite 10 event-file capture/import. They are bounded implementations, pending exact-head CI and real-provider/Windows certification; automatic music delivery, permanent API-derived course records and general native integration remain open.
 
 ## Checkpoint 38333d97
 
@@ -143,3 +143,5 @@ Explicit AniList account rating/favourite actions read the connected account and
 Separately authorized background music sessions may continue after closing Journal, using trusted browser-session storage (not persistent local storage), existing five-minute alarms, a maximum eight hours/100 attempts, and an interrupted-step marker before the existing durable receipt. Browser restart clears credentials. Stop removes authorization; interrupted or uncertain requests are never replayed. No historical or imported listens are sent. Live browser/account verification is required.
 
 Explicit ListenBrainz Now Playing publishes only a unique fresh active music observation after account validation and confirmation, without a completion timestamp or scrobble/history mutation. Presence attempts are limited to once per minute and never automatically replayed. Trakt completion remains exclusively sync/history; no scrobble start/stop path added.
+
+Optional YouTube playlist discovery cache stores one public playlist ID and up to 250 video IDs/titles for at most 24 hours, never the API key. Expired/revoked cache is unavailable on read and removed on the existing browser alarm; users can delete it immediately. No API-derived data is copied into permanent learning records or exports. Google account permissions: https://security.google.com/settings/security/permissions. Live compliance review remains necessary.

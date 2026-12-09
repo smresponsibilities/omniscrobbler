@@ -168,7 +168,7 @@ ListenBrainz delivery requires explicit authorization per observed listen or tem
 
 Explicit Last.fm delivery uses the user's registered API application key and secret, Last.fm hosted authorization and a transient session key. Credentials are held only in the open view. Only authorized observed artist, track, original timestamp and duration are submitted, either individually or within an explicitly enabled temporary session. Separate durable account/outcome/occurrence receipts are retained to prevent replay. Background delivery requires separate browser-session authorization.
 
-Optional live YouTube playlist preview sends the public playlist ID and user-provided transient API key to the official YouTube Data API. Returned IDs/titles are view-only, cleared on leaving or after 15 minutes, and not stored in courses or exports. No background refresh or hidden API calls.
+Optional live YouTube playlist preview sends the public playlist ID and user-provided transient API key to the official YouTube Data API. Returned IDs/titles are excluded from courses and exports. An optional single discovery preview expires within 24 hours. No background refresh or hidden API calls.
 
 Optional Playnite 10 native session pilot uses a separately installed, explicitly enabled local script extension. It records game UUID/title, SDK-reported session duration and stop timestamp in a local file. The browser imports only a user-selected file with preview and deduplication. No native messaging, background filesystem access or automatic upload.
 
@@ -193,3 +193,5 @@ Explicit AniList account rating/favourite actions read the connected account and
 Separately authorized background music sessions may continue after closing Journal, using trusted browser-session storage (not persistent local storage), existing five-minute alarms, a maximum eight hours/100 attempts, and an interrupted-step marker before the existing durable receipt. Browser restart clears credentials. Stop removes authorization; interrupted or uncertain requests are never replayed. No historical or imported listens are sent. Live browser/account verification is required.
 
 Explicit ListenBrainz Now Playing publishes only a unique fresh active music observation after account validation and confirmation, without a completion timestamp or scrobble/history mutation. Presence attempts are limited to once per minute and never automatically replayed. Trakt completion remains exclusively sync/history; no scrobble start/stop path added.
+
+Optional YouTube playlist discovery cache stores one public playlist ID and up to 250 video IDs/titles for at most 24 hours, never the API key. Expired/revoked cache is unavailable on read and removed on the existing browser alarm; users can delete it immediately. No API-derived data is copied into permanent learning records or exports. Google account permissions: https://security.google.com/settings/security/permissions. Live compliance review remains necessary.
