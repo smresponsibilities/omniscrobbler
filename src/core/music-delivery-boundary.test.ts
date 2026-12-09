@@ -128,6 +128,22 @@ describe('explicit music provider durable boundary', () => {
     expect(JSON.stringify([...storage])).not.toContain(secret);
     expect(JSON.stringify([...storage])).not.toContain(token);
   });
+  it('does not claim or dispatch an already cancelled automatic attempt', async () => {
+    const network = mockNetwork();
+    vi.stubGlobal('fetch', network);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      submitObservedListen(observed.id, 'alice', token, controller.signal),
+    ).rejects.toThrow();
+    await expect(
+      sendLastfm(observed.id, key, secret, session, controller.signal),
+    ).rejects.toThrow();
+    expect(network).not.toHaveBeenCalled();
+    expect(await listMusicReceipts()).toEqual([]);
+    expect(await listLastfmReceipts()).toEqual([]);
+  });
+
   it('retains uncertain outcomes after lost acknowledgements, with no replay', async () => {
     const network = mockNetwork({ lost: true });
     vi.stubGlobal('fetch', network);

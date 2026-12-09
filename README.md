@@ -150,7 +150,7 @@ Playnite cumulative game-library snapshots can be imported with a preview and ex
 
 Optional Library reminder alerts use an explicitly saved local date, including dates chosen from an on-demand AniList lookup. The browser shows at most one count-only notification per chosen day, not background release discovery.
 
-Optional local YouTube Music pilot uses explicit site access, exact track identity and observed audible playback. It is disabled by default and never enters movie/anime delivery. ListenBrainz and Last.fm support separate explicit single-listen submission pilots; no automatic delivery.
+Optional local YouTube Music pilot uses explicit site access, exact track identity and observed audible playback. It is disabled by default and never enters movie/anime delivery. ListenBrainz and Last.fm support explicit single-listen submissions and separately authorized temporary automatic sessions.
 
 User-owned YouTube playlist videos CSV exports can populate a reviewable lesson link list without an API key. Local music history has an independent export and clear action.
 
@@ -164,9 +164,9 @@ Opt-in MangaDex chapter watches query the selected public manga UUID and transla
 
 Learning supports explicitly selected public Vimeo watch/player URLs alongside YouTube, with provider-scoped identities and local-only routing. Private/unlisted access tokens are not supported.
 
-Explicit ListenBrainz delivery is opt-in per observed listen. A user-entered token is used only in the open view to validate the account and submit the selected artist, track and original listening timestamp to ListenBrainz. No token is persisted. Local account/outcome/timestamp/occurrence receipts prevent repeated submissions and are retained independently of cleared observed history; no automatic retries or background music delivery.
+ListenBrainz delivery requires explicit authorization per observed listen or temporary automatic session. A user-entered token is used only in the open view to validate the account and submit the selected artist, track and original listening timestamp to ListenBrainz. No token is persisted. Local account/outcome/timestamp/occurrence receipts prevent repeated submissions and are retained independently of cleared observed history; no automatic retries or background music delivery.
 
-Explicit Last.fm delivery uses the user's registered API application key and secret, Last.fm hosted authorization and a transient session key. Credentials are held only in the open view. Only the selected observed artist, track, original timestamp and duration are submitted after confirmation. Separate durable account/outcome/occurrence receipts are retained to prevent replay. No background Last.fm delivery outside the open authorized view.
+Explicit Last.fm delivery uses the user's registered API application key and secret, Last.fm hosted authorization and a transient session key. Credentials are held only in the open view. Only authorized observed artist, track, original timestamp and duration are submitted, either individually or within an explicitly enabled temporary session. Separate durable account/outcome/occurrence receipts are retained to prevent replay. No background Last.fm delivery outside the open authorized view.
 
 Optional live YouTube playlist preview sends the public playlist ID and user-provided transient API key to the official YouTube Data API. Returned IDs/titles are view-only, cleared on leaving or after 15 minutes, and not stored in courses or exports. No background refresh or hidden API calls.
 
