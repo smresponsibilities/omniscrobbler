@@ -23,8 +23,9 @@ work duplicates, distinct editions, links, deletion, status and selective export
 and keyboard. Cross-provider learning remains blocked until a second real provider is verified.
 
 The association is effective on subsequent heartbeat routing; already in-flight or queued ordinary
-scrobbles are not cancelled retroactively. Existing page tracking toasts are not yet adapted to
-learning-specific cancellation or status. Use the Learning view to inspect and remove evidence.
+scrobbles are not cancelled retroactively. Ordinary page tracking toasts are suppressed for selected learning videos. Use the Learning view
+to inspect and remove evidence. The background route remains authoritative; the page suppression
+is a UI hint only. Dedicated learning status and cancellation controls are not yet implemented.
 
 ## Music import and provider boundary
 

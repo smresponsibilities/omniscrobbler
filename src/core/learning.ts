@@ -2,7 +2,8 @@ import type { MediaState, TrackerSession } from '../types';
 import { get, update, withStorageLock } from './storage';
 import { step, getThresholds } from './tracker';
 
-export const LEARNING_KEY = 'learning:v1';
+import { LEARNING_KEY, youtubeId } from './learning-selection';
+export { LEARNING_KEY, youtubeId } from './learning-selection';
 const LOCK = 'learning-route';
 const LIMIT = 1024 * 1024;
 
@@ -28,30 +29,6 @@ export interface Course {
 export interface Learning {
   version: 1;
   courses: Course[];
-}
-
-export function youtubeId(raw: string, kind: 'video' | 'playlist'): string | undefined {
-  try {
-    const url = new URL(raw);
-    if (url.protocol !== 'https:' || url.username || url.password || url.port) return undefined;
-    const hosts = ['youtube.com', 'www.youtube.com', 'm.youtube.com'];
-    const key = kind === 'video' ? 'v' : 'list';
-    let id: string | null | undefined;
-    if (hosts.includes(url.hostname)) {
-      if (kind === 'playlist' && url.pathname === '/playlist') id = url.searchParams.get(key);
-      if (kind === 'video' && url.pathname === '/watch') id = url.searchParams.get(key);
-      if (kind === 'video') id ??= /^\/(?:shorts|live)\/([A-Za-z0-9_-]{11})\/?$/.exec(url.pathname)?.[1];
-      if (url.searchParams.getAll(key).length > 1) return undefined;
-    } else if (kind === 'video' && url.hostname === 'youtu.be') {
-      id = /^\/([A-Za-z0-9_-]{11})\/?$/.exec(url.pathname)?.[1];
-    }
-    if (!id) return undefined;
-    return (kind === 'video' ? /^[A-Za-z0-9_-]{11}$/ : /^[A-Za-z0-9_-]{10,100}$/).test(id)
-      ? id
-      : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 const boundedTitle = (value: string) => {
