@@ -3,6 +3,7 @@ import { deliverDigest } from '../core/digest';
 import { deliverLibraryReminders } from '../core/library-reminders';
 import { tickAiringWatches } from '../core/airing-watch';
 import { tickChapterWatches } from '../core/chapter-watch';
+import { tickBackgroundMusic } from '../core/music-background';
 import { musicOrigin, musicSample } from '../core/music-observation';
 import {
   customCaptureMatches,
@@ -136,6 +137,7 @@ export default defineBackground(() => {
       void deliverLibraryReminders().catch(() => {});
       void tickAiringWatches().catch(() => {});
       void tickChapterWatches().catch(() => {});
+      void tickBackgroundMusic().catch(() => {});
     }
   });
 

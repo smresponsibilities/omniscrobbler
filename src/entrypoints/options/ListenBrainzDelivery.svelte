@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import MusicAutoSession from './MusicAutoSession.svelte';
+import BackgroundMusic from './BackgroundMusic.svelte';
 import { browser } from 'wxt/browser';
 import { requestDataConsent } from '../../core/data-consent';
 import {
@@ -20,6 +21,7 @@ let selected = $state('');
 let receipts = $state<ListenReceipt[]>([]);
 let busy = $state(true);
 let autoActive = $state(false);
+let backgroundActive = $state(false);
 let note = $state('');
 let disposed = false;
 const available = $derived(
@@ -76,7 +78,7 @@ async function validate() {
 }
 async function send() {
   if (
-    autoActive ||
+    autoActive || backgroundActive ||
     !listen ||
     !account ||
     !window.confirm('Submit this observed listen to ListenBrainz account ' + account + '?')
@@ -107,14 +109,13 @@ async function send() {
   <summary>ListenBrainz delivery</summary>
   <p class="muted">
     Send one qualified locally observed listen after reviewing the account and track, or explicitly
-    enable a temporary automatic session. No imported or manually entered sessions. Token stays in
-    this view only. Accepted and uncertain receipts remain after local music history is cleared to
+    enable a temporary automatic session. No imported or manually entered sessions. Token stays in this view unless background delivery is separately authorized. Accepted and uncertain receipts remain after local music history is cleared to
     prevent replay. Even rejected requests are not automatically retried.
   </p>
   <div class="split">
-    <button onclick={host} disabled={busy || autoActive}>Allow ListenBrainz access</button><button
+    <button onclick={host} disabled={busy || autoActive || backgroundActive}>Allow ListenBrainz access</button><button
       onclick={consent}
-      disabled={busy || autoActive}>Allow tracker data access</button
+      disabled={busy || autoActive || backgroundActive}>Allow tracker data access</button
     >
   </div>
   <label class="field"
@@ -122,30 +123,31 @@ async function send() {
       type="password"
       autocomplete="off"
       bind:value={token}
-      disabled={busy || autoActive}
+      disabled={busy || autoActive || backgroundActive}
       oninput={() => (account = '')}
     /></label
   >
-  <button onclick={validate} disabled={busy || autoActive || !token.trim()}>Validate account</button
+  <button onclick={validate} disabled={busy || autoActive || backgroundActive || !token.trim()}>Validate account</button
   >
   {#if account}<p>Account: {account}</p>{/if}
   <label class="field"
-    >Observed listen <select bind:value={selected} disabled={busy || autoActive}
+    >Observed listen <select bind:value={selected} disabled={busy || autoActive || backgroundActive}
       ><option value="">Choose one</option>{#each available as row (row.id)}<option value={row.id}
           >{row.artist} — {row.title} · {new Date(row.listenedAt).toLocaleString()}</option
         >{/each}</select
     ></label
   >
-  <button class="primary" disabled={busy || autoActive || !account || !listen} onclick={send}
+  <button class="primary" disabled={busy || autoActive || backgroundActive || !account || !listen} onclick={send}
     >Submit selected listen</button
   >
   <MusicAutoSession
     {account}
-    disabled={busy}
+    disabled={busy || backgroundActive}
     receipts={listMusicReceipts}
     send={(id, signal) => submitObservedListen(id, account, token.trim(), signal)}
     onactive={(value) => (autoActive = value)}
   />
+  <BackgroundMusic provider="listenbrainz" disabled={busy||autoActive} authorization={()=>account && token.trim() ? {provider:'listenbrainz',account,token:token.trim()} : undefined} onactive={(value)=>backgroundActive=value} />
   {#if note}<p role="status">{note}</p>{/if}
   <p>{receipts.length} durable delivery attempt(s)</p>
   {#each receipts.slice(-20).reverse() as receipt (receipt.id)}<p>
