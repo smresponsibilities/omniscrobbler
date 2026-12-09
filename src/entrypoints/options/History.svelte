@@ -5,7 +5,11 @@ import YouTubeImport from './YouTubeImport.svelte';
 import { onMount } from 'svelte';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { get, onLocalChange } from '../../core/storage';
-import { matchesHistory, type HistoryFilters, type HistoryStatus } from '../../core/history-filters';
+import {
+  matchesHistory,
+  type HistoryFilters,
+  type HistoryStatus,
+} from '../../core/history-filters';
 import {
   canEditLocalMetadata,
   clearHistory,

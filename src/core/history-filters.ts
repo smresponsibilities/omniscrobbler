@@ -31,8 +31,7 @@ export function matchesHistory(row: ScrobbleEvent, filters: HistoryFilters): boo
     } catch {
       // A malformed historical URL is not a valid hostname.
     }
-    if (!host.includes(source) && !row.state.connectorId.toLowerCase().includes(source))
-      return false;
+    if (!host.includes(source) && !row.state.connectorId.toLowerCase().includes(source)) return false;
   }
   const cancelled = row.status === 'failed' && row.lastError === 'Cancelled by user';
   switch (filters.status) {

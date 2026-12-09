@@ -67,7 +67,7 @@ headers configured per endpoint.
 
 The Library groups history by confirmed provider identifiers or known source work identifiers,
 with separate entries when identity is uncertain. Personal ratings, favourites and notes are local
-only; they are not part of history backup or encrypted history sync. Reminder dates are manually
+only, including user-defined collection tags; they are not part of history backup or encrypted history sync. Reminder dates are manually
 set and displayed in the Library, not automatic release discovery or push notifications.
 
 Import Netflix viewing activity CSV or Google Takeout YouTube `watch-history.json` in History.

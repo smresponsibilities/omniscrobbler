@@ -6,6 +6,7 @@ import {
   collectLibraryTitle,
   libraryKey,
   loadPersonalEntries,
+  parseLibraryTags,
   removePersonalEntry,
   savePersonalEntry,
   type LibraryTitle,
@@ -28,6 +29,11 @@ let error = $state('');
 let notice = $state('');
 let query = $state('');
 let favouritesOnly = $state(false);
+let tagFilter = $state('');
+let tagDraft = $state('');
+const tags = $derived(
+  [...new Set(personal.flatMap((entry) => entry.tags ?? []).map((tag) => tag.toLowerCase()))].sort(),
+);
 let page = $state(0);
 let selected = $state<PersonalEntry | null>(null);
 let occurrences = $state<ScrobbleEvent[]>([]);
@@ -57,6 +63,7 @@ const rows = $derived.by(() => {
     .filter(
       (row) =>
         (!favouritesOnly || row.saved?.favourite) &&
+        (!tagFilter || row.saved?.tags?.some((tag) => tag.toLowerCase() === tagFilter)) &&
         row.title.toLowerCase().includes(query.trim().toLowerCase()),
     );
 });
@@ -91,6 +98,7 @@ async function refresh() {
 
 function openTitle(key: string, title: string, saved?: PersonalEntry) {
   selected = saved ? { ...saved } : { key, title, favourite: false, note: '', reminder: '' };
+  tagDraft = saved?.tags?.join(', ') ?? '';
   detailGeneration++;
   detailCursor = undefined;
   occurrences = [];
@@ -148,11 +156,11 @@ async function save() {
   error = '';
   notice = '';
   try {
-    await savePersonalEntry({ ...selected });
+    await savePersonalEntry({ ...selected, tags: parseLibraryTags(tagDraft) });
     personal = await loadPersonalEntries();
     notice = 'Saved on this device.';
   } catch {
-    error = 'Could not save. Check the rating, date and storage limit.';
+    error = 'Could not save. Check the rating, date, tags and storage limit.';
   } finally {
     saving = false;
   }
@@ -164,6 +172,7 @@ async function remove() {
   try {
     await removePersonalEntry(selected.key);
     personal = await loadPersonalEntries();
+    tagFilter = '';
     closeTitle();
   } catch {
     error = 'Unable to delete personal details.';
@@ -175,7 +184,7 @@ async function remove() {
 async function clear() {
   if (
     !window.confirm(
-      'Delete all favourites, ratings, private notes and reminder dates? History stays unchanged.',
+      'Delete all favourites, ratings, private notes, tags and reminder dates? History stays unchanged.',
     )
   )
     return;
@@ -183,6 +192,7 @@ async function clear() {
   try {
     await clearPersonalEntries();
     personal = [];
+    tagFilter = '';
     closeTitle();
   } catch {
     error = 'Unable to clear personal details.';
@@ -243,6 +253,10 @@ onMount(() => {
       <input type="date" bind:value={selected.reminder} disabled={saving} />
     </label>
     <p class="muted">A manually chosen date shown in Library; not automatic release detection.</p>
+    <label class="field">
+      Collection tags (comma separated)
+      <input bind:value={tagDraft} maxlength="600" disabled={saving} />
+    </label>
     <div class="actions">
       <button class="primary" disabled={saving} onclick={save}>Save personal details</button>
       <button class="ghost" disabled={saving} onclick={remove}>Delete personal details</button>
@@ -281,6 +295,15 @@ onMount(() => {
         ><input type="checkbox" bind:checked={favouritesOnly} onchange={() => (page = 0)} /> Favourites
         only</label
       >
+      <label>
+        Collection
+        <select bind:value={tagFilter} onchange={() => (page = 0)}>
+          <option value="">All collections</option>
+          {#each tags as tag (tag)}
+            <option value={tag}>{tag}</option>
+          {/each}
+        </select>
+      </label>
       <button disabled={loading || saving} onclick={refresh}>Refresh</button>
     </div>
     {#if loading}

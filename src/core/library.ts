@@ -10,6 +10,7 @@ export interface PersonalEntry {
   rating?: number;
   note: string;
   reminder: string;
+  tags?: string[];
 }
 
 export interface LibraryTitle {
@@ -61,6 +62,21 @@ export function collectLibraryTitle(titles: Map<string, LibraryTitle>, event: Sc
   }
 }
 
+/** Small, case-insensitively unique labels; old saved entries need no migration. */
+export function parseLibraryTags(text: string): string[] {
+  const tags = new Map<string, string>();
+  for (const raw of text.split(',')) {
+    const tag = raw.trim();
+    if (!tag) continue;
+    if (tag.length > 40 || /[\u0000-\u001f\u007f]/.test(tag)) {
+      throw new Error('Tags must contain at most 40 printable characters.');
+    }
+    if (!tags.has(tag.toLowerCase())) tags.set(tag.toLowerCase(), tag);
+  }
+  if (tags.size > 12) throw new Error('Choose at most 12 tags per title.');
+  return [...tags.values()];
+}
+
 export function validatePersonalEntry(entry: PersonalEntry): boolean {
   return (
     typeof entry.key === 'string' &&
@@ -74,6 +90,18 @@ export function validatePersonalEntry(entry: PersonalEntry): boolean {
     entry.note.length <= 2000 &&
     (entry.rating === undefined ||
       (Number.isInteger(entry.rating) && entry.rating >= 1 && entry.rating <= 10)) &&
+    (entry.tags === undefined ||
+      (Array.isArray(entry.tags) &&
+        entry.tags.length <= 12 &&
+        entry.tags.every(
+          (tag) =>
+            typeof tag === 'string' &&
+            tag.trim() === tag &&
+            tag.length > 0 &&
+            tag.length <= 40 &&
+            !/[,\u0000-\u001f\u007f]/.test(tag),
+        ) &&
+        new Set(entry.tags.map((tag) => tag.toLowerCase())).size === entry.tags.length)) &&
     typeof entry.reminder === 'string' &&
     (entry.reminder === '' ||
       (/^\d{4}-\d{2}-\d{2}$/.test(entry.reminder) &&
@@ -98,7 +126,13 @@ export async function savePersonalEntry(entry: PersonalEntry): Promise<void> {
   if (!validatePersonalEntry(entry)) throw new Error('Invalid personal library entry.');
   await update(LIBRARY_KEY, (raw) => {
     const entries = personalEntries(raw).filter((item) => item.key !== entry.key);
-    if (entry.favourite || entry.rating !== undefined || entry.note || entry.reminder) {
+    if (
+      entry.favourite ||
+      entry.rating !== undefined ||
+      entry.note ||
+      entry.reminder ||
+      entry.tags?.length
+    ) {
       entries.push(entry);
     }
     if (
