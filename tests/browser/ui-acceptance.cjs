@@ -248,7 +248,9 @@ async function runUi(app, verifyServedBuild) {
         await top.getByRole('button', { name: 'Remove lesson' }).click();
         await page.getByText('1. CI fixture lesson', { exact: true }).waitFor();
         await other.getByText('1. CI fixture lesson', { exact: true }).waitFor();
-        await other.getByText('1. CI 日本語 • δεύτερο', { exact: true }).waitFor({ state: 'hidden' });
+        await other
+          .getByText('1. CI 日本語 • δεύτερο', { exact: true })
+          .waitFor({ state: 'hidden' });
         await screen('learning-cross-tab', true);
       } finally {
         await other.close();
