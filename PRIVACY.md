@@ -46,3 +46,5 @@ send a title, history, credentials, or a provider mutation. There is no backgrou
 
 Optional weekly/monthly activity digest notifications are off by default and require the browser's
 notifications permission. Only local aggregate counts are displayed; no titles or URLs are sent.
+
+The local learning pilot stores user-selected YouTube video/playlist IDs, lesson progress and self-reported completion separately from scrobble history. Selected lesson playback does not create provider jobs. The manual journal stores user-entered works, editions, notes, relationships and self-reported sessions only on the device. Their separate exports are user-initiated; neither is included in automatic history synchronization or sent to tracking providers.

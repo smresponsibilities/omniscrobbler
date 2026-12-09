@@ -4,7 +4,7 @@
  * the same view and the back button works.
  */
 
-export type TabId = 'sites' | 'history' | 'library' | 'stats' | 'accounts' | 'preferences';
+export type TabId = 'sites' | 'history' | 'library' | 'stats' | 'accounts' | 'preferences' | 'learning' | 'journal';
 
 export interface OptionsTab {
   id: TabId;
@@ -17,6 +17,8 @@ export const OPTIONS_TABS = [
   { id: 'sites', label: 'Sites' },
   { id: 'history', label: 'History' },
   { id: 'library', label: 'Library' },
+  { id: 'learning', label: 'Learning' },
+  { id: 'journal', label: 'Journal' },
   { id: 'stats', label: 'Stats' },
   { id: 'accounts', label: 'Accounts' },
   { id: 'preferences', label: 'Preferences' },

@@ -1,0 +1,207 @@
+import type { MediaState, TrackerSession } from '../types';
+import { get, update, withStorageLock } from './storage';
+import { step, getThresholds } from './tracker';
+
+export const LEARNING_KEY = 'learning:v1';
+const LOCK = 'learning-route';
+const LIMIT = 1024 * 1024;
+
+export interface Lesson {
+  id: string;
+  title: string;
+  videoId?: string;
+  manualDone: boolean;
+  observedDone: boolean;
+  position: number;
+  duration?: number;
+  occurrence?: string;
+  session?: TrackerSession;
+}
+
+export interface Course {
+  id: string;
+  title: string;
+  playlistId?: string;
+  lessons: Lesson[];
+}
+
+export interface Learning {
+  version: 1;
+  courses: Course[];
+}
+
+export function youtubeId(raw: string, kind: 'video' | 'playlist'): string | undefined {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return undefined;
+    const hosts = ['youtube.com', 'www.youtube.com', 'm.youtube.com'];
+    const key = kind === 'video' ? 'v' : 'list';
+    let id: string | null | undefined;
+    if (hosts.includes(url.hostname)) {
+      if (kind === 'playlist' && url.pathname === '/playlist') id = url.searchParams.get(key);
+      if (kind === 'video' && url.pathname === '/watch') id = url.searchParams.get(key);
+      if (url.searchParams.getAll(key).length > 1) return undefined;
+    } else if (kind === 'video' && url.hostname === 'youtu.be') {
+      id = /^\/([A-Za-z0-9_-]{11})\/?$/.exec(url.pathname)?.[1];
+    }
+    if (!id) return undefined;
+    return (kind === 'video' ? /^[A-Za-z0-9_-]{11}$/ : /^[A-Za-z0-9_-]{10,100}$/).test(id)
+      ? id
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const boundedTitle = (value: string) => {
+  const title = value.trim();
+  if (!title || title.length > 200) throw new Error('Title must contain 1–200 characters.');
+  return title;
+};
+
+export function learning(raw: unknown): Learning {
+  if (raw === undefined || raw === null) return { version: 1, courses: [] };
+  const value = raw as Learning;
+  if (value.version !== 1 || !Array.isArray(value.courses)) {
+    throw new Error('Unsupported learning data. Preserve the existing data.');
+  }
+  return value;
+}
+
+export function addCourse(data: Learning, title: string, playlistUrl: string): Learning {
+  const playlistId = playlistUrl.trim() ? youtubeId(playlistUrl.trim(), 'playlist') : undefined;
+  if (playlistUrl.trim() && !playlistId) throw new Error('Use a valid YouTube playlist URL.');
+  if (data.courses.length >= 50) throw new Error('At most 50 courses.');
+  return {
+    ...data,
+    courses: [...data.courses, { id: crypto.randomUUID(), title: boundedTitle(title), playlistId, lessons: [] }],
+  };
+}
+
+export function addLesson(data: Learning, courseId: string, title: string, url: string): Learning {
+  const videoId = url.trim() ? youtubeId(url.trim(), 'video') : undefined;
+  if (url.trim() && !videoId) throw new Error('Use an exact YouTube watch URL or leave it blank.');
+  return editCourse(data, courseId, (course) => {
+    if (course.lessons.length >= 250) throw new Error('At most 250 lessons per course.');
+    if (videoId && course.lessons.some((lesson) => lesson.videoId === videoId)) {
+      throw new Error('This video is already in the course.');
+    }
+    return {
+      ...course,
+      lessons: [...course.lessons, {
+        id: crypto.randomUUID(), title: boundedTitle(title), videoId,
+        manualDone: false, observedDone: false, position: 0,
+      }],
+    };
+  });
+}
+
+export function editCourse(data: Learning, id: string, edit: (course: Course) => Course): Learning {
+  if (!data.courses.some((course) => course.id === id)) throw new Error('Course no longer exists.');
+  return { ...data, courses: data.courses.map((course) => course.id === id ? edit(course) : course) };
+}
+
+export function editLesson(data: Learning, courseId: string, id: string, edit: (lesson: Lesson) => Lesson): Learning {
+  return editCourse(data, courseId, (course) => {
+    if (!course.lessons.some((lesson) => lesson.id === id)) throw new Error('Lesson no longer exists.');
+    return { ...course, lessons: course.lessons.map((lesson) => lesson.id === id ? edit(lesson) : lesson) };
+  });
+}
+
+export function moveLesson(data: Learning, courseId: string, id: string, offset: -1 | 1): Learning {
+  return editCourse(data, courseId, (course) => {
+    const lessons = [...course.lessons];
+    const index = lessons.findIndex((lesson) => lesson.id === id);
+    const target = index + offset;
+    if (index < 0 || target < 0 || target >= lessons.length) return course;
+    const [lesson] = lessons.splice(index, 1);
+    if (lesson) lessons.splice(target, 0, lesson);
+    return { ...course, lessons };
+  });
+}
+
+export async function readLearning(): Promise<Learning> {
+  return learning(await get(LEARNING_KEY));
+}
+
+export async function changeLearning(edit: (data: Learning) => Learning): Promise<void> {
+  await update(LEARNING_KEY, (raw) => {
+    const next = edit(learning(raw));
+    if (new TextEncoder().encode(JSON.stringify(next)).length > LIMIT) {
+      throw new Error('Learning storage limit reached. Export and remove old courses.');
+    }
+    return next;
+  });
+}
+
+export function resumeLesson(lesson: Lesson): string | undefined {
+  if (!lesson.videoId) return undefined;
+  const url = new URL('https://www.youtube.com/watch');
+  url.searchParams.set('v', lesson.videoId);
+  if (lesson.position > 0) url.searchParams.set('t', String(Math.floor(lesson.position)));
+  return url.href;
+}
+
+export function learningExport(data: Learning) {
+  return {
+    version: 1,
+    provenance: 'local-learning',
+    courses: data.courses.map((course) => ({
+      id: course.id, title: course.title, playlistId: course.playlistId,
+      lessons: course.lessons.map(({ id, title, videoId, manualDone, observedDone, position, duration }) => ({
+        id, title, videoId, manualDone, observedDone, position, duration,
+      })),
+    })),
+  };
+}
+
+/** Pure, local-only evidence. Do not treat seeks, manual completion or live video as observed completion. */
+export function observeLesson(
+  lesson: Lesson,
+  state: MediaState,
+  occurrence: string,
+  thresholds: Awaited<ReturnType<typeof getThresholds>>,
+): Lesson {
+  if (state.live || !state.duration || !Number.isFinite(state.duration)) return lesson;
+  const previous = lesson.occurrence === occurrence ? lesson.session : undefined;
+  if (previous && state.capturedAt <= previous.lastSeenAt) return lesson;
+  const normalized = { ...state, url: 'https://www.youtube.com/watch?v=' + lesson.videoId, rawTitle: lesson.title };
+  const result = step(previous, normalized, thresholds);
+  if (!result.session) return lesson;
+  return {
+    ...lesson,
+    occurrence,
+    session: result.session,
+    position: Math.min(state.duration, Math.max(0, state.position ?? 0)),
+    duration: state.duration,
+    observedDone: lesson.observedDone || !!result.event,
+  };
+}
+
+/** A selected lesson is consumed by this route, never passed to the film/anime queue. */
+export async function routeLearning(
+  state: MediaState,
+  occurrence: string | undefined,
+  canCapture?: () => Promise<boolean>,
+): Promise<boolean> {
+  if (state.connectorId !== 'youtube') return false;
+  const videoId = youtubeId(state.url, 'video');
+  if (!videoId) return false;
+  let routed = false;
+  await withStorageLock(LOCK, async () => {
+    const data = await readLearning();
+    routed = data.courses.some((course) => course.lessons.some((lesson) => lesson.videoId === videoId));
+    if (!routed || !occurrence || (canCapture && !(await canCapture()))) return;
+    const thresholds = await getThresholds();
+    if (canCapture && !(await canCapture())) return;
+    await changeLearning((current) => ({
+      ...current,
+      courses: current.courses.map((course) => ({
+        ...course,
+        lessons: course.lessons.map((lesson) => lesson.videoId === videoId
+          ? observeLesson(lesson, state, occurrence, thresholds) : lesson),
+      })),
+    }));
+  });
+  return routed;
+}

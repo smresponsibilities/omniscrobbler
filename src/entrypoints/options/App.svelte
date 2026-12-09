@@ -10,6 +10,8 @@ import {
 import Sites from './Sites.svelte';
 import History from './History.svelte';
 import Library from './Library.svelte';
+import Learning from './Learning.svelte';
+import Journal from './Journal.svelte';
 import Stats from './Stats.svelte';
 import Accounts from './Accounts.svelte';
 import Preferences from './Preferences.svelte';
@@ -59,6 +61,10 @@ onMount(() => {
         <History />
       {:else if tab === 'library'}
         <Library />
+      {:else if tab === 'learning'}
+        <Learning />
+      {:else if tab === 'journal'}
+        <Journal />
       {:else if tab === 'stats'}
         <Stats />
       {:else if tab === 'accounts'}
