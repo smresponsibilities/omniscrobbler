@@ -49,14 +49,23 @@ jobs:
           pnpm exec web-ext lint --source-dir .output/firefox-mv3 --output json
       - name: Install pinned Chromium runner
         run: |
-          npm install --prefix "$RUNNER_TEMP/omni-playwright" --no-audit --no-fund playwright@1.59.0
+          npm install --prefix "$RUNNER_TEMP/omni-playwright" --no-audit --no-fund playwright@1.59.0 axe-core@4.10.3
           if [[ "$RUNNER_OS" == Linux ]]; then
             node "$RUNNER_TEMP/omni-playwright/node_modules/playwright/cli.js" install --with-deps chromium
           else
             node "$RUNNER_TEMP/omni-playwright/node_modules/playwright/cli.js" install chromium
           fi
+      - name: All options screens and popup UI acceptance
+        id: ui
+        run: |
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/ui"
+          export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
+          mkdir -p "$evidence"
+          E2_JOURNEY=ui E2_EVIDENCE_DIR="$evidence" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/chrome.json" \
+            node tests/browser/e2-chromium.cjs
       - name: Run isolated installed-extension reader journey (Linux grant setup)
-        if: runner.os == 'Linux'
+        if: '!cancelled() && runner.os == ''Linux'' && steps.ui.conclusion != ''skipped'''
         run: |
           export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
           pnpm lab browser chrome --suite manga-spa --expected "$(git rev-parse HEAD)"

@@ -1,0 +1,194 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+
+const tabs = [
+  ['sites', 'Sites', 'Tracked sites'],
+  ['history', 'History', 'History'],
+  ['library', 'Library', 'Library'],
+  ['learning', 'Learning', 'Learning · local pilot'],
+  ['journal', 'Journal', 'Private journal · manual pilot'],
+  ['stats', 'Stats', 'Activity'],
+  ['accounts', 'Accounts', 'Accounts'],
+  ['preferences', 'Preferences', 'Appearance and page notifications'],
+];
+
+async function runUi(app, verifyServedBuild) {
+  const evidence = process.env.E2_EVIDENCE_DIR;
+  assert(evidence, 'UI evidence directory required');
+  await fs.mkdir(evidence, { recursive: true });
+  const results = [];
+  const errors = [];
+  app.ctx.on('weberror', (event) => errors.push(event.error().message));
+  const page = await app.ctx.newPage();
+  page.setDefaultTimeout(10000);
+  await app.ctx.tracing.start({ screenshots: true, snapshots: true, sources: false });
+  const opts = app.url + '/options.html';
+  const axe = await fs.readFile(require.resolve('axe-core/axe.min.js'), 'utf8');
+
+  async function check(name, action) {
+    const started = Date.now();
+    try {
+      await action();
+      results.push({ name, status: 'PASS', durationMs: Date.now() - started });
+    } catch (error) {
+      results.push({ name, status: 'FAIL', error: String(error), durationMs: Date.now() - started });
+      await page.screenshot({ path: path.join(evidence, name + '-failure.png') }).catch(() => {});
+    }
+    console.log(results.at(-1));
+  }
+
+  async function screen(name, audit = false) {
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    const geometry = await page.evaluate(() => ({
+      viewport: document.documentElement.clientWidth,
+      content: document.documentElement.scrollWidth,
+    }));
+    await page.screenshot({ path: path.join(evidence, name + '.png'), fullPage: true });
+    if (audit) {
+      // Evaluation through the automation protocol; no production CSP changes.
+      await page.evaluate(axe);
+      const result = await page.evaluate(async () => {
+        const report = await window.axe.run(document, {
+          runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+        });
+        return {
+          violations: report.violations.map(({ id, impact, nodes }) => ({
+            id,
+            impact,
+            nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })),
+          })),
+          incomplete: report.incomplete.map(({ id, nodes }) => ({ id, count: nodes.length })),
+        };
+      });
+      await fs.writeFile(path.join(evidence, name + '-axe.json'), JSON.stringify(result, null, 2));
+      assert.equal(result.violations.length, 0, JSON.stringify(result.violations));
+    }
+    assert(geometry.content <= geometry.viewport + 1, JSON.stringify(geometry));
+  }
+
+  async function go(id, label, heading) {
+    await page.goto(opts + '#' + id);
+    await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+    const active = page.getByRole('navigation', { name: 'Settings sections' }).locator('[aria-current="page"]');
+    assert.equal(await active.count(), 1);
+    assert.equal((await active.textContent()).trim(), label);
+  }
+
+  try {
+    await page.goto(opts + '#history');
+    await page.getByText('No scrobbles yet.').waitFor();
+    await verifyServedBuild(page);
+    for (const [theme, width, height] of [
+      ['light', 1280, 900],
+      ['dark', 1280, 900],
+      ['light', 360, 800],
+      ['dark', 360, 800],
+    ]) {
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+      await page.setViewportSize({ width, height });
+      for (const [id, label, heading] of tabs) {
+        const name = theme + '-' + width + '-' + id;
+        await check(name, async () => {
+          await go(id, label, heading);
+          if (id === 'sites')
+            await page.getByText('Loading site access…', { exact: true }).waitFor({ state: 'hidden' });
+          await screen(name, true);
+        });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await check('navigation-keyboard-reload-back', async () => {
+      await go(...tabs[0]);
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Skip to settings content');
+      await page.keyboard.press('Enter');
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'settings-content');
+      const nav = page.getByRole('navigation', { name: 'Settings sections' });
+      for (const [id, label, heading] of tabs) {
+        await nav.getByRole('link', { name: label, exact: true }).click();
+        await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+        assert.equal(new URL(page.url()).hash, '#' + id);
+      }
+      await page.reload();
+      await page.getByRole('heading', { name: tabs.at(-1)[2], exact: true }).waitFor();
+      await page.goBack();
+      await page.getByRole('heading', { name: 'Accounts', exact: true }).waitFor();
+      for (const hash of ['rules', 'ai', 'backup']) {
+        await page.goto(opts + '#' + hash);
+        await page.getByRole('heading', { name: tabs.at(-1)[2], exact: true }).waitFor();
+      }
+    });
+    await check('sites-search', async () => {
+      await go(...tabs[0]);
+      await page.getByText('Loading site access…', { exact: true }).waitFor({ state: 'hidden' });
+      await page.getByRole('searchbox', { name: 'Filter preloaded sites' }).fill('MangaDex');
+      await page.getByRole('checkbox', { name: 'MangaDex', exact: true }).waitFor();
+      assert.equal(await page.locator('.site-list li').count(), 1);
+      await screen('sites-search');
+    });
+    await check('learning-create-reload', async () => {
+      await go(...tabs[3]);
+      await page.getByLabel('Course title').fill('CI fixture course');
+      await page.getByRole('button', { name: 'Create course', exact: true }).click();
+      await page.getByRole('heading', { name: 'CI fixture course', exact: true }).waitFor();
+      await page.getByLabel('Lesson title').fill('CI fixture lesson');
+      await page.getByRole('button', { name: 'Add lesson', exact: true }).click();
+      await page.getByText('CI fixture lesson', { exact: true }).first().waitFor();
+      await page.reload();
+      await page.getByText('CI fixture lesson', { exact: true }).first().waitFor();
+      await screen('learning-populated', true);
+    });
+    await check('journal-create-reload', async () => {
+      await go(...tabs[4]);
+      await page.getByLabel('Title', { exact: true }).fill('CI fixture book');
+      await page.getByRole('button', { name: 'Add work', exact: true }).click();
+      await page.getByRole('heading', { name: 'Works', exact: true }).waitFor();
+      await page.reload();
+      await page.getByRole('heading', { name: 'Works', exact: true }).waitFor();
+      const select = page.getByRole('combobox', { name: 'Select work' });
+      const choices = await select.locator('option').allTextContents();
+      assert(choices.some((value) => value.includes('CI fixture book')));
+      await screen('journal-populated', true);
+    });
+    await check('preferences-save-reload', async () => {
+      await go(...tabs[7]);
+      const theme = page.getByLabel('Extension theme');
+      await theme.selectOption('dark');
+      await page.getByRole('button', { name: 'Save preferences', exact: true }).click();
+      await page.getByRole('status').filter({ hasText: /saved/i }).first().waitFor();
+      await page.reload();
+      await page.waitForFunction(() => document.querySelector('select')?.value === 'dark');
+      await screen('preferences-saved');
+      for (const label of ['AI tie-breaker', 'Encrypted history sync']) {
+        await page.locator('summary').filter({ hasText: label }).click();
+      }
+      await screen('preferences-expanded', true);
+    });
+    for (const width of [320, 376]) {
+      await check('popup-' + width, async () => {
+        await page.setViewportSize({ width, height: 600 });
+        await page.goto(app.url + '/popup.html');
+        await page.getByRole('heading', { name: 'Start tracking', exact: true }).waitFor();
+        await screen('popup-' + width, true);
+        await page.getByText('Troubleshoot tracking', { exact: true }).click();
+        await page.getByRole('button', { name: 'Refresh diagnostics' }).click();
+        await screen('popup-diagnostics-' + width, true);
+        const opened = app.ctx.waitForEvent('page');
+        await page.getByRole('button', { name: 'Choose sites to track' }).click();
+        const settings = await opened;
+        await settings.getByRole('heading', { name: 'Tracked sites', exact: true }).waitFor();
+        assert.equal(new URL(settings.url()).hash, '#sites');
+        await settings.close();
+      });
+    }
+  } finally {
+    results.push({ name: 'uncaught-page-errors', status: errors.length ? 'FAIL' : 'PASS', errors });
+    await fs.writeFile(path.join(evidence, 'ui-results.json'), JSON.stringify(results, null, 2));
+    await app.ctx.tracing.stop({ path: path.join(evidence, 'ui-trace.zip') });
+    await page.close();
+  }
+  assert.equal(results.filter((result) => result.status === 'FAIL').length, 0, 'UI failures: see evidence');
+}
+
+module.exports = { runUi };
