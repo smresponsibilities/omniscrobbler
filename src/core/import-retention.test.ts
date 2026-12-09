@@ -29,9 +29,9 @@ describe('explicit imported history retention', () => {
   it('uses seconds for music/game records and UTC timestamps for YouTube', () => {
     const before = { listenedAt: 1700000000 };
     const after = { listenedAt: 1800000000 };
-    expect(
-      planRetention('imports:listenbrainz:v1', [before, after], '2026-01-01').kept,
-    ).toEqual([after]);
+    expect(planRetention('imports:listenbrainz:v1', [before, after], '2026-01-01').kept).toEqual([
+      after,
+    ]);
     expect(
       planRetention('imports:youtube', [{ time: '2026-01-01T00:00:00.000000001Z' }], '2026-01-01')
         .removed,

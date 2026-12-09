@@ -604,7 +604,9 @@ async function main() {
     const retentionPage = await ctx.newPage();
     try {
       await retentionPage.goto(url + '/options.html#preferences');
-      await retentionPage.getByText('Imported history storage and retention', { exact: true }).click();
+      await retentionPage
+        .getByText('Imported history storage and retention', { exact: true })
+        .click();
       await retentionPage.getByLabel('Imported activity source').selectOption('imports:youtube');
       await retentionPage.getByLabel('Delete rows before this UTC date').fill('2026-12-02');
       await retentionPage.getByRole('button', { name: 'Preview deletion' }).click();

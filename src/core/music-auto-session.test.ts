@@ -18,10 +18,12 @@ function fixture() {
   const rows = [row('old', now - 1)];
   const receipts: ListenReceipt[] = [];
   const status = vi.fn();
-  const send = vi.fn(async (id: string, _signal: AbortSignal): Promise<ListenReceipt['outcome']> => {
-    receipts.push({ id, account: 'alice', outcome: 'accepted', at: now });
-    return 'accepted';
-  });
+  const send = vi.fn(
+    async (id: string, _signal: AbortSignal): Promise<ListenReceipt['outcome']> => {
+      receipts.push({ id, account: 'alice', outcome: 'accepted', at: now });
+      return 'accepted';
+    },
+  );
   const session = musicAutoSession({
     listens: async () => rows,
     receipts: async () => receipts,

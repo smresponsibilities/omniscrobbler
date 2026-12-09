@@ -87,8 +87,7 @@ async function remove() {
   <button disabled={busy || !day} onclick={inspect}>Preview deletion</button>
   {#if preview && preview.key === key && preview.day === day}
     <p role="status">
-      {preview.removed} rows eligible for deletion; {preview.unknownDates} undated or invalid rows
-      preserved.
+      {preview.removed} rows eligible for deletion; {preview.unknownDates} undated or invalid rows preserved.
     </p>
     <button class="danger" disabled={busy || !preview.removed} onclick={remove}>
       Delete previewed rows

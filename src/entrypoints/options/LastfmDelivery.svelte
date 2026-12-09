@@ -156,7 +156,9 @@ async function send() {
       oninput={reset}
     /></label
   >
-  <button disabled={busy || autoActive || !key || !secret} onclick={begin}>Start Last.fm authorization</button>
+  <button disabled={busy || autoActive || !key || !secret} onclick={begin}
+    >Start Last.fm authorization</button
+  >
   {#if pending}<a href={pending.url} target="_blank" rel="noopener noreferrer"
       >Approve access on Last.fm</a
     ><button disabled={busy || autoActive} onclick={finish}>Finish authorization</button>{/if}

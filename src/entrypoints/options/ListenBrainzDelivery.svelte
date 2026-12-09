@@ -108,9 +108,8 @@ async function send() {
   <p class="muted">
     Send one qualified locally observed listen after reviewing the account and track, or explicitly
     enable a temporary automatic session. No imported or manually entered sessions. Token stays in
-    this view only. Accepted and
-    uncertain receipts remain after local music history is cleared to prevent replay. Even rejected
-    requests are not automatically retried.
+    this view only. Accepted and uncertain receipts remain after local music history is cleared to
+    prevent replay. Even rejected requests are not automatically retried.
   </p>
   <div class="split">
     <button onclick={host} disabled={busy || autoActive}>Allow ListenBrainz access</button><button
@@ -127,7 +126,8 @@ async function send() {
       oninput={() => (account = '')}
     /></label
   >
-  <button onclick={validate} disabled={busy || autoActive || !token.trim()}>Validate account</button>
+  <button onclick={validate} disabled={busy || autoActive || !token.trim()}>Validate account</button
+  >
   {#if account}<p>Account: {account}</p>{/if}
   <label class="field"
     >Observed listen <select bind:value={selected} disabled={busy || autoActive}
