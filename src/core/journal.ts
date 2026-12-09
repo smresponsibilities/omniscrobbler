@@ -63,6 +63,15 @@ export interface LibraryWorkLink {
   workId: string;
   editionId?: string;
 }
+export interface ReadingBookmark {
+  id: string;
+  workId: string;
+  editionId: string;
+  unit: 'page' | 'chapter' | 'percent' | 'seconds';
+  position: number;
+  total?: number;
+  updatedAt: number;
+}
 export interface Journal {
   version: 1;
   works: Work[];
@@ -71,6 +80,7 @@ export interface Journal {
   /** Additive v1 field; legacy free-text editions remain untouched. */
   editions?: WorkEdition[];
   libraryLinks?: LibraryWorkLink[];
+  readingBookmarks?: ReadingBookmark[];
 }
 
 export function journal(raw: unknown): Journal {
@@ -87,6 +97,7 @@ export function journal(raw: unknown): Journal {
   }
   validateEditions(value);
   validateLibraryLinks(value);
+  validateReadingBookmarks(value);
   return value;
 }
 
@@ -153,6 +164,7 @@ export function deleteWork(data: Journal, id: string): Journal {
     works: data.works.filter((work) => work.id !== id),
     ...(data.editions ? { editions: data.editions.filter((edition) => edition.workId !== id) } : {}),
     ...(data.libraryLinks ? { libraryLinks: data.libraryLinks.filter((link) => link.workId !== id) } : {}),
+    ...(data.readingBookmarks ? { readingBookmarks: data.readingBookmarks.filter((row) => row.workId !== id) } : {}),
     occurrences: data.occurrences.filter((row) => row.workId !== id),
     edges: data.edges.filter((edge) => edge.from !== id && edge.to !== id),
   };
@@ -165,7 +177,7 @@ export function journalExport(data: Journal, includeActivity = false, includeNot
     works: data.works.map(({ note, ...work }) => (includeNotes ? { ...work, note } : work)),
     edges: data.edges,
     ...(data.editions ? { editions: data.editions } : {}),
-    ...(includeActivity ? { occurrences: data.occurrences, ...(data.libraryLinks ? { libraryLinks: data.libraryLinks } : {}) } : {}),
+    ...(includeActivity ? { occurrences: data.occurrences, ...(data.libraryLinks ? { libraryLinks: data.libraryLinks } : {}), ...(data.readingBookmarks ? { readingBookmarks: data.readingBookmarks } : {}) } : {}),
   };
 }
 
@@ -178,6 +190,7 @@ export function journalJsonl(data: Journal, includeActivity = false, includeNote
       ...(exported.editions ?? []).map((edition) => JSON.stringify({ type: 'edition', ...edition })),
       ...exported.edges.map((edge) => JSON.stringify({ type: 'relationship', ...edge })),
       ...(exported.libraryLinks ?? []).map((link) => JSON.stringify({ type: 'library-link', ...link })),
+      ...(exported.readingBookmarks ?? []).map((row) => JSON.stringify({ type: 'reading-bookmark', ...row })),
       ...(exported.occurrences ?? []).map((row) => JSON.stringify({ type: 'occurrence', ...row })),
     ].join('\n') + '\n'
   );
@@ -232,17 +245,17 @@ export function saveEdition(
   if (input.isbn?.trim() && !isbn) throw new Error('Invalid ISBN checksum or format.');
   const row: WorkEdition = { id: id ?? crypto.randomUUID(), workId: input.workId, label: input.label.trim(), format: input.format, ...(isbn ? { isbn } : {}) };
   // Once a session references an edition, its format and ISBN cannot be repurposed.
-  if (previous && (data.occurrences.some((item) => item.editionId === previous.id) || data.libraryLinks?.some((item) => item.editionId === previous.id)) &&
+  if (previous && (data.occurrences.some((item) => item.editionId === previous.id) || data.libraryLinks?.some((item) => item.editionId === previous.id) || data.readingBookmarks?.some((item) => item.editionId === previous.id)) &&
       (previous.isbn !== row.isbn || previous.format !== row.format))
-    throw new Error('Existing sessions or Library links reference this edition. Create a separate edition instead.');
+    throw new Error('Existing sessions, bookmarks or Library links reference this edition. Create a separate edition instead.');
   const next = { ...data, editions: [...rows.filter((item) => item.id !== row.id), row] };
   validateEditions(next);
   return next;
 }
 
 export function removeEdition(data: Journal, id: string): Journal {
-  if (data.occurrences.some((row) => row.editionId === id) || data.libraryLinks?.some((link) => link.editionId === id))
-    throw new Error('Unlink the associated Library identities and remove associated sessions before deleting this edition.');
+  if (data.occurrences.some((row) => row.editionId === id) || data.libraryLinks?.some((link) => link.editionId === id) || data.readingBookmarks?.some((row) => row.editionId === id))
+    throw new Error('Unlink associated Library identities and remove associated sessions and bookmarks before deleting this edition.');
   return { ...data, editions: (data.editions ?? []).filter((row) => row.id !== id) };
 }
 
@@ -276,4 +289,58 @@ export function linkLibraryWork(data: Journal, link: LibraryWorkLink): Journal {
 export function unlinkLibraryWork(data: Journal, key: string): Journal {
   validateLibraryLinks(data);
   return { ...data, libraryLinks: (data.libraryLinks ?? []).filter((row) => row.key !== key) };
+}
+
+export const BOOKMARK_UNITS = ['page', 'chapter', 'percent', 'seconds'] as const;
+
+function validateReadingBookmarks(data: Journal): void {
+  const rows = data.readingBookmarks;
+  if (rows === undefined) return;
+  if (!Array.isArray(rows) || rows.length > 1000) throw new Error('Invalid reading bookmarks.');
+  const identities = new Set<string>();
+  const ids = new Set<string>();
+  for (const row of rows) {
+    const edition = (data.editions ?? []).find(
+      (item) => item.id === row?.editionId && item.workId === row?.workId,
+    );
+    if (!row || !edition || typeof row.id !== 'string' || !row.id || ids.has(row.id) ||
+      !BOOKMARK_UNITS.includes(row.unit) ||
+      (row.unit === 'seconds' && edition.format !== 'audiobook') ||
+      (row.unit === 'page' && edition.format === 'audiobook') ||
+      !Number.isFinite(row.position) || row.position < (row.unit === 'page' ? 1 : 0) ||
+      (row.unit !== 'chapter' && !Number.isSafeInteger(row.position)) ||
+      row.position > (row.unit === 'percent' ? 100 : row.unit === 'seconds' ? 31536000 : 100000) ||
+      (row.total !== undefined && (!Number.isFinite(row.total) || row.total <= 0 ||
+        row.total < row.position || row.total > (row.unit === 'percent' ? 100 : row.unit === 'seconds' ? 31536000 : 100000) ||
+        (row.unit !== 'chapter' && !Number.isSafeInteger(row.total)))) ||
+      !Number.isSafeInteger(row.updatedAt) || row.updatedAt < 0)
+      throw new Error('Invalid edition-specific reading bookmark.');
+    const identity = JSON.stringify([row.editionId, row.unit]);
+    if (identities.has(identity)) throw new Error('Conflicting reading bookmarks.');
+    identities.add(identity);
+    ids.add(row.id);
+  }
+}
+
+export function saveReadingBookmark(
+  data: Journal,
+  fields: Omit<ReadingBookmark, 'id' | 'updatedAt'>,
+  now = Date.now(),
+): Journal {
+  validateReadingBookmarks(data);
+  const rows = data.readingBookmarks ?? [];
+  const previous = rows.find((row) => row.editionId === fields.editionId && row.unit === fields.unit);
+  const next = {
+    ...data,
+    readingBookmarks: [
+      ...rows.filter((row) => row.id !== previous?.id),
+      { ...fields, id: previous?.id ?? crypto.randomUUID(), updatedAt: now },
+    ],
+  };
+  validateReadingBookmarks(next);
+  return next;
+}
+
+export function deleteReadingBookmark(data: Journal, id: string): Journal {
+  return { ...data, readingBookmarks: (data.readingBookmarks ?? []).filter((row) => row.id !== id) };
 }

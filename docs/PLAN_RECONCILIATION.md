@@ -133,3 +133,5 @@ Manual PDF page bookmarks implemented as separate self-reported local records wi
 R1 identity slice: Journal books now have explicit work-to-edition identities, ISBN checksum normalization, duplicate ISBN conflict rejection, stable session references and edition-aware JSON/JSONL export. Legacy records are unchanged. Canonical reconciliation of captured Library projections and provider edition lookup remain separate.
 
 Explicit Library-to-Journal work links allow multiple captured provider/source projections to reference a stable local work ID and optional edition. Category conflicts and dangling edition references are rejected. This is manual identity reconciliation, not automatic merge or canonical provider resolution; original history, ratings and receipts remain untouched.
+
+Work resume slice: exact linked Library identities, bounded ledger scan and source reopening; edition-specific manual page/chapter/percentage/time bookmarks with independent deletion and export. Cross-provider position conversion remains deliberately unsupported without explicit unit equivalence; automatic PDF observation remains open.

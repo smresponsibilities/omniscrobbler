@@ -88,3 +88,5 @@ Manual PDF bookmarks keep a user-entered title, edition, page and total pages lo
 Journal books support separately identified local editions with optional checksum-validated ISBN-10/13, normalized to ISBN-13, and explicit session-to-edition links. Legacy free-text labels are preserved. No automatic title merging, remote ISBN lookup, provider mutation or inferred completion.
 
 Explicit Library-to-Journal links associate one or more captured identity keys with a user-created canonical work and optionally a book edition. No history or receipt is rewritten. Links are local and excluded from default selective Journal export unless activity is included.
+
+Journal work resume lists retained source links for explicitly linked Library identities, without transferring positions between providers. Manual edition-specific page, chapter, percentage and audiobook-time bookmarks are stored locally, exported only with activity and do not imply completion. Unknown query/fragment parameters are not reproduced in this resume view.

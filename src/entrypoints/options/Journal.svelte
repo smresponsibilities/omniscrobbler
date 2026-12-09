@@ -6,6 +6,7 @@ import GameSessions from './GameSessions.svelte';
 import MusicCapture from './MusicCapture.svelte';
 import LongformActivity from './LongformActivity.svelte';
 import PdfBookmarks from './PdfBookmarks.svelte';
+import WorkResume from './WorkResume.svelte';
 import {
   addWork,
   addOccurrence,
@@ -222,6 +223,9 @@ function download(format: 'json' | 'jsonl') {
           <div class="split"><button disabled={busy} onclick={() => editEdition(item)}>Edit edition</button><button disabled={busy || data.occurrences.some((row) => row.editionId === item.id)} onclick={() => run((value) => removeEdition(value, item.id), 'Edition removed.')}>Remove edition</button></div>
         {/each}
       {/if}
+      {#key selected}
+        <WorkResume workId={selected} />
+      {/key}
       <form class="stack" onsubmit={addSession}>
         {#if workEditions.length}<label class="field">Session edition <select bind:value={sessionEdition} disabled={busy}><option value="">Unspecified edition</option>{#each workEditions as item (item.id)}<option value={item.id}>{item.label}</option>{/each}</select></label>{/if}
         <label class="field">Session date <input type="date" bind:value={date} required /></label>
@@ -299,7 +303,7 @@ function download(format: 'json' | 'jsonl') {
         class="danger"
         disabled={busy}
         onclick={() => {
-          if (window.confirm('Delete this work, its sessions and all its relationships?'))
+          if (window.confirm('Delete this work, its editions, bookmarks, identity links, sessions and all its relationships? Ordinary capture history stays unchanged.'))
             void run((value) => deleteWork(value, selected), 'Work deleted.');
         }}>Delete work</button
       >
@@ -312,7 +316,7 @@ function download(format: 'json' | 'jsonl') {
       Nothing is sent to a tracking provider.
     </p>
     <label><input type="checkbox" bind:checked={includeNotes} /> Include private notes</label>
-    <label><input type="checkbox" bind:checked={includeActivity} /> Include dated sessions</label>
+    <label><input type="checkbox" bind:checked={includeActivity} /> Include dated sessions, identity links and reading bookmarks</label>
     <div class="split">
       <button onclick={() => download('json')}>Export JSON</button><button
         onclick={() => download('jsonl')}>Export JSONL</button
