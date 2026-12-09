@@ -52,15 +52,22 @@ async function runUi(app, verifyServedBuild) {
           type: el.getAttribute('type'),
           label: (
             el.getAttribute('aria-label') ||
-            Array.from(el.labels || []).map((label) => label.textContent).join(' ') ||
+            Array.from(el.labels || [])
+              .map((label) => label.textContent)
+              .join(' ') ||
             el.textContent ||
             el.getAttribute('title') ||
             ''
-          ).trim().slice(0, 200),
+          )
+            .trim()
+            .slice(0, 200),
           disabled: el.matches(':disabled,[aria-disabled="true"]'),
         })),
     );
-    await fs.writeFile(path.join(evidence, name + '-controls.json'), JSON.stringify(controls, null, 2));
+    await fs.writeFile(
+      path.join(evidence, name + '-controls.json'),
+      JSON.stringify(controls, null, 2),
+    );
     await page.evaluate(() => document.fonts.ready.then(() => true));
     const geometry = await page.evaluate(() => ({
       viewport: document.documentElement.clientWidth,
@@ -269,11 +276,17 @@ async function runUi(app, verifyServedBuild) {
       await page.reload();
       await page.getByLabel('Find a library title').fill('CI fractional chapter');
       await page.getByRole('button', { name: /CI fractional chapter/ }).click();
-      assert.equal(await page.getByLabel('Private note', { exact: true }).inputValue(), 'CI private note');
+      assert.equal(
+        await page.getByLabel('Private note', { exact: true }).inputValue(),
+        'CI private note',
+      );
       assert.equal(await page.getByLabel('Favourite', { exact: true }).isChecked(), true);
       page.once('dialog', (dialog) => void dialog.dismiss());
       await page.getByRole('button', { name: 'Delete personal details', exact: true }).click();
-      assert.equal(await page.getByLabel('Private note', { exact: true }).inputValue(), 'CI private note');
+      assert.equal(
+        await page.getByLabel('Private note', { exact: true }).inputValue(),
+        'CI private note',
+      );
     });
     await check('stats-populated', async () => {
       await go(...tabs[5]);

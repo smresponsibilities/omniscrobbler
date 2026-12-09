@@ -105,7 +105,9 @@ async function main() {
   await capture(candidate, candidateDir);
   const { default: pixelmatch } = await import(pathToFileURL(require.resolve('pixelmatch')).href);
   const names = (await fs.readdir(baselineDir)).filter((name) => name.endsWith('.png')).sort();
-  const candidates = (await fs.readdir(candidateDir)).filter((name) => name.endsWith('.png')).sort();
+  const candidates = (await fs.readdir(candidateDir))
+    .filter((name) => name.endsWith('.png'))
+    .sort();
   assert.equal(names.length, 34);
   assert.deepEqual(candidates, names);
   const results = [];
@@ -113,8 +115,13 @@ async function main() {
     const left = PNG.sync.read(await fs.readFile(path.join(baselineDir, name)));
     const right = PNG.sync.read(await fs.readFile(path.join(candidateDir, name)));
     if (left.width !== right.width || left.height !== right.height) {
-      results.push({ name, status: 'FAIL', reason: 'dimensions-changed',
-        base: [left.width, left.height], candidate: [right.width, right.height] });
+      results.push({
+        name,
+        status: 'FAIL',
+        reason: 'dimensions-changed',
+        base: [left.width, left.height],
+        candidate: [right.width, right.height],
+      });
       continue;
     }
     const diff = new PNG({ width: left.width, height: left.height });
@@ -135,7 +142,10 @@ async function main() {
   };
   await fs.writeFile(path.join(evidence, 'visual-results.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
-  assert(results.every((result) => result.status === 'PASS'), 'Visual changes exceed budget');
+  assert(
+    results.every((result) => result.status === 'PASS'),
+    'Visual changes exceed budget',
+  );
 }
 
 main().catch((error) => {

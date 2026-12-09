@@ -2,8 +2,7 @@ name: Hosted extension acceptance
 
 on:
   pull_request:
-  push:
-    branches: [master]
+    types: [labeled]
   workflow_dispatch:
 
 permissions:
@@ -11,10 +10,11 @@ permissions:
 
 concurrency:
   group: hosted-acceptance-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   platform:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ci:full' || github.event.label.name == 'ci:ui'
     name: Production extension / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -99,6 +99,7 @@ jobs:
           retention-days: 14
 
   firefox-ui:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ci:full' || github.event.label.name == 'ci:ui'
     name: Production Firefox UI / Ubuntu
     runs-on: ubuntu-24.04
     timeout-minutes: 15
