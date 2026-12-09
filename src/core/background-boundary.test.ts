@@ -97,6 +97,7 @@ beforeEach(async () => {
       onMessage: { addListener: listener },
     },
     tabs: { get: ledgerFixture.tab },
+    storage: { onChanged: { addListener: vi.fn() } },
     permissions: {
       onRemoved: { addListener: removed },
       contains: async () => true,
