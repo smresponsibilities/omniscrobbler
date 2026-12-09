@@ -35,11 +35,15 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('manga reader runtime evidence', () => {
   it('does not treat unloaded, broken or offscreen images as consumption', () => {
-    page('https://mangadex.org', [
-      panel({ complete: false }),
-      panel({ naturalWidth: 0 }),
-      panel({ getBoundingClientRect: () => ({ ...rect, top: 900, bottom: 990 }) }),
-    ], {});
+    page(
+      'https://mangadex.org',
+      [
+        panel({ complete: false }),
+        panel({ naturalWidth: 0 }),
+        panel({ getBoundingClientRect: () => ({ ...rect, top: 900, bottom: 990 }) }),
+      ],
+      {},
+    );
     expect(hasVisibleLoadedPanel('img')).toBe(false);
   });
 
@@ -57,8 +61,9 @@ describe('manga reader runtime evidence', () => {
       '#_imageList': {
         getBoundingClientRect: () => ({ top: -100, bottom: 1900, height: 2000 }),
       },
-      '#_imageList img[data-url]:not([data-url=""]), #_imageList img[src]:not([src=""])':
-        attr({ 'data-url': 'panel.png' }),
+      '#_imageList img[data-url]:not([data-url=""]), #_imageList img[src]:not([src=""])': attr({
+        'data-url': 'panel.png',
+      }),
     };
     const href = 'https://www.webtoons.com/en/fantasy/series/ep-2/viewer';
     page(href, [panel({ complete: false })], selectors);
