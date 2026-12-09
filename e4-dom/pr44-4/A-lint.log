@@ -1,0 +1,18 @@
+
+> omniscrobbler@1.0.0 lint D:\omni-e4
+> prettier --check . && oxlint .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+  ! unicorn(prefer-string-starts-ends-with): Prefer String#startsWith over a regex with a caret.
+     ,-[src/entrypoints/scrobbler.content.ts:506:17]
+ 505 |               const ready =
+ 506 |                 /^\/chapter\//.test(location.pathname) &&
+     :                 ^^^^^^^^^^^^^^^^^^^
+ 507 |                 !!document.querySelector('.md--reader-header .reader--header-manga') &&
+     `----
+  help: Replace `/^\/chapter\//.test(location.pathname)` with `location.pathname.startsWith('/chapter/')`.
+
+Found 1 warning and 0 errors.
+Finished in 2.9s on 407 files with 96 rules using 12 threads.

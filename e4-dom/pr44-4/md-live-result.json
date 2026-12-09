@@ -1,0 +1,64 @@
+[
+  {
+    "stage": "EXT_ID",
+    "data": "mjancgodgcmcfapfabgobeeamenighom"
+  },
+  {
+    "stage": "ENABLE_ALL_CLICKED",
+    "data": {}
+  },
+  {
+    "stage": "ALLOW_INVOKE",
+    "data": {
+      "attempt": 0,
+      "out": "INVOKE_ERR New-Object : Exception calling \".ctor\" with \"2\" argument(s): \"PropertyCondition value for property  | 'Automa"
+    }
+  },
+  {
+    "stage": "ALLOW_INVOKE",
+    "data": {
+      "attempt": 1,
+      "out": "INVOKE_ERR New-Object : Exception calling \".ctor\" with \"2\" argument(s): \"PropertyCondition value for property  | 'Automa"
+    }
+  },
+  {
+    "stage": "ALLOW_INVOKE",
+    "data": {
+      "attempt": 2,
+      "out": "INVOKE_ERR New-Object : Exception calling \".ctor\" with \"2\" argument(s): \"PropertyCondition value for property  | 'Automa"
+    }
+  },
+  {
+    "stage": "ALLOW_INVOKE",
+    "data": {
+      "attempt": 3,
+      "out": "INVOKE_ERR New-Object : Exception calling \".ctor\" with \"2\" argument(s): \"PropertyCondition value for property  | 'Automa"
+    }
+  },
+  {
+    "stage": "ALLOW_INVOKE",
+    "data": {
+      "attempt": 4,
+      "out": "INVOKE_ERR New-Object : Exception calling \".ctor\" with \"2\" argument(s): \"PropertyCondition value for property  | 'Automa"
+    }
+  },
+  {
+    "stage": "MANGADEX_GRANT",
+    "data": false
+  },
+  {
+    "stage": "REGISTRATIONS",
+    "data": []
+  },
+  {
+    "stage": "STAGE_A_SERIES",
+    "data": {
+      "url": "https://mangadex.org/edge/challenge?src=aHR0cHM6Ly9tYW5nYWRleC5vcmcvdGl0bGUvMjQ5MGVjZjQtMGVlZS00MzQ5LTg3NTItZGU2MzI2MmQ1MGU0L2hhcnUtbm8tdW1lYmk",
+      "title": "MangaDex - Browser verification...",
+      "chapterLinks": 0
+    }
+  }
+]
+FAIL TimeoutError: locator.click: Timeout 10000ms exceeded.
+Call log:
+[2m  - waiting for locator('a[href^="/chapter/"]').first()[22m

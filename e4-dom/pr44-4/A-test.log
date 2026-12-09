@@ -1,0 +1,202 @@
+
+> omniscrobbler@1.0.0 test D:\omni-e4
+> vitest run
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mD:/omni-e4[39m
+
+ [32m✓[39m src/core/backup.test.ts [2m([22m[2m53 tests[22m[2m)[22m[33m 1302[2mms[22m[39m
+   [32m✓[39m CS-092b skeptical boundary checks [2m(15)[22m
+     [33m[2m✓[22m[39m counts UTF-8 bytes, not JavaScript string length, before a history write[33m 326[2mms[22m[39m
+ [32m✓[39m src/core/data-consent.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 3293[2mms[22m[39m
+   [32m✓[39m guarded transport [2m(2)[22m
+     [33m[2m✓[22m[39m checks actual permissions before each Firefox request[33m 307[2mms[22m[39m
+   [32m✓[39m consent and persisted queue [2m(1)[22m
+     [33m[2m✓[22m[39m holds revoked destinations without consuming attempts or repeating approved deliveries[33m 1182[2mms[22m[39m
+   [32m✓[39m DEF-015 resolver fan-out with Firefox consent [2m(1)[22m
+     [33m[2m✓[22m[39m skips MAL after revocation between searches and fills its ID after regrant[33m 1626[2mms[22m[39m
+ [32m✓[39m src/core/e2ee/e2ee-sync.test.ts [2m([22m[2m15 tests[22m[2m)[22m[33m 3744[2mms[22m[39m
+   [32m✓[39m CS-107 authenticated encryption [2m(6)[22m
+     [33m[2m✓[22m[39m uses strong KDF parameters and distinct random salts and nonces[33m 1157[2mms[22m[39m
+     [33m[2m✓[22m[39m round-trips authenticated ciphertext without plaintext leakage[33m 309[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects a wrong passphrase[33m 302[2mms[22m[39m
+     [33m[2m✓[22m[39m authenticates the key generation as AAD[33m 542[2mms[22m[39m
+     [33m[2m✓[22m[39m rotates keys without accepting the old passphrase[33m 796[2mms[22m[39m
+   [32m✓[39m CS-107 BYO transport boundary [2m(6)[22m
+     [33m[2m✓[22m[39m never sends private plaintext on an approved transport[33m 317[2mms[22m[39m
+ [32m✓[39m src/backends/webhook.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 3011[2mms[22m[39m
+   [32m✓[39m webhook backend [2m(4)[22m
+     [33m[2m✓[22m[39m is not connected until a URL is configured[33m 325[2mms[22m[39m
+     [33m[2m✓[22m[39m POSTs the versioned event envelope including its idempotent id[33m 2316[2mms[22m[39m
+ [32m✓[39m src/ui/format.test.ts [2m([22m[2m28 tests[22m[2m)[22m[33m 4635[2mms[22m[39m
+   [32m✓[39m formatRelativeTime [2m(4)[22m
+     [33m[2m✓[22m[39m falls back to an absolute date beyond a week[33m 4521[2mms[22m[39m
+ [32m✓[39m src/core/cs-098-ledger.test.ts [2m([22m[2m33 tests[22m[2m)[22m[33m 1425[2mms[22m[39m
+ [32m✓[39m src/core/site-toggle.test.ts [2m([22m[2m208 tests[22m[2m)[22m[33m 1083[2mms[22m[39m
+ [32m✓[39m src/backends/destination-conformance.test.ts [2m([22m[2m55 tests[22m[2m)[22m[33m 843[2mms[22m[39m
+ [32m✓[39m src/core/triage/triage-inspector.test.ts [2m([22m[2m47 tests[22m[2m)[22m[33m 2859[2mms[22m[39m
+   [32m✓[39m CS-102 bounded document lifecycle [2m(4)[22m
+     [33m[2m✓[22m[39m bounds decisions globally and expires them without network I/O[33m 1135[2mms[22m[39m
+ [32m✓[39m src/core/background-boundary.test.ts [2m([22m[2m40 tests[22m[2m)[22m[33m 10137[2mms[22m[39m
+   [32m✓[39m DEF-016 background message and permission boundary [2m(28)[22m
+     [33m[2m✓[22m[39m keeps the native message channel open and responds once with the committed event[33m 8113[2mms[22m[39m
+ [32m✓[39m src/core/hardening/hardening.test.ts [2m([22m[2m30 tests[22m[2m)[22m[33m 5631[2mms[22m[39m
+   [32m✓[39m CS-104 ordered multipart restore [2m(12)[22m
+     [33m[2m✓[22m[39m exports more than 8 MiB as independently verified bounded parts[33m 5118[2mms[22m[39m
+ [32m✓[39m src/core/queue.test.ts [2m([22m[2m37 tests[22m[2m)[22m[33m 402[2mms[22m[39m
+ [32m✓[39m src/core/store-listing.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 689[2mms[22m[39m
+   [32m✓[39m CS-041 store listings [2m(6)[22m
+     [33m[2m✓[22m[39m PRIVACY.md states data does not leave the browser except to connected services[33m 318[2mms[22m[39m
+ [32m✓[39m src/core/e2ee/history-sync.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 475[2mms[22m[39m
+   [32m✓[39m CS-107 inert history projection [2m(1)[22m
+     [33m[2m✓[22m[39m rejects a wrong passphrase without remote or local writes[33m 471[2mms[22m[39m
+ [32m✓[39m src/core/ledger/ledger.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 380[2mms[22m[39m
+ [32m✓[39m src/backends/simkl.test.ts [2m([22m[2m25 tests[22m[2m)[22m[33m 402[2mms[22m[39m
+ [32m✓[39m src/backends/trakt.test.ts [2m([22m[2m22 tests[22m[2m)[22m[32m 242[2mms[22m[39m
+ [32m✓[39m src/backends/kosync.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 455[2mms[22m[39m
+   [32m✓[39m kosync backend [2m(5)[22m
+     [33m[2m✓[22m[39m sends PUT to /syncs/progress with auth headers and reading payload[33m 380[2mms[22m[39m
+ [32m✓[39m src/core/youtube-import.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 40[2mms[22m[39m
+ [32m✓[39m src/core/id.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 43[2mms[22m[39m
+ [32m✓[39m src/core/music-background-runtime.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 215[2mms[22m[39m
+ [32m✓[39m src/connectors/index.test.ts [2m([22m[2m59 tests[22m[2m)[22m[32m 262[2mms[22m[39m
+ [32m✓[39m src/core/site-catalog.test.ts [2m([22m[2m189 tests[22m[2m)[22m[33m 353[2mms[22m[39m
+ [32m✓[39m src/core/release/release-audit.test.ts [2m([22m[2m69 tests[22m[2m)[22m[33m 333[2mms[22m[39m
+ [32m✓[39m src/core/net.test.ts [2m([22m[2m34 tests[22m[2m)[22m[32m 56[2mms[22m[39m
+ [32m✓[39m src/core/messages.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 122[2mms[22m[39m
+ [32m✓[39m src/core/capture-regression.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 138[2mms[22m[39m
+ [32m✓[39m src/core/resolver/llm.test.ts [2m([22m[2m19 tests[22m[2m)[22m[32m 80[2mms[22m[39m
+ [32m✓[39m src/core/music-delivery-boundary.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 101[2mms[22m[39m
+ [32m✓[39m src/core/resolver/score.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m src/core/netflix-import.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+ [32m✓[39m src/core/journeys.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 77[2mms[22m[39m
+ [32m✓[39m src/core/tracker.test.ts [2m([22m[2m37 tests[22m[2m)[22m[32m 132[2mms[22m[39m
+ [32m✓[39m src/core/history.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 144[2mms[22m[39m
+ [32m✓[39m src/core/logger.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 107[2mms[22m[39m
+ [32m✓[39m src/core/cms-templates.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 330[2mms[22m[39m
+ [32m✓[39m src/connectors/book-template.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 437[2mms[22m[39m
+   [32m✓[39m readBookState fixtures [2m(5)[22m
+     [33m[2m✓[22m[39m never records scrolling through a Goodreads or StoryGraph description as reading[33m 302[2mms[22m[39m
+ [32m✓[39m src/connectors/ao3.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 373[2mms[22m[39m
+ [32m✓[39m src/connectors/generic-video.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 470[2mms[22m[39m
+ [32m✓[39m src/connectors/generic-reading.test.ts [2m([22m[2m30 tests[22m[2m)[22m[33m 420[2mms[22m[39m
+ [32m✓[39m src/core/page-toast.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 350[2mms[22m[39m
+ [32m✓[39m src/connectors/site-connectors.test.ts [2m([22m[2m32 tests[22m[2m)[22m[33m 527[2mms[22m[39m
+ [32m✓[39m src/backends/hardcover.test.ts [2m([22m[2m22 tests[22m[2m)[22m[32m 299[2mms[22m[39m
+ [32m✓[39m src/backends/mal.test.ts [2m([22m[2m21 tests[22m[2m)[22m[33m 413[2mms[22m[39m
+ [32m✓[39m src/core/community-connector-repository.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 123[2mms[22m[39m
+ [32m✓[39m src/core/music-auto-session.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 109[2mms[22m[39m
+ [32m✓[39m src/backends/kitsu.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 179[2mms[22m[39m
+ [32m✓[39m src/backends/neodb.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 207[2mms[22m[39m
+ [32m✓[39m src/core/resolver/fanout-regression.test.ts [2m([22m[2m21 tests[22m[2m)[22m[32m 270[2mms[22m[39m
+ [32m✓[39m src/core/queue-reliability.test.ts [2m([22m[2m34 tests[22m[2m)[22m[33m 383[2mms[22m[39m
+ [32m✓[39m src/core/airing-watch.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 110[2mms[22m[39m
+ [32m✓[39m src/connectors/royal-road.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 85[2mms[22m[39m
+ [32m✓[39m src/core/import-retention.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m src/backends/anilist.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 227[2mms[22m[39m
+ [32m✓[39m src/entrypoints/__tests__/cs-097a-host.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 155[2mms[22m[39m
+ [32m✓[39m src/core/resolver/fuzzy-cache.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 148[2mms[22m[39m
+ [32m✓[39m src/core/session/arbitration.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 152[2mms[22m[39m
+ [32m✓[39m src/core/sync/reconcile-scheduler.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 133[2mms[22m[39m
+ [32m✓[39m src/core/confirmation.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 126[2mms[22m[39m
+ [32m✓[39m src/connectors/theme-detection.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 64[2mms[22m[39m
+ [32m✓[39m src/connectors/madara.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m src/entrypoints/__tests__/scrobbler.content.test.ts [2m([22m[2m27 tests[22m[2m)[22m[32m 191[2mms[22m[39m
+ [32m✓[39m src/core/resolver/index.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 87[2mms[22m[39m
+ [32m✓[39m src/core/session/reading-debounce.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 42[2mms[22m[39m
+ [32m✓[39m src/connectors/dooplay.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 69[2mms[22m[39m
+ [32m✓[39m src/connectors/cs106-integration.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 107[2mms[22m[39m
+ [32m✓[39m src/core/pkce.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 87[2mms[22m[39m
+ [32m✓[39m src/core/saved-matches.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 37[2mms[22m[39m
+ [32m✓[39m src/core/release/supply-chain.test.ts [2m([22m[2m19 tests[22m[2m)[22m[32m 126[2mms[22m[39m
+ [32m✓[39m src/core/storage.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 201[2mms[22m[39m
+ [32m✓[39m src/connectors/mangastream.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 46[2mms[22m[39m
+ [32m✓[39m src/entrypoints/options/Stats.test.ts [2m([22m[2m27 tests[22m[2m)[22m[32m 141[2mms[22m[39m
+ [32m✓[39m src/core/rules-editor.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 158[2mms[22m[39m
+ [32m✓[39m src/ui/cover-tint.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 37[2mms[22m[39m
+ [32m✓[39m src/connectors/dynamic.test.ts [2m([22m[2m19 tests[22m[2m)[22m[32m 70[2mms[22m[39m
+ [32m✓[39m src/core/extractors/cascade.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 104[2mms[22m[39m
+ [32m✓[39m src/core/account-state.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 31[2mms[22m[39m
+ [32m✓[39m src/connectors/psyplay.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 82[2mms[22m[39m
+ [32m✓[39m src/core/resolver/clean.test.ts [2m([22m[2m32 tests[22m[2m)[22m[32m 49[2mms[22m[39m
+ [32m✓[39m src/core/longform.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+ [32m✓[39m src/core/playlist-cache.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+ [32m✓[39m src/core/airing-schedule.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+ [32m✓[39m src/core/lastfm-delivery.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 25[2mms[22m[39m
+ [32m✓[39m src/core/listenbrainz-import.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 36[2mms[22m[39m
+ [32m✓[39m src/core/journal-editions.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 35[2mms[22m[39m
+ [32m✓[39m src/backends/index.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 50[2mms[22m[39m
+ [32m✓[39m src/core/site-registration.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 48[2mms[22m[39m
+ [32m✓[39m src/core/game-sessions.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m src/core/journal.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 31[2mms[22m[39m
+ [32m✓[39m src/core/learning-batch.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 25[2mms[22m[39m
+ [32m✓[39m src/core/journal-restore.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 34[2mms[22m[39m
+ [32m✓[39m src/core/settings-concurrency.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+ [32m✓[39m src/core/learning-providers.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 48[2mms[22m[39m
+ [32m✓[39m src/ui/appearance.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m src/core/learning.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 38[2mms[22m[39m
+ [32m✓[39m src/core/native-media-import.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+ [32m✓[39m src/entrypoints/popup/PopupView.test.ts [2m([22m[2m40 tests[22m[2m)[22m[32m 248[2mms[22m[39m
+ [32m✓[39m src/backends/webhook-form.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m src/core/chapter-watch.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m src/core/library.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+ [32m✓[39m src/core/book-templates.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 53[2mms[22m[39m
+ [32m✓[39m src/core/anilist-account-actions.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m src/ui/navigation.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 35[2mms[22m[39m
+ [32m✓[39m src/core/journal-bookmarks.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 67[2mms[22m[39m
+ [32m✓[39m src/ui/connector-groups.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 46[2mms[22m[39m
+ [32m✓[39m src/connectors/cms-globals.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m src/core/last-read.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 132[2mms[22m[39m
+ [32m✓[39m src/connectors/youtube-music.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 25[2mms[22m[39m
+ [32m✓[39m src/core/playlist-preview.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+ [32m✓[39m src/core/work-resume.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/core/music-observation.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m src/core/pdf-bookmarks.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 37[2mms[22m[39m
+ [32m✓[39m src/core/pdf-page-evidence.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+ [32m✓[39m src/core/journal-library-links.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+ [32m✓[39m src/core/playnite-import.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+ [32m✓[39m src/core/listenbrainz-delivery.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 59[2mms[22m[39m
+ [32m✓[39m src/core/blocklist.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 58[2mms[22m[39m
+ [32m✓[39m src/core/digest.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 47[2mms[22m[39m
+ [32m✓[39m src/core/notification-mode.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 52[2mms[22m[39m
+ [32m✓[39m src/connectors/max.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 96[2mms[22m[39m
+ [32m✓[39m src/core/custom-video.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 54[2mms[22m[39m
+ [32m✓[39m src/connectors/youtube.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 80[2mms[22m[39m
+ [32m✓[39m src/core/music-presence.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 44[2mms[22m[39m
+ [32m✓[39m src/core/community-connector.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+ [32m✓[39m src/core/playlist-import.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m src/test/fake-storage.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 26[2mms[22m[39m
+ [32m✓[39m src/connectors/plex.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m src/connectors/pluto-tv.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+ [32m✓[39m src/core/publish.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+ [32m✓[39m src/core/music-background.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m src/core/library-reminders.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 17[2mms[22m[39m
+ [32m✓[39m src/core/drain-scheduler.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+ [32m✓[39m src/connectors/netflix.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m src/connectors/crunchyroll.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m src/core/media-identity.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/connectors/amazon-prime.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/core/unit-rules.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 37[2mms[22m[39m
+ [32m✓[39m src/core/site-policy.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+ [32m✓[39m src/app.config.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 12[2mms[22m[39m
+ [32m✓[39m src/connectors/disney-plus.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/connectors/tubi.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/core/library-tags.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/core/sync/anilist-runtime.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/core/backfill/backfill.test.ts [2m([22m[2m42 tests[22m[2m)[22m[33m 58832[2mms[22m[39m
+   [32m✓[39m CS-100 cursor preview and account-scoped eligibility [2m(8)[22m
+     [33m[2m✓[22m[39m streams beyond the 25,000-record snapshot cap with equal timestamps[33m 57987[2mms[22m[39m
+ [32m✓[39m src/core/export/streaming-exports-analytics.test.ts [2m([22m[2m46 tests[22m[2m)[22m[33m 126038[2mms[22m[39m
+   [32m✓[39m CS-101 indexed streaming and snapshot integrity [2m(10)[22m
+     [33m[2m✓[22m[39m streams past 25,000 occurrences without a global getAll or snapshot[33m 62252[2mms[22m[39m
+   [32m✓[39m CS-101 single-pass exact analytics [2m(8)[22m
+     [33m[2m✓[22m[39m counts beyond 25,000 without calling the legacy statistics sample[33m 63624[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m145 passed[39m[22m[90m (145)[39m
+[2m      Tests [22m [1m[32m2164 passed[39m[22m[90m (2164)[39m
+[2m   Start at [22m 01:16:06
+[2m   Duration [22m 135.23s[2m (tests 45%, import 30%, transform 23%, worker 1%)[22m
+
+[2m    Isolate [22m [33m145 workers spawned[39m[2m · ~954ms startup each (spawn + environment, per file)[22m
+[2m            [22m [2mat least ~11.62s faster with [22m[33misolate: false[39m[2m — reuses workers across files instead of one per file[22m
+
