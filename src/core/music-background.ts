@@ -185,11 +185,13 @@ export async function startBackgroundMusic(auth: MusicAuthorization): Promise<vo
 }
 export async function stopBackgroundMusic(provider: MusicProvider): Promise<void> {
   const storage = area();
-  // Publish the stop request before waiting on a tick that may hold the delivery lock.
-  await storage.set({ [stopKey(provider)]: true });
-  await withStorageLock('background-music:' + provider, async () => {
-    await storage.remove(key(provider));
-    await storage.remove(stopKey(provider));
+  // Serialize stop requests, but publish the marker before waiting for an active tick.
+  await withStorageLock('background-music-stop:' + provider, async () => {
+    await storage.set({ [stopKey(provider)]: true });
+    await withStorageLock('background-music:' + provider, async () => {
+      await storage.remove(key(provider));
+      await storage.remove(stopKey(provider));
+    });
   });
 }
 export async function revokeBackgroundMusic() {
@@ -199,7 +201,18 @@ export async function revokeBackgroundMusic() {
     ),
   );
 }
-export async function backgroundMusicStatus(provider: MusicProvider) {
+interface BackgroundMusicStatus {
+  account: string;
+  started: number;
+  attempts: number;
+  pending: boolean;
+  stopping?: boolean;
+}
+export async function backgroundMusicStatus(
+  provider: MusicProvider,
+): Promise<BackgroundMusicStatus | undefined> {
+  if (await stopping(provider))
+    return { account: '', started: 0, attempts: 0, pending: false, stopping: true };
   const session = await read(provider);
   if (!session) return undefined;
   return {
@@ -215,8 +228,9 @@ async function tick(provider: MusicProvider) {
     const clear = () => storage.remove(key(provider));
     try {
       if (await stopping(provider)) {
+        // Only the stop owner clears its marker. A suspended stop remains fail-closed
+        // until the user explicitly finishes clearing it or the browser session ends.
         await clear();
-        await storage.remove(stopKey(provider));
         return;
       }
       const session = await read(provider);

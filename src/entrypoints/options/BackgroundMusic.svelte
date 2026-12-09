@@ -40,7 +40,8 @@ async function refresh() {
 onMount(() => {
   void refresh();
   const change = (changes: Record<string, unknown>, area: string) => {
-    if (area === 'session' && changes[BACKGROUND_MUSIC_KEY + ':' + provider]) void refresh();
+    const key = BACKGROUND_MUSIC_KEY + ':' + provider;
+    if (area === 'session' && (changes[key] || changes[key + ':stop'])) void refresh();
   };
   browser.storage.onChanged.addListener(change);
   return () => {
@@ -91,7 +92,11 @@ async function stop() {
   100 attempts, browser restart, interruption or uncertainty.
 </p>
 {#if current}
-  <p>Background authorization: {current.account} · {current.attempts} attempt(s)</p>
+  {#if current.stopping}
+    <p>Background authorization is stopping. Finish clearing it before starting another mode.</p>
+  {:else}
+    <p>Background authorization: {current.account} · {current.attempts} attempt(s)</p>
+  {/if}
   <button class="danger" disabled={busy} onclick={stop}>Stop background delivery</button>
 {:else}
   <button disabled={busy || disabled || !authorization()} onclick={start}

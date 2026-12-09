@@ -233,6 +233,22 @@ describe('background music authorization lifecycle (mocked browser)', () => {
     expect(f.values.has(key)).toBe(true);
   });
 
+  it('keeps an interrupted stop fail-closed and exposes a recovery action', async () => {
+    await startBackgroundMusic(auth);
+    f.values.set(key + ':stop', true);
+    await tickBackgroundMusic();
+    expect(f.values.has(key)).toBe(false);
+    expect(f.values.get(key + ':stop')).toBe(true);
+    expect(await backgroundMusicStatus('listenbrainz')).toMatchObject({ stopping: true });
+    const work = vi.fn(async () => {});
+    await expect(withForegroundMusic('listenbrainz', work)).rejects.toThrow('background');
+    expect(work).not.toHaveBeenCalled();
+    await stopBackgroundMusic('listenbrainz');
+    expect(await backgroundMusicStatus('listenbrainz')).toBeUndefined();
+    await startBackgroundMusic(auth);
+    expect(f.values.has(key)).toBe(true);
+  });
+
   it('refuses changed accounts without storing authorization', async () => {
     f.validate.mockResolvedValueOnce('Different');
     await expect(startBackgroundMusic(auth)).rejects.toThrow('Account changed.');
