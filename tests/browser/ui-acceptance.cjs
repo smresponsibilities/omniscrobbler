@@ -131,6 +131,34 @@ async function runUi(app, verifyServedBuild) {
       }
     }
     await page.setViewportSize({ width: 1280, height: 900 });
+    await check('primary-hover-contrast-both-themes', async () => {
+      for (const theme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+        await go(...tabs[3]);
+        const button = page.getByRole('button', { name: 'Create course', exact: true });
+        await button.hover();
+        const contrast = await button.evaluate((element) => {
+          const luminance = (color) => {
+            const channels = color
+              .match(/\d+(?:\.\d+)?/g)
+              .slice(0, 3)
+              .map((value) => {
+                const c = Number(value) / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+              });
+            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+          };
+          const style = getComputedStyle(element);
+          const foreground = luminance(style.color);
+          const background = luminance(style.backgroundColor);
+          return (
+            (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05)
+          );
+        });
+        assert(contrast >= 4.5, theme + ' primary hover contrast: ' + contrast);
+        await screen('primary-hover-' + theme, true);
+      }
+    });
     await check('navigation-keyboard-reload-back', async () => {
       await go(...tabs[0]);
       await page.reload();
