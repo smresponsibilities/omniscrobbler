@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import ListenBrainzDelivery from './ListenBrainzDelivery.svelte';
+import LastfmDelivery from './LastfmDelivery.svelte';
 import { get, update, onLocalChange } from '../../core/storage';
 import { listObservedListens, clearObservedListens, MUSIC_KEY } from '../../core/music-capture';
 import { enableSites } from '../../core/site-toggle';
@@ -93,7 +94,7 @@ async function clear() {
   <p class="muted">
     Off by default. Only exact YouTube Music watch pages with matching player metadata and audible
     playback qualify. At least half of the track or four minutes must be observed; tracks of 30
-    seconds or less are excluded. No automatic provider delivery. Explicit ListenBrainz submission is separate. Browser
+    seconds or less are excluded. No automatic provider delivery. Explicit music submissions are separate. Browser
     support varies.
   </p>
   <button class="primary" disabled={busy} onclick={toggle}
@@ -116,6 +117,7 @@ async function clear() {
 </section>
 
 <ListenBrainzDelivery {rows} />
+<LastfmDelivery {rows} />
 
 <style>
 p {
