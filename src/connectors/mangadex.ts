@@ -1,5 +1,5 @@
 import type { Connector, MediaState } from '../types';
-import { scrollDepth, type DocumentLike, type ScrollingDocumentLike } from './generic-reading';
+import { currentReaderProgress, type DocumentLike } from './generic-reading';
 
 export const mangadex: Connector = {
   id: 'mangadex',
@@ -7,12 +7,9 @@ export const mangadex: Connector = {
   matches: ['*://mangadex.org/*'],
   read() {
     const doc = document as unknown as DocumentLike;
-    return readMangaDexState(
-      doc,
-      location.href,
-      Date.now(),
-      scrollDepth(document as unknown as ScrollingDocumentLike),
-    );
+    const { progress, visible } = currentReaderProgress('.md--reader-pages');
+    const state = readMangaDexState(doc, location.href, Date.now(), progress);
+    return state ? { ...state, paused: !visible } : null;
   },
 };
 
@@ -45,8 +42,11 @@ export function readMangaDexState(
     return null;
   const title = chapter ? `${series} - Chapter ${number}` : `${series} - ${position}`;
   // Paged mode may fit entirely in the viewport even on the first page.
-  const pageText = doc.querySelector('.md--reader-header .reader--meta.page')?.textContent ?? '';
-  const pages = /(?:Pg\.?|Page)\s*(\d+)\s*\/\s*(\d+)/i.exec(pageText);
+  const pageText =
+    doc.querySelector('.md--reader-header .reader--meta.page')?.textContent?.trim() ?? '';
+  const pages = /^(?:Pg\.?|Page)\s*(\d+)\s*\/\s*(\d+)$/i.exec(pageText);
+  // A malformed counter must not fall back to a potentially complete scroll fraction.
+  if (pageText && !pages) return null;
   if (pages) {
     const current = Number(pages[1]);
     const total = Number(pages[2]);

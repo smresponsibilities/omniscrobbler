@@ -186,10 +186,10 @@ export function readerViewportProgress(
   };
 }
 
-export function currentReaderProgress(): { progress: number; visible: boolean } {
-  const reader = document.querySelector<HTMLElement>(
-    '#reader, #chapter-content, .reading-content, .reader-content, .chapter-content, #chapter[data-chapter], [data-reader-content], #comic, #_imageList',
-  );
+export function currentReaderProgress(
+  selector = '#reader, #chapter-content, .reading-content, .reader-content, .chapter-content, #chapter[data-chapter], [data-reader-content], #comic, #_imageList',
+): { progress: number; visible: boolean } {
+  const reader = document.querySelector<HTMLElement>(selector);
   if (!reader) return { progress: 0, visible: false };
   const style = getComputedStyle(reader);
   const scroll = /^(auto|scroll)$/.test(style.overflowY) ? reader : undefined;

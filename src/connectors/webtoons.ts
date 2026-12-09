@@ -1,10 +1,5 @@
 import type { Connector, MediaState } from '../types';
-import {
-  readReadingState,
-  scrollDepth,
-  type DocumentLike,
-  type ScrollingDocumentLike,
-} from './generic-reading';
+import { currentReaderProgress, readReadingState, type DocumentLike } from './generic-reading';
 
 export const webtoons: Connector = {
   id: 'webtoons',
@@ -16,12 +11,9 @@ export const webtoons: Connector = {
   matches: ['*://*.webtoons.com/*'],
   read() {
     const doc = document as unknown as DocumentLike;
-    return readWebtoonsState(
-      doc,
-      location.href,
-      Date.now(),
-      scrollDepth(document as unknown as ScrollingDocumentLike),
-    );
+    const { progress, visible } = currentReaderProgress('#_imageList');
+    const state = readWebtoonsState(doc, location.href, Date.now(), progress);
+    return state ? { ...state, paused: !visible } : null;
   },
 };
 
@@ -40,7 +32,11 @@ export function readWebtoonsState(
     return null;
   }
   if (!/\/viewer\/?$/.test(page.pathname)) return null;
-  if (!doc.querySelector('#_imageList img[data-url], #_imageList img[src]')) return null;
+  const panel = doc.querySelector(
+    '#_imageList img[data-url]:not([data-url=""]), #_imageList img[src]:not([src=""])',
+  );
+  if (!panel?.getAttribute('data-url')?.trim() && !panel?.getAttribute('src')?.trim())
+    return null;
 
   const state = readReadingState(doc, url, now, scroll);
   if (!state) return null;
@@ -48,11 +44,10 @@ export function readWebtoonsState(
   const slug = page.pathname.split('/').filter(Boolean).at(-2) ?? '';
   const chapter = episode ?? /(?:^|-)ep-(\d+)$/.exec(slug)?.[1];
   // A series slug can contain numbers unrelated to the episode.
-  delete state.chapter;
-  if (chapter && /^\d+$/.test(chapter)) {
-    const number = Number(chapter);
-    if (Number.isSafeInteger(number) && number > 0) state.chapter = number;
-  }
+  if (!chapter || !/^\d+$/.test(chapter)) return null;
+  const number = Number(chapter);
+  if (!Number.isSafeInteger(number) || number <= 0) return null;
+  state.chapter = number;
   state.connectorId = 'webtoons';
   state.kind = 'manga';
   return state;

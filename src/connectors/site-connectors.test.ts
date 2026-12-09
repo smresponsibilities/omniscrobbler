@@ -171,6 +171,8 @@ describe('mangadex connector', () => {
   it.each([
     ['Oneshot', 'Haru no Umebi - Oneshot', undefined],
     ['Special', 'Haru no Umebi - Special', undefined],
+    ['Ch. 0', 'Haru no Umebi - Chapter 0', 0],
+    ['Ch. 12.5', 'Haru no Umebi - Chapter 12.5', 12.5],
     ['Vol. 4, Ch. 35', 'Haru no Umebi - Chapter 35', 35],
   ] as const)(
     'reads a real reader with %s and stable page-independent identity',
@@ -204,6 +206,10 @@ describe('mangadex connector', () => {
     document.querySelector('img')!.setAttribute('src', 'page.png');
     document.querySelector('.reader--meta.page')!.textContent = 'Pg. 1 / 999999999999999999999';
     expect(readMangaDexState(doc, chapterUrl, 1000, 0)).toBeNull();
+    for (const counter of ['Pg. loading', 'Pg. 0 / 79', 'Pg. 80 / 79', 'Page 2 / ?']) {
+      document.querySelector('.reader--meta.page')!.textContent = counter;
+      expect(readMangaDexState(doc, chapterUrl, 1000, 1)).toBeNull();
+    }
   });
 
   it('rejects chapter-looking titles without reader images', () => {
@@ -254,6 +260,22 @@ describe('webtoons connector', () => {
       '<html><head><title>WEBTOON</title></head><body><h1>404</h1></body></html>',
     );
     expect(readWebtoonsState(document as unknown as DocumentLike, url, 1000, 1)).toBeNull();
+  });
+
+  it('rejects empty panel placeholders even on a valid viewer route', () => {
+    const { document } = parseHTML(
+      '<title>Series - Episode 12</title><div id="_imageList"><img src="" data-url=""></div>',
+    );
+    const url = 'https://www.webtoons.com/en/fantasy/series/ep-12/viewer?episode_no=12';
+    expect(readWebtoonsState(document as unknown as DocumentLike, url, 1000, 1)).toBeNull();
+  });
+
+  it('rejects viewer routes without a trustworthy episode number', () => {
+    const { doc } = loadFixture('webtoons-chapter.html');
+    for (const number of ['', '0', '1.5', 'invalid', '9007199254740992']) {
+      const url = 'https://www.webtoons.com/en/fantasy/series/special/viewer?episode_no=' + number;
+      expect(readWebtoonsState(doc, url, 1000, 1)).toBeNull();
+    }
   });
 
   it('rejects an episode listing even if it has images', () => {
