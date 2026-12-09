@@ -991,6 +991,34 @@ async function main() {
     assert.equal(mutations(fixture, titles.cs109Primary).length, 1);
     assert.equal(mutations(fixture, titles.cs109Secondary).length, 0);
     console.log('PASS CS-109 CHROMIUM native audible arbitration and reload deduplication');
+    // Actual user gesture, confirmation, and persistent block before a provider write.
+    await media.goto(fixture.origin + '/block');
+    await media.getByRole('button', { name: 'Play fixture' }).click();
+    const block = toast(media).getByRole('button', { name: 'Block title', exact: true });
+    await block.waitFor({ timeout });
+    media.once('dialog', (dialog) => dialog.accept());
+    await block.click();
+    await toast(media).getByText('Title blocked', { exact: true }).waitFor({ timeout });
+    assert(
+      await history.evaluate(async (title) => {
+        const { settings } = await chrome.storage.local.get('settings');
+        return settings.blocklist.titles.includes(title);
+      }, titles.block),
+    );
+    await media.reload();
+    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await until(
+      'blocked playback',
+      () => media.locator('video').evaluate((v) => v.currentTime >= 14),
+      30000,
+    );
+    const blocked = (await snapshot(history)).events.filter(
+      (row) => row.state.rawTitle === titles.block,
+    );
+    assert.equal(blocked.length, 1);
+    assert.equal(blocked[0].startedOnly, true);
+    assert(!fixture.requests.some((req) => req.type === 'search' && req.query === titles.block));
+    console.log('PASS CHROMIUM title block confirmation, persistence and no resolver request');
     // Exercise live revocation while an active session is below its completion threshold.
     await media.goto(fixture.origin + '/revoke');
     await media.getByRole('button', { name: 'Play fixture' }).click();

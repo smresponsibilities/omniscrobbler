@@ -425,7 +425,7 @@ export function createPageToast(doc: Document): PageToast {
       if (!doc.defaultView?.confirm('Block future matches of this title? Existing history stays.'))
         return;
       clearTimer();
-      reviewAttempt++;
+      const attempt = ++reviewAttempt;
       blockBtn.disabled = true;
       if (reviewForm) reviewForm.hidden = true;
       void opts.onBlockTitle().then(
@@ -433,7 +433,7 @@ export function createPageToast(doc: Document): PageToast {
         () => finishBlock(false),
       );
       function finishBlock(accepted: boolean) {
-        if (currentOpts !== opts) return;
+        if (currentOpts !== opts || reviewAttempt !== attempt) return;
         if (blockBtn) blockBtn.disabled = false;
         if (eyebrowEl) eyebrowEl.textContent = accepted ? 'Title blocked' : 'Block not confirmed';
         if (accepted) {
