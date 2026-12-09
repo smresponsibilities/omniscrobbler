@@ -112,7 +112,10 @@ export function addLesson(data: Learning, courseId: string, title: string, url: 
 
 export function addLessonLinks(data: Learning, courseId: string, raw: string): Learning {
   if (raw.length > 64 * 1024) throw new Error('Paste at most 64 KiB of links.');
-  const links = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const links = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
   if (links.length > 250) throw new Error('At most 250 links.');
   return editCourse(data, courseId, (course) => {
     const seen = new Set(course.lessons.map((lesson) => lesson.videoId));
@@ -123,7 +126,14 @@ export function addLessonLinks(data: Learning, courseId: string, raw: string): L
       if (seen.has(id)) continue;
       if (lessons.length >= 250) throw new Error('At most 250 lessons per course.');
       seen.add(id);
-      lessons.push({ id: crypto.randomUUID(), title: 'Video ' + id, videoId: id, manualDone: false, observedDone: false, position: 0 });
+      lessons.push({
+        id: crypto.randomUUID(),
+        title: 'Video ' + id,
+        videoId: id,
+        manualDone: false,
+        observedDone: false,
+        position: 0,
+      });
     }
     return { ...course, lessons };
   });

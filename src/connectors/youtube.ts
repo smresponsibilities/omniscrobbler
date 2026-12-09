@@ -55,7 +55,13 @@ export const youtube: Connector = {
   kind: 'movie',
   matches: ['*://*.youtube.com/*'],
   read() {
-    if (musicOrigin(location.href)) return readYouTubeMusic(document, location.href, Date.now(), navigator.mediaSession?.metadata);
+    if (musicOrigin(location.href))
+      return readYouTubeMusic(
+        document,
+        location.href,
+        Date.now(),
+        navigator.mediaSession?.metadata,
+      );
     return readYouTubeState(document as unknown as DocumentLike, location.href, Date.now());
   },
 };

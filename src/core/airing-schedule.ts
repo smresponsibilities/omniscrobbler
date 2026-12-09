@@ -31,13 +31,19 @@ export function readAiringEpisode(body: unknown, expectedId: number): AiringEpis
 }
 
 export class AiringRateLimit extends Error {
-  constructor(public readonly retryAt: number) { super('AniList schedule rate limited.'); }
+  constructor(public readonly retryAt: number) {
+    super('AniList schedule rate limited.');
+  }
 }
 export function airingRetryAt(headers: Headers, now: number): number {
   const raw = headers.get('Retry-After');
   const delta = raw && /^\d+$/.test(raw) ? now + Number(raw) * 1000 : raw ? Date.parse(raw) : 0;
   const reset = Number(headers.get('X-RateLimit-Reset')) * 1000;
-  return Math.max(now + 900000, Number.isFinite(delta) ? delta : 0, Number.isFinite(reset) ? reset : 0);
+  return Math.max(
+    now + 900000,
+    Number.isFinite(delta) ? delta : 0,
+    Number.isFinite(reset) ? reset : 0,
+  );
 }
 
 /** Explicit lookup or user-enabled watch; no credentials, titles, URLs or local history transmitted. */
@@ -66,7 +72,8 @@ export async function nextAiringEpisode(
     },
     true,
   );
-  if (response.status === 429) throw new AiringRateLimit(airingRetryAt(response.headers, Date.now()));
+  if (response.status === 429)
+    throw new AiringRateLimit(airingRetryAt(response.headers, Date.now()));
   if (!response.ok) throw new Error('AniList schedule request failed. Try again later.');
   return readAiringEpisode(body, id);
 }
