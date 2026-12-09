@@ -7,8 +7,10 @@ import MusicCapture from './MusicCapture.svelte';
 import LongformActivity from './LongformActivity.svelte';
 import PdfBookmarks from './PdfBookmarks.svelte';
 import WorkResume from './WorkResume.svelte';
+import JournalRestore from './JournalRestore.svelte';
 import {
   addWork,
+  editWork,
   addOccurrence,
   saveEdition,
   removeEdition,
@@ -30,6 +32,7 @@ import {
 let data = $state<Journal>({ version: 1, works: [], occurrences: [], edges: [] });
 let selected = $state('');
 let title = $state('');
+let editing = $state('');
 let category = $state<Category>('music');
 let creator = $state('');
 let edition = $state('');
@@ -109,6 +112,15 @@ async function run(edit: (value: Journal) => Journal, message: string) {
 }
 function create(event: SubmitEvent) {
   event.preventDefault();
+  if (busy) return;
+  if (editing) {
+    const id = editing;
+    const fields = { title, creator, edition, note };
+    void run((value) => editWork(value, id, fields), 'Work metadata updated.');
+    editing = '';
+    title = ''; creator = ''; edition = ''; note = '';
+    return;
+  }
   void run(
     (value) => addWork(value, { title, category, creator, edition, status, note }),
     'Work saved locally.',
@@ -156,7 +168,7 @@ function download(format: 'json' | 'jsonl') {
       >Title <input type="text" required maxlength="200" bind:value={title} /></label
     >
     <label class="field"
-      >Category <select bind:value={category}
+      >Category <select bind:value={category} disabled={!!editing}
         >{#each CATEGORIES as item (item)}<option value={item}>{item}</option>{/each}</select
       ></label
     >
@@ -171,7 +183,7 @@ function download(format: 'json' | 'jsonl') {
       /></label
     >
     <label class="field"
-      >Status <select bind:value={status}
+      >Status <select bind:value={status} disabled={!!editing}
         ><option value="planned">Planned</option><option value="active">In progress</option><option
           value="finished">Finished (self-reported)</option
         ></select
@@ -180,7 +192,8 @@ function download(format: 'json' | 'jsonl') {
     <label class="field"
       >Private note <textarea maxlength="2000" bind:value={note}></textarea></label
     >
-    <button class="primary" disabled={busy} type="submit">Add work</button>
+    <button class="primary" disabled={busy} type="submit">{editing ? "Save metadata" : "Add work"}</button>
+    {#if editing}<button type="button" onclick={() => { editing = ""; title = ""; creator = ""; edition = ""; note = ""; }}>Cancel edit</button>{/if}
   </form>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
@@ -228,6 +241,7 @@ function download(format: 'json' | 'jsonl') {
         ></label
       >
       <p>{work.note}</p>
+      <button disabled={busy} onclick={() => { if (!work) return; editing = work.id; title = work.title; creator = work.creator; edition = work.edition; note = work.note; category = work.category; status = work.status; }}>Edit work metadata in form above</button>
       {#if work.category === 'book'}
         <h2>Book editions</h2>
         <p class="muted">
@@ -389,6 +403,7 @@ function download(format: 'json' | 'jsonl') {
     </div>
   </section>
 {/if}
+<JournalRestore onrestored={refresh} />
 <LongformActivity />
 <PdfBookmarks />
 <MusicCapture />

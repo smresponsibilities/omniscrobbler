@@ -185,3 +185,5 @@ Journal books support separately identified local editions with optional checksu
 Explicit Library-to-Journal links associate one or more captured identity keys with a user-created canonical work and optionally a book edition. No history or receipt is rewritten. Links are local and excluded from default selective Journal export unless activity is included.
 
 Journal work resume lists retained source links for explicitly linked Library identities, without transferring positions between providers. Manual edition-specific page, chapter, percentage and audiobook-time bookmarks are stored locally, exported only with activity and do not imply completion. Unknown query/fragment parameters are not reproduced in this resume view.
+
+Journal JSON restore is local-only, strictly validates own-export schema and dependent identities, previews counts, and requires an empty journal at commit time with cross-context locking. No existing captured history or provider receipts are imported or overwritten. Work metadata can be corrected without changing category, IDs or dependent references. Selective exports cannot restore omitted data.
