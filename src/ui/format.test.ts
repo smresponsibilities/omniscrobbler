@@ -158,6 +158,23 @@ describe('resume source and recovery', () => {
     ).toBeUndefined();
   });
 
+  it('resumes Vimeo and Twitch VODs without modifying unrelated or live URLs', () => {
+    const entry = {
+      startedOnly: true,
+      state: { position: 3723, url: 'https://vimeo.com/123?share=copy#t=2s' },
+    } as ScrobbleEvent;
+    expect(resumeSource(entry)).toBe('https://vimeo.com/123?share=copy#t=1h2m3s');
+    entry.state.url = 'https://www.twitch.tv/videos/123';
+    expect(resumeSource(entry)).toBe('https://www.twitch.tv/videos/123?t=1h2m3s');
+    entry.state.url = 'https://www.twitch.tv/channel';
+    expect(resumeSource(entry)).toBe(entry.state.url);
+    entry.state.url = 'https://vimeo.com.evil.test/123';
+    expect(resumeSource(entry)).toBe(entry.state.url);
+    entry.state.url = 'https://vimeo.com/123';
+    entry.state.live = true;
+    expect(resumeSource(entry)).toBe(entry.state.url);
+  });
+
   it('gives a useful next action without exposing raw error details in the message', () => {
     expect(deliveryHelp('HTTP 401')).toContain('Reconnect');
     expect(deliveryHelp('uncertain receipt')).toContain('Review the receipt');

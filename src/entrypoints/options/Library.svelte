@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import { nextAiringEpisode, type AiringEpisode } from '../../core/airing-schedule';
 import { applicationLedger } from '../../core/ledger/runtime';
 import {
   clearPersonalEntries,
@@ -40,6 +41,31 @@ let page = $state(0);
 let selected = $state<PersonalEntry | null>(null);
 let occurrences = $state<ScrobbleEvent[]>([]);
 let detailLoading = $state(false);
+let schedule = $state<AiringEpisode | null>(null);
+let scheduleNote = $state('');
+let scheduleBusy = $state(false);
+let scheduleVersion = 0;
+const animeId = $derived(titles.find((item) => item.key === selected?.key)?.latest.resolved?.ids.anilist);
+
+async function checkSchedule() {
+  if (!selected || typeof animeId !== 'number' || scheduleBusy) return;
+  const version = ++scheduleVersion;
+  scheduleBusy = true;
+  schedule = null;
+  scheduleNote = '';
+  try {
+    const result = await nextAiringEpisode(animeId);
+    if (version !== scheduleVersion || disposed) return;
+    schedule = result;
+    if (!result) scheduleNote = 'No next episode is scheduled by AniList.';
+  } catch {
+    if (version === scheduleVersion && !disposed) {
+      scheduleNote = 'Schedule unavailable. Check AniList access and try again later.';
+    }
+  } finally {
+    if (version === scheduleVersion) scheduleBusy = false;
+  }
+}
 let detailMore = $state(false);
 let detailCursor: [number, string] | undefined;
 let generation = 0;
@@ -101,6 +127,10 @@ async function refresh() {
 function openTitle(key: string, title: string, saved?: PersonalEntry) {
   selected = saved ? { ...saved } : { key, title, favourite: false, note: '', reminder: '' };
   tagDraft = saved?.tags?.join(', ') ?? '';
+  scheduleVersion++;
+  scheduleBusy = false;
+  schedule = null;
+  scheduleNote = '';
   detailGeneration++;
   detailCursor = undefined;
   occurrences = [];
@@ -146,6 +176,7 @@ async function loadOccurrences() {
 }
 
 function closeTitle() {
+  scheduleVersion++;
   detailGeneration++;
   selected = null;
   detailLoading = false;
@@ -264,6 +295,13 @@ onMount(() => {
       <button class="ghost" disabled={saving} onclick={remove}>Delete personal details</button>
     </div>
     {#if notice}<p role="status">{notice}</p>{/if}
+    {#if typeof animeId === 'number' && titles.find((item) => item.key === selected?.key)?.latest.state.kind === 'anime'}
+      <h3>Next episode</h3>
+      <p class="muted">Look up the confirmed AniList anime ID. No title or viewing history is sent.</p>
+      <button class="ghost" disabled={scheduleBusy} onclick={checkSchedule}>Check AniList schedule</button>
+      {#if schedule}<p>Episode {schedule.episode} · {new Date(schedule.airingAt * 1000).toLocaleString()}</p>{/if}
+      {#if scheduleNote}<p role="status">{scheduleNote}</p>{/if}
+    {/if}
     <h3>Occurrences</h3>
     {#each occurrences as event (event.id)}
       <div class="occurrence">

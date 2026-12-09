@@ -38,3 +38,7 @@ YouTube import retains only video identity, title and timestamp; it discards unr
 ## Contact
 
 Open source under GPL-3.0. See the project repository for source and issue reporting.
+
+An explicit Library schedule lookup sends only the confirmed AniList anime ID to AniList's public
+GraphQL endpoint, after checking the existing host access and tracker data permissions. It does not
+send a title, history, credentials, or a provider mutation. There is no background schedule polling.

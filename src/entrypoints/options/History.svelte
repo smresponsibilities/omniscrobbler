@@ -306,7 +306,8 @@ onMount(() => {
     <details bind:open={showContinue} class="continue">
       <summary>Continue watching and reading ({unfinished.length})</summary>
       <p class="muted">
-        Recent unfinished items. YouTube resumes at the saved time; other sources reopen the page.
+        Recent unfinished items. YouTube, Vimeo and Twitch VOD links include a saved timestamp;
+        other sources reopen the page.
       </p>
       <div class="continue-grid">
         {#each unfinished as row (row.id)}
@@ -431,7 +432,7 @@ onMount(() => {
               </span>
               {#if resumeSource(entry)}
                 <a href={resumeSource(entry)} target="_blank" rel="noopener noreferrer">
-                  {entry.state.connectorId === 'youtube' ? 'Resume video' : 'Open source'}
+                  Resume / open source
                 </a>
               {/if}
             {/if}

@@ -77,6 +77,9 @@ status across the full ledger, not just the current page.
 Preferences supports explicit episode-range mappings scoped to an exact hostname, raw title and
 source season. The observed episode is retained; rules never rewrite existing receipts.
 The popup and options support system, light and dark appearance preferences.
+Continue links support timestamps for YouTube, Vimeo and Twitch VODs. The Library can request the
+next scheduled anime episode from AniList when a confirmed AniList ID is available and the user
+explicitly checks it. Automatic schedule polling is not implemented.
 
 ## Install from source
 
