@@ -5,7 +5,7 @@ import type { PageToastOptions } from '../../core/page-toast';
 const { captured, sendMessage, show, hide, markLastRead, read, readSettings, settingsListeners } =
   vi.hoisted(() => ({
     captured: { main: undefined as (() => Promise<void>) | undefined },
-    readSettings: vi.fn<() => Promise<{ settings?: unknown }>>(),
+    readSettings: vi.fn<() => Promise<{ settings?: unknown; trackedSiteIntent?: unknown }>>(),
     settingsListeners: new Set<
       (changes: Record<string, { newValue?: unknown }>, area: string) => void
     >(),
@@ -101,7 +101,7 @@ beforeEach(() => {
   sendMessage.mockReset();
   sendMessage.mockResolvedValue([]);
   readSettings.mockReset();
-  readSettings.mockResolvedValue({});
+  readSettings.mockResolvedValue({ trackedSiteIntent: ['https://fixture.example/*'] });
   settingsListeners.clear();
   Reflect.deleteProperty(globalThis, '__omniscrobbler_started__');
 });
@@ -192,7 +192,10 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
 
   it('keeps capture and completion notices active with tracking notices disabled', async () => {
     const h = host();
-    readSettings.mockResolvedValue({ settings: { notificationMode: 'completion-only' } });
+    readSettings.mockResolvedValue({
+      trackedSiteIntent: ['https://fixture.example/*'],
+      settings: { notificationMode: 'completion-only' },
+    });
     const event = queued(sample('A'));
     sendMessage.mockResolvedValueOnce([{ ...event, status: 'pending', startedOnly: true }]);
     await h.start();
@@ -218,6 +221,46 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     sendMessage.mockResolvedValueOnce(true);
     expect(await options?.onCancel()).toBe(true);
     expect(sendMessage).toHaveBeenLastCalledWith({ type: 'cancel-scrobble', id: event.id });
+  });
+
+  it('does not sample or show a toast without explicit tracking intent', async () => {
+    const h = host();
+    readSettings.mockResolvedValue({});
+    await h.start();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(read).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it('hides immediately on revocation and discards a stale response even after regrant', async () => {
+    const h = host();
+    let resolveOld!: (value: unknown) => void;
+    sendMessage.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOld = resolve;
+        }),
+    );
+    await h.start();
+    expect(show.mock.calls.at(-1)?.[0].mode).toBe('tracking');
+    const old = show.mock.calls.at(-1)?.[0];
+    for (const listener of settingsListeners) {
+      listener({ trackedSiteIntent: { newValue: [] } }, 'local');
+    }
+    expect(hide).toHaveBeenCalled();
+    expect(await old?.onCancel()).toBe(false);
+    h.document.dispatchEvent(new Event('playing'));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    for (const listener of settingsListeners) {
+      listener({ trackedSiteIntent: { newValue: ['https://fixture.example/*'] } }, 'local');
+    }
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    resolveOld([queued(sample('A'))]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show.mock.calls.some(([value]) => value.mode === 'scrobbling')).toBe(false);
+    expect(show.mock.calls.at(-1)?.[0].mode).toBe('tracking');
   });
 
   it('does not show a delayed previous-route scrobbling response on the new route', async () => {
