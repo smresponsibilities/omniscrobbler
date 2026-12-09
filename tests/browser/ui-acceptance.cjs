@@ -256,6 +256,40 @@ async function runUi(app, verifyServedBuild) {
         await other.close();
       }
     });
+    await check('learning-invalid-batch-and-course-isolation', async () => {
+      await go(...tabs[3]);
+      const first = page.getByRole('heading', { name: 'CI fixture course', exact: true });
+      await first.waitFor();
+      const course = page.getByRole('combobox', { name: 'Course', exact: true });
+      const original = await course.inputValue();
+      await page.getByLabel('Course title').fill('CI second course');
+      await page.getByRole('button', { name: 'Create course' }).click();
+      await course.locator('option').filter({ hasText: 'CI second course' }).waitFor({
+        state: 'attached',
+      });
+      await page.getByText('Add multiple lesson links', { exact: true }).click();
+      const links = page.getByLabel('Lesson links', { exact: true });
+      const add = page.getByRole('button', { name: 'Add links', exact: true });
+      const url = 'https://www.youtube.com/watch?v=abcdefghijk';
+      await links.fill(url + '\nhttps://invalid.example/video');
+      await add.click();
+      await page.getByRole('alert').filter({ hasText: 'No lessons added.' }).waitFor();
+      await page.getByText('0 / 1 lessons marked complete', { exact: true }).waitFor();
+      await links.fill(url + '\nhttps://youtu.be/abcdefghijk');
+      await add.click();
+      await page.getByText('0 / 2 lessons marked complete', { exact: true }).waitFor();
+      await page.getByLabel('Lesson title').fill('Unsaved course-specific draft');
+      await course.selectOption({ label: 'CI second course' });
+      await page.getByRole('heading', { name: 'CI second course', exact: true }).waitFor();
+      assert.equal(await page.getByLabel('Lesson title').inputValue(), '');
+      await page.getByText('Add multiple lesson links', { exact: true }).click();
+      assert.equal(await links.inputValue(), '');
+      assert(await add.isDisabled());
+      await page.getByText('0 / 0 lessons marked complete', { exact: true }).waitFor();
+      await course.selectOption(original);
+      await page.getByText('0 / 2 lessons marked complete', { exact: true }).waitFor();
+      await screen('learning-course-isolation', true);
+    });
     await check('journal-create-reload', async () => {
       await go(...tabs[4]);
       await page.getByLabel('Title', { exact: true }).fill('CI fixture book');

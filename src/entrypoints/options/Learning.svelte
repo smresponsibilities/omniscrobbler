@@ -38,14 +38,24 @@ const done = $derived(
   course?.lessons.filter((lesson) => lesson.manualDone || lesson.observedDone).length ?? 0,
 );
 
+function resetCourseDraft() {
+  ++previewRevision;
+  lessonTitle = '';
+  lessonUrl = '';
+  links = '';
+  playlistPreview = '';
+}
+
 async function refresh() {
   const version = ++generation;
   try {
     const result = await readLearning();
     if (disposed || version !== generation) return;
     data = result;
-    if (!result.courses.some((item) => item.id === selected))
+    if (!result.courses.some((item) => item.id === selected)) {
+      resetCourseDraft();
       selected = result.courses[0]?.id ?? '';
+    }
   } catch {
     if (!disposed && version === generation) error = 'Unable to read learning data.';
   } finally {
@@ -64,16 +74,17 @@ onMount(() => {
   };
 });
 
-async function run(edit: (value: Learning) => Learning, message: string) {
+async function run(edit: (value: Learning, courseId: string) => Learning, message: string) {
   if (writing) return;
+  const courseId = selected;
   writing = true;
   busy = true;
   error = '';
   note = '';
   try {
-    await changeLearning(edit);
+    await changeLearning((value) => edit(value, courseId));
     await refresh();
-    note = message;
+    if (!error) note = message;
   } catch (cause) {
     error = cause instanceof Error ? cause.message : 'Unable to save.';
   } finally {
@@ -84,12 +95,18 @@ async function run(edit: (value: Learning) => Learning, message: string) {
 async function create(event: SubmitEvent) {
   event.preventDefault();
   const name = title;
-  await run((value) => addCourse(value, name, playlist), 'Course saved locally.');
+  const url = playlist;
+  await run((value) => addCourse(value, name, url), 'Course saved locally.');
 }
 async function lesson(event: SubmitEvent) {
   event.preventDefault();
-  const id = selected;
-  await run((value) => addLesson(value, id, lessonTitle, lessonUrl), 'Lesson added.');
+  const name = lessonTitle;
+  const url = lessonUrl;
+  await run((value, id) => addLesson(value, id, name, url), 'Lesson added.');
+}
+function importLinks() {
+  const raw = links;
+  void run((value, id) => addLessonLinks(value, id, raw), 'Lesson links added.');
 }
 async function readPlaylist(file?: File) {
   const version = ++previewRevision;
@@ -107,7 +124,7 @@ async function readPlaylist(file?: File) {
       result.duplicates +
       ' repeated IDs skipped. Review and press Add links.';
   } catch (cause) {
-    if (version === previewRevision && !disposed)
+    if (version === previewRevision && !disposed && selected === courseId)
       playlistPreview = cause instanceof Error ? cause.message : 'Unable to read playlist.';
   }
 }
@@ -142,7 +159,12 @@ function download() {
   </form>
   {#if data.courses.length}
     <label class="field"
-      >Course <select aria-label="Course" bind:value={selected}>
+      >Course <select
+        aria-label="Course"
+        bind:value={selected}
+        disabled={busy}
+        onchange={resetCourseDraft}
+      >
         {#each data.courses as item (item.id)}<option value={item.id}>{item.title}</option>{/each}
       </select></label
     >
@@ -155,136 +177,141 @@ function download() {
 <PlaylistPreview />
 
 {#if course}
-  <section class="card stack">
-    <h2>{course.title}</h2>
-    <p>{done} / {course.lessons.length} lessons marked complete</p>
-    {#if course.playlistId}<a
-        href={'https://www.youtube.com/playlist?list=' + course.playlistId}
-        target="_blank"
-        rel="noopener noreferrer">Open chosen playlist</a
-      >{/if}
-    <form class="stack" onsubmit={lesson}>
-      <p class="muted">
-        Public Vimeo video links are also accepted; private links with access tokens are not
-        supported.
-      </p>
-      <label class="field"
-        >Lesson title <input type="text" bind:value={lessonTitle} maxlength="200" required /></label
-      >
-      <label class="field"
-        >YouTube video URL (optional) <input type="url" bind:value={lessonUrl} /></label
-      >
-      <button class="primary" disabled={busy} type="submit">Add lesson</button>
-    </form>
-    <details>
-      <summary>Add multiple lesson links</summary>
-      <label class="field"
-        >YouTube playlist videos CSV (optional)<input
-          type="file"
-          accept=".csv,text/csv"
-          disabled={busy}
-          onchange={(event) => void readPlaylist(event.currentTarget.files?.[0])}
-        /></label
-      >
-      {#if playlistPreview}<p role="status">{playlistPreview}</p>{/if}
-      <p class="muted">
-        Paste one public YouTube or Vimeo URL per line. Duplicates are skipped; invalid links reject
-        the whole batch.
-      </p>
-      <label class="field"
-        >Lesson links <textarea bind:value={links} maxlength="65536" rows="5"></textarea></label
-      >
-      <button
-        disabled={busy || !links.trim()}
-        onclick={() =>
-          run((value) => addLessonLinks(value, selected, links), 'Lesson links added.')}
-        >Add links</button
-      >
-    </details>
-    {#each course.lessons as item, i (item.id)}
-      <div class="card stack">
-        <strong>{i + 1}. {item.title}</strong>
+  {#key course.id}
+    <section class="card stack">
+      <h2>{course.title}</h2>
+      <p>{done} / {course.lessons.length} lessons marked complete</p>
+      {#if course.playlistId}<a
+          href={'https://www.youtube.com/playlist?list=' + course.playlistId}
+          target="_blank"
+          rel="noopener noreferrer">Open chosen playlist</a
+        >{/if}
+      <form class="stack" onsubmit={lesson}>
         <p class="muted">
-          {item.observedDone
-            ? 'Observed playback threshold met'
-            : 'No verified playback completion'}{item.manualDone ? ' · Self-reported complete' : ''}
+          Public Vimeo video links are also accepted; private links with access tokens are not
+          supported.
         </p>
-        {#if item.duration}<p>
-            Saved position: {Math.floor(item.position)} / {Math.floor(item.duration)} seconds (not watched
-            duration)
-          </p>{/if}
-        {#if resumeLesson(item)}<a
-            href={resumeLesson(item)}
-            target="_blank"
-            rel="noopener noreferrer">Resume lesson</a
-          >{/if}
-        <label
-          ><input
-            type="checkbox"
-            checked={item.manualDone}
-            disabled={busy}
-            onchange={(event) => {
-              const checked = event.currentTarget.checked;
-              void run(
-                (value) =>
-                  editLesson(value, selected, item.id, (prior) => ({
-                    ...prior,
-                    manualDone: checked,
-                  })),
-                'Manual status saved.',
-              );
-            }}
-          /> Self-reported complete</label
+        <label class="field"
+          >Lesson title <input type="text" bind:value={lessonTitle} maxlength="200" required /></label
         >
-        <div class="actions">
-          <button
-            disabled={busy || i === 0}
-            onclick={() =>
-              run((value) => moveLesson(value, selected, item.id, -1), 'Lesson moved.')}
-            >Move up</button
-          >
-          <button
-            disabled={busy || i === (course?.lessons.length ?? 0) - 1}
-            onclick={() => run((value) => moveLesson(value, selected, item.id, 1), 'Lesson moved.')}
-            >Move down</button
-          >
-          <button
-            class="danger"
+        <label class="field"
+          >YouTube video URL (optional) <input type="url" bind:value={lessonUrl} /></label
+        >
+        <button class="primary" disabled={busy} type="submit">Add lesson</button>
+      </form>
+      <details>
+        <summary>Add multiple lesson links</summary>
+        <label class="field"
+          >YouTube playlist videos CSV (optional)<input
+            type="file"
+            accept=".csv,text/csv"
             disabled={busy}
-            onclick={() => {
-              if (window.confirm('Remove this lesson and its local learning evidence?'))
+            onchange={(event) => void readPlaylist(event.currentTarget.files?.[0])}
+          /></label
+        >
+        {#if playlistPreview}<p role="status">{playlistPreview}</p>{/if}
+        <p class="muted">
+          Paste one public YouTube or Vimeo URL per line. Duplicates are skipped; invalid links reject
+          the whole batch.
+        </p>
+        <label class="field"
+          >Lesson links <textarea
+            bind:value={links}
+            maxlength="65536"
+            rows="5"
+            oninput={() => {
+              ++previewRevision;
+              playlistPreview = '';
+            }}
+          ></textarea></label
+        >
+        <button disabled={busy || !links.trim()} onclick={importLinks}>Add links</button>
+      </details>
+      {#each course.lessons as item, i (item.id)}
+        <div class="card stack">
+          <strong>{i + 1}. {item.title}</strong>
+          <p class="muted">
+            {item.observedDone
+              ? 'Observed playback threshold met'
+              : 'No verified playback completion'}{item.manualDone ? ' · Self-reported complete' : ''}
+          </p>
+          {#if item.duration}<p>
+              Saved position: {Math.floor(item.position)} / {Math.floor(item.duration)} seconds (not watched
+              duration)
+            </p>{/if}
+          {#if resumeLesson(item)}<a
+              href={resumeLesson(item)}
+              target="_blank"
+              rel="noopener noreferrer">Resume lesson</a
+            >{/if}
+          <label
+            ><input
+              type="checkbox"
+              checked={item.manualDone}
+              disabled={busy}
+              onchange={(event) => {
+                const checked = event.currentTarget.checked;
                 void run(
-                  (value) =>
-                    editCourse(value, selected, (prior) => ({
+                  (value, id) =>
+                    editLesson(value, id, item.id, (prior) => ({
                       ...prior,
-                      lessons: prior.lessons.filter((entry) => entry.id !== item.id),
+                      manualDone: checked,
                     })),
-                  'Lesson removed.',
+                  'Manual status saved.',
                 );
-            }}>Remove lesson</button
+              }}
+            /> Self-reported complete</label
           >
+          <div class="actions">
+            <button
+              disabled={busy || i === 0}
+              onclick={() =>
+                run((value, id) => moveLesson(value, id, item.id, -1), 'Lesson moved.')}
+              >Move up</button
+            >
+            <button
+              disabled={busy || i === (course?.lessons.length ?? 0) - 1}
+              onclick={() => run((value, id) => moveLesson(value, id, item.id, 1), 'Lesson moved.')}
+              >Move down</button
+            >
+            <button
+              class="danger"
+              disabled={busy}
+              onclick={() => {
+                if (window.confirm('Remove this lesson and its local learning evidence?'))
+                  void run(
+                    (value, id) =>
+                      editCourse(value, id, (prior) => ({
+                        ...prior,
+                        lessons: prior.lessons.filter((entry) => entry.id !== item.id),
+                      })),
+                    'Lesson removed.',
+                  );
+              }}>Remove lesson</button
+            >
+          </div>
         </div>
-      </div>
-    {/each}
-    <button
-      class="danger"
-      disabled={busy}
-      onclick={() => {
-        if (
-          window.confirm(
-            'Delete this course and its lessons? Existing scrobble history is unchanged.',
+      {/each}
+      <button
+        class="danger"
+        disabled={busy}
+        onclick={() => {
+          if (
+            window.confirm(
+              'Delete this course and its lessons? Existing scrobble history is unchanged.',
+            )
           )
-        )
-          void run(
-            (value) => ({
-              ...value,
-              courses: value.courses.filter((item) => item.id !== selected),
-            }),
-            'Course deleted.',
-          );
-      }}>Delete course</button
-    >
-  </section>
+            void run(
+              (value, id) => ({
+                ...value,
+                courses: value.courses.filter((item) => item.id !== id),
+              }),
+              'Course deleted.',
+            );
+        }}>Delete course</button
+      >
+    </section>
+  {/key}
 {/if}
 
 <style>
