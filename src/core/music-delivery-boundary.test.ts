@@ -161,9 +161,9 @@ describe('explicit music provider durable boundary', () => {
         listens: [{ ...observed, title: 'Changed' }],
       });
     };
-    await expect(
-      sendLastfm(observed.id, key, secret, session, undefined, change),
-    ).rejects.toThrow('removed or changed');
+    await expect(sendLastfm(observed.id, key, secret, session, undefined, change)).rejects.toThrow(
+      'removed or changed',
+    );
     expect(network.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
     expect(await listMusicReceipts()).toEqual([]);
     expect(await listLastfmReceipts()).toEqual([]);
