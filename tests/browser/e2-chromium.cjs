@@ -493,7 +493,44 @@ async function main() {
     await popup.getByText('SENT', { exact: true }).first().waitFor({ timeout });
     const worker = ctx.serviceWorkers()[0] || app.worker;
     const cdp = await ctx.newCDPSession(history);
+    const sessionProbe = '__omni_e2_session_probe';
+    const localProbe = '__omni_e2_local_control';
     try {
+      await history.evaluate(
+        async ({ sessionProbe, localProbe }) => {
+          await chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+          await chrome.storage.session.set({ [sessionProbe]: 'fixture-only' });
+          await chrome.storage.local.set({ [localProbe]: true });
+        },
+        { sessionProbe, localProbe },
+      );
+      const isolation = await history.evaluate(
+        async ({ target, sessionProbe, localProbe }) => {
+          const tab = (await chrome.tabs.query({})).find((row) => row.url === target);
+          if (tab?.id === undefined) throw new Error('Fixture tab unavailable');
+          const [result] = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: async (sessionKey, localKey) => {
+              const control = (await chrome.storage.local.get(localKey))[localKey] === true;
+              let exposed = false;
+              try {
+                exposed = (await chrome.storage.session.get(sessionKey))[sessionKey] !== undefined;
+              } catch {
+                // Session storage is unavailable to this isolated content script.
+              }
+              return { control, exposed };
+            },
+            args: [sessionProbe, localProbe],
+          });
+          return result.result;
+        },
+        { target: media.url(), sessionProbe, localProbe },
+      );
+      assert.deepEqual(isolation, { control: true, exposed: false });
+      assert.deepEqual(
+        await history.evaluate((key) => chrome.storage.local.get(key), sessionProbe),
+        {},
+      );
       await worker.evaluate(() => {
         globalThis.__e2Generation = 'before-restart';
       });
@@ -502,7 +539,19 @@ async function main() {
       await history.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }));
       const fresh = ctx.serviceWorkers()[0] || worker;
       assert.equal(await fresh.evaluate(() => globalThis.__e2Generation), undefined);
+      assert.equal(
+        await fresh.evaluate(async (key) => (await chrome.storage.session.get(key))[key], sessionProbe),
+        'fixture-only',
+      );
+      console.log('PASS CHROMIUM trusted session isolation and worker restart persistence');
     } finally {
+      await history.evaluate(
+        async ({ sessionProbe, localProbe }) => {
+          await chrome.storage.session.remove(sessionProbe);
+          await chrome.storage.local.remove(localProbe);
+        },
+        { sessionProbe, localProbe },
+      );
       await cdp.detach();
     }
     await Promise.all([history.reload(), popup.reload(), accounts.reload()]);

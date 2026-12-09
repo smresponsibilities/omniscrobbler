@@ -280,6 +280,32 @@ try:
     driver.get(base + "/options.html#accounts")
     tab_id = script("return (await browser.tabs.query({})).find(row=>row.url===arguments[0])?.id;", ORIGIN + "/deliver")
     assert isinstance(tab_id, int)
+    # A synthetic marker, not a real provider credential. The local control proves
+    # that the injected extension content script actually ran and could read local storage.
+    try:
+        isolation = script("""
+          const sessionKey='__omni_e2_session_probe', localKey='__omni_e2_local_control';
+          await browser.storage.session.setAccessLevel?.({accessLevel:'TRUSTED_CONTEXTS'});
+          await browser.storage.session.set({[sessionKey]:'fixture-only'});
+          await browser.storage.local.set({[localKey]:true});
+          const trusted=(await browser.storage.session.get(sessionKey))[sessionKey]==='fixture-only';
+          const localCopy=(await browser.storage.local.get(sessionKey))[sessionKey]!==undefined;
+          const [result]=await browser.scripting.executeScript({
+            target:{tabId:arguments[0]},
+            func:async(sessionKey,localKey)=>{
+              const control=(await browser.storage.local.get(localKey))[localKey]===true;
+              let exposed=false;
+              try{exposed=(await browser.storage.session.get(sessionKey))[sessionKey]!==undefined;}catch{}
+              return {control,exposed};
+            },
+            args:[sessionKey,localKey],
+          });
+          return {trusted,localCopy,content:result.result};
+        """, tab_id)
+        assert isolation == {"trusted": True, "localCopy": False, "content": {"control": True, "exposed": False}}, isolation
+        print("PASS FIREFOX trusted session storage and isolated content script denial", flush=True)
+    finally:
+        script("await browser.storage.session.remove('__omni_e2_session_probe'); await browser.storage.local.remove('__omni_e2_local_control');")
     panel = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "section[aria-label=\"Why Didn't This Scrobble?\"]"))
     def select_media(_driver):
         select = Select(panel.find_element(By.TAG_NAME, "select"))
