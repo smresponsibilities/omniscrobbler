@@ -55,8 +55,7 @@ export function reusableEvidence(report, sha, target, suite, commands) {
     report.results.length === commands.length &&
     report.results.every(
       (result, index) =>
-        result.status === 'PASS' &&
-        JSON.stringify(result.args) === JSON.stringify(commands[index]),
+        result.status === 'PASS' && JSON.stringify(result.args) === JSON.stringify(commands[index]),
     )
   );
 }
@@ -79,7 +78,13 @@ export function renderEvidence(report) {
     '| --- | --- | --- |',
     ...report.results.map(
       (result) =>
-        '| pnpm ' + result.args.join(' ') + ' | ' + result.status + ' | ' + result.durationMs + ' |',
+        '| pnpm ' +
+        result.args.join(' ') +
+        ' | ' +
+        result.status +
+        ' | ' +
+        result.durationMs +
+        ' |',
     ),
     '',
     'No provider or browser-native acceptance is implied by these results.',
