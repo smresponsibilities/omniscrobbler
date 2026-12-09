@@ -376,10 +376,17 @@ function runBrowser(target, expected, suite) {
   const lockPath = join(lab, 'build.lock');
   const fd = openSync(lockPath, 'wx');
   const started = Date.now();
+  const directory = join(lab, 'evidence', stamp.sha, target, suite + '-' + randomUUID());
   try {
+    mkdirSync(directory, { recursive: true });
     const result = spawnSync(process.execPath, ['tests/browser/e2-chromium.cjs'], {
       cwd: root,
-      env: { ...process.env, E2_JOURNEY: suite },
+      env: {
+        ...process.env,
+        E2_JOURNEY: suite,
+        E2_BUILD_STAMP: join(lab, target + '.json'),
+        E2_EVIDENCE_DIR: directory,
+      },
       stdio: 'inherit',
       windowsHide: true,
       timeout: 5 * 60_000,
@@ -395,10 +402,8 @@ function runBrowser(target, expected, suite) {
       exitCode: result.status,
       status: result.status === 0 && !result.error ? 'PASS' : 'FAIL',
     };
-    const directory = join(lab, 'evidence', stamp.sha, target);
-    mkdirSync(directory, { recursive: true });
     writeFileSync(
-      join(directory, suite + '-' + randomUUID() + '.json'),
+      join(directory, 'result.json'),
       JSON.stringify(report, null, 2) + '\n',
       { flag: 'wx' },
     );

@@ -159,6 +159,42 @@ async function diagnose(app, fixture) {
   console.log('E2 LOOPBACK REQUEST EVIDENCE', JSON.stringify(fixture.requests));
 }
 
+async function verifyServedBuild(page) {
+  if (!process.env.E2_BUILD_STAMP) return;
+  const stamp = JSON.parse(await fs.readFile(process.env.E2_BUILD_STAMP, 'utf8'));
+  const proof = await page.evaluate(async (paths) => {
+    const files = [];
+    for (const name of paths) {
+      const response = await fetch(chrome.runtime.getURL(name), { cache: 'no-store' });
+      if (!response.ok) throw new Error('Cannot read installed extension asset: ' + name);
+      const bytes = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());
+      files.push([
+        name,
+        Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join(''),
+      ]);
+    }
+    return { version: chrome.runtime.getManifest().version, files };
+  }, stamp.files.map(([name]) => name));
+  assert.equal(proof.version, stamp.version);
+  assert.deepEqual(proof.files, stamp.files);
+  const digest = createHash('sha256').update(JSON.stringify(proof.files)).digest('hex');
+  assert.equal(digest, stamp.digest);
+  const evidence = {
+    scope: 'runtime-served-byte-match',
+    sha: stamp.sha,
+    digest,
+    version: proof.version,
+    files: proof.files.length,
+  };
+  if (process.env.E2_EVIDENCE_DIR) {
+    await fs.writeFile(
+      path.join(process.env.E2_EVIDENCE_DIR, 'runtime.json'),
+      JSON.stringify(evidence, null, 2) + '\n',
+    );
+  }
+  console.log('PASS installed extension asset bytes', JSON.stringify(evidence));
+}
+
 // A separate disposable profile and synthetic reader DOM at the real origin, with
 // all network traffic intercepted or denied. This is not a live MangaDex canary.
 async function readerSpaJourney() {
@@ -172,6 +208,7 @@ async function readerSpaJourney() {
     const initial = await app.ctx.newPage();
     await initial.goto(app.url + '/options.html#history');
     await initial.getByText('No scrobbles yet.').waitFor({ timeout });
+    await verifyServedBuild(initial);
     const id = app.id;
     await app.ctx.close();
     await provision(dir, id, [grant]);
@@ -253,7 +290,22 @@ async function readerSpaJourney() {
     assert.equal(result.events.length, 1);
     assert.equal(result.events[0].id, started.id);
     assert.equal(result.queue.length, 0);
+    if (process.env.E2_EVIDENCE_DIR) {
+      await reader.screenshot({ path: path.join(process.env.E2_EVIDENCE_DIR, 'reader.png') });
+      await settings.goto(app.url + '/options.html#history');
+      await settings.getByText('Haru no Umebi - Oneshot', { exact: true }).first().waitFor();
+      await settings.screenshot({ path: path.join(process.env.E2_EVIDENCE_DIR, 'journal.png') });
+    }
     console.log('PASS CHROMIUM MangaDex synthetic SPA oneshot start and stable checkpoint');
+  } catch (error) {
+    if (app && process.env.E2_EVIDENCE_DIR) {
+      for (const [index, page] of app.ctx.pages().entries()) {
+        await page
+          .screenshot({ path: path.join(process.env.E2_EVIDENCE_DIR, 'failure-' + index + '.png') })
+          .catch(() => {});
+      }
+    }
+    throw error;
   } finally {
     if (app) await app.ctx.close().catch(() => {});
     await fs.rm(dir, { recursive: true, force: true });

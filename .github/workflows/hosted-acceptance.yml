@@ -1,0 +1,78 @@
+name: Hosted extension acceptance
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-acceptance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  platform:
+    name: Production extension / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Test developer tooling
+        run: pnpm test:lab
+      - name: Build and verify production Chromium extension
+        run: |
+          pnpm lab build chrome --expected "$(git rev-parse HEAD)"
+          pnpm lab verify chrome --expected "$(git rev-parse HEAD)"
+      - name: Build and verify production Firefox extension
+        run: |
+          pnpm lab build firefox --expected "$(git rev-parse HEAD)"
+          pnpm lab verify firefox --expected "$(git rev-parse HEAD)"
+          pnpm exec web-ext lint --source-dir .output/firefox-mv3 --output json
+      - name: Install pinned Chromium runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/omni-playwright" --no-audit --no-fund playwright@1.59.0
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            node "$RUNNER_TEMP/omni-playwright/node_modules/playwright/cli.js" install --with-deps chromium
+          else
+            node "$RUNNER_TEMP/omni-playwright/node_modules/playwright/cli.js" install chromium
+          fi
+      - name: Run isolated installed-extension reader journey
+        run: |
+          export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
+          pnpm lab browser chrome --suite manga-spa --expected "$(git rev-parse HEAD)"
+      - name: Confirm source and builds unchanged
+        if: always()
+        run: |
+          git diff --exit-code
+          git diff --cached --exit-code
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: hosted-acceptance-${{ matrix.os }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            .output/omni-test/chrome.json
+            .output/omni-test/firefox.json
+            .output/omni-test/evidence/
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 14
