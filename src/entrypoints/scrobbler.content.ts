@@ -13,6 +13,10 @@ import { coverPalette } from '../ui/cover-tint';
 import { coverStamp } from '../ui/format';
 import type { Connector, MediaState, ScrobbleEvent } from '../types';
 
+function musicOptIn(value: unknown): boolean {
+  return !!value && typeof value === 'object' && 'musicCapture' in value && value.musicCapture === true;
+}
+
 const TICK_MS = 10_000;
 const HIDE_LIMIT_MS = 5 * 60_000;
 const SCROLL_COALESCE_MS = 400;
@@ -206,7 +210,7 @@ export default defineContentScript({
       if (changes.settings) {
         settingsChanged = true;
         notificationMode = notificationModeFromSettings(changes.settings.newValue);
-        musicEnabled = changes.settings.newValue?.musicCapture === true;
+        musicEnabled = musicOptIn(changes.settings.newValue);
       }
       if (changes[LEARNING_KEY]) {
         learningChanged = true;
@@ -218,7 +222,7 @@ export default defineContentScript({
       const stored = await browser.storage.local.get(['settings', LEARNING_KEY]);
       if (!settingsChanged) {
         notificationMode = notificationModeFromSettings(stored.settings);
-        musicEnabled = stored.settings?.musicCapture === true;
+        musicEnabled = musicOptIn(stored.settings);
       }
       if (!learningChanged) learningVideos = selectedLearningVideos(stored[LEARNING_KEY]);
     } catch {
