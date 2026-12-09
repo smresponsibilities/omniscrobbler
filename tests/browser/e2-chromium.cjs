@@ -601,6 +601,59 @@ async function main() {
     await history.getByRole('button', { name: 'Import locally', exact: true }).click();
     await history.getByText('1 new activity rows imported locally.').waitFor({ timeout });
     assert.equal((await snapshot(history)).events.length, originalEvents);
+    const retentionPage = await ctx.newPage();
+    try {
+      await retentionPage.goto(url + '/options.html#preferences');
+      await retentionPage.getByText('Imported history storage and retention', { exact: true }).click();
+      await retentionPage.getByLabel('Imported activity source').selectOption('imports:youtube');
+      await retentionPage.getByLabel('Delete rows before this UTC date').fill('2026-12-02');
+      await retentionPage.getByRole('button', { name: 'Preview deletion' }).click();
+      await retentionPage.getByText('1 rows eligible for deletion;', { exact: false }).waitFor({
+        timeout,
+      });
+      await history.getByLabel('YouTube watch-history JSON').setInputFiles({
+        name: 'new-watch-history.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(
+          JSON.stringify([
+            {
+              header: 'YouTube',
+              title: 'Watched New fixture import',
+              titleUrl: 'https://www.youtube.com/watch?v=12345678901',
+              time: '2026-12-03T10:00:00Z',
+            },
+          ]),
+        ),
+      });
+      await history.getByText('1 unique valid rows · 1 new · 0 skipped').waitFor({ timeout });
+      await history.getByRole('button', { name: 'Import locally', exact: true }).click();
+      await history.getByText('2 imported YouTube activity rows').waitFor({ timeout });
+      retentionPage.once('dialog', (dialog) => dialog.accept());
+      await retentionPage.getByRole('button', { name: 'Delete previewed rows' }).click();
+      await retentionPage.getByText('Imported data changed. Review a new preview.').waitFor({
+        timeout,
+      });
+      await retentionPage.getByRole('button', { name: 'Preview deletion' }).click();
+      await retentionPage.getByText('1 rows eligible for deletion;', { exact: false }).waitFor({
+        timeout,
+      });
+      retentionPage.once('dialog', (dialog) => dialog.accept());
+      await retentionPage.getByRole('button', { name: 'Delete previewed rows' }).click();
+      await retentionPage.getByText('1 imported rows deleted.', { exact: true }).waitFor({
+        timeout,
+      });
+      await history.reload();
+      await history.getByText('Import YouTube viewing activity', { exact: true }).click();
+      await history.getByText('1 imported YouTube activity rows').waitFor({ timeout });
+      await history.getByText('2026-12-03 — New fixture import', { exact: true }).waitFor({
+        timeout,
+      });
+      assert.equal((await snapshot(history)).events.length, originalEvents);
+      assert.equal(mutations(fixture, titles.deliver).length, 1);
+      console.log('PASS CHROMIUM previewed import retention and stale preview refusal');
+    } finally {
+      await retentionPage.close();
+    }
     await history.getByText('Clear YouTube activity…', { exact: true }).waitFor({ timeout });
     history.once('dialog', (dialog) => dialog.accept());
     await history.getByText('Clear YouTube activity…', { exact: true }).click();
