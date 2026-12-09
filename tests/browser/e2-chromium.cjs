@@ -586,12 +586,16 @@ async function main() {
     await history.getByLabel('YouTube watch-history JSON').setInputFiles({
       name: 'watch-history.json',
       mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify([{
-        header: 'YouTube',
-        title: 'Watched Fixture import',
-        titleUrl: 'https://www.youtube.com/watch?v=abcdefghijk',
-        time: '2026-12-01T10:00:00Z',
-      }])),
+      buffer: Buffer.from(
+        JSON.stringify([
+          {
+            header: 'YouTube',
+            title: 'Watched Fixture import',
+            titleUrl: 'https://www.youtube.com/watch?v=abcdefghijk',
+            time: '2026-12-01T10:00:00Z',
+          },
+        ]),
+      ),
     });
     await history.getByText('1 unique valid rows · 1 new · 0 skipped').waitFor({ timeout });
     await history.getByRole('button', { name: 'Import locally', exact: true }).click();

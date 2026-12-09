@@ -45,7 +45,9 @@ let schedule = $state<AiringEpisode | null>(null);
 let scheduleNote = $state('');
 let scheduleBusy = $state(false);
 let scheduleVersion = 0;
-const animeId = $derived(titles.find((item) => item.key === selected?.key)?.latest.resolved?.ids.anilist);
+const animeId = $derived(
+  titles.find((item) => item.key === selected?.key)?.latest.resolved?.ids.anilist,
+);
 
 async function checkSchedule() {
   if (!selected || typeof animeId !== 'number' || scheduleBusy) return;
@@ -297,9 +299,15 @@ onMount(() => {
     {#if notice}<p role="status">{notice}</p>{/if}
     {#if typeof animeId === 'number' && titles.find((item) => item.key === selected?.key)?.latest.state.kind === 'anime'}
       <h3>Next episode</h3>
-      <p class="muted">Look up the confirmed AniList anime ID. No title or viewing history is sent.</p>
-      <button class="ghost" disabled={scheduleBusy} onclick={checkSchedule}>Check AniList schedule</button>
-      {#if schedule}<p>Episode {schedule.episode} · {new Date(schedule.airingAt * 1000).toLocaleString()}</p>{/if}
+      <p class="muted">
+        Look up the confirmed AniList anime ID. No title or viewing history is sent.
+      </p>
+      <button class="ghost" disabled={scheduleBusy} onclick={checkSchedule}
+        >Check AniList schedule</button
+      >
+      {#if schedule}<p>
+          Episode {schedule.episode} · {new Date(schedule.airingAt * 1000).toLocaleString()}
+        </p>{/if}
       {#if scheduleNote}<p role="status">{scheduleNote}</p>{/if}
     {/if}
     <h3>Occurrences</h3>

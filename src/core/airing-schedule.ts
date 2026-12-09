@@ -35,7 +35,8 @@ export async function nextAiringEpisode(
   id: number,
   transport: typeof fetch = fetch,
 ): Promise<AiringEpisode | null> {
-  if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) throw new Error('Invalid AniList ID.');
+  if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647)
+    throw new Error('Invalid AniList ID.');
   if (!(await browser.permissions.contains({ origins: ['https://graphql.anilist.co/*'] }))) {
     throw new Error('Allow AniList access in Accounts first.');
   }
@@ -46,7 +47,8 @@ export async function nextAiringEpisode(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        query: 'query ($id: Int!) { Media(id: $id, type: ANIME) { id type nextAiringEpisode { episode airingAt } } }',
+        query:
+          'query ($id: Int!) { Media(id: $id, type: ANIME) { id type nextAiringEpisode { episode airingAt } } }',
         variables: { id },
       }),
       credentials: 'omit',

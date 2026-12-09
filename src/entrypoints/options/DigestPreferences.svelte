@@ -43,8 +43,8 @@ async function save() {
 <section class="card">
   <h2>Activity digest</h2>
   <p class="muted">
-    Optional browser notification with counts from the previous UTC calendar week or month.
-    No titles or browsing URLs appear in the notification. Empty periods are skipped.
+    Optional browser notification with counts from the previous UTC calendar week or month. No
+    titles or browsing URLs appear in the notification. Empty periods are skipped.
   </p>
   <label class="field">
     Frequency

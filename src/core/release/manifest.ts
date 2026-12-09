@@ -2,6 +2,7 @@ import type { AuditResult, ReleaseIssue, ReleaseIssueCode, StoreTarget } from '.
 import { safePath } from './archive.ts';
 
 const REQUIRED = ['storage', 'alarms', 'scripting', 'identity', 'activeTab'];
+const OPTIONAL = ['notifications'];
 const OPTIONAL_DATA = [
   'authenticationInfo',
   'browsingActivity',
@@ -57,7 +58,7 @@ export function auditManifest(target: StoreTarget, value: unknown): AuditResult 
   const issues: ReleaseIssue[] = [];
   const add = (code: ReleaseIssueCode) => issues.push({ code, path: 'manifest.json' });
   if (manifest.manifest_version !== 3) add('manifest-version');
-  if (!sameSet(manifest.permissions, REQUIRED) || !empty(manifest.optional_permissions))
+  if (!sameSet(manifest.permissions, REQUIRED) || !sameSet(manifest.optional_permissions, OPTIONAL))
     add('permission');
   if (
     !empty(manifest.host_permissions) ||

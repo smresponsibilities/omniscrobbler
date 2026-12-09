@@ -1,6 +1,6 @@
 # Privacy Policy - OmniScrobbler
 
-**Updated:** December 5, 2026
+**Updated:** December 9, 2026
 
 No telemetry or analytics. Local IndexedDB history and browser.storage.local settings, connection credentials and bounded diagnostic evidence stay on the device by default. No data leaves your browser except with explicit consent to connected services or separately enabled optional lookup services. No developer-operated proxy or account is required for local history.
 
@@ -10,6 +10,7 @@ Permissions:
 - scripting: opt-in injection.
 - identity: OAuth authentication.
 - activeTab: user-initiated access to the current tab.
+- notifications: optional permission for local aggregate counts in weekly/monthly digests, off by default.
 
 Optional host access per origin; no default granted sites. The optional wildcard permits a request for an individual origin, not automatic access to every site. Revocation stops tracking on the revoked site.
 

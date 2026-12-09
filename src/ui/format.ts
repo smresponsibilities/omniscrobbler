@@ -145,10 +145,16 @@ export function resumeSource(event: ScrobbleEvent): string | undefined {
       url.protocol === 'https:'
     ) {
       const seconds = Math.floor(position);
-      const time = Math.floor(seconds / 3600) + 'h' +
-        Math.floor((seconds % 3600) / 60) + 'm' + (seconds % 60) + 's';
+      const time =
+        Math.floor(seconds / 3600) +
+        'h' +
+        Math.floor((seconds % 3600) / 60) +
+        'm' +
+        (seconds % 60) +
+        's';
       if (
-        (['vimeo.com', 'www.vimeo.com'].includes(url.hostname) && /^\/\d+\/?$/.test(url.pathname)) ||
+        (['vimeo.com', 'www.vimeo.com'].includes(url.hostname) &&
+          /^\/\d+\/?$/.test(url.pathname)) ||
         (url.hostname === 'player.vimeo.com' && /^\/video\/\d+\/?$/.test(url.pathname))
       ) {
         // Keep unlisted/private query parameters and unrelated fragment parameters.

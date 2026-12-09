@@ -20,12 +20,12 @@ const DAY = 86_400_000;
 export function previousPeriod(mode: Exclude<DigestMode, 'off'>, now: number): DigestPeriod {
   const date = new Date(now);
   const day = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-  const end = mode === 'weekly'
-    ? day - ((date.getUTCDay() + 6) % 7) * DAY
-    : Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
-  const since = mode === 'weekly'
-    ? end - 7 * DAY
-    : Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 1);
+  const end =
+    mode === 'weekly'
+      ? day - ((date.getUTCDay() + 6) % 7) * DAY
+      : Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+  const since =
+    mode === 'weekly' ? end - 7 * DAY : Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 1);
   return { since, until: end - 1, key: mode + ':' + new Date(end).toISOString().slice(0, 10) };
 }
 
@@ -65,7 +65,10 @@ export async function deliverDigest(now = Date.now()): Promise<void> {
     await browser.notifications.create('omni-digest-' + period.key, {
       type: 'basic',
       iconUrl: browser.runtime.getURL('/icon/128.png'),
-      title: mode === 'weekly' ? 'Your weekly OmniScrobbler activity' : 'Your monthly OmniScrobbler activity',
+      title:
+        mode === 'weekly'
+          ? 'Your weekly OmniScrobbler activity'
+          : 'Your monthly OmniScrobbler activity',
       message: watched + ' watched · ' + read + ' read — local completed records',
     });
   });

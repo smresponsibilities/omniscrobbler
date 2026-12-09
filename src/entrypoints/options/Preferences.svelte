@@ -40,7 +40,11 @@ async function saveNotifications() {
   saving = true;
   notice = '';
   try {
-    await update('settings', (current) => ({ ...current, notificationMode, themeMode: appearance }));
+    await update('settings', (current) => ({
+      ...current,
+      notificationMode,
+      themeMode: appearance,
+    }));
     notice = 'Saved. Appearance and new notification preferences updated.';
   } catch {
     notice = 'Could not save notification preferences. Try again.';
