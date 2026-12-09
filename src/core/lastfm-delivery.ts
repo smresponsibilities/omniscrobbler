@@ -98,7 +98,9 @@ function receiptRows(raw:unknown):ListenReceipt[]{
 }
 export async function listLastfmReceipts():Promise<ListenReceipt[]>{return receiptRows(await get(LASTFM_RECEIPTS_KEY));}
 export async function sendLastfm(id:string,apiKey:string,secret:string,session:LastfmSession):Promise<ListenReceipt['outcome']>{
-  return withStorageLock('lastfm-submit',async()=>{
+  if (typeof navigator === 'undefined' || !navigator.locks?.request) throw new Error('Cross-context submission lock unavailable.');
+  let settled: ListenReceipt['outcome'] = 'uncertain';
+  await withStorageLock('lastfm-submit', async () => {
     const row=(await listObservedListens()).find(item=>item.id===id);
     if(!row)throw new Error('Observed listen no longer exists.');
     const form=scrobbleForm(row,apiKey,secret,session);
@@ -115,6 +117,7 @@ export async function sendLastfm(id:string,apiKey:string,secret:string,session:L
       outcome=lastfmOutcome(response.status,body);
     }catch{/* no automatic replay */}
     await update(LASTFM_RECEIPTS_KEY,raw=>receiptRows(raw).map(item=>item.id===id?{...item,outcome}:item));
-    return outcome;
+    settled = outcome;
   });
+  return settled;
 }

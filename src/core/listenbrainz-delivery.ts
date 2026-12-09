@@ -55,7 +55,9 @@ export async function validateListenBrainz(token: string): Promise<string> {
 }
 /** No background writes. Claim before dispatch; never resend uncertain/accepted occurrences. */
 export async function submitObservedListen(id: string, expectedAccount: string, token: string): Promise<ListenReceipt['outcome']> {
-  return withStorageLock('listenbrainz-submit', async () => {
+  if (typeof navigator === 'undefined' || !navigator.locks?.request) throw new Error('Cross-context submission lock unavailable.');
+  let settled: ListenReceipt['outcome'] = 'uncertain';
+  await withStorageLock('listenbrainz-submit', async () => {
     const row = (await listObservedListens()).find((item) => item.id === id);
     if (!row) throw new Error('Observed listen no longer exists.');
     const payload = listenPayload(row);
@@ -76,6 +78,7 @@ export async function submitObservedListen(id: string, expectedAccount: string, 
       outcome = submitOutcome(response.status, body);
     } catch { /* The claim remains uncertain. No replay on timeout, abort or lost acknowledgement. */ }
     await update(MUSIC_RECEIPTS_KEY, (raw) => receiptRows(raw).map((item) => item.id === id && item.account === account ? { ...item, outcome } : item));
-    return outcome;
+    settled = outcome;
   });
+  return settled;
 }
