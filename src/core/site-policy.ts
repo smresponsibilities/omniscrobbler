@@ -11,21 +11,35 @@ export interface SitePolicy {
 export function siteOrigin(raw: string): string | undefined {
   try {
     const url = new URL(raw);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return undefined;
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+      return undefined;
     return url.origin;
-  } catch { return undefined; }
+  } catch {
+    return undefined;
+  }
 }
 export function validSitePolicy(raw: unknown): raw is SitePolicy {
   if (!raw || typeof raw !== 'object') return false;
   const policy = raw as SitePolicy;
-  if (typeof policy.origin !== 'string' || siteOrigin(policy.origin) !== policy.origin) return false;
-  if (policy.destinations !== undefined && (
-    !Array.isArray(policy.destinations) || policy.destinations.length > 20 ||
-    !policy.destinations.every((id) => typeof id === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(id)) ||
-    new Set(policy.destinations).size !== policy.destinations.length
-  )) return false;
+  if (typeof policy.origin !== 'string' || siteOrigin(policy.origin) !== policy.origin)
+    return false;
+  if (
+    policy.destinations !== undefined &&
+    (!Array.isArray(policy.destinations) ||
+      policy.destinations.length > 20 ||
+      !policy.destinations.every(
+        (id) => typeof id === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(id),
+      ) ||
+      new Set(policy.destinations).size !== policy.destinations.length)
+  )
+    return false;
   if (policy.thresholds !== undefined) {
-    if (!policy.thresholds || typeof policy.thresholds !== 'object' || Array.isArray(policy.thresholds)) return false;
+    if (
+      !policy.thresholds ||
+      typeof policy.thresholds !== 'object' ||
+      Array.isArray(policy.thresholds)
+    )
+      return false;
     for (const [key, value] of Object.entries(policy.thresholds)) {
       if (!Number.isFinite(value)) return false;
       if (key === 'videoThreshold' || key === 'readingThreshold') {
@@ -39,11 +53,15 @@ export function validSitePolicy(raw: unknown): raw is SitePolicy {
 }
 export function sitePolicies(raw: unknown): SitePolicy[] {
   if (raw === undefined || raw === null) return [];
-  if (!Array.isArray(raw) || raw.length > 100 || !raw.every(validSitePolicy)) throw new Error('Invalid site policy data.');
-  if (new Set(raw.map((rule) => rule.origin)).size !== raw.length) throw new Error('Conflicting site policies.');
+  if (!Array.isArray(raw) || raw.length > 100 || !raw.every(validSitePolicy))
+    throw new Error('Invalid site policy data.');
+  if (new Set(raw.map((rule) => rule.origin)).size !== raw.length)
+    throw new Error('Conflicting site policies.');
   return raw;
 }
-export async function loadSitePolicies(): Promise<SitePolicy[]> { return sitePolicies(await get(SITE_POLICY_KEY)); }
+export async function loadSitePolicies(): Promise<SitePolicy[]> {
+  return sitePolicies(await get(SITE_POLICY_KEY));
+}
 export async function saveSitePolicy(rule: SitePolicy): Promise<void> {
   if (!validSitePolicy(rule)) throw new Error('Invalid site policy.');
   await update(SITE_POLICY_KEY, (raw) => {
@@ -53,12 +71,17 @@ export async function saveSitePolicy(rule: SitePolicy): Promise<void> {
   });
 }
 export async function removeSitePolicy(origin: string): Promise<void> {
-  await update(SITE_POLICY_KEY, (raw) => sitePolicies(raw).filter((rule) => rule.origin !== origin));
+  await update(SITE_POLICY_KEY, (raw) =>
+    sitePolicies(raw).filter((rule) => rule.origin !== origin),
+  );
 }
 export function policyFor(url: string, rules: readonly SitePolicy[]): SitePolicy | undefined {
   return rules.find((rule) => rule.origin === siteOrigin(url));
 }
-export function restrictThresholds(global: ScrobbleThresholds, rule?: SitePolicy): ScrobbleThresholds {
+export function restrictThresholds(
+  global: ScrobbleThresholds,
+  rule?: SitePolicy,
+): ScrobbleThresholds {
   const overrides = rule?.thresholds ?? {};
   return {
     videoThreshold: Math.max(global.videoThreshold, overrides.videoThreshold ?? 0),
@@ -67,14 +90,26 @@ export function restrictThresholds(global: ScrobbleThresholds, rule?: SitePolicy
     readingDwellSeconds: Math.max(global.readingDwellSeconds, overrides.readingDwellSeconds ?? 0),
   };
 }
-export function allowedCandidates<T extends Pick<Backend, 'id'>>(event: ScrobbleEvent, candidates: readonly T[], rules: readonly SitePolicy[]): T[] {
+export function allowedCandidates<T extends Pick<Backend, 'id'>>(
+  event: ScrobbleEvent,
+  candidates: readonly T[],
+  rules: readonly SitePolicy[],
+): T[] {
   if (event.state.connectorId === 'custom-video') return [];
   const selected = policyFor(event.state.url, rules)?.destinations;
-  return candidates.filter((backend) =>
-    (selected === undefined || selected.includes(backend.id)) &&
-    (event.destinationIds === undefined || event.destinationIds.includes(backend.id)));
+  return candidates.filter(
+    (backend) =>
+      (selected === undefined || selected.includes(backend.id)) &&
+      (event.destinationIds === undefined || event.destinationIds.includes(backend.id)),
+  );
 }
-export async function siteCandidates<T extends Pick<Backend, 'id'>>(event: ScrobbleEvent, candidates: readonly T[]): Promise<T[]> {
-  try { return allowedCandidates(event, candidates, await loadSitePolicies()); }
-  catch { return []; }
+export async function siteCandidates<T extends Pick<Backend, 'id'>>(
+  event: ScrobbleEvent,
+  candidates: readonly T[],
+): Promise<T[]> {
+  try {
+    return allowedCandidates(event, candidates, await loadSitePolicies());
+  } catch {
+    return [];
+  }
 }
