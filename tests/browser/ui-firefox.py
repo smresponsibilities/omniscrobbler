@@ -11,8 +11,7 @@ from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
 ADDON = "omniscrobbler@shivammahajan.com"
-UUID = "7ecfca80-529c-41f9-a21e-305a1718f052"
-BASE = "moz-extension://" + UUID
+BASE = ""
 TABS = [
     ("sites", "Sites", "Tracked sites"),
     ("history", "History", "History"),
@@ -29,7 +28,6 @@ stamp = json.loads(Path(os.environ["E2_BUILD_STAMP"]).read_text())
 axe = Path(os.environ["E2_AXE"]).read_text()
 options = Options()
 options.add_argument("-headless")
-options.set_preference("extensions.webextensions.uuids", json.dumps({ADDON: UUID}))
 options.set_preference("network.proxy.type", 1)
 options.set_preference("network.proxy.http", "127.0.0.1")
 options.set_preference("network.proxy.http_port", 1)
@@ -129,7 +127,21 @@ def visit(tab, label, title, name):
 
 try:
     assert driver.install_addon(str(Path(".output/firefox-mv3").resolve()), temporary=True) == ADDON
+    driver.set_context("chrome")
+    try:
+        BASE = wait.until(lambda d: d.execute_script("""
+            const policy = WebExtensionPolicy.getByID(arguments[0]);
+            return policy ? policy.getURL('') : null;
+        """, ADDON)).rstrip("/")
+    finally:
+        driver.set_context("content")
+    assert BASE.startswith("moz-extension://"), BASE
+    (out / "startup.json").write_text(json.dumps({
+        "addon": ADDON, "base": BASE, "firefox": driver.capabilities.get("browserVersion"),
+        "geckodriver": driver.capabilities.get("moz:geckodriverVersion"),
+    }, indent=2))
     go(*TABS[1])
+    assert driver.execute_script("return browser.runtime.id") == ADDON
     proof = driver.execute_async_script("""
         const paths=arguments[0], done=arguments[arguments.length-1];
         (async()=>{
@@ -160,6 +172,19 @@ try:
             heading("Start tracking")
             return screen(theme + "-popup")
         check(theme + "-popup", popup)
+except Exception as error:
+    results.append({"name": "startup-or-harness", "status": "FAIL", "error": str(error)})
+    try:
+        driver.set_context("content")
+        diagnostic = driver.execute_script("""
+            return {url: location.href, title: document.title, ready: document.readyState,
+              headings: Array.from(document.querySelectorAll('h1,h2,h3'), e => e.textContent)};
+        """)
+        (out / "startup-failure.json").write_text(json.dumps(diagnostic, indent=2))
+        driver.save_screenshot(str(out / "startup-failure.png"))
+    except Exception as diagnostic_error:
+        print("Startup diagnostic failure:", diagnostic_error, flush=True)
+    raise
 finally:
     (out / "ui-results.json").write_text(json.dumps(results, indent=2))
     driver.quit()
