@@ -121,11 +121,10 @@ export default defineBackground(() => {
     void revokeBackgroundMusic();
   });
   browser.storage.onChanged.addListener((changes, area) => {
-    if (
-      area === 'local' &&
-      changes.settings?.oldValue?.musicCapture === true &&
-      changes.settings?.newValue?.musicCapture !== true
-    )
+    if (area !== 'local') return;
+    const oldSettings = changes.settings?.oldValue as { musicCapture?: unknown } | undefined;
+    const newSettings = changes.settings?.newValue as { musicCapture?: unknown } | undefined;
+    if (oldSettings?.musicCapture === true && newSettings?.musicCapture !== true)
       void revokeBackgroundMusic();
   });
   browser.runtime.onInstalled?.addListener(() => {

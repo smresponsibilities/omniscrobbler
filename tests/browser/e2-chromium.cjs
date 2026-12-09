@@ -540,7 +540,10 @@ async function main() {
       const fresh = ctx.serviceWorkers()[0] || worker;
       assert.equal(await fresh.evaluate(() => globalThis.__e2Generation), undefined);
       assert.equal(
-        await fresh.evaluate(async (key) => (await chrome.storage.session.get(key))[key], sessionProbe),
+        await fresh.evaluate(
+          async (key) => (await chrome.storage.session.get(key))[key],
+          sessionProbe,
+        ),
         'fixture-only',
       );
       console.log('PASS CHROMIUM trusted session isolation and worker restart persistence');
