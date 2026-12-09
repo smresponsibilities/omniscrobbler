@@ -38,9 +38,14 @@ export function validCustomRule(raw: unknown): raw is CustomVideoRule {
     value.path.length <= 500 &&
     /^\/[^?#\s]*$/.test(value.path) &&
     !value.path.includes('\\') &&
-    (value.kind === undefined || value.kind === 'movie' || value.kind === 'manga' || value.kind === 'novel') &&
-    ((value.kind === 'manga' || value.kind === 'novel')
-      ? typeof value.chapterSelector === 'string' && value.chapterSelector.trim().length > 0 && value.chapterSelector.length <= 300
+    (value.kind === undefined ||
+      value.kind === 'movie' ||
+      value.kind === 'manga' ||
+      value.kind === 'novel') &&
+    (value.kind === 'manga' || value.kind === 'novel'
+      ? typeof value.chapterSelector === 'string' &&
+        value.chapterSelector.trim().length > 0 &&
+        value.chapterSelector.length <= 300
       : value.chapterSelector === undefined) &&
     [value.titleSelector, value.playerSelector].every(
       (selector) =>
@@ -96,7 +101,13 @@ export function readCustomVideo(
   rule: CustomVideoRule,
   now: number,
 ): MediaState | null {
-  if (!matchingCustomRule(url, [rule]) || !Number.isSafeInteger(now) || now < 0 || (rule.kind && rule.kind !== 'movie')) return null;
+  if (
+    !matchingCustomRule(url, [rule]) ||
+    !Number.isSafeInteger(now) ||
+    now < 0 ||
+    (rule.kind && rule.kind !== 'movie')
+  )
+    return null;
   try {
     const titles = doc.querySelectorAll(rule.titleSelector);
     const players = doc.querySelectorAll(rule.playerSelector);
@@ -153,13 +164,28 @@ export function customConnectorId(rule: CustomVideoRule): 'custom-video' | 'cust
 
 export function customCaptureMatches(state: MediaState, rule?: CustomVideoRule): boolean {
   if (!rule) return state.connectorId !== 'custom-video' && state.connectorId !== 'custom-reader';
-  return state.connectorId === customConnectorId(rule) && state.kind === (rule.kind ?? 'movie') &&
-    (customConnectorId(rule) !== 'custom-reader' || (typeof state.chapter === 'number' && state.chapter > 0 && state.chapter <= 100000));
+  return (
+    state.connectorId === customConnectorId(rule) &&
+    state.kind === (rule.kind ?? 'movie') &&
+    (customConnectorId(rule) !== 'custom-reader' ||
+      (typeof state.chapter === 'number' && state.chapter > 0 && state.chapter <= 100000))
+  );
 }
 
-export function readCustomReader(doc: Document, url: string, rule: CustomVideoRule, now: number): MediaState | null {
-  if (!matchingCustomRule(url, [rule]) || !Number.isSafeInteger(now) || now < 0 ||
-    (rule.kind !== 'novel' && rule.kind !== 'manga') || !rule.chapterSelector) return null;
+export function readCustomReader(
+  doc: Document,
+  url: string,
+  rule: CustomVideoRule,
+  now: number,
+): MediaState | null {
+  if (
+    !matchingCustomRule(url, [rule]) ||
+    !Number.isSafeInteger(now) ||
+    now < 0 ||
+    (rule.kind !== 'novel' && rule.kind !== 'manga') ||
+    !rule.chapterSelector
+  )
+    return null;
   try {
     const titles = doc.querySelectorAll(rule.titleSelector);
     const chapters = doc.querySelectorAll(rule.chapterSelector);
@@ -169,15 +195,50 @@ export function readCustomReader(doc: Document, url: string, rule: CustomVideoRu
     const chapter = explicitCustomChapter(chapters[0]?.textContent ?? '');
     const reader = readers[0];
     const view = doc.defaultView;
-    if (!title || title.length > 500 || chapter === undefined || !reader || !view ||
-      reader === doc.body || reader === doc.documentElement) return null;
+    if (
+      !title ||
+      title.length > 500 ||
+      chapter === undefined ||
+      !reader ||
+      !view ||
+      reader === doc.body ||
+      reader === doc.documentElement
+    )
+      return null;
     const style = view.getComputedStyle(reader);
     const rect = reader.getBoundingClientRect();
-    if (rect.width <= 0 || style.display === 'none' || style.visibility !== 'visible' ||
-      style.opacity === '0' || reader.closest('[hidden], [aria-hidden="true"]')) return null;
-    if (rule.kind === 'manga' ? !Array.from(reader.querySelectorAll('img')).some((img) => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().height > 0) : (reader.textContent?.trim().length ?? 0) < 80) return null;
-    const { progress, visible } = readerViewportProgress(rect, view.innerHeight, /^(auto|scroll)$/.test(style.overflowY) ? reader : undefined);
-    return { connectorId: 'custom-reader', kind: rule.kind, url, rawTitle: title, chapter, progress,
-      paused: !visible || doc.hidden || !doc.hasFocus(), capturedAt: now };
-  } catch { return null; }
+    if (
+      rect.width <= 0 ||
+      style.display === 'none' ||
+      style.visibility !== 'visible' ||
+      style.opacity === '0' ||
+      reader.closest('[hidden], [aria-hidden="true"]')
+    )
+      return null;
+    if (
+      rule.kind === 'manga'
+        ? !Array.from(reader.querySelectorAll('img')).some(
+            (img) => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().height > 0,
+          )
+        : (reader.textContent?.trim().length ?? 0) < 80
+    )
+      return null;
+    const { progress, visible } = readerViewportProgress(
+      rect,
+      view.innerHeight,
+      /^(auto|scroll)$/.test(style.overflowY) ? reader : undefined,
+    );
+    return {
+      connectorId: 'custom-reader',
+      kind: rule.kind,
+      url,
+      rawTitle: title,
+      chapter,
+      progress,
+      paused: !visible || doc.hidden || !doc.hasFocus(),
+      capturedAt: now,
+    };
+  } catch {
+    return null;
+  }
 }
