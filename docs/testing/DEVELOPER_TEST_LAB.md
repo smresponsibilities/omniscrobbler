@@ -76,3 +76,12 @@ pnpm lab browser chrome --suite manga-spa --expected FULL_CANDIDATE_SHA
 ```
 
 Use bundled Chromium rather than branded Chrome for automated unpacked extension loading, per [Playwright's extension guide](https://playwright.dev/docs/chrome-extensions). This command validates the source/build stamp, blocks on lab lock or detected automation, launches only the reader journey, and saves a source/digest-bound JSON result. Native grants are not covered: the existing disposable-profile grant setup is retained. Real MangaDex access, provider delivery and Firefox acceptance are not implied. If the browser runner cannot launch, inspect its output and install its prerequisites; no existing personal profile is touched. No automatic process killing or lock deletion outside the runner's own lock.
+
+## Read-only site access diagnosis
+
+```powershell
+pnpm lab site-probe chrome --origin https://mangadex.org
+pnpm lab site-probe chrome --origin https://mangadex.org --tab 42
+```
+
+Inspect and run the generated script in the installed extension Options DevTools console. The optional tab ID is chosen by the operator (the existing "Why Didn't This Scrobble?" panel lists IDs). It checks actual host permission, explicit tracking intent, registration and last successful read age separately. Only when all three access checks pass and the selected tab matches the specified origin does it probe the existing isolated-world startup guard, document readiness, visibility and bounded existing triage reason codes. It performs no permission request, tracking mutation, scrobble, provider action or history scan. No title, URL, origin, tab ID, token, raw diagnostic payload or full browsing history is emitted in the JSON. Registration is a snapshot, not proof of running code; the optional guard probe establishes the latter. A missing or stale diagnostic reason is not proof of successful capture. The script does not yet expose precise player/chapter readiness, progress or queue/receipt counts; continue using the existing inspector for those parts of the lifecycle where available.

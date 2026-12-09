@@ -17,6 +17,7 @@ import { cpus, freemem, platform, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { focusedSuites, reusableEvidence, renderEvidence } from './omni-test-evidence.mjs';
+import { siteProbeScript } from './omni-test-site-probe.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const lab = join(root, '.output', 'omni-test');
@@ -414,6 +415,7 @@ function main(args) {
       'Usage: pnpm lab doctor|build|verify|probe-script chrome|firefox [--expected SHA] [--runtime FILE] [--profile DIR]\n' +
         '       pnpm lab check chrome|firefox --suite reader|access|delivery|native|lab|all [--expected SHA] [--rerun yes]\n' +
         '       pnpm lab browser chrome --suite manga-spa [--expected SHA]\n' +
+        '       pnpm lab site-probe chrome|firefox --origin URL [--tab ID]\n' +
         '       pnpm lab fixtures\n' +
         '       pnpm lab fixture chrome --media FILE\n' +
         'Exit: 0 PASS, 1 invalid/failed, 2 blocked. No provider writes or permission grants.',
@@ -426,7 +428,7 @@ function main(args) {
     const key = flags[i];
     const value = flags[i + 1];
     if (
-      !['--expected', '--runtime', '--profile', '--media', '--suite', '--rerun'].includes(key) ||
+      !['--expected', '--runtime', '--profile', '--media', '--suite', '--rerun', '--origin', '--tab'].includes(key) ||
       !value ||
       opts.has(key)
     )
@@ -439,6 +441,7 @@ function main(args) {
     doctor: ['--expected', '--profile'],
     check: ['--expected', '--suite', '--rerun'],
     browser: ['--expected', '--suite'],
+    'site-probe': ['--origin', '--tab'],
     build: ['--expected'],
     verify: ['--expected', '--runtime'],
     'probe-script': ['--expected'],
@@ -462,6 +465,11 @@ function main(args) {
     if (opts.has('--rerun') && opts.get('--rerun') !== 'yes')
       throw new Error('Use --rerun yes to bypass reusable evidence.');
     runFocused(target, expected, opts.get('--suite'), opts.get('--rerun') === 'yes');
+  } else if (action === 'site-probe') {
+    if (!opts.has('--origin')) throw new Error('Provide --origin.');
+    if (opts.has('--tab') && !/^\d+$/.test(opts.get('--tab')))
+      throw new Error('Provide a numeric tab ID.');
+    console.log(siteProbeScript(opts.get('--origin'), opts.has('--tab') ? Number(opts.get('--tab')) : null));
   } else if (action === 'browser') {
     runBrowser(target, expected, opts.get('--suite'));
   } else if (action === 'build') {

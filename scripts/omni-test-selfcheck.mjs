@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { compareInventory, inventory, verifyRuntime } from './omni-test.mjs';
 import { focusedSuites, reusableEvidence, renderEvidence } from './omni-test-evidence.mjs';
+import { normalizeProbeOrigin, siteProbeScript } from './omni-test-site-probe.mjs';
 
 test('inventory is deterministic and detects changed, missing and extra bytes', () => {
   const dir = mkdtempSync(join(tmpdir(), 'omni-lab-'));
@@ -62,4 +63,23 @@ test('only exact complete synthetic passes are reusable', () => {
   assert.equal(reuse({ ...report, environment: { ...report.environment, node: 'v0' } }), false);
   assert.match(renderEvidence(report), /synthetic regression only/);
   assert.match(renderEvidence(report), /pnpm test:lab/);
+});
+
+test('site probe accepts only an origin and optional integer tab', () => {
+  assert.equal(normalizeProbeOrigin('https://mangadex.org/'), 'https://mangadex.org');
+  for (const value of [
+    'file:///tmp/private',
+    'https://user:secret@example.org/',
+    'https://example.org/private',
+    'https://example.org/?secret=1',
+    'https://example.org/#secret',
+  ]) {
+    assert.throws(() => normalizeProbeOrigin(value));
+  }
+  assert.throws(() => siteProbeScript('https://example.org', -1));
+  assert.throws(() => siteProbeScript('https://example.org', 1.5));
+  const script = siteProbeScript('https://mangadex.org', 42);
+  assert.doesNotThrow(() => new Function(script));
+  assert.match(script, /triage-inspect/);
+  assert.doesNotMatch(script, /permissions\.request|storage\.local\.set|cancel-scrobble/);
 });
