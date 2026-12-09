@@ -1,9 +1,5 @@
 import type { Connector, MediaState } from '../types';
-import {
-  scrollDepth,
-  type DocumentLike,
-  type ScrollingDocumentLike,
-} from './generic-reading';
+import { scrollDepth, type DocumentLike, type ScrollingDocumentLike } from './generic-reading';
 
 export const mangadex: Connector = {
   id: 'mangadex',
@@ -54,7 +50,12 @@ export function readMangaDexState(
   if (pages) {
     const current = Number(pages[1]);
     const total = Number(pages[2]);
-    if (!Number.isSafeInteger(current) || !Number.isSafeInteger(total) || current < 1 || total < current)
+    if (
+      !Number.isSafeInteger(current) ||
+      !Number.isSafeInteger(total) ||
+      current < 1 ||
+      total < current
+    )
       return null;
     scroll = current / total;
   }
