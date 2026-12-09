@@ -1,0 +1,94 @@
+
+> omniscrobbler@1.0.0 lint D:\omni-e4
+> prettier --check . && oxlint .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+  ! eslint(no-useless-escape): Unnecessary escape character '/'
+     ,-[src/connectors/generic-reading.ts:139:13]
+ 138 |   if (
+ 139 |     !/(?:^|[\/_-])(?:chapter|chapters|episode|episodes|read|reader|view|viewer)(?:[\/_-]|\d|$)/i.test(
+     :             ^^
+ 140 |       path,
+     `----
+  help: Replace `\/` with `/`.
+
+  ! eslint(no-useless-escape): Unnecessary escape character '/'
+     ,-[src/connectors/generic-reading.ts:139:84]
+ 138 |   if (
+ 139 |     !/(?:^|[\/_-])(?:chapter|chapters|episode|episodes|read|reader|view|viewer)(?:[\/_-]|\d|$)/i.test(
+     :                                                                                    ^^
+ 140 |       path,
+     `----
+  help: Replace `\/` with `/`.
+
+  ! unicorn(no-useless-spread): Using a spread operator here creates a new array unnecessarily.
+    ,-[src/test/fake-storage.ts:18:29]
+ 17 |     if (!Object.keys(changes).length) return;
+ 18 |     for (const listener of [...listeners]) listener(structuredClone(changes), area);
+    :                             ^^^
+ 19 |   }
+    `----
+  help: `for…of` can iterate over iterable, it's unnecessary to convert to an array.
+
+  ! eslint(no-control-regex): Unexpected control characters
+    ,-[src/core/library.ts:71:30]
+ 70 |     if (!tag) continue;
+ 71 |     if (tag.length > 40 || /[\u0000-\u001f\u007f]/.test(tag)) {
+    :                              ^^^|^^ ^^^|^^
+    :                                 |      `-- 'U+001F' is a control character.
+    :                                 `-- 'U+0000' is a control character.
+ 72 |       throw new Error('Tags must contain at most 40 printable characters.');
+    `----
+  help: Avoid matching control characters in regular expressions. If intentional, disable this rule for the expression.
+
+  ! eslint(no-control-regex): Unexpected control characters
+     ,-[src/core/library.ts:102:17]
+ 101 |             tag.length <= 40 &&
+ 102 |             !/[,\u0000-\u001f\u007f]/.test(tag),
+     :                 ^^^|^^ ^^^|^^
+     :                    |      `-- 'U+001F' is a control character.
+     :                    `-- 'U+0000' is a control character.
+ 103 |         ) &&
+     `----
+  help: Avoid matching control characters in regular expressions. If intentional, disable this rule for the expression.
+
+  ! eslint(no-useless-escape): Unnecessary escape character '/'
+    ,-[src/core/netflix-import.ts:67:29]
+ 66 |   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+ 67 |   const local = /^(\d{1,2})[\/.](\d{1,2})[\/.](\d{2}|\d{4})$/.exec(raw.trim());
+    :                             ^^
+ 68 |   if (iso) {
+    `----
+  help: Replace `\/` with `/`.
+
+  ! eslint(no-useless-escape): Unnecessary escape character '/'
+    ,-[src/core/netflix-import.ts:67:43]
+ 66 |   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+ 67 |   const local = /^(\d{1,2})[\/.](\d{1,2})[\/.](\d{2}|\d{4})$/.exec(raw.trim());
+    :                                           ^^
+ 68 |   if (iso) {
+    `----
+  help: Replace `\/` with `/`.
+
+  ! unicorn(no-useless-spread): Using a spread operator here creates a new array unnecessarily.
+     ,-[src/core/tracker.test.ts:269:7]
+ 268 |     const states = await run([
+ 269 |       ...[1, 2, 3].flatMap((chapter) =>
+     :       ^^^
+ 270 |         [0.2, 0.5, 0.8, 1, 1].map((progress) => readingBeat({ chapter, progress })),
+     `----
+  help: `[1, 2, 3].flatMap` returns a new array. Spreading it into an array expression to create a new array is redundant.
+
+  ! unicorn(no-useless-spread): Using a spread operator here creates a new array unnecessarily.
+     ,-[src/core/tracker.test.ts:316:7]
+ 315 |     const fractional = await run([
+ 316 |       ...[0.4, 0.7, 1].map((progress) =>
+     :       ^^^
+ 317 |         readingBeat({ chapter: 12.5, rawTitle: 'Series Title', progress }),
+     `----
+  help: `[0.4, 0.7, 1].map` returns a new array. Spreading it into an array expression to create a new array is redundant.
+
+Found 9 warnings and 0 errors.
+Finished in 501ms on 407 files with 96 rules using 12 threads.

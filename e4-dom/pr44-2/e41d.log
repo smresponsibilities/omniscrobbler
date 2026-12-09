@@ -1,0 +1,7 @@
+GATE5 seeded 1150 archive entries
+GATE5 mid-export lease {"key":"cs-104:scratch:omniscrobbler-cs104-scratch-af048b74-5c32-4d9a-ab98-33a9c39c68cd","name":"omniscrobbler-cs104-scratch-af048b74-5c32-4d9a-ab98-33a9c39c68cd","epoch":1,"expiresAt":1796830619421} scratch DBs ["omniscrobbler-ledger"]
+GATE5 killing ONLY isolated browser pid 38960
+GATE5 occurrences preserved after forced kill: count=1150
+GATE5 orphaned lease present after relaunch {"key":"cs-104:scratch:omniscrobbler-cs104-scratch-af048b74-5c32-4d9a-ab98-33a9c39c68cd","name":"omniscrobbler-cs104-scratch-af048b74-5c32-4d9a-ab98-33a9c39c68cd","epoch":2,"expiresAt":1796830620030}
+GATE5 scratch DBs after relaunch ["omniscrobbler-cs104-scratch-af048b74-5c32-4d9a-ab98-33a9c39c68cd"]
+GATE5 waiting ms for scratch TTL 296373
