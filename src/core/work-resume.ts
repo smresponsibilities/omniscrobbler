@@ -18,9 +18,12 @@ export function safeResumeUrl(event: ScrobbleEvent): string | undefined {
   if (url.username || url.password) return undefined;
   // Unknown query/fragment parameters can hold access tokens. Do not reproduce them here.
   const host = url.hostname;
-  if (['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(host) &&
-    url.pathname === '/watch' && /^[A-Za-z0-9_-]{11}$/.test(url.searchParams.get('v') ?? '') &&
-    url.protocol === 'https:') {
+  if (
+    ['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(host) &&
+    url.pathname === '/watch' &&
+    /^[A-Za-z0-9_-]{11}$/.test(url.searchParams.get('v') ?? '') &&
+    url.protocol === 'https:'
+  ) {
     const result = new URL('https://www.youtube.com/watch');
     result.searchParams.set('v', url.searchParams.get('v')!);
     const t = url.searchParams.get('t');

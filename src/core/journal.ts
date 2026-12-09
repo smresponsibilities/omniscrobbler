@@ -124,7 +124,10 @@ export function addOccurrence(
   const date = new Date(input.date + 'T00:00:00Z');
   if (
     !data.works.some((work) => work.id === input.workId) ||
-    (input.editionId !== undefined && !(data.editions ?? []).some((edition) => edition.id === input.editionId && edition.workId === input.workId)) ||
+    (input.editionId !== undefined &&
+      !(data.editions ?? []).some(
+        (edition) => edition.id === input.editionId && edition.workId === input.workId,
+      )) ||
     !/^\d{4}-\d{2}-\d{2}$/.test(input.date) ||
     !Number.isFinite(date.getTime()) ||
     date.toISOString().slice(0, 10) !== input.date ||
@@ -162,9 +165,15 @@ export function deleteWork(data: Journal, id: string): Journal {
   return {
     ...data,
     works: data.works.filter((work) => work.id !== id),
-    ...(data.editions ? { editions: data.editions.filter((edition) => edition.workId !== id) } : {}),
-    ...(data.libraryLinks ? { libraryLinks: data.libraryLinks.filter((link) => link.workId !== id) } : {}),
-    ...(data.readingBookmarks ? { readingBookmarks: data.readingBookmarks.filter((row) => row.workId !== id) } : {}),
+    ...(data.editions
+      ? { editions: data.editions.filter((edition) => edition.workId !== id) }
+      : {}),
+    ...(data.libraryLinks
+      ? { libraryLinks: data.libraryLinks.filter((link) => link.workId !== id) }
+      : {}),
+    ...(data.readingBookmarks
+      ? { readingBookmarks: data.readingBookmarks.filter((row) => row.workId !== id) }
+      : {}),
     occurrences: data.occurrences.filter((row) => row.workId !== id),
     edges: data.edges.filter((edge) => edge.from !== id && edge.to !== id),
   };
@@ -177,7 +186,13 @@ export function journalExport(data: Journal, includeActivity = false, includeNot
     works: data.works.map(({ note, ...work }) => (includeNotes ? { ...work, note } : work)),
     edges: data.edges,
     ...(data.editions ? { editions: data.editions } : {}),
-    ...(includeActivity ? { occurrences: data.occurrences, ...(data.libraryLinks ? { libraryLinks: data.libraryLinks } : {}), ...(data.readingBookmarks ? { readingBookmarks: data.readingBookmarks } : {}) } : {}),
+    ...(includeActivity
+      ? {
+          occurrences: data.occurrences,
+          ...(data.libraryLinks ? { libraryLinks: data.libraryLinks } : {}),
+          ...(data.readingBookmarks ? { readingBookmarks: data.readingBookmarks } : {}),
+        }
+      : {}),
   };
 }
 
@@ -187,10 +202,16 @@ export function journalJsonl(data: Journal, includeActivity = false, includeNote
     [
       JSON.stringify({ type: 'manifest', version: 1, provenance: exported.provenance }),
       ...exported.works.map((work) => JSON.stringify({ type: 'work', ...work })),
-      ...(exported.editions ?? []).map((edition) => JSON.stringify({ type: 'edition', ...edition })),
+      ...(exported.editions ?? []).map((edition) =>
+        JSON.stringify({ type: 'edition', ...edition }),
+      ),
       ...exported.edges.map((edge) => JSON.stringify({ type: 'relationship', ...edge })),
-      ...(exported.libraryLinks ?? []).map((link) => JSON.stringify({ type: 'library-link', ...link })),
-      ...(exported.readingBookmarks ?? []).map((row) => JSON.stringify({ type: 'reading-bookmark', ...row })),
+      ...(exported.libraryLinks ?? []).map((link) =>
+        JSON.stringify({ type: 'library-link', ...link }),
+      ),
+      ...(exported.readingBookmarks ?? []).map((row) =>
+        JSON.stringify({ type: 'reading-bookmark', ...row }),
+      ),
       ...(exported.occurrences ?? []).map((row) => JSON.stringify({ type: 'occurrence', ...row })),
     ].join('\n') + '\n'
   );
@@ -217,18 +238,35 @@ function validateEditions(data: Journal): void {
     const ids = new Set<string>();
     const isbns = new Set<string>();
     for (const edition of data.editions) {
-      if (!edition || typeof edition.id !== 'string' || !edition.id || ids.has(edition.id) ||
+      if (
+        !edition ||
+        typeof edition.id !== 'string' ||
+        !edition.id ||
+        ids.has(edition.id) ||
         !data.works.some((work) => work.id === edition.workId && work.category === 'book') ||
-        typeof edition.label !== 'string' || !edition.label.trim() || edition.label.length > 200 ||
+        typeof edition.label !== 'string' ||
+        !edition.label.trim() ||
+        edition.label.length > 200 ||
         !EDITION_FORMATS.includes(edition.format) ||
-        (edition.isbn !== undefined && (typeof edition.isbn !== 'string' || canonicalIsbn(edition.isbn) !== edition.isbn || isbns.has(edition.isbn))))
+        (edition.isbn !== undefined &&
+          (typeof edition.isbn !== 'string' ||
+            canonicalIsbn(edition.isbn) !== edition.isbn ||
+            isbns.has(edition.isbn)))
+      )
         throw new Error('Invalid or conflicting edition data.');
       ids.add(edition.id);
       if (edition.isbn) isbns.add(edition.isbn);
     }
   }
-  if (data.occurrences.some((row) => row.editionId !== undefined &&
-      !(data.editions ?? []).some((edition) => edition.id === row.editionId && edition.workId === row.workId)))
+  if (
+    data.occurrences.some(
+      (row) =>
+        row.editionId !== undefined &&
+        !(data.editions ?? []).some(
+          (edition) => edition.id === row.editionId && edition.workId === row.workId,
+        ),
+    )
+  )
     throw new Error('Invalid session edition reference.');
 }
 
@@ -240,22 +278,42 @@ export function saveEdition(
   validateEditions(data);
   const rows = data.editions ?? [];
   const previous = id ? rows.find((row) => row.id === id) : undefined;
-  if (id && (!previous || previous.workId !== input.workId)) throw new Error('Edition no longer exists or belongs to another work.');
+  if (id && (!previous || previous.workId !== input.workId))
+    throw new Error('Edition no longer exists or belongs to another work.');
   const isbn = input.isbn?.trim() ? canonicalIsbn(input.isbn) : undefined;
   if (input.isbn?.trim() && !isbn) throw new Error('Invalid ISBN checksum or format.');
-  const row: WorkEdition = { id: id ?? crypto.randomUUID(), workId: input.workId, label: input.label.trim(), format: input.format, ...(isbn ? { isbn } : {}) };
+  const row: WorkEdition = {
+    id: id ?? crypto.randomUUID(),
+    workId: input.workId,
+    label: input.label.trim(),
+    format: input.format,
+    ...(isbn ? { isbn } : {}),
+  };
   // Once a session references an edition, its format and ISBN cannot be repurposed.
-  if (previous && (data.occurrences.some((item) => item.editionId === previous.id) || data.libraryLinks?.some((item) => item.editionId === previous.id) || data.readingBookmarks?.some((item) => item.editionId === previous.id)) &&
-      (previous.isbn !== row.isbn || previous.format !== row.format))
-    throw new Error('Existing sessions, bookmarks or Library links reference this edition. Create a separate edition instead.');
+  if (
+    previous &&
+    (data.occurrences.some((item) => item.editionId === previous.id) ||
+      data.libraryLinks?.some((item) => item.editionId === previous.id) ||
+      data.readingBookmarks?.some((item) => item.editionId === previous.id)) &&
+    (previous.isbn !== row.isbn || previous.format !== row.format)
+  )
+    throw new Error(
+      'Existing sessions, bookmarks or Library links reference this edition. Create a separate edition instead.',
+    );
   const next = { ...data, editions: [...rows.filter((item) => item.id !== row.id), row] };
   validateEditions(next);
   return next;
 }
 
 export function removeEdition(data: Journal, id: string): Journal {
-  if (data.occurrences.some((row) => row.editionId === id) || data.libraryLinks?.some((link) => link.editionId === id) || data.readingBookmarks?.some((row) => row.editionId === id))
-    throw new Error('Unlink associated Library identities and remove associated sessions and bookmarks before deleting this edition.');
+  if (
+    data.occurrences.some((row) => row.editionId === id) ||
+    data.libraryLinks?.some((link) => link.editionId === id) ||
+    data.readingBookmarks?.some((row) => row.editionId === id)
+  )
+    throw new Error(
+      'Unlink associated Library identities and remove associated sessions and bookmarks before deleting this edition.',
+    );
   return { ...data, editions: (data.editions ?? []).filter((row) => row.id !== id) };
 }
 
@@ -271,9 +329,20 @@ function validateLibraryLinks(data: Journal): void {
   if (!Array.isArray(links) || links.length > 2000) throw new Error('Invalid Library links.');
   const keys = new Set<string>();
   for (const link of links) {
-    if (!link || typeof link.key !== 'string' || !link.key || link.key.length > 4096 || keys.has(link.key) ||
-      !data.works.some((work) => work.id === link.workId && compatibleWork(link.kind, work.category)) ||
-      (link.editionId !== undefined && !(data.editions ?? []).some((edition) => edition.id === link.editionId && edition.workId === link.workId)))
+    if (
+      !link ||
+      typeof link.key !== 'string' ||
+      !link.key ||
+      link.key.length > 4096 ||
+      keys.has(link.key) ||
+      !data.works.some(
+        (work) => work.id === link.workId && compatibleWork(link.kind, work.category),
+      ) ||
+      (link.editionId !== undefined &&
+        !(data.editions ?? []).some(
+          (edition) => edition.id === link.editionId && edition.workId === link.workId,
+        ))
+    )
       throw new Error('Invalid or conflicting Library link.');
     keys.add(link.key);
   }
@@ -281,7 +350,10 @@ function validateLibraryLinks(data: Journal): void {
 
 export function linkLibraryWork(data: Journal, link: LibraryWorkLink): Journal {
   validateLibraryLinks(data);
-  const next = { ...data, libraryLinks: [...(data.libraryLinks ?? []).filter((row) => row.key !== link.key), { ...link }] };
+  const next = {
+    ...data,
+    libraryLinks: [...(data.libraryLinks ?? []).filter((row) => row.key !== link.key), { ...link }],
+  };
   validateLibraryLinks(next);
   return next;
 }
@@ -303,17 +375,28 @@ function validateReadingBookmarks(data: Journal): void {
     const edition = (data.editions ?? []).find(
       (item) => item.id === row?.editionId && item.workId === row?.workId,
     );
-    if (!row || !edition || typeof row.id !== 'string' || !row.id || ids.has(row.id) ||
+    if (
+      !row ||
+      !edition ||
+      typeof row.id !== 'string' ||
+      !row.id ||
+      ids.has(row.id) ||
       !BOOKMARK_UNITS.includes(row.unit) ||
       (row.unit === 'seconds' && edition.format !== 'audiobook') ||
       (row.unit === 'page' && edition.format === 'audiobook') ||
-      !Number.isFinite(row.position) || row.position < (row.unit === 'page' ? 1 : 0) ||
+      !Number.isFinite(row.position) ||
+      row.position < (row.unit === 'page' ? 1 : 0) ||
       (row.unit !== 'chapter' && !Number.isSafeInteger(row.position)) ||
       row.position > (row.unit === 'percent' ? 100 : row.unit === 'seconds' ? 31536000 : 100000) ||
-      (row.total !== undefined && (!Number.isFinite(row.total) || row.total <= 0 ||
-        row.total < row.position || row.total > (row.unit === 'percent' ? 100 : row.unit === 'seconds' ? 31536000 : 100000) ||
-        (row.unit !== 'chapter' && !Number.isSafeInteger(row.total)))) ||
-      !Number.isSafeInteger(row.updatedAt) || row.updatedAt < 0)
+      (row.total !== undefined &&
+        (!Number.isFinite(row.total) ||
+          row.total <= 0 ||
+          row.total < row.position ||
+          row.total > (row.unit === 'percent' ? 100 : row.unit === 'seconds' ? 31536000 : 100000) ||
+          (row.unit !== 'chapter' && !Number.isSafeInteger(row.total)))) ||
+      !Number.isSafeInteger(row.updatedAt) ||
+      row.updatedAt < 0
+    )
       throw new Error('Invalid edition-specific reading bookmark.');
     const identity = JSON.stringify([row.editionId, row.unit]);
     if (identities.has(identity)) throw new Error('Conflicting reading bookmarks.');
@@ -329,7 +412,9 @@ export function saveReadingBookmark(
 ): Journal {
   validateReadingBookmarks(data);
   const rows = data.readingBookmarks ?? [];
-  const previous = rows.find((row) => row.editionId === fields.editionId && row.unit === fields.unit);
+  const previous = rows.find(
+    (row) => row.editionId === fields.editionId && row.unit === fields.unit,
+  );
   const next = {
     ...data,
     readingBookmarks: [
@@ -342,5 +427,8 @@ export function saveReadingBookmark(
 }
 
 export function deleteReadingBookmark(data: Journal, id: string): Journal {
-  return { ...data, readingBookmarks: (data.readingBookmarks ?? []).filter((row) => row.id !== id) };
+  return {
+    ...data,
+    readingBookmarks: (data.readingBookmarks ?? []).filter((row) => row.id !== id),
+  };
 }

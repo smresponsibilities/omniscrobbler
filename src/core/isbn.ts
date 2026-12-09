@@ -4,7 +4,10 @@
 export function canonicalIsbn(raw: string): string | undefined {
   const value = raw.replace(/[\s-]/g, '').toUpperCase();
   const check13 = (digits: string) =>
-    (10 - (Array.from(digits).reduce((sum, digit, i) => sum + Number(digit) * (i % 2 ? 3 : 1), 0) % 10)) % 10;
+    (10 -
+      (Array.from(digits).reduce((sum, digit, i) => sum + Number(digit) * (i % 2 ? 3 : 1), 0) %
+        10)) %
+    10;
   if (/^\d{9}[\dX]$/.test(value)) {
     const sum = Array.from(value).reduce(
       (total, digit, i) => total + (digit === 'X' ? 10 : Number(digit)) * (10 - i),

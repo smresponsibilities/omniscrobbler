@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalIsbn } from './isbn';
-import { addWork, addOccurrence, deleteWork, journal, journalJsonl, removeEdition, saveEdition } from './journal';
+import {
+  addWork,
+  addOccurrence,
+  deleteWork,
+  journal,
+  journalJsonl,
+  removeEdition,
+  saveEdition,
+} from './journal';
 
-const fields = { title: 'Book', creator: 'Author', category: 'book' as const, edition: 'Legacy', status: 'active' as const, note: '' };
+const fields = {
+  title: 'Book',
+  creator: 'Author',
+  category: 'book' as const,
+  edition: 'Legacy',
+  status: 'active' as const,
+  note: '',
+};
 
 describe('canonical edition identity', () => {
   it('validates and normalizes equivalent ISBN-10 and ISBN-13', () => {
@@ -16,17 +31,30 @@ describe('canonical edition identity', () => {
   it('keeps legacy work identity, rejects duplicate ISBNs and binds sessions to exact editions', () => {
     let data = addWork(addWork(journal(undefined), fields), fields);
     const [a, b] = data.works;
-    const input = { workId: a!.id, label: 'First printing', format: 'print' as const, isbn: '0306406152' };
+    const input = {
+      workId: a!.id,
+      label: 'First printing',
+      format: 'print' as const,
+      isbn: '0306406152',
+    };
     data = saveEdition(data, input);
     const edition = data.editions![0]!;
     expect(data.works[0]).toEqual(a);
     expect(() => saveEdition(data, { ...input, workId: b!.id, isbn: '9780306406157' })).toThrow();
-    const session = { workId: a!.id, editionId: edition.id, date: '2026-12-09', minutes: 15, completed: false };
+    const session = {
+      workId: a!.id,
+      editionId: edition.id,
+      date: '2026-12-09',
+      minutes: 15,
+      completed: false,
+    };
     expect(() => addOccurrence(data, { ...session, workId: b!.id })).toThrow();
     data = addOccurrence(data, session);
     expect(() => removeEdition(data, edition.id)).toThrow();
     expect(() => saveEdition(data, { ...input, format: 'ebook' }, edition.id)).toThrow();
-    expect(saveEdition(data, { ...input, label: 'Corrected label' }, edition.id).editions![0]!.id).toBe(edition.id);
+    expect(
+      saveEdition(data, { ...input, label: 'Corrected label' }, edition.id).editions![0]!.id,
+    ).toBe(edition.id);
     expect(journalJsonl(data, true)).toContain(edition.id);
     expect(journalJsonl(data)).not.toContain('2026-12-09');
     expect(deleteWork(data, a!.id)).toMatchObject({ editions: [], occurrences: [], works: [b] });

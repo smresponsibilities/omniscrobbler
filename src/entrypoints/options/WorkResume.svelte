@@ -46,14 +46,21 @@ async function refresh() {
 
 onMount(() => {
   void refresh();
-  const off = onLocalChange(() => {
+  const off = onLocalChange(
+    () => {
+      version++;
+      sources = [];
+      loading = false;
+      sourceNote = '';
+      void refresh();
+    },
+    (key) => key === JOURNAL_KEY,
+  );
+  return () => {
+    disposed = true;
     version++;
-    sources = [];
-    loading = false;
-    sourceNote = '';
-    void refresh();
-  }, (key) => key === JOURNAL_KEY);
-  return () => { disposed = true; version++; off(); };
+    off();
+  };
 });
 
 async function loadSources() {
@@ -63,7 +70,11 @@ async function loadSources() {
   sources = [];
   try {
     const journal = await readJournal();
-    const links = new Map((journal.libraryLinks ?? []).filter((row) => row.workId === workId).map((row) => [row.key, row]));
+    const links = new Map(
+      (journal.libraryLinks ?? [])
+        .filter((row) => row.workId === workId)
+        .map((row) => [row.key, row]),
+    );
     const ledger = await applicationLedger();
     const found = new Map<string, WorkResumeSource>();
     let cursor: [number, string] | undefined;
@@ -79,7 +90,9 @@ async function loadSources() {
     }
     if (disposed || current !== version) return;
     sources = [...found.values()].sort((a, b) => b.event.createdAt - a.event.createdAt);
-    sourceNote = sources.length + ' linked source(s) found in retained history.' +
+    sourceNote =
+      sources.length +
+      ' linked source(s) found in retained history.' +
       (count >= 25000 ? ' Search limited to the most recent 25,000 rows.' : '');
   } catch {
     if (!disposed && current === version) sourceNote = 'Unable to read linked sources.';
@@ -128,29 +141,87 @@ async function remove(id: string) {
 
 <details class="card">
   <summary>Resume this work</summary>
-  <p class="muted">Reopen the original source from each explicitly linked Library identity. Positions and chapter numbers are never converted between editions or sites. Links containing unknown query parameters or fragments are excluded.</p>
-  <button disabled={loading || !linkCount} onclick={loadSources}>Find linked sources ({linkCount})</button>
+  <p class="muted">
+    Reopen the original source from each explicitly linked Library identity. Positions and chapter
+    numbers are never converted between editions or sites. Links containing unknown query parameters
+    or fragments are excluded.
+  </p>
+  <button disabled={loading || !linkCount} onclick={loadSources}
+    >Find linked sources ({linkCount})</button
+  >
   {#if sourceNote}<p role="status">{sourceNote}</p>{/if}
   {#each sources as row (row.key)}
-    <p>{row.event.state.rawTitle} · {mediaLabel(row.event.state) ?? 'Original item'} · {row.event.startedOnly ? 'Started' : 'Recorded'} · {new Date(row.event.createdAt).toLocaleString()}</p>
-    <p class="muted">{editions.find((item) => item.id === row.editionId)?.label ?? 'Edition unspecified'} · {new URL(row.url).hostname}</p>
+    <p>
+      {row.event.state.rawTitle} · {mediaLabel(row.event.state) ?? 'Original item'} · {row.event
+        .startedOnly
+        ? 'Started'
+        : 'Recorded'} · {new Date(row.event.createdAt).toLocaleString()}
+    </p>
+    <p class="muted">
+      {editions.find((item) => item.id === row.editionId)?.label ?? 'Edition unspecified'} · {new URL(
+        row.url,
+      ).hostname}
+    </p>
     <a href={row.url} target="_blank" rel="noopener noreferrer">Reopen original source</a>
   {/each}
   {#if editions.length}
     <h3>Edition-specific bookmarks</h3>
-    <p class="muted">Self-reported position only. Saving a bookmark does not create a reading session or mark anything finished. Each edition and unit has its own bookmark.</p>
+    <p class="muted">
+      Self-reported position only. Saving a bookmark does not create a reading session or mark
+      anything finished. Each edition and unit has its own bookmark.
+    </p>
     <form class="stack" onsubmit={save}>
-      <label class="field">Bookmark edition <select bind:value={editionId} disabled={busy}>{#each editions as item (item.id)}<option value={item.id}>{item.label} · {item.format}</option>{/each}</select></label>
-      <label class="field">Position unit <select bind:value={unit} disabled={busy}>{#each BOOKMARK_UNITS as item (item)}<option value={item}>{item}</option>{/each}</select></label>
-      <label class="field">Position <input type="number" min="0" step={unit === 'chapter' ? 'any' : '1'} required bind:value={position} disabled={busy} /></label>
-      <label class="field">Total (optional) <input type="number" min="0" step={unit === 'chapter' ? 'any' : '1'} bind:value={total} disabled={busy} /></label>
+      <label class="field"
+        >Bookmark edition <select bind:value={editionId} disabled={busy}
+          >{#each editions as item (item.id)}<option value={item.id}
+              >{item.label} · {item.format}</option
+            >{/each}</select
+        ></label
+      >
+      <label class="field"
+        >Position unit <select bind:value={unit} disabled={busy}
+          >{#each BOOKMARK_UNITS as item (item)}<option value={item}>{item}</option>{/each}</select
+        ></label
+      >
+      <label class="field"
+        >Position <input
+          type="number"
+          min="0"
+          step={unit === 'chapter' ? 'any' : '1'}
+          required
+          bind:value={position}
+          disabled={busy}
+        /></label
+      >
+      <label class="field"
+        >Total (optional) <input
+          type="number"
+          min="0"
+          step={unit === 'chapter' ? 'any' : '1'}
+          bind:value={total}
+          disabled={busy}
+        /></label
+      >
       <button class="primary" type="submit" disabled={busy}>Save reading bookmark</button>
     </form>
     {#each bookmarks as row (row.id)}
-      <p>{editions.find((item) => item.id === row.editionId)?.label} · {row.unit} {row.position}{row.total === undefined ? '' : ' / ' + row.total}</p>
-      <div class="split"><button disabled={busy} onclick={() => edit(row)}>Edit bookmark</button><button disabled={busy} onclick={() => remove(row.id)}>Remove bookmark</button></div>
+      <p>
+        {editions.find((item) => item.id === row.editionId)?.label} · {row.unit}
+        {row.position}{row.total === undefined ? '' : ' / ' + row.total}
+      </p>
+      <div class="split">
+        <button disabled={busy} onclick={() => edit(row)}>Edit bookmark</button><button
+          disabled={busy}
+          onclick={() => remove(row.id)}>Remove bookmark</button
+        >
+      </div>
     {/each}
   {/if}
   {#if note}<p role="status">{note}</p>{/if}
 </details>
-<style>p { overflow-wrap: anywhere; }</style>
+
+<style>
+p {
+  overflow-wrap: anywhere;
+}
+</style>
