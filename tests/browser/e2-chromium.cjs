@@ -45,7 +45,7 @@ async function start(dir) {
 }
 // Browser profile grant provisioning is a setup seam, not permission-dialog coverage.
 // Only a disposable profile is modified, while Chrome is closed.
-async function provision(dir, id) {
+async function provision(dir, id, origins = [pattern]) {
   for (const name of ['Preferences', 'Secure Preferences']) {
     const file = path.join(dir, 'Default', name);
     let data;
@@ -63,10 +63,10 @@ async function provision(dir, id) {
       'runtime_granted_permissions',
     ]) {
       const perms = (entry[key] ||= {});
-      perms.explicit_host = [...new Set([...(perms.explicit_host || []), pattern])];
+      perms.explicit_host = [...new Set([...(perms.explicit_host || []), ...origins])];
     }
     await fs.writeFile(file, JSON.stringify(data));
-    console.log('SETUP provisioned exact loopback grant in', name);
+    console.log('SETUP provisioned fixture host grants in', name);
   }
 }
 async function snapshot(page) {
@@ -157,6 +157,87 @@ async function diagnose(app, fixture) {
     }
   }
   console.log('E2 LOOPBACK REQUEST EVIDENCE', JSON.stringify(fixture.requests));
+}
+
+// A separate disposable profile and synthetic reader DOM at the real origin, with
+// all network traffic intercepted or denied. This is not a live MangaDex canary.
+async function readerSpaJourney() {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'e4-mangadex-'));
+  const grant = '*://mangadex.org/*';
+  const series = 'https://mangadex.org/title/2490ecf4-0eee-4349-8752-de63262d50e4/haru-no-umebi';
+  const chapter = 'https://mangadex.org/chapter/88c830d7-2892-45a5-9e8c-b26ce590d605';
+  let app;
+  try {
+    app = await start(dir);
+    const initial = await app.ctx.newPage();
+    await initial.goto(app.url + '/options.html#history');
+    await initial.getByText('No scrobbles yet.').waitFor({ timeout });
+    const id = app.id;
+    await app.ctx.close();
+    await provision(dir, id, [grant]);
+    app = await start(dir);
+    const settings = await app.ctx.newPage();
+    await settings.goto(app.url + '/options.html#sites');
+    assert.equal(
+      await settings.evaluate((p) => chrome.permissions.contains({ origins: [p] }), grant),
+      true,
+    );
+    await settings.getByRole('searchbox', { name: 'Filter preloaded sites' }).fill('MangaDex');
+    await settings.getByRole('checkbox', { name: 'MangaDex', exact: true }).check();
+    await until('MangaDex application registration', () =>
+      settings.evaluate(
+        async (p) =>
+          (await chrome.scripting.getRegisteredContentScripts()).some((script) => script.id === p),
+        grant,
+      ),
+    );
+    const reader = await app.ctx.newPage();
+    await reader.route(series, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><html><head><title>MangaDex</title></head><body>
+          <button id="open">Open fixture oneshot</button>
+          <script>document.getElementById('open').onclick=()=>{
+            history.pushState({},'',${JSON.stringify(chapter)});
+            document.title='Loading... - MangaDex';
+            document.body.textContent='Loading';
+            setTimeout(()=>{
+              document.title='1 | Oneshot - Haru no Umebi - MangaDex';
+              document.body.innerHTML='<div class="md--reader-header"><a class="reader--header-manga">Haru no Umebi</a><div class="reader--meta chapter">Oneshot</div><div class="reader--meta page">Pg. 1 / 79</div></div><div class="md--reader-pages"><div class="md--page"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></div></div><button id="next">Next page</button>';
+              document.getElementById('next').onclick=()=>{
+                document.title='2 | Oneshot - Haru no Umebi - MangaDex';
+                document.querySelector('.reader--meta.page').textContent='Pg. 2 / 79';
+              };
+            },2500);
+          };</script></body></html>`,
+      }),
+    );
+    await reader.goto(series);
+    await reader.bringToFront();
+    assert.equal((await snapshot(settings)).events.length, 0);
+    await reader.getByRole('button', { name: 'Open fixture oneshot' }).click();
+    await until('oneshot SPA durable start', async () =>
+      entry(await snapshot(settings), 'Haru no Umebi - Oneshot'),
+    );
+    const started = entry(await snapshot(settings), 'Haru no Umebi - Oneshot');
+    assert.equal(started.startedOnly, true);
+    assert.equal(started.state.url, chapter);
+    assert.equal(started.state.chapter, undefined);
+    assert.equal(started.state.progress, 1 / 79);
+    await reader.getByRole('button', { name: 'Next page' }).click();
+    await until('oneshot next page checkpoint', async () => {
+      const state = await snapshot(settings);
+      return state.events.find((row) => row.id === started.id)?.state.progress === 2 / 79;
+    });
+    const result = await snapshot(settings);
+    assert.equal(result.events.length, 1);
+    assert.equal(result.events[0].id, started.id);
+    assert.equal(result.queue.length, 0);
+    console.log('PASS CHROMIUM MangaDex synthetic SPA oneshot start and stable checkpoint');
+  } finally {
+    if (app) await app.ctx.close().catch(() => {});
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 }
 
 // Two independent browser profiles, the real Options UI and a conditional loopback object.
@@ -1405,6 +1486,7 @@ async function main() {
       total,
     );
     await encryptedSyncJourney(fixture);
+    await readerSpaJourney();
   } catch (error) {
     await diagnose(app, fixture).catch((failure) =>
       console.log('E2 DIAGNOSTIC FAILED', String(failure)),
