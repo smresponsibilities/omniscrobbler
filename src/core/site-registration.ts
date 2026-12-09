@@ -138,6 +138,29 @@ export async function isTrackingAllowed(href: string): Promise<boolean> {
   }
 }
 
+/** Re-run the guarded content entry point on an authorized MangaDex chapter transition.
+ * A route change can occur after a verification document or a missed idle injection.
+ * Never grant access here or inject into unrelated destinations.
+ */
+export async function recoverMangaDexReader(tabId: number, href: string): Promise<void> {
+  try {
+    const url = new URL(href);
+    if (
+      url.origin !== 'https://mangadex.org' ||
+      url.username ||
+      url.password ||
+      !/^\/chapter\/[0-9a-f-]{36}(?:\/|$)/i.test(url.pathname)
+    )
+      return;
+    if (!(await isTrackingAllowed(href))) return;
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url !== href || !(await isTrackingAllowed(href))) return;
+    await browser.scripting.executeScript({ target: { tabId }, files: [CONTENT_SCRIPT_PATH] });
+  } catch {
+    // A closed tab, missing grant or new navigation is not a reason to broaden access.
+  }
+}
+
 export async function logRegisteredSites(): Promise<void> {
   const scripts = await browser.scripting.getRegisteredContentScripts();
   console.log(`[omniscrobbler] ${scripts.length} registered site(s)`);

@@ -44,3 +44,5 @@ References:
 - https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager
 - https://specifications.freedesktop.org/mpris/latest/Player_Interface.html
 - https://github.com/altdesktop/playerctl
+
+Local E4 evidence at d0f88ac confirms four valid Windows Media Player GSMTC snapshots; VLC exposed no GSMTC session on that machine. The reconnect case remains unverified. The recorder now refreshes its WinRT manager during a bounded recovery window and reports a recovery only after writing a valid snapshot. An absent or incomplete snapshot never contributes a row. Retest with the same exact app ID, a fresh output filename, and a measured absence shorter than 30 seconds; log timestamps and the recovery message. Import: open extension Options, choose Journal (or navigate to options.html#journal), expand “Native media observations · Windows / Linux pilot”, select the JSONL file and review the count before clicking “Import native observations”. Re-selecting the same file should preview zero new rows. These imports never generate provider jobs.

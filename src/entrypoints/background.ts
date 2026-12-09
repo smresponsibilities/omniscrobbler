@@ -24,6 +24,7 @@ import {
   isTrackingAllowed,
   logRegisteredSites,
   reconcileSiteRegistrations,
+  recoverMangaDexReader,
 } from '../core/site-registration';
 import { handleHeartbeat, resumePendingCaptures } from '../core/messages';
 import { cancelTracking, migrateSessions, type CaptureArbitration } from '../core/tracker';
@@ -102,8 +103,10 @@ export default defineBackground(() => {
     }
   };
   browser.tabs?.onRemoved?.addListener(forgetDocument);
-  browser.tabs?.onUpdated?.addListener((tabId, change) => {
+  browser.tabs?.onUpdated?.addListener((tabId, change, tab) => {
     if (change.status === 'loading') forgetDocument(tabId);
+    const href = change.url ?? (change.status === 'complete' ? tab.url : undefined);
+    if (href) void recoverMangaDexReader(tabId, href);
   });
   const purgeLegacyFeed = () => {
     void purgeCommunityRepository().catch(() =>

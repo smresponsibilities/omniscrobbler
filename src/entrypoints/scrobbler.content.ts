@@ -491,11 +491,42 @@ export default defineContentScript({
         };
       },
     });
+    // Nuxt may replace a verification shell or hydrate reader images between timer ticks.
+    // Observe only this dedicated reader host, coalesce mutations, and wake on a change
+    // of route/readiness rather than on every page mutation.
+    let readerWake: ReturnType<typeof setTimeout> | undefined;
+    let readerSignature = '';
+    const observer =
+      location.origin === 'https://mangadex.org'
+        ? new MutationObserver(() => {
+            if (readerWake !== undefined) return;
+            readerWake = setTimeout(() => {
+              readerWake = undefined;
+              const ready =
+                /^\/chapter\//.test(location.pathname) &&
+                !!document.querySelector('.md--reader-header .reader--header-manga') &&
+                !!document.querySelector('.md--reader-header .reader--meta.chapter') &&
+                !!document.querySelector('.md--reader-pages .md--page img[src]');
+              const signature = JSON.stringify([location.pathname, ready]);
+              if (signature === readerSignature) return;
+              readerSignature = signature;
+              document.dispatchEvent(new Event('visibilitychange'));
+            }, SCROLL_COALESCE_MS);
+          })
+        : undefined;
+    observer?.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['src', 'class'],
+    });
     const teardown = () => {
       if (disposed) return;
       disposed = true;
       generation++;
       stop();
+      observer?.disconnect();
+      if (readerWake !== undefined) clearTimeout(readerWake);
       document.removeEventListener('click', onReplayClick, true);
       browser.storage.onChanged.removeListener(onSettingsChanged);
       toast.hide();

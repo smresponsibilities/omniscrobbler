@@ -182,8 +182,14 @@ async function readerSpaJourney() {
       await settings.evaluate((p) => chrome.permissions.contains({ origins: [p] }), grant),
       true,
     );
-    await settings.getByRole('searchbox', { name: 'Filter preloaded sites' }).fill('MangaDex');
-    await settings.getByRole('checkbox', { name: 'MangaDex', exact: true }).check();
+    const customSite = settings.getByRole('textbox', { name: 'Custom site URL or pattern' });
+    await customSite.waitFor({ timeout });
+    await settings.getByText('Loading site access…', { exact: true }).waitFor({
+      state: 'hidden',
+      timeout,
+    });
+    await customSite.fill(grant);
+    await settings.getByRole('button', { name: 'Add site', exact: true }).click();
     await until('MangaDex application registration', () =>
       settings.evaluate(
         async (p) =>
@@ -214,6 +220,20 @@ async function readerSpaJourney() {
     );
     await reader.goto(series);
     await reader.bringToFront();
+    await until('MangaDex isolated content script guard', async () => {
+      const tabId = await settings.evaluate(async (href) => {
+        const tabs = await chrome.tabs.query({ url: href });
+        return tabs[0]?.id;
+      }, series);
+      if (tabId === undefined) return false;
+      return settings.evaluate(async (id) => {
+        const [probe] = await chrome.scripting.executeScript({
+          target: { tabId: id },
+          func: () => globalThis.__omniscrobbler_started__ === true,
+        });
+        return probe?.result === true;
+      }, tabId);
+    });
     assert.equal((await snapshot(settings)).events.length, 0);
     await reader.getByRole('button', { name: 'Open fixture oneshot' }).click();
     await until('oneshot SPA durable start', async () =>
@@ -873,6 +893,36 @@ async function main() {
         .waitFor({ timeout });
       await learningPage.getByRole('button', { name: 'Import listens locally' }).click();
       await learningPage.getByText('1 new listens imported locally.').waitFor({ timeout });
+      await learningPage.getByText('Native media observations · Windows / Linux pilot').click();
+      const nativeFile = {
+        name: 'native-fixture.jsonl',
+        mimeType: 'application/x-ndjson',
+        buffer: Buffer.from(
+          JSON.stringify({
+            version: 1,
+            source: 'gsmtc',
+            app: 'Fixture.Player',
+            artist: 'Fixture artist',
+            title: 'Fixture native track',
+            position: 5,
+            duration: 300,
+            playing: true,
+            at: 1700000000000,
+          }),
+        ),
+      };
+      const nativeInput = learningPage.getByLabel('Native media JSONL file');
+      await nativeInput.setInputFiles(nativeFile);
+      await learningPage.getByText('1 new of 1 observations', { exact: true }).waitFor({ timeout });
+      await learningPage.getByRole('button', { name: 'Import native observations' }).click();
+      await learningPage.getByText('1 observations imported.', { exact: true }).waitFor({ timeout });
+      await nativeInput.setInputFiles(nativeFile);
+      await learningPage.getByText('0 new of 1 observations', { exact: true }).waitFor({ timeout });
+      assert.equal(
+        await learningPage.getByRole('button', { name: 'Import native observations' }).isDisabled(),
+        true,
+      );
+      console.log('PASS CHROMIUM native observation import and duplicate preview');
       await learningPage.screenshot({
         path: path.join(screenDir, 'journal-local.png'),
         fullPage: true,

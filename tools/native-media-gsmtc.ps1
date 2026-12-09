@@ -22,7 +22,10 @@ function Await-Operation($Operation, [Type]$ResultType) {
     if (-not $task.Wait(3000)) { throw 'WinRT request timed out.' }
     return $task.Result
 }
-$manager=Await-Operation ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+function Get-Manager {
+    Await-Operation ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+}
+$manager=Get-Manager
 $path=[IO.Path]::GetFullPath($Output)
 $stream=[IO.File]::Open($path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::Read)
 $encoding=New-Object System.Text.UTF8Encoding($false)
@@ -32,6 +35,15 @@ $unavailableSince=$null
 $observations=0
 try {
     while ($timer.Elapsed.TotalMinutes -lt $Minutes -and $stream.Length -lt 2093056) {
+        # Re-request the manager while the exact app is missing or its snapshot is unstable.
+        # A relaunched source may not be reflected by the original manager's session list.
+        if ($null -ne $unavailableSince) {
+            if ($timer.Elapsed.TotalSeconds-$unavailableSince -ge 30) {
+                Write-Warning 'Selected source did not recover within 30 seconds; recording stopped.'
+                break
+            }
+            try { $manager=Get-Manager } catch { Start-Sleep -Seconds 5; continue }
+        }
         $sessions=@($manager.GetSessions() | Where-Object {$_.SourceAppUserModelId -ceq $App})
         if ($sessions.Count -gt 1) { Write-Warning 'Ambiguous exact source; recording stopped.'; break }
         if ($sessions.Count -eq 0) {
@@ -72,8 +84,8 @@ try {
             Start-Sleep -Seconds 5
             continue
         }
-        $unavailableSince=$null
         if ($timer.Elapsed.TotalMinutes -ge $Minutes) { break }
+        $recorded=$false
         if ($first.Title -ceq $second.Title -and $first.Artist -ceq $second.Artist -and
             $status -eq $finalStatus -and
             $status -in @('Playing','Paused','Stopped')) {
@@ -90,7 +102,15 @@ try {
                 $writer.WriteLine($line)
                 $writer.Flush()
                 $observations++
+                $recorded=$true
             }
+        }
+        if ($recorded) {
+            if ($null -ne $unavailableSince) { Write-Host 'Selected source recovered; new snapshot recorded.' }
+            $unavailableSince=$null
+        } elseif ($null -eq $unavailableSince) {
+            $unavailableSince=$timer.Elapsed.TotalSeconds
+            Write-Warning 'Selected source snapshot incomplete; no observation recorded.'
         }
         Start-Sleep -Seconds 5
     }
