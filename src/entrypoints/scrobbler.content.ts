@@ -6,6 +6,7 @@ import { getExtraction } from '../core/extractors/provenance';
 import { originPattern } from '../core/site-toggle';
 import { markLastRead } from '../core/last-read';
 import { createPageToast } from '../core/page-toast';
+import { createPageAccessGate } from '../core/page-access-gate';
 import { notificationModeFromSettings, type NotificationMode } from '../core/notification-mode';
 import { LEARNING_KEY, selectedLearningVideos, learningVideoKey } from '../core/learning-selection';
 import { musicOrigin } from '../core/music-observation';
@@ -211,6 +212,16 @@ export default defineContentScript({
     if (hostGlobals[CONTENT_GUARD_KEY]) return;
     hostGlobals[CONTENT_GUARD_KEY] = true;
 
+    const toast = createPageToast(document);
+    const cancelledKeys = new Set<string>();
+    const dismissedKeys = new Set<string>();
+    const shownTrackingKeys = new Set<string>();
+    const shownStartedIds = new Set<string>();
+    const shownScrobblingIds = new Set<string>();
+    const activeEventByKey = new Map<string, string>();
+
+    const access = createPageAccessGate();
+    let intentChanged = false;
     let notificationMode: NotificationMode = 'all';
     let settingsChanged = false;
     let musicEnabled = false;
@@ -233,6 +244,17 @@ export default defineContentScript({
       area,
     ) => {
       if (area !== 'local') return;
+      if (changes.trackedSiteIntent) {
+        intentChanged = true;
+        if (access.update(changes.trackedSiteIntent.newValue, location.href)) {
+          if (!access.allowed) {
+            toast.hide();
+            shownTrackingKeys.clear();
+          } else {
+            document.dispatchEvent(new Event('visibilitychange'));
+          }
+        }
+      }
       if (changes.settings) {
         settingsChanged = true;
         notificationMode = notificationModeFromSettings(changes.settings.newValue);
@@ -249,7 +271,13 @@ export default defineContentScript({
     };
     browser.storage.onChanged.addListener(onSettingsChanged);
     try {
-      const stored = await browser.storage.local.get(['settings', LEARNING_KEY, CUSTOM_VIDEO_KEY]);
+      const stored = await browser.storage.local.get([
+        'settings',
+        LEARNING_KEY,
+        CUSTOM_VIDEO_KEY,
+        'trackedSiteIntent',
+      ]);
+      if (!intentChanged) access.update(stored.trackedSiteIntent, location.href);
       if (!settingsChanged) {
         notificationMode = notificationModeFromSettings(stored.settings);
         musicEnabled = musicOptIn(stored.settings);
@@ -259,14 +287,6 @@ export default defineContentScript({
     } catch {
       // A failed preference read must never disable capture or its completion undo notice.
     }
-
-    const toast = createPageToast(document);
-    const cancelledKeys = new Set<string>();
-    const dismissedKeys = new Set<string>();
-    const shownTrackingKeys = new Set<string>();
-    const shownStartedIds = new Set<string>();
-    const shownScrobblingIds = new Set<string>();
-    const activeEventByKey = new Map<string, string>();
 
     let replayRequested = false;
     let replayGeneration = 0;
@@ -285,6 +305,7 @@ export default defineContentScript({
         generation++;
         toast.hide();
       }
+      if (!access.allowed) return null;
       if (musicOrigin(location.href) && !musicEnabled) return null;
       if (customInvalid) return null;
       const rule = matchingCustomRule(location.href, custom);
@@ -319,9 +340,11 @@ export default defineContentScript({
         if (explicitReplay || state.progress > 0.1) replayRequested = false;
         const key = JSON.stringify([mediaItemKey(state), replayGeneration]);
         const readGeneration = generation;
-        if (cancelledKeys.has(key)) return;
+        const accessEpoch = access.epoch;
+        if (!access.allowed || cancelledKeys.has(key)) return;
 
         const onCancel = (): boolean | Promise<boolean> => {
+          if (disposed || !access.accepts(accessEpoch)) return false;
           const id = activeEventByKey.get(key);
           if (!id) {
             return browser.runtime.sendMessage({ type: 'cancel-tracking', state }).then(
@@ -387,6 +410,7 @@ export default defineContentScript({
             ...(explicitReplay ? { explicitReplay: true } : {}),
           })
           .then((res) => {
+            if (disposed || !access.accepts(accessEpoch)) return;
             if (!Array.isArray(res) || res.length === 0) return;
             const event = res.find(
               (item): item is ScrobbleEvent =>
@@ -418,7 +442,12 @@ export default defineContentScript({
                   eventId: event.id,
                   onDismiss: () => dismissedKeys.add(key),
                   onBlockTitle: async () => {
-                    if (disposed || readGeneration !== generation || route !== location.href) {
+                    if (
+                      disposed ||
+                      !access.accepts(accessEpoch) ||
+                      readGeneration !== generation ||
+                      route !== location.href
+                    ) {
                       return false;
                     }
                     return (
@@ -429,7 +458,12 @@ export default defineContentScript({
                     );
                   },
                   onReviewTitle: async (title) => {
-                    if (disposed || readGeneration !== generation || route !== location.href) {
+                    if (
+                      disposed ||
+                      !access.accepts(accessEpoch) ||
+                      readGeneration !== generation ||
+                      route !== location.href
+                    ) {
                       return false;
                     }
                     return (

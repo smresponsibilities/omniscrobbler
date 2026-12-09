@@ -198,3 +198,9 @@ unrelated document-title dependency, rejects empty image source and invalid coun
 JSONL rejects empty recordings instead of silently presenting no preview; GSMTC checks the recovery
 deadline after async reads and refuses whitespace-only artist/title. Regressions cover the reader
 and import changes. No claim of live acceptance or Windows execution of this new change.
+
+### Fifth local session and toast revocation follow-up
+
+The [fifth-session evidence](https://github.com/smresponsibilities/omniscrobbler/blob/5d88231d386d2d53697a1487bf2e398e7be14c93/e4-dom/pr44-5/E4_SIGNOFF_REPORT.md) verifies live MangaDex oneshot capture and completion, stable occurrence across 79 page transitions, reload deduplication, actual permission revocation, Windows GSMTC reacquisition and actual-file Journal import. Automatic music delivery controls exist for ListenBrainz and Last.fm (open Journal and separately authorized background session); actual capture and authorized delivery remain open. Exact baseline 3b90353 passed workflows 48407319207, 48407319223, 48407319240 and 48407319148.
+
+The remaining stale page toast is addressed by an explicit-intent UI fence: matching intent is required to render or sample, removal hides the toast and invalidates outstanding responses, and renewed intent permits fresh observations without accepting old responses. Background permission/identity checks are unchanged. Browser-native removal reconciles intent asynchronously. Exact-head regression and native live confirmation are still required. No provider writes were made.

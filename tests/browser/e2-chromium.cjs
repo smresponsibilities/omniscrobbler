@@ -1391,6 +1391,9 @@ async function main() {
         (row) => row.rawTitle === titles.revoke && !row.scrobbled,
       ),
     );
+    await until('visible pre-revocation toast', async () =>
+      (await toast(media).getAttribute('data-visible')) === 'true',
+    );
     // Close Sites view so background onRemoved, not its independent UI reconcile, is responsible.
     await settings.close();
     assert.equal(
@@ -1413,6 +1416,9 @@ async function main() {
         !(await snapshot(history)).sessions.some((row) => row.url.startsWith(fixture.origin))
       );
     });
+    await until('existing toast dismissed after revocation', async () =>
+      (await toast(media).getAttribute('data-visible')) === 'false',
+    );
     const newTab = await ctx.newPage();
     await newTab.goto(fixture.origin + '/ungranted');
     await newTab.getByRole('button', { name: 'Play fixture' }).click();
@@ -1422,6 +1428,7 @@ async function main() {
       30000,
     );
     assert.equal(await toast(newTab).count(), 0);
+    assert.equal(await toast(media).getAttribute('data-visible'), 'false');
     const revoked = await snapshot(history);
     // An authorized start before revocation is legitimate local evidence, but it must
     // never become a completion or a provider write after access is removed.
