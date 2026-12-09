@@ -35,8 +35,7 @@ export function readWebtoonsState(
   const panel = doc.querySelector(
     '#_imageList img[data-url]:not([data-url=""]), #_imageList img[src]:not([src=""])',
   );
-  if (!panel?.getAttribute('data-url')?.trim() && !panel?.getAttribute('src')?.trim())
-    return null;
+  if (!panel?.getAttribute('data-url')?.trim() && !panel?.getAttribute('src')?.trim()) return null;
 
   const state = readReadingState(doc, url, now, scroll);
   if (!state) return null;
