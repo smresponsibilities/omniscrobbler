@@ -172,6 +172,7 @@ export default defineBackground(() => {
           const tab = await browser.tabs.get(tabId).catch(() => undefined);
           // A navigation or tab lookup failure must not bypass arbitration and create a start.
           if (!tab || documents.get(tabId) !== documentId) return [];
+          if (state.connectorId === 'youtube-music' && tab.audible !== true) state.paused = true;
           {
             const reading = state.kind === 'novel' || state.kind === 'manga';
             const explicitReplay =

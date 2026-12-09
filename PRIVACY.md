@@ -56,3 +56,5 @@ Optional site-specific policies are stored locally and can restrict automatic me
 Playnite snapshot imports retain only the local game UUID, title and cumulative playtime. They are local-only and can be cleared separately; no native process or filesystem access is used.
 
 Optional Library date reminders reuse the existing notifications grant and display only a count of titles due that day. No external polling occurs. Playnite snapshots retain only local game UUIDs, titles and cumulative playtime; imported game activity stays local.
+
+Optional YouTube Music capture is off by default, requires explicit site access and stores track title, artist, video ID and local playback evidence only. No music data is automatically sent to any provider. Ordinary film/anime delivery does not apply to YouTube Music.

@@ -2,6 +2,7 @@
 import { onMount } from 'svelte';
 import MusicImport from './MusicImport.svelte';
 import GameImport from './GameImport.svelte';
+import MusicCapture from './MusicCapture.svelte';
 import {
   addWork,
   addOccurrence,
@@ -273,6 +274,7 @@ function download(format: 'json' | 'jsonl') {
     </div>
   </section>
 {/if}
+<MusicCapture />
 <MusicImport />
 <GameImport />
 

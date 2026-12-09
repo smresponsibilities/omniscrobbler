@@ -14,6 +14,9 @@ export function sourceMediaKey(state: SourceMedia): string | undefined {
   const on = (domain: string) => host === domain || host.endsWith('.' + domain);
   let id: string | null | undefined;
   switch (state.connectorId) {
+    case 'youtube-music':
+      if (host === 'music.youtube.com' && url.pathname === '/watch') id = url.searchParams.get('v');
+      break;
     case 'youtube':
       if (on('youtube.com')) {
         id =

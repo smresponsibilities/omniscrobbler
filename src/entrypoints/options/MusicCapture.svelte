@@ -1,0 +1,60 @@
+<script lang="ts">
+import { onMount } from 'svelte';
+import { get, update, onLocalChange } from '../../core/storage';
+import { listObservedListens, clearObservedListens, MUSIC_KEY } from '../../core/music-capture';
+import { enableSites } from '../../core/site-toggle';
+import type { ObservedListen } from '../../core/music-observation';
+let enabled = $state(false);
+let rows = $state<ObservedListen[]>([]);
+let busy = $state(true);
+let notice = $state('');
+let error = $state('');
+let limit = $state(20);
+let disposed = false;
+async function refresh() {
+  try {
+    const [settings, listens] = await Promise.all([get('settings'), listObservedListens()]);
+    if (!disposed) { enabled = settings?.musicCapture === true; rows = listens; }
+  } catch { if (!disposed) error = 'Unable to read local music history.'; }
+}
+onMount(() => {
+  void refresh().finally(() => (busy = false));
+  const off = onLocalChange(() => void refresh(), (key) => key === MUSIC_KEY || key === 'settings');
+  return () => { disposed = true; off(); };
+});
+async function toggle() {
+  busy = true; error = ''; notice = '';
+  const next = !enabled;
+  try {
+    if (next && !(await enableSites(['https://music.youtube.com/*']))) {
+      error = 'YouTube Music site permission was not granted.';
+      return;
+    }
+    await update('settings', (settings) => ({ ...settings, musicCapture: next }));
+    await refresh();
+    notice = next ? 'Local music capture enabled.' : 'Music capture disabled. Existing history remains.';
+  } catch { error = 'Unable to change music capture.'; }
+  finally { busy = false; }
+}
+async function clear() {
+  if (!window.confirm('Clear locally observed music listens? Imported music history remains unchanged.')) return;
+  busy = true;
+  try { await clearObservedListens(); await refresh(); notice = 'Local observed music cleared.'; }
+  catch { error = 'Unable to clear local music.'; }
+  finally { busy = false; }
+}
+</script>
+<section class="card stack">
+  <h2>Local YouTube Music capture · pilot</h2>
+  <p class="muted">Off by default. Only exact YouTube Music watch pages with matching player metadata and audible playback qualify. At least half of the track or four minutes must be observed; tracks of 30 seconds or less are excluded. No film/anime delivery, no music provider delivery. Browser support varies.</p>
+  <button class="primary" disabled={busy} onclick={toggle}>{enabled ? 'Disable music capture' : 'Enable music capture'}</button>
+  {#if error}<p role="alert">{error}</p>{/if}
+  {#if notice}<p role="status">{notice}</p>{/if}
+  <p>{rows.length} locally observed listens</p>
+  {#each rows.slice(0,limit) as row (row.id)}
+    <p>{row.artist} — {row.title} · {Math.floor(row.observedSeconds)}s observed · {new Date(row.listenedAt).toLocaleString()}</p>
+  {/each}
+  {#if rows.length > limit}<button class="ghost" onclick={() => (limit += 20)}>Show more</button>{/if}
+  {#if rows.length}<button class="danger" disabled={busy} onclick={clear}>Clear observed music…</button>{/if}
+</section>
+<style>p { overflow-wrap: anywhere; }</style>

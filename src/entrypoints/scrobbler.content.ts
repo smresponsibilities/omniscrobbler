@@ -304,9 +304,11 @@ export default defineContentScript({
         const learningVideo =
           state.connectorId === 'youtube' &&
           learningVideos.has(youtubeId(state.url, 'video') ?? '');
-        if (learningVideo) toast.hide();
+        const musicVideo = state.connectorId === 'youtube-music';
+        if (learningVideo || musicVideo) toast.hide();
         if (
           !learningVideo &&
+          !musicVideo &&
           notificationMode === 'all' &&
           !state.paused &&
           !shownTrackingKeys.has(key) &&

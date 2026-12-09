@@ -149,3 +149,5 @@ Sites supports exact-origin automatic destination allowlists, local-only mode an
 Playnite cumulative game-library snapshots can be imported with a preview and explicit replacement; see docs/PLAYNITE_EXPORT.md. Learning accepts batches of user-supplied video links.
 
 Optional Library reminder alerts use an explicitly saved local date, including dates chosen from an on-demand AniList lookup. The browser shows at most one count-only notification per chosen day, not background release discovery.
+
+Optional local YouTube Music pilot uses explicit site access, exact track identity and observed audible playback. It is disabled by default and never enters movie/anime delivery. No music destinations yet.

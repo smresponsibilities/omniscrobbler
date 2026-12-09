@@ -34,3 +34,5 @@ The local learning pilot stores user-selected YouTube video/playlist IDs, lesson
 ListenBrainz monthly JSONL imports retain track, artist, release, listening timestamp and optional recording MSID locally. Other metadata, including usernames and source URLs, is discarded. Imports do not trigger delivery and can be cleared separately.
 
 Optional Library date reminders reuse the existing notifications grant and display only a count of titles due that day. No external polling occurs. Playnite snapshots retain only local game UUIDs, titles and cumulative playtime; imported game activity stays local.
+
+Optional YouTube Music capture is off by default, requires explicit site access and stores track title, artist, video ID and local playback evidence only. No music data is automatically sent to any provider. Ordinary film/anime delivery does not apply to YouTube Music.

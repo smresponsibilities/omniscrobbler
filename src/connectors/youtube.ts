@@ -1,5 +1,7 @@
 import type { Connector, MediaState } from '../types';
 import { readVideoState, type DocumentLike } from './generic-video';
+import { musicOrigin } from '../core/music-observation';
+import { readYouTubeMusic } from './youtube-music';
 
 const TITLE_SELECTORS = [
   'h1.ytd-watch-metadata yt-formatted-string',
@@ -22,7 +24,7 @@ function isWatchUrl(url: string): boolean {
  * and reads live watch-page title + `<video>` playback.
  */
 export function readYouTubeState(doc: DocumentLike, url: string, now: number): MediaState | null {
-  if (!isWatchUrl(url)) return null;
+  if (musicOrigin(url) || !isWatchUrl(url)) return null;
   if (doc.querySelector('#movie_player.ad-showing')) return null;
 
   const state = readVideoState(doc, url, now, true);
@@ -53,6 +55,7 @@ export const youtube: Connector = {
   kind: 'movie',
   matches: ['*://*.youtube.com/*'],
   read() {
+    if (musicOrigin(location.href)) return readYouTubeMusic(document, location.href, Date.now(), navigator.mediaSession?.metadata);
     return readYouTubeState(document as unknown as DocumentLike, location.href, Date.now());
   },
 };
