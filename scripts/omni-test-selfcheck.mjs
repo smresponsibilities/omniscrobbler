@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { compareInventory, inventory, verifyRuntime } from './omni-test.mjs';
+import { focusedSuites, reusableEvidence, renderEvidence } from './omni-test-evidence.mjs';
 
 test('inventory is deterministic and detects changed, missing and extra bytes', () => {
   const dir = mkdtempSync(join(tmpdir(), 'omni-lab-'));
@@ -36,4 +37,29 @@ test('runtime proof rejects old builds, stale reports and mismatched served byte
   assert.equal(verifyRuntime(stamp, { ...proof, at: now - 600001 }, now), false);
   assert.equal(verifyRuntime(stamp, { ...proof, files: [] }, now), false);
   assert.equal(verifyRuntime(stamp, { ...proof, runtimeId: '' }, now), false);
+});
+
+test('only exact complete synthetic passes are reusable', () => {
+  const commands = focusedSuites.all;
+  const sha = 'a'.repeat(40);
+  const report = {
+    schema: 1,
+    scope: 'synthetic-regression',
+    status: 'PASS',
+    sha,
+    target: 'chrome',
+    suite: 'all',
+    environment: { node: process.version, pnpm: '10.6.5', platform: process.platform },
+    startedAt: '2026-12-10T00:00:00Z',
+    results: commands.map((args) => ({ args, status: 'PASS', durationMs: 1 })),
+  };
+  const reuse = (value) => reusableEvidence(value, sha, 'chrome', 'all', commands);
+  assert.equal(reuse(report), true);
+  assert.equal(reuse({ ...report, sha: 'b'.repeat(40) }), false);
+  assert.equal(reuse({ ...report, status: 'FAIL' }), false);
+  assert.equal(reuse({ ...report, scope: 'live-acceptance' }), false);
+  assert.equal(reuse({ ...report, results: report.results.slice(1) }), false);
+  assert.equal(reuse({ ...report, environment: { ...report.environment, node: 'v0' } }), false);
+  assert.match(renderEvidence(report), /synthetic regression only/);
+  assert.match(renderEvidence(report), /pnpm test:lab/);
 });

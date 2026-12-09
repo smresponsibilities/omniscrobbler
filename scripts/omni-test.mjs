@@ -16,6 +16,7 @@ import {
 import { cpus, freemem, platform, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { focusedSuites, reusableEvidence, renderEvidence } from './omni-test-evidence.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const lab = join(root, '.output', 'omni-test');
@@ -283,11 +284,77 @@ function runtimeScript(stamp) {
   );
 }
 
+function runFocused(target, expected, suite, rerun) {
+  if (!Object.hasOwn(focusedSuites, suite)) throw new Error('Unknown suite; run pnpm lab help.');
+  const sha = requireSource(expected);
+  const directory = join(lab, 'evidence', sha, target);
+  const latestPath = join(directory, suite + '.json');
+  const commands = focusedSuites[suite];
+  const preflight = doctor(target);
+  if (preflight.blockers.length) {
+    console.log(JSON.stringify(preflight, null, 2));
+    process.exitCode = 2;
+    return;
+  }
+  if (!rerun && present(latestPath)) {
+    const previous = JSON.parse(readFileSync(latestPath, 'utf8'));
+    if (reusableEvidence(previous, sha, target, suite, commands)) {
+      console.log(JSON.stringify({ ...previous, reused: true }, null, 2));
+      return;
+    }
+  }
+  mkdirSync(directory, { recursive: true });
+  const lockPath = join(lab, 'build.lock');
+  const fd = openSync(lockPath, 'wx');
+  try {
+    const began = Date.now();
+    const results = [];
+    for (const args of commands) {
+      const started = Date.now();
+      const passed = command('pnpm', args, true) !== null;
+      results.push({ args, status: passed ? 'PASS' : 'FAIL', durationMs: Date.now() - started });
+      if (!passed) break;
+    }
+    const unchanged = source();
+    const report = {
+      schema: 1,
+      scope: 'synthetic-regression',
+      sha,
+      target,
+      suite,
+      environment: { node: process.version, pnpm: preflight.pnpm, platform: platform() },
+      startedAt: new Date(began).toISOString(),
+      status:
+        unchanged.sha !== sha || !unchanged.clean || unchanged.indexLocked !== false
+          ? 'BLOCKED'
+          : results.every((result) => result.status === 'PASS')
+            ? 'PASS'
+            : 'FAIL',
+      results,
+    };
+    const runId = randomUUID();
+    const json = JSON.stringify(report, null, 2) + '\n';
+    writeFileSync(join(directory, suite + '-' + runId + '.json'), json, { flag: 'wx' });
+    writeFileSync(join(directory, suite + '-' + runId + '.md'), renderEvidence(report), {
+      flag: 'wx',
+    });
+    const tempPath = latestPath + '.' + runId + '.tmp';
+    writeFileSync(tempPath, json, { flag: 'wx' });
+    renameSync(tempPath, latestPath);
+    console.log(json);
+    process.exitCode = report.status === 'PASS' ? 0 : report.status === 'BLOCKED' ? 2 : 1;
+  } finally {
+    closeSync(fd);
+    unlinkSync(lockPath);
+  }
+}
+
 function main(args) {
   const [action = 'help', target = 'chrome', ...flags] = args;
   if (action === 'help' || action === '--help') {
     console.log(
       'Usage: pnpm lab doctor|build|verify|probe-script chrome|firefox [--expected SHA] [--runtime FILE] [--profile DIR]\n' +
+        '       pnpm lab check chrome|firefox --suite reader|access|delivery|native|lab|all [--expected SHA] [--rerun yes]\n' +
         '       pnpm lab fixtures\n' +
         '       pnpm lab fixture chrome --media FILE\n' +
         'Exit: 0 PASS, 1 invalid/failed, 2 blocked. No provider writes or permission grants.',
@@ -300,7 +367,7 @@ function main(args) {
     const key = flags[i];
     const value = flags[i + 1];
     if (
-      !['--expected', '--runtime', '--profile', '--media'].includes(key) ||
+      !['--expected', '--runtime', '--profile', '--media', '--suite', '--rerun'].includes(key) ||
       !value ||
       opts.has(key)
     )
@@ -311,6 +378,7 @@ function main(args) {
   if (expected && !/^[a-f0-9]{40}$/.test(expected)) throw new Error('Use a full 40-character SHA.');
   const allowed = {
     doctor: ['--expected', '--profile'],
+    check: ['--expected', '--suite', '--rerun'],
     build: ['--expected'],
     verify: ['--expected', '--runtime'],
     'probe-script': ['--expected'],
@@ -330,6 +398,10 @@ function main(args) {
     }
     console.log(JSON.stringify(report, null, 2));
     if (report.blockers.length) process.exitCode = 2;
+  } else if (action === 'check') {
+    if (opts.has('--rerun') && opts.get('--rerun') !== 'yes')
+      throw new Error('Use --rerun yes to bypass reusable evidence.');
+    runFocused(target, expected, opts.get('--suite'), opts.get('--rerun') === 'yes');
   } else if (action === 'build') {
     build(target, expected);
   } else if (action === 'verify' || action === 'probe-script') {

@@ -35,7 +35,7 @@ pnpm test:lab
 
 The fixture server binds only to 127.0.0.1:18765, serves existing synthetic routes and exposes its existing evidence endpoint. Stop it with Ctrl+C. It does not reconfigure a production extension. The existing browser CI creates an isolated loopback-transport build and denies non-loopback requests; keep that boundary. Never load a fixture build into the user's normal profile or use real provider credentials.
 
-Existing Chromium journey already exercises cancel, successful delivery, lost acknowledgement, uncertain receipt and duplicate suppression through production delivery code with redirected transport. Firefox exercises real GeckoDriver journeys. Reuse these before adding another browser framework. A dedicated isolated fixture-build launcher, focused journey selection, redacted capture inspector, profile provisioning and PASS/FAIL/BLOCKED acceptance reports remain next slices; no claims of implementation for them.
+Existing Chromium journey already exercises cancel, successful delivery, lost acknowledgement, uncertain receipt and duplicate suppression through production delivery code with redirected transport. Firefox exercises real GeckoDriver journeys. Reuse these before adding another browser framework. A dedicated isolated fixture-build launcher, focused browser-journey selection, redacted capture inspector and profile provisioning remain next slices.
 
 ## References and scope
 
@@ -45,3 +45,17 @@ Existing Chromium journey already exercises cancel, successful delivery, lost ac
 - MAL-Sync build and per-site implementation: https://github.com/MALSync/MALSync/wiki/Build
 
 Keep synthetic and live evidence distinct. The fifth E4 session verified a real Chrome path and served chunk hash by hand; this lab makes the byte check repeatable. It does not grant permissions, assert live compatibility or certify store policy.
+
+## Focused regression evidence
+
+```powershell
+pnpm lab check chrome --suite access --expected FULL_CANDIDATE_SHA
+pnpm lab check chrome --suite reader --expected FULL_CANDIDATE_SHA
+pnpm lab check chrome --suite delivery --expected FULL_CANDIDATE_SHA
+pnpm lab check chrome --suite native --expected FULL_CANDIDATE_SHA
+pnpm lab check chrome --suite all --expected FULL_CANDIDATE_SHA
+```
+
+Each fixed suite runs sequentially and stops on the first failure. The runner writes versioned JSON and Markdown reports under `.output/omni-test/evidence/<sha>/<target>/`, plus a latest JSON pointer. No raw browser URLs, titles, provider credentials, logs or local profile paths are written by the reporter. It reuses only complete PASS evidence for the same source SHA, suite, argument vectors, target, Node, pnpm and platform; use `--rerun yes` for dependency, browser or environment changes or suspected regressions. The browser target is a report grouping, not actual browser execution. The native suite is import-contract testing, not physical media capture. A failed or dirty/changed source cannot generate reusable PASS evidence. Doctor blockers are printed as JSON and exit 2 before executing the suite; they are not cached.
+
+These are synthetic regressions, not live acceptance certificates. The existing real-browser CI and operator-controlled provider gates remain separate.
