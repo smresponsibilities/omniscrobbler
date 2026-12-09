@@ -177,7 +177,9 @@ export async function startBackgroundMusic(auth: MusicAuthorization): Promise<vo
       if ((await stopping(auth.provider)) || !(await allowed(auth.provider)))
         throw new Error('Music authorization revoked.');
       const now = Date.now();
-      await storage.set({ [key(auth.provider)]: { ...auth, started: now, last: now, attempts: 0 } });
+      await storage.set({
+        [key(auth.provider)]: { ...auth, started: now, last: now, attempts: 0 },
+      });
     }),
   );
 }

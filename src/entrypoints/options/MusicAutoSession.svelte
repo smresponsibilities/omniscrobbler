@@ -119,6 +119,8 @@ onDestroy(() => {
 {#if active}
   <button class="danger" onclick={stop}>Stop automatic delivery</button>
 {:else}
-  <button disabled={disabled || starting || !account} onclick={start}>Start automatic delivery</button>
+  <button disabled={disabled || starting || !account} onclick={start}
+    >Start automatic delivery</button
+  >
 {/if}
 {#if message}<p role="status">{message}</p>{/if}
