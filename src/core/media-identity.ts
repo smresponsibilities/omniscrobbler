@@ -17,8 +17,7 @@ export function sourceMediaKey(state: SourceMedia): string | undefined {
   } catch {
     return undefined;
   }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
-    return undefined;
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return undefined;
   const host = url.hostname.toLowerCase();
   const on = (domain: string) => host === domain || host.endsWith('.' + domain);
   let id: string | null | undefined;
@@ -37,7 +36,8 @@ export function sourceMediaKey(state: SourceMedia): string | undefined {
     case 'mangadex':
       if (on('mangadex.org')) {
         id = /^\/chapter\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i
-          .exec(url.pathname)?.[1]?.toLowerCase();
+          .exec(url.pathname)?.[1]
+          ?.toLowerCase();
       }
       break;
     case 'webtoons':
