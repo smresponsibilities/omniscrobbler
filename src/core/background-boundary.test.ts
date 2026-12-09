@@ -3,6 +3,20 @@ import type { MediaState } from '../types';
 
 type Listener = (message: unknown, sender: unknown, respond: (value: unknown) => void) => unknown;
 
+const ledgerFixture = vi.hoisted(() => ({
+  enabled: false,
+  tab: vi.fn(),
+  event: vi.fn(),
+  block: vi.fn(),
+}));
+
+vi.mock('./ledger/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./ledger/runtime')>()),
+  usesLedger: () => ledgerFixture.enabled,
+  applicationLedger: async () => ({ getEvent: ledgerFixture.event }),
+}));
+vi.mock('./blocklist', () => ({ blockTitle: ledgerFixture.block }));
+
 const { heartbeat, drain, reconcile, removed, listener, cancel, get, allowed } = vi.hoisted(() => ({
   heartbeat: vi.fn(async (_state: unknown, _deps: unknown) => []),
   drain: vi.fn(async () => {}),
@@ -59,6 +73,10 @@ let receive: (message: unknown, sender: unknown) => Promise<unknown>;
 
 beforeEach(async () => {
   vi.resetModules();
+  ledgerFixture.enabled = false;
+  ledgerFixture.tab.mockReset();
+  ledgerFixture.event.mockReset();
+  ledgerFixture.block.mockReset();
   heartbeat.mockClear();
   drain.mockClear();
   reconcile.mockClear();
@@ -78,6 +96,7 @@ beforeEach(async () => {
       getURL: (path: string) => new URL(path, 'chrome-extension://fixture-extension/').href,
       onMessage: { addListener: listener },
     },
+    tabs: { get: ledgerFixture.tab },
     permissions: {
       onRemoved: { addListener: removed },
       contains: async () => true,
@@ -121,6 +140,38 @@ describe('DEF-016 background message and permission boundary', () => {
   it('rejects a quick block without a durable owned occurrence', async () => {
     expect(await receive({ type: 'block-start-title', id: 'evt' }, sender)).toBeUndefined();
     expect(await receive({ type: 'block-start-title', id: 42 }, sender)).toBeUndefined();
+  });
+
+  it('does not bypass arbitration when the live tab lookup fails', async () => {
+    ledgerFixture.enabled = true;
+    ledgerFixture.tab.mockRejectedValueOnce(new Error('Tab closed'));
+    await expect(receive({ type: 'heartbeat', state }, sender)).resolves.toEqual([]);
+    expect(heartbeat).not.toHaveBeenCalled();
+  });
+
+  it('rejects a stale native document rather than capturing without arbitration', async () => {
+    ledgerFixture.enabled = true;
+    ledgerFixture.tab.mockResolvedValue(sender.tab);
+    ledgerFixture.tab.mockRejectedValueOnce(new Error('Tab loading'));
+    await receive({ type: 'heartbeat', state }, { ...sender, documentId: 'previous-doc' });
+    await expect(
+      receive({ type: 'heartbeat', state }, { ...sender, documentId: 'different-doc' }),
+    ).resolves.toEqual([]);
+    expect(heartbeat).not.toHaveBeenCalled();
+  });
+
+  it('blocks only the raw title of an owned started occurrence', async () => {
+    ledgerFixture.enabled = true;
+    ledgerFixture.event.mockResolvedValue({ id: 'evt', state, startedOnly: true });
+    get.mockResolvedValue({ one: { tabId: 11, occurrenceId: 'evt' } });
+    const message = { type: 'block-start-title', id: 'evt', title: 'Forged title' };
+    await expect(receive(message, sender)).resolves.toBe(true);
+    expect(ledgerFixture.block).toHaveBeenCalledExactlyOnceWith(state.rawTitle);
+    ledgerFixture.block.mockClear();
+    await expect(
+      receive(message, { ...sender, tab: { ...sender.tab, id: 99 } }),
+    ).resolves.toBe(false);
+    expect(ledgerFixture.block).not.toHaveBeenCalled();
   });
 
   it('does not claim messages from an untrusted sender', () => {
