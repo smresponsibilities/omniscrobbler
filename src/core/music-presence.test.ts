@@ -6,7 +6,8 @@ vi.mock('wxt/browser', () => ({
   browser: { permissions: { contains: async () => fixture.permitted } },
 }));
 vi.mock('./storage', () => ({
-  get: async (key: string) => (key === 'settings' ? { musicCapture: fixture.enabled } : fixture.data),
+  get: async (key: string) =>
+    key === 'settings' ? { musicCapture: fixture.enabled } : fixture.data,
 }));
 const sample = {
   videoId: 'abcdefghijk',
