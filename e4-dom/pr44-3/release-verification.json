@@ -1,0 +1,27 @@
+{
+  "commit": "6157132d3befc3a9a3045ce4ed84c9fac8fa5e94",
+  "passed": true,
+  "exitCode": 0,
+  "sha256": {
+    "chrome": "dceb172055b2d9e81cdc7c274fe877dcdf581731aaa5b5860b7dbd0bf2d761db",
+    "firefox": "67b6a4d36877e738b6bc5642e99e44ae63f37d556a726c5249397807eac4f8bf",
+    "source": "069b94032d84c9cf6712e40ced054578ff701576460ec485d59e184b95222f40"
+  },
+  "issues": [],
+  "reviewerNotes": [
+    "chunks/appearance-Ba6z8hpu.js: exact reviewed compiler HTML expression; SHA-256 85db75f6af2e9f55bcdbb49bd14227c77ffa484ecdee92d303654c4e4618bb3b",
+    "chunks/appearance-DBt08xfC.js: exact reviewed compiler HTML expression; SHA-256 49813e9fd3f6604ebaf6fd97031e572e7990f64d8a0b4584ba67a20451446812",
+    "Source extracted and independently rebuilt."
+  ],
+  "sbomSha256": "c0a50c35dc58eb11b1fcbbe318c4ce5e751706a8b2f370622303fb19794eb162",
+  "rebuildSbomSha256": "c0a50c35dc58eb11b1fcbbe318c4ce5e751706a8b2f370622303fb19794eb162",
+  "lockfileSha256": "38510694825dc2d495f152c6f1adc08dbbdf86b4b3775a0039b2c3f9a411181a",
+  "node": "v26.7.0",
+  "pnpm": "10.6.5",
+  "platform": "win32/x64",
+  "rebuildSha256": {
+    "chrome": "dceb172055b2d9e81cdc7c274fe877dcdf581731aaa5b5860b7dbd0bf2d761db",
+    "firefox": "67b6a4d36877e738b6bc5642e99e44ae63f37d556a726c5249397807eac4f8bf",
+    "reviewerFirefox": "67b6a4d36877e738b6bc5642e99e44ae63f37d556a726c5249397807eac4f8bf"
+  }
+}

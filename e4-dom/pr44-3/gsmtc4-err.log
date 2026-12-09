@@ -1,0 +1,5 @@
+D:\omni-e4\tools\native-media-gsmtc.ps1 : Exception calling "Open" with "4" argument(s): "The file 
+'D:\omni-e4\.output\e4-evidence\native-gsmtc-tagged.jsonl' already exists."
+    + CategoryInfo          : NotSpecified: (:) [native-media-gsmtc.ps1], MethodInvocationException
+    + FullyQualifiedErrorId : IOException,native-media-gsmtc.ps1
+ 

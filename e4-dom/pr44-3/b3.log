@@ -1,0 +1,37 @@
+
+> omniscrobbler@1.0.0 build D:\omni-e4
+> wxt build
+
+
+WXT 0.21.4
+[36mi[39m Building chrome-mv3 for production with Vite 8.4.0
+[?25l⠋ Preparing...[K⠋ [1/3] background[K⠙ [1/3] background[K⠹ [1/3] background[K⠸ [1/3] background[K⠼ [1/3] background[K⠴ [1/3] background[K⠦ [1/3] background[K⠧ [1/3] background[K⠇ [1/3] background[K⠏ [1/3] background[K⠋ [1/3] background[K⠙ [1/3] background[K⠹ [1/3] background[K⠸ [1/3] background[K⠼ [1/3] background[K⠴ [1/3] background[K⠦ [1/3] background[K⠧ [1/3] background[K⠇ [1/3] background[K⠏ [1/3] background[K⠋ [1/3] background[K⠙ [1/3] background[K⠹ [1/3] background[K⠸ [1/3] background[K⠼ [1/3] background[K⠼ [2/3] options, popup[K⠴ [2/3] options, popup[K⠦ [2/3] options, popup[K⠧ [2/3] options, popup[K⠇ [2/3] options, popup[K⠏ [2/3] options, popup[K⠋ [2/3] options, popup[K⠙ [2/3] options, popup[K⠹ [2/3] options, popup[K⠸ [2/3] options, popup[K⠼ [2/3] options, popup[K⠴ [2/3] options, popup[K⠦ [2/3] options, popup[K⠧ [2/3] options, popup[K⠇ [2/3] options, popup[K⠏ [2/3] options, popup[K⠋ [2/3] options, popup[K⠙ [2/3] options, popup[K⠹ [2/3] options, popup[K⠸ [2/3] options, popup[K⠼ [2/3] options, popup[K⠴ [2/3] options, popup[K⠦ [2/3] options, popup[K⠧ [2/3] options, popup[K⠇ [2/3] options, popup[K[33m[PLUGIN_TIMINGS] JavaScript callbacks ran for 3.0s of the 4.1s build (74%).
+
+  total  %build  calls    avg   max  callback
+   1.3s     32%      3  440ms  1.3s  plugin vite:css-post · renderChunk
+      -       -      2      -     -  plugin vite:build-html · transform
+
+A "-" means calls of that hook overlapped, so their times include other work.
+To see how much CPU time that hook uses, run the build with `node --cpu-prof`.
+
+Learn more at https://rolldown.rs/reference/InputOptions.checks#bundlertimings
+[39m
+⠇ [3/3] scrobbler[K⠏ [3/3] scrobbler[K⠋ [3/3] scrobbler[K⠙ [3/3] scrobbler[K⠹ [3/3] scrobbler[K⠸ [3/3] scrobbler[K[K[?25h[K[?25h[32m√[39m Built extension in 9.698 s
+  ├─ .output\chrome-mv3\manifest.json                   993 B    
+  ├─ .output\chrome-mv3\options.html                    618 B    
+  ├─ .output\chrome-mv3\popup.html                      610 B    
+  ├─ .output\chrome-mv3\background.js                   194.59 kB
+  ├─ .output\chrome-mv3\chunks\appearance-CzJV32ij.js   181.24 kB
+  ├─ .output\chrome-mv3\chunks\options-DcbHnZIx.js      315.01 kB
+  ├─ .output\chrome-mv3\chunks\popup-BZ-TIzbY.js        49.55 kB 
+  ├─ .output\chrome-mv3\content-scripts\scrobbler.js    111.00 kB
+  ├─ .output\chrome-mv3\assets\appearance-7nR5QZQl.css  5.09 kB  
+  ├─ .output\chrome-mv3\assets\options-Eptj9Kr7.css     14.71 kB 
+  ├─ .output\chrome-mv3\assets\popup-CWRXSdtI.css       5.59 kB  
+  ├─ .output\chrome-mv3\icon\128.png                    3.07 kB  
+  ├─ .output\chrome-mv3\icon\16.png                     559 B    
+  ├─ .output\chrome-mv3\icon\32.png                     916 B    
+  ├─ .output\chrome-mv3\icon\48.png                     1.33 kB  
+  └─ .output\chrome-mv3\icon\96.png                     2.37 kB  
+Σ Total size: 887.25 kB                               
+[32m√[39m Finished in 26.5 s

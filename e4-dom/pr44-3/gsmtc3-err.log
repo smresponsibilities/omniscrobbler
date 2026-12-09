@@ -1,0 +1,7 @@
+No eligible native observations were recorded.
+At D:\omni-e4\tools\native-media-gsmtc.ps1:99 char:28
++ ... ons -eq 0) { throw 'No eligible native observations were recorded.' }
++                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (No eligible nat... were recorded.:String) [], RuntimeException
+    + FullyQualifiedErrorId : No eligible native observations were recorded.
+ 

@@ -1,0 +1,8 @@
+
+> omniscrobbler@1.0.0 lint D:\omni-e4
+> prettier --check . && oxlint .
+
+Checking formatting...
+All matched files use Prettier code style!
+Found 0 warnings and 0 errors.
+Finished in 609ms on 407 files with 96 rules using 12 threads.
