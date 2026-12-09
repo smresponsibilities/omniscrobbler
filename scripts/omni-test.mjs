@@ -30,6 +30,7 @@ function command(program, args, inherit = false) {
     windowsPnpm ? ['/d', '/s', '/c', ['pnpm', ...args].join(' ')] : args,
     {
       cwd: root,
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
       encoding: 'utf8',
       timeout: inherit ? 15 * 60_000 : 10_000,
       stdio: inherit ? 'inherit' : ['ignore', 'pipe', 'pipe'],
@@ -81,22 +82,29 @@ function processCounts() {
   if (raw === null) return null;
   const names = raw.toLowerCase().split(/\r?\n/);
   return {
-    browser: names.filter((line) => /(?:chrome|chromium|firefox|msedge)(?:\.exe)?(?:["\s]|$)/.test(line))
-      .length,
-    automation: names.filter((line) => /(?:chromedriver|geckodriver|playwright|selenium)/.test(line))
-      .length,
+    browser: names.filter((line) =>
+      /(?:chrome|chromium|firefox|msedge)(?:\.exe)?(?:["\s]|$)/.test(line),
+    ).length,
+    automation: names.filter((line) =>
+      /(?:chromedriver|geckodriver|playwright|selenium)/.test(line),
+    ).length,
   };
 }
 
 function browserAvailability() {
-  const windows = [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA]
-    .filter(Boolean);
+  const windows = [
+    process.env.PROGRAMFILES,
+    process.env['PROGRAMFILES(X86)'],
+    process.env.LOCALAPPDATA,
+  ].filter(Boolean);
   return {
     chrome:
       toolAvailable('google-chrome') ||
       toolAvailable('chromium') ||
       toolAvailable('chrome') ||
-      windows.some((base) => existsSync(join(base, 'Google', 'Chrome', 'Application', 'chrome.exe'))) ||
+      windows.some((base) =>
+        existsSync(join(base, 'Google', 'Chrome', 'Application', 'chrome.exe')),
+      ) ||
       existsSync('/Applications/Google Chrome.app'),
     firefox:
       toolAvailable('firefox') ||
@@ -121,11 +129,14 @@ function doctor(target, profile) {
   if (!existsSync(join(root, 'node_modules'))) blockers.push('Run pnpm install --frozen-lockfile.');
   if (memory < 1.25) blockers.push('Free at least 1.25 GiB RAM before a build or browser test.');
   if (freeDisk < 2) blockers.push('Free at least 2 GiB disk space.');
-  if (present(join(lab, 'build.lock'))) blockers.push('Another lab build or stale lab lock exists.');
+  if (present(join(lab, 'build.lock')))
+    blockers.push('Another lab build or stale lab lock exists.');
   if (profile && present(join(resolve(profile), 'SingletonLock')))
     blockers.push('Selected Chromium profile has a SingletonLock; close its browser normally.');
-  if (processes === null) warnings.push('Process inspection unavailable; check contention manually.');
-  if (processes?.automation) warnings.push('Automation process detected; use one operator at a time.');
+  if (processes === null)
+    warnings.push('Process inspection unavailable; check contention manually.');
+  if (processes?.automation)
+    warnings.push('Automation process detected; use one operator at a time.');
   if (processes?.browser) warnings.push('Browser processes detected; use a separate test profile.');
   return {
     status: blockers.length ? 'BLOCKED' : 'PASS',
@@ -225,7 +236,7 @@ function build(target, expected) {
   const lockPath = join(lab, 'build.lock');
   const fd = openSync(lockPath, 'wx');
   const stampPath = join(lab, target + '.json');
-  const tempPath = stampPath + '.tmp';
+  const tempPath = stampPath + '.' + randomUUID() + '.tmp';
   try {
     if (present(stampPath)) unlinkSync(stampPath);
     if (command('pnpm', [target === 'chrome' ? 'build' : 'build:firefox'], true) === null)
@@ -240,8 +251,11 @@ function build(target, expected) {
     };
     writeFileSync(tempPath, JSON.stringify(stamp, null, 2) + '\n', { flag: 'wx' });
     renameSync(tempPath, stampPath);
-    console.log(JSON.stringify({ status: 'PASS', scope: 'local-build', sha, digest: stamp.digest }));
+    console.log(
+      JSON.stringify({ status: 'PASS', scope: 'local-build', sha, digest: stamp.digest }),
+    );
   } finally {
+    if (present(tempPath)) unlinkSync(tempPath);
     closeSync(fd);
     unlinkSync(lockPath);
   }
@@ -249,19 +263,24 @@ function build(target, expected) {
 
 function runtimeScript(stamp) {
   const paths = JSON.stringify(stamp.files.map(([path]) => path));
-  return '(async () => {\n' +
+  return (
+    '(async () => {\n' +
     '  const api = globalThis.browser ?? globalThis.chrome;\n' +
     '  if (!api?.runtime?.id || !/^(chrome|moz)-extension:$/.test(location.protocol)) throw Error("Open the extension options page first");\n' +
     '  const files = [];\n' +
-    '  for (const path of ' + paths + ') {\n' +
+    '  for (const path of ' +
+    paths +
+    ') {\n' +
     '    const response = await fetch(api.runtime.getURL(path), { cache: "no-store" });\n' +
     '    if (!response.ok) throw Error("Cannot read extension asset: " + path);\n' +
     '    const digest = await crypto.subtle.digest("SHA-256", await response.arrayBuffer());\n' +
     '    files.push([path, Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("")]);\n' +
     '  }\n' +
-    '  console.log(JSON.stringify({ buildId: ' + JSON.stringify(stamp.buildId) +
+    '  console.log(JSON.stringify({ buildId: ' +
+    JSON.stringify(stamp.buildId) +
     ', at: Date.now(), runtimeId: api.runtime.id, version: api.runtime.getManifest().version, files }));\n' +
-    '})();';
+    '})();'
+  );
 }
 
 function main(args) {
@@ -280,7 +299,11 @@ function main(args) {
   for (let i = 0; i < flags.length; i += 2) {
     const key = flags[i];
     const value = flags[i + 1];
-    if (!['--expected', '--runtime', '--profile', '--media'].includes(key) || !value || opts.has(key))
+    if (
+      !['--expected', '--runtime', '--profile', '--media'].includes(key) ||
+      !value ||
+      opts.has(key)
+    )
       throw new Error('Invalid or duplicate option.');
     opts.set(key, value);
   }
@@ -294,7 +317,10 @@ function main(args) {
     fixtures: [],
     fixture: ['--media'],
   };
-  if (!Object.hasOwn(allowed, action) || [...opts.keys()].some((key) => !allowed[action].includes(key)))
+  if (
+    !Object.hasOwn(allowed, action) ||
+    [...opts.keys()].some((key) => !allowed[action].includes(key))
+  )
     throw new Error('Unknown command or option; run pnpm lab help.');
   if (action === 'doctor') {
     const report = doctor(target, opts.get('--profile'));
@@ -324,11 +350,20 @@ function main(args) {
       );
     }
   } else if (action === 'fixtures') {
-    console.log(readdirSync(join(root, 'test', 'fixtures')).filter((name) => name.endsWith('.html')).sort().join('\n'));
+    console.log(
+      readdirSync(join(root, 'test', 'fixtures'))
+        .filter((name) => name.endsWith('.html'))
+        .sort()
+        .join('\n'),
+    );
   } else if (action === 'fixture') {
     const media = opts.get('--media');
-    if (!media || !lstatSync(media).isFile()) throw new Error('Provide a local fixture media file.');
-    if (command(process.execPath, ['tests/browser/e2-fixture.cjs', '18765', resolve(media)], true) === null)
+    if (!media || !lstatSync(media).isFile())
+      throw new Error('Provide a local fixture media file.');
+    if (
+      command(process.execPath, ['tests/browser/e2-fixture.cjs', '18765', resolve(media)], true) ===
+      null
+    )
       throw new Error('Fixture server stopped or failed.');
   }
 }

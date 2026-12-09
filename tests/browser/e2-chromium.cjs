@@ -1391,8 +1391,9 @@ async function main() {
         (row) => row.rawTitle === titles.revoke && !row.scrobbled,
       ),
     );
-    await until('visible pre-revocation toast', async () =>
-      (await toast(media).getAttribute('data-visible')) === 'true',
+    await until(
+      'visible pre-revocation toast',
+      async () => (await toast(media).getAttribute('data-visible')) === 'true',
     );
     // Close Sites view so background onRemoved, not its independent UI reconcile, is responsible.
     await settings.close();
@@ -1416,8 +1417,9 @@ async function main() {
         !(await snapshot(history)).sessions.some((row) => row.url.startsWith(fixture.origin))
       );
     });
-    await until('existing toast dismissed after revocation', async () =>
-      (await toast(media).getAttribute('data-visible')) === 'false',
+    await until(
+      'existing toast dismissed after revocation',
+      async () => (await toast(media).getAttribute('data-visible')) === 'false',
     );
     const newTab = await ctx.newPage();
     await newTab.goto(fixture.origin + '/ungranted');
