@@ -47,8 +47,33 @@ def heading(text):
                                      if e.is_displayed() and e.text == text), False))
 
 
+def open_extension_page(path):
+    # Firefox 153+ restricts direct content-context privileged navigation.
+    # Use browser UI only to open our own test extension, then return to content.
+    target = BASE + path
+    previous = driver.current_window_handle
+    before = set(driver.window_handles)
+    driver.set_context("chrome")
+    try:
+        driver.execute_script("""
+            gBrowser.selectedTab = gBrowser.addTab(arguments[0], {
+              triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+            });
+        """, target)
+    finally:
+        driver.set_context("content")
+    opened = wait.until(lambda d: next(iter(set(d.window_handles) - before), False))
+    driver.switch_to.window(opened)
+    wait.until(lambda d: d.current_url == target and d.execute_script(
+        "return document.readyState === 'complete'"))
+    driver.switch_to.window(previous)
+    driver.close()
+    driver.switch_to.window(opened)
+    assert set(driver.window_handles) == (before - {previous}) | {opened}
+
+
 def go(tab, label, title):
-    driver.get(BASE + "/options.html#" + tab)
+    open_extension_page("/options.html#" + tab)
     heading(title)
     active = driver.find_elements(By.CSS_SELECTOR, 'nav[aria-label="Settings sections"] [aria-current="page"]')
     assert len(active) == 1 and active[0].text == label
@@ -131,7 +156,7 @@ try:
                 name = f"{theme}-{width}-{tab}"
                 check(name, lambda: visit(tab, label, title, name))
         def popup():
-            driver.get(BASE + "/popup.html")
+            open_extension_page("/popup.html")
             heading("Start tracking")
             return screen(theme + "-popup")
         check(theme + "-popup", popup)
