@@ -92,3 +92,7 @@ The Hosted extension acceptance workflow runs against the exact PR head (not the
 
 GitHub runner reference: https://docs.github.com/en/actions/reference/runners/github-hosted-runners
 Playwright extension reference: https://playwright.dev/docs/chrome-extensions
+
+### Separate provider fixture builds
+
+The full browser workflow now creates a disposable Git worktree named omni-fixture in runner temporary storage. The exact same previously reviewed loopback substitutions are applied by tests/browser/patch-fixture-transport.py; it refuses a normal or dirty checkout. Both browser harnesses execute inside the fixture worktree. The ordinary production checkout and its build remain untouched, with an always-run clean-source assertion. No fixture extension package is uploaded or released. Both builds continue to use the frozen dependency lock.
