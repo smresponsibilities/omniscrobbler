@@ -64,3 +64,5 @@ Custom video selector rules are stored locally. Preview checks only title presen
 Airing watches are disabled until explicitly enabled for a confirmed AniList anime ID. Polling sends only that ID to AniList, with existing host/data consent, at most once every 12 hours per title and once per 15 minutes overall. Remove watches to stop. Separately enabled due notifications display counts only, not titles; availability is not verified.
 
 Custom reader rules inspect the user-selected title, chapter label and content-surface layout on an enabled origin. Chapter body text and panel images are not retained or sent. Custom reader captures remain local-only.
+
+Opt-in MangaDex chapter watches query the selected public manga UUID and translation language at most every 12 hours per watch and one request per 15 minutes globally, subject to host/data permissions. Local labels, last discovered chapter and seen state stay local. No automatic chapter opening or reading completion; removal stops future polling.

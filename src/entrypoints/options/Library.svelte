@@ -2,6 +2,7 @@
 import { onMount } from 'svelte';
 import { localDate } from '../../core/library-reminders';
 import AiringWatches from './AiringWatches.svelte';
+import ChapterWatches from './ChapterWatches.svelte';
 import { nextAiringEpisode, type AiringEpisode } from '../../core/airing-schedule';
 import { applicationLedger } from '../../core/ledger/runtime';
 import {
@@ -256,6 +257,8 @@ onMount(() => {
   };
 });
 </script>
+
+<ChapterWatches />
 
 <AiringWatches
   id={typeof animeId === 'number' &&

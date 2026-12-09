@@ -159,3 +159,5 @@ The custom video connector wizard supports exact-origin/path CSS selector rules,
 Episode rules can also be scoped to a specific Trakt, Simkl, AniList or MAL identity. The provider's episode number is frozen when an ordinary delivery is queued; original local evidence and other destinations remain unchanged. Explicit backfill keeps its existing independent numbering contract.
 
 Custom connector rules also support manga and novel chapter surfaces with an explicit chapter-number selector, visible foreground evidence and local-only delivery.
+
+Opt-in MangaDex chapter watches query the selected public manga UUID and translation language at most every 12 hours per watch and one request per 15 minutes globally, subject to host/data permissions. Local labels, last discovered chapter and seen state stay local. No automatic chapter opening or reading completion; removal stops future polling.

@@ -2,6 +2,7 @@ import { requestStartReview } from '../core/history';
 import { deliverDigest } from '../core/digest';
 import { deliverLibraryReminders } from '../core/library-reminders';
 import { tickAiringWatches } from '../core/airing-watch';
+import { tickChapterWatches } from '../core/chapter-watch';
 import { musicOrigin, musicSample } from '../core/music-observation';
 import { customCaptureMatches, matchingCustomRule } from '../core/custom-video';
 import { loadCustomRules } from '../core/custom-video-store';
@@ -130,6 +131,7 @@ export default defineBackground(() => {
       void deliverDigest().catch(() => {});
       void deliverLibraryReminders().catch(() => {});
       void tickAiringWatches().catch(() => {});
+      void tickChapterWatches().catch(() => {});
     }
   });
 

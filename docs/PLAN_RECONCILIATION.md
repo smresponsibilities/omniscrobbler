@@ -113,3 +113,5 @@ Automatic AniList airing watches added: per-title opt-in, maximum 25, bounded ra
 Destination-scoped episode projections are implemented for ordinary durable delivery, with explicit provider IDs, immutable queue-time numbering, original local evidence and portable history preservation. Conflicting identity pauses enqueueing. Historical backfill retains its independent mapping contract; live account verification remains pending.
 
 Custom reader wizard extends the existing exact-origin connector rules with manga/novel kind, explicit chapter selector, content-surface progress and foreground gating. No whole-book completion or automatic provider delivery.
+
+MangaDex chapter discovery: explicit work/language subscriptions, bounded public feed polling, baseline and numeric chapter high-water, local unread indicators and links. Other chapter providers, OS alerts and live verification remain open.
