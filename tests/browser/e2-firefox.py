@@ -306,6 +306,38 @@ try:
         print("PASS FIREFOX trusted session storage and isolated content script denial", flush=True)
     finally:
         script("await browser.storage.session.remove('__omni_e2_session_probe'); await browser.storage.local.remove('__omni_e2_local_control');")
+    # Native cross-document lock semantics, using the production namespace.
+    # This probes the browser primitive, not a real provider mutation.
+    lock_name = "omni:music-mode:listenbrainz"
+    original = driver.current_window_handle
+    driver.switch_to.new_window("tab")
+    owner_handle = driver.current_window_handle
+    compete_source = "return await navigator.locks.request(arguments[0],{ifAvailable:true},lock=>!!lock);"
+    try:
+        driver.get(base + "/options.html#history")
+        acquired = script("""
+          const name=arguments[0];
+          return await new Promise((resolve,reject)=>{
+            navigator.locks.request(name,{ifAvailable:true},lock=>{
+              resolve(!!lock);
+              return lock ? new Promise(()=>{}) : undefined;
+            }).catch(reject);
+          });
+        """, lock_name)
+        assert acquired is True
+        driver.switch_to.window(original)
+        assert script(compete_source, lock_name) is False
+        assert script(compete_source, "omni:music-mode:lastfm") is True
+        driver.switch_to.window(owner_handle)
+        driver.close()
+        driver.switch_to.window(original)
+        wait.until(lambda d: script(compete_source, lock_name) is True)
+        print("PASS FIREFOX native music mode lock contention and owner close", flush=True)
+    finally:
+        if owner_handle in driver.window_handles:
+            driver.switch_to.window(owner_handle)
+            driver.close()
+        driver.switch_to.window(original)
     panel = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "section[aria-label=\"Why Didn't This Scrobble?\"]"))
     def select_media(_driver):
         select = Select(panel.find_element(By.TAG_NAME, "select"))

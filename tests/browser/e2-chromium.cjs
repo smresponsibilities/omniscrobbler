@@ -491,6 +491,38 @@ async function main() {
       .first()
       .waitFor({ timeout });
     await popup.getByText('SENT', { exact: true }).first().waitFor({ timeout });
+    // Probe the exact production lock namespace across independent extension pages.
+    // No provider credentials or network requests are needed for this primitive test.
+    const lockName = 'omni:music-mode:listenbrainz';
+    const owner = await ctx.newPage();
+    try {
+      await owner.goto(url + '/options.html#history');
+      const acquired = await owner.evaluate(
+        (name) =>
+          new Promise((resolve, reject) => {
+            navigator.locks
+              .request(name, { ifAvailable: true }, (lock) => {
+                resolve(!!lock);
+                return lock ? new Promise(() => {}) : undefined;
+              })
+              .catch(reject);
+          }),
+        lockName,
+      );
+      assert.equal(acquired, true);
+      const compete = (name) =>
+        accounts.evaluate(
+          (key) => navigator.locks.request(key, { ifAvailable: true }, (lock) => !!lock),
+          name,
+        );
+      assert.equal(await compete(lockName), false);
+      assert.equal(await compete('omni:music-mode:lastfm'), true);
+      await owner.close();
+      await until('closed extension view releases music mode', () => compete(lockName));
+      console.log('PASS CHROMIUM native music mode lock contention and owner close');
+    } finally {
+      if (!owner.isClosed()) await owner.close();
+    }
     const worker = ctx.serviceWorkers()[0] || app.worker;
     const cdp = await ctx.newCDPSession(history);
     const sessionProbe = '__omni_e2_session_probe';
