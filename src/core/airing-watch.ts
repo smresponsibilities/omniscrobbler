@@ -60,7 +60,7 @@ export async function tickAiringWatches(now = Date.now()): Promise<void> {
   await withStorageLock('airing-watch-tick', async () => {
     const data = airingWatches(await get(AIRING_WATCH_KEY));
     if (!data.watches.length || !(await hasAccess())) return;
-    if (browser.notifications && (await browser.permissions.contains({ permissions: ['notifications'] }))) {
+    if ((await get('settings'))?.airingAlerts === true && browser.notifications && (await browser.permissions.contains({ permissions: ['notifications'] }))) {
       let count = 0;
       await update(AIRING_WATCH_KEY, (raw) => {
         const current = airingWatches(raw);
@@ -70,7 +70,7 @@ export async function tickAiringWatches(now = Date.now()): Promise<void> {
           return { ...row, notifiedEpisode: row.episode!.episode };
         }) };
       });
-      if (count && (await browser.permissions.contains({ permissions: ['notifications'] }))) {
+      if (count && (await get('settings'))?.airingAlerts === true && (await browser.permissions.contains({ permissions: ['notifications'] }))) {
         await browser.notifications.create('omni-airing-' + now, {
           type: 'basic', iconUrl: browser.runtime.getURL('/icon/128.png'),
           title: 'OmniScrobbler airing reminder',

@@ -1,20 +1,21 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import { browser } from 'wxt/browser';
-import { onLocalChange } from '../../core/storage';
+import { get, update, onLocalChange } from '../../core/storage';
 import { AIRING_WATCH_KEY, listAiringWatches, unwatchAiring, watchAiring, type AiringWatch } from '../../core/airing-watch';
 let { id, title }: { id?: number; title?: string } = $props();
 let rows = $state<AiringWatch[]>([]);
 let busy = $state(false);
+let alertsEnabled = $state(false);
 let note = $state('');
 let disposed = false;
 async function refresh() {
-  try { const result = await listAiringWatches(); if (!disposed) rows = result; }
+  try { const [result, settings] = await Promise.all([listAiringWatches(), get('settings')]); if (!disposed) { rows = result; alertsEnabled = settings?.airingAlerts === true; } }
   catch { if (!disposed) note = 'Unable to load airing watches.'; }
 }
 onMount(() => {
   void refresh();
-  const off = onLocalChange(() => void refresh(), (key) => key === AIRING_WATCH_KEY);
+  const off = onLocalChange(() => void refresh(), (key) => key === AIRING_WATCH_KEY || key === 'settings');
   return () => { disposed = true; off(); };
 });
 async function add() {
@@ -31,8 +32,15 @@ async function remove(id: number) {
   finally { busy = false; }
 }
 async function alerts() {
-  try { note = await browser.permissions.request({ permissions: ['notifications'] }) ? 'Browser alerts allowed.' : 'Permission denied.'; }
-  catch { note = 'Notification permission unavailable.'; }
+  busy = true;
+  const next = !alertsEnabled;
+  try {
+    if (next && !(await browser.permissions.request({ permissions: ['notifications'] }))) { note = 'Permission denied.'; return; }
+    await update('settings', (settings) => ({ ...settings, airingAlerts: next }));
+    await refresh();
+    note = next ? 'Airing alerts enabled.' : 'Airing alerts disabled; schedules remain in Library.';
+  } catch { note = 'Unable to change airing alerts.'; }
+  finally { busy = false; }
 }
 </script>
 <section class="card stack">
@@ -42,7 +50,7 @@ async function alerts() {
     <button disabled={busy} onclick={add}>Watch this anime's airing schedule</button>
   {/if}
   {#if rows.length}
-    <button disabled={busy} onclick={alerts}>Allow browser notifications</button>
+    <button disabled={busy} onclick={alerts}>{alertsEnabled ? 'Disable airing alerts' : 'Enable airing alerts'}</button>
     {#each rows as row (row.id)}
       <div class="stack">
         <strong>{row.title}</strong>

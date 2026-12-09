@@ -61,4 +61,4 @@ Optional YouTube Music capture is off by default, requires explicit site access 
 
 Custom video selector rules are stored locally. Preview checks only title presence and video element counts on a user-selected, already enabled matching tab. Custom captures are local-only by default and do not automatically resolve or deliver to providers.
 
-Airing watches are disabled until explicitly enabled for a confirmed AniList anime ID. Polling sends only that ID to AniList, with existing host/data consent, at most once every 12 hours per title and once per 15 minutes overall. Remove watches to stop. Optional due notifications display counts only, not titles; availability is not verified.
+Airing watches are disabled until explicitly enabled for a confirmed AniList anime ID. Polling sends only that ID to AniList, with existing host/data consent, at most once every 12 hours per title and once per 15 minutes overall. Remove watches to stop. Separately enabled due notifications display counts only, not titles; availability is not verified.

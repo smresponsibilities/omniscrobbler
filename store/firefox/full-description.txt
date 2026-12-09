@@ -37,4 +37,4 @@ Optional Library date reminders reuse the existing notifications grant and displ
 
 Optional YouTube Music capture is off by default, requires explicit site access and stores track title, artist, video ID and local playback evidence only. No music data is automatically sent to any provider. Ordinary film/anime delivery does not apply to YouTube Music.
 
-Airing watches are disabled until explicitly enabled for a confirmed AniList anime ID. Polling sends only that ID to AniList, with existing host/data consent, at most once every 12 hours per title and once per 15 minutes overall. Remove watches to stop. Optional due notifications display counts only, not titles; availability is not verified.
+Airing watches are disabled until explicitly enabled for a confirmed AniList anime ID. Polling sends only that ID to AniList, with existing host/data consent, at most once every 12 hours per title and once per 15 minutes overall. Remove watches to stop. Separately enabled due notifications display counts only, not titles; availability is not verified.
