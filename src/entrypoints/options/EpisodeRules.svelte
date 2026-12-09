@@ -87,9 +87,25 @@ async function remove(rule: UnitRule) {
   <form onsubmit={save}>
     <label>Source hostname <input bind:value={hostname} required placeholder="example.com" /></label
     >
-    <label>Mapping scope <select bind:value={destination}><option value="">All destinations (changes local numbering)</option>{#each UNIT_DESTINATIONS as id (id)}<option value={id}>{id} only</option>{/each}</select></label>
-    {#if destination}<label>Exact provider series/anime ID <input bind:value={providerId} required inputmode="numeric" maxlength="15" /></label>{/if}
-    <p class="muted">Destination-only rules freeze the mapped episode when queued and leave local history untouched. Use the confirmed provider ID. Conflicts pause queueing until corrected. Global and destination rules cannot overlap.</p>
+    <label
+      >Mapping scope <select bind:value={destination}
+        ><option value="">All destinations (changes local numbering)</option
+        >{#each UNIT_DESTINATIONS as id (id)}<option value={id}>{id} only</option>{/each}</select
+      ></label
+    >
+    {#if destination}<label
+        >Exact provider series/anime ID <input
+          bind:value={providerId}
+          required
+          inputmode="numeric"
+          maxlength="15"
+        /></label
+      >{/if}
+    <p class="muted">
+      Destination-only rules freeze the mapped episode when queued and leave local history
+      untouched. Use the confirmed provider ID. Conflicts pause queueing until corrected. Global and
+      destination rules cannot overlap.
+    </p>
     <label>Exact raw title <input bind:value={title} maxlength="500" required /></label>
     <label>
       Media type
@@ -130,7 +146,9 @@ async function remove(rule: UnitRule) {
   {#if notice}<p role="status">{notice}</p>{/if}
   {#each rules as rule (unitRuleKey(rule))}
     <p>
-      {rule.destination ? rule.destination + ' #' + rule.providerId + ' · ' : 'All destinations · '}{rule.hostname} · {rule.title} · {rule.first}–{rule.last} → {rule.targetFirst}–{rule.targetFirst +
+      {rule.destination
+        ? rule.destination + ' #' + rule.providerId + ' · '
+        : 'All destinations · '}{rule.hostname} · {rule.title} · {rule.first}–{rule.last} → {rule.targetFirst}–{rule.targetFirst +
         rule.last -
         rule.first}
       {#if rule.kind === 'show'}

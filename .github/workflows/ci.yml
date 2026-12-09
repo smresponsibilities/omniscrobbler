@@ -16,10 +16,6 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Diagnostic exact formatter patch
-        run: |
-          pnpm exec prettier --write src/core/music-delivery-boundary.test.ts src/core/game-sessions.ts src/core/game-sessions.test.ts src/entrypoints/options/GameSessions.svelte src/core/playlist-preview.ts src/core/playlist-preview.test.ts src/entrypoints/options/PlaylistPreview.svelte src/core/lastfm-delivery.ts src/core/lastfm-delivery.test.ts src/entrypoints/options/LastfmDelivery.svelte src/core/listenbrainz-delivery.ts src/core/listenbrainz-delivery.test.ts src/entrypoints/options/ListenBrainzDelivery.svelte src/entrypoints/options/MusicCapture.svelte src/core/learning.ts src/core/learning-selection.ts src/core/learning-providers.test.ts src/entrypoints/options/Learning.svelte src/core/chapter-watch.ts src/core/chapter-watch.test.ts src/entrypoints/options/ChapterWatches.svelte src/entrypoints/options/Library.svelte src/core/custom-video.ts src/core/custom-video.test.ts src/entrypoints/scrobbler.content.ts src/entrypoints/background.ts src/core/site-policy.ts src/entrypoints/options/CustomVideoWizard.svelte src/types.ts src/core/unit-rules.ts src/core/unit-rules.test.ts src/core/ledger/ledger.ts src/core/ledger/ledger.test.ts src/core/queue.ts src/entrypoints/options/EpisodeRules.svelte src/core/backup.ts
-          git diff -- . ':!.github/workflows/ci.yml'
       - run: pnpm lint
       - run: pnpm check
       - run: pnpm test

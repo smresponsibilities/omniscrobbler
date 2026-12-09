@@ -94,8 +94,8 @@ async function clear() {
   <p class="muted">
     Off by default. Only exact YouTube Music watch pages with matching player metadata and audible
     playback qualify. At least half of the track or four minutes must be observed; tracks of 30
-    seconds or less are excluded. No automatic provider delivery. Explicit music submissions are separate. Browser
-    support varies.
+    seconds or less are excluded. No automatic provider delivery. Explicit music submissions are
+    separate. Browser support varies.
   </p>
   <button class="primary" disabled={busy} onclick={toggle}
     >{enabled ? 'Disable music capture' : 'Enable music capture'}</button

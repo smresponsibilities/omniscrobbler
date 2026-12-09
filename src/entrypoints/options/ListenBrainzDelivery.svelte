@@ -2,10 +2,17 @@
 import { onMount } from 'svelte';
 import { browser } from 'wxt/browser';
 import { requestDataConsent } from '../../core/data-consent';
-import { LISTENBRAINZ_ORIGIN, MUSIC_RECEIPTS_KEY, listMusicReceipts, submitObservedListen, validateListenBrainz, type ListenReceipt } from '../../core/listenbrainz-delivery';
+import {
+  LISTENBRAINZ_ORIGIN,
+  MUSIC_RECEIPTS_KEY,
+  listMusicReceipts,
+  submitObservedListen,
+  validateListenBrainz,
+  type ListenReceipt,
+} from '../../core/listenbrainz-delivery';
 import { onLocalChange } from '../../core/storage';
 import type { ObservedListen } from '../../core/music-observation';
-let { rows }: {rows: ObservedListen[]} = $props();
+let { rows }: { rows: ObservedListen[] } = $props();
 let token = $state('');
 let account = $state('');
 let selected = $state('');
@@ -13,52 +20,130 @@ let receipts = $state<ListenReceipt[]>([]);
 let busy = $state(true);
 let note = $state('');
 let disposed = false;
-const available = $derived(rows.filter((row) => !receipts.some((receipt) => receipt.id === row.id)).slice(0,100));
+const available = $derived(
+  rows.filter((row) => !receipts.some((receipt) => receipt.id === row.id)).slice(0, 100),
+);
 const listen = $derived(available.find((row) => row.id === selected));
 async function refresh() {
-  try { const result = await listMusicReceipts(); if (!disposed) receipts = result; }
-  catch { if (!disposed) note = 'Unable to read delivery receipts.'; }
+  try {
+    const result = await listMusicReceipts();
+    if (!disposed) receipts = result;
+  } catch {
+    if (!disposed) note = 'Unable to read delivery receipts.';
+  }
 }
 onMount(() => {
   void refresh().finally(() => (busy = false));
-  const off = onLocalChange(() => void refresh(), (key) => key === MUSIC_RECEIPTS_KEY);
-  return () => { disposed = true; token = ''; account = ''; off(); };
+  const off = onLocalChange(
+    () => void refresh(),
+    (key) => key === MUSIC_RECEIPTS_KEY,
+  );
+  return () => {
+    disposed = true;
+    token = '';
+    account = '';
+    off();
+  };
 });
 async function host() {
-  try { note = await browser.permissions.request({ origins: [LISTENBRAINZ_ORIGIN] }) ? 'ListenBrainz host granted.' : 'Access denied.'; }
-  catch { note = 'Unable to grant access.'; }
+  try {
+    note = (await browser.permissions.request({ origins: [LISTENBRAINZ_ORIGIN] }))
+      ? 'ListenBrainz host granted.'
+      : 'Access denied.';
+  } catch {
+    note = 'Unable to grant access.';
+  }
 }
 async function consent() {
-  note = await requestDataConsent('tracker') ? 'Tracker data permission granted.' : 'Permission denied.';
+  note = (await requestDataConsent('tracker'))
+    ? 'Tracker data permission granted.'
+    : 'Permission denied.';
 }
 async function validate() {
-  busy = true; account = ''; note = '';
-  try { account = await validateListenBrainz(token.trim()); note = 'Validated account: ' + account; }
-  catch { note = 'Validation failed. Check token and permissions.'; }
-  finally { busy = false; }
+  busy = true;
+  account = '';
+  note = '';
+  try {
+    account = await validateListenBrainz(token.trim());
+    note = 'Validated account: ' + account;
+  } catch {
+    note = 'Validation failed. Check token and permissions.';
+  } finally {
+    busy = false;
+  }
 }
 async function send() {
-  if (!listen || !account || !window.confirm('Submit this observed listen to ListenBrainz account ' + account + '?')) return;
+  if (
+    !listen ||
+    !account ||
+    !window.confirm('Submit this observed listen to ListenBrainz account ' + account + '?')
+  )
+    return;
   busy = true;
   try {
-    const outcome = await submitObservedListen(listen.id,account,token.trim());
-    note = outcome === 'accepted' ? 'ListenBrainz accepted the request.' : outcome === 'rejected' ? 'Request rejected. No retry is scheduled.' : 'Outcome uncertain. Check your provider history; do not resend blindly.';
+    const outcome = await submitObservedListen(listen.id, account, token.trim());
+    note =
+      outcome === 'accepted'
+        ? 'ListenBrainz accepted the request.'
+        : outcome === 'rejected'
+          ? 'Request rejected. No retry is scheduled.'
+          : 'Outcome uncertain. Check your provider history; do not resend blindly.';
     await refresh();
-  } catch { note = 'Unable to submit. Check permissions, account and receipts.'; await refresh(); }
-  finally { busy = false; token = ''; account = ''; }
+  } catch {
+    note = 'Unable to submit. Check permissions, account and receipts.';
+    await refresh();
+  } finally {
+    busy = false;
+    token = '';
+    account = '';
+  }
 }
 </script>
+
 <details class="card">
   <summary>ListenBrainz · explicit single-listen delivery</summary>
-  <p class="muted">Send one qualified locally observed listen after reviewing the account and track. No automatic delivery, no imported or manually entered sessions. Token stays in this view only. Accepted and uncertain receipts remain after local music history is cleared to prevent replay. Even rejected requests are not automatically retried.</p>
-  <div class="split"><button onclick={host} disabled={busy}>Allow ListenBrainz access</button><button onclick={consent} disabled={busy}>Allow tracker data access</button></div>
-  <label class="field">ListenBrainz user token <input type="password" autocomplete="off" bind:value={token} disabled={busy} oninput={() => (account = '')} /></label>
+  <p class="muted">
+    Send one qualified locally observed listen after reviewing the account and track. No automatic
+    delivery, no imported or manually entered sessions. Token stays in this view only. Accepted and
+    uncertain receipts remain after local music history is cleared to prevent replay. Even rejected
+    requests are not automatically retried.
+  </p>
+  <div class="split">
+    <button onclick={host} disabled={busy}>Allow ListenBrainz access</button><button
+      onclick={consent}
+      disabled={busy}>Allow tracker data access</button
+    >
+  </div>
+  <label class="field"
+    >ListenBrainz user token <input
+      type="password"
+      autocomplete="off"
+      bind:value={token}
+      disabled={busy}
+      oninput={() => (account = '')}
+    /></label
+  >
   <button onclick={validate} disabled={busy || !token.trim()}>Validate account</button>
   {#if account}<p>Account: {account}</p>{/if}
-  <label class="field">Observed listen <select bind:value={selected} disabled={busy}><option value="">Choose one</option>{#each available as row (row.id)}<option value={row.id}>{row.artist} — {row.title} · {new Date(row.listenedAt).toLocaleString()}</option>{/each}</select></label>
-  <button class="primary" disabled={busy || !account || !listen} onclick={send}>Submit selected listen</button>
+  <label class="field"
+    >Observed listen <select bind:value={selected} disabled={busy}
+      ><option value="">Choose one</option>{#each available as row (row.id)}<option value={row.id}
+          >{row.artist} — {row.title} · {new Date(row.listenedAt).toLocaleString()}</option
+        >{/each}</select
+    ></label
+  >
+  <button class="primary" disabled={busy || !account || !listen} onclick={send}
+    >Submit selected listen</button
+  >
   {#if note}<p role="status">{note}</p>{/if}
   <p>{receipts.length} durable delivery attempt(s)</p>
-  {#each receipts.slice(-20).reverse() as receipt (receipt.id)}<p>{receipt.account} · {receipt.outcome} · {new Date(receipt.at).toLocaleString()}</p>{/each}
+  {#each receipts.slice(-20).reverse() as receipt (receipt.id)}<p>
+      {receipt.account} · {receipt.outcome} · {new Date(receipt.at).toLocaleString()}
+    </p>{/each}
 </details>
-<style>p { overflow-wrap: anywhere; }</style>
+
+<style>
+p {
+  overflow-wrap: anywhere;
+}
+</style>

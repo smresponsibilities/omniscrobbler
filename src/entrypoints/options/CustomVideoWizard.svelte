@@ -92,11 +92,21 @@ async function preview() {
         const titles = document.querySelectorAll(config.titleSelector);
         const players = document.querySelectorAll(config.playerSelector);
         const found = players[0];
-        const chapters = config.chapterSelector ? document.querySelectorAll(config.chapterSelector) : [];
-        const chapterMatch = /^(?:(?:chapter|ch\.?|episode|ep\.?)\s*)?(\d+(?:\.\d+)?)$/i.exec(chapters[0]?.textContent?.trim() ?? '');
+        const chapters = config.chapterSelector
+          ? document.querySelectorAll(config.chapterSelector)
+          : [];
+        const chapterMatch = /^(?:(?:chapter|ch\.?|episode|ep\.?)\s*)?(\d+(?:\.\d+)?)$/i.exec(
+          chapters[0]?.textContent?.trim() ?? '',
+        );
         const number = Number(chapterMatch?.[1]);
         const reader = config.kind === 'novel' || config.kind === 'manga';
-        const readerContent = reader && found !== document.body && found !== document.documentElement && (config.kind === 'manga' ? !!found?.querySelector('img[src]') : (found?.textContent?.trim().length ?? 0) >= 80);
+        const readerContent =
+          reader &&
+          found !== document.body &&
+          found !== document.documentElement &&
+          (config.kind === 'manga'
+            ? !!found?.querySelector('img[src]')
+            : (found?.textContent?.trim().length ?? 0) >= 80);
         const rect = found?.getBoundingClientRect();
         const visible = !!rect && rect.width > 0 && rect.height > 0;
         return {
@@ -104,7 +114,12 @@ async function preview() {
           players: players.length,
           titlePresent: !!titles[0]?.textContent?.trim(),
           video: found?.tagName === 'VIDEO',
-          reader: readerContent && chapters.length === 1 && Number.isFinite(number) && number > 0 && number <= 100000,
+          reader:
+            readerContent &&
+            chapters.length === 1 &&
+            Number.isFinite(number) &&
+            number > 0 &&
+            number <= 100000,
           visible,
         };
       },
@@ -119,12 +134,12 @@ async function preview() {
       (current.kind === 'movie' ? !found.video : !found.reader) ||
       !found.visible
     ) {
-      error = 'Preview failed: require one title and one visible video or chapter surface with explicit chapter number.';
+      error =
+        'Preview failed: require one title and one visible video or chapter surface with explicit chapter number.';
       return;
     }
     previewKey = key;
-    note =
-      'Preview passed. Actual playback or reading evidence is checked separately.';
+    note = 'Preview passed. Actual playback or reading evidence is checked separately.';
   } catch {
     error = 'Preview unavailable. Check the tab and permission, then retry.';
   } finally {
@@ -164,10 +179,10 @@ async function remove(origin: string) {
 <details class="card">
   <summary>Custom video / reader connector wizard</summary>
   <p class="muted">
-    For an already enabled website, define the page path, title selector and video or chapter-content selector.
-    Test on an open tab before saving. One rule per exact origin. Custom captures remain local; no
-    downloaded scripts, remote metadata requests or automatic provider deliveries. A matching rule
-    replaces ordinary detection even when the selectors fail.
+    For an already enabled website, define the page path, title selector and video or
+    chapter-content selector. Test on an open tab before saving. One rule per exact origin. Custom
+    captures remain local; no downloaded scripts, remote metadata requests or automatic provider
+    deliveries. A matching rule replaces ordinary detection even when the selectors fail.
   </p>
   <label class="field"
     >Site origin <input
@@ -188,10 +203,26 @@ async function remove(origin: string) {
   <label class="field"
     >Title CSS selector <input bind:value={title} disabled={busy} maxlength="300" /></label
   >
-  <label class="field">Media type <select bind:value={kind} disabled={busy}><option value="movie">Video</option><option value="manga">Manga chapter</option><option value="novel">Novel chapter</option></select></label>
-  {#if kind !== 'movie'}<label class="field">Chapter number CSS selector <input bind:value={chapter} disabled={busy} maxlength="300" /></label>{/if}
   <label class="field"
-    >Video or chapter-content CSS selector <input bind:value={player} disabled={busy} maxlength="300" /></label
+    >Media type <select bind:value={kind} disabled={busy}
+      ><option value="movie">Video</option><option value="manga">Manga chapter</option><option
+        value="novel">Novel chapter</option
+      ></select
+    ></label
+  >
+  {#if kind !== 'movie'}<label class="field"
+      >Chapter number CSS selector <input
+        bind:value={chapter}
+        disabled={busy}
+        maxlength="300"
+      /></label
+    >{/if}
+  <label class="field"
+    >Video or chapter-content CSS selector <input
+      bind:value={player}
+      disabled={busy}
+      maxlength="300"
+    /></label
   >
   <div class="split">
     <button disabled={busy} onclick={preview}>Preview on open tab</button><button

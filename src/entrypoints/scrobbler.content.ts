@@ -290,7 +290,10 @@ export default defineContentScript({
           id: customConnectorId(rule),
           kind: rule.kind ?? 'movie',
           matches: [],
-          read: () => customConnectorId(rule) === 'custom-reader' ? readCustomReader(document, location.href, rule, Date.now()) : readCustomVideo(document, location.href, rule, Date.now()),
+          read: () =>
+            customConnectorId(rule) === 'custom-reader'
+              ? readCustomReader(document, location.href, rule, Date.now())
+              : readCustomVideo(document, location.href, rule, Date.now()),
         };
       return pickConnector(
         location.href,
@@ -349,8 +352,7 @@ export default defineContentScript({
           onCancel,
         });
 
-        const learningVideo =
-          learningVideos.has(learningVideoKey(state.url) ?? '');
+        const learningVideo = learningVideos.has(learningVideoKey(state.url) ?? '');
         const musicVideo = state.connectorId === 'youtube-music';
         if (learningVideo || musicVideo) toast.hide();
         if (
@@ -397,10 +399,7 @@ export default defineContentScript({
               return;
             }
             if (disposed || readGeneration !== generation || route !== location.href) return;
-            if (
-              learningVideos.has(learningVideoKey(state.url) ?? '')
-            )
-              return;
+            if (learningVideos.has(learningVideoKey(state.url) ?? '')) return;
             if (event.startedOnly) {
               if (
                 notificationMode === 'all' &&
