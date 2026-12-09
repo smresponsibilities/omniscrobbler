@@ -174,7 +174,11 @@ export default defineBackground(() => {
         if (!(await isTrackingAllowed(state.url))) return [];
         const custom = matchingCustomRule(state.url, await loadCustomRules());
         if ((state.connectorId === 'custom-video') !== !!custom) return [];
-        if (musicOrigin(state.url) && ((await get('settings'))?.musicCapture !== true || !musicSample(state))) return [];
+        if (
+          musicOrigin(state.url) &&
+          ((await get('settings'))?.musicCapture !== true || !musicSample(state))
+        )
+          return [];
         let captureArbitration: CaptureArbitration | undefined;
         if (usesLedger() && tabId !== undefined && documentId !== undefined && sender.tab) {
           const tab = await browser.tabs.get(tabId).catch(() => undefined);
@@ -275,7 +279,8 @@ export default defineBackground(() => {
           canCapture: async () =>
             (tabId === undefined || documents.get(tabId) === documentId) &&
             (await isTrackingAllowed(state.url)) &&
-            ((state.connectorId === 'custom-video') === !!matchingCustomRule(state.url, await loadCustomRules())) &&
+            (state.connectorId === 'custom-video') ===
+              !!matchingCustomRule(state.url, await loadCustomRules()) &&
             (!musicOrigin(state.url) || (await get('settings'))?.musicCapture === true) &&
             (tabId === undefined || documents.get(tabId) === documentId),
           onDecision: (value) => {

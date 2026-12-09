@@ -257,7 +257,13 @@ onMount(() => {
 });
 </script>
 
-<AiringWatches id={typeof animeId === 'number' && titles.find((item) => item.key === selected?.key)?.latest.state.kind === 'anime' ? animeId : undefined} title={selected?.title} />
+<AiringWatches
+  id={typeof animeId === 'number' &&
+  titles.find((item) => item.key === selected?.key)?.latest.state.kind === 'anime'
+    ? animeId
+    : undefined}
+  title={selected?.title}
+/>
 
 <section class="card">
   <h2>Library</h2>
@@ -291,7 +297,10 @@ onMount(() => {
       Check again on
       <input type="date" bind:value={selected.reminder} disabled={saving} />
     </label>
-    <p class="muted">A chosen date shown in Library. Optional alerts can be enabled in Preferences; this does not discover releases automatically.</p>
+    <p class="muted">
+      A chosen date shown in Library. Optional alerts can be enabled in Preferences; this does not
+      discover releases automatically.
+    </p>
     <label class="field">
       Collection tags (comma separated)
       <input bind:value={tagDraft} maxlength="600" disabled={saving} />
@@ -311,9 +320,13 @@ onMount(() => {
       >
       {#if schedule}
         <p>Episode {schedule.episode} · {new Date(schedule.airingAt * 1000).toLocaleString()}</p>
-        <button class="ghost" disabled={saving} onclick={() => {
-          if (selected && schedule) selected.reminder = localDate(schedule.airingAt * 1000);
-        }}>Use airing date as reminder</button>
+        <button
+          class="ghost"
+          disabled={saving}
+          onclick={() => {
+            if (selected && schedule) selected.reminder = localDate(schedule.airingAt * 1000);
+          }}>Use airing date as reminder</button
+        >
       {/if}
       {#if scheduleNote}<p role="status">{scheduleNote}</p>{/if}
     {/if}

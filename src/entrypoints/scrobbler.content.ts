@@ -9,13 +9,21 @@ import { createPageToast } from '../core/page-toast';
 import { notificationModeFromSettings, type NotificationMode } from '../core/notification-mode';
 import { LEARNING_KEY, selectedLearningVideos, youtubeId } from '../core/learning-selection';
 import { musicOrigin } from '../core/music-observation';
-import { CUSTOM_VIDEO_KEY, customRules, matchingCustomRule, readCustomVideo, type CustomVideoRule } from '../core/custom-video';
+import {
+  CUSTOM_VIDEO_KEY,
+  customRules,
+  matchingCustomRule,
+  readCustomVideo,
+  type CustomVideoRule,
+} from '../core/custom-video';
 import { coverPalette } from '../ui/cover-tint';
 import { coverStamp } from '../ui/format';
 import type { Connector, MediaState, ScrobbleEvent } from '../types';
 
 function musicOptIn(value: unknown): boolean {
-  return !!value && typeof value === 'object' && 'musicCapture' in value && value.musicCapture === true;
+  return (
+    !!value && typeof value === 'object' && 'musicCapture' in value && value.musicCapture === true
+  );
 }
 
 const TICK_MS = 10_000;
@@ -205,8 +213,13 @@ export default defineContentScript({
     let custom: CustomVideoRule[] = [];
     let customInvalid = false;
     function readCustomSettings(raw: unknown) {
-      try { custom = customRules(raw); customInvalid = false; }
-      catch { custom = []; customInvalid = true; }
+      try {
+        custom = customRules(raw);
+        customInvalid = false;
+      } catch {
+        custom = [];
+        customInvalid = true;
+      }
     }
     let learningChanged = false;
     let learningVideos = new Set<string>();
@@ -270,10 +283,13 @@ export default defineContentScript({
       if (musicOrigin(location.href) && !musicEnabled) return null;
       if (customInvalid) return null;
       const rule = matchingCustomRule(location.href, custom);
-      if (rule) return {
-        id: 'custom-video', kind: 'movie', matches: [],
-        read: () => readCustomVideo(document, location.href, rule, Date.now()),
-      };
+      if (rule)
+        return {
+          id: 'custom-video',
+          kind: 'movie',
+          matches: [],
+          read: () => readCustomVideo(document, location.href, rule, Date.now()),
+        };
       return pickConnector(
         location.href,
         document as unknown as DocumentLike,

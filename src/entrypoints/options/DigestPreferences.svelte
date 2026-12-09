@@ -33,7 +33,11 @@ async function save() {
         return;
       }
     }
-    await update('settings', (settings) => ({ ...settings, digestMode: mode, libraryReminders: reminders }));
+    await update('settings', (settings) => ({
+      ...settings,
+      digestMode: mode,
+      libraryReminders: reminders,
+    }));
     note = 'Digest preference saved.';
   } catch {
     note = 'Unable to save digest preferences.';
@@ -57,8 +61,14 @@ async function save() {
       <option value="monthly">Monthly</option>
     </select>
   </label>
-  <label><input type="checkbox" bind:checked={reminders} disabled={busy} /> Notify on chosen Library reminder dates</label>
-  <p class="muted">One count-only alert on the chosen local calendar day while the browser is running. No background provider polling.</p>
+  <label
+    ><input type="checkbox" bind:checked={reminders} disabled={busy} /> Notify on chosen Library reminder
+    dates</label
+  >
+  <p class="muted">
+    One count-only alert on the chosen local calendar day while the browser is running. No
+    background provider polling.
+  </p>
   <button class="primary" disabled={busy} onclick={save}>Save notification schedule</button>
   {#if note}<p role="status">{note}</p>{/if}
 </section>

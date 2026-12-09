@@ -174,7 +174,10 @@ export async function trackHeartbeat(
   arbitration?: CaptureArbitration,
 ): Promise<ScrobbleEvent | null> {
   await migrateSessions();
-  const thresholds = restrictThresholds(await getThresholds(), policyFor(state.url, await loadSitePolicies()));
+  const thresholds = restrictThresholds(
+    await getThresholds(),
+    policyFor(state.url, await loadSitePolicies()),
+  );
   const key = sessionKey(state, tabId);
   let result: ScrobbleEvent | null = null;
   await withStorageLock('sessions', async () => {
