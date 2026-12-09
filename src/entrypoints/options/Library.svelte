@@ -4,6 +4,7 @@ import { localDate } from '../../core/library-reminders';
 import AiringWatches from './AiringWatches.svelte';
 import ChapterWatches from './ChapterWatches.svelte';
 import LibraryWorkLink from './LibraryWorkLink.svelte';
+import AnilistAccountActions from './AnilistAccountActions.svelte';
 import { nextAiringEpisode, type AiringEpisode } from '../../core/airing-schedule';
 import { applicationLedger } from '../../core/ledger/runtime';
 import {
@@ -338,6 +339,9 @@ onMount(() => {
     {#if selectedItem}
       {#key selected.key}
         <LibraryWorkLink libraryKey={selected.key} kind={selectedItem.latest.state.kind} />
+        {#if typeof animeId === 'number' && (selectedItem.latest.state.kind === 'anime' || selectedItem.latest.state.kind === 'manga')}
+          <AnilistAccountActions target={{id:animeId,kind:selectedItem.latest.state.kind}} />
+        {/if}
       {/key}
     {/if}
     <h3>Occurrences</h3>
