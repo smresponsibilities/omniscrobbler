@@ -429,6 +429,48 @@ async function runUi(app, verifyServedBuild) {
       await page.getByText('Cleanup rules', { exact: true }).click();
       assert.equal(await page.getByRole('button', { name: 'Delete CI invalid rule' }).count(), 0);
     });
+    await check('thresholds-save-reject-recover', async () => {
+      await go(...tabs[7]);
+      const panel = page.locator('details').filter({
+        has: page.getByRole('heading', { name: 'Scrobble thresholds', exact: true }),
+      });
+      await panel.locator('summary').click();
+      const min = panel.getByLabel('Minimum video duration (seconds)');
+      const video = panel.getByLabel('Video progress (%)');
+      const save = panel.getByRole('button', { name: 'Save thresholds' });
+      await video.fill('75');
+      await min.fill('65');
+      await save.click();
+      await panel.getByRole('status').waitFor();
+      const stored = await page.evaluate(
+        async () => (await chrome.storage.local.get('settings')).settings,
+      );
+      assert.equal(stored.thresholds.videoThreshold, 0.75);
+      assert.equal(stored.thresholds.minDurationSeconds, 65);
+      await min.fill('0');
+      await save.click();
+      await panel.getByRole('alert').waitFor();
+      assert.equal(await panel.getByRole('status').count(), 0);
+      assert.deepEqual(
+        await page.evaluate(async () => (await chrome.storage.local.get('settings')).settings),
+        stored,
+      );
+      await screen('thresholds-invalid-after-save', true);
+      await page.reload();
+      await panel.locator('summary').click();
+      await page.waitForFunction(() => {
+        const input = Array.from(document.querySelectorAll('input')).find(
+          (element) => element.labels?.[0]?.textContent.includes('Minimum video duration'),
+        );
+        return input?.value === '65';
+      });
+      assert.equal(await video.inputValue(), '75');
+      await min.fill('60');
+      await save.click();
+      await panel.getByRole('status').waitFor();
+      assert.equal(await panel.getByRole('alert').count(), 0);
+      await screen('thresholds-recovered', true);
+    });
     await check('native-import-invalid-and-valid-recovery', async () => {
       await go(...tabs[4]);
       const panel = page.locator('details').filter({

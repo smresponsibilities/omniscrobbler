@@ -41,8 +41,10 @@ results = []
 
 
 def heading(text):
+    # WebDriver rendered text applies CSS text-transform. Match the semantic DOM
+    # heading and independently require it to be visible.
     return wait.until(lambda d: next((e for e in d.find_elements(By.CSS_SELECTOR, "h1,h2,h3")
-                                     if e.is_displayed() and e.text == text), False))
+                                     if e.is_displayed() and e.get_property("textContent").strip() == text), False))
 
 
 def open_extension_page(path):
@@ -74,7 +76,7 @@ def go(tab, label, title):
     open_extension_page("/options.html#" + tab)
     heading(title)
     active = driver.find_elements(By.CSS_SELECTOR, 'nav[aria-label="Settings sections"] [aria-current="page"]')
-    assert len(active) == 1 and active[0].text == label
+    assert len(active) == 1 and active[0].is_displayed() and active[0].get_property("textContent").strip() == label
 
 
 def screen(name):

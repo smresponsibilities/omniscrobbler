@@ -45,6 +45,7 @@ async function refresh() {
 }
 
 async function add() {
+  saved = '';
   const result = await saveRule(draft);
   if (result.error) {
     draftError = result.error; // invalid regexes cannot be saved
@@ -112,6 +113,7 @@ async function loadThresholds() {
 }
 
 async function saveThresholds() {
+  thresholdsSaved = '';
   const v = Number(videoPercent) / 100;
   const r = Number(readingPercent) / 100;
   const validation = validateThresholds({
@@ -125,13 +127,17 @@ async function saveThresholds() {
     return;
   }
   thresholdsError = undefined;
-  await persistThresholds({
-    videoThreshold: v,
-    minDurationSeconds: Number(minDuration),
-    readingThreshold: r,
-    readingDwellSeconds: Number(readingDwell),
-  });
-  thresholdsSaved = 'Saved. Thresholds apply to your next heartbeat without reload.';
+  try {
+    await persistThresholds({
+      videoThreshold: v,
+      minDurationSeconds: Number(minDuration),
+      readingThreshold: r,
+      readingDwellSeconds: Number(readingDwell),
+    });
+    thresholdsSaved = 'Saved. Thresholds apply to your next heartbeat without reload.';
+  } catch {
+    thresholdsError = 'Could not save thresholds. Try again.';
+  }
 }
 
 onMount(() => {

@@ -16,7 +16,7 @@ on_exit() {
   if (( status != 0 )); then
     echo "Native MPRIS fixture failed (exit $status)" >&2
     playerctl --list-all > "$out/players-at-failure.txt" 2>&1 || true
-    for log in "$out/mpv.log" "$out/recorder.log"; do
+    for log in "$out/plugin-package-files.txt" "$out/mpv.log" "$out/mpv-console.log" "$out/recorder.log"; do
       if [[ -f "$log" ]]; then tail -n 80 "$log" >&2; fi
     done
   fi
@@ -26,8 +26,22 @@ trap on_exit EXIT
 ffmpeg -hide_banner -loglevel error -f lavfi -i sine=frequency=440:sample_rate=44100 \
   -t 120 -metadata title='Omni fixture track' -metadata artist='Omni fixture artist' \
   -c:a libmp3lame "$tmp/fixture.mp3"
-plugin="$(dpkg -L mpv-mpris | grep '/mpris\.so$')"
-test -r "$plugin"
+dpkg -L mpv-mpris > "$out/plugin-package-files.txt"
+# Debian-derived packages may ship both a symlink and its target.
+# Require exactly one unique readable canonical plugin, not one package path.
+mapfile -t plugins < <(
+  while IFS= read -r candidate; do
+    if [[ "$candidate" == */mpris.so && -r "$candidate" ]]; then
+      realpath -e "$candidate"
+    fi
+  done < "$out/plugin-package-files.txt" | sort -u
+)
+if (( ${#plugins[@]} != 1 )); then
+  printf 'Expected one unique MPRIS plugin; found %s\n' "${#plugins[@]}" >&2
+  exit 1
+fi
+plugin="${plugins[0]}"
+printf '%s\n' "$plugin" > "$out/plugin-path.txt"
 mpv --no-config --load-scripts=no --vo=null --ao=null --script="$plugin" \
   --msg-level=cplayer=debug,mpris=trace --log-file="$out/mpv.log" \
   --input-ipc-server="$tmp/mpv.sock" "$tmp/fixture.mp3" \
