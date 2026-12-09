@@ -1,0 +1,47 @@
+# Developer testing lab — first slice
+
+This is a developer-only command line, not a store feature or a live acceptance certificate. It uses Node built-ins and the existing fixture server. No dependency additions, credential changes or provider writes.
+
+## Focused local operator workflow
+
+From the dedicated clean worktree with Node 24 and pnpm 10.6.5:
+
+```powershell
+pnpm lab doctor chrome --expected FULL_CANDIDATE_SHA
+pnpm lab build chrome --expected FULL_CANDIDATE_SHA
+pnpm lab verify chrome --expected FULL_CANDIDATE_SHA
+pnpm lab probe-script chrome --expected FULL_CANDIDATE_SHA
+```
+
+1. Use a dedicated browser profile; close other automation normally. Never kill unrelated processes or delete Git locks. The doctor reports free RAM, disk, Git status/lock, Node/pnpm, browser/tool availability and process counts. The 1.25 GiB RAM/2 GiB disk limits are conservative preflight estimates, not guarantees. Browser version and actual active-profile ownership are still manual.
+2. Load the absolute candidate `.output/chrome-mv3` directory manually if the folder picker does not open under automation. Inspect the actual unpacked path in chrome://extensions (do not publish local paths).
+3. Open the installed extension's Options page, open its developer console, inspect and run the generated probe script. It reads and hashes the extension's own packaged files only; it does not access history, credentials, pages or providers. Save its one JSON output line to `.output/omni-test/runtime.json`. Run:
+   
+   ```powershell
+   pnpm lab verify chrome --expected FULL_CANDIDATE_SHA --runtime .output/omni-test/runtime.json
+   ```
+
+Only this last result verifies served bytes match the stamped local artifact; plain verify checks disk only. A report expires after ten minutes. A different loaded directory with identical bytes is indistinguishable by hashing, so manually inspect the directory/profile too. This is not an authenticated attestation or proof of a running in-memory worker's code; reload the unpacked extension and its Options page before the probe. Rebuild after every source change. The build stamp is outside the extension directory and excluded from store artifacts. No production source is modified by the CLI.
+
+If the build fails, the stamp is invalidated. The lab uses an exclusive local build lock; if interrupted, first establish that its owning process is gone before manually removing only the lab lock. Never delete a Git index lock automatically. The doctor is read-only; it can accept `--profile DIR` to check a Chromium SingletonLock.
+
+## Existing fixtures and safe provider simulation
+
+```text
+pnpm lab fixtures
+pnpm lab fixture chrome --media PATH_TO_SYNTHETIC_WEBM
+pnpm test:lab
+```
+
+The fixture server binds only to 127.0.0.1:18765, serves existing synthetic routes and exposes its existing evidence endpoint. Stop it with Ctrl+C. It does not reconfigure a production extension. The existing browser CI creates an isolated loopback-transport build and denies non-loopback requests; keep that boundary. Never load a fixture build into the user's normal profile or use real provider credentials.
+
+Existing Chromium journey already exercises cancel, successful delivery, lost acknowledgement, uncertain receipt and duplicate suppression through production delivery code with redirected transport. Firefox exercises real GeckoDriver journeys. Reuse these before adding another browser framework. A dedicated isolated fixture-build launcher, focused journey selection, redacted capture inspector, profile provisioning and PASS/FAIL/BLOCKED acceptance reports remain next slices; no claims of implementation for them.
+
+## References and scope
+
+- Chrome extension E2E: https://developer.chrome.com/docs/extensions/how-to/test/end-to-end-testing
+- Persistent Chromium context and extension ID discovery: https://playwright.dev/docs/chrome-extensions
+- Web Scrobbler connector development: https://github.com/web-scrobbler/web-scrobbler/wiki/Connectors-development
+- MAL-Sync build and per-site implementation: https://github.com/MALSync/MALSync/wiki/Build
+
+Keep synthetic and live evidence distinct. The fifth E4 session verified a real Chrome path and served chunk hash by hand; this lab makes the byte check repeatable. It does not grant permissions, assert live compatibility or certify store policy.

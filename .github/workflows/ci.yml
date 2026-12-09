@@ -27,6 +27,7 @@ jobs:
           git restore --worktree -- .
       - run: pnpm check
       - run: pnpm test
+      - run: pnpm test:lab
       - run: pnpm build
       - run: pnpm build:firefox
       - name: Lint built Firefox extension manifest
