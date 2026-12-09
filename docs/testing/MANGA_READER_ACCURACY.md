@@ -1,0 +1,24 @@
+# Manga reader accuracy — first post-release slice
+
+Based on PR #44 at `ff5261df118fcba2c0b4efb12903f6d08c4810ed`. The fifth live session verified one MangaDex oneshot and stable identity; it did not certify all reader modes. This PR is intentionally separate from the release candidate.
+
+## Findings and changes
+
+- MangaDex used full-document scroll when the page counter was absent. A paged reader fitting in one viewport could report full chapter progress despite missing chapter evidence. Runtime now reports zero without a counter and rejects malformed nonempty counters. Valid page counters still take priority. The pure fixture helper retains its explicitly supplied fallback for existing fixture consumers.
+- Both dedicated readers reported active reading with image tags present even if images had not loaded or were offscreen. Require a decoded, visible panel before accumulating active reading dwell. This is a conservative visibility heuristic, not an eye-tracking or full occlusion guarantee.
+- Webtoons now uses the existing reader-surface geometry rather than document scroll; surrounding comments, navigation and page height no longer contribute directly. Reject blank image attributes.
+- MangaDex chapter zero and fractional values remain exact; malformed compound/alphanumeric numbers remain unnumbered instead of being truncated. No provider unit policy is relaxed.
+
+The tracker already requires dwell and progress, preserves a same-tab same-source occurrence on reload, rejects hidden time and navigation-only completion. Its bounded cross-tab lease and video-only explicit replay are not complete manga reread semantics. Do not infer an explicit reread from a backward page turn. Translation-release UUIDs must remain distinct local evidence; canonical series/unit reconciliation requires a separate, explicit mapping and must never automatically advance a provider based on an inferred chapter. No provider contract changes here.
+
+## Research and remaining implementation
+
+- MAL-Sync exposes configurable manga completion percentage and fallback settings ([source strings](https://github.com/MALSync/MALSync/blob/master/assets/_locales/en/messages.json)); do not import a permissive fallback into OmniScrobbler.
+- [MangaDex API documentation](https://gitlab.com/mangadex-pub/mangadex-api-docs) distinguishes release metadata and relations; chapter UUID is not a canonical work identifier.
+- [SyncDex](https://github.com/Glagan/SyncDex) documents next-chapter/follow-list/history integration. This is a useful UX benchmark, not proof of current compatibility.
+
+Remaining: paged and long-strip native acceptance, multi-tab release versus canonical-unit arbitration, explicit local reread control, release/group/language mapping, no duplicate provider progress updates, focused live fixtures, and delayed/stale SPA metadata tests. Existing dwell, provider permissions and queue safety remain unchanged.
+
+## Verification
+
+New pure and simulated-runtime regressions exercise production connector methods, not inserted ledger events. They are not live site acceptance. CI, browser fixture journeys and real-site native testing must certify this branch before any merge.

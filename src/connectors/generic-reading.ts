@@ -186,14 +186,35 @@ export function readerViewportProgress(
   };
 }
 
-export function currentReaderProgress(): { progress: number; visible: boolean } {
-  const reader = document.querySelector<HTMLElement>(
-    '#reader, #chapter-content, .reading-content, .reader-content, .chapter-content, #chapter[data-chapter], [data-reader-content], #comic, #_imageList',
-  );
+export function currentReaderProgress(
+  selector = '#reader, #chapter-content, .reading-content, .reader-content, .chapter-content, #chapter[data-chapter], [data-reader-content], #comic, #_imageList',
+): { progress: number; visible: boolean } {
+  const reader = document.querySelector<HTMLElement>(selector);
   if (!reader) return { progress: 0, visible: false };
   const style = getComputedStyle(reader);
   const scroll = /^(auto|scroll)$/.test(style.overflowY) ? reader : undefined;
   return readerViewportProgress(reader.getBoundingClientRect(), window.innerHeight, scroll);
+}
+
+/** Require a decoded, visible panel; lazy URLs and broken images are not reading evidence. */
+export function hasVisibleLoadedPanel(selector: string): boolean {
+  for (const image of document.querySelectorAll<HTMLImageElement>(selector)) {
+    if (!image.complete || image.naturalWidth <= 0 || image.naturalHeight <= 0) continue;
+    const rect = image.getBoundingClientRect();
+    if (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.bottom > 0 &&
+      rect.top < window.innerHeight &&
+      rect.right > 0 &&
+      rect.left < window.innerWidth
+    ) {
+      const style = getComputedStyle(image);
+      if (style.visibility === 'visible' && style.display !== 'none' && style.opacity !== '0')
+        return true;
+    }
+  }
+  return false;
 }
 
 export const genericReading: Connector = {

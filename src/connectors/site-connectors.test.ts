@@ -171,6 +171,10 @@ describe('mangadex connector', () => {
   it.each([
     ['Oneshot', 'Haru no Umebi - Oneshot', undefined],
     ['Special', 'Haru no Umebi - Special', undefined],
+    ['Ch. 0', 'Haru no Umebi - Chapter 0', 0],
+    ['Ch. 12.5', 'Haru no Umebi - Chapter 12.5', 12.5],
+    ['Ch. 12.5a', 'Haru no Umebi - Ch. 12.5a', undefined],
+    ['Ch. 12.5.2', 'Haru no Umebi - Ch. 12.5.2', undefined],
     ['Vol. 4, Ch. 35', 'Haru no Umebi - Chapter 35', 35],
   ] as const)(
     'reads a real reader with %s and stable page-independent identity',
@@ -202,6 +206,8 @@ describe('mangadex connector', () => {
     document.querySelector('img')!.setAttribute('src', '');
     expect(readMangaDexState(doc, chapterUrl, 1000, 0)).toBeNull();
     document.querySelector('img')!.setAttribute('src', 'page.png');
+    document.querySelector('.reader--meta.page')!.textContent = 'Pg. loading';
+    expect(readMangaDexState(doc, chapterUrl, 1000, 1)).toBeNull();
     document.querySelector('.reader--meta.page')!.textContent = 'Pg. 1 / 999999999999999999999';
     expect(readMangaDexState(doc, chapterUrl, 1000, 0)).toBeNull();
   });
@@ -255,6 +261,23 @@ describe('webtoons connector', () => {
     );
     expect(readWebtoonsState(document as unknown as DocumentLike, url, 1000, 1)).toBeNull();
   });
+
+  it.each(['src=""', 'data-url=""', 'src=" " data-url=" "'])(
+    'rejects an empty Webtoons panel (%s)',
+    (attributes) => {
+      const { document } = parseHTML(
+        `<title>Episode 3</title><div id="_imageList"><img ${attributes}></div>`,
+      );
+      expect(
+        readWebtoonsState(
+          document as unknown as DocumentLike,
+          'https://www.webtoons.com/en/fantasy/series/ep-3/viewer',
+          1000,
+          1,
+        ),
+      ).toBeNull();
+    },
+  );
 
   it('rejects an episode listing even if it has images', () => {
     const { doc } = loadFixture('webtoons-chapter.html');

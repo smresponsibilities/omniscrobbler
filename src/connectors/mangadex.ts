@@ -1,5 +1,5 @@
 import type { Connector, MediaState } from '../types';
-import { scrollDepth, type DocumentLike, type ScrollingDocumentLike } from './generic-reading';
+import { hasVisibleLoadedPanel, type DocumentLike } from './generic-reading';
 
 export const mangadex: Connector = {
   id: 'mangadex',
@@ -7,12 +7,11 @@ export const mangadex: Connector = {
   matches: ['*://mangadex.org/*'],
   read() {
     const doc = document as unknown as DocumentLike;
-    return readMangaDexState(
-      doc,
-      location.href,
-      Date.now(),
-      scrollDepth(document as unknown as ScrollingDocumentLike),
-    );
+    // Without a verified page counter, the visible document can be only one of many pages.
+    // Do not use document scroll depth as chapter completion evidence.
+    const state = readMangaDexState(doc, location.href, Date.now());
+    const visible = hasVisibleLoadedPanel('.md--reader-pages .md--page img[src]');
+    return state ? { ...state, paused: !visible } : null;
   },
 };
 
@@ -39,7 +38,7 @@ export function readMangaDexState(
     ?.textContent?.trim();
   const image = doc.querySelector('.md--reader-pages .md--page img[src]');
   if (!series || !position || !image?.getAttribute('src')?.trim()) return null;
-  const chapter = /\bch(?:apter)?\.?\s*(\d+(?:\.\d+)?)/i.exec(position);
+  const chapter = /\bch(?:apter)?\.?\s*(\d+(?:\.\d+)?)(?![\w.])/i.exec(position);
   const number = chapter ? Number(chapter[1]) : undefined;
   if (number !== undefined && (!Number.isFinite(number) || number > Number.MAX_SAFE_INTEGER))
     return null;
@@ -47,6 +46,7 @@ export function readMangaDexState(
   // Paged mode may fit entirely in the viewport even on the first page.
   const pageText = doc.querySelector('.md--reader-header .reader--meta.page')?.textContent ?? '';
   const pages = /(?:Pg\.?|Page)\s*(\d+)\s*\/\s*(\d+)/i.exec(pageText);
+  if (pageText.trim() && !pages) return null;
   if (pages) {
     const current = Number(pages[1]);
     const total = Number(pages[2]);
