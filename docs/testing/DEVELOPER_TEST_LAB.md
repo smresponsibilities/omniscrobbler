@@ -96,3 +96,9 @@ Playwright extension reference: https://playwright.dev/docs/chrome-extensions
 ### Separate provider fixture builds
 
 The full browser workflow now creates a disposable Git worktree named omni-fixture in runner temporary storage. The exact same previously reviewed loopback substitutions are applied by tests/browser/patch-fixture-transport.py; it refuses a normal or dirty checkout. Both browser harnesses execute inside the fixture worktree. The ordinary production checkout and its build remain untouched, with an always-run clean-source assertion. No fixture extension package is uploaded or released. Both builds continue to use the frozen dependency lock.
+
+### Real Linux player capture in hosted CI
+
+The Ubuntu acceptance job additionally installs mpv, mpv-mpris, playerctl, D-Bus and FFmpeg from Ubuntu packages. A separate D-Bus session contains only the disposable player, which plays a generated tagged audio file. The unchanged native recorder must capture actual MPRIS data before pause, during pause, and after seek/resume; the script verifies bounds, metadata, monotonic timestamps and the minimal schema. The resulting real JSONL is fed into the production Chromium Journal UI; duplicate import is disabled and no events, queue jobs or receipts are created. Fixture evidence is uploaded, not personal media history. This is real Linux IPC and media playback, not a mock playerctl executable; it does not certify all Linux players, desktop suspend/recovery, Windows WinRT or macOS capture.
+
+References: https://specifications.freedesktop.org/mpris/latest/Player_Interface.html and https://packages.ubuntu.com/noble/mpv-mpris.

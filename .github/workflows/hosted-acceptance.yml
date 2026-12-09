@@ -59,6 +59,17 @@ jobs:
         run: |
           export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
           pnpm lab browser chrome --suite manga-spa --expected "$(git rev-parse HEAD)"
+      - name: Real Linux media capture and Journal import
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mpv mpv-mpris playerctl dbus ffmpeg
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/linux-mpris"
+          dbus-run-session -- bash tests/browser/native-mpris-ci.sh "$evidence"
+          export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
+          E2_JOURNEY=native-import E2_NATIVE_OBSERVATIONS="$evidence/observations.jsonl" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/chrome.json" \
+            E2_EVIDENCE_DIR="$evidence" node tests/browser/e2-chromium.cjs
       - name: Confirm source and builds unchanged
         if: always()
         run: |

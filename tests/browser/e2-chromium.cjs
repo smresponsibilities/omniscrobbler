@@ -1611,13 +1611,56 @@ async function main() {
     if (!profile) await fs.rm(dir, { recursive: true, force: true });
   }
 }
+async function nativeImportJourney() {
+  if (!process.env.E2_NATIVE_OBSERVATIONS || !process.env.E2_EVIDENCE_DIR)
+    throw new Error('Native import requires a fixture observation file and evidence directory.');
+  const file = path.resolve(process.env.E2_NATIVE_OBSERVATIONS);
+  const rows = (await fs.readFile(file, 'utf8')).trim().split(/\r?\n/).map(JSON.parse);
+  assert(rows.length > 0);
+  assert(rows.every((row) => row.source === 'mpris' && row.title === 'Omni fixture track'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'e4-native-import-'));
+  let app;
+  try {
+    app = await start(dir);
+    const page = await app.ctx.newPage();
+    await page.goto(app.url + '/options.html#journal');
+    await verifyServedBuild(page);
+    await page.getByText('Native media observations · Windows / Linux pilot').click();
+    const input = page.getByLabel('Native media JSONL file');
+    await input.setInputFiles(file);
+    await page
+      .getByText(rows.length + ' new of ' + rows.length + ' observations', { exact: true })
+      .waitFor({ timeout });
+    await page.getByRole('button', { name: 'Import native observations' }).click();
+    await page
+      .getByText(rows.length + ' observations imported.', { exact: true })
+      .waitFor({ timeout });
+    await input.setInputFiles(file);
+    await page.getByText('0 new of ' + rows.length + ' observations', { exact: true }).waitFor();
+    assert(await page.getByRole('button', { name: 'Import native observations' }).isDisabled());
+    const state = await snapshot(page);
+    assert.equal(state.events.length, 0);
+    assert.equal(state.queue.length, 0);
+    assert.equal(state.receipts.length, 0);
+    await page.screenshot({
+      path: path.join(process.env.E2_EVIDENCE_DIR, 'native-import.png'),
+      fullPage: true,
+    });
+    console.log('PASS real MPRIS observation file import, duplicate preview, no delivery');
+  } finally {
+    if (app) await app.ctx.close().catch(() => {});
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function run() {
   const journey = process.env.E2_JOURNEY ?? 'all';
   if (journey === 'all') return main();
-  if (journey !== 'manga-spa') throw new Error('Unknown Chromium journey: ' + journey);
   if (profile) throw new Error('Focused journeys require a fresh disposable profile.');
-  await readerSpaJourney();
-  console.log('PASS focused Chromium journey: manga-spa');
+  if (journey === 'manga-spa') await readerSpaJourney();
+  else if (journey === 'native-import') await nativeImportJourney();
+  else throw new Error('Unknown Chromium journey: ' + journey);
+  console.log('PASS focused Chromium journey: ' + journey);
 }
 
 run().catch((error) => {
