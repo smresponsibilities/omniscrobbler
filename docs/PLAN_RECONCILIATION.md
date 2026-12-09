@@ -119,3 +119,7 @@ MangaDex chapter discovery: explicit work/language subscriptions, bounded public
 ListenBrainz now has explicit per-observed-listen submission, transient credentials and durable outcome receipts. Last.fm also has a separate explicit submission pilot. Automatic music delivery and actual account acceptance remain open.
 
 Follow-up pilots now cover custom readers, MangaDex chapter watches, Vimeo learning, transient live YouTube playlist discovery, explicit ListenBrainz/Last.fm submissions and Playnite 10 event-file capture/import. They are bounded implementations, pending exact-head CI and real-provider/Windows certification; automatic music delivery, persistent API-derived course discovery and general native integration remain open.
+
+## Checkpoint 38333d97
+
+All four workflows passed at `38333d97`: 2,103 tests in 129 files, zero Svelte errors/warnings, both real-browser fixture suites, release audit and Trakt probe. `fa5ec388` applies the exact formatter output and restores permanent CI. This is fixture evidence, not live-site/account/Windows certification. The implemented custom reader, chapter-watch, provider-mapping and R2/R4 pilots supersede the earlier missing-feature rows above. Remaining gaps: automatic durable music delivery, persistent compliant playlist discovery, general native desktop integration, R3 category pilots, canonical work/edition mapping and provider Now Playing/ratings. Import storage usage and single-source previewed date retention are prepared; verified ledger retention is deliberately separate.

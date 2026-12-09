@@ -131,3 +131,7 @@ Remaining: automatic music delivery with persistent account consent and reconcil
 compliant durable live playlist import, general native capture and Playnite 11, other manga
 sources, chapter OS notifications, plus all earlier manual release gates. No new store claim
 until exact-head CI and real-service evidence are reviewed.
+
+## R2/R4 and import retention follow-up
+
+All four diagnostic workflows passed at `38333d97` (2,103 tests). Permanent CI restored at `fa5ec388`. Test actual YouTube Music metadata, signed Last.fm and ListenBrainz submissions with disposable accounts, Vimeo learning diversion, transient playlist preview, MangaDex watches, and Playnite 10 native script separately. For import retention, preview a cutoff, import another row in a second options page, confirm stale deletion is refused; then refresh and verify only older dated imported rows are removed. Verified history, queue and all delivery receipts must be unchanged.

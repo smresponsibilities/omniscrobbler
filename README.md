@@ -171,3 +171,5 @@ Explicit Last.fm delivery uses the user's registered API application key and sec
 Optional live YouTube playlist preview sends the public playlist ID and user-provided transient API key to the official YouTube Data API. Returned IDs/titles are view-only, cleared on leaving or after 15 minutes, and not stored in courses or exports. No background refresh or hidden API calls.
 
 Optional Playnite 10 native session pilot uses a separately installed, explicitly enabled local script extension. It records game UUID/title, SDK-reported session duration and stop timestamp in a local file. The browser imports only a user-selected file with preview and deduplication. No native messaging, background filesystem access or automatic upload.
+
+Preferences includes approximate per-import storage usage and explicit UTC-date retention previews. Deletion is limited to a single imported activity store; stale previews are rejected and verified history, queue and receipts are not changed.
