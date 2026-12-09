@@ -9,7 +9,12 @@ import {
   validateListenBrainz,
   type ListenReceipt,
 } from './listenbrainz-delivery';
-import { LASTFM_ORIGIN, listLastfmReceipts, sendLastfm, type LastfmSession } from './lastfm-delivery';
+import {
+  LASTFM_ORIGIN,
+  listLastfmReceipts,
+  sendLastfm,
+  type LastfmSession,
+} from './lastfm-delivery';
 import type { ObservedListen } from './music-observation';
 
 export type MusicProvider = 'listenbrainz' | 'lastfm';
