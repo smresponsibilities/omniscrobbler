@@ -1,4 +1,5 @@
 import type { Connector, MediaState } from '../types';
+import { sourceMediaKey } from '../core/media-identity';
 import { hasVisibleLoadedPanel, type DocumentLike } from './generic-reading';
 
 export const mangadex: Connector = {
@@ -28,7 +29,11 @@ export function readMangaDexState(
     return null;
   }
   // Own the whole origin so a series page cannot fall back to generic reading.
-  if (!/^\/chapter\/[^/]+(?:\/|$)/.test(page.pathname)) return null;
+  if (
+    page.hostname !== 'mangadex.org' ||
+    !sourceMediaKey({ connectorId: 'mangadex', kind: 'manga', url })
+  )
+    return null;
 
   // Both captured reader DOMs contain a real series link, chapter metadata and page images.
   // A title or a chapter-shaped URL alone is not evidence of readable content.

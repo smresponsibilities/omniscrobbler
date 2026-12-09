@@ -60,7 +60,7 @@ function loadFixture(name: string) {
 describe('site connector pickConnector', () => {
   it('matches mangadex URLs', () => {
     const picked = pickConnector(
-      'https://mangadex.org/chapter/12.5/',
+      'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/',
       loadFixture('mangadex-chapter.html').doc,
       connectors,
     );
@@ -152,6 +152,17 @@ describe('mangadex connector', () => {
     expect(readMangaDexState(doc, url, 1000, 1)).toBeNull();
   });
 
+  it.each([
+    'https://mangadex.org/chapter/12.5/',
+    'https://mangadex.org/chapter/------------------------------------',
+    'https://mangadex.org.invalid/chapter/12345678-1234-1234-1234-123456789abc',
+    'https://user:pass@mangadex.org/chapter/12345678-1234-1234-1234-123456789abc',
+    'ftp://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc',
+  ])('does not capture valid-looking reader DOM at an invalid release URL (%s)', (url) => {
+    const { doc } = loadFixture('mangadex-chapter.html');
+    expect(readMangaDexState(doc, url, 1000, 1)).toBeNull();
+  });
+
   it('ignores a site-name-only loading shell', () => {
     const { document } = parseHTML(
       '<html><head><title>MangaDex</title><meta property="og:title" content="MangaDex"></head><body></body></html>',
@@ -235,7 +246,7 @@ describe('mangadex connector', () => {
 
   it('reads chapter from reader metadata and overrides kind to manga', () => {
     const { doc } = loadFixture('mangadex-chapter.html');
-    const state = readMangaDexState(doc, 'https://mangadex.org/chapter/12.5/', 1000);
+    const state = readMangaDexState(doc, 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/', 1000);
     expect(state).toMatchObject({
       connectorId: 'mangadex',
       kind: 'manga',
@@ -248,7 +259,7 @@ describe('mangadex connector', () => {
   describe('reading connectors attach nothing beyond MediaState', () => {
     it('mangadex adds no undeclared properties', () => {
       const { doc } = loadFixture('mangadex-chapter.html');
-      const state = readMangaDexState(doc, 'https://mangadex.org/chapter/12.5/', 1000);
+      const state = readMangaDexState(doc, 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/', 1000);
       expect(undeclaredKeys(state)).toEqual([]);
     });
 
@@ -364,7 +375,7 @@ describe('webtoons connector', () => {
   it('passes measured scroll depth through for all manga reading connectors', () => {
     const md = readMangaDexState(
       loadFixture('mangadex-chapter.html').doc,
-      'https://mangadex.org/chapter/12.5/',
+      'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/',
       1000,
       0.92,
     );
