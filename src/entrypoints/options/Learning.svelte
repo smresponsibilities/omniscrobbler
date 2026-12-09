@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import PlaylistPreview from './PlaylistPreview.svelte';
 import { playlistLinks } from '../../core/playlist-import';
 import {
   addCourse,
@@ -149,6 +150,8 @@ function download() {
   {#if error}<p role="alert">{error}</p>{/if}
   {#if note}<p role="status">{note}</p>{/if}
 </section>
+
+<PlaylistPreview />
 
 {#if course}
   <section class="card stack">
