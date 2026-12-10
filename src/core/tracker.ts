@@ -199,6 +199,13 @@ export async function trackHeartbeat(
     }
     if (previous && state.capturedAt < previous.lastSeenAt) return;
     let replayedOccurrence: string | undefined;
+    let localReread = false;
+    if (previous?.rereadRequestedAt !== undefined && sameIdentity(previous, state)) {
+      if (state.capturedAt <= previous.rereadRequestedAt || state.paused) return;
+      localReread = true;
+      replayedOccurrence = previous.occurrenceId;
+      previous = undefined;
+    }
     // Only an explicit replay of completed video can reset its observed coverage.
     if (
       previous &&
@@ -238,6 +245,7 @@ export async function trackHeartbeat(
     if (next.session) {
       next.session.occurrenceId = occurrenceId;
       next.session.tabId = tabId;
+      if (localReread) next.session.localReread = true;
     }
     if (usesLedger()) {
       const started =
@@ -250,7 +258,7 @@ export async function trackHeartbeat(
             }
           : undefined;
       const event = next.event
-        ? { ...next.event, id: occurrenceId, resolutionPending: true }
+        ? { ...next.event, id: occurrenceId, resolutionPending: !next.event.localReread }
         : started;
       // Refresh incomplete local history without announcing a new capture or enqueuing it.
       const checkpoint =
@@ -269,11 +277,11 @@ export async function trackHeartbeat(
         if (JSON.stringify(current) !== JSON.stringify(originalSessions)) return null;
         return { sessions, event, checkpoint };
       });
-      if (committed && event) result = event;
+      if (committed && event) result = (await ledger.getEvent(event.id)) ?? null;
       return;
     }
     if (next.event) {
-      const event = { ...next.event, id: occurrenceId, resolutionPending: true };
+      const event = { ...next.event, id: occurrenceId, resolutionPending: !next.event.localReread };
       // Reserve the ID on the previous session before writing history. A failed history
       // write leaves the prior session retryable, including its observed coverage.
       if (previous) {
@@ -292,6 +300,48 @@ export async function trackHeartbeat(
     await set('sessions', sessions);
   });
   return result;
+}
+
+/** Explicit local reread of a completed stable-source chapter in the active tab. */
+export async function requestLocalReread(
+  tabId: number,
+  url: string,
+  occurrenceId: string,
+  canCapture: () => Promise<boolean>,
+): Promise<boolean> {
+  await migrateSessions();
+  let accepted = false;
+  await withStorageLock('sessions', async () => {
+    if (!(await canCapture())) return;
+    const now = Date.now();
+    const transition = (current: Record<string, TrackerSession>) => {
+      const selected = selectSession(current, tabId, url);
+      if (!selected) return null;
+      const [key, prior] = selected;
+      if (
+        prior.kind !== 'manga' ||
+        !sourceMediaKey(prior) ||
+        !prior.scrobbled ||
+        prior.cancelled ||
+        prior.occurrenceId !== occurrenceId ||
+        prior.rereadRequestedAt !== undefined ||
+        now - prior.lastSeenAt > 60_000
+      )
+        return null;
+      return {
+        sessions: { ...current, [key]: { ...prior, rereadRequestedAt: now } },
+      };
+    };
+    if (usesLedger()) {
+      accepted = await (await applicationLedger()).changeSessions(transition);
+      return;
+    }
+    const next = transition((await get('sessions')) ?? {});
+    if (!next) return;
+    await set('sessions', next.sessions);
+    accepted = true;
+  });
+  return accepted;
 }
 
 /**
@@ -562,6 +612,7 @@ function makeEvent(session: TrackerSession, state: MediaState): ScrobbleEvent {
   return {
     // The durable capture path assigns the reserved UUIDv7; step stays pure.
     id: '',
+    ...(session.localReread ? { localReread: true } : {}),
     state,
     status: 'pending',
     attempts: 0,

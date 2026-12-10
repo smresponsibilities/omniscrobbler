@@ -28,6 +28,7 @@ const MEDIA_STATE_KEYS = [
   'episode',
   'chapter',
   'volume',
+  'mangaSeriesId',
   'year',
   'position',
   'duration',
@@ -60,7 +61,7 @@ function loadFixture(name: string) {
 describe('site connector pickConnector', () => {
   it('matches mangadex URLs', () => {
     const picked = pickConnector(
-      'https://mangadex.org/chapter/12.5/',
+      'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/',
       loadFixture('mangadex-chapter.html').doc,
       connectors,
     );
@@ -152,6 +153,17 @@ describe('mangadex connector', () => {
     expect(readMangaDexState(doc, url, 1000, 1)).toBeNull();
   });
 
+  it.each([
+    'https://mangadex.org/chapter/12.5/',
+    'https://mangadex.org/chapter/------------------------------------',
+    'https://mangadex.org.invalid/chapter/12345678-1234-1234-1234-123456789abc',
+    'https://user:pass@mangadex.org/chapter/12345678-1234-1234-1234-123456789abc',
+    'ftp://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc',
+  ])('does not capture valid-looking reader DOM at an invalid release URL (%s)', (url) => {
+    const { doc } = loadFixture('mangadex-chapter.html');
+    expect(readMangaDexState(doc, url, 1000, 1)).toBeNull();
+  });
+
   it('ignores a site-name-only loading shell', () => {
     const { document } = parseHTML(
       '<html><head><title>MangaDex</title><meta property="og:title" content="MangaDex"></head><body></body></html>',
@@ -171,6 +183,12 @@ describe('mangadex connector', () => {
   it.each([
     ['Oneshot', 'Haru no Umebi - Oneshot', undefined],
     ['Special', 'Haru no Umebi - Special', undefined],
+    ['Ch. 0', 'Haru no Umebi - Chapter 0', 0],
+    ['Ch. 12.5', 'Haru no Umebi - Chapter 12.5', 12.5],
+    ['Ch. 12.5a', 'Haru no Umebi - Ch. 12.5a', undefined],
+    ['Ch. 12.5.2', 'Haru no Umebi - Ch. 12.5.2', undefined],
+    ['Ch. 12-13', 'Haru no Umebi - Ch. 12-13', undefined],
+    ['Ch. 12.5 / 13', 'Haru no Umebi - Ch. 12.5 / 13', undefined],
     ['Vol. 4, Ch. 35', 'Haru no Umebi - Chapter 35', 35],
   ] as const)(
     'reads a real reader with %s and stable page-independent identity',
@@ -202,8 +220,41 @@ describe('mangadex connector', () => {
     document.querySelector('img')!.setAttribute('src', '');
     expect(readMangaDexState(doc, chapterUrl, 1000, 0)).toBeNull();
     document.querySelector('img')!.setAttribute('src', 'page.png');
+    document.querySelector('.reader--meta.page')!.textContent = 'Pg. loading';
+    expect(readMangaDexState(doc, chapterUrl, 1000, 1)).toBeNull();
     document.querySelector('.reader--meta.page')!.textContent = 'Pg. 1 / 999999999999999999999';
     expect(readMangaDexState(doc, chapterUrl, 1000, 0)).toBeNull();
+  });
+
+  it.each([
+    'Pg. 1 / 2.5',
+    'Pg. 1 / 2x',
+    'Pg. 1 / 2 / 3',
+    'loading Pg. 1 / 2',
+    'Pg. 1 / 2 pending',
+    'Pg. 0 / 2',
+    'Pg. 3 / 2',
+  ])('rejects a malformed or impossible counter (%s)', (counter) => {
+    const { document } = parseHTML(
+      '<div class="md--reader-header"><a class="reader--header-manga">Example</a><div class="reader--meta chapter">Ch. 1</div><div class="reader--meta page"></div></div><div class="md--reader-pages"><div class="md--page"><img src="page.png"></div></div>',
+    );
+    document.querySelector('.reader--meta.page')!.textContent = counter;
+    expect(readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 1)).toBeNull();
+  });
+
+  it('extracts only a valid same-origin series UUID and explicit volume from reader metadata', () => {
+    const id = '7f9915f2-3c98-4eb6-ac6f-f0bb489c8cb7';
+    const { document } = parseHTML(
+      `<div class="md--reader-header"><a class="reader--header-manga" href="/title/${id}/series">Example</a><div class="reader--meta chapter">Vol. 4, Ch. 12.5</div></div><div class="md--reader-pages"><div class="md--page"><img src="page.png"></div></div>`,
+    );
+    const doc = document as unknown as DocumentLike;
+    expect(readMangaDexState(doc, chapterUrl, 1000, 1)).toMatchObject({
+      mangaSeriesId: id,
+      volume: 4,
+      chapter: 12.5,
+    });
+    document.querySelector('a')!.setAttribute('href', 'https://example.invalid/title/' + id);
+    expect(readMangaDexState(doc, chapterUrl, 1000, 1)?.mangaSeriesId).toBeUndefined();
   });
 
   it('rejects chapter-looking titles without reader images', () => {
@@ -213,7 +264,11 @@ describe('mangadex connector', () => {
 
   it('reads chapter from reader metadata and overrides kind to manga', () => {
     const { doc } = loadFixture('mangadex-chapter.html');
-    const state = readMangaDexState(doc, 'https://mangadex.org/chapter/12.5/', 1000);
+    const state = readMangaDexState(
+      doc,
+      'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/',
+      1000,
+    );
     expect(state).toMatchObject({
       connectorId: 'mangadex',
       kind: 'manga',
@@ -226,7 +281,11 @@ describe('mangadex connector', () => {
   describe('reading connectors attach nothing beyond MediaState', () => {
     it('mangadex adds no undeclared properties', () => {
       const { doc } = loadFixture('mangadex-chapter.html');
-      const state = readMangaDexState(doc, 'https://mangadex.org/chapter/12.5/', 1000);
+      const state = readMangaDexState(
+        doc,
+        'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/',
+        1000,
+      );
       expect(undeclaredKeys(state)).toEqual([]);
     });
 
@@ -256,6 +315,23 @@ describe('webtoons connector', () => {
     expect(readWebtoonsState(document as unknown as DocumentLike, url, 1000, 1)).toBeNull();
   });
 
+  it.each(['src=""', 'data-url=""', 'src=" " data-url=" "'])(
+    'rejects an empty Webtoons panel (%s)',
+    (attributes) => {
+      const { document } = parseHTML(
+        `<title>Episode 3</title><div id="_imageList"><img ${attributes}></div>`,
+      );
+      expect(
+        readWebtoonsState(
+          document as unknown as DocumentLike,
+          'https://www.webtoons.com/en/fantasy/series/ep-3/viewer',
+          1000,
+          1,
+        ),
+      ).toBeNull();
+    },
+  );
+
   it('rejects an episode listing even if it has images', () => {
     const { doc } = loadFixture('webtoons-chapter.html');
     expect(
@@ -268,6 +344,38 @@ describe('webtoons connector', () => {
     expect(
       readWebtoonsState(doc, 'https://www.webtoons.com/en/fantasy/2024/ep-12/viewer', 1000),
     ).toMatchObject({ chapter: 12 });
+  });
+
+  it.each([
+    'title_no=1&episode_no=2&episode_no=3',
+    'title_no=1&title_no=1&episode_no=2',
+    'title_no=0&episode_no=2',
+    'title_no=1&episode_no=0',
+    'title_no=1&episode_no=',
+    'title_no=1&episode_no=2.5',
+    'title_no=1&episode_no=2e1',
+    'title_no=1&episode_no=100000000000000000000',
+  ])('rejects ambiguous or invalid explicit IDs (%s)', (query) => {
+    const { doc } = loadFixture('webtoons-chapter.html');
+    const url = 'https://www.webtoons.com/en/fantasy/series/ep-2/viewer?' + query;
+    expect(readWebtoonsState(doc, url, 1000, 1)).toBeNull();
+  });
+
+  it.each([
+    'https://webtoons.com.invalid/viewer',
+    'https://unrelated.webtoons.com/viewer',
+    'ftp://www.webtoons.com/viewer',
+    'https://user:pass@www.webtoons.com/viewer',
+  ])('rejects reader DOM at an unsupported origin (%s)', (url) => {
+    const { doc } = loadFixture('webtoons-chapter.html');
+    expect(readWebtoonsState(doc, url + '?title_no=1&episode_no=2', 1000, 1)).toBeNull();
+  });
+
+  it('accepts unambiguous leading-zero ID aliases', () => {
+    const { doc } = loadFixture('webtoons-chapter.html');
+    const url =
+      'https://www.webtoons.com/en/fantasy/series/ep-2/viewer?title_no=001&episode_no=002';
+    expect(readWebtoonsState(doc, url, 1000, 0.5)).toMatchObject({ chapter: 2, progress: 0.5 });
   });
 
   it('declares the real viewer patterns, including www and m subdomains', () => {
@@ -303,7 +411,7 @@ describe('webtoons connector', () => {
   it('passes measured scroll depth through for all manga reading connectors', () => {
     const md = readMangaDexState(
       loadFixture('mangadex-chapter.html').doc,
-      'https://mangadex.org/chapter/12.5/',
+      'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/',
       1000,
       0.92,
     );

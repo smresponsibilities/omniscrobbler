@@ -42,6 +42,63 @@ afterEach(() => {
   db.close();
 });
 
+describe('canonical manga release completion', () => {
+  it('atomically retains alternate release evidence without creating a second resolution request', async () => {
+    await ledger.migrate(async () => ({}));
+    const manga = (id: string, release: string, volume?: number): ScrobbleEvent => {
+      const base = row(id, { resolutionPending: true });
+      return {
+        ...base,
+        state: {
+          ...base.state,
+          connectorId: 'mangadex',
+          kind: 'manga',
+          url: 'https://mangadex.org/chapter/' + release,
+          mangaSeriesId: '7f9915f2-3c98-4eb6-ac6f-f0bb489c8cb7',
+          chapter: 12.5,
+          volume,
+        },
+      };
+    };
+    const first = manga('first', '12345678-1234-1234-1234-123456789abc', 4);
+    const second = manga('second', '22345678-1234-1234-1234-123456789abc', 4);
+    const otherVolume = manga('other', '32345678-1234-1234-1234-123456789abc', 5);
+    const unknown = manga('unknown', '42345678-1234-1234-1234-123456789abc');
+    const complete = (event: ScrobbleEvent) =>
+      ledger.changeSessions((sessions) => ({ sessions, event }));
+    expect(await complete(first)).toBe(true);
+    db.close();
+    expect(await complete(second)).toBe(true);
+    expect(await ledger.getEvent(first.id)).toEqual(first);
+    expect(await ledger.getEvent(second.id)).toMatchObject({
+      alternateRelease: true,
+      resolutionPending: false,
+      state: second.state,
+    });
+    expect(await complete(otherVolume)).toBe(true);
+    expect(await complete(unknown)).toBe(true);
+    expect((await ledger.getEvent(otherVolume.id))?.resolutionPending).toBe(true);
+    expect(await ledger.getEvent(unknown.id)).toMatchObject({
+      status: 'needs-confirmation',
+      resolutionPending: false,
+      state: unknown.state,
+    });
+    expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+    await ledger.clear();
+    expect(await complete(second)).toBe(true);
+    expect((await ledger.getEvent(second.id))?.resolutionPending).toBe(true);
+    const afterClear = manga('unknown-first', '52345678-1234-1234-1234-123456789abc');
+    await ledger.clear();
+    expect(await complete(afterClear)).toBe(true);
+    expect(await complete(first)).toBe(true);
+    expect(await ledger.getEvent(first.id)).toMatchObject({
+      status: 'needs-confirmation',
+      resolutionPending: false,
+    });
+    expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+  });
+});
+
 describe('CS-098 foundation', () => {
   it('keeps frozen destination numbering in durable history without rewriting raw evidence', async () => {
     const base = row('mapped');
