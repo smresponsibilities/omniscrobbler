@@ -53,10 +53,10 @@ test('HTTP errors are redacted and not retried', async () => {
 
 test('malformed, GraphQL errors and thrown failures never pass or expose content', async () => {
   for (const body of [{}, { data: { Viewer: { id: 1 } }, errors: [{ message: 'private' }] }]) {
-    assert.deepEqual(
-      await probe('anilist', env, async () => Response.json(body)),
-      { name: 'anilist', status: 'FAIL' },
-    );
+    assert.deepEqual(await probe('anilist', env, async () => Response.json(body)), {
+      name: 'anilist',
+      status: 'FAIL',
+    });
   }
   assert.deepEqual(
     await probe('trakt', env, async () => {
