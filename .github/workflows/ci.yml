@@ -35,6 +35,12 @@ jobs:
       - run: node --test scripts/ci-certification.test.mjs
       - run: pnpm check
       - run: pnpm test
+      - name: Repeat queue and synchronization fault contracts
+        run: |
+          for seed in 104729 130363; do
+            echo "Fault contract seed: $seed"
+            pnpm exec vitest run --sequence.shuffle --sequence.seed="$seed" src/core/queue-reliability.test.ts src/core/e2ee/e2ee-sync.test.ts src/core/e2ee/history-sync.test.ts src/core/sync/reconcile-scheduler.test.ts src/backends/destination-conformance.test.ts
+          done
       - run: pnpm test:lab
       - run: node --test scripts/live-provider-readiness.test.mjs
       - name: Verify reviewed UI control inventory

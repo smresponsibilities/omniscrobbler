@@ -170,6 +170,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   ].join('\n');
   console.log(summary);
   if (GITHUB_STEP_SUMMARY) appendFileSync(GITHUB_STEP_SUMMARY, summary + '\n');
-  if (report.status === 'FAIL' || (process.argv.includes('--require-pass') && report.status !== 'PASS'))
+  if (
+    report.status === 'FAIL' ||
+    (process.argv.includes('--require-pass') && report.status !== 'PASS')
+  )
     process.exitCode = 1;
 }

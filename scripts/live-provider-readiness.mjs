@@ -61,8 +61,7 @@ export async function anilistDenied(send = fetch) {
     const body = await response.json();
     return {
       name,
-      status:
-        body?.errors?.length && body?.data?.Viewer == null ? 'PASS' : 'FAIL',
+      status: body?.errors?.length && body?.data?.Viewer == null ? 'PASS' : 'FAIL',
     };
   } catch {
     return { name, status: 'FAIL' };

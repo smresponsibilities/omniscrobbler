@@ -244,3 +244,28 @@ describe('CS-107 BYO transport boundary', () => {
     expect(JSON.stringify(fetch.mock.calls[0]?.[1]?.body)).not.toContain('fixture-secret');
   });
 });
+
+describe('CS-107 deterministic high-volume merge', () => {
+  it('converges across 256 operations, repeated deliveries and seeded arrival orders', () => {
+    const a = api();
+    const operations = Array.from({ length: 256 }, (_, index) =>
+      operation({
+        id: 'device-a:' + (index + 1),
+        key: 'event-' + index,
+        clock: { wall: index + 100, logical: 0, device: 'device-a' },
+      }),
+    );
+    const baseline = a.merge(operations);
+    expect(baseline.operations).toHaveLength(256);
+    for (const seed of [104729, 130363]) {
+      let state = seed;
+      const shuffled = [...operations, ...operations.slice(0, 64)];
+      for (let index = shuffled.length - 1; index > 0; index--) {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        const other = state % (index + 1);
+        [shuffled[index]!, shuffled[other]!] = [shuffled[other]!, shuffled[index]!];
+      }
+      expect(a.merge(shuffled)).toEqual(baseline);
+    }
+  });
+});
