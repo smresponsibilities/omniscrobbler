@@ -54,3 +54,7 @@ or artists are rejected before writing (the importer also rejects them). Empty J
 and now gives a visible import error. These are source-level boundary fixes; they do not establish
 real WinRT reacquisition. For a measured test use the same player ID, a fresh output path and a
 three-minute recording, with a second operator or manual actions on the same quiet machine.
+
+## Hosted Windows acceptance
+
+The Windows hosted gate now runs `tests/browser/native-gsmtc-ci.ps1` using Windows PowerShell 5.1. A real WinRT MediaPlayer publishes tagged SMTC metadata and timeline changes; the production recorder discovers the explicitly selected source through GSMTC, writes new UTF-8 JSONL, and the installed Chromium Journal imports that actual file, checks duplicate preview, and confirms no delivery jobs. The fixture publishes controlled metadata rather than playing audio, so it certifies the OS transport and import boundary only, not real music playback or physical-device reacquisition. A runner that cannot expose the fixture session fails rather than substituting a fabricated JSONL file. The recorder now also tolerates transient GetSessions failures within its existing 30-second recovery window. The WinRT bridge is shared by the recorder and fixture. References: https://learn.microsoft.com/en-us/windows/apps/develop/media-playback/system-media-transport-controls and https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssession. Real player disappearance/reappearance and suspend remain local acceptance tasks.

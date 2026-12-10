@@ -218,3 +218,7 @@ Direct SDK mutations now count toward the same multi-request fence as adapter-co
 ### P0 worker interruption and settlement recovery
 
 Existing E2-04 already terminates the actual Chromium MV3 worker after a held provider POST. E2-04b adds a distinct real termination after successful receipt settlement, checking that accepted receipts and request counts remain unchanged. A deterministic SDK/IndexedDB test aborts the receipt transaction after an accepted response, reopens the ledger connection, runs forced recovery, verifies the uncertain outcome and rejects a late stale claim settlement. A second test covers an unrecoverable orphan: the drain stops before network I/O rather than looping indefinitely, and a later healthy drain can recover it. Firefox process termination and physical OS process-kill certification remain separate gates.
+
+### P1 Windows GSMTC hosted gate
+
+Added an OS-native WinRT SMTC publisher fixture, production GSMTC recorder execution, strict JSONL verification and installed Chromium import using the recorded file. The Windows hosted acceptance job now fails if the runner does not provide an eligible media session or if play/pause/seek evidence is missing. This uses synthetic metadata through actual OS APIs, not a real audio playback or reconnect certification. Native logs, source ID, JSONL and screenshot are uploaded with existing hosted evidence. No Windows execution is claimed until the hosted gate completes.

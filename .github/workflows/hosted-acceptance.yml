@@ -80,6 +80,21 @@ jobs:
           E2_JOURNEY=native-import E2_NATIVE_OBSERVATIONS="$evidence/observations.jsonl" \
             E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/chrome.json" \
             E2_EVIDENCE_DIR="$evidence" node tests/browser/e2-chromium.cjs
+      - name: Real Windows GSMTC fixture and Journal import
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.ui.conclusion != 'skipped' }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidence = Join-Path $env:GITHUB_WORKSPACE '.output/omni-test/evidence/windows-gsmtc'
+          & ./tests/browser/native-gsmtc-ci.ps1 -Evidence $evidence
+          $env:NODE_PATH = Join-Path $env:RUNNER_TEMP 'omni-playwright/node_modules'
+          $env:E2_JOURNEY = 'native-import'
+          $env:E2_NATIVE_SOURCE = 'gsmtc'
+          $env:E2_NATIVE_OBSERVATIONS = Join-Path $evidence 'observations.jsonl'
+          $env:E2_BUILD_STAMP = Join-Path $env:GITHUB_WORKSPACE '.output/omni-test/chrome.json'
+          $env:E2_EVIDENCE_DIR = $evidence
+          node tests/browser/e2-chromium.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Installed native import failed.' }
       - name: Confirm source and builds unchanged
         if: always()
         run: |

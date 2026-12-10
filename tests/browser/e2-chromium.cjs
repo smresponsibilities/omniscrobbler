@@ -1655,7 +1655,9 @@ async function nativeImportJourney() {
   const file = path.resolve(process.env.E2_NATIVE_OBSERVATIONS);
   const rows = (await fs.readFile(file, 'utf8')).trim().split(/\r?\n/).map(JSON.parse);
   assert(rows.length > 0);
-  assert(rows.every((row) => row.source === 'mpris' && row.title === 'Omni fixture track'));
+  const source = process.env.E2_NATIVE_SOURCE ?? 'mpris';
+  assert(['mpris', 'gsmtc'].includes(source));
+  assert(rows.every((row) => row.source === source && row.title === 'Omni fixture track'));
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'e4-native-import-'));
   let app;
   try {
@@ -1684,7 +1686,7 @@ async function nativeImportJourney() {
       path: path.join(process.env.E2_EVIDENCE_DIR, 'native-import.png'),
       fullPage: true,
     });
-    console.log('PASS real MPRIS observation file import, duplicate preview, no delivery');
+    console.log('PASS real ' + source + ' observation file import, duplicate preview, no delivery');
   } finally {
     if (app) await app.ctx.close().catch(() => {});
     await fs.rm(dir, { recursive: true, force: true });
