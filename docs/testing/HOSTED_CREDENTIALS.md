@@ -25,3 +25,7 @@ Store publication is separate from testing. The existing tag workflow reads repo
 ## Branch housekeeping
 
 The temporary Clean verified merged branches workflow has a fixed four-branch allowlist, with exact SHA, protection, open PR dependency and master ancestry checks. It runs when its workflow file first reaches master, or by manual dispatch on master. It never removes unmerged, evidence or Dependabot branches. Review its job output and delete the temporary workflow in a subsequent reviewed change after all four branches are absent.
+
+## Integration verification
+
+PR #57's first full run failed the Chromium startup check because the empty History view rendered before the asynchronous ledger migration marker was committed. Failure diagnostics already contained the expected marker. The browser test now waits for that exact durable marker with the existing bounded polling helper, without changing the timeout or suppressing failure. The candidate incorporates merged PR #54 from master. Credentialed testing remains opt-in and is not certified until the actual master workflow executes.

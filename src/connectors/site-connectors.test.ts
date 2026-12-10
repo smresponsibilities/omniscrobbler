@@ -371,6 +371,18 @@ describe('webtoons connector', () => {
     expect(readWebtoonsState(doc, url + '?title_no=1&episode_no=2', 1000, 1)).toBeNull();
   });
 
+  it.each([
+    'special/viewer',
+    'ep-0/viewer',
+    'ep-9007199254740992/viewer',
+    'special/viewer?episode_no=9007199254740992',
+    'special/viewer?episode_no=99999999999999999999',
+  ])('rejects an absent or unsafe episode number (%s)', (suffix) => {
+    const { doc } = loadFixture('webtoons-chapter.html');
+    const url = 'https://www.webtoons.com/en/fantasy/series/' + suffix;
+    expect(readWebtoonsState(doc, url, 1000, 1)).toBeNull();
+  });
+
   it('accepts unambiguous leading-zero ID aliases', () => {
     const { doc } = loadFixture('webtoons-chapter.html');
     const url =

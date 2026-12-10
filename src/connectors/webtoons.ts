@@ -67,11 +67,10 @@ export function readWebtoonsState(
   const slug = page.pathname.split('/').filter(Boolean).at(-2) ?? '';
   const chapter = episode ?? /(?:^|-)ep-(\d+)$/.exec(slug)?.[1];
   // A series slug can contain numbers unrelated to the episode.
-  delete state.chapter;
-  if (chapter && /^\d+$/.test(chapter)) {
-    const number = Number(chapter);
-    if (Number.isSafeInteger(number) && number > 0) state.chapter = number;
-  }
+  if (!chapter || !/^\d+$/.test(chapter)) return null;
+  const number = Number(chapter);
+  if (!Number.isSafeInteger(number) || number <= 0) return null;
+  state.chapter = number;
   state.connectorId = 'webtoons';
   state.kind = 'manga';
   return state;
