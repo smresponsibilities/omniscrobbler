@@ -20,6 +20,20 @@ export const required = [
 ];
 
 const nativeSteps = {
+  check: [
+    'Run pnpm install --frozen-lockfile',
+    'Lint committed source',
+    'Run pnpm check',
+    'Run pnpm test',
+    'Repeat queue and synchronization fault contracts',
+    'Run pnpm test:lab',
+    'Verify reviewed UI control inventory',
+    'Run pnpm build',
+    'Run pnpm build:firefox',
+    'Lint built Firefox extension manifest',
+  ],
+  chromium: ['Run Chromium live journeys'],
+  firefox: ['Run GeckoDriver temporary add-on journeys'],
   'Production extension / ubuntu-24.04': [
     'All options screens and popup UI acceptance',
     'Real Linux media capture and Journal import',

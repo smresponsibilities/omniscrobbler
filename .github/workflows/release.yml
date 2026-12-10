@@ -26,6 +26,17 @@ jobs:
         run: |
           export CERTIFICATION_SHA="$(git rev-parse HEAD)"
           node scripts/ci-certification.mjs --require-pass --require-stress
+      - name: Require configured public clients and store credentials
+        env:
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          AMO_EXTENSION_ID: ${{ secrets.AMO_EXTENSION_ID }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          RELEASE_POLICY_JSON: ${{ vars.RELEASE_POLICY_JSON }}
+        run: node scripts/production-readiness.mjs --require-ready
       - uses: actions/upload-artifact@v7
         if: always()
         with:

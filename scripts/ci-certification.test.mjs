@@ -16,6 +16,18 @@ const fixture = () => {
     conclusion: 'success',
   }));
   const steps = [
+    'Run pnpm install --frozen-lockfile',
+    'Lint committed source',
+    'Run pnpm check',
+    'Run pnpm test',
+    'Repeat queue and synchronization fault contracts',
+    'Run pnpm test:lab',
+    'Verify reviewed UI control inventory',
+    'Run pnpm build',
+    'Run pnpm build:firefox',
+    'Lint built Firefox extension manifest',
+    'Run Chromium live journeys',
+    'Run GeckoDriver temporary add-on journeys',
     'All options screens and popup UI acceptance',
     'Real Linux media capture and Journal import',
     'Run isolated installed-extension reader journey (Linux grant setup)',
@@ -223,4 +235,22 @@ test('release certification never substitutes artifacts from a previous attempt'
   );
   assert.throws(() => verifyEvidence(name, sha, rows(1), false, 2), /certification artifact/);
   assert.equal(verifyEvidence(name, sha, rows(1), false, 1).length, 4);
+});
+
+test('successful enclosing jobs cannot hide skipped standard or browser acceptance steps', () => {
+  for (const [key, index, step] of [
+    ['1:1', 0, 'Lint committed source'],
+    ['1:1', 0, 'Repeat queue and synchronization fault contracts'],
+    ['5:1', 0, 'Run Chromium live journeys'],
+    ['5:1', 1, 'Run GeckoDriver temporary add-on journeys'],
+  ]) {
+    const { runs, jobs } = fixture();
+    const row = jobs[key][index];
+    const item = row.steps.find((entry) => entry.name === step);
+    item.conclusion = 'skipped';
+    assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
+    item.conclusion = 'success';
+    row.steps.push({ ...item });
+    assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
+  }
 });

@@ -61,3 +61,7 @@ The full PR label also runs a credential-free public canary against fixed public
 SIMKL readiness requires CI_SIMKL_CLIENT_ID, CI_SIMKL_ACCESS_TOKEN and CI_SIMKL_EXPECTED_USER_ID in the read-only test environment. The expected response identity is user.ids.simkl; failure or mismatch is redacted and never retried. The all selection now includes six providers. See https://simkl.docs.apiary.io/reference/redirect for the authenticated settings contract.
 
 Release certification requires evidence artifact names ending in the exact GitHub run attempt. If rerunning a release-candidate master workflow, rerun all jobs so every required artifact is produced in the new attempt. Historical first-attempt evidence remains readable only for non-release reporting.
+
+## Current production checklist
+
+See [Production acceptance and owner handoff](PRODUCTION_ACCEPTANCE.md) for the outstanding scope, exact secret names, manual steps and release decision. The older sections above are historical checkpoints. Production configuration preflight is separate from real authentication and store review; it checks presence only and blocks automatic tag publication for placeholder client IDs, embedded client secrets or missing store inputs. No credentials are logged.
