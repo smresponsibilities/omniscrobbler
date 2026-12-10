@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { createTransport, decrypt, encrypt, SyncObjectMissing } from '../../src/core/e2ee/sync-engine';
+import {
+  createTransport,
+  decrypt,
+  encrypt,
+  SyncObjectMissing,
+} from '../../src/core/e2ee/sync-engine';
 import { validateEndpointUrl } from '../../src/core/net';
 
 it('verifies and removes a unique encrypted object on a dedicated HTTPS WebDAV collection', async () => {
@@ -60,7 +65,10 @@ it('verifies and removes a unique encrypted object on a dedicated HTTPS WebDAV c
         if (body !== JSON.stringify(first) && body !== JSON.stringify(second)) {
           const decoded = JSON.parse(body);
           const value = await decrypt(passphrase, decoded);
-          if (JSON.stringify(value) !== '["fixture-a"]' && JSON.stringify(value) !== '["fixture-b"]')
+          if (
+            JSON.stringify(value) !== '["fixture-a"]' &&
+            JSON.stringify(value) !== '["fixture-b"]'
+          )
             throw new Error('Unexpected object');
         }
         const removed = await fetch(endpoint, {

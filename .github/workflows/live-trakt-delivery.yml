@@ -1,0 +1,48 @@
+name: Live Trakt delivery and removal
+
+on:
+  workflow_dispatch:
+    inputs:
+      approval:
+        description: Dedicated test account, one history addition and exact-ID removal
+        type: choice
+        required: true
+        options: [no, dedicated-account-history-and-remove]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-trakt-delivery
+  cancel-in-progress: false
+
+jobs:
+  delivery:
+    if: github.ref == 'refs/heads/master' && inputs.approval == 'dedicated-account-history-and-remove'
+    environment: live-provider-write-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node --test scripts/live-trakt-delivery.test.mjs
+      - name: Verify and remove one dedicated history event
+        env:
+          CI_TRAKT_WRITE_APPROVAL: ${{ inputs.approval }}
+          CI_TRAKT_CLIENT_ID: ${{ secrets.CI_TRAKT_CLIENT_ID }}
+          CI_TRAKT_ACCESS_TOKEN: ${{ secrets.CI_TRAKT_ACCESS_TOKEN }}
+          CI_TRAKT_EXPECTED_USERNAME: ${{ secrets.CI_TRAKT_EXPECTED_USERNAME }}
+          CI_TRAKT_TEST_MOVIE_ID: ${{ secrets.CI_TRAKT_TEST_MOVIE_ID }}
+        run: |
+          set -o pipefail
+          node scripts/live-trakt-delivery.mjs | tee trakt-delivery.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: live-trakt-delivery-redacted
+          path: trakt-delivery.json
+          if-no-files-found: error
