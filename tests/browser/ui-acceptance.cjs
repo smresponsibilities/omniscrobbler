@@ -483,24 +483,35 @@ async function runUi(app, verifyServedBuild) {
         await status.waitFor();
       }
       const stored = () =>
-        page.evaluate(async () => (await chrome.storage.local.get('settings')).settings.cleanupRules);
+        page.evaluate(
+          async () => (await chrome.storage.local.get('settings')).settings.cleanupRules,
+        );
       await submit('CI first', 'alpha', 'beta');
       await submit('CI second', 'beta', 'gamma');
       assert(await panel.getByRole('button', { name: 'Move CI first up' }).isDisabled());
       assert(await panel.getByRole('button', { name: 'Move CI second down' }).isDisabled());
       await panel.getByRole('button', { name: 'Move CI second up' }).click();
       await status.filter({ hasText: 'order' }).waitFor();
-      assert.deepEqual((await stored()).map((rule) => rule.name), ['CI second', 'CI first']);
+      assert.deepEqual(
+        (await stored()).map((rule) => rule.name),
+        ['CI second', 'CI first'],
+      );
       await submit('CI first', 'alpha', 'delta');
       await panel.getByRole('checkbox', { name: 'Enable CI first' }).click();
       await status.filter({ hasText: 'Updated cleanup rule.' }).waitFor();
-      assert.equal(await panel.getByRole('checkbox', { name: 'Enable CI first' }).isChecked(), false);
+      assert.equal(
+        await panel.getByRole('checkbox', { name: 'Enable CI first' }).isChecked(),
+        false,
+      );
       assert.equal((await stored())[1].replacement, 'delta');
       assert.equal((await stored())[1].enabled, false);
       await page.reload();
       await panel.locator('summary').first().click();
       await panel.getByRole('button', { name: 'Delete CI first' }).waitFor();
-      assert.equal(await panel.getByRole('checkbox', { name: 'Enable CI first' }).isChecked(), false);
+      assert.equal(
+        await panel.getByRole('checkbox', { name: 'Enable CI first' }).isChecked(),
+        false,
+      );
       await screen('cleanup-rules-populated', true);
       await panel.getByRole('button', { name: 'Delete CI second' }).click();
       await panel.getByRole('button', { name: 'Delete CI second' }).waitFor({ state: 'detached' });

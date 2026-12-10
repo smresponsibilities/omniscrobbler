@@ -296,7 +296,12 @@ onMount(() => {
     </label>
     <label class="field flags">
       Flags
-      <input type="text" placeholder="i" bind:value={draft.flags} disabled={!rulesReady || rulesBusy} />
+      <input
+        type="text"
+        placeholder="i"
+        bind:value={draft.flags}
+        disabled={!rulesReady || rulesBusy}
+      />
     </label>
   </div>
   {#if draftError}
