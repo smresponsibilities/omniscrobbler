@@ -1,0 +1,41 @@
+name: Live encrypted synchronization
+
+on:
+  workflow_dispatch:
+    inputs:
+      approval:
+        description: Create and delete one uniquely named encrypted fixture in a dedicated collection
+        type: choice
+        required: true
+        options: [no, dedicated-collection-create-and-delete]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-encrypted-sync
+  cancel-in-progress: false
+
+jobs:
+  webdav:
+    if: github.ref == 'refs/heads/master' && inputs.approval == 'dedicated-collection-create-and-delete'
+    environment: live-sync-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify production encrypted transport against dedicated WebDAV
+        env:
+          CI_SYNC_APPROVAL: ${{ inputs.approval }}
+          CI_WEBDAV_COLLECTION: ${{ secrets.CI_WEBDAV_COLLECTION }}
+          CI_WEBDAV_AUTHORIZATION: ${{ secrets.CI_WEBDAV_AUTHORIZATION }}
+        run: |
+          pnpm exec vitest run --config vitest.live.config.ts
