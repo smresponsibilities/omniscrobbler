@@ -32,4 +32,6 @@ jobs:
           CI_TRAKT_CLIENT_ID: ${{ secrets.CI_TRAKT_CLIENT_ID }}
           CI_TRAKT_ACCESS_TOKEN: ${{ secrets.CI_TRAKT_ACCESS_TOKEN }}
           CI_ANILIST_ACCESS_TOKEN: ${{ secrets.CI_ANILIST_ACCESS_TOKEN }}
+          CI_ANILIST_EXPECTED_USER_ID: ${{ secrets.CI_ANILIST_EXPECTED_USER_ID }}
+          CI_TRAKT_EXPECTED_USERNAME: ${{ secrets.CI_TRAKT_EXPECTED_USERNAME }}
         run: node scripts/live-provider-readiness.mjs "$PROVIDER"

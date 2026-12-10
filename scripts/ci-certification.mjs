@@ -20,6 +20,20 @@ export const required = [
 ];
 
 const nativeSteps = {
+  check: [
+    'Run pnpm install --frozen-lockfile',
+    'Lint committed source',
+    'Run node --test scripts/ci-certification.test.mjs',
+    'Run pnpm check',
+    'Run pnpm test',
+    'Run pnpm test:lab',
+    'Run node --test scripts/live-provider-readiness.test.mjs',
+    'Verify reviewed UI control inventory',
+    'Run pnpm build',
+    'Run pnpm build:firefox',
+    'Lint built Firefox extension manifest',
+  ],
+  chromium: ['Run Chromium live journeys'],
   'Production extension / ubuntu-24.04': [
     'All options screens and popup UI acceptance',
     'Real Linux media capture and Journal import',
@@ -61,15 +75,32 @@ export function verdict(sha, runs, jobsByRun) {
         return true;
       return (nativeSteps[job] ?? []).some(
         (step) =>
+          (row.steps ?? []).filter((item) => item.name === step).length !== 1 ||
           !row.steps?.some(
             (item) =>
               item.name === step && item.status === 'completed' && item.conclusion === 'success',
           ),
       );
     });
+    const evidence = jobs.map((name) => ({
+      name,
+      rows: actual
+        .filter((row) => row.name === name)
+        .map((row) => ({
+          id: row.id,
+          status: row.status,
+          conclusion: row.conclusion,
+          criticalSteps: (nativeSteps[name] ?? []).map((step) => ({
+            name: step,
+            matches: (row.steps ?? [])
+              .filter((item) => item.name === step)
+              .map((item) => ({ status: item.status, conclusion: item.conclusion })),
+          })),
+        })),
+    }));
     return missing.length
-      ? { ...result, status: 'FAIL', missingOrFailedJobs: missing }
-      : { ...result, status: 'PASS' };
+      ? { ...result, status: 'FAIL', missingOrFailedJobs: missing, jobs: evidence }
+      : { ...result, status: 'PASS', jobs: evidence };
   });
   const status = checks.some((check) => check.status === 'FAIL')
     ? 'FAIL'
@@ -77,7 +108,7 @@ export function verdict(sha, runs, jobsByRun) {
       ? 'PASS'
       : 'PENDING';
   return {
-    schema: 1,
+    schema: 2,
     sha,
     scope: 'automated master push certification only',
     status,

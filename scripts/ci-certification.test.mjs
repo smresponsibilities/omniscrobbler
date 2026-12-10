@@ -16,6 +16,18 @@ const fixture = () => {
     conclusion: 'success',
   }));
   const steps = [
+    'Run pnpm install --frozen-lockfile',
+    'Lint committed source',
+    'Run node --test scripts/ci-certification.test.mjs',
+    'Run pnpm check',
+    'Run pnpm test',
+    'Run pnpm test:lab',
+    'Run node --test scripts/live-provider-readiness.test.mjs',
+    'Verify reviewed UI control inventory',
+    'Run pnpm build',
+    'Run pnpm build:firefox',
+    'Lint built Firefox extension manifest',
+    'Run Chromium live journeys',
     'All options screens and popup UI acceptance',
     'Real Linux media capture and Journal import',
     'Run isolated installed-extension reader journey (Linux grant setup)',
@@ -132,5 +144,34 @@ test('API failure and truncated listings fail closed', async () => {
       Response.json({ total_count: 101, workflow_runs: [] }),
     ),
     /Incomplete workflow listing/,
+  );
+});
+
+test('successful jobs without exact lint or browser step evidence cannot certify', () => {
+  for (const [key, step] of [
+    ['1:1', 'Lint committed source'],
+    ['5:1', 'Run Chromium live journeys'],
+  ]) {
+    const { runs, jobs } = fixture();
+    const row = jobs[key][0];
+    const item = row.steps.find((entry) => entry.name === step);
+    item.conclusion = 'skipped';
+    assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
+    item.conclusion = 'success';
+    row.steps.push({ ...item });
+    assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
+  }
+});
+
+test('report includes required jobs and explicit critical-step evidence', () => {
+  const { runs, jobs } = fixture();
+  const report = verdict(sha, runs, jobs);
+  assert.equal(report.schema, 2);
+  assert.equal(report.checks.flatMap((check) => check.jobs).length, 10);
+  assert.equal(
+    report.checks[0].jobs[0].rows[0].criticalSteps.find(
+      (step) => step.name === 'Lint committed source',
+    ).matches[0].conclusion,
+    'success',
   );
 });

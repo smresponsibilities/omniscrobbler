@@ -11,8 +11,10 @@ Create dedicated, disposable test accounts and approved OAuth app registrations.
 | CI_TRAKT_CLIENT_ID | Trakt approved app registration |
 | CI_TRAKT_ACCESS_TOKEN | Trakt dedicated test account |
 | CI_ANILIST_ACCESS_TOKEN | AniList dedicated test account |
+| CI_ANILIST_EXPECTED_USER_ID | Optional independent AniList account binding |
+| CI_TRAKT_EXPECTED_USERNAME | Optional independent Trakt account binding |
 
-Run Actions > Live provider readiness > Run workflow (master), choosing the provider or both. Missing credentials fail as BLOCKED, never PASS. The script makes one authenticated read per provider at a fixed HTTPS origin, rejects redirects, uses a 15-second deadline, and emits only provider name, status and optional HTTP status. No token refresh, user data logging, or mutation. Successful reads establish connectivity and credentials, not the extension's complete interactive OAuth or delivery lifecycle. Rotate expired tokens through the provider's normal authorization flow. No credentials are needed to run mock contract tests.
+Run Actions > Live provider readiness > Run workflow (master), choosing the provider or both. Missing credentials fail as BLOCKED, never PASS. The script makes one authenticated read per provider at a fixed HTTPS origin, rejects redirects, uses a 15-second deadline, and emits only provider name, status and optional HTTP status. No token refresh, user data logging, or mutation. Successful reads establish connectivity and credentials, not the extension's complete interactive OAuth or delivery lifecycle. When an independently obtained expected identity is configured, the probe compares it without logging either identity. MATCH verifies that binding; MISMATCH fails; UNVERIFIED is authentication-only and never authorizes writes. Do not derive the expected identity from the token under test. Rotate expired tokens through the provider's normal authorization flow. No credentials are needed to run mock contract tests.
 
 References: [Trakt OAuth](https://developer.trakt.tv/docs/authentication-oauth), [AniList Viewer query](https://docs.anilist.co/guide/graphql/queries/user), [AniList authentication](https://docs.anilist.co/guide/auth/).
 
@@ -24,7 +26,7 @@ Store publication is separate from testing. The existing tag workflow reads repo
 
 ## Branch housekeeping
 
-The temporary Clean verified merged branches workflow has a fixed four-branch allowlist, with exact SHA, protection, open PR dependency and master ancestry checks. It runs when its workflow file first reaches master, or by manual dispatch on master. It never removes unmerged, evidence or Dependabot branches. Review its job output and delete the temporary workflow in a subsequent reviewed change after all four branches are absent.
+The temporary Clean verified merged branches workflow has a fixed four-branch allowlist, with exact SHA, protection, open PR dependency and master ancestry checks. It runs when its workflow file first reaches master, or by manual dispatch on master. It never removes unmerged, evidence or Dependabot branches. The [master cleanup run](https://github.com/smresponsibilities/omniscrobbler/actions/runs/48553988785) logged deletion of all four allowlisted tips. A later reviewed change can retire the temporary workflow; the merged #57/#58 branches are not on that allowlist.
 
 ## Integration verification
 

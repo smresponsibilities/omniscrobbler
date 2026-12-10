@@ -69,20 +69,23 @@ jobs:
           fi
 
           jobs=$(gh api "repos/$REPO/actions/runs/$run_id/attempts/$attempt/jobs?per_page=100")
-          jq -e '
+          if ! jq -e '
             [.jobs[] | select(.name == "check" and .conclusion == "success")] |
             length == 1 and (
               .[0].steps | map(select(.conclusion == "success") | .name) |
               . as $passed |
-              ["Run pnpm install --frozen-lockfile", "Run pnpm lint", "Run pnpm check",
+              ["Run pnpm install --frozen-lockfile", "Lint committed source", "Run pnpm check",
                "Run pnpm test", "Run pnpm build", "Run pnpm build:firefox"] |
               all(. as $step | $passed | index($step) != null)
             )
-          ' <<< "$jobs" >/dev/null
+          ' <<< "$jobs" >/dev/null; then
+            echo "::error::Required successful CI steps missing from exact workflow attempt $run_id/$attempt."
+            exit 1
+          fi
 
           # Only dependency manifests and existing CI/release action version updates.
           files=$(gh api --paginate --slurp "repos/$REPO/pulls/$number/files?per_page=100")
-          jq -e '
+          if ! jq -e '
             add | length > 0 and all(.[];
               .status == "modified" and (
                 .filename == "package.json" or .filename == "pnpm-lock.yaml" or
@@ -97,7 +100,10 @@ jobs:
                   )))
               )
             )
-          ' <<< "$files" >/dev/null
+          ' <<< "$files" >/dev/null; then
+            echo "::notice::Dependency file changes outside automatic merge policy; manual review required."
+            exit 0
+          fi
 
           # The merge API also rejects a changed PR head. Branch protection with
           # strict required checks is recommended to close the remaining base race.

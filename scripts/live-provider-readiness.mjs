@@ -11,7 +11,9 @@ const providers = {
         'trakt-api-version': '2',
       },
     }),
-    valid: (body) => typeof body?.user?.username === 'string' && !!body.user.username,
+    identityKey: 'CI_TRAKT_EXPECTED_USERNAME',
+    identity: (body) => body?.user?.username,
+    valid: (body) => typeof body?.user?.username === 'string' && !!body.user.username.trim(),
   },
   anilist: {
     keys: ['CI_ANILIST_ACCESS_TOKEN'],
@@ -24,7 +26,12 @@ const providers = {
       },
       body: JSON.stringify({ query: 'query { Viewer { id } }' }),
     }),
-    valid: (body) => !body?.errors?.length && Number.isSafeInteger(body?.data?.Viewer?.id),
+    identityKey: 'CI_ANILIST_EXPECTED_USER_ID',
+    identity: (body) => String(body.data.Viewer.id),
+    valid: (body) =>
+      !body?.errors?.length &&
+      Number.isSafeInteger(body?.data?.Viewer?.id) &&
+      body.data.Viewer.id > 0,
   },
 };
 
@@ -37,11 +44,17 @@ export async function probe(name, env, send = fetch) {
     const response = await send(provider.url, {
       ...provider.request(env),
       redirect: 'error',
+      credentials: 'omit',
       signal: AbortSignal.timeout(15000),
     });
     if (!response.ok) return { name, status: 'FAIL', httpStatus: response.status };
     const body = await response.json();
-    return { name, status: provider.valid(body) ? 'PASS' : 'FAIL' };
+    if (!provider.valid(body)) return { name, status: 'FAIL' };
+    const expected = env[provider.identityKey]?.trim();
+    if (!expected) return { name, status: 'PASS', identity: 'UNVERIFIED' };
+    return provider.identity(body) === expected
+      ? { name, status: 'PASS', identity: 'MATCH' }
+      : { name, status: 'FAIL', identity: 'MISMATCH' };
   } catch {
     return { name, status: 'FAIL' };
   }
