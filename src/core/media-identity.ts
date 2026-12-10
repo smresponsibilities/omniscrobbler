@@ -91,22 +91,32 @@ export function mangaDexSeriesId(href: string, base: string): string | undefined
   }
 }
 
-/** Missing volume evidence is deliberately not sufficient for automatic deduplication. */
-export function canonicalMangaChapterKey(state: MediaState): string | undefined {
+/** Broad comparison key only; it is never sufficient for automatic deduplication. */
+export function mangaChapterNumberKey(state: MediaState): string | undefined {
   if (
     state.kind !== 'manga' ||
     state.connectorId !== 'mangadex' ||
     !sourceMediaKey(state) ||
     typeof state.mangaSeriesId !== 'string' ||
     !MANGA_UUID.test(state.mangaSeriesId) ||
-    typeof state.volume !== 'number' ||
-    !Number.isSafeInteger(state.volume) ||
-    state.volume < 0 ||
     typeof state.chapter !== 'number' ||
     !Number.isFinite(state.chapter) ||
     state.chapter < 0 ||
     state.chapter > 100000
   )
     return undefined;
-  return 'mangadex:' + state.mangaSeriesId.toLowerCase() + ':' + state.volume + ':' + state.chapter;
+  return 'mangadex:' + state.mangaSeriesId.toLowerCase() + ':' + state.chapter;
+}
+
+/** Missing volume evidence is deliberately not sufficient for automatic deduplication. */
+export function canonicalMangaChapterKey(state: MediaState): string | undefined {
+  const broad = mangaChapterNumberKey(state);
+  if (
+    !broad ||
+    typeof state.volume !== 'number' ||
+    !Number.isSafeInteger(state.volume) ||
+    state.volume < 0
+  )
+    return undefined;
+  return broad + ':volume:' + state.volume;
 }

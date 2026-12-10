@@ -78,11 +78,24 @@ describe('canonical manga release completion', () => {
     expect(await complete(otherVolume)).toBe(true);
     expect(await complete(unknown)).toBe(true);
     expect((await ledger.getEvent(otherVolume.id))?.resolutionPending).toBe(true);
-    expect((await ledger.getEvent(unknown.id))?.resolutionPending).toBe(true);
+    expect(await ledger.getEvent(unknown.id)).toMatchObject({
+      status: 'needs-confirmation',
+      resolutionPending: false,
+      state: unknown.state,
+    });
     expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
     await ledger.clear();
     expect(await complete(second)).toBe(true);
     expect((await ledger.getEvent(second.id))?.resolutionPending).toBe(true);
+    const afterClear = manga('unknown-first', '52345678-1234-1234-1234-123456789abc');
+    await ledger.clear();
+    expect(await complete(afterClear)).toBe(true);
+    expect(await complete(first)).toBe(true);
+    expect(await ledger.getEvent(first.id)).toMatchObject({
+      status: 'needs-confirmation',
+      resolutionPending: false,
+    });
+    expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
   });
 });
 

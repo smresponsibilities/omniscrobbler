@@ -1,6 +1,6 @@
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 import { matchesHistory, type HistoryFilters } from '../history-filters';
-import { canonicalMangaChapterKey, sourceMediaKey } from '../media-identity';
+import { canonicalMangaChapterKey, mangaChapterNumberKey, sourceMediaKey } from '../media-identity';
 import { LedgerDatabase, readRequest, scan } from './database';
 import { triageAuditRange, triageMetadataRange } from '../triage/records';
 import {
@@ -892,35 +892,61 @@ export class Ledger {
                 } else events.add(row);
                 commit();
               };
-              const canonical =
+              const broad =
                 event.startedOnly || event.localReread
                   ? undefined
-                  : canonicalMangaChapterKey(event.state);
-              if (!canonical) {
+                  : mangaChapterNumberKey(event.state);
+              if (!broad) {
                 save(event);
                 return;
               }
-              const key = CANONICAL_PREFIX + canonical;
-              const remember = () => {
-                meta.put({ key, eventId: event.id });
-                save(event);
+              const canonical = canonicalMangaChapterKey(event.state);
+              const broadKey = CANONICAL_PREFIX + 'number:' + broad;
+              const exactKey = canonical ? CANONICAL_PREFIX + canonical : undefined;
+              const differentRelease = (prior: ScrobbleEvent | undefined) =>
+                !!prior &&
+                !prior.startedOnly &&
+                !cancelled(prior) &&
+                mangaChapterNumberKey(prior.state) === broad &&
+                sourceMediaKey(prior.state) !== sourceMediaKey(event.state);
+              const remember = (row: ScrobbleEvent) => {
+                // Keep an unknown-volume witness independently of the latest known-volume row.
+                meta.put({ key: broadKey + (canonical ? ':known' : ':unknown'), eventId: event.id });
+                if (exactKey) meta.put({ key: exactKey, eventId: event.id });
+                save(row);
               };
-              readRequest(tx, meta.get(key), (record: { eventId?: string } | undefined) => {
-                if (!record?.eventId) {
-                  remember();
-                  return;
-                }
-                readRequest(tx, events.get(record.eventId), (prior: ScrobbleEvent | undefined) => {
-                  if (
-                    prior &&
-                    !prior.startedOnly &&
-                    !cancelled(prior) &&
-                    canonicalMangaChapterKey(prior.state) === canonical &&
-                    sourceMediaKey(prior.state) !== sourceMediaKey(event.state)
-                  ) {
-                    save({ ...event, alternateRelease: true, resolutionPending: false });
-                  } else remember();
+              const compare = (key: string, callback: (prior?: ScrobbleEvent) => void) => {
+                readRequest(tx, meta.get(key), (record: { eventId?: string } | undefined) => {
+                  if (record?.eventId) readRequest(tx, events.get(record.eventId), callback);
+                  else callback();
                 });
+              };
+              const review = () =>
+                remember({ ...event, status: 'needs-confirmation', resolutionPending: false });
+              const checkBroad = () => {
+                compare(broadKey + ':unknown', (prior) => {
+                  if (differentRelease(prior)) {
+                    review();
+                    return;
+                  }
+                  if (canonical) {
+                    remember(event);
+                    return;
+                  }
+                  compare(broadKey + ':known', (known) => {
+                    if (differentRelease(known)) review();
+                    else remember(event);
+                  });
+                });
+              };
+              if (!exactKey) {
+                checkBroad();
+                return;
+              }
+              compare(exactKey, (prior) => {
+                if (differentRelease(prior) && canonicalMangaChapterKey(prior!.state) === canonical)
+                  save({ ...event, alternateRelease: true, resolutionPending: false });
+                else checkBroad();
               });
             });
           });
