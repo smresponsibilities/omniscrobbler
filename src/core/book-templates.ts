@@ -149,3 +149,13 @@ export function readBookMetadata(input: BookDocumentInput): BookMetadata | null 
     ...(fromJsonLd?.year ? { year: fromJsonLd.year } : {}),
   };
 }
+
+/** A catalog identity alone is never evidence of consumption. */
+export function hasBookReader(doc: {
+  querySelector(selector: string): { textContent?: string | null } | null;
+}): boolean {
+  const reader = doc.querySelector(
+    '#chapter-content, .chapter-content, #chapter[data-chapter], [data-reader-content]',
+  );
+  return !!reader?.textContent?.trim();
+}

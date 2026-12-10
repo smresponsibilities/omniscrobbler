@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 import { parseHTML } from 'linkedom';
 import { extractDocument } from '../src/core/extractors/cascade-engine.ts';
-import { readBookState } from '../src/connectors/book-template.ts';
+import { hasBookReader } from '../src/core/book-templates.ts';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -54,9 +54,7 @@ async function probe(browser, target) {
     const { document } = parseHTML(html);
     if (target.catalogOnly) {
       if (!target.title.test(document.title)) return 'unavailable';
-      return readBookState(document, target.url, Date.now(), 1) === null
-        ? 'ok'
-        : 'selector-drift';
+      return hasBookReader(document) ? 'selector-drift' : 'ok';
     }
     if (!html.includes('mw-content-text')) return 'unavailable';
     const video = document.querySelector('video, .mw-tmh-player, .mw-tmh-play');

@@ -9,7 +9,7 @@ const env = {
 };
 
 test('missing credentials fail closed without network access', async () => {
-  for (const name of ['trakt', 'anilist', 'mal', 'hardcover']) {
+  for (const name of ['trakt', 'anilist', 'mal', 'hardcover', 'listenbrainz']) {
     const result = await probe(name, {}, () => assert.fail('Unexpected request'));
     assert.deepEqual(result, { name, status: 'BLOCKED' });
   }
