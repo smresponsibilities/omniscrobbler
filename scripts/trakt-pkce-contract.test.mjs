@@ -60,10 +60,7 @@ test('Trakt exchange consumes verifier once and redacts rejected responses', asy
 test('Trakt accepts well-formed token response and rejects malformed tokens', async () => {
   const row = session();
   const tokens = { access_token: 'fixture', refresh_token: 'refresh', expires_in: 604800 };
-  assert.deepEqual(
-    await exchange(row, callback(row), async () => Response.json(tokens)),
-    tokens,
-  );
+  assert.deepEqual(await exchange(row, callback(row), async () => Response.json(tokens)), tokens);
   const invalid = session();
   await assert.rejects(
     exchange(invalid, callback(invalid), async () => Response.json({ access_token: 'x' })),

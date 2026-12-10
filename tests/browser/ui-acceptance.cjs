@@ -501,7 +501,9 @@ async function runUi(app, verifyServedBuild) {
       if (await linkSave.count()) {
         assert(await linkSave.isDisabled());
       } else {
-        await linkPanel.getByText('Create a compatible film, series or book work in Journal first.').waitFor();
+        await linkPanel
+          .getByText('Create a compatible film, series or book work in Journal first.')
+          .waitFor();
       }
       await page.getByLabel('Favourite', { exact: true }).check();
       await page.getByLabel('Rating (1–10, optional)', { exact: true }).fill('8');
