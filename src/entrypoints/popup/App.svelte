@@ -6,7 +6,8 @@ import { connectedBackends } from '../../backends';
 import { blockTitle } from '../../core/blocklist';
 import { correctHistoryEntry, requestStartReview } from '../../core/history';
 import { get, onLocalChange } from '../../core/storage';
-import { selectSession } from '../../core/tracker';
+import { requestLocalReread, selectSession } from '../../core/tracker';
+import { isTrackingAllowed } from '../../core/site-registration';
 import {
   cancelEvent,
   hasTakenDelivery,
@@ -184,6 +185,22 @@ async function stepSession(delta: number) {
   await refresh();
 }
 
+async function rereadChapter(id: string) {
+  try {
+    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+    const accepted =
+      tab?.id !== undefined &&
+      !!tab.url &&
+      (await requestLocalReread(tab.id, tab.url, id, () => isTrackingAllowed(tab.url!)));
+    toggleNote = accepted
+      ? 'Local reread requested. Keep reading to record a new occurrence.'
+      : 'This chapter is no longer eligible for a reread.';
+  } catch {
+    toggleNote = 'Unable to request a local reread.';
+  }
+  await refresh();
+}
+
 async function blockFutureTitle(title: string) {
   try {
     await blockTitle(title);
@@ -224,6 +241,7 @@ async function syncNow() {
   onCancel={cancelScrobble}
   onReviewTitle={reviewCurrentTitle}
   onBlockTitle={blockFutureTitle}
+  onReread={rereadChapter}
   onStep={session?.scrobbled ? stepSession : undefined}
   onOpenOptions={(tab) => {
     if (tab) {

@@ -55,6 +55,8 @@ export interface ScrobbleEvent {
   corrected?: boolean;
   /** True only for a captured occurrence awaiting the resolver, not historical local-only rows. */
   resolutionPending?: boolean;
+  /** Explicit local reread, never automatically resolved or delivered. */
+  localReread?: boolean;
   /** Local playback/reading start, not a completed item or delivery request. */
   startedOnly?: boolean;
   /** User-entered title for explicit pre-delivery review; never treated as a provider ID. */
@@ -133,6 +135,9 @@ export interface TrackerSession {
   lastPaused?: boolean;
   lastDuration?: number;
   watchedSeconds?: number;
+  /** A trusted popup requested a fresh local reading occurrence. */
+  rereadRequestedAt?: number;
+  localReread?: boolean;
   /** Observed active reading time, excluding hidden/paused or missing heartbeats. */
   readingDwellMs?: number;
   observedIntervals?: Array<[number, number]>;

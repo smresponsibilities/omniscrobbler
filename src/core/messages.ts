@@ -220,5 +220,5 @@ export async function handleHeartbeat(
     deps.arbitration,
   );
   if (!event) return [];
-  return event.startedOnly ? [event] : resolvePending(event, deps);
+  return event.startedOnly || event.localReread ? [event] : resolvePending(event, deps);
 }

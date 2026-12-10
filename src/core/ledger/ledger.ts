@@ -861,7 +861,9 @@ export class Ledger {
             if (
               !validEvent(event) ||
               event.status !== 'pending' ||
-              (event.startedOnly ? event.resolutionPending : !event.resolutionPending)
+              (event.startedOnly || event.localReread
+                ? event.resolutionPending
+                : !event.resolutionPending)
             ) {
               throw new Error('Invalid capture');
             }

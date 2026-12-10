@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import { newestFirst } from '../../core/history';
+import { sourceMediaKey } from '../../core/media-identity';
 import { hasUncertainDelivery, isCancelledEvent, type QueueSummary } from '../../core/queue';
 import { coverPalette, thumbGradient } from '../../ui/cover-tint';
 import { connectorLabel } from '../../ui/connector-groups';
@@ -38,6 +39,7 @@ interface Props {
   onCancel?: (id: string) => void;
   onReviewTitle?: (id: string, title: string) => void;
   onBlockTitle?: (title: string) => void;
+  onReread?: (id: string) => void;
   /** Step the active session's episode or chapter by delta (-1 or +1). */
   onStep?: (delta: number) => void;
   /** Optional tab:"sites" | "accounts" routes the options page directly. */
@@ -61,6 +63,7 @@ let {
   onCancel,
   onReviewTitle,
   onBlockTitle,
+  onReread,
   onStep,
   onOpenOptions,
   children,
@@ -268,6 +271,15 @@ function rowMeta(event: ScrobbleEvent): string {
 
     {#if session && onBlockTitle}
       <div class="card">
+        {#if onReread && session.kind === 'manga' && session.scrobbled && !session.cancelled && session.occurrenceId && sourceMediaKey(session)}
+          <button
+            class="ghost"
+            disabled={session.rereadRequestedAt !== undefined}
+            onclick={() => session?.occurrenceId && onReread?.(session.occurrenceId)}
+          >
+            {session.rereadRequestedAt !== undefined ? 'Reread requested' : 'Record local reread'}
+          </button>
+        {/if}
         {#if onCancel && session.occurrenceId && !session.scrobbled && !session.cancelled}
           <button
             class="ghost"
