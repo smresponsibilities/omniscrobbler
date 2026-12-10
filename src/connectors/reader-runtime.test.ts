@@ -47,6 +47,53 @@ describe('manga reader runtime evidence', () => {
     expect(hasVisibleLoadedPanel('img')).toBe(false);
   });
 
+  it('rejects a loaded panel hidden by an ancestor', () => {
+    const parent = { parentElement: null, getBoundingClientRect: () => rect };
+    const image = panel({ parentElement: parent });
+    page('https://mangadex.org', [image], {});
+    vi.stubGlobal('getComputedStyle', (element: unknown) => ({
+      visibility: 'visible',
+      display: 'block',
+      opacity: element === parent ? '0' : '1',
+      overflowX: 'visible',
+      overflowY: 'visible',
+    }));
+    expect(hasVisibleLoadedPanel('img')).toBe(false);
+  });
+
+  it('rejects a loaded panel outside its clipping ancestor', () => {
+    const parent = {
+      parentElement: null,
+      getBoundingClientRect: () => ({ ...rect, top: 200, bottom: 290 }),
+    };
+    const image = panel({ parentElement: parent });
+    page('https://mangadex.org', [image], {});
+    vi.stubGlobal('getComputedStyle', (element: unknown) => ({
+      visibility: 'visible',
+      display: 'block',
+      opacity: '1',
+      overflowX: 'visible',
+      overflowY: element === parent ? 'hidden' : 'visible',
+    }));
+    expect(hasVisibleLoadedPanel('img')).toBe(false);
+  });
+
+  it('accepts a partially visible panel inside a scrollable ancestor', () => {
+    const parent = {
+      parentElement: null,
+      getBoundingClientRect: () => ({ ...rect, top: 50, bottom: 140 }),
+    };
+    page('https://mangadex.org', [panel({ parentElement: parent })], {});
+    vi.stubGlobal('getComputedStyle', (element: unknown) => ({
+      visibility: 'visible',
+      display: 'block',
+      opacity: '1',
+      overflowX: 'visible',
+      overflowY: element === parent ? 'auto' : 'visible',
+    }));
+    expect(hasVisibleLoadedPanel('img')).toBe(true);
+  });
+
   it('does not promote a MangaDex page without a counter to full chapter progress', () => {
     page('https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc', [panel()], {
       '.md--reader-header .reader--header-manga': attr({ text: 'Example' }),

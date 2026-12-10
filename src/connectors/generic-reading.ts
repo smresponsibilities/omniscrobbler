@@ -210,8 +210,35 @@ export function hasVisibleLoadedPanel(selector: string): boolean {
       rect.left < window.innerWidth
     ) {
       const style = getComputedStyle(image);
-      if (style.visibility === 'visible' && style.display !== 'none' && style.opacity !== '0')
-        return true;
+      if (style.visibility !== 'visible' || style.display === 'none' || style.opacity === '0')
+        continue;
+      let top = Math.max(0, rect.top);
+      let bottom = Math.min(window.innerHeight, rect.bottom);
+      let left = Math.max(0, rect.left);
+      let right = Math.min(window.innerWidth, rect.right);
+      for (let parent = image.parentElement; parent; parent = parent.parentElement) {
+        const ancestor = getComputedStyle(parent);
+        if (ancestor.display === 'none' || ancestor.opacity === '0') {
+          bottom = top;
+          break;
+        }
+        if (
+          /^(auto|scroll|hidden|clip|overlay)$/.test(ancestor.overflowX) ||
+          /^(auto|scroll|hidden|clip|overlay)$/.test(ancestor.overflowY)
+        ) {
+          const bounds = parent.getBoundingClientRect();
+          if (/^(auto|scroll|hidden|clip|overlay)$/.test(ancestor.overflowX)) {
+            left = Math.max(left, bounds.left);
+            right = Math.min(right, bounds.right);
+          }
+          if (/^(auto|scroll|hidden|clip|overlay)$/.test(ancestor.overflowY)) {
+            top = Math.max(top, bounds.top);
+            bottom = Math.min(bottom, bounds.bottom);
+          }
+        }
+        if (bottom <= top || right <= left) break;
+      }
+      if (bottom > top && right > left) return true;
     }
   }
   return false;
