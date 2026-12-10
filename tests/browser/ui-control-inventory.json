@@ -236,7 +236,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/TraktDeviceCode.svelte": {
-      "source": "7a0664e7cd2eceb13e96f3630e79711654b93468",
+      "source": "c2d775652ad2ed08aa16d352a7ead05ffc70057a",
       "journeys": ["trakt-device-transport-fixture"],
       "status": "partial"
     },

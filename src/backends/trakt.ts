@@ -1,4 +1,6 @@
-import { consentFetch } from '../core/data-consent';
+import { consentFetch, requireDataConsent } from '../core/data-consent';
+import { browser } from 'wxt/browser';
+import { codeChallengeS256, generateCodeVerifier, randomState } from '../core/pkce';
 import { appConfig, requireOAuthClient } from '../../app.config';
 import { HttpError, parseRetryAfter } from '../core/queue';
 import { connected, tokenLifecycle, tokenResponse } from './token-lifecycle';
@@ -13,6 +15,7 @@ interface TraktDeps {
   fetchImpl: (url: string | URL, init?: RequestInit) => Promise<Response>;
   sleepImpl: (ms: number) => Promise<void>;
   nowImpl: () => number;
+  launchWebAuthFlowImpl: (options: { url: string; interactive: boolean }) => Promise<string>;
 }
 
 function check(response: Response): void {
@@ -54,6 +57,70 @@ function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
 export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTests?: number } = {}) {
   const send = consentFetch('tracker', deps.fetchImpl);
   const now = deps.nowImpl ?? Date.now;
+  const legacySecret = () => {
+    const secret = appConfig.clients.trakt.clientSecret?.trim();
+    return secret && secret !== 'REPLACE_ME' ? secret : undefined;
+  };
+  async function connectPkce(signal?: AbortSignal) {
+    const redirect = browser.identity.getRedirectURL();
+    const expected = new URL(redirect);
+    if (
+      expected.protocol !== 'https:' ||
+      expected.username ||
+      expected.password ||
+      expected.search ||
+      expected.hash
+    )
+      throw new Error('Invalid Trakt callback registration');
+    const verifier = generateCodeVerifier();
+    const state = randomState();
+    const url = new URL(AUTH + '/oauth/authorize');
+    url.search = new URLSearchParams({
+      client_id: appConfig.clients.trakt.clientId,
+      redirect_uri: redirect,
+      response_type: 'code',
+      code_challenge: await codeChallengeS256(verifier),
+      code_challenge_method: 'S256',
+      state,
+    }).toString();
+    await requireDataConsent('tracker');
+    signal?.throwIfAborted();
+    const launch =
+      deps.launchWebAuthFlowImpl ?? ((options) => browser.identity.launchWebAuthFlow(options));
+    const final = await launch({ url: url.href, interactive: true });
+    signal?.throwIfAborted();
+    if (!final) throw new Error('Trakt authorization cancelled');
+    const callback = new URL(final);
+    const code = callback.searchParams.get('code');
+    const base = new URL(callback.href);
+    base.search = '';
+    if (
+      base.href !== expected.href ||
+      callback.searchParams.has('error') ||
+      callback.searchParams.getAll('code').length !== 1 ||
+      callback.searchParams.getAll('state').length !== 1 ||
+      callback.searchParams.get('state') !== state ||
+      !code
+    )
+      throw new Error('Invalid Trakt authorization callback');
+    const { response, body } = await authPost(
+      '/oauth/token',
+      {
+        client_id: appConfig.clients.trakt.clientId,
+        redirect_uri: redirect,
+        grant_type: 'authorization_code',
+        code,
+        code_verifier: verifier,
+      },
+      signal,
+    );
+    check(response);
+    signal?.throwIfAborted();
+    const result = tokenResponse(body, now());
+    if (!result.refreshToken || !result.expiresAt || result.expiresAt <= now())
+      throw new Error('Invalid Trakt PKCE token response');
+    await tokens.save(result, signal);
+  }
   async function authPost(path: string, body: Record<string, unknown>, signal?: AbortSignal) {
     return send.json(
       AUTH + path,
@@ -65,7 +132,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     const { response, body } = await authPost('/oauth/token', {
       refresh_token: current.refreshToken,
       client_id: appConfig.clients.trakt.clientId,
-      client_secret: appConfig.clients.trakt.clientSecret,
+      ...(legacySecret() ? { client_secret: legacySecret() } : {}),
       grant_type: 'refresh_token',
     });
     if (response.status === 400 || response.status === 401)
@@ -101,8 +168,9 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
       return connected(await tokens.read(), now());
     },
     async connect(onUserCode?: (info: DeviceCodeInfo) => void, signal?: AbortSignal) {
-      requireOAuthClient(appConfig.clients.trakt);
+      requireOAuthClient({ clientId: appConfig.clients.trakt.clientId });
       signal?.throwIfAborted();
+      if (!legacySecret()) return connectPkce(signal);
       const result = await authPost(
         '/oauth/device/code',
         { client_id: appConfig.clients.trakt.clientId },

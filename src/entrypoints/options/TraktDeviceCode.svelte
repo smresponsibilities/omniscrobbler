@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { DeviceCodeInfo } from '../../types';
+import { appConfig } from '../../../app.config';
 let { info, oncancel }: { info: DeviceCodeInfo | null; oncancel: () => void } = $props();
 let copied = $state(false);
 let copyError = $state(false);
@@ -24,7 +25,11 @@ async function copy() {
       >Open Trakt verification</a
     >
   {:else}
-    <p>Requesting device code…</p>
+    <p>
+      {appConfig.clients.trakt.clientSecret && appConfig.clients.trakt.clientSecret !== 'REPLACE_ME'
+        ? 'Requesting device code…'
+        : 'Complete authorization in the Trakt sign-in window…'}
+    </p>
   {/if}
   <button onclick={oncancel}>Cancel</button>
 </div>

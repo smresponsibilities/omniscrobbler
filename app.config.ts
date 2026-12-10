@@ -6,11 +6,10 @@
  *   simkl   — https://simkl.com/settings/developer/
  *   anilist — https://anilist.co/settings/developer
  *   mal     — https://myanimelist.net/apiconfig/application/create
- * See ARCHITECTURE.md section 3a for each flow; only Trakt's device flow needs a clientSecret,
- * exposed for the same reason Kodi/Plex ship theirs (public client, not a real secret).
+ * New Trakt registrations use secretless S256 PKCE. The optional legacy device-flow secret
+ * is retained only for existing registrations and fixtures; do not ship new client secrets.
  */
-/** One OAuth client registration. `clientSecret` is optional because only Trakt's device
- * flow needs one; the rest of the flows are public clients (ARCHITECTURE.md section 3a). */
+/** Public OAuth registration; optional legacy device-flow field. */
 export interface OAuthClient {
   clientId: string;
   clientSecret?: string;

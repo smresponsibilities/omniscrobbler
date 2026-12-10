@@ -8,6 +8,7 @@ const { store } = vi.hoisted(() => ({
 vi.mock('wxt/browser', async () => ({
   browser: {
     storage: (await import('../test/fake-storage')).fakeStorage(store),
+    identity: { getRedirectURL: () => 'https://ext-id.chromiumapp.org/' },
   },
 }));
 
@@ -486,5 +487,81 @@ describe('Trakt history acknowledgement contract', () => {
     });
     const updated = makeDeps([jsonResponse(201, { added: { movies: 0 }, updated: { movies: 1 } })]);
     await expect(createTrakt(updated).scrobble(event('movie'))).resolves.toBeUndefined();
+  });
+});
+
+describe('Trakt production PKCE authorization', () => {
+  it('exchanges a valid S256 callback and never sends a client secret', async () => {
+    appConfig.clients.trakt.clientSecret = undefined;
+    const deps = makeDeps([jsonResponse(200, FIXTURES.tokenSuccess)]);
+    let challenge = '';
+    const launch = async ({ url }: { url: string }) => {
+      const auth = new URL(url);
+      expect(auth.origin).toBe('https://auth.trakt.tv');
+      expect(auth.pathname).toBe('/oauth/authorize');
+      expect(auth.searchParams.get('code_challenge_method')).toBe('S256');
+      challenge = auth.searchParams.get('code_challenge') ?? '';
+      return (
+        'https://ext-id.chromiumapp.org/?code=fixture-code&state=' + auth.searchParams.get('state')
+      );
+    };
+    await createTrakt({ ...deps, launchWebAuthFlowImpl: launch }).connect();
+    expect(deps.calls).toHaveLength(1);
+    const request = JSON.parse(String(callAt(deps.calls, 0).init.body));
+    expect(request).toMatchObject({
+      client_id: 'fixture-trakt',
+      code: 'fixture-code',
+      grant_type: 'authorization_code',
+      redirect_uri: 'https://ext-id.chromiumapp.org/',
+    });
+    expect(request).not.toHaveProperty('client_secret');
+    const { codeChallengeS256 } = await import('../core/pkce');
+    expect(await codeChallengeS256(request.code_verifier)).toBe(challenge);
+    expect(store.get('backends:trakt')).toMatchObject({ accessToken: 'at_1' });
+  });
+
+  it.each(['wrong-origin', 'wrong-state', 'duplicate-code', 'cancelled'])(
+    'rejects %s before exchange or token persistence',
+    async (mode) => {
+      appConfig.clients.trakt.clientSecret = undefined;
+      const deps = makeDeps([]);
+      const controller = new AbortController();
+      const launch = async ({ url }: { url: string }) => {
+        const state = new URL(url).searchParams.get('state');
+        const origin =
+          mode === 'wrong-origin' ? 'https://other.invalid/' : 'https://ext-id.chromiumapp.org/';
+        if (mode === 'cancelled') controller.abort();
+        return (
+          origin +
+          '?code=fixture&state=' +
+          (mode === 'wrong-state' ? 'wrong' : state) +
+          (mode === 'duplicate-code' ? '&code=second' : '')
+        );
+      };
+      await expect(
+        createTrakt({ ...deps, launchWebAuthFlowImpl: launch }).connect(
+          undefined,
+          controller.signal,
+        ),
+      ).rejects.toThrow();
+      expect(deps.calls).toHaveLength(0);
+      expect(store.has('backends:trakt')).toBe(false);
+    },
+  );
+
+  it('refreshes secretless tokens without a client secret', async () => {
+    appConfig.clients.trakt.clientSecret = undefined;
+    const deps = makeDeps([jsonResponse(200, FIXTURES.refreshed), jsonResponse(200, [])]);
+    store.set('backends:trakt', {
+      accessToken: 'expired',
+      refreshToken: 'refresh',
+      expiresAt: deps.nowImpl() - 1,
+    });
+    await createTrakt(deps).search('fixture', 'movie');
+    expect(JSON.parse(String(callAt(deps.calls, 0).init.body))).toEqual({
+      client_id: 'fixture-trakt',
+      refresh_token: 'refresh',
+      grant_type: 'refresh_token',
+    });
   });
 });
