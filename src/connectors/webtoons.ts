@@ -38,7 +38,14 @@ export function readWebtoonsState(
   } catch {
     return null;
   }
-  if (!/\/viewer\/?$/.test(page.pathname)) return null;
+  if (
+    !['http:', 'https:'].includes(page.protocol) ||
+    page.username ||
+    page.password ||
+    !['webtoons.com', 'www.webtoons.com', 'm.webtoons.com'].includes(page.hostname) ||
+    !/\/viewer\/?$/.test(page.pathname)
+  )
+    return null;
   const panel = doc.querySelector(
     '#_imageList img[data-url]:not([data-url=""]), #_imageList img[src]:not([src=""])',
   );

@@ -186,6 +186,8 @@ describe('mangadex connector', () => {
     ['Ch. 12.5', 'Haru no Umebi - Chapter 12.5', 12.5],
     ['Ch. 12.5a', 'Haru no Umebi - Ch. 12.5a', undefined],
     ['Ch. 12.5.2', 'Haru no Umebi - Ch. 12.5.2', undefined],
+    ['Ch. 12-13', 'Haru no Umebi - Ch. 12-13', undefined],
+    ['Ch. 12.5 / 13', 'Haru no Umebi - Ch. 12.5 / 13', undefined],
     ['Vol. 4, Ch. 35', 'Haru no Umebi - Chapter 35', 35],
   ] as const)(
     'reads a real reader with %s and stable page-independent identity',
@@ -341,6 +343,16 @@ describe('webtoons connector', () => {
     const { doc } = loadFixture('webtoons-chapter.html');
     const url = 'https://www.webtoons.com/en/fantasy/series/ep-2/viewer?' + query;
     expect(readWebtoonsState(doc, url, 1000, 1)).toBeNull();
+  });
+
+  it.each([
+    'https://webtoons.com.invalid/viewer',
+    'https://unrelated.webtoons.com/viewer',
+    'ftp://www.webtoons.com/viewer',
+    'https://user:pass@www.webtoons.com/viewer',
+  ])('rejects reader DOM at an unsupported origin (%s)', (url) => {
+    const { doc } = loadFixture('webtoons-chapter.html');
+    expect(readWebtoonsState(doc, url + '?title_no=1&episode_no=2', 1000, 1)).toBeNull();
   });
 
   it('accepts unambiguous leading-zero ID aliases', () => {

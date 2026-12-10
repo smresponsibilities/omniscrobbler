@@ -38,3 +38,7 @@ The MangaDex capture path previously accepted any nonempty chapter path segment.
 ## Ancestor visibility and clipping
 
 A decoded image may intersect the viewport while an ancestor hides it with zero opacity or clips it outside a scrolling surface. The shared panel evidence now intersects the image and viewport with each clipping ancestor's bounding rectangle and rejects zero-opacity or display-none ancestors. Three runtime regressions exercise hidden, fully clipped and partially visible panels. This is rectangular geometry, not full occlusion, paint-order, transform, clip-path or visual perception detection. Native reader fixtures and browser acceptance are still required.
+
+## Chapter-number and feed integrity
+
+Compound chapter ranges such as 12-13 and 12.5 / 13 remain unnumbered instead of being truncated to a single provider unit. Webtoons capture requires HTTP(S), no URL credentials and the known desktop/mobile reader hosts, while retaining legacy viewer paths. MangaDex watch polling skips malformed relationship IDs and non-string timestamps, accepts chapter zero as an initial baseline, and preserves the existing no-notification rule for alternate releases of the same chapter. Eight additional regression cases cover these changes. This slice does not implement canonical cross-release history reconciliation or explicit rereads.
