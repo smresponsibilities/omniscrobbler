@@ -7,7 +7,7 @@ on:
         description: Dedicated test account read-only authentication check
         required: true
         type: choice
-        options: [both, trakt, anilist]
+        options: [both, all, trakt, anilist, mal, hardcover, listenbrainz, simkl]
 
 permissions:
   contents: read
@@ -32,4 +32,23 @@ jobs:
           CI_TRAKT_CLIENT_ID: ${{ secrets.CI_TRAKT_CLIENT_ID }}
           CI_TRAKT_ACCESS_TOKEN: ${{ secrets.CI_TRAKT_ACCESS_TOKEN }}
           CI_ANILIST_ACCESS_TOKEN: ${{ secrets.CI_ANILIST_ACCESS_TOKEN }}
-        run: node scripts/live-provider-readiness.mjs "$PROVIDER"
+          CI_MAL_ACCESS_TOKEN: ${{ secrets.CI_MAL_ACCESS_TOKEN }}
+          CI_HARDCOVER_API_TOKEN: ${{ secrets.CI_HARDCOVER_API_TOKEN }}
+          CI_TRAKT_EXPECTED_USERNAME: ${{ secrets.CI_TRAKT_EXPECTED_USERNAME }}
+          CI_ANILIST_EXPECTED_USER_ID: ${{ secrets.CI_ANILIST_EXPECTED_USER_ID }}
+          CI_MAL_EXPECTED_USER_ID: ${{ secrets.CI_MAL_EXPECTED_USER_ID }}
+          CI_HARDCOVER_EXPECTED_USER_ID: ${{ secrets.CI_HARDCOVER_EXPECTED_USER_ID }}
+          CI_SIMKL_CLIENT_ID: ${{ secrets.CI_SIMKL_CLIENT_ID }}
+          CI_SIMKL_ACCESS_TOKEN: ${{ secrets.CI_SIMKL_ACCESS_TOKEN }}
+          CI_SIMKL_EXPECTED_USER_ID: ${{ secrets.CI_SIMKL_EXPECTED_USER_ID }}
+          CI_LISTENBRAINZ_TOKEN: ${{ secrets.CI_LISTENBRAINZ_TOKEN }}
+          CI_LISTENBRAINZ_EXPECTED_USERNAME: ${{ secrets.CI_LISTENBRAINZ_EXPECTED_USERNAME }}
+        run: |
+          set -o pipefail
+          node scripts/live-provider-readiness.mjs "$PROVIDER" | tee provider-readiness.jsonl
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: live-provider-readiness-redacted
+          path: provider-readiness.jsonl
+          if-no-files-found: error

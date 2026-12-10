@@ -386,7 +386,9 @@ export const createTransport: EncryptedSyncImplementation['createTransport'] = (
       throw new Error('Private complete Gist required');
     const envelope = input.kind === 'gist' ? JSON.parse(file?.content ?? 'null') : parsed;
     validate(envelope);
-    etag = response.headers.get('etag') ?? undefined;
+    const candidate = response.headers.get('etag');
+    // If-Match must identify exactly one strong entity tag, never the wildcard.
+    etag = candidate && /^"[\x21\x23-\x7e]*"$/.test(candidate) ? candidate : undefined;
     readWithoutEtag = !etag;
     privateGistVerified = input.kind === 'gist';
     return envelope;

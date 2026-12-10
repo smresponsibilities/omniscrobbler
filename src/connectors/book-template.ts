@@ -1,6 +1,11 @@
 import type { Connector, MediaState } from '../types';
 import { readReadingState, currentReaderProgress, type DocumentLike } from './generic-reading';
-import { BOOK_TEMPLATES, isBookDocument, readBookMetadata } from '../core/book-templates';
+import {
+  BOOK_TEMPLATES,
+  hasBookReader,
+  isBookDocument,
+  readBookMetadata,
+} from '../core/book-templates';
 
 /**
  * Template connector for general book sites (Goodreads, The StoryGraph, BookBub, Open Library,
@@ -79,10 +84,7 @@ export function readBookState(
   now: number,
   progress: number,
 ): MediaState | null {
-  const reader = doc.querySelector(
-    '#chapter-content, .chapter-content, #chapter[data-chapter], [data-reader-content]',
-  );
-  if (!reader?.textContent?.trim()) return null;
+  if (!hasBookReader(doc)) return null;
   const metadata = readBookMetadata(bookInput(doc));
   if (!metadata) return null;
 

@@ -1,15 +1,23 @@
 name: Adapter canary
 
 on:
+  pull_request:
+    types: [labeled]
   schedule:
     - cron: '23 3 * * 1'
   workflow_dispatch:
+    inputs:
+      report_issues:
+        description: Open deduplicated issues for confirmed selector drift
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   fixture:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -27,6 +35,7 @@ jobs:
   live:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    if: github.ref == 'refs/heads/master'
     permissions:
       contents: read
       issues: write
@@ -51,4 +60,43 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/canary/node_modules
           GH_TOKEN: ${{ github.token }}
           CANARY_REPOSITORY: ${{ github.repository }}
+          CANARY_REPORT_ISSUES: ${{ github.event_name == 'schedule' || inputs.report_issues == true }}
         run: node scripts/adapter-canary.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: adapter-canary-results
+          path: adapter-canary-results.json
+          if-no-files-found: error
+
+  public-pr:
+    if: github.event_name == 'pull_request' && github.event.label.name == 'ci:full' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/canary" --no-audit --no-fund playwright@1.59.0
+          "$RUNNER_TEMP/canary/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Probe fixed public pages without credentials or issue mutations
+        env:
+          NODE_PATH: ${{ runner.temp }}/canary/node_modules
+          CANARY_REPORT_ISSUES: 'false'
+        run: node scripts/adapter-canary.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: public-canary-${{ github.event.pull_request.head.sha }}
+          path: adapter-canary-results.json
+          if-no-files-found: error

@@ -28,9 +28,9 @@ if (target !== 'chrome' && target !== 'firefox') {
 const validation = validatePublishEnv(process.env, target);
 if (!validation.valid) {
   console.warn(
-    `[publish] Skipped: Missing environment variables for ${target}: ${validation.missing.join(', ')}`,
+    `[publish] Blocked: Missing environment variables for ${target}: ${validation.missing.join(', ')}`,
   );
-  process.exit(0);
+  process.exit(1);
 }
 
 const outputDir = join(process.cwd(), '.output');
@@ -67,7 +67,7 @@ async function publishChrome(buffer) {
   });
 
   if (!tokenRes.ok) {
-    throw new Error(`Google OAuth failed: ${tokenRes.status} ${await tokenRes.text()}`);
+    throw new Error(`Google OAuth failed: ${tokenRes.status}`);
   }
 
   const { access_token } = await tokenRes.json();
@@ -84,7 +84,7 @@ async function publishChrome(buffer) {
   });
 
   if (!uploadRes.ok) {
-    throw new Error(`Chrome upload failed: ${uploadRes.status} ${await uploadRes.text()}`);
+    throw new Error(`Chrome upload failed: ${uploadRes.status}`);
   }
 
   console.log('[publish] Publishing new version on Chrome Web Store...');
@@ -97,7 +97,7 @@ async function publishChrome(buffer) {
   });
 
   if (!publishRes.ok) {
-    throw new Error(`Chrome publish failed: ${publishRes.status} ${await publishRes.text()}`);
+    throw new Error(`Chrome publish failed: ${publishRes.status}`);
   }
 
   console.log('[publish] Successfully submitted to Chrome Web Store!');
@@ -143,7 +143,7 @@ async function publishFirefox(buffer) {
   });
 
   if (!uploadRes.ok) {
-    throw new Error(`AMO upload failed: ${uploadRes.status} ${await uploadRes.text()}`);
+    throw new Error(`AMO upload failed: ${uploadRes.status}`);
   }
 
   const uploadData = await uploadRes.json();
@@ -159,7 +159,7 @@ async function publishFirefox(buffer) {
   });
 
   if (!versionRes.ok) {
-    throw new Error(`AMO version creation failed: ${versionRes.status} ${await versionRes.text()}`);
+    throw new Error(`AMO version creation failed: ${versionRes.status}`);
   }
 
   console.log('[publish] Successfully submitted to Mozilla AMO!');

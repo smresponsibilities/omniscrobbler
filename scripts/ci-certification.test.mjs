@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { collect, required, verdict } from './ci-certification.mjs';
+import { collect, evidenceNames, required, verdict, verifyEvidence } from './ci-certification.mjs';
 
 const sha = 'a'.repeat(40);
 const fixture = () => {
@@ -133,4 +133,94 @@ test('API failure and truncated listings fail closed', async () => {
     ),
     /Incomplete workflow listing/,
   );
+});
+
+test('duplicate native step evidence is ambiguous even when both rows pass', () => {
+  const { runs, jobs } = fixture();
+  const row = jobs['6:1'][0];
+  row.steps.push(structuredClone(row.steps[0]));
+  assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
+});
+
+test('collector rejects evidence that changes during job collection', async () => {
+  const { runs, jobs } = fixture();
+  let listings = 0;
+  await assert.rejects(
+    collect(sha, 'owner/repo', 'fixture-token', async (url) => {
+      if (url.includes('/actions/runs?')) {
+        const current = structuredClone(runs);
+        if (++listings === 2) {
+          current[0].run_attempt = 2;
+          current[0].status = 'in_progress';
+        }
+        return Response.json({ total_count: current.length, workflow_runs: current });
+      }
+      const match = /runs\/(\d+)\/attempts\/(\d+)\/jobs/.exec(url);
+      assert(match);
+      const rows = jobs[match[1] + ':' + match[2]];
+      return Response.json({ total_count: rows.length, jobs: rows });
+    }),
+    /Workflow evidence changed during collection/,
+  );
+});
+
+test('deterministic permutations cannot hide cancelled or skipped workflow evidence', () => {
+  for (let seed = 0; seed < 24; seed++) {
+    const { runs, jobs } = fixture();
+    const index = seed % runs.length;
+    runs[index].conclusion = seed % 2 ? 'cancelled' : 'skipped';
+    const offset = (seed * 7) % runs.length;
+    const reordered = [...runs.slice(offset), ...runs.slice(0, offset)].reverse();
+    assert.equal(verdict(sha, reordered, jobs).status, 'FAIL', 'seed=' + seed);
+  }
+});
+
+test('required artifacts must be unique, unexpired, nonempty and digest-bound', () => {
+  const name = 'Hosted extension acceptance';
+  const rows = evidenceNames(name, sha).map((artifact, index) => ({
+    name: artifact,
+    id: index + 1,
+    digest: 'sha256:' + 'a'.repeat(64),
+    expired: false,
+    size_in_bytes: 100,
+  }));
+  assert.equal(verifyEvidence(name, sha, rows).length, 4);
+  for (const change of [
+    (items) => items.pop(),
+    (items) => items.push(items[0]),
+    (items) => (items[0].expired = true),
+    (items) => (items[0].size_in_bytes = 0),
+    (items) => (items[0].digest = 'unknown'),
+  ]) {
+    const items = structuredClone(rows);
+    change(items);
+    assert.throws(() => verifyEvidence(name, sha, items), /certification artifact/);
+  }
+});
+
+test('strict release requires stress evidence while historical reports remain readable', () => {
+  assert.deepEqual(evidenceNames('ci', sha), []);
+  assert.deepEqual(evidenceNames('ci', sha, true), ['stress-contract-evidence']);
+  assert.throws(() => verifyEvidence('ci', sha, [], true), /certification artifact/);
+});
+
+test('release certification never substitutes artifacts from a previous attempt', () => {
+  const name = 'Hosted extension acceptance';
+  const names = evidenceNames(name, sha, true);
+  const rows = (attempt) =>
+    names.map((name, index) => ({
+      name: name + '-attempt-' + attempt,
+      id: index + 1,
+      digest: 'sha256:' + 'a'.repeat(64),
+      expired: false,
+      size_in_bytes: 100,
+    }));
+  assert.equal(verifyEvidence(name, sha, rows(2), true, 2).length, 4);
+  assert.throws(() => verifyEvidence(name, sha, rows(1), true, 2), /certification artifact/);
+  assert.throws(
+    () => verifyEvidence(name, sha, [...rows(1), ...rows(2).slice(1)], true, 2),
+    /certification artifact/,
+  );
+  assert.throws(() => verifyEvidence(name, sha, rows(1), false, 2), /certification artifact/);
+  assert.equal(verifyEvidence(name, sha, rows(1), false, 1).length, 4);
 });

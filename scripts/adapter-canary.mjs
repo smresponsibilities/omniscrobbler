@@ -1,10 +1,18 @@
 import { createRequire } from 'node:module';
+import { writeFileSync } from 'node:fs';
 import { parseHTML } from 'linkedom';
 import { extractDocument } from '../src/core/extractors/cascade-engine.ts';
+import { hasBookReader } from '../src/core/book-templates.ts';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const targets = [
+  {
+    id: 'openlibrary-catalog-negative',
+    url: 'https://openlibrary.org/books/OL27242141M/Pride_and_Prejudice',
+    title: /pride and prejudice/i,
+    catalogOnly: true,
+  },
   {
     id: 'commons-open-film',
     url: 'https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_alt.webm',
@@ -26,7 +34,7 @@ async function probe(browser, target) {
     await context.route('**/*', (route) => {
       const request = route.request();
       const url = new URL(request.url());
-      return url.hostname === 'commons.wikimedia.org' &&
+      return url.origin === new URL(target.url).origin &&
         !['media', 'image', 'font'].includes(request.resourceType()) &&
         request.method() === 'GET'
         ? route.continue()
@@ -37,14 +45,18 @@ async function probe(browser, target) {
     if (
       !response ||
       response.status() !== 200 ||
-      new URL(page.url()).hostname !== 'commons.wikimedia.org'
+      new URL(page.url()).origin !== new URL(target.url).origin
     )
       return 'unavailable';
     const html = await page.content();
     if (/captcha|access denied|verify you are human|rate limit exceeded/i.test(await page.title()))
       return 'unavailable';
-    if (!html.includes('mw-content-text')) return 'unavailable';
     const { document } = parseHTML(html);
+    if (target.catalogOnly) {
+      if (!target.title.test(document.title)) return 'unavailable';
+      return hasBookReader(document) ? 'selector-drift' : 'ok';
+    }
+    if (!html.includes('mw-content-text')) return 'unavailable';
     const video = document.querySelector('video, .mw-tmh-player, .mw-tmh-play');
     const title =
       document.querySelector('meta[property="og:title"]')?.getAttribute('content') ??
@@ -101,15 +113,21 @@ async function report(id) {
   throw new Error('Issue deduplication scan bound reached; no issue created');
 }
 
+const results = [];
 const browser = await chromium.launch({ headless: true });
 try {
   for (const target of targets) {
     const first = await probe(browser, target);
-    const second = first === 'selector-drift' ? await probe(browser, target) : first;
+    const second = await probe(browser, target);
     console.log(target.id, first, second);
-    if (first === 'selector-drift' && second === 'selector-drift') await report(target.id);
-    if (first === 'unavailable' || second === 'unavailable') process.exitCode = 1;
+    results.push({ id: target.id, first, second });
+    if (first === 'selector-drift' && second === 'selector-drift') {
+      process.exitCode = 1;
+      if (process.env.CANARY_REPORT_ISSUES === 'true') await report(target.id);
+    }
+    if (first !== 'ok' || second !== 'ok') process.exitCode = 1;
   }
 } finally {
   await browser.close();
+  writeFileSync('adapter-canary-results.json', JSON.stringify({ schema: 1, results }, null, 2));
 }

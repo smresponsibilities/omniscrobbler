@@ -384,3 +384,37 @@ describe('DEF-022 AniList fail-closed contract-shape verification (mocked transp
     },
   );
 });
+
+describe('AniList callback validation', () => {
+  it.each([
+    'https://wrong.invalid/#access_token=fixture',
+    'https://ext-id.chromiumapp.org/other#access_token=fixture',
+    'https://ext-id.chromiumapp.org/?other=1#access_token=fixture',
+    'https://ext-id.chromiumapp.org/#access_token=fixture&access_token=second',
+    'https://ext-id.chromiumapp.org/#access_token=fixture&expires_in=-1',
+    'https://ext-id.chromiumapp.org/#access_token=fixture&expires_in=0',
+    'https://ext-id.chromiumapp.org/#access_token=fixture&expires_in=1&expires_in=2',
+    'https://ext-id.chromiumapp.org/#access_token=fixture&error=denied',
+  ])('refuses invalid callbacks without persisting credentials: %s', async (url) => {
+    const deps = makeDeps([], url);
+    await expect(createAnilist(deps).connect()).rejects.toThrow(/callback/i);
+    expect(store.has('backends:anilist')).toBe(false);
+    expect(deps.calls).toHaveLength(0);
+  });
+});
+
+describe('AniList mutation receipt boundary', () => {
+  it.each([{}, { id: 0, progress: 12 }, { id: 42, progress: 11 }, { id: 42, progress: 12.5 }])(
+    'does not acknowledge an invalid success body %j',
+    async (entry) => {
+      store.set('backends:anilist', { accessToken: 'fixture' });
+      const deps = makeDeps([
+        jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
+        jsonResponse(200, { data: { SaveMediaListEntry: entry } }),
+      ]);
+      await expect(createAnilist(deps).scrobble(event(21, 12))).rejects.toThrow(/unconfirmed/i);
+      expect(store.has('backends:anilist:progress')).toBe(false);
+      expect(deps.calls).toHaveLength(2);
+    },
+  );
+});

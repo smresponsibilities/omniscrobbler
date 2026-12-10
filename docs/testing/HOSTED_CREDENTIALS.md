@@ -29,3 +29,35 @@ The temporary Clean verified merged branches workflow has a fixed four-branch al
 ## Integration verification
 
 PR #57's first full run failed the Chromium startup check because the empty History view rendered before the asynchronous ledger migration marker was committed. Failure diagnostics already contained the expected marker. The browser test now waits for that exact durable marker with the existing bounded polling helper, without changing the timeout or suppressing failure. The candidate incorporates merged PR #54 from master. Credentialed testing remains opt-in and is not certified until the actual master workflow executes.
+
+## Secretless Trakt test contract
+
+Use the [official PKCE guide](https://developer.trakt.tv/docs/pkce) and [app registration guide](https://developer.trakt.tv/docs/create-an-app). New applications do not get a client secret by default; Production access has separate registration and approved HTTPS redirect requirements. Access tokens currently last seven days ([authentication guide](https://developer.trakt.tv/docs/authentication-oauth)). The CI contract helper verifies S256, state, exact HTTPS redirect and single-use verifier without logging or real token exchange. Do not paste the code, verifier or refresh token into Actions logs or artifacts. A deployed callback controlled by the owner and interactive dedicated-account consent remain required for live authorization.
+
+Optional additional read-only readiness selections: MAL uses `CI_MAL_ACCESS_TOKEN` and the [user identity endpoint](https://myanimelist.net/apiconfig/references/api/v2); Hardcover uses `CI_HARDCOVER_API_TOKEN` and the [official GraphQL API](https://api.hardcover.app/). These are opt-in dedicated-account reads, not live delivery. The existing `both` selection retains its original Trakt/AniList meaning. No extra credentials are required for routine CI.
+
+For optional exact account binding, configure the environment secrets CI_TRAKT_EXPECTED_USERNAME, CI_ANILIST_EXPECTED_USER_ID, CI_MAL_EXPECTED_USER_ID or CI_HARDCOVER_EXPECTED_USER_ID. A match emits only identityVerified=true; mismatch fails without printing the account identifier. Without a binding, a PASS still means authenticated connectivity only. Do not use a personal account for mutation tests. Store publication now refuses missing credentials before attaching release files and rehashes the downloaded artifacts against exact-commit evidence.
+
+ListenBrainz read-only token validation is available using CI_LISTENBRAINZ_TOKEN and optional CI_LISTENBRAINZ_EXPECTED_USERNAME; see https://listenbrainz.readthedocs.io/en/latest/users/api/core.html. No listen is submitted.
+
+Release requires current, unexpired CI artifacts and signed GitHub-hosted release attestations bound to the exact tag and source digest. Failed provenance is a release blocker. No store upload has been attempted.
+
+## Dedicated AniList write acceptance (explicit opt-in only)
+
+Create a separately protected environment `live-provider-write-test` with reviewer approval, dedicated account access token, expected numeric user ID and an existing test anime ID (CI_ANILIST_ACCESS_TOKEN, CI_ANILIST_EXPECTED_USER_ID, CI_ANILIST_TEST_MEDIA_ID). Select an entry in CURRENT status at least two episodes short of its total. Dispatch Live AniList delivery and restore on master only with the explicit approval choice. The canary increments progress once, verifies the receipt and readback, then restores the old progress and verifies again. Do not use a personal account; provider activity or timestamps may persist even after progress restoration. Do not edit the test entry concurrently. If manual reconciliation is reported, check the dedicated account manually; never automatically rerun. No credentials are required for routine fixture tests. This is direct API verification, not proof of extension delivery.
+
+## Dedicated WebDAV integration (explicit opt-in)
+
+Create the protected environment `live-sync-test`. Set CI_WEBDAV_COLLECTION to a dedicated writable HTTPS collection ending in a slash; CI_WEBDAV_AUTHORIZATION is the complete Basic or Bearer header. Dispatch Live encrypted synchronization on master with the explicit create-and-delete approval. The test uses the actual production transport and a unique random object, two independent clients, strong conditional writes, rejected stale update and fresh pull. It deletes only its own verified encrypted object with the current strong ETag, and confirms 404 afterward. If a write or cleanup acknowledgement is ambiguous, inspect the dedicated collection manually; no retry-to-green. Do not use a personal data collection. S3 and Gist external integration are still separate gates.
+
+Trakt production adapter now supports secretless S256 PKCE when clientSecret is unset or REPLACE_ME. Register the exact HTTPS redirect returned by browser.identity.getRedirectURL() separately for Chrome and Firefox as applicable. Existing non-placeholder legacy secret retains device flow for existing registrations and fixtures. See https://developer.trakt.tv/docs/pkce and https://developer.trakt.tv/docs/create-an-app. New registrations should not include a client secret. Actual browser-to-Trakt authorization remains a live registration gate.
+
+The read-only provider readiness workflow supports all (all five currently implemented identity probes) and uploads redacted JSONL output. Missing credentials cause a failing check; individual selections remain available.
+
+Trakt live history acceptance uses the same protected live-provider-write-test environment with CI_TRAKT_CLIENT_ID, CI_TRAKT_ACCESS_TOKEN, CI_TRAKT_EXPECTED_USERNAME and CI_TRAKT_TEST_MOVIE_ID. Use an unwatched movie not on the dedicated account watchlist; adding history can modify watchlist/activity even after removal. The workflow verifies one exact event and removes only its safe integer history ID. Any ambiguous result requires manual reconciliation. API contract: https://trakt.docs.apiary.io/reference/sync. No provider network in routine tests.
+
+The full PR label also runs a credential-free public canary against fixed public pages. The tag gate requires stress-contract-evidence in addition to the other certification artifacts. These checks do not authorize live provider writes or store publication.
+
+SIMKL readiness requires CI_SIMKL_CLIENT_ID, CI_SIMKL_ACCESS_TOKEN and CI_SIMKL_EXPECTED_USER_ID in the read-only test environment. The expected response identity is user.ids.simkl; failure or mismatch is redacted and never retried. The all selection now includes six providers. See https://simkl.docs.apiary.io/reference/redirect for the authenticated settings contract.
+
+Release certification requires evidence artifact names ending in the exact GitHub run attempt. If rerunning a release-candidate master workflow, rerun all jobs so every required artifact is produced in the new attempt. Historical first-attempt evidence remains readable only for non-release reporting.

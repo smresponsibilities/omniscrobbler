@@ -61,10 +61,10 @@ export function verdict(sha, runs, jobsByRun) {
         return true;
       return (nativeSteps[job] ?? []).some(
         (step) =>
-          !row.steps?.some(
+          row.steps?.filter(
             (item) =>
               item.name === step && item.status === 'completed' && item.conclusion === 'success',
-          ),
+          ).length !== 1 || row.steps.filter((item) => item.name === step).length !== 1,
       );
     });
     return missing.length
@@ -91,7 +91,62 @@ export function verdict(sha, runs, jobsByRun) {
   };
 }
 
-export async function collect(sha, repository, token, send = fetch) {
+export function evidenceNames(name, sha, requireStress = false) {
+  switch (name) {
+    case 'ci':
+      return requireStress ? ['stress-contract-evidence'] : [];
+    case 'release audit':
+      return ['release-audit-evidence'];
+    case 'PR visual regression':
+      return ['visual-regression-' + sha];
+    case 'CS-097b real-browser journeys':
+      return ['e4-screens-chromium', 'e4-screens-firefox'];
+    case 'Hosted extension acceptance':
+      return [
+        ...['ubuntu-24.04', 'windows-2025', 'macos-15'].map(
+          (os) => 'hosted-acceptance-' + os + '-' + sha,
+        ),
+        'hosted-firefox-ui-' + sha,
+      ];
+    default:
+      return [];
+  }
+}
+
+export function verifyEvidence(name, sha, rows, requireStress = false, attempt = 1) {
+  if (!Number.isSafeInteger(attempt) || attempt < 1) throw new Error('Invalid artifact attempt');
+  const names = evidenceNames(name, sha, requireStress);
+  const suffix = '-attempt-' + attempt;
+  // Historical first attempts predate named attempts. Release certification never falls back.
+  const bound =
+    requireStress ||
+    attempt > 1 ||
+    names.some((name) => rows.some((row) => row.name === name + suffix));
+  return names.map((name) => {
+    const artifact = bound ? name + suffix : name;
+    const matches = rows.filter((row) => row.name === artifact);
+    const row = matches[0];
+    if (
+      matches.length !== 1 ||
+      row.expired !== false ||
+      !Number.isSafeInteger(row.id) ||
+      !Number.isSafeInteger(row.size_in_bytes) ||
+      row.size_in_bytes <= 0 ||
+      !/^sha256:[a-f0-9]{64}$/.test(row.digest)
+    )
+      throw new Error('Missing or invalid certification artifact: ' + artifact);
+    return { name: artifact, id: row.id, digest: row.digest, bytes: row.size_in_bytes };
+  });
+}
+
+export async function collect(
+  sha,
+  repository,
+  token,
+  send = fetch,
+  requireArtifacts = false,
+  requireStress = false,
+) {
   if (!/^[0-9a-f]{40}$/.test(sha) || !/^[\w.-]+\/[\w.-]+$/.test(repository) || !token)
     throw new Error('Invalid certification input');
   async function get(path) {
@@ -124,12 +179,51 @@ export async function collect(sha, repository, token, send = fetch) {
       throw new Error('Incomplete job listing');
     jobsByRun[key] = data.jobs;
   }
-  return verdict(sha, runs, jobsByRun);
+  // A rerun may have started while attempt-specific evidence was being collected.
+  const latest = await get('/actions/runs?event=push&branch=master&per_page=100&head_sha=' + sha);
+  if (!Array.isArray(latest.workflow_runs) || latest.total_count > latest.workflow_runs.length)
+    throw new Error('Incomplete workflow listing');
+  const snapshot = (rows) =>
+    JSON.stringify(
+      verdict(sha, rows, {}).checks.map(({ name, runId, attempt, status }) => ({
+        name,
+        runId,
+        attempt,
+        status,
+      })),
+    );
+  if (snapshot(runs) !== snapshot(latest.workflow_runs))
+    throw new Error('Workflow evidence changed during collection; collect a new snapshot');
+  const report = verdict(sha, latest.workflow_runs, jobsByRun);
+  if (requireArtifacts && report.status === 'PASS') {
+    for (const row of report.checks) {
+      if (!evidenceNames(row.name, sha, requireStress).length) continue;
+      const data = await get('/actions/runs/' + row.runId + '/artifacts?per_page=100');
+      if (!Array.isArray(data.artifacts) || data.total_count > data.artifacts.length)
+        throw new Error('Incomplete artifact listing');
+      row.artifacts = verifyEvidence(row.name, sha, data.artifacts, requireStress, row.attempt);
+    }
+    const final = await get('/actions/runs?event=push&branch=master&per_page=100&head_sha=' + sha);
+    if (
+      !Array.isArray(final.workflow_runs) ||
+      final.total_count > final.workflow_runs.length ||
+      snapshot(latest.workflow_runs) !== snapshot(final.workflow_runs)
+    )
+      throw new Error('Workflow evidence changed during artifact collection');
+  }
+  return report;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { GITHUB_REPOSITORY, GH_TOKEN, CERTIFICATION_SHA, GITHUB_STEP_SUMMARY } = process.env;
-  const report = await collect(CERTIFICATION_SHA, GITHUB_REPOSITORY, GH_TOKEN);
+  const report = await collect(
+    CERTIFICATION_SHA,
+    GITHUB_REPOSITORY,
+    GH_TOKEN,
+    fetch,
+    true,
+    process.argv.includes('--require-stress'),
+  );
   writeFileSync('certification.json', JSON.stringify(report, null, 2) + '\n');
   const summary = [
     '# Automated master certification: ' + report.status,
@@ -155,5 +249,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   ].join('\n');
   console.log(summary);
   if (GITHUB_STEP_SUMMARY) appendFileSync(GITHUB_STEP_SUMMARY, summary + '\n');
-  if (report.status === 'FAIL') process.exitCode = 1;
+  if (
+    report.status === 'FAIL' ||
+    (process.argv.includes('--require-pass') && report.status !== 'PASS')
+  )
+    process.exitCode = 1;
 }

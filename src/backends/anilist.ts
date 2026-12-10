@@ -74,7 +74,7 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
       if (preflight) throw new BeforeMediaMutationError(new Error('Invalid AniList response'));
       throw new Error('Invalid AniList mutation response');
     }
-    if (body.errors?.length) throw new HttpError(400, body.errors[0]?.message ?? 'GraphQL error');
+    if (body.errors?.length) throw new HttpError(400, 'AniList GraphQL error');
     if (!body.data) {
       if (preflight) throw new BeforeMediaMutationError(new Error('Missing AniList data'));
       throw new Error('Missing AniList mutation data');
@@ -103,14 +103,27 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
       const finalUrl = await launchFlow({ url: authorizeUrl, interactive: true });
       // launchWebAuthFlow resolves with undefined when the user closes the window.
       if (!finalUrl) throw new Error('Authorization was cancelled before it completed.');
-      const fragment = new URL(finalUrl).hash.replace(/^#/, '');
-      const params = new URLSearchParams(fragment);
+      const callback = new URL(finalUrl);
+      const expected = new URL(redirectUri);
+      const params = new URLSearchParams(callback.hash.slice(1));
+      callback.hash = '';
       const accessToken = params.get('access_token');
-      if (!accessToken) throw new Error('authorization did not yield an access token');
-      const expiresIn = Number(params.get('expires_in') ?? NaN);
+      const expiry = params.get('expires_in');
+      const expiresIn = expiry === null ? undefined : Number(expiry);
+      if (
+        expected.protocol !== 'https:' ||
+        callback.href !== expected.href ||
+        params.has('error') ||
+        params.getAll('access_token').length !== 1 ||
+        params.getAll('expires_in').length > 1 ||
+        !accessToken?.trim() ||
+        (expiresIn !== undefined && (!Number.isSafeInteger(expiresIn) || expiresIn <= 0)) ||
+        (expiresIn !== undefined && !Number.isSafeInteger(now() + expiresIn * 1000))
+      )
+        throw new Error('Invalid AniList authorization callback');
       await set('backends:anilist', {
         accessToken,
-        ...(Number.isFinite(expiresIn) ? { expiresAt: now() + expiresIn * 1000 } : {}),
+        ...(expiresIn !== undefined ? { expiresAt: now() + expiresIn * 1000 } : {}),
       });
     },
 
@@ -172,7 +185,10 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
     async scrobble(event: ScrobbleEvent): Promise<void> {
       return doFetch.withDelivery(async () => {
         const mediaId = event.resolved?.ids.anilist;
-        if (typeof mediaId !== 'number') throw new HttpError(400, 'event has no anilist media id');
+        if (typeof mediaId !== 'number' || !Number.isSafeInteger(mediaId) || mediaId <= 0)
+          throw new HttpError(400, 'event has no anilist media id');
+        if (event.state.kind !== 'anime' && event.state.kind !== 'manga')
+          throw new HttpError(400, 'Unsupported AniList media kind');
         const unit = event.state.kind === 'anime' ? event.state.episode : event.state.chapter;
         if (unit === undefined || !Number.isSafeInteger(unit) || unit < 1)
           throw new HttpError(400, 'AniList requires a real episode or chapter');
@@ -189,7 +205,9 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
           throw new BeforeMediaMutationError(new Error('Invalid AniList progress'));
         if (entry && (entry.progress >= progress || entry.status === 'COMPLETED')) return;
 
-        await graphql(
+        const receipt = await graphql<{
+          SaveMediaListEntry?: { id?: number; progress?: number };
+        }>(
           `
             mutation ($mediaId: Int, $progress: Int) {
               SaveMediaListEntry(mediaId: $mediaId, progress: $progress) {
@@ -201,6 +219,16 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
           { mediaId, progress },
           false,
         );
+        const saved = receipt?.SaveMediaListEntry;
+        if (
+          typeof saved?.id !== 'number' ||
+          !Number.isSafeInteger(saved.id) ||
+          saved.id <= 0 ||
+          typeof saved.progress !== 'number' ||
+          !Number.isSafeInteger(saved.progress) ||
+          saved.progress < progress
+        )
+          throw new Error('Unconfirmed AniList progress update');
         await recordSent(mediaId, progress);
       });
     },

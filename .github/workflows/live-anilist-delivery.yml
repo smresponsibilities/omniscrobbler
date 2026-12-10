@@ -1,0 +1,47 @@
+name: Live AniList delivery and restore
+
+on:
+  workflow_dispatch:
+    inputs:
+      approval:
+        description: Dedicated test account, one progress increment and restoration
+        type: choice
+        required: true
+        options: [no, dedicated-account-progress-and-restore]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-anilist-delivery
+  cancel-in-progress: false
+
+jobs:
+  delivery:
+    if: github.ref == 'refs/heads/master' && inputs.approval == 'dedicated-account-progress-and-restore'
+    environment: live-provider-write-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node --test scripts/live-anilist-delivery.test.mjs
+      - name: Verify one bounded progress update and restore original progress
+        env:
+          CI_ANILIST_WRITE_APPROVAL: ${{ inputs.approval }}
+          CI_ANILIST_ACCESS_TOKEN: ${{ secrets.CI_ANILIST_ACCESS_TOKEN }}
+          CI_ANILIST_EXPECTED_USER_ID: ${{ secrets.CI_ANILIST_EXPECTED_USER_ID }}
+          CI_ANILIST_TEST_MEDIA_ID: ${{ secrets.CI_ANILIST_TEST_MEDIA_ID }}
+        run: |
+          set -o pipefail
+          node scripts/live-anilist-delivery.mjs | tee anilist-delivery.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: live-anilist-delivery-redacted
+          path: anilist-delivery.json
+          if-no-files-found: error

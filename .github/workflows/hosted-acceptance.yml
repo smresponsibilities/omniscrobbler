@@ -102,6 +102,19 @@ jobs:
         run: |
           python3 -B tests/browser/native-music-test.py
           osacompile -l JavaScript -o "$RUNNER_TEMP/omni-music-probe.scpt" tools/native-media-music.jxa
+          # A clean native runner must produce no observation without launching Music.
+          if pgrep -x Music >/dev/null; then
+            echo "Unexpected Music process: cannot certify the no-player control."
+            exit 1
+          fi
+          result="$(osascript "$RUNNER_TEMP/omni-music-probe.scpt")"
+          test "$result" = null
+          if pgrep -x Music >/dev/null; then
+            echo "The read-only probe unexpectedly launched Music."
+            exit 1
+          fi
+          mkdir -p .output/omni-test/evidence/macos-music
+          printf '%s\n' '{"scope":"native-no-player-control","result":"PASS","playbackVerified":false}' > .output/omni-test/evidence/macos-music/no-player.json
       - name: Confirm source and builds unchanged
         if: always()
         run: |
@@ -111,7 +124,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: hosted-acceptance-${{ matrix.os }}-${{ github.event.pull_request.head.sha || github.sha }}
+          name: hosted-acceptance-${{ matrix.os }}-${{ github.event.pull_request.head.sha || github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             .output/omni-test/chrome.json
             .output/omni-test/firefox.json
@@ -152,7 +165,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: hosted-firefox-ui-${{ github.event.pull_request.head.sha || github.sha }}
+          name: hosted-firefox-ui-${{ github.event.pull_request.head.sha || github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             .output/omni-test/firefox.json
             .output/omni-test/evidence/firefox-ui/

@@ -58,7 +58,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: e4-screens-chromium
+          name: e4-screens-chromium-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/e4-screens-chromium
           if-no-files-found: warn
   firefox:
@@ -117,7 +117,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: e4-screens-firefox
+          name: e4-screens-firefox-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/e4-screens-firefox
           if-no-files-found: warn
       - uses: actions/upload-artifact@v7

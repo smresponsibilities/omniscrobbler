@@ -8,7 +8,32 @@ permissions:
   contents: read
 
 jobs:
+  master-evidence:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Require exact tagged master push certification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export CERTIFICATION_SHA="$(git rev-parse HEAD)"
+          node scripts/ci-certification.mjs --require-pass --require-stress
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: release-master-certification
+          path: certification.json
+          if-no-files-found: error
   certify:
+    needs: master-evidence
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -64,6 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      attestations: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -75,10 +101,36 @@ jobs:
         with:
           name: certified-release
           path: .output/release-verified/
+      - name: Rehash downloaded release artifacts
+        run: node scripts/release-artifact-gate.mjs .output/release-verified "$(git rev-parse HEAD)"
+      - name: Verify signed provenance of downloaded archives and reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          for artifact in omniscrobbler-chrome.zip omniscrobbler-firefox.zip omniscrobbler-amo-source.zip sbom.cdx.json release-verification.json; do
+            gh attestation verify ".output/release-verified/$artifact" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-digest "$sha" --source-ref "$GITHUB_REF" --deny-self-hosted-runners
+          done
       - name: Select only certified store archives
         run: |
           cp .output/release-verified/omniscrobbler-chrome.zip .output/
           cp .output/release-verified/omniscrobbler-firefox.zip .output/
+      - name: Require both store credential sets before publication
+        env:
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          AMO_EXTENSION_ID: ${{ secrets.AMO_EXTENSION_ID }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          for key in CHROME_EXTENSION_ID CHROME_CLIENT_ID CHROME_CLIENT_SECRET CHROME_REFRESH_TOKEN AMO_EXTENSION_ID AMO_JWT_ISSUER AMO_JWT_SECRET; do
+            if [[ -z "${!key}" ]]; then
+              echo "Missing release credential: $key"
+              exit 1
+            fi
+          done
       - name: Attach the zips to the GitHub release
         uses: softprops/action-gh-release@v3
         with:

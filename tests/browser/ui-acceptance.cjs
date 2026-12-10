@@ -344,6 +344,43 @@ async function runUi(app, verifyServedBuild) {
       assert(choices.some((value) => value.includes('CI fixture book')));
       await screen('journal-populated', true);
     });
+    await check('work-resume-bookmark-lifecycle', async () => {
+      await go(...tabs[4]);
+      await page.getByLabel('Title', { exact: true }).fill('CI resume edition work');
+      await page
+        .locator('label')
+        .filter({ hasText: /^Category/ })
+        .locator('select')
+        .selectOption('book');
+      await page.getByRole('button', { name: 'Add work', exact: true }).click();
+      const select = page.getByRole('combobox', { name: 'Select work' });
+      await select.getByRole('option', { name: /CI resume edition work/ }).waitFor({
+        state: 'attached',
+      });
+      await select.selectOption({ label: 'CI resume edition work · book' });
+      await page.getByLabel('Edition label').fill('CI paperback');
+      await page.getByRole('button', { name: 'Add edition', exact: true }).click();
+      await page.getByText('Edition saved locally.', { exact: true }).waitFor();
+      const panel = await disclosure(/^Resume this work$/);
+      assert(await panel.getByRole('button', { name: 'Find linked sources (0)' }).isDisabled());
+      await panel.getByLabel('Position', { exact: true }).fill('3');
+      await panel.getByLabel('Total (optional)').fill('10');
+      await panel.getByRole('button', { name: 'Save reading bookmark' }).click();
+      await panel.getByText('Manual bookmark saved.', { exact: true }).waitFor();
+      await page.reload();
+      await select.selectOption({ label: 'CI resume edition work · book' });
+      await disclosure(/^Resume this work$/);
+      await panel.getByRole('button', { name: 'Edit bookmark' }).click();
+      assert.equal(await panel.getByLabel('Position', { exact: true }).inputValue(), '3');
+      page.once('dialog', (dialog) => void dialog.dismiss());
+      await panel.getByRole('button', { name: 'Remove bookmark' }).click();
+      await panel.getByRole('button', { name: 'Edit bookmark' }).waitFor();
+      page.once('dialog', (dialog) => void dialog.accept());
+      await panel.getByRole('button', { name: 'Remove bookmark' }).click();
+      await panel.getByText('Bookmark removed.', { exact: true }).waitFor();
+      assert.equal(await panel.getByRole('button', { name: 'Edit bookmark' }).count(), 0);
+      await screen('work-resume-bookmark-lifecycle', true);
+    });
     await check('preferences-save-reload', async () => {
       await go(...tabs[7]);
       const theme = page.getByLabel('Extension theme');
@@ -390,6 +427,22 @@ async function runUi(app, verifyServedBuild) {
         await settings.close();
       });
     }
+    await check('popup-diagnostic-navigation', async () => {
+      await page.goto(app.url + '/popup.html');
+      await page.getByRole('heading', { name: 'Start tracking', exact: true }).waitFor();
+      await page.getByText('Troubleshoot tracking', { exact: true }).click();
+      const panel = page.getByRole('region', { name: "Why Didn't This Scrobble?" });
+      await panel.getByRole('button', { name: 'Refresh diagnostics' }).click();
+      await panel.getByText('No recent diagnostic decisions for this tab.').waitFor();
+      assert.equal(await page.getByRole('heading', { name: 'Needs confirmation' }).count(), 0);
+      const opened = app.ctx.waitForEvent('page');
+      await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+      const accounts = await opened;
+      await accounts.getByRole('heading', { name: 'Accounts', exact: true }).waitFor();
+      assert.equal(new URL(accounts.url()).hash, '#accounts');
+      await accounts.close();
+      await screen('popup-diagnostic-navigation', true);
+    });
     await check('seed-populated-history', async () => {
       await go(...tabs[1]);
       await page.getByText('No scrobbles yet.').waitFor();
@@ -445,6 +498,17 @@ async function runUi(app, verifyServedBuild) {
       await go(...tabs[2]);
       await page.getByLabel('Find a library title').fill('CI fractional chapter');
       await page.getByRole('button', { name: /CI fractional chapter/ }).click();
+      const link = page.locator('summary').filter({ hasText: 'Link to a canonical Journal work' });
+      await link.click();
+      const linkPanel = link.locator('..');
+      const linkSave = linkPanel.getByRole('button', { name: 'Save Journal link' });
+      if (await linkSave.count()) {
+        assert(await linkSave.isDisabled());
+      } else {
+        await linkPanel
+          .getByText('Create a compatible film, series or book work in Journal first.')
+          .waitFor();
+      }
       await page.getByLabel('Favourite', { exact: true }).check();
       await page.getByLabel('Rating (1–10, optional)', { exact: true }).fill('8');
       await page.getByLabel('Private note', { exact: true }).fill('CI private note');
@@ -465,6 +529,19 @@ async function runUi(app, verifyServedBuild) {
         await page.getByLabel('Private note', { exact: true }).inputValue(),
         'CI private note',
       );
+    });
+    await check('anilist-disconnected-action-guard', async () => {
+      await go(...tabs[2]);
+      const back = page.getByRole('button', { name: 'Back to library' });
+      if (await back.isVisible()) await back.click();
+      await page.getByLabel('Find a library title').fill('CI fractional chapter');
+      await page.getByRole('button', { name: /CI fractional chapter/ }).click();
+      const panel = await disclosure(/^AniList account rating and favourite$/);
+      await panel.getByRole('button', { name: 'Read current AniList values' }).click();
+      await panel.getByText(/Unable to verify account and media/).waitFor();
+      assert.equal(await panel.getByRole('button', { name: 'Apply AniList rating' }).count(), 0);
+      assert.equal(await panel.getByRole('button', { name: 'Apply AniList favourite' }).count(), 0);
+      await screen('anilist-disconnected-action-guard', true);
     });
     await check('stats-populated', async () => {
       await go(...tabs[5]);
@@ -1071,6 +1148,108 @@ async function runUi(app, verifyServedBuild) {
       await row.getByRole('button', { name: 'Cancel', exact: true }).click();
       await row.getByRole('button', { name: 'Connect', exact: true }).waitFor();
       await screen('webhook-form-cancelled', true);
+    });
+    await check('provider-forms-local-validation', async () => {
+      await go(...tabs[6]);
+      for (const [label, message] of [
+        ['Kitsu', 'Kitsu sign-in is disabled'],
+        ['NeoDB', 'New NeoDB sign-in is disabled'],
+      ]) {
+        const row = page.locator('li').filter({ has: page.getByText(label, { exact: true }) });
+        await row.getByRole('button', { name: 'Connect', exact: true }).click();
+        await row.getByText(message, { exact: false }).waitFor();
+        assert.equal(await row.locator('input[type="password"]').count(), 0);
+        await row.getByRole('button', { name: 'Cancel', exact: true }).click();
+      }
+      const hardcover = page.locator('li').filter({
+        has: page.getByText('Hardcover', { exact: true }),
+      });
+      await hardcover.getByRole('button', { name: 'Connect', exact: true }).click();
+      await hardcover.getByRole('button', { name: 'Save Token', exact: true }).click();
+      await hardcover.getByText('Please enter your Hardcover API token.').waitFor();
+      await hardcover.locator('input[type="password"]').fill('fixture-only');
+      await hardcover.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await hardcover.getByRole('button', { name: 'Connect', exact: true }).click();
+      assert.equal(await hardcover.locator('input[type="password"]').inputValue(), '');
+      await hardcover.getByRole('button', { name: 'Cancel', exact: true }).click();
+      const kosync = page.locator('li').filter({
+        has: page.getByText('KOSync', { exact: true }),
+      });
+      await kosync.getByRole('button', { name: 'Connect', exact: true }).click();
+      await kosync.getByRole('button', { name: 'Save Credentials', exact: true }).click();
+      await kosync.getByText('Please enter Server URL, Username, and Userkey.').waitFor();
+      await kosync.getByRole('button', { name: 'Cancel', exact: true }).click();
+      const ryot = page.locator('li').filter({ has: page.getByText('Ryot', { exact: true }) });
+      await ryot.getByRole('button', { name: 'Connect', exact: true }).click();
+      const token = ryot.getByLabel('User authentication token');
+      assert.equal(await token.evaluate((element) => element.validity.valueMissing), true);
+      await token.fill('fixture-only');
+      await ryot.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await ryot.getByRole('button', { name: 'Connect', exact: true }).click();
+      assert.equal(await token.inputValue(), '');
+      await ryot.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await screen('provider-forms-local-validation', true);
+    });
+    await check('airing-watch-remove-reload', async () => {
+      await go(...tabs[2]);
+      await page.evaluate(() =>
+        chrome.storage.local.set({
+          'airing-watches:v1': {
+            version: 1,
+            nextRequest: Date.now() + 86400000,
+            watches: [
+              {
+                id: 987654,
+                title: 'CI airing fixture',
+                token: 'fixture',
+                nextCheck: Date.now() + 86400000,
+              },
+            ],
+          },
+        }),
+      );
+      await page.getByText('CI airing fixture', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Stop watching', exact: true }).click();
+      await page.getByText('Watch removed.', { exact: true }).waitFor();
+      await page.reload();
+      await page.getByText('No automatic watches enabled.', { exact: true }).waitFor();
+      assert.equal(
+        await page.getByRole('button', { name: 'Stop watching', exact: true }).count(),
+        0,
+      );
+      await screen('airing-watch-remove-reload', true);
+    });
+    await check('observation-empty-keyboard', async () => {
+      await go(...tabs[4]);
+      for (const [title, message] of [
+        [/^Podcasts, audiobook parts and articles/, '0 observed items'],
+        [/^Observed web PDF pages/, 'No local page observations.'],
+      ]) {
+        const panel = await disclosure(title);
+        await panel.getByText(message, { exact: true }).waitFor();
+        const summary = panel.locator('summary');
+        await summary.focus();
+        await page.keyboard.press('Enter');
+        assert.equal(await panel.evaluate((element) => element.open), false);
+        await page.keyboard.press('Space');
+        assert.equal(await panel.evaluate((element) => element.open), true);
+        assert.equal(await panel.getByRole('button').count(), 0);
+      }
+      await page.getByRole('button', { name: 'Enable music capture', exact: true }).waitFor();
+      assert.equal(
+        await page.getByRole('button', { name: 'Clear observed music…', exact: true }).count(),
+        0,
+      );
+      await screen('observation-empty-keyboard', true);
+    });
+    await check('triage-empty-refresh', async () => {
+      await go(...tabs[6]);
+      const panel = page.getByRole('region', { name: 'Uncertain delivery triage' });
+      await panel.getByRole('button', { name: 'Refresh receipts' }).click();
+      await panel.getByText('No uncertain receipts to review.', { exact: true }).waitFor();
+      await panel.getByText('No reconciliation conflicts to review.', { exact: true }).waitFor();
+      assert.equal(await panel.getByRole('button', { name: 'Retry Once' }).count(), 0);
+      await screen('triage-empty-refresh', true);
     });
     await check('encrypted-credential-boundary', async () => {
       await go(...tabs[7]);

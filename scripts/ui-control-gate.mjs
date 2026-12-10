@@ -34,8 +34,20 @@ export function verifyControls(root, manifest, harness) {
     assert.equal(entry.status, 'partial', path + ': no automatic full-coverage claims');
     assert(Array.isArray(entry.journeys), path + ': missing journey inventory');
     for (const journey of entry.journeys) {
+      const external =
+        journey === 'trakt-device-transport-fixture' &&
+        path === 'src/entrypoints/options/TraktDeviceCode.svelte' &&
+        [
+          'PASS code rendered, safe link opened, cancel aborted in-flight poll and cleared UI',
+          'PASS device error cleared UI and stopped polling',
+          'PASS success stored mocked credentials and closed the device UI',
+        ].every((marker) =>
+          readFileSync(join(root, '.github/workflows/trakt-device-probe.yml'), 'utf8').includes(
+            marker,
+          ),
+        );
       assert(
-        harness.includes("await check('" + journey + "',"),
+        external || harness.includes("await check('" + journey + "',"),
         path + ': unknown journey ' + journey,
       );
     }
