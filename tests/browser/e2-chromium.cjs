@@ -45,7 +45,7 @@ async function start(dir) {
 }
 // Browser profile grant provisioning is a setup seam, not permission-dialog coverage.
 // Only a disposable profile is modified, while Chrome is closed.
-async function provision(dir, id) {
+async function provision(dir, id, origins = [pattern]) {
   for (const name of ['Preferences', 'Secure Preferences']) {
     const file = path.join(dir, 'Default', name);
     let data;
@@ -63,10 +63,10 @@ async function provision(dir, id) {
       'runtime_granted_permissions',
     ]) {
       const perms = (entry[key] ||= {});
-      perms.explicit_host = [...new Set([...(perms.explicit_host || []), pattern])];
+      perms.explicit_host = [...new Set([...(perms.explicit_host || []), ...origins])];
     }
     await fs.writeFile(file, JSON.stringify(data));
-    console.log('SETUP provisioned exact loopback grant in', name);
+    console.log('SETUP provisioned fixture host grants in', name);
   }
 }
 async function snapshot(page) {
@@ -159,6 +159,107 @@ async function diagnose(app, fixture) {
   console.log('E2 LOOPBACK REQUEST EVIDENCE', JSON.stringify(fixture.requests));
 }
 
+// A separate disposable profile and synthetic reader DOM at the real origin, with
+// all network traffic intercepted or denied. This is not a live MangaDex canary.
+async function readerSpaJourney() {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'e4-mangadex-'));
+  const grant = '*://mangadex.org/*';
+  const series = 'https://mangadex.org/title/2490ecf4-0eee-4349-8752-de63262d50e4/haru-no-umebi';
+  const chapter = 'https://mangadex.org/chapter/88c830d7-2892-45a5-9e8c-b26ce590d605';
+  let app;
+  try {
+    app = await start(dir);
+    const initial = await app.ctx.newPage();
+    await initial.goto(app.url + '/options.html#history');
+    await initial.getByText('No scrobbles yet.').waitFor({ timeout });
+    const id = app.id;
+    await app.ctx.close();
+    await provision(dir, id, [grant]);
+    app = await start(dir);
+    const settings = await app.ctx.newPage();
+    await settings.goto(app.url + '/options.html#sites');
+    assert.equal(
+      await settings.evaluate((p) => chrome.permissions.contains({ origins: [p] }), grant),
+      true,
+    );
+    const customSite = settings.getByRole('textbox', { name: 'Custom site URL or pattern' });
+    await customSite.waitFor({ timeout });
+    await settings.getByText('Loading site access…', { exact: true }).waitFor({
+      state: 'hidden',
+      timeout,
+    });
+    await customSite.fill(grant);
+    await settings.getByRole('button', { name: 'Add site', exact: true }).click();
+    await until('MangaDex application registration', () =>
+      settings.evaluate(
+        async (p) =>
+          (await chrome.scripting.getRegisteredContentScripts()).some((script) => script.id === p),
+        grant,
+      ),
+    );
+    const reader = await app.ctx.newPage();
+    await reader.route(series, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><html><head><title>MangaDex</title></head><body>
+          <button id="open">Open fixture oneshot</button>
+          <script>document.getElementById('open').onclick=()=>{
+            history.pushState({},'',${JSON.stringify(chapter)});
+            document.title='Loading... - MangaDex';
+            document.body.textContent='Loading';
+            setTimeout(()=>{
+              document.title='1 | Oneshot - Haru no Umebi - MangaDex';
+              document.body.innerHTML='<div class="md--reader-header"><a class="reader--header-manga">Haru no Umebi</a><div class="reader--meta chapter">Oneshot</div><div class="reader--meta page">Pg. 1 / 79</div></div><div class="md--reader-pages"><div class="md--page"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></div></div><button id="next">Next page</button>';
+              document.getElementById('next').onclick=()=>{
+                document.title='2 | Oneshot - Haru no Umebi - MangaDex';
+                document.querySelector('.reader--meta.page').textContent='Pg. 2 / 79';
+              };
+            },2500);
+          };</script></body></html>`,
+      }),
+    );
+    await reader.goto(series);
+    await reader.bringToFront();
+    await until('MangaDex isolated content script guard', async () => {
+      const tabId = await settings.evaluate(async (href) => {
+        const tabs = await chrome.tabs.query({ url: href });
+        return tabs[0]?.id;
+      }, series);
+      if (tabId === undefined) return false;
+      return settings.evaluate(async (id) => {
+        const [probe] = await chrome.scripting.executeScript({
+          target: { tabId: id },
+          func: () => globalThis.__omniscrobbler_started__ === true,
+        });
+        return probe?.result === true;
+      }, tabId);
+    });
+    assert.equal((await snapshot(settings)).events.length, 0);
+    await reader.getByRole('button', { name: 'Open fixture oneshot' }).click();
+    await until('oneshot SPA durable start', async () =>
+      entry(await snapshot(settings), 'Haru no Umebi - Oneshot'),
+    );
+    const started = entry(await snapshot(settings), 'Haru no Umebi - Oneshot');
+    assert.equal(started.startedOnly, true);
+    assert.equal(started.state.url, chapter);
+    assert.equal(started.state.chapter, undefined);
+    assert.equal(started.state.progress, 1 / 79);
+    await reader.getByRole('button', { name: 'Next page' }).click();
+    await until('oneshot next page checkpoint', async () => {
+      const state = await snapshot(settings);
+      return state.events.find((row) => row.id === started.id)?.state.progress === 2 / 79;
+    });
+    const result = await snapshot(settings);
+    assert.equal(result.events.length, 1);
+    assert.equal(result.events[0].id, started.id);
+    assert.equal(result.queue.length, 0);
+    console.log('PASS CHROMIUM MangaDex synthetic SPA oneshot start and stable checkpoint');
+  } finally {
+    if (app) await app.ctx.close().catch(() => {});
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
 // Two independent browser profiles, the real Options UI and a conditional loopback object.
 async function encryptedSyncJourney(fixture) {
   const seed = (await fs.readFile(path.join(__dirname, 'cs107-state.js'), 'utf8'))
@@ -194,6 +295,7 @@ async function encryptedSyncJourney(fixture) {
         page.evaluate(
           '(' + seed + ')(' + JSON.stringify(device) + ', ' + JSON.stringify(fixture.origin) + ')',
         );
+      await page.getByText('Encrypted history sync', { exact: true }).click();
       await app.state(name);
     }
     const [a, b] = devices;
@@ -285,6 +387,81 @@ async function main() {
     });
     const settings = await ctx.newPage();
     await settings.goto(url + '/options.html#sites');
+    await settings.getByRole('button', { name: 'All', exact: true }).waitFor({ timeout });
+    assert.equal(await settings.locator('.site-list li').count(), 0);
+    await settings.getByRole('button', { name: 'Manga & Manhwa', exact: true }).click();
+    await until('category shows a bounded list', async () => {
+      return (await settings.locator('.site-list li').count()) === 12;
+    });
+    await settings.getByRole('button', { name: 'All', exact: true }).click();
+    assert.equal(await settings.locator('.site-list li').count(), 0);
+    await settings.getByRole('button', { name: 'Books & Web Novels', exact: true }).click();
+    const siteSearch = settings.getByRole('searchbox', { name: 'Filter preloaded sites' });
+    await siteSearch.fill('MangaDex');
+    await settings.getByRole('checkbox', { name: 'MangaDex', exact: true }).waitFor({ timeout });
+    assert.equal(await settings.locator('.site-list li').count(), 1);
+    await siteSearch.fill('');
+    await settings.getByRole('button', { name: 'All', exact: true }).click();
+    assert.equal(await settings.locator('.site-list li').count(), 0);
+    const screenDir = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'e4-screens-chromium');
+    await fs.mkdir(screenDir, { recursive: true });
+    const catalog = [
+      ['Video Platforms', 28],
+      ['Movies & TV', 61],
+      ['Anime', 15],
+      ['Manga & Manhwa', 21],
+      ['Webtoons', 17],
+      ['Books & Web Novels', 41],
+    ];
+    await settings.screenshot({ path: path.join(screenDir, 'sites-all.png') });
+    const seen = new Set();
+    for (const [category, count] of catalog) {
+      await settings.getByRole('button', { name: category, exact: true }).click();
+      const rows = settings.locator('.site-list li');
+      await until('initial category page', async () => {
+        return (await rows.count()) === Math.min(12, count);
+      });
+      await settings.screenshot({
+        path: path.join(screenDir, category.replace(/[^a-z]/gi, '-') + '.png'),
+      });
+      while ((await rows.count()) < count) {
+        const previous = await rows.count();
+        await settings.getByRole('button', { name: /^Show more/ }).click();
+        await until('expanded catalog', async () => (await rows.count()) > previous);
+      }
+      assert.equal(await rows.count(), count);
+      for (const label of await rows.locator('.name').allTextContents()) {
+        assert(label.trim());
+        assert(!seen.has(label), 'duplicate catalog label: ' + label);
+        seen.add(label);
+      }
+    }
+    assert.equal(seen.size, 183);
+    console.log('PASS CHROMIUM all 183 catalog rows render');
+    await settings.getByRole('button', { name: 'All', exact: true }).click();
+    for (const [tab, heading] of [
+      ['history', 'History'],
+      ['stats', 'Activity'],
+      ['accounts', 'Accounts'],
+      ['library', 'Library'],
+      ['preferences', 'Cleanup rules'],
+    ]) {
+      await settings.goto(url + '/options.html#' + tab);
+      await settings.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout });
+      await settings.screenshot({ path: path.join(screenDir, tab + '.png'), fullPage: true });
+      if (tab === 'preferences') {
+        await settings.getByText('AI tie-breaker', { exact: true }).first().click();
+        await settings.getByRole('heading', { name: 'Backup', exact: true }).waitFor({ timeout });
+        await settings.screenshot({
+          path: path.join(screenDir, 'preferences-expanded.png'),
+          fullPage: true,
+        });
+      }
+    }
+    await settings.goto(url + '/popup.html');
+    await settings.getByText('Playing', { exact: true }).waitFor({ timeout });
+    await settings.screenshot({ path: path.join(screenDir, 'popup.png'), fullPage: true });
+    await settings.goto(url + '/options.html#sites');
     // Never replace permissions.contains or remove. Fail setup if the browser did not accept the profile grant.
     assert.equal(
       await settings.evaluate((p) => chrome.permissions.contains({ origins: [p] }), pattern),
@@ -337,9 +514,17 @@ async function main() {
       media.locator('video').evaluate((video) => video.currentTime > 0.25 && !video.paused),
     );
     console.log('E2 PLAYBACK STARTED', titles.cancel);
+    await until('local start before completion', async () => {
+      const state = await snapshot(history);
+      return entry(state, titles.cancel)?.startedOnly === true && state.queue.length === 0;
+    });
+    const started = entry(await snapshot(history), titles.cancel);
+    assert(started?.id);
     await toast(media).getByText('Scrobbling', { exact: true }).waitFor({ timeout: 40000 });
     const queued = await snapshot(history);
     const cancelled = entry(queued, titles.cancel);
+    assert.equal(cancelled?.id, started.id);
+    assert.equal(cancelled?.startedOnly, false);
     assert(
       cancelled &&
         cancelled.status === 'queued' &&
@@ -407,9 +592,78 @@ async function main() {
       .first()
       .waitFor({ timeout });
     await popup.getByText('SENT', { exact: true }).first().waitFor({ timeout });
+    // Probe the exact production lock namespace across independent extension pages.
+    // No provider credentials or network requests are needed for this primitive test.
+    const lockName = 'omni:music-mode:listenbrainz';
+    const owner = await ctx.newPage();
+    try {
+      await owner.goto(url + '/options.html#history');
+      const acquired = await owner.evaluate(
+        (name) =>
+          new Promise((resolve, reject) => {
+            navigator.locks
+              .request(name, { ifAvailable: true }, (lock) => {
+                resolve(!!lock);
+                return lock ? new Promise(() => {}) : undefined;
+              })
+              .catch(reject);
+          }),
+        lockName,
+      );
+      assert.equal(acquired, true);
+      const compete = (name) =>
+        accounts.evaluate(
+          (key) => navigator.locks.request(key, { ifAvailable: true }, (lock) => !!lock),
+          name,
+        );
+      assert.equal(await compete(lockName), false);
+      assert.equal(await compete('omni:music-mode:lastfm'), true);
+      await owner.close();
+      await until('closed extension view releases music mode', () => compete(lockName));
+      console.log('PASS CHROMIUM native music mode lock contention and owner close');
+    } finally {
+      if (!owner.isClosed()) await owner.close();
+    }
     const worker = ctx.serviceWorkers()[0] || app.worker;
     const cdp = await ctx.newCDPSession(history);
+    const sessionProbe = '__omni_e2_session_probe';
+    const localProbe = '__omni_e2_local_control';
     try {
+      await history.evaluate(
+        async ({ sessionProbe, localProbe }) => {
+          await chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+          await chrome.storage.session.set({ [sessionProbe]: 'fixture-only' });
+          await chrome.storage.local.set({ [localProbe]: true });
+        },
+        { sessionProbe, localProbe },
+      );
+      const isolation = await history.evaluate(
+        async ({ target, sessionProbe, localProbe }) => {
+          const tab = (await chrome.tabs.query({})).find((row) => row.url === target);
+          if (tab?.id === undefined) throw new Error('Fixture tab unavailable');
+          const [result] = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: async (sessionKey, localKey) => {
+              const control = (await chrome.storage.local.get(localKey))[localKey] === true;
+              let exposed = false;
+              try {
+                exposed = (await chrome.storage.session.get(sessionKey))[sessionKey] !== undefined;
+              } catch {
+                // Session storage is unavailable to this isolated content script.
+              }
+              return { control, exposed };
+            },
+            args: [sessionProbe, localProbe],
+          });
+          return result.result;
+        },
+        { target: media.url(), sessionProbe, localProbe },
+      );
+      assert.deepEqual(isolation, { control: true, exposed: false });
+      assert.deepEqual(
+        await history.evaluate((key) => chrome.storage.local.get(key), sessionProbe),
+        {},
+      );
       await worker.evaluate(() => {
         globalThis.__e2Generation = 'before-restart';
       });
@@ -418,7 +672,22 @@ async function main() {
       await history.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }));
       const fresh = ctx.serviceWorkers()[0] || worker;
       assert.equal(await fresh.evaluate(() => globalThis.__e2Generation), undefined);
+      assert.equal(
+        await fresh.evaluate(
+          async (key) => (await chrome.storage.session.get(key))[key],
+          sessionProbe,
+        ),
+        'fixture-only',
+      );
+      console.log('PASS CHROMIUM trusted session isolation and worker restart persistence');
     } finally {
+      await history.evaluate(
+        async ({ sessionProbe, localProbe }) => {
+          await chrome.storage.session.remove(sessionProbe);
+          await chrome.storage.local.remove(localProbe);
+        },
+        { sessionProbe, localProbe },
+      );
       await cdp.detach();
     }
     await Promise.all([history.reload(), popup.reload(), accounts.reload()]);
@@ -451,6 +720,221 @@ async function main() {
       'PASS E2-03 real capture/resolve/ledger/receipt/UI and restart/reentry',
       delivery.id,
     );
+    // Library edits use actual controls and never modify an accepted provider receipt.
+    const library = await ctx.newPage();
+    try {
+      await library.goto(url + '/options.html#library');
+      await library.getByRole('button', { name: new RegExp(titles.deliver) }).click();
+      await library.getByRole('checkbox', { name: 'Favourite', exact: true }).check();
+      await library.getByLabel('Rating (1–10, optional)').fill('8');
+      await library.getByLabel('Private note').fill('Local fixture note');
+      await library.getByLabel('Collection tags (comma separated)').fill('Fixture, Sci-fi');
+      await library.getByRole('button', { name: 'Save personal details' }).click();
+      await library.getByText('Saved on this device.', { exact: true }).waitFor({ timeout });
+      await library.reload();
+      await library.getByRole('checkbox', { name: 'Favourites only' }).check();
+      await library.getByLabel('Collection', { exact: true }).selectOption('sci-fi');
+      await library.getByRole('button', { name: new RegExp(titles.deliver) }).click();
+      assert.equal(await library.getByLabel('Private note').inputValue(), 'Local fixture note');
+      const tags = await library.getByLabel('Collection tags (comma separated)').inputValue();
+      assert.equal(tags, 'Fixture, Sci-fi');
+      assert.equal(await library.getByLabel('Rating (1–10, optional)').inputValue(), '8');
+      await library.setViewportSize({ width: 360, height: 800 });
+      await library.locator('.skip').focus();
+      await library.keyboard.press('Enter');
+      assert.equal(await library.evaluate(() => document.activeElement.id), 'settings-content');
+      const fits = await library.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
+      );
+      assert(fits);
+      await library.screenshot({
+        path: path.join(screenDir, 'library-detail-narrow.png'),
+        fullPage: true,
+      });
+      library.once('dialog', (dialog) => dialog.accept());
+      await library.getByRole('button', { name: 'Delete personal details' }).click();
+      await library.getByText('No matching titles.', { exact: false }).waitFor({ timeout });
+      assert.equal(mutations(fixture, titles.deliver).length, 1);
+      console.log('PASS CHROMIUM library persistence, keyboard and local deletion');
+    } finally {
+      await library.close();
+    }
+    // New history filters and local imports must not create new delivery jobs.
+    await history.getByLabel('Status', { exact: true }).selectOption('sent');
+    await titleText(history, titles.deliver).waitFor({ timeout });
+    await history.getByLabel('Filter history by source').fill('no-match.invalid');
+    await history.getByText('Nothing matches that filter.').waitFor({ timeout });
+    await history.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await titleText(history, titles.deliver).waitFor({ timeout });
+    const originalEvents = (await snapshot(history)).events.length;
+    await history.getByText('Import YouTube viewing activity', { exact: true }).click();
+    await history.getByLabel('YouTube watch-history JSON').setInputFiles({
+      name: 'watch-history.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify([
+          {
+            header: 'YouTube',
+            title: 'Watched Fixture import',
+            titleUrl: 'https://www.youtube.com/watch?v=abcdefghijk',
+            time: '2026-12-01T10:00:00Z',
+          },
+        ]),
+      ),
+    });
+    await history.getByText('1 unique valid rows · 1 new · 0 skipped').waitFor({ timeout });
+    await history.getByRole('button', { name: 'Import locally', exact: true }).click();
+    await history.getByText('1 new activity rows imported locally.').waitFor({ timeout });
+    assert.equal((await snapshot(history)).events.length, originalEvents);
+    const retentionPage = await ctx.newPage();
+    try {
+      await retentionPage.goto(url + '/options.html#preferences');
+      await retentionPage
+        .getByText('Imported history storage and retention', { exact: true })
+        .click();
+      await retentionPage.getByLabel('Imported activity source').selectOption('imports:youtube');
+      await retentionPage.getByLabel('Delete rows before this UTC date').fill('2026-12-02');
+      await retentionPage.getByRole('button', { name: 'Preview deletion' }).click();
+      await retentionPage.getByText('1 rows eligible for deletion;', { exact: false }).waitFor({
+        timeout,
+      });
+      await history.getByLabel('YouTube watch-history JSON').setInputFiles({
+        name: 'new-watch-history.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(
+          JSON.stringify([
+            {
+              header: 'YouTube',
+              title: 'Watched New fixture import',
+              titleUrl: 'https://www.youtube.com/watch?v=12345678901',
+              time: '2026-12-03T10:00:00Z',
+            },
+          ]),
+        ),
+      });
+      await history.getByText('1 unique valid rows · 1 new · 0 skipped').waitFor({ timeout });
+      await history.getByRole('button', { name: 'Import locally', exact: true }).click();
+      await history.getByText('2 imported YouTube activity rows').waitFor({ timeout });
+      retentionPage.once('dialog', (dialog) => dialog.accept());
+      await retentionPage.getByRole('button', { name: 'Delete previewed rows' }).click();
+      await retentionPage.getByText('Imported data changed. Review a new preview.').waitFor({
+        timeout,
+      });
+      await retentionPage.getByRole('button', { name: 'Preview deletion' }).click();
+      await retentionPage.getByText('1 rows eligible for deletion;', { exact: false }).waitFor({
+        timeout,
+      });
+      retentionPage.once('dialog', (dialog) => dialog.accept());
+      await retentionPage.getByRole('button', { name: 'Delete previewed rows' }).click();
+      await retentionPage.getByText('1 imported rows deleted.', { exact: true }).waitFor({
+        timeout,
+      });
+      await history.reload();
+      await history.getByText('Import YouTube viewing activity', { exact: true }).click();
+      await history.getByText('1 imported YouTube activity rows').waitFor({ timeout });
+      await history.getByText('2026-12-03 — New fixture import', { exact: true }).waitFor({
+        timeout,
+      });
+      assert.equal((await snapshot(history)).events.length, originalEvents);
+      assert.equal(mutations(fixture, titles.deliver).length, 1);
+      console.log('PASS CHROMIUM previewed import retention and stale preview refusal');
+    } finally {
+      await retentionPage.close();
+    }
+    await history.getByText('Clear YouTube activity…', { exact: true }).waitFor({ timeout });
+    history.once('dialog', (dialog) => dialog.accept());
+    await history.getByText('Clear YouTube activity…', { exact: true }).click();
+    await history.getByText('Imported YouTube activity cleared.').waitFor({ timeout });
+    console.log('PASS CHROMIUM history filters and isolated YouTube import');
+    const learningPage = await ctx.newPage();
+    try {
+      await learningPage.goto(url + '/options.html#learning');
+      await learningPage.getByLabel('Course title').fill('Fixture course');
+      await learningPage.getByRole('button', { name: 'Create course' }).click();
+      await learningPage.getByLabel('Lesson title').fill('Fixture lesson');
+      await learningPage
+        .getByLabel('YouTube video URL (optional)')
+        .fill('https://youtu.be/abcdefghijk');
+      await learningPage.getByRole('button', { name: 'Add lesson' }).click();
+      await learningPage.getByRole('checkbox', { name: 'Self-reported complete' }).check();
+      await learningPage.getByText('1 / 1 lessons marked complete').waitFor({ timeout });
+      await learningPage.reload();
+      await learningPage.getByText('1 / 1 lessons marked complete').waitFor({ timeout });
+      assert.equal(
+        await learningPage.getByRole('link', { name: 'Resume lesson' }).getAttribute('href'),
+        'https://www.youtube.com/watch?v=abcdefghijk',
+      );
+      await learningPage.setViewportSize({ width: 360, height: 800 });
+      await learningPage.screenshot({
+        path: path.join(screenDir, 'learning-local.png'),
+        fullPage: true,
+      });
+      await learningPage.goto(url + '/options.html#journal');
+      await learningPage.getByLabel('Title', { exact: true }).fill('Fixture music work');
+      await learningPage.getByRole('button', { name: 'Add work' }).click();
+      await learningPage.getByText('Work saved locally.').waitFor({ timeout });
+      await learningPage.getByLabel('Reported minutes').fill('5');
+      await learningPage.getByRole('button', { name: 'Log session' }).click();
+      await learningPage.getByText('Self-reported session added.').waitFor({ timeout });
+      await learningPage.reload();
+      await learningPage.getByText(/5 min · self-reported/).waitFor({ timeout });
+      await learningPage.getByLabel('ListenBrainz monthly JSONL').setInputFiles({
+        name: '12.jsonl',
+        mimeType: 'application/json',
+        buffer: Buffer.from(
+          JSON.stringify({
+            listened_at: 1700000000,
+            track_metadata: { artist_name: 'Fixture artist', track_name: 'Fixture track' },
+          }),
+        ),
+      });
+      await learningPage
+        .getByText('1 valid unique · 1 new · 0 repeated · 0 skipped')
+        .waitFor({ timeout });
+      await learningPage.getByRole('button', { name: 'Import listens locally' }).click();
+      await learningPage.getByText('1 new listens imported locally.').waitFor({ timeout });
+      await learningPage.getByText('Native media observations · Windows / Linux pilot').click();
+      const nativeFile = {
+        name: 'native-fixture.jsonl',
+        mimeType: 'application/x-ndjson',
+        buffer: Buffer.from(
+          JSON.stringify({
+            version: 1,
+            source: 'gsmtc',
+            app: 'Fixture.Player',
+            artist: 'Fixture artist',
+            title: 'Fixture native track',
+            position: 5,
+            duration: 300,
+            playing: true,
+            at: 1700000000000,
+          }),
+        ),
+      };
+      const nativeInput = learningPage.getByLabel('Native media JSONL file');
+      await nativeInput.setInputFiles(nativeFile);
+      await learningPage.getByText('1 new of 1 observations', { exact: true }).waitFor({ timeout });
+      await learningPage.getByRole('button', { name: 'Import native observations' }).click();
+      await learningPage
+        .getByText('1 observations imported.', { exact: true })
+        .waitFor({ timeout });
+      await nativeInput.setInputFiles(nativeFile);
+      await learningPage.getByText('0 new of 1 observations', { exact: true }).waitFor({ timeout });
+      assert.equal(
+        await learningPage.getByRole('button', { name: 'Import native observations' }).isDisabled(),
+        true,
+      );
+      console.log('PASS CHROMIUM native observation import and duplicate preview');
+      await learningPage.screenshot({
+        path: path.join(screenDir, 'journal-local.png'),
+        fullPage: true,
+      });
+      assert.equal((await snapshot(history)).events.length, originalEvents);
+      assert.equal(mutations(fixture, titles.deliver).length, 1);
+      console.log('PASS CHROMIUM learning, manual journal and isolated music import');
+    } finally {
+      await learningPage.close();
+    }
     // E2-04: the destination receives a POST, but never returns its acknowledgement
     // before the actual MV3 worker is terminated. No injected ledger rows.
     await media.goto(fixture.origin + '/uncertain');
@@ -872,6 +1356,33 @@ async function main() {
     assert.equal(mutations(fixture, titles.cs109Primary).length, 1);
     assert.equal(mutations(fixture, titles.cs109Secondary).length, 0);
     console.log('PASS CS-109 CHROMIUM native audible arbitration and reload deduplication');
+    // Actual user gesture, confirmation, and persistent block before a provider write.
+    await media.goto(fixture.origin + '/block');
+    await media.getByRole('button', { name: 'Play fixture' }).click();
+    const block = toast(media).getByRole('button', { name: 'Block title', exact: true });
+    await block.waitFor({ timeout });
+    media.once('dialog', (dialog) => dialog.accept());
+    await block.click();
+    await toast(media).getByText('Title blocked', { exact: true }).waitFor({ timeout });
+    assert(
+      await history.evaluate(async (title) => {
+        const { settings } = await chrome.storage.local.get('settings');
+        return settings.blocklist.titles.includes(title);
+      }, titles.block),
+    );
+    await media.reload();
+    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await until(
+      'blocked playback',
+      () => media.locator('video').evaluate((v) => v.currentTime >= 14),
+      30000,
+    );
+    const blockedRows = (await snapshot(history)).events;
+    const blocked = blockedRows.filter((row) => row.state.rawTitle === titles.block);
+    assert.equal(blocked.length, 1);
+    assert.equal(blocked[0].startedOnly, true);
+    assert(!fixture.requests.some((req) => req.type === 'search' && req.query === titles.block));
+    console.log('PASS CHROMIUM title block confirmation, persistence and no resolver request');
     // Exercise live revocation while an active session is below its completion threshold.
     await media.goto(fixture.origin + '/revoke');
     await media.getByRole('button', { name: 'Play fixture' }).click();
@@ -879,6 +1390,10 @@ async function main() {
       (await snapshot(history)).sessions.some(
         (row) => row.rawTitle === titles.revoke && !row.scrobbled,
       ),
+    );
+    await until(
+      'visible pre-revocation toast',
+      async () => (await toast(media).getAttribute('data-visible')) === 'true',
     );
     // Close Sites view so background onRemoved, not its independent UI reconcile, is responsible.
     await settings.close();
@@ -902,6 +1417,10 @@ async function main() {
         !(await snapshot(history)).sessions.some((row) => row.url.startsWith(fixture.origin))
       );
     });
+    await until(
+      'existing toast dismissed after revocation',
+      async () => (await toast(media).getAttribute('data-visible')) === 'false',
+    );
     const newTab = await ctx.newPage();
     await newTab.goto(fixture.origin + '/ungranted');
     await newTab.getByRole('button', { name: 'Play fixture' }).click();
@@ -911,8 +1430,13 @@ async function main() {
       30000,
     );
     assert.equal(await toast(newTab).count(), 0);
+    assert.equal(await toast(media).getAttribute('data-visible'), 'false');
     const revoked = await snapshot(history);
-    assert(!entry(revoked, titles.revoke));
+    // An authorized start before revocation is legitimate local evidence, but it must
+    // never become a completion or a provider write after access is removed.
+    const revokedStart = entry(revoked, titles.revoke);
+    assert(!revokedStart || revokedStart.startedOnly === true);
+    assert(!revoked.queue.some((job) => job.eventId === revokedStart?.id));
     assert(!entry(revoked, titles.ungranted));
     assert(!revoked.sessions.some((row) => row.url.startsWith(fixture.origin)));
     assert.equal(
@@ -1023,6 +1547,7 @@ async function main() {
       total,
     );
     await encryptedSyncJourney(fixture);
+    await readerSpaJourney();
   } catch (error) {
     await diagnose(app, fixture).catch((failure) =>
       console.log('E2 DIAGNOSTIC FAILED', String(failure)),

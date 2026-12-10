@@ -145,3 +145,16 @@ export function formatList(list: readonly string[]): string {
 export async function saveBlocklist(blocklist: Blocklist): Promise<void> {
   await update('settings', (current) => ({ ...current, blocklist }));
 }
+
+/** Quick block uses the existing editable title list, preserving concurrent settings. */
+export async function blockTitle(rawTitle: string): Promise<void> {
+  const title = rawTitle.trim();
+  if (!title || title.length > 500) throw new Error('Invalid blocked title');
+  await update('settings', (settings) => {
+    const list = parseBlocklist(settings?.blocklist);
+    const titles = list.titles.some((entry) => entry.toLowerCase() === title.toLowerCase())
+      ? list.titles
+      : [...list.titles, title];
+    return { ...settings, blocklist: { ...list, titles } };
+  });
+}

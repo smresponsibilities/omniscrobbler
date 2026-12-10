@@ -68,12 +68,72 @@ function popup(overrides: Partial<PopupProps> = {}): string {
 }
 
 describe('popup shell', () => {
+  it('exposes accessible progress and a direct history link during capture', () => {
+    const body = popup({ session: session(), onBlockTitle: () => {} });
+    expect(body).toContain('role="progressbar"');
+    expect(body).toContain('aria-valuenow="42"');
+    expect(body).toContain('Block title');
+    expect(body).toContain('View history');
+  });
+
   it('renders the segmented Playing / Sites / Accounts pills and a settings action', () => {
     const body = popup();
     expect(body).toContain('Playing');
     expect(body).toContain('Sites');
     expect(body).toContain('Accounts');
     expect(body).toContain('Open settings');
+  });
+});
+
+describe('started history', () => {
+  it('offers cancellation for a durable start without implying a pending provider delivery', () => {
+    const body = popup({
+      session: session({ occurrenceId: 'evt-1' }),
+      history: [event({ status: 'pending', startedOnly: true })],
+      onCancel: () => {},
+      onBlockTitle: () => {},
+    });
+    expect(body).toContain('Cancel this capture');
+    expect(body).not.toContain('About to scrobble');
+  });
+
+  it('does not offer cancellation for a previously completed session', () => {
+    const body = popup({
+      session: session({ occurrenceId: 'evt-1', scrobbled: true }),
+      onCancel: () => {},
+      onBlockTitle: () => {},
+    });
+    expect(body).not.toContain('Cancel this capture');
+  });
+
+  it.each([
+    ['movie', 'generic-video', 'https://vimeo.com/123', 'VIDEO', 'VIMEO'],
+    ['movie', 'generic-video', 'https://www.hulu.com/watch/123', 'MOVIE', 'HULU'],
+    ['anime', 'crunchyroll', 'https://www.crunchyroll.com/watch/ABC', 'ANIME', 'CRUNCHYROLL'],
+    ['manga', 'mangadex', 'https://mangadex.org/chapter/123', 'MANGA', 'MANGADEX'],
+    ['manga', 'webtoons', 'https://www.webtoons.com/en/viewer', 'MANGA', 'WEBTOONS'],
+    ['novel', 'royal-road', 'https://royalroad.com/fiction/1/x/chapter/1', 'NOVEL', 'ROYAL ROAD'],
+  ] as const)(
+    'renders the correct media and site label for %s on %s',
+    (kind, connectorId, url, label, brand) => {
+      const active = session({ kind, connectorId, url, rawTitle: 'Fixture work' });
+      const row = event({ status: 'pending', startedOnly: true });
+      row.state = { ...row.state, kind, connectorId, url, rawTitle: active.rawTitle };
+      const body = popup({ session: active, history: [row] });
+      expect(body).toContain(label);
+      expect(body).toContain(brand);
+      expect(body).toContain('STARTED');
+      expect(body).toContain('Fixture work');
+      expect(body).not.toContain('>SENT<');
+    },
+  );
+
+  it('does not imply that a local start was sent or completed', () => {
+    const body = popup({
+      history: [event({ status: 'pending', startedOnly: true })],
+    });
+    expect(body).toContain('STARTED');
+    expect(body).not.toContain('>SENT<');
   });
 });
 
@@ -114,6 +174,20 @@ describe('popup, playing', () => {
       onStep: () => {},
     });
     expect(body).toContain('Ch 4');
+  });
+
+  it.each([
+    ['manga', 'mangadex', 'Manga'],
+    ['novel', 'royal-road', 'Novel'],
+    ['anime', 'crunchyroll', 'Anime'],
+    ['show', 'netflix', 'Series'],
+    ['movie', 'youtube', 'Video'],
+    ['movie', 'generic-video', 'Video'],
+    ['movie', 'netflix', 'Film'],
+  ] as const)('uses a meaningful cover stamp for %s on %s', (kind, connectorId, stamp) => {
+    const body = popup({ session: session({ kind, connectorId }) });
+    expect(body).toContain(`>${stamp}</span>`);
+    if (stamp !== 'Film') expect(body).not.toContain('>Film</span>');
   });
 
   it('omits the stepper when no onStep handler is provided', () => {
@@ -183,6 +257,19 @@ describe('popup, delivery health', () => {
   });
 });
 describe('popup, recent scrobbles', () => {
+  it('distinguishes local completion, processing and records that need review', () => {
+    const body = popup({
+      history: [
+        event({ id: 'local', status: 'pending', resolutionPending: false }),
+        event({ id: 'processing', status: 'pending', resolutionPending: true }),
+        event({ id: 'review', status: 'needs-confirmation' }),
+      ],
+    });
+    expect(body).toContain('>LOCAL</span>');
+    expect(body).toContain('>PROCESSING</span>');
+    expect(body).toContain('NEEDS REVIEW');
+  });
+
   it('lists the newest events first with mono status stamps', () => {
     const body = popup({
       history: [
@@ -209,7 +296,7 @@ describe('popup, recent scrobbles', () => {
     expect(body.indexOf('The Newest One')).toBeLessThan(body.indexOf('Solo Leveling'));
     expect(body).toContain('QUEUED');
     expect(body).toContain('SENT');
-    expect(body).toContain('S1E3');
+    expect(body).toContain('Ep 3');
   });
 
   it('stamps a user-cancelled event as VOID and never as a failure', () => {

@@ -16,6 +16,8 @@ export interface MediaState {
   /** video: seconds. reading: undefined. */
   position?: number;
   duration?: number;
+  /** A recognized live player; no finite duration or completion fraction exists. */
+  live?: boolean;
   /** 0..1. video: position/duration. reading: scroll depth or page/pages. */
   progress: number;
   paused: boolean;
@@ -53,6 +55,19 @@ export interface ScrobbleEvent {
   corrected?: boolean;
   /** True only for a captured occurrence awaiting the resolver, not historical local-only rows. */
   resolutionPending?: boolean;
+  /** Local playback/reading start, not a completed item or delivery request. */
+  startedOnly?: boolean;
+  /** User-entered title for explicit pre-delivery review; never treated as a provider ID. */
+  reviewTitle?: string;
+  /** Original unit evidence retained when the user maps a pending occurrence. */
+  capturedUnit?: { season?: number; episode?: number; chapter?: number };
+  /** Frozen per-destination episode numbering; local evidence remains unchanged. */
+  destinationUnits?: Partial<
+    Record<
+      'trakt' | 'simkl' | 'anilist' | 'mal',
+      { episode: number; season?: number; providerId: string }
+    >
+  >;
 }
 
 /** Canonical identity of the title, after resolution. */
@@ -110,10 +125,13 @@ export interface TrackerSession {
   lastSeenAt: number;
   /** one scrobble per session, ever */
   scrobbled: boolean;
+  /** User suppressed this in-progress occurrence; no completion should be written. */
+  cancelled?: boolean;
   occurrenceId?: string;
   tabId?: number;
   lastProgress?: number;
   lastPaused?: boolean;
+  lastDuration?: number;
   watchedSeconds?: number;
   /** Observed active reading time, excluding hidden/paused or missing heartbeats. */
   readingDwellMs?: number;

@@ -1,4 +1,5 @@
 import { readRequest } from '../ledger/database';
+import { sourceMediaKey } from '../media-identity';
 import type { MediaState, ResolvedMedia } from '../../types';
 import type {
   Candidate,
@@ -108,7 +109,7 @@ export function keyOf(lookup: Lookup): string {
 export function lookupFor(state: MediaState, title = state.rawTitle): Lookup {
   let site = state.connectorId;
   try {
-    site = new URL(state.url).origin;
+    site = sourceMediaKey(state) ?? new URL(state.url).origin;
   } catch {
     // Historical fixtures can lack a URL.
   }
@@ -206,6 +207,9 @@ function eligible(lookup: Lookup, candidate: Candidate): boolean {
 
 export function validatePin(pin: Pin): void {
   validateLookup(pin.lookup);
+  if (pin.decisionKey !== undefined && !/^alias:.{1,8192}$/.test(pin.decisionKey)) {
+    throw new Error('Invalid pin decision key');
+  }
   validateCandidate(pin.candidate);
   if (!eligible(pin.lookup, pin.candidate)) throw new Error('Pin identity mismatch');
 }
@@ -320,6 +324,12 @@ export function createResolver(deps: ResolverDependencies): Resolver {
       validateLookup(lookup);
       await change((graph) => {
         graph.pins = graph.pins.filter((row) => keyOf(row.lookup) !== keyOf(lookup));
+      });
+    },
+    async clearMatches() {
+      await change((graph) => {
+        graph.pins = [];
+        graph.entries = [];
       });
     },
     exportPins() {

@@ -20,6 +20,8 @@ export type Resolution =
   | { readonly status: 'ambiguous' | 'miss' };
 
 export interface Pin {
+  /** Exact storage decision associated with a user-created pin. */
+  readonly decisionKey?: string;
   readonly lookup: Lookup;
   readonly candidate: Candidate;
 }
@@ -40,6 +42,7 @@ export interface Resolver {
   pin(pin: Pin): Promise<void>;
   unpin(lookup: Lookup): Promise<void>;
   exportPins(): Promise<readonly Pin[]>;
+  clearMatches(): Promise<void>;
   importPins(pins: readonly Pin[], missingOnly?: boolean): Promise<void>;
 }
 

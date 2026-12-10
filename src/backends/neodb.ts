@@ -117,7 +117,9 @@ export function createNeoDB(
           | undefined;
         if (read.ok && (!existing || ![0, 1, 2].includes(existing.visibility ?? -1)))
           throw new BeforeMediaMutationError(new Error('Invalid NeoDB shelf metadata'));
-        const complete = event.state.progress >= 0.95;
+        const reading = event.state.kind === 'novel' || event.state.kind === 'manga';
+        // Reader progress is chapter-local, not evidence of finishing a work.
+        const complete = !reading && event.state.progress >= 0.95;
         const shelfType = complete || existing?.shelf_type === 'complete' ? 'complete' : 'progress';
         const response = await fetchWithTimeout(doFetch, endpoint, {
           method: 'POST',

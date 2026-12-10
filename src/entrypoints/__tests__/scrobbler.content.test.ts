@@ -3,6 +3,10 @@
 // would bundle this test into the extension.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Connector, MediaState } from '../../types';
+import { parseHTML } from 'linkedom';
+import { readMangaDexState } from '../../connectors/mangadex';
+import { validMediaState } from '../../core/message-boundary';
+import type { DocumentLike } from '../../connectors/generic-reading';
 
 const { captured } = vi.hoisted(() => ({
   captured: { def: undefined as { registration?: string; main?: () => void } | undefined },
@@ -25,7 +29,12 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
-import { createDynamicConnector, formatToastDetail, startHeartbeats } from '../scrobbler.content';
+import {
+  createDynamicConnector,
+  formatToastDetail,
+  posterTextFor,
+  startHeartbeats,
+} from '../scrobbler.content';
 
 function state(id: string): MediaState {
   return {
@@ -118,6 +127,55 @@ describe('content script registration', () => {
   });
 });
 
+describe('MangaDex SPA reader heartbeat', () => {
+  it('recovers from a series route and loading shell into the saved oneshot reader shape', () => {
+    const { document } = parseHTML(
+      '<html><head><title>MangaDex</title></head><body></body></html>',
+    );
+    let url = 'https://mangadex.org/title/2490ecf4-0eee-4349-8752-de63262d50e4/haru-no-umebi';
+    const sent: MediaState[] = [];
+    const connector = createDynamicConnector(() => ({
+      id: 'mangadex',
+      kind: 'manga',
+      matches: [],
+      read: () => readMangaDexState(document as unknown as DocumentLike, url, Date.now(), 0),
+    }));
+    const stop = startHeartbeats({
+      connector,
+      send: (sample) => sent.push(sample),
+      isHidden: () => false,
+      onVisibilityChange: () => () => {},
+      immediate: true,
+    });
+    try {
+      expect(sent).toEqual([]);
+      url = 'https://mangadex.org/chapter/88c830d7-2892-45a5-9e8c-b26ce590d605';
+      vi.advanceTimersByTime(10000);
+      expect(sent).toEqual([]);
+      document.title = '1 | Oneshot - Haru no Umebi - MangaDex';
+      document.body.innerHTML =
+        '<div class="md--reader-header"><a class="reader--header-manga">Haru no Umebi</a><div class="reader--meta chapter">Oneshot</div><div class="reader--meta page">Pg. 1 / 79</div></div><div class="md--reader-pages"><div class="md--page"><img src="blob:https://mangadex.org/page"></div></div>';
+      vi.advanceTimersByTime(10000);
+      expect(sent).toHaveLength(1);
+      expect(validMediaState(sent[0])).toBe(true);
+      expect(sent[0]).toMatchObject({
+        kind: 'manga',
+        connectorId: 'mangadex',
+        rawTitle: 'Haru no Umebi - Oneshot',
+        progress: 1 / 79,
+        paused: false,
+      });
+      expect(sent[0]?.chapter).toBeUndefined();
+      document.querySelector('.reader--meta.page')!.textContent = 'Pg. 2 / 79';
+      vi.advanceTimersByTime(10000);
+      expect(sent[1]?.progress).toBe(2 / 79);
+      expect(sent[1]?.rawTitle).toBe(sent[0]?.rawTitle);
+    } finally {
+      stop();
+    }
+  });
+});
+
 describe('startHeartbeats', () => {
   it('reads every 10 seconds and sends only non-null states', () => {
     const h = harness({ reads: [state('a'), null, state('b')] });
@@ -174,6 +232,15 @@ describe('startHeartbeats', () => {
 
     vi.advanceTimersByTime(600_000);
     expect(h.readCalls()).toBe(readsAfterLimit);
+  });
+
+  it('keeps sampling a playing video in a hidden tab past five minutes', () => {
+    const video = { ...state('Background video'), duration: 3600 };
+    const h = harness({ reads: Array.from({ length: 40 }, () => video) });
+    h.setHidden(true);
+    vi.advanceTimersByTime(360_000);
+    expect(h.sent.length).toBeGreaterThan(30);
+    h.stop();
   });
 
   it('resets the hidden clock when the document becomes visible again', () => {
@@ -300,6 +367,19 @@ describe('createDynamicConnector', () => {
       read: () => ({ ...state('Real Video'), connectorId: 'generic-video', kind: 'movie' }),
     };
     expect(dynamic.read()?.connectorId).toBe('generic-video');
+  });
+});
+
+describe('cover stamps on the page toast', () => {
+  it.each([
+    ['manga', 'mangadex', 'Manga'],
+    ['novel', 'royal-road', 'Novel'],
+    ['anime', 'crunchyroll', 'Anime'],
+    ['show', 'netflix', 'Series'],
+    ['movie', 'youtube', 'Video'],
+    ['movie', 'netflix', 'Film'],
+  ] as const)('labels %s via %s as %s', (kind, connectorId, expected) => {
+    expect(posterTextFor({ ...state('Title'), kind, connectorId })).toBe(expected);
   });
 });
 

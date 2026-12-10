@@ -75,6 +75,7 @@ vi.mock('wxt/browser', async () => ({
   },
 }));
 
+import { SITE_CATALOG } from './site-catalog';
 import { isTrackingAllowed, reconcileSiteRegistrations } from './site-registration';
 import {
   buildGrantBannerPattern,
@@ -197,6 +198,18 @@ describe('listGrantedSites', () => {
     expect(sites.map((site) => site.pattern)).toEqual(['https://example.com/*']);
   });
 
+  it('shows the latest matching concrete origin activity for wildcard grants', async () => {
+    await enableSite('*://*.example.com/*');
+    await enableSite('https://other.com/*');
+    store.set('lastRead:https://www.example.com/*', 42_000);
+    store.set('lastRead:http://example.com/*', 43_000);
+    store.set('lastRead:https://example.com.evil.com/*', 99_000);
+    expect(await listGrantedSites()).toEqual([
+      { pattern: '*://*.example.com/*', lastRead: 43_000 },
+      { pattern: 'https://other.com/*', lastRead: undefined },
+    ]);
+  });
+
   it('attaches the connector-written last-read timestamp when one exists', async () => {
     const pattern = 'https://example.com/*';
     await enableSite(pattern);
@@ -303,5 +316,20 @@ describe('DEF-024 registration boundaries and races', () => {
     );
     await enableSite(pattern);
     expect(executeCalls.map((entry) => entry.tabId)).toEqual([10]);
+  });
+});
+
+describe('every catalog site: simulated permission lifecycle', () => {
+  it.each(SITE_CATALOG)('$label: grant, reconcile, revoke', async (site) => {
+    const expected = [...new Set(site.patterns)].sort();
+    expect(await enableSites(site.patterns)).toBe(true);
+    expect((await listGrantedSites()).map((entry) => entry.pattern)).toEqual(expected);
+    registered.clear();
+    await reconcileSiteRegistrations();
+    expect([...registered].sort()).toEqual(expected);
+    for (const pattern of site.patterns) await disableSite(pattern);
+    expect(await listGrantedSites()).toEqual([]);
+    expect(granted.size).toBe(0);
+    expect(registered.size).toBe(0);
   });
 });

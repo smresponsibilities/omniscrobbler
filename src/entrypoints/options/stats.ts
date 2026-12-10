@@ -1,4 +1,5 @@
 import { isCancelledEvent } from '../../core/queue';
+import { eventDisplayTitle } from '../../ui/format';
 import type { ScrobbleEvent } from '../../types';
 
 export type WeekCount = { weekStart: string; count: number };
@@ -52,7 +53,8 @@ function eligibleActivity(event: ScrobbleEvent): boolean {
     event.createdAt >= 0 &&
     !isCancelledEvent(event) &&
     event.status !== 'needs-confirmation' &&
-    !event.resolutionPending
+    !event.resolutionPending &&
+    !event.startedOnly
   );
 }
 
@@ -106,7 +108,7 @@ export function monthlyCounts(events: ScrobbleEvent[], months = 12): MonthCount[
 export function topTitles(events: ScrobbleEvent[], limit = 10): TitleCount[] {
   const result = new Map<string, number>();
   for (const event of events.filter(eligibleActivity)) {
-    const title = event.state.rawTitle;
+    const title = eventDisplayTitle(event);
     result.set(title, (result.get(title) ?? 0) + 1);
   }
   return Array.from(result.entries())

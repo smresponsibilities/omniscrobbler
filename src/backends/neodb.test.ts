@@ -204,7 +204,7 @@ it('DEF-022 routes reading position to the separate NeoDB progress endpoint', as
   const event = makeEvent('https://custom.neodb|' + uuid);
   event.state.kind = 'novel';
   event.state.chapter = 4;
-  event.state.progress = 0.5;
+  event.state.progress = 1;
   await createNeoDB(deps).scrobble(event);
   expect(deps.calls).toHaveLength(3);
   const shelf = callAt(deps.calls, 1);

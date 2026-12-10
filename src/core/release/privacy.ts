@@ -20,6 +20,8 @@ export function auditPrivacy(input: DisclosureInput): AuditResult {
       'scripting:',
       'identity:',
       'activetab:',
+      'notifications: optional',
+      'local aggregate counts',
       'optional host access per origin',
       'no default granted sites',
     ];

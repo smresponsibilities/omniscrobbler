@@ -1,5 +1,6 @@
 import { applicationLedger, historySnapshot, usesLedger } from './ledger/runtime';
 import { capHistory } from './history';
+import { validatedDestinationUnits } from './unit-rules';
 import { getMany, update } from './storage';
 import type { MediaKind, MediaState, ResolvedMedia, ScrobbleEvent } from '../types';
 
@@ -105,6 +106,8 @@ function portableState(value: unknown): MediaState | undefined {
     if (finite(field) && field >= 0) state[key] = field;
   }
   if (textField(value.creator, 4096)) state.creator = value.creator;
+  if (value.live === true && state.duration === undefined && state.progress === 0)
+    state.live = true;
   return state;
 }
 
@@ -186,6 +189,22 @@ export function portableEvent(value: unknown): ScrobbleEvent | undefined {
   const resolved = portableResolution(value.resolved);
   if (resolved) event.resolved = resolved;
   if (value.corrected === true) event.corrected = true;
+  if (value.startedOnly === true) event.startedOnly = true;
+  if (isRecord(value.capturedUnit)) {
+    const unit: NonNullable<ScrobbleEvent['capturedUnit']> = {};
+    for (const field of ['season', 'episode', 'chapter'] as const) {
+      const raw = value.capturedUnit[field];
+      if (finite(raw) && raw >= 0) unit[field] = raw;
+    }
+    event.capturedUnit = unit;
+  }
+  try {
+    const units = validatedDestinationUnits(value.destinationUnits, state.kind);
+    if (units) event.destinationUnits = units;
+  } catch {
+    return undefined;
+  }
+  if (textField(value.reviewTitle, 500)) event.reviewTitle = value.reviewTitle;
   // Arbitrary backend errors can contain request URLs or credentials.
   if (value.lastError === 'Cancelled by user') event.lastError = value.lastError;
   return event;

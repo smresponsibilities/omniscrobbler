@@ -1,8 +1,11 @@
 # Competitive and category roadmap
 
+**Current execution ledger (2026-12-09):** [Plan reconciliation and remaining work](PLAN_RECONCILIATION.md)
+separates merged foundation, PR #44 implementations, remaining engineering, and manual release gates.
+
 **Current repair specification:** [Consolidated Parts 1–4 audit](research/CONSOLIDATED_EXTENSION_AUDIT.md)
-contains DEF-001 through DEF-028, dependencies and release gates. CS-092 is merged; all
-follow-up IDs remain open. Treat earlier descriptions as historical where they conflict.
+contains DEF-001 through DEF-028, dependencies and historical release gates. The foundation
+implementation is merged; use the current execution ledger for remaining work and release evidence.
 
 **Research evidence:** [Source dossier](research/EVIDENCE_DOSSIER.md) and
 [verification matrix](research/DESKTOP_VERIFICATION_MATRIX.md). Claims of support require the

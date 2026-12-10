@@ -1,8 +1,10 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import SitePolicies from './SitePolicies.svelte';
+import CustomVideoWizard from './CustomVideoWizard.svelte';
 import { browser } from 'wxt/browser';
 import { onLocalChange } from '../../core/storage';
-import { reconcileSiteRegistrations } from '../../core/site-registration';
+import { reconcileSiteRegistrations, sitesNeedingAccess } from '../../core/site-registration';
 import {
   buildGrantBannerPattern,
   disableSite,
@@ -24,10 +26,18 @@ const allGroups = groupSiteCatalog();
 
 let sites = $state<GrantedSite[]>([]);
 let registered = $state<string[]>([]);
+let recovery = $state<string[]>([]);
+let recoveryOpen = $state(false);
+let loading = $state(true);
 let busy = $state<string | null>(null);
 let searchQuery = $state('');
-/** "video" groups the video-facing categories so the initial load is focused and scannable. */
-let activeCategory = $state<SiteCategoryId | 'all' | 'video'>('video');
+let activeCategory = $state<SiteCategoryId | 'all'>('all');
+let expandedGroup = $state<SiteCategoryId | null>(null);
+let trackedOpen = $state(false);
+const PAGE_SIZE = 12;
+let trackedLimit = $state(PAGE_SIZE);
+let groupLimits = $state<Partial<Record<SiteCategoryId, number>>>({});
+let actionError = $state('');
 let pendingGrant = $state<string | null>(null);
 let grantWorking = $state(false);
 let grantError = $state('');
@@ -39,47 +49,61 @@ const grantLabel = $derived.by(() =>
 let customSite = $state('');
 let customSiteError = $state('');
 
-const VIDEO_CATEGORIES: SiteCategoryId[] = ['video-platforms', 'movies-tv', 'anime'];
-
 const visibleGroups = $derived(
-  filterSiteCatalog(
-    activeCategory === 'video'
-      ? allGroups.filter((group) => VIDEO_CATEGORIES.includes(group.id))
-      : allGroups,
-    searchQuery,
-    activeCategory === 'video' ? 'all' : activeCategory,
-  ),
+  filterSiteCatalog(allGroups, searchQuery, searchQuery.trim() ? 'all' : activeCategory),
 );
 
+function selectCategory(category: SiteCategoryId | 'all') {
+  activeCategory = category;
+  expandedGroup = category === 'all' ? null : category;
+  groupLimits = {};
+}
+
+function toggleGroup(category: SiteCategoryId) {
+  expandedGroup = expandedGroup === category ? null : category;
+  groupLimits = {};
+}
+
+function displayHost(pattern: string): string {
+  return pattern.replace(/^(?:\*|https?):\/\/(?:\*\.)?/, '').replace(/\/\*$/, '');
+}
+
 async function refresh() {
-  sites = await listGrantedSites();
-  registered = sites.map((site) => site.pattern);
+  const [current, missing] = await Promise.all([listGrantedSites(), sitesNeedingAccess()]);
+  sites = current;
+  recovery = missing;
+  registered = current.map((site) => site.pattern);
 }
 
 function siteEnabled(patterns: readonly string[]): boolean {
-  return patterns.some((pattern) => registered.includes(permissionPattern(pattern)));
+  return patterns.every((pattern) => registered.includes(permissionPattern(pattern)));
 }
 
 async function toggleSite(id: string, patterns: readonly string[], next: boolean) {
   busy = id;
+  actionError = '';
   try {
     if (next) {
-      await enableSites(patterns);
+      if (!(await enableSites(patterns))) actionError = 'Permission was not granted.';
     } else {
       for (const pattern of patterns) {
         await disableSite(pattern);
       }
     }
+  } catch {
+    actionError = 'Could not update site access. Try again.';
   } finally {
-    busy = null;
-    await refresh();
+    await refresh().finally(() => (busy = null));
   }
 }
 
 async function enableCategory(categoryId: SiteCategoryId, patterns: readonly string[]) {
   busy = `cat:${categoryId}`;
+  actionError = '';
   try {
-    await enableSites(patterns);
+    if (!(await enableSites(patterns))) actionError = 'Permission was not granted.';
+  } catch {
+    actionError = 'Could not update category access. Try again.';
   } finally {
     busy = null;
     await refresh();
@@ -88,11 +112,26 @@ async function enableCategory(categoryId: SiteCategoryId, patterns: readonly str
 
 async function revoke(pattern: string) {
   busy = pattern;
+  actionError = '';
   try {
     await disableSite(pattern);
+  } catch {
+    actionError = 'Could not revoke site access. Try again.';
   } finally {
     busy = null;
     await refresh();
+  }
+}
+
+async function restoreAccess(pattern: string) {
+  busy = pattern;
+  actionError = '';
+  try {
+    if (!(await enableSites([pattern]))) actionError = 'Access was not restored.';
+  } catch {
+    actionError = 'Unable to restore access. Try again.';
+  } finally {
+    await refresh().finally(() => (busy = null));
   }
 }
 
@@ -112,9 +151,10 @@ async function addCustomSite(event: SubmitEvent) {
       return;
     }
     customSite = '';
+  } catch {
+    customSiteError = 'Unable to enable this site. Try again.';
   } finally {
-    busy = null;
-    await refresh();
+    await refresh().finally(() => (busy = null));
   }
 }
 
@@ -155,8 +195,14 @@ function clearGrantQuery() {
 onMount(() => {
   pendingGrant = buildGrantBannerPattern(typeof location !== 'undefined' ? location.search : '');
   void (async () => {
-    await reconcileSiteRegistrations();
-    await refresh();
+    try {
+      await reconcileSiteRegistrations();
+      await refresh();
+    } catch {
+      actionError = 'Unable to load site access. Reload this page to try again.';
+    } finally {
+      loading = false;
+    }
   })();
   // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
   const unsubscribe = onLocalChange(() => void refresh());
@@ -176,7 +222,7 @@ onMount(() => {
   <section class="card grant-banner" aria-label="Grant site permission">
     <div class="grant-copy">
       <h2>Allow permission</h2>
-      <p class="muted mono pattern" title={pendingGrant}>{pendingGrant}</p>
+      <p class="muted mono pattern" title={pendingGrant}>{displayHost(pendingGrant)}</p>
       <p class="muted">
         Granting access lets this site be tracked immediately, without reloading the page.
       </p>
@@ -191,35 +237,82 @@ onMount(() => {
 <section class="card">
   <div class="split">
     <h2>Tracked sites</h2>
-    <span class="muted">{sites.length}</span>
+    <span class="muted">{loading ? '…' : sites.length}</span>
   </div>
 
-  {#if sites.length === 0}
+  {#if recovery.length > 0}
+    <p class="alert" role="status">
+      {recovery.length} previously enabled origin(s) lost browser permission. Tracking is off for those
+      origins until you grant access again.
+    </p>
+    <button
+      class="ghost"
+      aria-expanded={recoveryOpen}
+      onclick={() => (recoveryOpen = !recoveryOpen)}
+    >
+      {recoveryOpen ? 'Hide access recovery' : 'Review lost access'}
+    </button>
+    {#if recoveryOpen}
+      <ul>
+        {#each recovery.slice(0, PAGE_SIZE) as origin (origin)}
+          <li>
+            <span class="pattern" title={origin}>{displayHost(origin)}</span>
+            <button disabled={busy !== null} onclick={() => restoreAccess(origin)}>
+              Restore access
+            </button>
+            <button class="ghost" disabled={busy !== null} onclick={() => revoke(origin)}>
+              Forget
+            </button>
+          </li>
+        {/each}
+      </ul>
+      {#if recovery.length > PAGE_SIZE}
+        <p class="muted">More origins appear as you resolve these.</p>
+      {/if}
+    {/if}
+  {/if}
+
+  {#if loading}
+    <p class="muted" role="status">Loading site access…</p>
+  {:else if sites.length === 0}
     <p class="empty">
       No sites tracked yet. Enable sites from the preloaded lists below or flip “Track this site” in
       the popup.
     </p>
   {:else}
-    <ul>
-      {#each sites as site (site.pattern)}
-        <li>
-          <span class="pattern" title={site.pattern}>{site.pattern}</span>
-          <span class="muted">
-            {site.lastRead ? `last read ${formatRelativeTime(site.lastRead)}` : 'never read'}
-          </span>
-          <button
-            class="danger"
-            disabled={busy === site.pattern}
-            onclick={() => revoke(site.pattern)}
-          >
-            Revoke
-          </button>
-        </li>
-      {/each}
-    </ul>
-    <p class="muted">
-      “Never read” on a site you have been browsing usually means its connector broke.
-    </p>
+    <button
+      class="ghost"
+      aria-expanded={trackedOpen}
+      onclick={() => {
+        trackedOpen = !trackedOpen;
+        trackedLimit = PAGE_SIZE;
+      }}
+    >
+      {trackedOpen ? 'Hide tracked sites' : 'Manage tracked sites'} ({sites.length})
+    </button>
+    {#if trackedOpen}
+      <ul>
+        {#each sites.slice(0, trackedLimit) as site (site.pattern)}
+          <li>
+            <span class="pattern" title={site.pattern}>{displayHost(site.pattern)}</span>
+            <span class="muted">
+              {site.lastRead
+                ? `last activity ${formatRelativeTime(site.lastRead)}`
+                : 'No activity yet'}
+            </span>
+            <button class="danger" disabled={busy !== null} onclick={() => revoke(site.pattern)}>
+              Revoke
+            </button>
+          </li>
+        {/each}
+      </ul>
+      {#if sites.length > trackedLimit}
+        <button class="ghost" onclick={() => (trackedLimit += PAGE_SIZE)}>
+          Show more tracked sites ({sites.length - trackedLimit} remaining)
+        </button>
+      {/if}
+      <p class="muted">Last activity appears when supported content is detected.</p>
+    {/if}
   {/if}
 
   <form class="repo-actions" onsubmit={addCustomSite}>
@@ -230,10 +323,14 @@ onMount(() => {
       bind:value={customSite}
       style="flex:1"
     />
-    <button type="submit" disabled={busy === 'custom-site'}>Add site</button>
+    <button type="submit" disabled={busy !== null}>Add site</button>
   </form>
-  {#if customSiteError}<p class="error">{customSiteError}</p>{/if}
+  {#if customSiteError}<p class="error" role="alert">{customSiteError}</p>{/if}
+  {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
 </section>
+
+<SitePolicies />
+<CustomVideoWizard />
 
 <section class="card">
   <div class="split">
@@ -241,8 +338,8 @@ onMount(() => {
     <span class="muted">{allGroups.reduce((n, g) => n + g.sites.length, 0)} sites</span>
   </div>
   <p class="muted">
-    Opt-in per site or category. Turning one on asks for access to that origin and starts tracking
-    immediately.
+    Choose a category or search for a site. Access does not guarantee that every player or reader
+    works.
   </p>
 
   <div class="controls">
@@ -251,21 +348,24 @@ onMount(() => {
       placeholder="Filter preloaded sites…"
       aria-label="Filter preloaded sites"
       bind:value={searchQuery}
+      oninput={() => (groupLimits = {})}
     />
-    <div class="pills" role="tablist" aria-label="Site categories">
+    {#if searchQuery.trim()}
+      <p class="muted">Searching all categories.</p>
+    {/if}
+    <div class="pills" role="group" aria-label="Site categories">
       <button
-        class:active-pill={activeCategory === 'video'}
-        onclick={() => (activeCategory = 'video')}
+        class:active-pill={activeCategory === 'all'}
+        aria-pressed={activeCategory === 'all'}
+        onclick={() => selectCategory('all')}
       >
-        Video
-      </button>
-      <button class:active-pill={activeCategory === 'all'} onclick={() => (activeCategory = 'all')}>
         All
       </button>
       {#each SITE_CATEGORIES as cat (cat.id)}
         <button
           class:active-pill={activeCategory === cat.id}
-          onclick={() => (activeCategory = cat.id)}
+          aria-pressed={activeCategory === cat.id}
+          onclick={() => selectCategory(cat.id)}
         >
           {cat.label}
         </button>
@@ -277,41 +377,70 @@ onMount(() => {
     <p class="empty">No preloaded sites match that filter.</p>
   {:else}
     {#each visibleGroups as group (group.id)}
+      {@const enabledCount = group.sites.filter((site) => siteEnabled(site.patterns)).length}
+      {@const searching = searchQuery.trim().length > 0}
+      {@const open = expandedGroup === group.id || searching}
+      {@const limit = groupLimits[group.id] ?? PAGE_SIZE}
       <div class="group-head">
-        <h3>{group.label}</h3>
+        <button
+          class="ghost group-toggle"
+          aria-expanded={open}
+          disabled={searching}
+          onclick={() => toggleGroup(group.id)}
+        >
+          <span>{group.label}</span>
+          <span class="muted">
+            {loading ? 'Checking access…' : `${enabledCount}/${group.sites.length} enabled`}
+          </span>
+        </button>
         <button
           class="ghost small"
-          disabled={busy === `cat:${group.id}`}
+          disabled={loading || busy !== null || enabledCount === group.sites.length}
           onclick={() =>
             enableCategory(
               group.id,
               group.sites.flatMap((s) => s.patterns),
             )}
         >
-          Enable all ({group.sites.length})
+          {enabledCount === group.sites.length
+            ? 'All enabled'
+            : searching
+              ? `Enable matches (${group.sites.length})`
+              : `Enable all (${group.sites.length})`}
         </button>
       </div>
-      <ul class="site-list">
-        {#each group.sites as site (site.id)}
-          <li>
-            <label class="toggle">
-              <input
-                type="checkbox"
-                checked={siteEnabled(site.patterns)}
-                disabled={busy === site.id}
-                onchange={(event) =>
-                  toggleSite(site.id, site.patterns, event.currentTarget.checked)}
-              />
-              <span class="knob-track" aria-hidden="true"><span class="knob"></span></span>
-              <span class="name">{site.label}</span>
-            </label>
-            <span class="badge grad">{site.connectorType}</span>
-            <span class="muted patterns" title={site.patterns.join(' ')}>
-              {site.patterns.join(', ')}
-            </span>
-          </li>
-        {/each}
-      </ul>
+      {#if open}
+        <ul class="site-list">
+          {#each group.sites.slice(0, limit) as site (site.id)}
+            <li>
+              <label class="toggle">
+                <input
+                  type="checkbox"
+                  checked={siteEnabled(site.patterns)}
+                  disabled={loading || busy !== null}
+                  onchange={(event) =>
+                    toggleSite(site.id, site.patterns, event.currentTarget.checked)}
+                />
+                <span class="knob-track" aria-hidden="true"><span class="knob"></span></span>
+                <span class="name">{site.label}</span>
+              </label>
+              <span class="muted patterns" title={site.patterns.join(' ')}>
+                {site.connectorType === 'site'
+                  ? 'Dedicated adapter'
+                  : site.connectorType === 'book'
+                    ? 'Book metadata + reader evidence'
+                    : 'Best-effort detection'}
+                · {site.patterns.map(displayHost).join(', ')}
+              </span>
+            </li>
+          {/each}
+        </ul>
+        {#if group.sites.length > limit}
+          <button class="ghost small" onclick={() => (groupLimits[group.id] = limit + PAGE_SIZE)}>
+            Show more ({group.sites.length - limit} remaining)
+          </button>
+        {/if}
+      {/if}
     {/each}
   {/if}
 </section>
@@ -402,12 +531,6 @@ p {
   opacity: 0.55;
 }
 
-.badge.grad {
-  background: linear-gradient(135deg, var(--accent-soft), var(--surface-2));
-  color: var(--accent);
-  border: 1px solid var(--border);
-}
-
 .controls {
   display: flex;
   flex-direction: column;
@@ -442,9 +565,14 @@ p {
   border-bottom: 1px solid var(--border);
 }
 
-h3 {
-  margin: 0;
-  font-size: 0.82rem;
+.group-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  text-align: left;
+  min-width: 0;
 }
 
 .small {

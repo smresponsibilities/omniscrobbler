@@ -1,10 +1,5 @@
 import type { Connector, MediaState } from '../types';
-import {
-  readReadingState,
-  scrollDepth,
-  type DocumentLike,
-  type ScrollingDocumentLike,
-} from './generic-reading';
+import { readReadingState, currentReaderProgress, type DocumentLike } from './generic-reading';
 import { BOOK_TEMPLATES, isBookDocument, readBookMetadata } from '../core/book-templates';
 
 /**
@@ -16,20 +11,22 @@ import { BOOK_TEMPLATES, isBookDocument, readBookMetadata } from '../core/book-t
  * better claim than a domain list that ages. `isBookPage` is the probe the registry uses, so this
  * connector is reachable without a pattern (CS-061's rule for pattern-less connectors).
  *
- * Reading progress is the same number the generic reading connector computes; scroll depth over
- * the main column; so a book page behaves exactly like any other reader page to the tracker.
+ * Book metadata identifies a work, not consumption. Only an actual reader surface may
+ * provide a progress observation; catalog descriptions and reviews cannot do so.
  */
 export const bookTemplate: Connector = {
   id: 'book-template',
   kind: 'novel',
   matches: [],
   read() {
-    return readBookState(
+    const { progress, visible } = currentReaderProgress();
+    const state = readBookState(
       document as unknown as DocumentLike,
       location.href,
       Date.now(),
-      scrollDepth(document as unknown as ScrollingDocumentLike),
+      progress,
     );
+    return state ? { ...state, paused: !visible } : null;
   },
 };
 
@@ -82,6 +79,10 @@ export function readBookState(
   now: number,
   progress: number,
 ): MediaState | null {
+  const reader = doc.querySelector(
+    '#chapter-content, .chapter-content, #chapter[data-chapter], [data-reader-content]',
+  );
+  if (!reader?.textContent?.trim()) return null;
   const metadata = readBookMetadata(bookInput(doc));
   if (!metadata) return null;
 

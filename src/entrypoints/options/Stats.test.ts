@@ -48,6 +48,20 @@ const now = Date.now();
 const dayMs = 86400 * 1000;
 const weekMs = dayMs * 7;
 
+it('uses an explicitly corrected title in the activity ranking', () => {
+  const row = event('Captured title', now);
+  row.corrected = true;
+  row.resolved = {
+    kind: 'movie',
+    title: 'Corrected title',
+    ids: {},
+    confidence: 1,
+    source: 'user',
+  };
+  expect(topTitles([row])).toEqual([{ title: 'Corrected title', count: 1 }]);
+  expect(row.state.rawTitle).toBe('Captured title');
+});
+
 describe('weeklyCounts', () => {
   it('groups events by week and returns counts', () => {
     // Create events in the last 4 weeks (this week, 1 week ago, 2 weeks ago, 3 weeks ago)

@@ -1,0 +1,450 @@
+<script lang="ts">
+import { onMount } from 'svelte';
+import MusicImport from './MusicImport.svelte';
+import GameImport from './GameImport.svelte';
+import GameSessions from './GameSessions.svelte';
+import NativeMediaImport from './NativeMediaImport.svelte';
+import MusicCapture from './MusicCapture.svelte';
+import LongformActivity from './LongformActivity.svelte';
+import PdfBookmarks from './PdfBookmarks.svelte';
+import PdfObservations from './PdfObservations.svelte';
+import WorkResume from './WorkResume.svelte';
+import JournalRestore from './JournalRestore.svelte';
+import {
+  addWork,
+  editWork,
+  addOccurrence,
+  saveEdition,
+  removeEdition,
+  EDITION_FORMATS,
+  type WorkEdition,
+  linkWorks,
+  deleteWork,
+  journalExport,
+  journalJsonl,
+  readJournal,
+  changeJournal,
+  CATEGORIES,
+  RELATIONS,
+  type Journal,
+  type Category,
+  type Relation,
+  type WorkStatus,
+} from '../../core/journal';
+let data = $state<Journal>({ version: 1, works: [], occurrences: [], edges: [] });
+let selected = $state('');
+let title = $state('');
+let editing = $state('');
+let category = $state<Category>('music');
+let creator = $state('');
+let edition = $state('');
+let note = $state('');
+let status = $state<WorkStatus>('planned');
+let date = $state(new Date().toISOString().slice(0, 10));
+let minutes = $state<number | undefined>(0);
+let completed = $state(false);
+let sessionEdition = $state('');
+let editionLabel = $state('');
+let editionIsbn = $state('');
+let editionFormat = $state<WorkEdition['format']>('print');
+let editEditionId = $state('');
+let target = $state('');
+let relation = $state<Relation>('related-to');
+let includeNotes = $state(false);
+let includeActivity = $state(false);
+let query = $state('');
+let error = $state('');
+let notice = $state('');
+let busy = $state(true);
+const work = $derived(data.works.find((item) => item.id === selected));
+const workEditions = $derived((data.editions ?? []).filter((item) => item.workId === selected));
+function resetEdition() {
+  editEditionId = '';
+  editionLabel = '';
+  editionIsbn = '';
+  editionFormat = 'print';
+}
+function editEdition(row: WorkEdition) {
+  editEditionId = row.id;
+  editionLabel = row.label;
+  editionIsbn = row.isbn ?? '';
+  editionFormat = row.format;
+}
+function submitEdition(event: SubmitEvent) {
+  event.preventDefault();
+  const fields = {
+    workId: selected,
+    label: editionLabel,
+    isbn: editionIsbn,
+    format: editionFormat,
+  };
+  const id = editEditionId || undefined;
+  void run((value) => saveEdition(value, fields, id), 'Edition saved locally.');
+}
+const visible = $derived(
+  data.works.filter((item) => item.title.toLowerCase().includes(query.trim().toLowerCase())),
+);
+
+async function refresh() {
+  try {
+    data = await readJournal();
+    if (!data.works.some((item) => item.id === selected)) selected = data.works[0]?.id ?? '';
+  } catch {
+    error = 'Unable to read journal.';
+  } finally {
+    busy = false;
+  }
+}
+onMount(() => {
+  void refresh();
+});
+async function run(edit: (value: Journal) => Journal, message: string) {
+  busy = true;
+  error = '';
+  notice = '';
+  try {
+    await changeJournal(edit);
+    await refresh();
+    notice = message;
+  } catch (cause) {
+    error = cause instanceof Error ? cause.message : 'Unable to save.';
+  } finally {
+    busy = false;
+  }
+}
+function create(event: SubmitEvent) {
+  event.preventDefault();
+  if (busy) return;
+  if (editing) {
+    const id = editing;
+    const fields = { title, creator, edition, note };
+    void run((value) => editWork(value, id, fields), 'Work metadata updated.');
+    editing = '';
+    title = '';
+    creator = '';
+    edition = '';
+    note = '';
+    return;
+  }
+  void run(
+    (value) => addWork(value, { title, category, creator, edition, status, note }),
+    'Work saved locally.',
+  );
+}
+function addSession(event: SubmitEvent) {
+  event.preventDefault();
+  if (minutes === undefined) return;
+  const duration = minutes;
+  void run(
+    (value) =>
+      addOccurrence(value, {
+        workId: selected,
+        date,
+        minutes: duration,
+        completed,
+        ...(sessionEdition ? { editionId: sessionEdition } : {}),
+      }),
+    'Self-reported session added.',
+  );
+}
+function download(format: 'json' | 'jsonl') {
+  const text =
+    format === 'json'
+      ? JSON.stringify(journalExport(data, includeActivity, includeNotes), null, 2)
+      : journalJsonl(data, includeActivity, includeNotes);
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'omniscrobbler-journal.' + format;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+</script>
+
+<section class="card stack">
+  <h2>Private journal · manual pilot</h2>
+  <p class="muted">
+    Log music, games, books and other works yourself. Entries have stable local identities, optional
+    edition information and user-authored relationships. No automatic OS capture, provider delivery
+    or verified listening claims.
+  </p>
+  <form class="stack" onsubmit={create}>
+    <label class="field"
+      >Title <input type="text" required maxlength="200" bind:value={title} /></label
+    >
+    <label class="field"
+      >Category <select bind:value={category} disabled={!!editing}
+        >{#each CATEGORIES as item (item)}<option value={item}>{item}</option>{/each}</select
+      ></label
+    >
+    <label class="field"
+      >Creator / artist <input type="text" maxlength="200" bind:value={creator} /></label
+    >
+    <label class="field"
+      >Edition / release / platform <input
+        type="text"
+        maxlength="200"
+        bind:value={edition}
+      /></label
+    >
+    <label class="field"
+      >Status <select bind:value={status} disabled={!!editing}
+        ><option value="planned">Planned</option><option value="active">In progress</option><option
+          value="finished">Finished (self-reported)</option
+        ></select
+      ></label
+    >
+    <label class="field"
+      >Private note <textarea maxlength="2000" bind:value={note}></textarea></label
+    >
+    <button class="primary" disabled={busy} type="submit"
+      >{editing ? 'Save metadata' : 'Add work'}</button
+    >
+    {#if editing}<button
+        type="button"
+        onclick={() => {
+          editing = '';
+          title = '';
+          creator = '';
+          edition = '';
+          note = '';
+        }}>Cancel edit</button
+      >{/if}
+  </form>
+  {#if error}<p role="alert">{error}</p>{/if}
+  {#if notice}<p role="status">{notice}</p>{/if}
+</section>
+
+{#if data.works.length}
+  <section class="card stack">
+    <h2>Works</h2>
+    <input type="search" aria-label="Search journal" bind:value={query} />
+    <label class="field"
+      >Select work <select
+        aria-label="Select work"
+        bind:value={selected}
+        onchange={() => {
+          sessionEdition = '';
+          resetEdition();
+        }}
+      >
+        {#each visible as item (item.id)}<option value={item.id}
+            >{item.title} · {item.category}</option
+          >{/each}
+      </select></label
+    >
+    {#if work}
+      <strong>{work.title}</strong>
+      <p>{work.creator} {work.edition} · {work.status}</p>
+      <label class="field"
+        >Change status <select
+          value={work.status}
+          disabled={busy}
+          onchange={(event) => {
+            const next = event.currentTarget.value as WorkStatus;
+            void run(
+              (value) => ({
+                ...value,
+                works: value.works.map((item) =>
+                  item.id === selected ? { ...item, status: next } : item,
+                ),
+              }),
+              'Status saved.',
+            );
+          }}
+          ><option value="planned">Planned</option><option value="active">In progress</option
+          ><option value="finished">Finished (self-reported)</option></select
+        ></label
+      >
+      <p>{work.note}</p>
+      <button
+        disabled={busy}
+        onclick={() => {
+          if (!work) return;
+          editing = work.id;
+          title = work.title;
+          creator = work.creator;
+          edition = work.edition;
+          note = work.note;
+          category = work.category;
+          status = work.status;
+        }}>Edit work metadata in form above</button
+      >
+      {#if work.category === 'book'}
+        <h2>Book editions</h2>
+        <p class="muted">
+          Editions are separate identities under this work. ISBN checksums are validated, not
+          verified against a catalog. Existing free-text edition labels stay unchanged.
+        </p>
+        <form class="stack" onsubmit={submitEdition}>
+          <label class="field"
+            >Edition label <input
+              required
+              maxlength="200"
+              bind:value={editionLabel}
+              disabled={busy}
+            /></label
+          >
+          <label class="field"
+            >Format <select bind:value={editionFormat} disabled={busy}
+              >{#each EDITION_FORMATS as format (format)}<option value={format}>{format}</option
+                >{/each}</select
+            ></label
+          >
+          <label class="field"
+            >ISBN-10 or ISBN-13 (optional) <input
+              maxlength="32"
+              bind:value={editionIsbn}
+              disabled={busy}
+            /></label
+          >
+          <div class="split">
+            <button class="primary" type="submit" disabled={busy}
+              >{editEditionId ? 'Update edition' : 'Add edition'}</button
+            ><button type="button" onclick={resetEdition} disabled={busy}>New edition</button>
+          </div>
+        </form>
+        {#each workEditions as item (item.id)}
+          <p>{item.label} · {item.format}{item.isbn ? ' · ISBN ' + item.isbn : ''}</p>
+          <div class="split">
+            <button disabled={busy} onclick={() => editEdition(item)}>Edit edition</button><button
+              disabled={busy || data.occurrences.some((row) => row.editionId === item.id)}
+              onclick={() => run((value) => removeEdition(value, item.id), 'Edition removed.')}
+              >Remove edition</button
+            >
+          </div>
+        {/each}
+      {/if}
+      {#key selected}
+        <WorkResume workId={selected} />
+      {/key}
+      <form class="stack" onsubmit={addSession}>
+        {#if workEditions.length}<label class="field"
+            >Session edition <select bind:value={sessionEdition} disabled={busy}
+              ><option value="">Unspecified edition</option
+              >{#each workEditions as item (item.id)}<option value={item.id}>{item.label}</option
+                >{/each}</select
+            ></label
+          >{/if}
+        <label class="field">Session date <input type="date" bind:value={date} required /></label>
+        <label class="field"
+          >Reported minutes <input
+            type="number"
+            min="0"
+            max="1440"
+            bind:value={minutes}
+            required
+          /></label
+        >
+        <label><input type="checkbox" bind:checked={completed} /> Self-reported completion</label>
+        <button class="primary" disabled={busy} type="submit">Log session</button>
+      </form>
+      {#each data.occurrences
+        .filter((item) => item.workId === selected)
+        .slice(-30)
+        .reverse() as row (row.id)}
+        <div class="split">
+          <span
+            >{row.date} · {row.minutes} min{row.completed ? ' · completed' : ''} · self-reported{row.editionId
+              ? ' · ' + (workEditions.find((item) => item.id === row.editionId)?.label ?? 'edition')
+              : ''}</span
+          ><button
+            class="ghost"
+            disabled={busy}
+            onclick={() =>
+              run(
+                (value) => ({
+                  ...value,
+                  occurrences: value.occurrences.filter((item) => item.id !== row.id),
+                }),
+                'Session removed.',
+              )}>Remove</button
+          >
+        </div>
+      {/each}
+      <h2>Relationships</h2>
+      <label class="field"
+        >Related work <select bind:value={target}
+          ><option value="">Choose a work</option
+          >{#each data.works.filter((item) => item.id !== selected) as item (item.id)}<option
+              value={item.id}>{item.title}</option
+            >{/each}</select
+        ></label
+      >
+      <label class="field"
+        >Relationship <select bind:value={relation}
+          >{#each RELATIONS as item (item)}<option value={item}>{item}</option>{/each}</select
+        ></label
+      >
+      <button
+        disabled={busy || !target}
+        onclick={() =>
+          run((value) => linkWorks(value, selected, target, relation), 'Relationship saved.')}
+        >Link works</button
+      >
+      {#each data.edges.filter((edge) => edge.from === selected || edge.to === selected) as edge (edge.id)}
+        <div class="split">
+          <span
+            >{data.works.find((item) => item.id === edge.from)?.title} → {edge.relation} → {data.works.find(
+              (item) => item.id === edge.to,
+            )?.title}</span
+          ><button
+            class="ghost"
+            disabled={busy}
+            onclick={() =>
+              run(
+                (value) => ({ ...value, edges: value.edges.filter((item) => item.id !== edge.id) }),
+                'Relationship removed.',
+              )}>Unlink</button
+          >
+        </div>
+      {/each}
+      <button
+        class="danger"
+        disabled={busy}
+        onclick={() => {
+          if (
+            window.confirm(
+              'Delete this work, its editions, bookmarks, identity links, sessions and all its relationships? Ordinary capture history stays unchanged.',
+            )
+          )
+            void run((value) => deleteWork(value, selected), 'Work deleted.');
+        }}>Delete work</button
+      >
+    {/if}
+  </section>
+  <section class="card stack">
+    <h2>Selective export</h2>
+    <p class="muted">
+      Exports work identity and links. Private notes and dated sessions are excluded by default.
+      Nothing is sent to a tracking provider.
+    </p>
+    <label><input type="checkbox" bind:checked={includeNotes} /> Include private notes</label>
+    <label
+      ><input type="checkbox" bind:checked={includeActivity} /> Include dated sessions, identity links
+      and reading bookmarks</label
+    >
+    <div class="split">
+      <button onclick={() => download('json')}>Export JSON</button><button
+        onclick={() => download('jsonl')}>Export JSONL</button
+      >
+    </div>
+  </section>
+{/if}
+<JournalRestore onrestored={refresh} />
+<LongformActivity />
+<PdfBookmarks />
+<PdfObservations />
+<MusicCapture />
+<MusicImport />
+<GameImport />
+<GameSessions />
+<NativeMediaImport />
+
+<style>
+p,
+strong,
+span {
+  overflow-wrap: anywhere;
+}
+</style>

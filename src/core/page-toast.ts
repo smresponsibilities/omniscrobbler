@@ -9,7 +9,7 @@ export interface ToastTint {
 }
 
 export interface PageToastOptions {
-  mode: 'tracking' | 'scrobbling';
+  mode: 'tracking' | 'started' | 'scrobbling';
   title: string;
   /** Position line, e.g. "S1E12" or "Ch 4"; appended after the status label. */
   detail?: string;
@@ -21,6 +21,8 @@ export interface PageToastOptions {
   undoUntil?: number;
   onCancel: () => void | boolean | Promise<void | boolean>;
   onDismiss?: () => void;
+  onReviewTitle?: (title: string) => Promise<boolean>;
+  onBlockTitle?: () => Promise<boolean>;
 }
 
 export interface PageToast {
@@ -44,7 +46,8 @@ const TOAST_CSS = `
   .card {
     display: flex;
     flex-direction: column;
-    width: 280px;
+    box-sizing: border-box;
+    width: min(280px, calc(100vw - 32px));
     border-radius: 16px;
     background: linear-gradient(155deg, rgba(64, 38, 45, 0.96) 0%, rgba(30, 18, 22, 0.98) 100%);
     border: 1px solid rgba(255, 210, 222, 0.12);
@@ -108,6 +111,8 @@ const TOAST_CSS = `
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px;
     margin-top: 2px;
   }
   button {
@@ -123,6 +128,32 @@ const TOAST_CSS = `
     padding: 4px 12px;
     box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   }
+  .edit {
+    color: #f6eaed;
+    font: 600 11px system-ui, sans-serif;
+    padding: 5px;
+  }
+  .edit:focus-visible, .cancel:focus-visible, .dismiss:focus-visible, .review input:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+  }
+  .review {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    font: 12px system-ui, sans-serif;
+    color: #f6eaed;
+  }
+  .review input {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px;
+    color: #fff;
+    background: #251a20;
+    border: 1px solid #ba9da6;
+    border-radius: 5px;
+  }
+  .review[hidden] { display: none; }
   .cancel:hover {
     filter: brightness(1.06);
   }
@@ -164,6 +195,7 @@ const TOAST_CSS = `
 `;
 function statusLabel(mode: PageToastOptions['mode'] | 'cancelled'): string {
   if (mode === 'scrobbling') return 'Scrobbling';
+  if (mode === 'started') return 'Started';
   if (mode === 'cancelled') return 'Cancelled';
   return 'Tracking';
 }
@@ -185,7 +217,12 @@ export function createPageToast(doc: Document): PageToast {
   let plateBadgeEl: HTMLElement | null = null;
   let cancelBtn: HTMLButtonElement | null = null;
   let dismissBtn: HTMLButtonElement | null = null;
+  let editBtn: HTMLButtonElement | null = null;
+  let blockBtn: HTMLButtonElement | null = null;
+  let reviewForm: HTMLFormElement | null = null;
+  let reviewInput: HTMLInputElement | null = null;
   let countdownEl: HTMLElement | null = null;
+  let reviewAttempt = 0;
 
   function clearTimer(): void {
     if (timer !== undefined) {
@@ -195,17 +232,20 @@ export function createPageToast(doc: Document): PageToast {
   }
 
   function ensureMounted(): boolean {
-    if (host && rootContainer) return true;
-    const parent = doc.body ?? doc.documentElement;
+    const fullscreen = doc.fullscreenElement;
+    const container = fullscreen && !['VIDEO', 'IFRAME', 'CANVAS'].includes(fullscreen.tagName);
+    const parent = (container ? fullscreen : undefined) ?? doc.body ?? doc.documentElement;
     if (!parent) return false;
+    if (host && rootContainer) {
+      if (host.parentElement !== parent) parent.appendChild(host);
+      return true;
+    }
 
     const existing = doc.getElementById(HOST_ID);
     host = existing ?? doc.createElement('div');
     host.id = HOST_ID;
     host.setAttribute('data-visible', 'false');
-    if (!existing) {
-      parent.appendChild(host);
-    }
+    if (host.parentElement !== parent) parent.appendChild(host);
 
     if (host.shadowRoot) {
       rootContainer = host.shadowRoot;
@@ -266,6 +306,10 @@ export function createPageToast(doc: Document): PageToast {
       const opts = currentOpts;
       if (!opts) return;
       clearTimer();
+      reviewAttempt++;
+      if (reviewForm) reviewForm.hidden = true;
+      if (editBtn) editBtn.style.display = 'none';
+      if (blockBtn) blockBtn.style.display = 'none';
       if (cancelBtn) cancelBtn.style.display = 'none';
       if (countdownEl) {
         countdownEl.setAttribute('data-countdown', 'idle');
@@ -297,6 +341,112 @@ export function createPageToast(doc: Document): PageToast {
       }
     });
 
+    editBtn = doc.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'edit';
+    editBtn.textContent = 'Edit title';
+    editBtn.setAttribute('data-action', 'edit');
+    reviewForm = doc.createElement('form');
+    reviewForm.className = 'review';
+    reviewForm.hidden = true;
+    reviewInput = doc.createElement('input');
+    reviewInput.type = 'text';
+    reviewInput.maxLength = 500;
+    reviewInput.setAttribute('aria-label', 'Title to review');
+    const save = doc.createElement('button');
+    save.type = 'submit';
+    save.className = 'edit';
+    save.textContent = 'Save for review';
+    const close = doc.createElement('button');
+    close.type = 'button';
+    close.className = 'edit';
+    close.textContent = 'Back';
+    const message = doc.createElement('span');
+    message.setAttribute('role', 'status');
+    reviewForm.append(reviewInput, save, close, message);
+    editBtn.addEventListener('click', () => {
+      if (!currentOpts?.onReviewTitle || !reviewForm || !reviewInput) return;
+      clearTimer();
+      reviewInput.value = titleEl?.textContent ?? currentOpts.title;
+      message.textContent = '';
+      save.disabled = false;
+      reviewForm.hidden = false;
+      reviewInput.focus();
+    });
+    close.addEventListener('click', () => {
+      reviewAttempt++;
+      if (reviewForm) reviewForm.hidden = true;
+      editBtn?.focus();
+      clearTimer();
+      timer = setTimeout(hide, 8000);
+    });
+    reviewForm.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close.click();
+      }
+    });
+    reviewForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const opts = currentOpts;
+      const title = reviewInput?.value.trim();
+      if (!opts?.onReviewTitle || !title || title.length > 500 || save.disabled) return;
+      const attempt = ++reviewAttempt;
+      save.disabled = true;
+      message.textContent = 'Saving…';
+      void opts.onReviewTitle(title).then(
+        (accepted) => {
+          if (currentOpts !== opts || reviewAttempt !== attempt) return;
+          save.disabled = false;
+          if (!accepted) {
+            message.textContent = 'Capture changed or is no longer editable.';
+            return;
+          }
+          if (titleEl) titleEl.textContent = title;
+          if (eyebrowEl) eyebrowEl.textContent = 'Title saved for review';
+          if (reviewForm) reviewForm.hidden = true;
+          editBtn?.focus();
+          timer = setTimeout(hide, 8000);
+        },
+        () => {
+          if (currentOpts !== opts || reviewAttempt !== attempt) return;
+          save.disabled = false;
+          message.textContent = 'Unable to save title.';
+        },
+      );
+    });
+
+    blockBtn = doc.createElement('button');
+    blockBtn.type = 'button';
+    blockBtn.className = 'edit';
+    blockBtn.textContent = 'Block title';
+    blockBtn.setAttribute('data-action', 'block');
+    blockBtn.addEventListener('click', (event) => {
+      // The open shadow root is visible to the host page. Synthetic clicks cannot block titles.
+      const opts = currentOpts;
+      if (!event.isTrusted || !opts?.onBlockTitle || !blockBtn || blockBtn.disabled) return;
+      if (!doc.defaultView?.confirm('Block future matches of this title? Existing history stays.'))
+        return;
+      clearTimer();
+      const attempt = ++reviewAttempt;
+      blockBtn.disabled = true;
+      if (reviewForm) reviewForm.hidden = true;
+      void opts.onBlockTitle().then(
+        (accepted) => finishBlock(accepted),
+        () => finishBlock(false),
+      );
+      function finishBlock(accepted: boolean) {
+        if (currentOpts !== opts || reviewAttempt !== attempt) return;
+        if (blockBtn) blockBtn.disabled = false;
+        if (eyebrowEl) eyebrowEl.textContent = accepted ? 'Title blocked' : 'Block not confirmed';
+        if (accepted) {
+          if (blockBtn) blockBtn.style.display = 'none';
+          if (editBtn) editBtn.style.display = 'none';
+        }
+        timer = setTimeout(hide, 8000);
+      }
+    });
+
     dismissBtn = doc.createElement('button');
     dismissBtn.type = 'button';
     dismissBtn.className = 'dismiss';
@@ -320,11 +470,14 @@ export function createPageToast(doc: Document): PageToast {
     });
 
     actions.appendChild(cancelBtn);
+    actions.appendChild(editBtn);
+    actions.appendChild(blockBtn);
     actions.appendChild(dismissBtn);
 
     content.appendChild(eyebrowEl);
     content.appendChild(titleEl);
     content.appendChild(actions);
+    content.appendChild(reviewForm);
 
     body.appendChild(plateEl);
     body.appendChild(content);
@@ -355,11 +508,24 @@ export function createPageToast(doc: Document): PageToast {
     }
     clearTimer();
     currentOpts = opts;
+    reviewAttempt++;
+    if (reviewForm) {
+      reviewForm.hidden = true;
+      const submit = reviewForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (submit) submit.disabled = false;
+    }
+    if (editBtn)
+      editBtn.style.display = opts.onReviewTitle && opts.mode === 'started' ? '' : 'none';
+
+    if (blockBtn) {
+      blockBtn.disabled = false;
+      blockBtn.style.display = opts.onBlockTitle && opts.mode === 'started' ? '' : 'none';
+    }
 
     const status = statusLabel(opts.mode);
     eyebrowEl.textContent = opts.detail ? `${status} · ${opts.detail}` : status;
     titleEl.textContent = opts.title;
-    plateBadgeEl.textContent = opts.posterText ?? 'Film';
+    plateBadgeEl.textContent = opts.posterText ?? 'Media';
     const gradient =
       opts.tint?.posterGradient ?? 'linear-gradient(150deg, #333a5e 0%, #14161f 100%)';
     plateEl.setAttribute('style', `background:${gradient}`);
@@ -390,6 +556,8 @@ export function createPageToast(doc: Document): PageToast {
       countdownEl.classList.remove('active');
     }
 
+    doc.removeEventListener('fullscreenchange', relocate);
+    doc.addEventListener('fullscreenchange', relocate);
     host.setAttribute('data-visible', 'true');
     if (host.style) host.style.display = 'block';
 
@@ -397,9 +565,15 @@ export function createPageToast(doc: Document): PageToast {
     timer = setTimeout(() => hide(), autoHideMs);
   }
 
+  function relocate(): void {
+    if (currentOpts) ensureMounted();
+  }
+
   function hide(): void {
+    doc.removeEventListener('fullscreenchange', relocate);
     clearTimer();
     currentOpts = null;
+    reviewAttempt++;
     if (!host) return;
     host.setAttribute('data-visible', 'false');
     if (host.style) host.style.display = 'none';

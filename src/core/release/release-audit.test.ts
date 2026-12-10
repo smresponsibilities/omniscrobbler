@@ -40,6 +40,7 @@ function manifest(target: StoreTarget) {
     version: '1.0.0',
     manifest_version: 3,
     permissions: ['storage', 'alarms', 'scripting', 'identity', 'activeTab'],
+    optional_permissions: ['notifications'],
     optional_host_permissions: ['*://*/*'],
     content_security_policy: { extension_pages: "script-src 'self'; object-src 'self'" },
     ...(target === 'firefox'
@@ -222,6 +223,8 @@ describe('CS-103 manifest and permission audit', () => {
     { patch: { permissions: ['storage', 'tabs'] }, code: 'permission' },
     { patch: { permissions: ['storage'] }, code: 'permission' },
     { patch: { optional_permissions: ['downloads'] }, code: 'permission' },
+    { patch: { optional_permissions: [] }, code: 'permission' },
+    { patch: { optional_permissions: ['notifications', 'tabs'] }, code: 'permission' },
     { patch: { host_permissions: ['<all_urls>'] }, code: 'host-permission' },
     { patch: { optional_host_permissions: ['<all_urls>'] }, code: 'host-permission' },
     {
@@ -320,6 +323,7 @@ const disclosure = [
   'No data leaves your browser except with explicit consent to connected services.',
   'storage: local data; alarms: scheduling; scripting: opt-in injection;',
   'identity: authentication; activeTab: user-initiated access.',
+  'Notifications: optional, local aggregate counts.',
   'Optional host access per origin; no default granted sites.',
   'Trakt: https://api.trakt.tv; authentication and media progress.',
   'Kitsu: disabled. NeoDB: existing accounts only; user-configured endpoint.',
@@ -380,6 +384,7 @@ describe('CS-103 privacy and store parity', () => {
   });
 
   it.each([
+    ['Notifications: optional, local aggregate counts.', 'Notifications: mandatory.'],
     ['Kitsu: disabled.', 'Kitsu: supported.'],
     ['https://api.trakt.tv', 'https://wrong.invalid'],
     ['Local IndexedDB history', 'All history in browser.storage.local'],

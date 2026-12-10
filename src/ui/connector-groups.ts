@@ -1,4 +1,5 @@
 import type { Connector, MediaKind } from '../types';
+import { catalogSiteForUrl } from '../core/site-catalog';
 
 /**
  * Presentation helpers for the curated connector list. Which connectors can be toggled is a
@@ -59,7 +60,11 @@ const LABEL_OVERRIDES: Record<string, string> = {
 };
 
 /** "pluto-tv" to "Pluto TV", "mangadex" to "MangaDex". */
-export function connectorLabel(id: string): string {
+export function connectorLabel(id: string, url?: string): string {
+  if (url) {
+    const catalog = catalogSiteForUrl(url);
+    if (catalog) return catalog.label;
+  }
   const override = LABEL_OVERRIDES[id];
   if (override) return override;
   return id

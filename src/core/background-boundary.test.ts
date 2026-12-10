@@ -3,6 +3,20 @@ import type { MediaState } from '../types';
 
 type Listener = (message: unknown, sender: unknown, respond: (value: unknown) => void) => unknown;
 
+const ledgerFixture = vi.hoisted(() => ({
+  enabled: false,
+  tab: vi.fn(),
+  event: vi.fn(),
+  block: vi.fn(),
+}));
+
+vi.mock('./ledger/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./ledger/runtime')>()),
+  usesLedger: () => ledgerFixture.enabled,
+  applicationLedger: async () => ({ getEvent: ledgerFixture.event }),
+}));
+vi.mock('./blocklist', () => ({ blockTitle: ledgerFixture.block }));
+
 const { heartbeat, drain, reconcile, removed, listener, cancel, get, allowed } = vi.hoisted(() => ({
   heartbeat: vi.fn(async (_state: unknown, _deps: unknown) => []),
   drain: vi.fn(async () => {}),
@@ -18,7 +32,10 @@ vi.mock('./messages', () => ({
   handleHeartbeat: heartbeat,
   resumePendingCaptures: async () => {},
 }));
-vi.mock('./tracker', () => ({ migrateSessions: async () => {} }));
+vi.mock('./tracker', () => ({
+  migrateSessions: async () => {},
+  cancelTracking: vi.fn(async () => true),
+}));
 vi.mock('./site-registration', () => ({
   reconcileSiteRegistrations: reconcile,
   isTrackingAllowed: allowed,
@@ -56,6 +73,10 @@ let receive: (message: unknown, sender: unknown) => Promise<unknown>;
 
 beforeEach(async () => {
   vi.resetModules();
+  ledgerFixture.enabled = false;
+  ledgerFixture.tab.mockReset();
+  ledgerFixture.event.mockReset();
+  ledgerFixture.block.mockReset();
   heartbeat.mockClear();
   drain.mockClear();
   reconcile.mockClear();
@@ -75,6 +96,8 @@ beforeEach(async () => {
       getURL: (path: string) => new URL(path, 'chrome-extension://fixture-extension/').href,
       onMessage: { addListener: listener },
     },
+    tabs: { get: ledgerFixture.tab },
+    storage: { onChanged: { addListener: vi.fn() } },
     permissions: {
       onRemoved: { addListener: removed },
       contains: async () => true,
@@ -104,6 +127,51 @@ describe('DEF-016 background message and permission boundary', () => {
     expect(rawReceive({ type: 'heartbeat', state }, sender, respond)).toBe(true);
     expect(respond).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith(result));
+  });
+
+  it('does not accept a malformed title review or a storage-only review', async () => {
+    expect(
+      await receive({ type: 'review-start-title', id: 'evt', title: ' ' }, sender),
+    ).toBeUndefined();
+    expect(
+      await receive({ type: 'review-start-title', id: 'evt', title: 'Correct' }, sender),
+    ).toBeUndefined();
+  });
+
+  it('rejects a quick block without a durable owned occurrence', async () => {
+    expect(await receive({ type: 'block-start-title', id: 'evt' }, sender)).toBeUndefined();
+    expect(await receive({ type: 'block-start-title', id: 42 }, sender)).toBeUndefined();
+  });
+
+  it('does not bypass arbitration when the live tab lookup fails', async () => {
+    ledgerFixture.enabled = true;
+    ledgerFixture.tab.mockRejectedValueOnce(new Error('Tab closed'));
+    await expect(receive({ type: 'heartbeat', state }, sender)).resolves.toEqual([]);
+    expect(heartbeat).not.toHaveBeenCalled();
+  });
+
+  it('rejects a stale native document rather than capturing without arbitration', async () => {
+    ledgerFixture.enabled = true;
+    ledgerFixture.tab.mockResolvedValue(sender.tab);
+    ledgerFixture.tab.mockRejectedValueOnce(new Error('Tab loading'));
+    await receive({ type: 'heartbeat', state }, { ...sender, documentId: 'previous-doc' });
+    await expect(
+      receive({ type: 'heartbeat', state }, { ...sender, documentId: 'different-doc' }),
+    ).resolves.toEqual([]);
+    expect(heartbeat).not.toHaveBeenCalled();
+  });
+
+  it('blocks only the raw title of an owned started occurrence', async () => {
+    ledgerFixture.enabled = true;
+    ledgerFixture.event.mockResolvedValue({ id: 'evt', state, startedOnly: true });
+    get.mockResolvedValue({ one: { tabId: 11, occurrenceId: 'evt' } });
+    const message = { type: 'block-start-title', id: 'evt', title: 'Forged title' };
+    await expect(receive(message, sender)).resolves.toBe(true);
+    expect(ledgerFixture.block).toHaveBeenCalledExactlyOnceWith(state.rawTitle);
+    ledgerFixture.block.mockClear();
+    const otherTab = { ...sender, tab: { ...sender.tab, id: 99 } };
+    await expect(receive(message, otherTab)).resolves.toBe(false);
+    expect(ledgerFixture.block).not.toHaveBeenCalled();
   });
 
   it('does not claim messages from an untrusted sender', () => {
@@ -149,6 +217,18 @@ describe('DEF-016 background message and permission boundary', () => {
   ])('rejects malformed state %j before tracker mutation', async (invalid) => {
     await receive({ type: 'heartbeat', state: { ...state, ...invalid } }, sender);
     expect(heartbeat).not.toHaveBeenCalled();
+  });
+
+  it('allows tracking cancellation only for the active authorized media route', async () => {
+    expect(await receive({ type: 'cancel-tracking', state }, sender)).toBe(true);
+    expect(
+      await receive(
+        { type: 'cancel-tracking', state },
+        { ...sender, tab: { ...sender.tab, url: 'https://example.com/other' } },
+      ),
+    ).toBeUndefined();
+    allowed.mockResolvedValueOnce(false);
+    expect(await receive({ type: 'cancel-tracking', state }, sender)).toBe(false);
   });
 
   it('rejects sync-now from a tab but permits trusted extension UI', async () => {

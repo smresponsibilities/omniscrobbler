@@ -1,6 +1,6 @@
 import { matchConnectorPattern } from '../core/site-pattern';
 import { SITE_CATALOG } from '../core/site-catalog';
-import type { Connector } from '../types';
+import type { Connector, MediaKind } from '../types';
 import { genericVideo, type DocumentLike } from './generic-video';
 import { genericReading } from './generic-reading';
 import { mangadex } from './mangadex';
@@ -142,6 +142,23 @@ export const documentTemplateIds: readonly string[] = DOCUMENT_TEMPLATES.map(
   (template) => template.connector.id,
 );
 
+// The category is useful for routing generic adapters, but is never evidence of consumption.
+function withKind(connector: Connector, kind: MediaKind): Connector {
+  return {
+    ...connector,
+    kind,
+    read() {
+      const state = connector.read.call(this);
+      if (state) state.kind = kind;
+      return state;
+    },
+  };
+}
+
+const genericManga = withKind(genericReading, 'manga');
+const genericAnime = withKind(genericVideo, 'anime');
+const dynamicAnime = withKind(dynamic, 'anime');
+
 /**
  * Ordered page claim, per ARCHITECTURE.md section 4: first matching site connector wins, then a
  * CMS theme announces itself, then page shape picks between the two generics, then nothing runs at
@@ -160,6 +177,11 @@ export function pickConnector(
   } catch {
     return null;
   }
+  const catalog = SITE_CATALOG.find((entry) =>
+    entry.patterns.some((pattern) => matchConnectorPattern(pattern, href)),
+  );
+  const manga = catalog?.category === 'manga' || catalog?.category === 'webtoons';
+  const reading = manga || catalog?.category === 'books-novels';
   const counts = new Map<string, number>();
   for (const site of sites) {
     if (typeof site?.id === 'string') counts.set(site.id, (counts.get(site.id) ?? 0) + 1);
@@ -175,17 +197,12 @@ export function pickConnector(
     )
       continue;
     if (site.matches.some((pattern) => matchConnectorPattern(pattern, href))) {
-      if (
-        site.id === 'dynamic' &&
-        !hasLongVideo(doc) &&
-        looksReadable(doc) &&
-        SITE_CATALOG.some(
-          (entry) =>
-            ['manga', 'webtoons', 'books-novels'].includes(entry.category) &&
-            entry.patterns.some((pattern) => matchConnectorPattern(pattern, href)),
-        )
-      ) {
-        return genericReading;
+      if (site.id === 'dynamic') {
+        if (reading && !hasLongVideo(doc) && looksReadable(doc)) {
+          if (catalog?.connectorType === 'book') return isBookPage(doc) ? bookTemplate : null;
+          return manga ? genericManga : genericReading;
+        }
+        if (catalog?.category === 'anime' && hasLongVideo(doc)) return dynamicAnime;
       }
       return site;
     }
@@ -201,10 +218,13 @@ export function pickConnector(
     }
   }
   if (hasLongVideo(doc)) {
-    return genericVideo;
+    return catalog?.category === 'anime' ? genericAnime : genericVideo;
   }
+  // A known video site without playback cannot fall through to a novel scrobble.
+  // A book catalog without a book signal cannot fall through to its reviews either.
+  if (catalog && (!reading || catalog.connectorType === 'book')) return null;
   if (looksReadable(doc)) {
-    return genericReading;
+    return manga ? genericManga : genericReading;
   }
 
   return null;

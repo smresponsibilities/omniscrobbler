@@ -141,8 +141,8 @@ onMount(() => {
 });
 </script>
 
-<section class="card">
-  <h2>Cleanup rules</h2>
+<details class="card settings-fold">
+  <summary><h2>Cleanup rules</h2></summary>
   <p class="muted">
     A raw page title is cleaned before it is searched. Rules run top to bottom; your rules run after
     the built-in ones, so they can fix anything the defaults miss.
@@ -241,10 +241,10 @@ onMount(() => {
       {/each}
     </ul>
   </details>
-</section>
+</details>
 
-<section class="card">
-  <h2>Blocked titles and sites</h2>
+<details class="card settings-fold">
+  <summary><h2>Blocked titles and sites</h2></summary>
   <p class="muted">
     Anything matching a line here is never scrobbled: no local history entry, no service call, no
     session opened. A title line matches any part of the page title; a site line is a hostname such
@@ -268,13 +268,14 @@ onMount(() => {
   {#if blockedSaved}
     <p class="alert" role="status">{blockedSaved}</p>
   {/if}
-</section>
+</details>
 
-<section class="card">
-  <h2>Scrobble thresholds</h2>
+<details class="card settings-fold">
+  <summary><h2>Scrobble thresholds</h2></summary>
   <p class="muted">
-    Control when watching and reading trigger a scrobble. Defaults: 80% video progress, 60s minimum
-    duration, 90% scroll depth with 30s dwell time.
+    A local Started entry appears when a player or reader is detected. These settings control when
+    it is recorded as watched or read, including delivery to connected services. Navigating to the
+    next chapter alone does not complete the previous one.
   </p>
 
   <div class="form">
@@ -303,9 +304,24 @@ onMount(() => {
   {#if thresholdsSaved}
     <p class="alert" role="status">{thresholdsSaved}</p>
   {/if}
-</section>
+</details>
 
 <style>
+.settings-fold {
+  margin-top: 0;
+}
+.settings-fold > summary h2 {
+  display: inline;
+}
+@media (max-width: 480px) {
+  .form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  li {
+    flex-wrap: wrap;
+  }
+}
+
 p {
   margin: 0.4rem 0;
 }

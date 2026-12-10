@@ -1,5 +1,6 @@
 import type { Connector, MediaState } from '../types';
 import {
+  hasReaderContent,
   readReadingState,
   scrollDepth,
   type DocumentLike,
@@ -9,7 +10,7 @@ import {
 export const toonily: Connector = {
   id: 'toonily',
   kind: 'manga',
-  matches: ['https://toonily.com/*'],
+  matches: ['*://*.toonily.com/*'],
   read() {
     const doc = document as unknown as DocumentLike;
     return readToonilyState(
@@ -27,6 +28,7 @@ export function readToonilyState(
   now: number,
   scroll = 0,
 ): MediaState | null {
+  if (!hasReaderContent(doc, url, true)) return null;
   const state = readReadingState(doc, url, now, scroll);
   if (!state) return null;
   state.connectorId = 'toonily';

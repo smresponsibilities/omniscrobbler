@@ -10,7 +10,7 @@ import type { LedgerDatabase } from '../ledger/database';
 import { scanHistory, selection, streamRevision } from './reader';
 
 const CSV_HEADER =
-  'id,created_at,kind,title,url,creator,season,episode,chapter,volume,progress,deliveries\r\n';
+  'id,created_at,kind,title,url,creator,season,episode,chapter,volume,progress,started_only,deliveries\r\n';
 
 function csvCell(value: string | number | undefined): string {
   if (value === undefined) return '';
@@ -33,6 +33,7 @@ function csvRow(row: PortableOccurrence): string {
       row.chapter,
       row.volume,
       row.progress,
+      row.startedOnly ? 1 : 0,
       JSON.stringify(row.deliveries),
     ]
       .map(csvCell)

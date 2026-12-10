@@ -1,15 +1,10 @@
 import type { Connector, MediaState } from '../types';
-import {
-  readReadingState,
-  scrollDepth,
-  type DocumentLike,
-  type ScrollingDocumentLike,
-} from './generic-reading';
+import { scrollDepth, type DocumentLike, type ScrollingDocumentLike } from './generic-reading';
 
 export const mangadex: Connector = {
   id: 'mangadex',
   kind: 'manga',
-  matches: ['*://mangadex.org/chapter/*'],
+  matches: ['*://mangadex.org/*'],
   read() {
     const doc = document as unknown as DocumentLike;
     return readMangaDexState(
@@ -27,9 +22,63 @@ export function readMangaDexState(
   now: number,
   scroll = 0,
 ): MediaState | null {
-  const state = readReadingState(doc, url, now, scroll);
-  if (!state) return null;
-  state.connectorId = 'mangadex';
-  state.kind = 'manga';
-  return state;
+  let page: URL;
+  try {
+    page = new URL(url);
+  } catch {
+    return null;
+  }
+  // Own the whole origin so a series page cannot fall back to generic reading.
+  if (!/^\/chapter\/[^/]+(?:\/|$)/.test(page.pathname)) return null;
+
+  // Both captured reader DOMs contain a real series link, chapter metadata and page images.
+  // A title or a chapter-shaped URL alone is not evidence of readable content.
+  const series = doc.querySelector('.md--reader-header .reader--header-manga')?.textContent?.trim();
+  const position = doc
+    .querySelector('.md--reader-header .reader--meta.chapter')
+    ?.textContent?.trim();
+  const image = doc.querySelector('.md--reader-pages .md--page img[src]');
+  if (!series || !position || !image?.getAttribute('src')?.trim()) return null;
+  const chapter = /\bch(?:apter)?\.?\s*(\d+(?:\.\d+)?)/i.exec(position);
+  const number = chapter ? Number(chapter[1]) : undefined;
+  if (number !== undefined && (!Number.isFinite(number) || number > Number.MAX_SAFE_INTEGER))
+    return null;
+  const title = chapter ? `${series} - Chapter ${number}` : `${series} - ${position}`;
+  // Paged mode may fit entirely in the viewport even on the first page.
+  const pageText = doc.querySelector('.md--reader-header .reader--meta.page')?.textContent ?? '';
+  const pages = /(?:Pg\.?|Page)\s*(\d+)\s*\/\s*(\d+)/i.exec(pageText);
+  if (pages) {
+    const current = Number(pages[1]);
+    const total = Number(pages[2]);
+    if (
+      !Number.isSafeInteger(current) ||
+      !Number.isSafeInteger(total) ||
+      current < 1 ||
+      total < current
+    )
+      return null;
+    scroll = current / total;
+  }
+
+  // The verified reader header is the title authority, even while the SPA has
+  // no document title, h1 or Open Graph metadata. Do not depend on generic extraction.
+  if (
+    !Number.isSafeInteger(now) ||
+    now < 0 ||
+    !Number.isFinite(scroll) ||
+    scroll < 0 ||
+    scroll > 1 ||
+    title.length > 4096
+  )
+    return null;
+  return {
+    connectorId: 'mangadex',
+    kind: 'manga',
+    url,
+    rawTitle: title,
+    ...(number !== undefined ? { chapter: number } : {}),
+    progress: scroll,
+    paused: false,
+    capturedAt: now,
+  };
 }

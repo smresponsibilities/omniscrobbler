@@ -1,5 +1,6 @@
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from './ledger/runtime';
-import { connectedBackends } from '../backends';
+import { connectedBackends, registry } from '../backends';
+import { siteCandidates } from './site-policy';
 import { hasUsableId } from './resolver';
 import { enqueue, withQueueState } from './queue';
 import { get, set, update } from './storage';
@@ -20,6 +21,7 @@ async function rememberPin(event: ScrobbleEvent, alias: ResolvedMedia): Promise<
   });
   const title = cleanTitle(event.state.rawTitle, await effectiveRules(), event.state.kind);
   await graph.pin({
+    decisionKey: decisionKey('alias', event.state),
     lookup: lookupFor(event.state, title),
     candidate: { key: identityKey(alias), media: alias },
   });
@@ -50,10 +52,15 @@ export async function listPending(): Promise<ScrobbleEvent[]> {
  * One-tap confirm: remember the mapping forever, flip the event back to queued so it is
  * delivered like any other, and keep history consistent.
  */
-export async function confirmChoice(event: ScrobbleEvent, choice: ResolvedMedia): Promise<void> {
+export async function confirmChoice(
+  event: ScrobbleEvent,
+  choice: ResolvedMedia,
+  remember = true,
+): Promise<void> {
+  if (choice.kind !== event.state.kind) throw new Error('Media type does not match this record');
   const alias: ResolvedMedia = { ...choice, confidence: 1, source: 'user' };
   const destinations = usesLedger()
-    ? (await connectedBackends())
+    ? (await connectedBackends(await siteCandidates(event, registry)))
         .filter(
           (backend) =>
             backend.supports.includes(event.state.kind) &&
@@ -78,14 +85,14 @@ export async function confirmChoice(event: ScrobbleEvent, choice: ResolvedMedia)
           }
         : null,
     );
-    if (saved) {
+    if (saved && remember) {
       await set(decisionKey('alias', event.state), alias);
       await rememberPin(event, alias);
       await invalidateResolution(event.state);
     }
     return;
   }
-  if (await enqueue(requeued, undefined, true, true)) {
+  if ((await enqueue(requeued, undefined, true, true)) && remember) {
     await set(decisionKey('alias', event.state), alias);
     await rememberPin(event, alias);
     await invalidateResolution(event.state);
@@ -150,4 +157,59 @@ export async function saveCorrection(
 
 export async function getCorrection(rawTitle: string): Promise<PositionCorrection | undefined> {
   return (await get(correctionAliasKey(rawTitle))) as PositionCorrection | undefined;
+}
+
+/** One occurrence only: absolute numbering or split-season corrections require explicit review.
+ * The raw observed unit is kept; existing jobs and receipts are never rewritten.
+ */
+export async function mapPendingUnit(id: string, correction: PositionCorrection): Promise<boolean> {
+  if (!usesLedger()) return false;
+  const fields = Object.entries(correction);
+  if (
+    !fields.length ||
+    fields.some(
+      ([key, value]) =>
+        !['season', 'episode', 'chapter'].includes(key) ||
+        typeof value !== 'number' ||
+        !Number.isFinite(value) ||
+        value < (key === 'season' ? 0 : 1) ||
+        value > Number.MAX_SAFE_INTEGER ||
+        (key !== 'chapter' && !Number.isSafeInteger(value)),
+    )
+  )
+    return false;
+  return (await applicationLedger()).mutate(id, (prior) => {
+    const row = prior.event;
+    if (
+      !row ||
+      row.startedOnly ||
+      row.status !== 'needs-confirmation' ||
+      prior.jobs.length ||
+      prior.receipts.length ||
+      prior.archiveReceipts?.length
+    )
+      return null;
+    const allowed =
+      row.state.kind === 'show'
+        ? ['season', 'episode']
+        : row.state.kind === 'anime'
+          ? ['episode']
+          : row.state.kind === 'manga' || row.state.kind === 'novel'
+            ? ['chapter']
+            : [];
+    if (fields.some(([key]) => !allowed.includes(key))) return null;
+    return {
+      ...prior,
+      event: {
+        ...row,
+        capturedUnit: row.capturedUnit ?? {
+          season: row.state.season,
+          episode: row.state.episode,
+          chapter: row.state.chapter,
+        },
+        state: { ...row.state, ...correction },
+        corrected: true,
+      },
+    };
+  });
 }

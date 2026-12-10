@@ -1,4 +1,5 @@
 import type { MediaKind, MediaState, ScrobbleEvent } from '../types';
+import { catalogSiteForUrl } from '../core/site-catalog';
 
 /**
  * Display formatting shared by the popup and the options page. Everything here is pure so
@@ -50,7 +51,7 @@ type LabeledState = Pick<MediaState, 'kind'> &
  */
 export function mediaLabel(state: LabeledState): string | null {
   if (state.episode !== undefined) {
-    return `S${state.season ?? 1}E${state.episode}`;
+    return state.season === undefined ? `Ep ${state.episode}` : `S${state.season}E${state.episode}`;
   }
   if (state.chapter !== undefined) {
     const chapter = `Chapter ${state.chapter}`;
@@ -71,6 +72,39 @@ export function kindLabel(kind: MediaKind): string {
   return KIND_LABELS[kind];
 }
 
+type CoverState = Pick<MediaState, 'kind' | 'connectorId'> &
+  Partial<Pick<MediaState, 'episode' | 'chapter' | 'url'>>;
+
+export function displayKind(state: CoverState): string {
+  if (state.kind !== 'movie') return kindLabel(state.kind);
+  const category = state.url ? catalogSiteForUrl(state.url)?.category : undefined;
+  if (category === 'movies-tv') return 'Movie';
+  if (
+    category === 'video-platforms' ||
+    state.connectorId === 'youtube' ||
+    state.connectorId === 'generic-video'
+  ) {
+    return 'Video';
+  }
+  return 'Movie';
+}
+
+export function coverStamp(state: CoverState): string {
+  if (state.kind === 'manga' || state.kind === 'novel') {
+    return state.chapter === undefined ? kindLabel(state.kind) : `Ch ${state.chapter}`;
+  }
+  if (state.episode !== undefined) return `Ep ${state.episode}`;
+  const label = displayKind(state);
+  return label === 'Movie' ? 'Film' : label;
+}
+
+/** Prefer an explicit local user correction while retaining the captured raw title. */
+export function eventDisplayTitle(event: ScrobbleEvent): string {
+  return (event.corrected || event.reviewTitle) && event.resolved?.source === 'user'
+    ? event.resolved.title
+    : (event.reviewTitle ?? event.state.rawTitle);
+}
+
 const STATUS_LABELS: Record<ScrobbleEvent['status'], string> = {
   pending: 'Pending',
   'needs-confirmation': 'Needs review',
@@ -81,4 +115,89 @@ const STATUS_LABELS: Record<ScrobbleEvent['status'], string> = {
 
 export function statusLabel(status: ScrobbleEvent['status']): string {
   return STATUS_LABELS[status];
+}
+
+/** Pending is a storage status, not necessarily an outstanding remote delivery. */
+export function localRecordStatus(
+  event: Pick<ScrobbleEvent, 'status' | 'startedOnly' | 'resolutionPending'>,
+): string {
+  if (event.startedOnly) return 'Started';
+  if (event.status === 'pending') return event.resolutionPending ? 'Processing' : 'Local';
+  return statusLabel(event.status);
+}
+
+/** Reopening is user initiated. Only known timestamp support changes the source URL. */
+export function resumeSource(event: ScrobbleEvent): string | undefined {
+  try {
+    const url = new URL(event.state.url);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+      return undefined;
+    const position = event.state.position;
+    if (
+      event.startedOnly &&
+      event.state.connectorId === 'youtube' &&
+      ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname) &&
+      url.pathname === '/watch' &&
+      url.searchParams.get('v') &&
+      typeof position === 'number' &&
+      Number.isFinite(position) &&
+      position > 0
+    ) {
+      url.searchParams.set('t', String(Math.floor(position)));
+    }
+    if (
+      event.startedOnly &&
+      !event.state.live &&
+      typeof position === 'number' &&
+      Number.isFinite(position) &&
+      position > 0 &&
+      url.protocol === 'https:'
+    ) {
+      const seconds = Math.floor(position);
+      const time =
+        Math.floor(seconds / 3600) +
+        'h' +
+        Math.floor((seconds % 3600) / 60) +
+        'm' +
+        (seconds % 60) +
+        's';
+      if (
+        (['vimeo.com', 'www.vimeo.com'].includes(url.hostname) &&
+          /^\/\d+\/?$/.test(url.pathname)) ||
+        (url.hostname === 'player.vimeo.com' && /^\/video\/\d+\/?$/.test(url.pathname))
+      ) {
+        // Keep unlisted/private query parameters and unrelated fragment parameters.
+        const fragment = new URLSearchParams(url.hash.slice(1));
+        fragment.set('t', time);
+        url.hash = fragment.toString();
+      } else if (
+        ['twitch.tv', 'www.twitch.tv', 'm.twitch.tv'].includes(url.hostname) &&
+        /^\/videos\/\d+\/?$/.test(url.pathname)
+      ) {
+        url.searchParams.set('t', time);
+      }
+    }
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Raw errors remain in local diagnostics; expose a concise next action in History. */
+export function deliveryHelp(error: string): string {
+  if (error === 'ambiguous-id') return 'More than one match. Review the title in the popup.';
+  if (/consent|data transmission|permission/i.test(error)) {
+    return 'Check the required permissions in Accounts or Sites.';
+  }
+  if (/\b401\b|unauthorized|expired token|authentication/i.test(error)) {
+    return 'Reconnect the affected account before retrying.';
+  }
+  if (/\b429\b|rate limit/i.test(error)) return 'Service rate limit. Try again later.';
+  if (/uncertain|interrupted|inflight/i.test(error)) {
+    return 'Delivery may have succeeded. Review the receipt in Accounts before retrying.';
+  }
+  if (/network|timeout|offline|failed to fetch/i.test(error)) {
+    return 'Connection failed. Check the network and delivery status in Accounts.';
+  }
+  return 'Delivery needs attention. Check the affected account and receipt details.';
 }

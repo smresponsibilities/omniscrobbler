@@ -53,8 +53,8 @@ def snapshot():
     return script("""
       const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('omniscrobbler-ledger');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
       try{return await new Promise((resolve,reject)=>{
-        const tx=db.transaction(['events','sessions','meta']);
-        const reads=Object.fromEntries(['events','sessions','meta'].map(name=>[name,tx.objectStore(name).getAll()]));
+        const tx=db.transaction(['events','sessions','meta','queue']);
+        const reads=Object.fromEntries(['events','sessions','meta','queue'].map(name=>[name,tx.objectStore(name).getAll()]));
         tx.oncomplete=()=>resolve(Object.fromEntries(Object.entries(reads).map(([name,req])=>[name,req.result])));
         tx.onabort=()=>reject(tx.error);
       });}finally{db.close();}
@@ -128,6 +128,7 @@ def encrypted_sync_journey():
                 device.set_context("content")
             assert invoke(device, "return await browser.permissions.contains({origins:[arguments[0]]});", PATTERN)
             device.get(base + "/options.html#preferences")
+            WebDriverWait(device, 35).until(lambda d: d.find_element(By.XPATH, "//summary[normalize-space()='Encrypted history sync']")).click()
             WebDriverWait(device, 35).until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Synchronize encrypted history']"))
             assert state(device, name)
         a, b = devices
@@ -186,6 +187,50 @@ try:
     assert script("return await browser.permissions.contains({origins:['http://127.0.0.1/*']});")
     script("await browser.storage.local.set({settings:{thresholds:{minDurationSeconds:5,videoThreshold:0.5}}});")
     driver.get(base + "/options.html#sites")
+    wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='All']"))
+    assert len(driver.find_elements(By.CSS_SELECTOR, ".site-list li")) == 0
+    driver.find_element(By.XPATH, "//button[normalize-space()='Manga & Manhwa']").click()
+    wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".site-list li")) == 12)
+    driver.find_element(By.XPATH, "//button[normalize-space()='All']").click()
+    wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".site-list li")) == 0)
+    driver.find_element(By.XPATH, "//button[normalize-space()='Books & Web Novels']").click()
+    search = driver.find_element(By.CSS_SELECTOR, "input[aria-label='Filter preloaded sites']")
+    search.send_keys("MangaDex")
+    wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".site-list li")) == 1)
+    assert "MangaDex" in driver.find_element(By.CSS_SELECTOR, ".site-list li").text
+    search.send_keys("\ue009", "a", "\ue003")
+    driver.find_element(By.XPATH, "//button[normalize-space()='All']").click()
+    wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".site-list li")) == 0)
+    screen_dir = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "e4-screens-firefox"
+    screen_dir.mkdir(parents=True, exist_ok=True)
+    driver.save_screenshot(str(screen_dir / "sites-all.png"))
+    seen = set()
+    for category, count in [("Video Platforms", 28), ("Movies & TV", 61), ("Anime", 15), ("Manga & Manhwa", 21), ("Webtoons", 17), ("Books & Web Novels", 41)]:
+        driver.find_element(By.XPATH, f"//button[normalize-space()='{category}']").click()
+        wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".site-list li")) == min(12, count))
+        driver.save_screenshot(str(screen_dir / (category.replace(" ", "-") + ".png")))
+        while len(driver.find_elements(By.CSS_SELECTOR, ".site-list li")) < count:
+            previous = len(driver.find_elements(By.CSS_SELECTOR, ".site-list li"))
+            driver.find_element(By.XPATH, "//button[starts-with(normalize-space(), 'Show more')]").click()
+            wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".site-list li")) > previous)
+        rows = driver.find_elements(By.CSS_SELECTOR, ".site-list .name")
+        assert len(rows) == count
+        for row in rows:
+            assert row.text and row.text not in seen
+            seen.add(row.text)
+    assert len(seen) == 183
+    print("PASS FIREFOX all 183 catalog rows render", flush=True)
+    for tab, heading in [("history", "History"), ("stats", "Activity"), ("library", "Library"), ("accounts", "Accounts"), ("preferences", "Cleanup rules")]:
+        driver.get(base + "/options.html#" + tab)
+        wait.until(lambda d: d.find_element(By.XPATH, f"//h2[normalize-space()='{heading}']"))
+        driver.save_full_page_screenshot(str(screen_dir / (tab + ".png")))
+        if tab == "preferences":
+            driver.find_element(By.XPATH, "//summary[normalize-space()='AI tie-breaker']").click()
+            driver.save_full_page_screenshot(str(screen_dir / "preferences-expanded.png"))
+    driver.get(base + "/popup.html")
+    wait.until(lambda d: "Playing" in d.find_element(By.TAG_NAME, "body").text)
+    driver.save_screenshot(str(screen_dir / "popup.png"))
+    driver.get(base + "/options.html#sites")
     wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")).send_keys(PATTERN)
     driver.find_element(By.XPATH, "//button[normalize-space()='Add site']").click()
     wait.until(lambda d: script("return (await browser.scripting.getRegisteredContentScripts()).some(row=>row.id==='http://127.0.0.1/*');"))
@@ -194,6 +239,11 @@ try:
     media = driver.current_window_handle
     driver.get(ORIGIN + "/deliver")
     driver.find_element(By.ID, "play").click()
+    driver.switch_to.window(history)
+    wait.until(lambda d: any(row["state"]["rawTitle"] == "Fixture Delivery Film" and row.get("startedOnly") is True for row in snapshot()["events"]))
+    started = next(row for row in snapshot()["events"] if row["state"]["rawTitle"] == "Fixture Delivery Film")
+    assert not any(job["eventId"] == started["id"] for job in snapshot()["queue"])
+    driver.switch_to.window(media)
     wait.until(lambda d: d.execute_script("return document.querySelector('video').currentTime >= 14"))
     driver.switch_to.window(history)
     driver.get(base + "/options.html#history")
@@ -201,17 +251,93 @@ try:
     state = snapshot()
     rows = [row for row in state["events"] if row["state"]["rawTitle"] == "Fixture Delivery Film"]
     assert len(rows) == 1 and rows[0]["status"] == "pending", rows
+    wait.until(lambda d: any(row["id"] == started["id"] and row.get("startedOnly") is False for row in snapshot()["events"]))
+    assert len([row for row in snapshot()["events"] if row["state"]["rawTitle"] == "Fixture Delivery Film"]) == 1
     assert any(session.get("occurrenceId") == rows[0]["id"] and session.get("watchedSeconds", 0) > 0 for session in state["sessions"])
     driver.refresh()
     wait.until(lambda d: "Fixture Delivery Film" in d.find_element(By.TAG_NAME, "body").text)
     assert len([row for row in snapshot()["events"] if row["id"] == rows[0]["id"]]) == 1
     print("PASS FIREFOX actual local media capture, durable checkpoint, History render/reload", flush=True)
+    driver.get(base + "/options.html#library")
+    wait.until(lambda d: d.find_element(By.XPATH, "//button[contains(., 'Fixture Delivery Film')]")).click()
+    driver.find_element(By.XPATH, "//label[normalize-space()='Favourite']/input").click()
+    driver.find_element(By.CSS_SELECTOR, "input[type='number']").send_keys("8")
+    driver.find_element(By.CSS_SELECTOR, "textarea").send_keys("Local fixture note")
+    driver.find_element(By.XPATH, "//button[normalize-space()='Save personal details']").click()
+    wait.until(lambda d: "Saved on this device." in d.find_element(By.TAG_NAME, "body").text)
+    driver.refresh()
+    wait.until(lambda d: d.find_element(By.XPATH, "//button[contains(., 'Fixture Delivery Film')]")).click()
+    assert driver.find_element(By.CSS_SELECTOR, "textarea").get_attribute("value") == "Local fixture note"
+    assert driver.find_element(By.CSS_SELECTOR, "input[type='number']").get_attribute("value") == "8"
+    driver.save_full_page_screenshot(str(screen_dir / "library-detail.png"))
+    driver.find_element(By.XPATH, "//button[normalize-space()='Delete personal details']").click()
+    wait.until(lambda d: d.switch_to.alert).accept()
+    wait.until(lambda d: d.find_element(By.XPATH, "//button[contains(., 'Fixture Delivery Film')]"))
+    print("PASS FIREFOX personal library persistence and local deletion", flush=True)
     print("E2 FIREFOX SUMMARY 2/2; native prompt and provider-consent delivery not certified", flush=True)
     # CS-102: real local capture diagnostics and receipt actions. Firefox has no
     # provider consent in this fixture, so retry must fail closed without I/O.
     driver.get(base + "/options.html#accounts")
     tab_id = script("return (await browser.tabs.query({})).find(row=>row.url===arguments[0])?.id;", ORIGIN + "/deliver")
     assert isinstance(tab_id, int)
+    # A synthetic marker, not a real provider credential. The local control proves
+    # that the injected extension content script actually ran and could read local storage.
+    try:
+        isolation = script("""
+          const sessionKey='__omni_e2_session_probe', localKey='__omni_e2_local_control';
+          await browser.storage.session.setAccessLevel?.({accessLevel:'TRUSTED_CONTEXTS'});
+          await browser.storage.session.set({[sessionKey]:'fixture-only'});
+          await browser.storage.local.set({[localKey]:true});
+          const trusted=(await browser.storage.session.get(sessionKey))[sessionKey]==='fixture-only';
+          const localCopy=(await browser.storage.local.get(sessionKey))[sessionKey]!==undefined;
+          const [result]=await browser.scripting.executeScript({
+            target:{tabId:arguments[0]},
+            func:async(sessionKey,localKey)=>{
+              const control=(await browser.storage.local.get(localKey))[localKey]===true;
+              let exposed=false;
+              try{exposed=(await browser.storage.session.get(sessionKey))[sessionKey]!==undefined;}catch{}
+              return {control,exposed};
+            },
+            args:[sessionKey,localKey],
+          });
+          return {trusted,localCopy,content:result.result};
+        """, tab_id)
+        assert isolation == {"trusted": True, "localCopy": False, "content": {"control": True, "exposed": False}}, isolation
+        print("PASS FIREFOX trusted session storage and isolated content script denial", flush=True)
+    finally:
+        script("await browser.storage.session.remove('__omni_e2_session_probe'); await browser.storage.local.remove('__omni_e2_local_control');")
+    # Native cross-document lock semantics, using the production namespace.
+    # This probes the browser primitive, not a real provider mutation.
+    lock_name = "omni:music-mode:listenbrainz"
+    original = driver.current_window_handle
+    driver.switch_to.new_window("tab")
+    owner_handle = driver.current_window_handle
+    compete_source = "return await navigator.locks.request(arguments[0],{ifAvailable:true},lock=>!!lock);"
+    try:
+        driver.get(base + "/options.html#history")
+        acquired = script("""
+          const name=arguments[0];
+          return await new Promise((resolve,reject)=>{
+            navigator.locks.request(name,{ifAvailable:true},lock=>{
+              resolve(!!lock);
+              return lock ? new Promise(()=>{}) : undefined;
+            }).catch(reject);
+          });
+        """, lock_name)
+        assert acquired is True
+        driver.switch_to.window(original)
+        assert script(compete_source, lock_name) is False
+        assert script(compete_source, "omni:music-mode:lastfm") is True
+        driver.switch_to.window(owner_handle)
+        driver.close()
+        driver.switch_to.window(original)
+        wait.until(lambda d: script(compete_source, lock_name) is True)
+        print("PASS FIREFOX native music mode lock contention and owner close", flush=True)
+    finally:
+        if owner_handle in driver.window_handles:
+            driver.switch_to.window(owner_handle)
+            driver.close()
+        driver.switch_to.window(original)
     panel = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "section[aria-label=\"Why Didn't This Scrobble?\"]"))
     def select_media(_driver):
         select = Select(panel.find_element(By.TAG_NAME, "select"))
@@ -250,7 +376,7 @@ try:
         driver.find_element(By.ID, "play").click()
         wait.until(lambda d: d.execute_script("return document.querySelector('video').currentTime >= 14"))
         driver.switch_to.window(history)
-        wait.until(lambda d: any(row["state"]["rawTitle"] == title and row["status"] == status and not row.get("resolutionPending") for row in snapshot()["events"]))
+        wait.until(lambda d: any(row["state"]["rawTitle"] == title and row["status"] == status and not row.get("startedOnly") and not row.get("resolutionPending") for row in snapshot()["events"]))
         event = next(row for row in snapshot()["events"] if row["state"]["rawTitle"] == title)
         if route == "cs105Pin":
             assert event["resolved"]["ids"]["trakt"] == 7105
@@ -282,7 +408,7 @@ try:
     driver.switch_to.window(secondary)
     driver.close()
     driver.switch_to.window(history)
-    wait.until(lambda d: any(row["state"]["rawTitle"] == "Saffron Lighthouse" and not row.get("resolutionPending") for row in snapshot()["events"]))
+    wait.until(lambda d: any(row["state"]["rawTitle"] == "Saffron Lighthouse" and not row.get("startedOnly") and not row.get("resolutionPending") for row in snapshot()["events"]))
     primary_event = next(row for row in snapshot()["events"] if row["state"]["rawTitle"] == "Saffron Lighthouse")
     driver.switch_to.window(media)
     driver.refresh()
@@ -291,7 +417,14 @@ try:
     driver.switch_to.window(history)
     state = snapshot()
     assert [row["id"] for row in state["events"] if row["state"]["rawTitle"] == "Saffron Lighthouse"] == [primary_event["id"]]
-    assert not any(row["state"]["rawTitle"] == "Velvet Observatory" for row in state["events"])
+    secondary_rows = [row for row in state["events"] if row["state"]["rawTitle"] == "Velvet Observatory"]
+    if secondary_rows:
+        print("CS-109 FIREFOX SECONDARY EVIDENCE", json.dumps({
+            "events": secondary_rows,
+            "arbitration": next((row for row in state["meta"] if row["key"] == "cs-109:arbitration"), None),
+            "sessions": [row for row in state["sessions"] if row.get("tabId") in (primary_tab, secondary_tab)],
+        }), flush=True)
+    assert not secondary_rows
     with urlopen(ORIGIN + "/evidence", timeout=5) as response:
         assert not any(row.get("type") == "mutation" for row in json.load(response))
     print("PASS CS-109 FIREFOX native audible arbitration and reload deduplication", flush=True)

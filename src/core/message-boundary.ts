@@ -41,6 +41,16 @@ export function validMediaState(value: unknown): value is MediaState {
   for (const key of ['position', 'duration', 'season', 'episode', 'chapter', 'volume', 'year']) {
     if (state[key] !== undefined && !finite(state[key], 0, Number.MAX_SAFE_INTEGER)) return false;
   }
+  if (state.live !== undefined && typeof state.live !== 'boolean') return false;
+  if (
+    state.live === true &&
+    (state.connectorId !== 'youtube' ||
+      state.kind !== 'movie' ||
+      state.duration !== undefined ||
+      state.progress !== 0)
+  ) {
+    return false;
+  }
   if (state.creator !== undefined && !text(state.creator, 4096)) return false;
   return true;
 }

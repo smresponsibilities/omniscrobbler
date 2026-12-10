@@ -3,14 +3,20 @@ import { trackHeartbeat, type CaptureArbitration } from './tracker';
 import { enqueue, isCancelledEvent, withQueueState } from './queue';
 import { resolveEvent, hasUsableId } from './resolver';
 import { isNotMedia } from './resolver/cache';
-import { connectedBackends } from '../backends';
+import { connectedBackends, registry } from '../backends';
+import { siteCandidates } from './site-policy';
 import { blocklist, eventBlocked, isBlocked, parseBlocklist } from './blocklist';
 import { get, update, withStorageLock } from './storage';
+import { applyUnitRule, loadUnitRules } from './unit-rules';
+import { routeLearning } from './learning';
+import { routeMusic } from './music-capture';
+import { routeLongform } from './longform';
 import type { Backend, MediaState, ResolvedMedia, ScrobbleEvent } from '../types';
 
 export interface HeartbeatDeps {
   candidates?: readonly Backend[];
   tabId?: number;
+  longformOwner?: string;
   onAmbiguous?: () => void;
   arbitration?: CaptureArbitration;
   canCapture?: () => Promise<boolean>;
@@ -46,26 +52,75 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
   const result: { events: ScrobbleEvent[] } = { events: [] };
   await withStorageLock(`resolve-occurrence:${event.id}`, async () => {
     const ledger = usesLedger() ? await applicationLedger() : undefined;
-    const current = ledger
+    const captured = ledger
       ? await ledger.getEvent(event.id)
       : ((await get('history')) ?? []).find((row) => row.id === event.id);
     if (
-      !current ||
-      current.status !== 'pending' ||
-      !current.resolutionPending ||
-      isCancelledEvent(current)
+      !captured ||
+      captured.status !== 'pending' ||
+      !captured.resolutionPending ||
+      captured.startedOnly ||
+      isCancelledEvent(captured)
     )
       return;
     // A durable queue row may precede its history projection after a storage interruption.
     if (!ledger && ((await get('queue')) ?? []).some((row) => row.id === event.id)) return;
+    const current = ledger ? applyUnitRule(captured, await loadUnitRules()) : captured;
+    if (ledger && current !== captured) {
+      const saved = await ledger.mutate(current.id, (prior) =>
+        prior.event?.status === 'pending' &&
+        prior.event.resolutionPending &&
+        !prior.event.capturedUnit &&
+        !prior.event.corrected &&
+        !prior.event.reviewTitle &&
+        !prior.jobs.length &&
+        !prior.receipts.length &&
+        !prior.archiveReceipts?.length
+          ? { ...prior, event: { ...prior.event, ...current } }
+          : null,
+      );
+      if (!saved) return;
+    }
     if (eventBlocked(current, await blocklist())) {
       await finishLocal(current);
       return;
     }
-    const candidates = await connectedBackends(deps.candidates);
+    const eligible = await siteCandidates(current, deps.candidates ?? registry);
+    if (!eligible.length) {
+      await finishLocal(current);
+      result.events = [current];
+      return;
+    }
+    const candidates = await connectedBackends(eligible);
     const supporting = candidates.filter((backend) =>
       backend.supports.includes(current.state.kind),
     );
+    if (ledger && current.reviewTitle) {
+      // Explicit user correction requires review, even if a previous automatic match exists.
+      // With no connected target, retain the title as a local correction instead.
+      if (!supporting.length) {
+        await finishLocal(current);
+        result.events = [current];
+        return;
+      }
+      const saved = await ledger.mutate(current.id, (prior) =>
+        prior.event?.status === 'pending' &&
+        prior.event.resolutionPending &&
+        !prior.jobs.length &&
+        !isCancelledEvent(prior.event)
+          ? {
+              ...prior,
+              event: {
+                ...prior.event,
+                status: 'needs-confirmation',
+                resolutionPending: false,
+              },
+            }
+          : null,
+      );
+      if (saved) result.events = [{ ...current, status: 'needs-confirmation' }];
+      return;
+    }
     const resolution = await resolveEvent(current, {
       candidates: supporting,
       requirePending: true,
@@ -102,7 +157,7 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       result.events = [current];
       return;
     }
-    const targets = supporting.filter(
+    const targets = (await siteCandidates(current, supporting)).filter(
       (backend) =>
         backend.needsResolution === false ||
         (resolution.resolved !== undefined && hasUsableId(backend, resolution.resolved)),
@@ -154,6 +209,9 @@ export async function handleHeartbeat(
 ): Promise<ScrobbleEvent[]> {
   const settings = await get('settings');
   if (isBlocked(state, parseBlocklist(settings?.blocklist)) || (await isNotMedia(state))) return [];
+  if (await routeLongform(state, deps.longformOwner, deps.canCapture)) return [];
+  if (await routeMusic(state, deps.arbitration?.occurrenceId, deps.canCapture)) return [];
+  if (await routeLearning(state, deps.arbitration?.occurrenceId, deps.canCapture)) return [];
   const event = await trackHeartbeat(
     state,
     deps.tabId,
@@ -162,5 +220,5 @@ export async function handleHeartbeat(
     deps.arbitration,
   );
   if (!event) return [];
-  return resolvePending(event, deps);
+  return event.startedOnly ? [event] : resolvePending(event, deps);
 }

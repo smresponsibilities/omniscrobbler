@@ -174,9 +174,9 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
         const mediaId = event.resolved?.ids.anilist;
         if (typeof mediaId !== 'number') throw new HttpError(400, 'event has no anilist media id');
         const unit = event.state.kind === 'anime' ? event.state.episode : event.state.chapter;
-        if (unit === undefined || !Number.isFinite(unit) || unit < 1)
+        if (unit === undefined || !Number.isSafeInteger(unit) || unit < 1)
           throw new HttpError(400, 'AniList requires a real episode or chapter');
-        const progress = Math.floor(unit);
+        const progress = unit;
         const current = await graphql<{
           Media?: { mediaListEntry: { progress: number; status: string } | null };
         }>('query ($id: Int) { Media(id: $id) { mediaListEntry { progress status } } }', {

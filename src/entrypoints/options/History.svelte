@@ -1,24 +1,44 @@
 <script lang="ts">
 import { browser } from 'wxt/browser';
+import NetflixImport from './NetflixImport.svelte';
+import YouTubeImport from './YouTubeImport.svelte';
 import { onMount } from 'svelte';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { get, onLocalChange } from '../../core/storage';
 import {
+  matchesHistory,
+  type HistoryFilters,
+  type HistoryStatus,
+} from '../../core/history-filters';
+import {
+  canEditLocalMetadata,
   clearHistory,
+  continueItems,
   correctHistoryEntry,
+  correctLocalMetadata,
   deleteHistoryEntry,
-  filterHistory,
-  filterHistoryByPeriod,
   newestFirst,
 } from '../../core/history';
 import { hasUncertainDelivery, isCancelledEvent, retryEvent } from '../../core/queue';
+import { connectorLabel } from '../../ui/connector-groups';
 import { thumbGradient } from '../../ui/cover-tint';
-import { formatRelativeTime, mediaLabel, statusLabel } from '../../ui/format';
-import type { ScrobbleEvent } from '../../types';
+import {
+  deliveryHelp,
+  eventDisplayTitle,
+  formatDuration,
+  resumeSource,
+  formatRelativeTime,
+  kindLabel,
+  mediaLabel,
+  localRecordStatus,
+} from '../../ui/format';
+import type { MediaKind, ScrobbleEvent } from '../../types';
 
 const PAGE_SIZE = 50;
 
 let all = $state<ScrobbleEvent[]>([]);
+let unfinished = $state<ScrobbleEvent[]>([]);
+let showContinue = $state(false);
 const indexed = usesLedger();
 let total = $state(0);
 let more = $state(false);
@@ -26,6 +46,9 @@ let cursors: Array<[number, string] | undefined> = [undefined];
 let query = $state('');
 let sinceDate = $state('');
 let untilDate = $state('');
+let kindFilter = $state<MediaKind | ''>('');
+let sourceFilter = $state('');
+let statusFilter = $state<HistoryStatus | ''>('');
 let page = $state(0);
 let confirmingClear = $state(false);
 let actionError = $state<string | null>(null);
@@ -36,12 +59,38 @@ let editingId = $state<string | null>(null);
 let editSeason = $state<number | undefined>();
 let editEpisode = $state<number | undefined>();
 let editChapter = $state<number | undefined>();
+let metadataId = $state<string | null>(null);
+let editTitle = $state('');
+let editKind = $state<MediaKind>('movie');
+const mediaKinds: MediaKind[] = ['movie', 'show', 'anime', 'manga', 'novel'];
 
 function startEdit(entry: ScrobbleEvent) {
+  metadataId = null;
   editingId = entry.id;
   editSeason = entry.state.season;
   editEpisode = entry.state.episode;
   editChapter = entry.state.chapter;
+}
+
+function startMetadataEdit(entry: ScrobbleEvent) {
+  editingId = null;
+  metadataId = entry.id;
+  editTitle = eventDisplayTitle(entry);
+  editKind = entry.state.kind;
+}
+
+async function saveMetadata(id: string) {
+  actionError = null;
+  try {
+    if (!(await correctLocalMetadata(id, { title: editTitle, kind: editKind }))) {
+      actionError = 'Only local, completed records can change title or media type.';
+      return;
+    }
+    metadataId = null;
+    await refresh();
+  } catch {
+    actionError = 'Unable to save metadata.';
+  }
 }
 
 function cancelEdit() {
@@ -76,15 +125,19 @@ async function saveEdit(id: string) {
   }
 }
 
-const byPeriod = $derived(
-  filterHistoryByPeriod(all, {
-    since: sinceDate ? new Date(`${sinceDate}T00:00:00`).getTime() : undefined,
-    until: untilDate ? new Date(`${untilDate}T23:59:59.999`).getTime() : undefined,
-  }),
-);
+const filters = $derived<HistoryFilters>({
+  query,
+  since: sinceDate ? new Date(sinceDate + 'T00:00:00').getTime() : undefined,
+  until: untilDate ? new Date(untilDate + 'T23:59:59.999').getTime() : undefined,
+  kind: kindFilter,
+  source: sourceFilter,
+  status: statusFilter,
+});
 
 // Newest first: the thing you just watched is the thing you are looking for.
-const filtered = $derived(indexed ? all : newestFirst(filterHistory(byPeriod, query)));
+const filtered = $derived(
+  indexed ? all : newestFirst(all.filter((row) => matchesHistory(row, filters))),
+);
 const pageCount = $derived(
   indexed
     ? Math.max(1, Math.ceil(total / PAGE_SIZE))
@@ -98,16 +151,14 @@ async function refresh() {
   try {
     if (indexed) {
       const ledger = await applicationLedger();
-      const [rows, count] = await Promise.all([
-        ledger.historyPage(PAGE_SIZE + 1, cursors[page], {
-          query,
-          since: sinceDate ? new Date(sinceDate + 'T00:00:00').getTime() : undefined,
-          until: untilDate ? new Date(untilDate + 'T23:59:59.999').getTime() : undefined,
-        }),
+      const [rows, count, recent] = await Promise.all([
+        ledger.historyPage(PAGE_SIZE + 1, cursors[page], filters),
         ledger.historyCount(),
+        ledger.historyPage(200),
       ]);
       if (disposed || version !== refreshVersion) return;
       all = rows.slice(0, PAGE_SIZE);
+      unfinished = continueItems(recent);
       total = count;
       more = rows.length > PAGE_SIZE;
       if (!all.length && page > 0) {
@@ -120,6 +171,7 @@ async function refresh() {
     const rows = (await get('history')) ?? [];
     if (disposed || version !== refreshVersion) return;
     all = rows;
+    unfinished = continueItems(rows);
     page = Math.min(page, pageCount - 1);
   } catch {
     if (!disposed && version === refreshVersion) actionError ??= 'Unable to load history.';
@@ -178,11 +230,13 @@ function statusClass(entry: ScrobbleEvent): string {
 function statusText(entry: ScrobbleEvent): string {
   if (entry.status === 'failed' && isCancelledEvent(entry)) return 'Void';
   if (hasUncertainDelivery(entry)) return 'Uncertain';
-  return statusLabel(entry.status);
+  return localRecordStatus(entry);
 }
 
 function hasFilters(): boolean {
-  return Boolean(query.trim() || sinceDate || untilDate);
+  return Boolean(
+    query.trim() || sinceDate || untilDate || kindFilter || sourceFilter.trim() || statusFilter,
+  );
 }
 
 function resetPage() {
@@ -208,6 +262,9 @@ function clearFilters() {
   query = '';
   sinceDate = '';
   untilDate = '';
+  kindFilter = '';
+  sourceFilter = '';
+  statusFilter = '';
   resetPage();
 }
 
@@ -232,7 +289,7 @@ onMount(() => {
     <span class="muted">
       {indexed
         ? `${shown.length} on page · ${total} total`
-        : `${filtered.length}${query ? ` of ${all.length}` : ''} entries`}
+        : `${filtered.length}${hasFilters() ? ` of ${all.length}` : ''} entries`}
     </span>
   </div>
 
@@ -240,8 +297,45 @@ onMount(() => {
     <p class="alert" role="alert">{actionError}</p>
   {/if}
   <p class="alert">
-    Deleting stops queued delivery, but cannot undo a request already sent or in progress.
+    Deleting stops queued delivery, but cannot undo a request already sent or in progress. Edits to
+    delivered records change local history only.
   </p>
+
+  {#if unfinished.length}
+    <details bind:open={showContinue} class="continue">
+      <summary>Continue watching and reading ({unfinished.length})</summary>
+      <p class="muted">
+        Recent unfinished items. YouTube, Vimeo and Twitch VOD links include a saved timestamp;
+        other sources reopen the page.
+      </p>
+      <div class="continue-grid">
+        {#each unfinished as row (row.id)}
+          {#if resumeSource(row)}
+            <a
+              href={resumeSource(row)}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="continue-item"
+            >
+              <strong>{eventDisplayTitle(row)}</strong>
+              <span class="muted">
+                {mediaLabel(row.state) || kindLabel(row.state.kind)} ·
+                {connectorLabel(row.state.connectorId, row.state.url)}
+              </span>
+              <span class="muted">
+                {row.state.live
+                  ? 'Live'
+                  : row.state.position !== undefined
+                    ? formatDuration(row.state.position)
+                    : Math.round(row.state.progress * 100) + '%'}
+              </span>
+            </a>
+          {/if}
+        {/each}
+      </div>
+      <p class="muted">Up to 12 items from the latest 200 history records.</p>
+    </details>
+  {/if}
 
   <div class="filters">
     <input
@@ -271,6 +365,41 @@ onMount(() => {
     </label>
   </div>
 
+  <div class="filters">
+    <label class="date-filter">
+      Media type
+      <select aria-label="Media type" bind:value={kindFilter} onchange={resetPage}>
+        <option value="">All types</option>
+        {#each mediaKinds as kind (kind)}
+          <option value={kind}>{kindLabel(kind)}</option>
+        {/each}
+      </select>
+    </label>
+    <label class="date-filter">
+      Status
+      <select aria-label="Status" bind:value={statusFilter} onchange={resetPage}>
+        <option value="">All statuses</option>
+        <option value="started">Started</option>
+        <option value="completed">Completed locally</option>
+        <option value="review">Needs review</option>
+        <option value="queued">Queued</option>
+        <option value="sent">Sent</option>
+        <option value="failed">Failed</option>
+        <option value="void">Cancelled</option>
+      </select>
+    </label>
+    <input
+      type="search"
+      placeholder="Source hostname or connector…"
+      aria-label="Filter history by source"
+      bind:value={sourceFilter}
+      oninput={resetPage}
+    />
+    {#if hasFilters() && filtered.length}
+      <button class="ghost" onclick={clearFilters}>Clear filters</button>
+    {/if}
+  </div>
+
   {#if filtered.length === 0}
     <p class="empty">{hasFilters() ? 'Nothing matches that filter.' : 'No scrobbles yet.'}</p>
     {#if hasFilters()}
@@ -286,17 +415,44 @@ onMount(() => {
             aria-hidden="true"
           ></span>
           <span class="main">
-            <span class="title" title={entry.state.rawTitle}>{entry.state.rawTitle}</span>
+            <span class="title" title={entry.state.rawTitle}>{eventDisplayTitle(entry)}</span>
             <span class="muted">
               {#if entry.state.creator}{entry.state.creator} ·{/if}
-              {mediaLabel(entry.state) ?? entry.state.connectorId} ·
+              {#if mediaLabel(entry.state)}{mediaLabel(entry.state)} ·
+              {/if}
+              {connectorLabel(entry.state.connectorId, entry.state.url)} ·
               {formatRelativeTime(entry.createdAt)}
             </span>
+            {#if entry.startedOnly && !isCancelledEvent(entry)}
+              <span class="muted">
+                Last position: {entry.state.position !== undefined
+                  ? formatDuration(entry.state.position)
+                  : Math.round(entry.state.progress * 100) + '%'}
+              </span>
+              {#if resumeSource(entry)}
+                <a href={resumeSource(entry)} target="_blank" rel="noopener noreferrer">
+                  Resume / open source
+                </a>
+              {/if}
+            {/if}
             {#if entry.lastError && !isCancelledEvent(entry)}
-              <span class="muted error inline" title={entry.lastError}>{entry.lastError}</span>
+              <span class="muted error inline" title={entry.lastError}>
+                {deliveryHelp(entry.lastError)}
+              </span>
             {/if}
           </span>
-          {#if editingId === entry.id}
+          {#if metadataId === entry.id}
+            <div class="edit-inputs metadata-editor">
+              <input aria-label="Corrected title" bind:value={editTitle} maxlength="500" />
+              <select aria-label="Corrected media type" bind:value={editKind}>
+                {#each mediaKinds as kind (kind)}
+                  <option value={kind}>{kindLabel(kind)}</option>
+                {/each}
+              </select>
+              <button class="primary" onclick={() => saveMetadata(entry.id)}>Save locally</button>
+              <button class="ghost" onclick={() => (metadataId = null)}>Cancel</button>
+            </div>
+          {:else if editingId === entry.id}
             <span class="edit-inputs">
               {#if entry.state.kind === 'manga' || entry.state.kind === 'novel'}
                 <label class="edit-field">
@@ -322,10 +478,9 @@ onMount(() => {
               <button class="ghost cancel-btn" onclick={cancelEdit}>Cancel</button>
             </span>
           {:else}
+            <span class="badge {statusClass(entry)}">{statusText(entry)}</span>
             {#if entry.corrected}
-              <span class="badge ok">corrected</span>
-            {:else}
-              <span class="badge {statusClass(entry)}">{statusText(entry)}</span>
+              <span class="muted">Edited</span>
             {/if}
             {#if entry.status === 'failed' && !isCancelledEvent(entry)}
               <button
@@ -336,13 +491,19 @@ onMount(() => {
                 Retry
               </button>
             {/if}
-            <button
-              class="ghost edit-btn"
-              aria-label="Edit position for {entry.state.rawTitle}"
-              onclick={() => startEdit(entry)}
-            >
-              Edit
-            </button>
+            {#if canEditLocalMetadata(entry)}
+              <button class="ghost" onclick={() => startMetadataEdit(entry)}>Edit title/type</button
+              >
+            {/if}
+            {#if !entry.startedOnly}
+              <button
+                class="ghost edit-btn"
+                aria-label="Edit position for {entry.state.rawTitle}"
+                onclick={() => startEdit(entry)}
+              >
+                Edit
+              </button>
+            {/if}
             <button
               class="ghost icon-btn"
               aria-label="Delete {entry.state.rawTitle}"
@@ -385,7 +546,28 @@ onMount(() => {
   {/if}
 </section>
 
+<NetflixImport />
+<YouTubeImport />
+
 <style>
+.continue {
+  margin-bottom: 1rem;
+}
+.continue-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.5rem;
+}
+.continue-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
 p {
   margin: 0.4rem 0;
 }
@@ -428,8 +610,19 @@ li {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  flex-wrap: wrap;
   padding: 0.35rem 0;
   border-top: 1px solid var(--border);
+}
+
+.metadata-editor {
+  flex-basis: 100%;
+  flex-wrap: wrap;
+}
+
+.metadata-editor input {
+  min-width: 0;
+  flex: 1;
 }
 
 .main {

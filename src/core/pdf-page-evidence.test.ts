@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { choosePdfPage, pdfObservation } from './pdf-page-evidence';
+import type { MediaState } from '../types';
+const base: MediaState = {
+  connectorId: 'custom-pdf',
+  kind: 'movie',
+  url: 'https://example.com/viewer',
+  rawTitle: 'Book',
+  position: 2,
+  duration: 3,
+  progress: 2 / 3,
+  paused: false,
+  capturedAt: 1000,
+};
+describe('local PDF page evidence', () => {
+  it('rejects nonconsecutive, ambiguous and invisible pages', () => {
+    expect(
+      choosePdfPage([
+        { page: 1, area: 0 },
+        { page: 2, area: 100 },
+        { page: 3, area: 20 },
+      ]),
+    ).toEqual({ page: 2, pages: 3 });
+    expect(choosePdfPage([{ page: 2, area: 100 }])).toBeUndefined();
+    expect(
+      choosePdfPage([
+        { page: 1, area: 100 },
+        { page: 2, area: 100 },
+      ]),
+    ).toBeUndefined();
+    expect(choosePdfPage([{ page: 1, area: 0 }])).toBeUndefined();
+  });
+  it('keeps only current page evidence and never infers completion', () => {
+    const row = pdfObservation(undefined, base, 'one')!;
+    const next = pdfObservation(row, { ...base, capturedAt: 11000 }, 'one')!;
+    expect(next.dwellMs).toBe(10000);
+    expect(pdfObservation(next, { ...base, position: 3, capturedAt: 21000 }, 'one')).toMatchObject({
+      page: 3,
+      dwellMs: 0,
+    });
+    expect(pdfObservation(next, { ...base, capturedAt: 21000 }, 'other')).toBe(next);
+    expect(pdfObservation(next, { ...base, paused: true, capturedAt: 21000 }, 'one')).toBe(next);
+    expect(
+      pdfObservation(undefined, { ...base, url: base.url + '?token=secret' }, 'one'),
+    ).toBeUndefined();
+  });
+});

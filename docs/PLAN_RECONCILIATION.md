@@ -1,0 +1,206 @@
+# Plan reconciliation — 2026-12-09
+
+## Decision
+
+Do not confuse the earlier P0/P1/P2 competitor UI backlog with the full R0–R4 category roadmap.
+The latter also contains learning, spoken audio, articles, PDFs and music, followed by optional
+desktop and broader interoperability. Finish release reliability and daily-use parity before
+advertising any of those categories. This is a source-level reconciliation, not a new live audit.
+
+## Evidence and current gates
+
+- PRs #35–#43 are closed and merged: CS-104, 105, 109, 106, 108, 107, 110 and SBOM fixes.
+  The historical ticket entries still say draft/open in places; their detailed results are
+  retained as historical evidence, not the current PR status. Do not redo these tickets.
+- PR #44 remains draft, unmerged. At `29c6644b`, diagnostic CI passed 2,045 tests (110 files),
+  zero Svelte errors/warnings, both builds, and the Trakt probe; Firefox passed. Chromium failed
+  at the collection-filter locator; the release audit rejected optional notification permission.
+- `94297944` applies the exact formatter patch, restores CI, and changes the strict manifest
+  contract to exactly one optional API permission (notifications), with disclosure tests.
+  Explicit control labels address the Chromium locator failure. Certification remains pending.
+- Last fully green checkpoint for all four workflows: `8ff9c64c` (2,028 tests). Do not label the
+  later commit fully certified until its own four workflows pass.
+- Manual E4 remains: representative dated live-site playback/reading, native permission/consent
+  prompts, real provider acceptance, real process-kill scratch recovery, AMO identity/reviewer
+  disclosure and owner-authorized store policy/preflight. See COMPETITOR_PARITY_HANDOFF.md.
+- No store publishing, signing, tag, owner credential use or actual provider write is authorized
+  by fixture results. No claim of 183 live verified sites.
+
+## R0: release blockers and correctness
+
+| Work | Status | Acceptance |
+| --- | --- | --- |
+| IndexedDB ledger, stable occurrence/outbox, retries and uncertainty | Merged | Preserve existing tests and receipts; run real restart and offline flows |
+| Portable backup, scratch cleanup, multipart restore, migration preview | Merged | Real OS termination and large-profile recovery still manual |
+| Resolver graph, offline cache, arbitration, extractor canary | Merged | Actual live selector quality, cache benchmarks and scheduled canary remain |
+| Capture/reading safety, short and live YouTube | PR #44 | Actual ad, route, short/live, rewatch, chapter and multi-tab checks |
+| Optional notifications permission, disclosures and reproducible bundles | PR #44 | Exact-head release audit plus native permission tests |
+| Retention and quota management | Partial | User-controlled retention, estimate usage, preview deletion, no silent loss |
+
+## R1: daily-use engineering remaining
+
+| Slice | Current baseline | Next concrete implementation |
+| --- | --- | --- |
+| R1-A identity | Exact pins, regex cleanup, episode-range rules and one-off edits | Per-destination episode mapping with conflict preview; work/edition/ISBN separation; preserve raw unit |
+| R1-B local journal actions | History edit/delete, block, cancel, retries | Explicit manual local record/completion, bulk preview and reversible local actions; never auto-send |
+| R1-C resume | Source URL, YouTube/Vimeo/Twitch timestamp links | Source-specific resume adapters, explicit alternate-source mapping, reading bookmarks |
+| R1-D provider lifecycle | Completion queue and receipts | Separate explicit Now Playing/remote progress contract, single completion authority, uncertain outcome handling |
+| R1-E library | Local tags, ratings, notes, favourites, dates | Stable work IDs across changing provider-ID sets, user status/wishlist, manual edges, selective export |
+| R1-F discovery | Explicit AniList schedule lookup | Opt-in bounded polling by confirmed ID, release notifications, chapter-source discovery and stale/rate-limit rules |
+| R1-G connector authoring | Catalog, templates, diagnostics | Guided connector wizard, selector test/preview, safe fixture export, per-site thresholds/routing |
+| R1-H interoperability | Backup, Netflix and YouTube imports | Additional documented export formats (Prime feasibility), tracker import dry-run and rollback, CSV/JSONL |
+| R1-I interface | Filters, library, theme, digests, skip link | Native fullscreen/PiP validation, accessibility, localization, 200% zoom, all loading/error/empty states |
+| R1-J account features | Local rating/favourite | Explicit provider-specific rating/favourite operations with independent receipts and no silent upload |
+
+A user-defined mapping currently transforms the completed event before all destination resolution;
+it is not a verified destination-specific mapping database. Do not advertise universal MAL-Sync
+episode parity. The personal library is a projection, not a stable canonical work/edition graph.
+
+## R2: learning pilot (P1 in category roadmap)
+
+Initial local pilot in PR #44; exact-head certification pending. Introduce an explicit user-selected course/lesson relation
+rather than relabel every YouTube video. Design schema/versioning and destination capability fences
+first, ensuring learning never routes to film/anime trackers. Start with one chosen YouTube
+playlist and local manual lessons. Test reorder, repeated videos, 3 sessions, offline restart,
+exact resume and inert export. Add a second verified provider before cross-provider claims.
+No LMS grades, certificates, automatic quiz answers or fabricated completion.
+
+## R3: spoken audio and long-form reading (P1/P2)
+
+Not implemented as dedicated categories. Podcast GUID/episode, audiobook edition/chapter,
+foreground article dwell and explicit PDF reader/page progress need distinct evidence models.
+Pilot a user-approved source per category. Keep local-only until destination contracts are checked.
+Never infer ordinary browsing or retain full article/document content.
+
+## R4: optional expansion (P2/P3)
+
+Initial local manual journal and ListenBrainz JSONL import in PR #44; exact-head certification pending.
+Automatic music track identity/listening pilot after demand validation; Last.fm/ListenBrainz delivery feasibility.
+Native games and other external media only via approved imports/companion. The knowledge graph
+needs stable work/unit IDs, manually authored typed edges, unlink/deletion integrity and selective
+exports; tags alone do not establish graph support. Desktop D0 remains a standalone Rust/Go
+comparison spike after extension evidence and frozen wire contracts: Windows GSMTC, Linux MPRIS,
+explicit per-app consent, user-restricted IPC, no double writer. No desktop app is certified.
+
+## Execution order
+
+1. Repair exact-head CI and release gate; finish E4 manual certification in parallel.
+2. R1-A/B/E local identity and journal semantics, then R1-C/G source-aware resume/authoring.
+3. R1-F/H/I opt-in discovery/import/polish. R1-D/J only after provider contract and disposable
+   account evidence; never layer Trakt stop over sync/history.
+4. Ship the extension when owner release gates pass, without claiming optional category parity.
+5. Introduce category schema and pilot R2, R3 and R4 in separate reviewed PRs; desktop D0 is
+   independent, not a prerequisite to extension release.
+
+Sources of truth: PLAN.md, COMPETITIVE_ROADMAP.md, LOCAL_LEDGER_AND_GRAPH.md, DESKTOP_SCROBBLER.md,
+TICKETS.md, SITE_COMPATIBILITY.md and COMPETITOR_PARITY_HANDOFF.md. Historical claims are not
+automatically recertified by this reconciliation.
+
+## R2/R4 follow-up status
+
+PR #44 includes exact-origin site routing/threshold policies, Playnite cumulative snapshot import,
+YouTube playlist CSV/bulk lesson entry, opt-in Library date alerts and a local YouTube Music
+pilot. These are bounded implementation slices, not proof of live support. Still open: automatic
+playlist discovery and cross-provider course capture; native game sessions; automatic chapter/episode
+polling; provider-specific durable episode projections; custom connector authoring; music provider
+receipts and live account tests. YouTube API data retention requirements must be respected; no
+unbounded persistent API metadata or hidden polling.
+
+Custom video wizard now has exact-origin/path selectors, explicit live-tab preview and local-only video capture. Reader selectors and cross-frame players remain unsupported; live preview and browser acceptance are required.
+
+Automatic AniList airing watches added: per-title opt-in, maximum 25, bounded rate and persistent backoff, removable watch list, scheduled-time alerts. Chapter discovery remains unimplemented; no claim of real availability.
+
+Destination-scoped episode projections are implemented for ordinary durable delivery, with explicit provider IDs, immutable queue-time numbering, original local evidence and portable history preservation. Conflicting identity pauses enqueueing. Historical backfill retains its independent mapping contract; live account verification remains pending.
+
+Custom reader wizard extends the existing exact-origin connector rules with manga/novel kind, explicit chapter selector, content-surface progress and foreground gating. No whole-book completion or automatic provider delivery.
+
+MangaDex chapter discovery: explicit work/language subscriptions, bounded public feed polling, baseline and numeric chapter high-water, local unread indicators and links. Other chapter providers, OS alerts and live verification remain open.
+
+ListenBrainz now has explicit per-observed-listen submission, transient credentials and durable outcome receipts. Last.fm also has a separate explicit submission pilot. Automatic music delivery and actual account acceptance remain open.
+
+Follow-up pilots now cover custom readers, MangaDex chapter watches, Vimeo learning, transient live YouTube playlist discovery, explicit ListenBrainz/Last.fm submissions and Playnite 10 event-file capture/import. They are bounded implementations, pending exact-head CI and real-provider/Windows certification; automatic music delivery, permanent API-derived course records and general native integration remain open.
+
+## Checkpoint 38333d97
+
+All four workflows passed at `38333d97`: 2,103 tests in 129 files, zero Svelte errors/warnings, both real-browser fixture suites, release audit and Trakt probe. `fa5ec388` applies the exact formatter output and restores permanent CI. This is fixture evidence, not live-site/account/Windows certification. The implemented custom reader, chapter-watch, provider-mapping and R2/R4 pilots supersede the earlier missing-feature rows above. Remaining gaps: automatic durable music delivery, persistent compliant playlist discovery, general native desktop integration, R3 category pilots, canonical work/edition mapping and provider Now Playing/ratings. Import storage usage and single-source previewed date retention are prepared; verified ledger retention is deliberately separate.
+
+Temporary automatic ListenBrainz/Last.fm delivery sessions implemented with future-only eligibility, bounded dispatch, stop-on-uncertainty, durable receipt reuse and transient credentials. Background delivery now has a separate browser-session authorization pilot.
+
+R3 pilot: exact-page custom podcast/audiobook-part HTML audio and article surface observations, foreground evidence, isolated store, no whole-book or reading-completion claim, independent export/deletion. Native podcast GUID/ISBN mapping, PDF page evidence, broader sites and live certification remain open.
+
+Manual PDF page bookmarks implemented as separate self-reported local records with stable IDs, edition and page bounds. Automatic native PDF viewer evidence remains unimplemented; no file access or page-content extraction is claimed.
+
+R1 identity slice: Journal books now have explicit work-to-edition identities, ISBN checksum normalization, duplicate ISBN conflict rejection, stable session references and edition-aware JSON/JSONL export. Legacy records are unchanged. Canonical reconciliation of captured Library projections and provider edition lookup remain separate.
+
+Explicit Library-to-Journal work links allow multiple captured provider/source projections to reference a stable local work ID and optional edition. Category conflicts and dangling edition references are rejected. This is manual identity reconciliation, not automatic merge or canonical provider resolution; original history, ratings and receipts remain untouched.
+
+Work resume slice: exact linked Library identities, bounded ledger scan and source reopening; edition-specific manual page/chapter/percentage/time bookmarks with independent deletion and export. Cross-provider position conversion remains deliberately unsupported without explicit unit equivalence; automatic PDF observation remains open.
+
+Journal JSON restore is local-only, strictly validates own-export schema and dependent identities, previews counts, and requires an empty journal at commit time with cross-context locking. No existing captured history or provider receipts are imported or overwritten. Work metadata can be corrected without changing category, IDs or dependent references. Selective exports cannot restore omitted data.
+
+Explicit AniList account rating/favourite actions read the connected account and exact media ID, require confirmation, and send only the requested rating or favourite mutation. Ratings update existing entries only; no progress/status change or automatic local rating upload. Durable uncertain receipts prevent replay. Actual account certification remains required.
+
+Separately authorized background music sessions may continue after closing Journal, using trusted browser-session storage (not persistent local storage), existing five-minute alarms, a maximum eight hours/100 attempts, and an interrupted-step marker before the existing durable receipt. Browser restart clears credentials. Stop removes authorization; interrupted or uncertain requests are never replayed. No historical or imported listens are sent. Live browser/account verification is required.
+
+Explicit ListenBrainz Now Playing publishes only a unique fresh active music observation after account validation and confirmation, without a completion timestamp or scrobble/history mutation. Presence attempts are limited to once per minute and never automatically replayed. Trakt completion remains exclusively sync/history; no scrobble start/stop path added.
+
+Optional YouTube playlist discovery cache stores one public playlist ID and up to 250 video IDs/titles for at most 24 hours, never the API key. Expired/revoked cache is unavailable on read and removed on the existing browser alarm; users can delete it immediately. No API-derived data is copied into permanent learning records or exports. Google account permissions: https://security.google.com/settings/security/permissions. Live compliance review remains necessary.
+
+Opt-in web PDF page observation supports an exact permitted query-free viewer page and a user-selected container with complete numbered page elements. Only current page number, total, title, URL and bounded foreground observation time are stored locally, not document contents or reading completion. Independent deletion; no provider delivery or native browser PDF viewer support.
+
+Native media observation pilot: explicit single-app Windows GSMTC and Linux MPRIS source-only recorders, bounded local JSONL, preview/deduplicated import and independent deletion. No automatic provider writes or completion inference. Actual OS runtime and standalone desktop certification remain open; see docs/NATIVE_MEDIA_PILOT.md.
+
+## Background music authorization follow-up
+
+The formatting-only recovery applied all 30 CI-produced patches and verified the resulting blob hash prefixes. The subsequent AniList missing-acknowledgement guard reached 2,140 passing tests across 144 files, with zero Svelte errors or warnings in main CI at `63817020`. Later commits require their own certification.
+
+Background music authorization now rechecks capture, source and destination host permissions and tracker consent, including before provider dispatch; permission removal conservatively revokes both destinations. A browser-session stop marker prevents a queued delivery from proceeding once its dispatch guard sees revocation. An already dispatched request cannot be recalled. The mocked lifecycle tests cover competing starts, permission loss, expiry, interrupted claims, stop before dispatch and account changes. They are not native-browser worker termination or credential isolation certification. Manual/open-view/background ownership across separate options pages, provider account acceptance, and actual alarm/permission events remain independent gates.
+
+Native journey follow-up adds synthetic session-storage probes to the installed Chromium and Firefox extensions. An injected content script must successfully read a harmless local positive control while being unable to read the session marker; Chromium also checks the marker survives actual service-worker termination and restart. Neither probe stores real credentials or sends provider data. Results require exact-head browser CI; browser-process shutdown and actual provider account certification remain separate.
+
+Cross-page music mode ownership: manual delivery, open-Journal automatic delivery and background-session creation share a non-queuing provider-scoped Web Lock. Open-view ownership lasts until the timer stops and the active tick settles. Persistent background authorization blocks foreground delivery. Different destinations remain independent. Automatic view dispatch also rechecks source/destination permission, capture enablement, consent and expiry. Mocked contention and native cross-context acceptance must be distinguished; this change does not certify real provider writes.
+
+Native browser fixture coverage now probes the exact music-mode lock namespace across independent extension pages in Chromium and Firefox: competing acquisition denied, second destination independent, and owner page closure releases the lock. This is browser primitive evidence only; it does not substitute for end-to-end automatic-delivery UI or provider acceptance. No provider credentials or writes are involved. Await exact-HEAD browser results before marking the probe passed.
+
+Independent delivery-boundary audit: the selected observed listen is rechecked against current local history before reserving an attempt and again before dispatch for both music providers. A clear or mutation during preflight cannot knowingly submit stale history; an already reserved attempt remains conservatively uncertain rather than replayable. This is not an atomic recall of a request already dispatched. Muted or zero-volume music elements now report paused even when other tab audio is present. Regression tests cover clear/change before claim, clear after claim and muted playback.
+
+Presence audit: cached active tracks require current YouTube Music host permission and capture enablement, finite bounded playback position and duration, and a unique recent active sample. ListenBrainz presence rechecks the exact track after destination access preflight, including duration. No periodic presence publication has been added; the manual feature remains separate from completed-listen delivery.
+
+Final timing audit: background dispatch checks the clock after asynchronous permission and stop-marker reads, not before. Both automatic modes enforce the minimum interval from the previous accepted request's completion, preventing back-to-back sends after a slow preflight or response. A clock rollback or expired authorization after completion ends the session without replay. Added deterministic delayed-permission and slow-delivery regressions; these are mocked timing checks, not live provider acceptance.
+
+## Local E4 evidence follow-up (2026-12-09)
+
+The owner-provided evidence branch `evidence/e4-dom-snapshots` at `134e6ce` reports partial acceptance of `6157132d`: 2160/2160 tests, 145 files, fresh Chrome installation, bulk permission/registration parity, local release self-parity and independent CycloneDX schema validation. Real providers were not written. The Windows run used Node 26 rather than CI Node 24, and its SBOM digest differs from the Linux CI digest; compare provenance before claiming cross-platform byte parity. Local build self-parity is not cross-platform parity.
+
+The prior saved reader DOM contains the exact MangaDex oneshot selectors already covered by connector tests. Its older numbered log uses the pre-normalization title “1 | Chapter 35 - Salaryman Z”; the certified reader returns “Salaryman Z - Chapter 35”. The evidence is historical and does not establish a new production marker-filter root cause. A same-document series/loading/oneshot heartbeat regression now exercises extraction through the message validator; repeat the actual live path in a fresh profile with only MangaDex enabled and a hash-verified production bundle. Do not weaken reader guards or invent a chapter number for oneshots. Record toast, content heartbeat, sender/permission/arbitration rejection reason and full ledger occurrence ID separately. Webtoons hydration, regional playback, YouTube Music, duplicate-tab CDP, GSMTC stability, Playnite/MPRIS/mobile remain blocked or partial. A deliberate replay with a distinct full ID is expected, not a duplicate-ID defect. Cross-tab simultaneous duplicate suppression still needs live acceptance.
+
+Local completed records and in-progress resolution now have distinct consistent labels (Local vs Processing) in History and Popup. Global catalog search, loading-state count and activity wording were already present in the certified source; verify the installed bundle before treating earlier screenshots as new regressions. The nine reported source lint warnings are addressed without disabling checks or changing tag validation semantics. Exact-head CI and local retest remain required.
+
+Additional Chromium native fixture: isolated profile with an exact MangaDex fixture grant, actual application registration, synthetic reader DOM at the original origin intercepted locally, same-document history.pushState from series through loading to oneshot, durable start and page-counter checkpoint with the same full occurrence ID, and no provider queue. External network is denied. This test strengthens the worker/ledger boundary beyond the unit heartbeat regression, but is not a live-site reproduction or a native permission-prompt test.
+
+### E4 third-session follow-up (evidence 52857a8)
+
+The local run at d0f88ac passed 2162 tests and zero lint warnings/errors. The live MangaDex report remains a blocker: raw e4-mdspa.log records hydrated header but zero images at the sampled instant, no toast root and empty ledger; the narrative differs on root presence. Do not infer an extraction-marker bug from that evidence. The d0f88ac Chromium CI failed before reader navigation at the MangaDex checkbox locator, so the native SPA fixture was not certified. The fixture now uses the established custom-site grant path, verifies isolated content-script startup, then exercises delayed reader hydration and durable capture. Production recovery now re-executes the guarded content entry point on a permission-checked exact MangaDex chapter URL transition and wakes the heartbeat on coalesced reader DOM readiness changes; the image/reader evidence requirement is unchanged. Neither change certifies live Nuxt capture until retested. The Windows Media Player snapshots are valid evidence of initial recorder operation, not re-acquisition or qualified listens. The WinRT manager is refreshed during recovery; the native Journal import gets a real-browser duplicate-preview probe. The SBOM digest difference is explained by platform-specific optional package license metadata, not dependency identity drift. No license evidence was invented. Real Webtoons/YTM, duplicate tabs, remote accounts, and unsupported native environments remain blocked pending independent acceptance.
+
+### E4 fourth-session reconciliation (evidence d0e5ff3)
+
+Exact-head 3fcfe0b passed 2164 tests/145 files, all four workflows, zero lint and Svelte
+errors/warnings. Chromium log explicitly passed synthetic MangaDex oneshot startup/checkpoint,
+native observation import/duplicate preview and audible arbitration; Firefox passed its fixture
+suite. Evidence d0e5ff3 raw md-live-result.json has MANGADEX_GRANT=false, registrations=[], a
+browser-verification route and zero chapter links, so the fourth attempt cannot certify or refute
+the fixed live reader path. Earlier installed-bundle ambiguity further limits attribution. Keep
+live MangaDex, GSMTC reacquisition, real recorded-file import, YTM, provider and unsupported OS
+acceptance open. Corrected stale R2/R4 documentation: both authorized automatic music modes exist.
+
+Additional boundary fixes: MangaDex constructs state from verified reader metadata without an
+unrelated document-title dependency, rejects empty image source and invalid counter ranges; native
+JSONL rejects empty recordings instead of silently presenting no preview; GSMTC checks the recovery
+deadline after async reads and refuses whitespace-only artist/title. Regressions cover the reader
+and import changes. No claim of live acceptance or Windows execution of this new change.
+
+### Fifth local session and toast revocation follow-up
+
+The [fifth-session evidence](https://github.com/smresponsibilities/omniscrobbler/blob/5d88231d386d2d53697a1487bf2e398e7be14c93/e4-dom/pr44-5/E4_SIGNOFF_REPORT.md) verifies live MangaDex oneshot capture and completion, stable occurrence across 79 page transitions, reload deduplication, actual permission revocation, Windows GSMTC reacquisition and actual-file Journal import. Automatic music delivery controls exist for ListenBrainz and Last.fm (open Journal and separately authorized background session); actual capture and authorized delivery remain open. Exact baseline 3b90353 passed workflows 48407319207, 48407319223, 48407319240 and 48407319148.
+
+The remaining stale page toast is addressed by an explicit-intent UI fence: matching intent is required to render or sample, removal hides the toast and invalidates outstanding responses, and renewed intent permits fresh observations without accepting old responses. Background permission/identity checks are unchanged. Browser-native removal reconciles intent asynchronously. Exact-head regression and native live confirmation are still required. No provider writes were made.

@@ -223,3 +223,5 @@ actions (skip/mute) and social features are separate optional scopes, not part o
 
 This roadmap changes the app's purpose from backup companion to independent capture client. It
 does not assert implementation, app compatibility, native binaries or release availability yet.
+
+Native media observation pilot: explicit single-app Windows GSMTC and Linux MPRIS source-only recorders, bounded local JSONL, preview/deduplicated import and independent deletion. No automatic provider writes or completion inference. Actual OS runtime and standalone desktop certification remain open; see docs/NATIVE_MEDIA_PILOT.md.

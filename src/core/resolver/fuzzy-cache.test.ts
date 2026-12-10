@@ -46,6 +46,18 @@ beforeEach(() => {
 afterEach(() => database.close());
 
 describe('CS-105 local identity graph', () => {
+  it('clears remembered pins and cached candidates without a remote lookup', async () => {
+    const resolver = engine();
+    const row = candidate('a');
+    await resolver.remember(row);
+    await resolver.pin({ lookup: query, candidate: row });
+    expect(await resolver.exportPins()).toHaveLength(1);
+    await resolver.clearMatches();
+    expect(await resolver.exportPins()).toEqual([]);
+    expect(await resolver.byId('tmdb', 'a')).toEqual([]);
+    expect(search).not.toHaveBeenCalled();
+  });
+
   it('indexes every supported ID namespace without dropping identities', async () => {
     const resolver = engine();
     const row = candidate('a');

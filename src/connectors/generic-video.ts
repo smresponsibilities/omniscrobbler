@@ -12,6 +12,9 @@ export interface VideoElementLike {
   duration?: number;
   currentTime?: number;
   paused?: boolean;
+  seeking?: boolean;
+  ended?: boolean;
+  readyState?: number;
   textContent?: string | null;
   getAttribute?(name: string): string | null;
   getBoundingClientRect(): { width: number; height: number };
@@ -84,13 +87,29 @@ function getVideoDataAttr(video: VideoElementLike, name: string): string | undef
   return typeof val === 'string' && val.length > 0 ? val : undefined;
 }
 
+/** A play request is not rendered playback. HAVE_FUTURE_DATA is readyState 3. */
+function isPlaying(video: VideoElementLike): boolean {
+  return (
+    video.paused === false &&
+    video.seeking !== true &&
+    video.ended !== true &&
+    (video.readyState === undefined || video.readyState >= 3)
+  );
+}
+
 /**
  * Generic video fallback: read the largest visible player on the page. Title sources, in
  * order per ARCHITECTURE.md section 4: JSON-LD (`Movie`, `TVEpisode`, `VideoObject`),
  * Open Graph `og:title` + video meta, then `document.title`. Returns null when there is no visible
- * video, the duration is not finite, or it is shorter than 5 seconds.
+ * video, the duration is not finite, or it is shorter than 5 seconds. A dedicated adapter
+ * may explicitly opt into live playback; this produces a start-only observation.
  */
-export function readVideoState(doc: DocumentLike, url: string, now: number): MediaState | null {
+export function readVideoState(
+  doc: DocumentLike,
+  url: string,
+  now: number,
+  allowLive = false,
+): MediaState | null {
   if (!Number.isSafeInteger(now) || now < 0) return null;
   const visible = Array.from(doc.querySelectorAll('video')).filter((v) => {
     const rect = v.getBoundingClientRect();
@@ -98,13 +117,26 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
   });
   if (visible.length === 0) return null;
   visible.sort((a, b) => rectArea(b) - rectArea(a));
-  const video = visible[0];
+  const largest = visible[0];
+  if (!largest) return null;
+  const comparable = visible.filter((v) => rectArea(v) >= rectArea(largest) * 0.8);
+  const video =
+    comparable.find(
+      (v) =>
+        isPlaying(v) &&
+        typeof v.duration === 'number' &&
+        ((Number.isFinite(v.duration) && v.duration >= 5) ||
+          (allowLive && v.duration === Infinity)) &&
+        typeof v.currentTime === 'number' &&
+        Number.isFinite(v.currentTime) &&
+        v.currentTime >= 0,
+    ) ?? largest;
   if (!video) return null;
   const { duration, currentTime } = video;
+  const live = allowLive && duration === Infinity;
   if (
     typeof duration !== 'number' ||
-    !Number.isFinite(duration) ||
-    duration < 5 ||
+    (!live && (!Number.isFinite(duration) || duration < 5)) ||
     typeof currentTime !== 'number' ||
     !Number.isFinite(currentTime) ||
     currentTime < 0
@@ -204,9 +236,9 @@ export function readVideoState(doc: DocumentLike, url: string, now: number): Med
     ...(season !== undefined ? { season } : {}),
     ...(episode !== undefined ? { episode } : {}),
     position: currentTime,
-    duration,
-    progress: Math.max(0, Math.min(1, currentTime / duration)),
-    paused: video.paused ?? true,
+    ...(live ? { live: true } : { duration }),
+    progress: live ? 0 : Math.max(0, Math.min(1, currentTime / duration)),
+    paused: !isPlaying(video),
     capturedAt: now,
   };
   return setExtraction(state, evidence);
@@ -250,7 +282,11 @@ export function readStreamingVideoState(
       ? entity['@type']
       : '';
   const kind: MediaKind =
-    type.includes('TVEpisode') || state.kind === 'show' ? 'show' : defaultKind;
+    defaultKind === 'anime'
+      ? 'anime'
+      : type.includes('TVEpisode') || state.kind === 'show'
+        ? 'show'
+        : defaultKind;
   const result = { ...state, connectorId, kind };
   const evidence = getExtraction(state);
   return evidence ? setExtraction(result, evidence) : result;

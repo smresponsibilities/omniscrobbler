@@ -45,7 +45,7 @@ function chapterFrom(doc: DocumentLike, rawTitle: string): number | undefined {
     const parsed = text ? parseChapter(text) : null;
     if (parsed?.chapter !== undefined) return parsed.chapter;
   }
-  return parseChapter(rawTitle)?.chapter;
+  return parseChapter(rawTitle)?.chapter ?? parseChapter(doc.title)?.chapter;
 }
 
 /** Pure read: generic reading title/kind with Royal Road's chapter number and scroll depth. */
@@ -55,6 +55,12 @@ export function readRoyalRoadState(
   now: number,
   progress: number,
 ): MediaState | null {
+  try {
+    if (!/^\/fiction\/\d+\/[^/]+\/chapter\/\d+(?:\/|$)/.test(new URL(url).pathname)) return null;
+  } catch {
+    return null;
+  }
+  if (!doc.querySelector('.chapter-content, #chapter-content')) return null;
   const base = readReadingState(doc, url, now, progress);
   if (!base) return null;
 

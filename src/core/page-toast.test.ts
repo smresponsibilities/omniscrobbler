@@ -58,6 +58,96 @@ describe('createPageToast', () => {
     expect(dismiss?.innerHTML ?? '').toContain('<svg');
   });
 
+  it('edits a started title only after an acknowledged review request', async () => {
+    const doc = setupDom();
+    const toast = createPageToast(doc);
+    const onReviewTitle = vi.fn(async (_title: string) => true);
+    toast.show({ mode: 'started', title: 'Original', onCancel: () => {}, onReviewTitle });
+    const { root } = rootOf(doc);
+    click(root.querySelector('[data-action="edit"]'), doc);
+    const input = root.querySelector<HTMLInputElement>('input')!;
+    input.value = 'Corrected';
+    const SubmitEvent = doc.defaultView?.Event ?? Event;
+    root.querySelector('form')?.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
+    await vi.waitFor(() => {
+      expect(onReviewTitle).toHaveBeenCalledWith('Corrected');
+      expect(root.querySelector('.eyebrow')?.textContent).toBe('Title saved for review');
+      expect(root.querySelector('.title')?.textContent).toBe('Corrected');
+    });
+    toast.hide();
+  });
+
+  it('preserves the original title when a review request is refused', async () => {
+    const doc = setupDom();
+    const toast = createPageToast(doc);
+    const onReviewTitle = vi.fn(async (_title: string) => false);
+    toast.show({ mode: 'started', title: 'Original', onCancel: () => {}, onReviewTitle });
+    const { root } = rootOf(doc);
+    click(root.querySelector('[data-action="edit"]'), doc);
+    root.querySelector<HTMLInputElement>('input')!.value = 'Corrected';
+    const SubmitEvent = doc.defaultView?.Event ?? Event;
+    root.querySelector('form')?.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
+    await vi.waitFor(() => {
+      expect(root.querySelector('.review [role="status"]')?.textContent).toBe(
+        'Capture changed or is no longer editable.',
+      );
+      expect(root.querySelector('.title')?.textContent).toBe('Original');
+    });
+    toast.hide();
+  });
+
+  it('does not replace a cancellation with a late title acknowledgement', async () => {
+    const doc = setupDom();
+    const toast = createPageToast(doc);
+    let acknowledge!: (accepted: boolean) => void;
+    const onReviewTitle = () =>
+      new Promise<boolean>((resolve) => {
+        acknowledge = resolve;
+      });
+    toast.show({ mode: 'started', title: 'Original', onCancel: () => true, onReviewTitle });
+    const { root } = rootOf(doc);
+    click(root.querySelector('[data-action="edit"]'), doc);
+    root.querySelector<HTMLInputElement>('input')!.value = 'Corrected';
+    const SubmitEvent = doc.defaultView?.Event ?? Event;
+    root.querySelector('form')?.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
+    click(root.querySelector('[data-action="cancel"]'), doc);
+    acknowledge(true);
+    await Promise.resolve();
+    expect(root.querySelector('.eyebrow')?.textContent).toBe('Cancelled');
+    expect(root.querySelector('.title')?.textContent).toBe('Original');
+    toast.hide();
+  });
+
+  it('does not allow a host-page synthetic click to block a title', () => {
+    const doc = setupDom();
+    const toast = createPageToast(doc);
+    const onBlockTitle = vi.fn(async () => true);
+    toast.show({ mode: 'started', title: 'Original', onCancel: () => {}, onBlockTitle });
+    const { root } = rootOf(doc);
+    const block = root.querySelector<HTMLButtonElement>('[data-action="block"]')!;
+    expect(block.style.display).toBe('');
+    click(block, doc);
+    expect(onBlockTitle).not.toHaveBeenCalled();
+    toast.hide();
+  });
+
+  it('relocates an existing toast when container fullscreen changes', () => {
+    const doc = setupDom();
+    const player = doc.createElement('div');
+    doc.body.appendChild(player);
+    const toast = createPageToast(doc);
+    toast.show({ mode: 'started', title: 'Fixture', onCancel: () => {} });
+    const host = rootOf(doc).host;
+    expect(host?.parentElement).toBe(doc.body);
+    Object.defineProperty(doc, 'fullscreenElement', { configurable: true, value: player });
+    doc.dispatchEvent(new (doc.defaultView?.Event ?? Event)('fullscreenchange'));
+    expect(host?.parentElement).toBe(player);
+    Object.defineProperty(doc, 'fullscreenElement', { configurable: true, value: null });
+    doc.dispatchEvent(new (doc.defaultView?.Event ?? Event)('fullscreenchange'));
+    expect(host?.parentElement).toBe(doc.body);
+    toast.hide();
+  });
+
   it('shows a plain tracking state with no percent sign anywhere', () => {
     const doc = setupDom();
     const toast = createPageToast(doc);

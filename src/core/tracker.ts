@@ -1,9 +1,11 @@
+import { sourceMediaKey } from './media-identity';
 import { browser } from 'wxt/browser';
 import { applicationLedger, usesLedger } from './ledger/runtime';
 import { get, set, update, withStorageLock } from './storage';
 import { generateOccurrenceId } from './id';
+import { loadSitePolicies, policyFor, restrictThresholds } from './site-policy';
 import { appendHistory } from './history';
-import { withQueueState } from './queue';
+import { cancelEvent, withQueueState } from './queue';
 import type { MediaState, ScrobbleEvent, TrackerSession } from '../types';
 
 export interface ScrobbleThresholds {
@@ -121,11 +123,19 @@ export function sessionKey(state: Pick<MediaState, 'url' | 'connectorId'>, tabId
 export function selectSession(
   sessions: Record<string, TrackerSession>,
   tabId?: number,
+  url?: string,
 ): [string, TrackerSession] | undefined {
   const recent = Object.entries(sessions)
     .filter(([, session]) => Date.now() - session.lastSeenAt <= SESSION_TTL)
     .sort((a, b) => b[1].lastSeenAt - a[1].lastSeenAt);
-  return recent.find(([, session]) => tabId !== undefined && session.tabId === tabId) ?? recent[0];
+  if (tabId === undefined) return recent[0];
+  // A popup on a new or navigated tab must never show another tab's previous media.
+  return recent.find(([, session]) => {
+    if (session.tabId !== tabId) return false;
+    if (url === undefined || session.url === url) return true;
+    const source = sourceMediaKey(session);
+    return source !== undefined && source === sourceMediaKey({ ...session, url });
+  });
 }
 
 /** Import legacy state once without guessing a tab identity. */
@@ -164,7 +174,10 @@ export async function trackHeartbeat(
   arbitration?: CaptureArbitration,
 ): Promise<ScrobbleEvent | null> {
   await migrateSessions();
-  const thresholds = await getThresholds();
+  const thresholds = restrictThresholds(
+    await getThresholds(),
+    policyFor(state.url, await loadSitePolicies()),
+  );
   const key = sessionKey(state, tabId);
   let result: ScrobbleEvent | null = null;
   await withStorageLock('sessions', async () => {
@@ -185,9 +198,11 @@ export async function trackHeartbeat(
       }
     }
     if (previous && state.capturedAt < previous.lastSeenAt) return;
+    let replayedOccurrence: string | undefined;
     // Only an explicit replay of completed video can reset its observed coverage.
     if (
-      previous?.scrobbled &&
+      previous &&
+      (previous.scrobbled || previous.cancelled) &&
       sameIdentity(previous, state) &&
       arbitration?.explicitReplay &&
       state.kind !== 'novel' &&
@@ -195,6 +210,7 @@ export async function trackHeartbeat(
       !state.paused &&
       state.progress <= 0.1
     ) {
+      replayedOccurrence = previous.occurrenceId;
       previous = undefined;
     }
     if (!previous && state.paused) {
@@ -209,29 +225,49 @@ export async function trackHeartbeat(
         (state.duration === undefined || state.duration < thresholds.minDurationSeconds),
       thresholdMet: Boolean(next.event || next.session?.scrobbled),
     });
+    // step returns the original object for rejected samples (ads, invalid duration,
+    // malformed progress). Never reassign its occurrence ID or manufacture a start.
+    if (next.session && next.session === previous) return;
     const continuing = previous !== undefined && sameIdentity(previous, state);
     const occurrenceId =
-      previous && (continuing || next.event)
+      previous && continuing
         ? (previous.occurrenceId ?? generateOccurrenceId(previous.startedAt))
-        : (arbitration?.occurrenceId ?? generateOccurrenceId(state.capturedAt));
+        : arbitration?.occurrenceId && arbitration.occurrenceId !== replayedOccurrence
+          ? arbitration.occurrenceId
+          : generateOccurrenceId(state.capturedAt);
     if (next.session) {
-      next.session.occurrenceId = continuing
-        ? occurrenceId
-        : next.event && previous
-          ? generateOccurrenceId(state.capturedAt)
-          : occurrenceId;
+      next.session.occurrenceId = occurrenceId;
       next.session.tabId = tabId;
     }
     if (usesLedger()) {
+      const started =
+        next.session && !continuing && !next.session.cancelled && !next.session.scrobbled
+          ? {
+              ...makeEvent(next.session, state),
+              id: occurrenceId,
+              startedOnly: true,
+              resolutionPending: false,
+            }
+          : undefined;
       const event = next.event
         ? { ...next.event, id: occurrenceId, resolutionPending: true }
-        : undefined;
+        : started;
+      // Refresh incomplete local history without announcing a new capture or enqueuing it.
+      const checkpoint =
+        !event && continuing && next.session && !next.session.cancelled && !next.session.scrobbled
+          ? {
+              ...makeEvent(next.session, state),
+              id: occurrenceId,
+              startedOnly: true,
+              resolutionPending: false,
+            }
+          : undefined;
       if (next.session) sessions[key] = next.session;
       else delete sessions[key];
       const ledger = await applicationLedger();
       const committed = await ledger.changeSessions((current) => {
         if (JSON.stringify(current) !== JSON.stringify(originalSessions)) return null;
-        return { sessions, event };
+        return { sessions, event, checkpoint };
       });
       if (committed && event) result = event;
       return;
@@ -258,6 +294,62 @@ export async function trackHeartbeat(
   return result;
 }
 
+/**
+ * Persist a tracking cancellation before the capture exists. A simultaneous completed
+ * capture is cancelled through the existing receipt-aware queue path, never erased blindly.
+ */
+export async function cancelTracking(state: MediaState, tabId: number): Promise<boolean> {
+  let accepted = false;
+  let completed: string | undefined;
+  let started: string | undefined;
+  await migrateSessions();
+  await withStorageLock('sessions', async () => {
+    const key = sessionKey(state, tabId);
+    const transition = (current: Record<string, TrackerSession>) => {
+      const previous = current[key];
+      if (previous && !sameIdentity(previous, state)) return null;
+      if (previous?.scrobbled) {
+        completed = previous.occurrenceId;
+        return null;
+      }
+      if (previous?.cancelled) {
+        accepted = true;
+        return null;
+      }
+      const session = previous ?? freshSession(state);
+      started = previous?.occurrenceId;
+      return {
+        sessions: {
+          ...current,
+          [key]: {
+            ...session,
+            tabId,
+            occurrenceId: session.occurrenceId ?? generateOccurrenceId(session.startedAt),
+            cancelled: true,
+          },
+        },
+      };
+    };
+    if (usesLedger()) {
+      const ledger = await applicationLedger();
+      const committed = await ledger.changeSessions(transition);
+      accepted ||= committed;
+    } else {
+      const next = transition((await get('sessions')) ?? {});
+      if (next) {
+        await set('sessions', next.sessions);
+        accepted = true;
+      }
+    }
+  });
+  if (completed) return cancelEvent(completed);
+  if (accepted && started && usesLedger()) {
+    const row = await (await applicationLedger()).getEvent(started);
+    if (row?.startedOnly) await cancelEvent(started);
+  }
+  return accepted;
+}
+
 function observedPlayback(
   previous: TrackerSession,
   state: MediaState,
@@ -270,7 +362,7 @@ function observedPlayback(
   // Only plausible forward playback between adjacent active samples contributes.
   if (
     !previous.lastPaused &&
-    !state.paused &&
+    previous.lastDuration === state.duration &&
     elapsed > 0 &&
     elapsed <= 30 &&
     to > from &&
@@ -314,46 +406,35 @@ export function step(
   }
 
   if (!isReading) {
+    const knownVideo = state.connectorId === 'youtube' && sourceMediaKey(state) !== undefined;
     const durationValid =
       typeof state.duration === 'number' &&
       Number.isFinite(state.duration) &&
       state.duration >= thresholds.minDurationSeconds;
-    // Trailers, live streams and previews never open or disturb a session.
-    if (!durationValid) return { session: previous ?? null, event: null };
+    // Only a known YouTube item may bypass the completion duration gate for local history.
+    // Short generic previews and ads must not overwrite a normal playback session.
+    const localStart =
+      knownVideo &&
+      ((state.live === true && state.duration === undefined && state.progress === 0) ||
+        (typeof state.duration === 'number' &&
+          Number.isFinite(state.duration) &&
+          state.duration >= 5 &&
+          state.duration < thresholds.minDurationSeconds));
+    const changedToShort =
+      previous &&
+      sameIdentity(previous, state) &&
+      (previous.lastDuration ?? 0) >= thresholds.minDurationSeconds &&
+      !durationValid;
+    if ((!durationValid && !localStart) || changedToShort) {
+      return { session: previous ?? null, event: null };
+    }
   }
 
-  // Forward chapter navigation completes the chapter that was left, not the new one.
-  // Start the new chapter independently even if the previous chapter was already recorded.
-  if (
-    isReading &&
-    previous &&
-    previous.kind === state.kind &&
-    previous.connectorId === state.connectorId &&
-    previous.rawTitle === state.rawTitle &&
-    previous.chapter !== undefined &&
-    state.chapter !== undefined &&
-    state.chapter > previous.chapter &&
-    !previous.scrobbled &&
-    previous.bestProgress >= 0.5 &&
-    !state.paused &&
-    !previous.lastPaused &&
-    (previous.readingDwellMs ?? 0) + activeReadingInterval(previous, state) >= 10_000
-  ) {
-    const session = state.paused || state.progress <= 0 ? null : freshSession(state);
-    const completed: MediaState = {
-      ...state,
-      url: previous.url,
-      chapter: previous.chapter,
-      progress: previous.bestProgress,
-      paused: false,
-    };
-    return { session, event: makeEvent(previous, completed) };
-  }
-
+  // Navigating away never supplies consumption evidence for the previous chapter.
   const continuing = previous !== undefined && sameIdentity(previous, state);
   // A session opens only on active playback; a paused or idle beat also closes out a
   // title change instead of opening the new identity half-watched.
-  if (!continuing && (state.paused || state.progress <= 0)) {
+  if (!continuing && state.paused) {
     return { session: null, event: null };
   }
 
@@ -364,6 +445,7 @@ export function step(
     connectorId: state.connectorId,
     kind: state.kind,
     url: state.url,
+    rawTitle: state.rawTitle,
     ...(state.chapter !== undefined ? { chapter: state.chapter } : {}),
     bestProgress: Math.max(prior.bestProgress, state.progress),
     lastSeenAt: state.capturedAt,
@@ -376,15 +458,24 @@ export function step(
       : {}),
     lastProgress: state.progress,
     lastPaused: state.paused,
+    ...(state.duration !== undefined ? { lastDuration: state.duration } : {}),
   };
 
-  if (session.scrobbled) return { session, event: null };
+  if (session.scrobbled || session.cancelled) return { session, event: null };
 
   if (isReading) {
     return shouldScrobbleForReading(session, state, thresholds);
   }
 
-  const minimumObserved = Math.min(30, (state.duration ?? 0) * 0.1);
+  // An incomplete short/live observation is never promoted to provider completion.
+  if (
+    state.live ||
+    state.duration === undefined ||
+    state.duration < thresholds.minDurationSeconds
+  ) {
+    return { session, event: null };
+  }
+  const minimumObserved = Math.min(30, state.duration * 0.1);
   if (
     (session.watchedSeconds ?? 0) >= minimumObserved &&
     (session.bestProgress >= thresholds.videoThreshold || state.progress >= END_EPSILON)
@@ -428,7 +519,11 @@ function shouldScrobbleForReading(
 }
 
 function sameIdentity(session: TrackerSession, state: MediaState): boolean {
-  if (session.kind !== state.kind || session.rawTitle !== state.rawTitle) return false;
+  if (session.kind !== state.kind) return false;
+  const priorSource = sourceMediaKey(session);
+  const nextSource = sourceMediaKey(state);
+  if (priorSource || nextSource) return priorSource === nextSource;
+  if (session.rawTitle !== state.rawTitle) return false;
   if (state.kind === 'novel' || state.kind === 'manga') {
     return (
       session.connectorId === state.connectorId &&
@@ -456,6 +551,7 @@ function freshSession(state: MediaState): TrackerSession {
     scrobbled: false,
     lastProgress: state.progress,
     lastPaused: state.paused,
+    ...(state.duration !== undefined ? { lastDuration: state.duration } : {}),
     watchedSeconds: 0,
     observedIntervals: [],
   };

@@ -1,11 +1,17 @@
+import type { ScrobbleEvent } from '../types';
 import { describe, expect, it } from 'vitest';
 import {
   formatDuration,
   formatPercent,
   formatRelativeTime,
+  coverStamp,
+  displayKind,
+  deliveryHelp,
+  resumeSource,
   kindLabel,
   mediaLabel,
   statusLabel,
+  localRecordStatus,
 } from './format';
 
 describe('formatPercent', () => {
@@ -76,9 +82,9 @@ describe('formatRelativeTime', () => {
 });
 
 describe('mediaLabel', () => {
-  it('names the season and episode, defaulting the season to 1', () => {
+  it('names the season and episode without inventing a season', () => {
     expect(mediaLabel({ kind: 'show', season: 2, episode: 5 })).toBe('S2E5');
-    expect(mediaLabel({ kind: 'show', episode: 7 })).toBe('S1E7');
+    expect(mediaLabel({ kind: 'show', episode: 7 })).toBe('Ep 7');
     expect(mediaLabel({ kind: 'anime', season: 1, episode: 12 })).toBe('S1E12');
   });
 
@@ -98,6 +104,22 @@ describe('mediaLabel', () => {
   });
 });
 
+describe('six-category display labels', () => {
+  it.each([
+    ['movie', 'generic-video', 'https://vimeo.com/123', 'Video', 'Video'],
+    ['movie', 'generic-video', 'https://www.hulu.com/watch/123', 'Movie', 'Film'],
+    ['show', 'netflix', 'https://www.netflix.com/watch/123', 'Series', 'Series'],
+    ['anime', 'generic-video', 'https://www.hidive.com/watch/123', 'Anime', 'Anime'],
+    ['manga', 'mangadex', 'https://mangadex.org/chapter/123', 'Manga', 'Manga'],
+    ['manga', 'webtoons', 'https://www.webtoons.com/en/viewer', 'Manga', 'Manga'],
+    ['novel', 'royal-road', 'https://www.royalroad.com/fiction/1/x/chapter/1', 'Novel', 'Novel'],
+  ] as const)('labels %s on %s correctly', (kind, connectorId, url, label, stamp) => {
+    const state = { kind, connectorId, url };
+    expect(displayKind(state)).toBe(label);
+    expect(coverStamp(state)).toBe(stamp);
+  });
+});
+
 describe('kindLabel', () => {
   it('gives every media kind a human label', () => {
     expect(kindLabel('movie')).toBe('Movie');
@@ -108,6 +130,16 @@ describe('kindLabel', () => {
   });
 });
 
+describe('local record status', () => {
+  it('distinguishes local completion from processing and an incomplete start', () => {
+    expect(localRecordStatus({ status: 'pending' })).toBe('Local');
+    expect(localRecordStatus({ status: 'pending', resolutionPending: false })).toBe('Local');
+    expect(localRecordStatus({ status: 'pending', resolutionPending: true })).toBe('Processing');
+    expect(localRecordStatus({ status: 'pending', startedOnly: true })).toBe('Started');
+    expect(localRecordStatus({ status: 'queued' })).toBe('Queued');
+  });
+});
+
 describe('statusLabel', () => {
   it('gives every event status a human label', () => {
     expect(statusLabel('pending')).toBe('Pending');
@@ -115,5 +147,49 @@ describe('statusLabel', () => {
     expect(statusLabel('queued')).toBe('Queued');
     expect(statusLabel('sent')).toBe('Sent');
     expect(statusLabel('failed')).toBe('Failed');
+  });
+});
+
+describe('resume source and recovery', () => {
+  it('reopens only validated web URLs and uses YouTube timestamps for unfinished videos', () => {
+    const state = {
+      connectorId: 'youtube',
+      kind: 'movie',
+      url: 'https://www.youtube.com/watch?v=abc',
+      position: 42.7,
+    };
+    const entry = { state, startedOnly: true } as ScrobbleEvent;
+    expect(resumeSource(entry)).toBe('https://www.youtube.com/watch?v=abc&t=42');
+    expect(resumeSource({ ...entry, startedOnly: false })).toBe(state.url);
+    expect(
+      resumeSource({ ...entry, state: { ...entry.state, url: 'javascript:alert(1)' } }),
+    ).toBeUndefined();
+    expect(
+      resumeSource({ ...entry, state: { ...entry.state, url: 'https://u:p@example.com/' } }),
+    ).toBeUndefined();
+  });
+
+  it('resumes Vimeo and Twitch VODs without modifying unrelated or live URLs', () => {
+    const entry = {
+      startedOnly: true,
+      state: { position: 3723, url: 'https://vimeo.com/123?share=copy#t=2s' },
+    } as ScrobbleEvent;
+    expect(resumeSource(entry)).toBe('https://vimeo.com/123?share=copy#t=1h2m3s');
+    entry.state.url = 'https://www.twitch.tv/videos/123';
+    expect(resumeSource(entry)).toBe('https://www.twitch.tv/videos/123?t=1h2m3s');
+    entry.state.url = 'https://www.twitch.tv/channel';
+    expect(resumeSource(entry)).toBe(entry.state.url);
+    entry.state.url = 'https://vimeo.com.evil.test/123';
+    expect(resumeSource(entry)).toBe(entry.state.url);
+    entry.state.url = 'https://vimeo.com/123';
+    entry.state.live = true;
+    expect(resumeSource(entry)).toBe(entry.state.url);
+  });
+
+  it('gives a useful next action without exposing raw error details in the message', () => {
+    expect(deliveryHelp('HTTP 401')).toContain('Reconnect');
+    expect(deliveryHelp('uncertain receipt')).toContain('Review the receipt');
+    expect(deliveryHelp('network failure')).toContain('Check the network');
+    expect(deliveryHelp('unexpected raw detail')).not.toContain('unexpected raw detail');
   });
 });

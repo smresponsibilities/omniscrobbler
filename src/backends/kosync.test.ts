@@ -48,6 +48,7 @@ describe('kosync backend', () => {
         'https://example.com/books/three-body-problem': {
           digest: '0123456789abcdef0123456789abcdef',
           positions: { 'chapter:14': '56' },
+          percentages: { 'chapter:14': 0.85 },
         },
       },
     });
@@ -69,6 +70,7 @@ describe('kosync backend', () => {
         'https://example.com/books/three-body-problem': {
           digest: '0123456789abcdef0123456789abcdef',
           positions: { 'chapter:14': '56' },
+          percentages: { 'chapter:14': 0.85 },
         },
       },
     });
@@ -87,7 +89,9 @@ describe('kosync backend', () => {
     });
 
     const backend = createKOSync({ fetchImpl: fetchMock });
-    await backend.scrobble(fakeEvent());
+    const chapter = fakeEvent();
+    chapter.state.progress = 1;
+    await backend.scrobble(chapter);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(capturedUrl).toBe('https://sync.koreader.rocks/syncs/progress');
@@ -113,6 +117,7 @@ describe('kosync backend', () => {
         'https://example.com/books/three-body-problem': {
           digest: '0123456789abcdef0123456789abcdef',
           positions: { 'chapter:14': '56' },
+          percentages: { 'chapter:14': 0.85 },
         },
       },
     });
@@ -137,6 +142,7 @@ describe('kosync backend', () => {
         'https://example.com/books/three-body-problem': {
           digest: '0123456789abcdef0123456789abcdef',
           positions: { 'chapter:14': '56' },
+          percentages: { 'chapter:14': 0.85 },
         },
       },
     });
@@ -165,6 +171,7 @@ it('allows an explicitly configured local KOSync server without following redire
       'https://example.com/books/three-body-problem': {
         digest: '0123456789abcdef0123456789abcdef',
         positions: { 'chapter:14': '56' },
+        percentages: { 'chapter:14': 0.85 },
       },
     },
     allowLocalNetwork: true,
@@ -188,8 +195,28 @@ describe('DEF-022 KOReader contract-shape verification (mocked transport)', () =
       url: 'https://sync.koreader.rocks',
       username: 'fixture',
       userkey: '0123456789abcdef0123456789abcdef',
+      documentMappings: {
+        [url]: {
+          digest,
+          positions: { 'chapter:14': '56' },
+          percentages: { 'chapter:14': 0.85 },
+        },
+      },
+    });
+  });
+
+  it('refuses a legacy mapping without whole-document percentage before any network call', async () => {
+    store.set(KOSYNC_CONFIG_KEY, {
+      url: 'https://sync.koreader.rocks',
+      username: 'fixture',
+      userkey: digest,
       documentMappings: { [url]: { digest, positions: { 'chapter:14': '56' } } },
     });
+    const transport = vi.fn();
+    await expect(createKOSync({ fetchImpl: transport }).scrobble(fakeEvent())).rejects.toThrow(
+      'whole-document progress',
+    );
+    expect(transport).not.toHaveBeenCalled();
   });
 
   it('uses the actual mapped digest and reads remote progress before PUT', async () => {
@@ -254,6 +281,7 @@ describe('DEF-022 KOSync fail-closed contract-shape verification (mocked transpo
           'https://example.com/books/three-body-problem': {
             digest: '0123456789abcdef0123456789abcdef',
             positions: { 'chapter:14': '56' },
+            percentages: { 'chapter:14': 0.85 },
           },
         },
       });
@@ -290,6 +318,7 @@ describe('DEF-022 KOSync absent remote progress (contract-shape verification)', 
         'https://example.com/books/three-body-problem': {
           digest: '0123456789abcdef0123456789abcdef',
           positions: { 'chapter:14': '56' },
+          percentages: { 'chapter:14': 0.85 },
         },
       },
     });

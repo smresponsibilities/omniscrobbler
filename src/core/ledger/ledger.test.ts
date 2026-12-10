@@ -43,6 +43,20 @@ afterEach(() => {
 });
 
 describe('CS-098 foundation', () => {
+  it('keeps frozen destination numbering in durable history without rewriting raw evidence', async () => {
+    const base = row('mapped');
+    const event = {
+      ...base,
+      state: { ...base.state, kind: 'show' as const, episode: 42 },
+      destinationIds: ['trakt'],
+      destinationUnits: { trakt: { episode: 3, season: 2, providerId: '123' } },
+    };
+    await ledger.migrate(async () => ({ history: [event] }));
+    expect(await ledger.enqueue(event, 100)).toBe(true);
+    const stored = await ledger.getEvent(event.id);
+    expect(stored?.destinationUnits).toEqual(event.destinationUnits);
+    expect(stored?.state.episode).toBe(42);
+  });
   it('creates the full v1 schema and bounded compound indexes', async () => {
     const native = await db.open();
     expect([...native.objectStoreNames].sort()).toEqual(
@@ -140,6 +154,23 @@ describe('CS-098 foundation', () => {
     expect(await ledger.historyPage(2, [100, 'b'])).toEqual([
       expect.objectContaining({ id: 'a', attempts: 10 }),
     ]);
+  });
+
+  it('filters the entire ledger before applying stable keyset pagination', async () => {
+    const a = row('a', { startedOnly: true, reviewTitle: 'Corrected title' });
+    const b = row('b', { startedOnly: true });
+    const c = row('c', { status: 'failed', lastError: 'Cancelled by user', startedOnly: true });
+    const d = row('d', { state: { ...row('d').state, kind: 'anime' } });
+    await ledger.migrate(async () => ({ history: [a, b, c, d] }));
+    const filters = { kind: 'movie', source: 'example.com', status: 'started' } as const;
+    const first = await ledger.historyPage(1, undefined, filters);
+    expect(first.map((event) => event.id)).toEqual(['b']);
+    expect(await ledger.historyPage(1, [100, 'b'], filters)).toEqual([a]);
+    expect(await ledger.historyPage(1, [100, 'a'], filters)).toEqual([]);
+    expect(await ledger.historyPage(5, undefined, { ...filters, query: 'corrected' })).toEqual([a]);
+    expect(await ledger.historyPage(5, undefined, { status: 'void' })).toEqual([c]);
+    expect(await ledger.historyPage(5, undefined, { source: '/watch' })).toEqual([]);
+    expect(await ledger.historyCount()).toBe(4);
   });
 
   it('reopens after abnormal close and releases a versionchange connection', async () => {

@@ -6,6 +6,7 @@ const titles = {
   cancel: 'Fixture Cancel Film',
   deliver: 'Fixture Delivery Film',
   revoke: 'Fixture Revocation Film',
+  block: 'Fixture Blocked Film',
   ungranted: 'Fixture Ungranted Film',
   uncertain: 'Fixture Uncertain Film',
   spaOld: 'Fixture Earlier Film',

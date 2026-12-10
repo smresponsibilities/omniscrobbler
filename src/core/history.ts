@@ -1,8 +1,9 @@
+import { sourceMediaKey } from './media-identity';
 import { applicationLedger, usesLedger } from './ledger/runtime';
 import { get, set, update, withStorageLock } from './storage';
 import { getUndoWindowMs, hasTakenDelivery, isCancelledEvent, withQueueState } from './queue';
 import type { PositionCorrection } from './confirmation';
-import type { ScrobbleEvent } from '../types';
+import type { MediaKind, ScrobbleEvent } from '../types';
 
 /** Cap on the local log, per ARCHITECTURE.md section 9: oldest entries fall off the end. */
 export const HISTORY_LIMIT = 5000;
@@ -72,7 +73,11 @@ export function filterHistoryByPeriod(
 export function filterHistory(events: ScrobbleEvent[], query: string): ScrobbleEvent[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return events;
-  return events.filter((event) => event.state.rawTitle.toLowerCase().includes(needle));
+  return events.filter(
+    (event) =>
+      event.state.rawTitle.toLowerCase().includes(needle) ||
+      event.resolved?.title.toLowerCase().includes(needle),
+  );
 }
 
 /**
@@ -131,6 +136,14 @@ export async function correctHistoryEntry(
   id: string,
   correction: PositionCorrection,
 ): Promise<ScrobbleEvent | null> {
+  for (const [field, value] of Object.entries(correction)) {
+    if (
+      value !== undefined &&
+      (!Number.isFinite(value) || value < 0 || (field !== 'chapter' && !Number.isInteger(value)))
+    ) {
+      return null;
+    }
+  }
   let result: ScrobbleEvent | null = null;
   if (usesLedger()) {
     const ledger = await applicationLedger();
@@ -139,6 +152,7 @@ export async function correctHistoryEntry(
       const entry = prior.event;
       if (
         !entry ||
+        entry.startedOnly ||
         isCancelledEvent(entry) ||
         entry.status === 'needs-confirmation' ||
         prior.jobs.some((job) => job.status === 'inflight') ||
@@ -246,5 +260,125 @@ export async function correctHistoryEntry(
 
     result = updated;
   });
+  return result;
+}
+
+/** A local-only title/type correction must never silently change a provider identity. */
+export function canEditLocalMetadata(entry: ScrobbleEvent): boolean {
+  return (
+    entry.status === 'pending' &&
+    !entry.startedOnly &&
+    entry.resolutionPending !== true &&
+    !entry.destinationIds?.length &&
+    !Object.values(entry.delivered).some(Boolean) &&
+    !isCancelledEvent(entry)
+  );
+}
+
+export async function correctLocalMetadata(
+  id: string,
+  input: { title: string; kind: MediaKind },
+): Promise<ScrobbleEvent | null> {
+  const title = input.title.trim();
+  if (
+    !title ||
+    title.length > 500 ||
+    !['movie', 'show', 'anime', 'manga', 'novel'].includes(input.kind)
+  ) {
+    return null;
+  }
+  function corrected(entry: ScrobbleEvent): ScrobbleEvent {
+    const state = { ...entry.state, kind: input.kind };
+    if (input.kind === 'manga' || input.kind === 'novel') {
+      delete state.season;
+      delete state.episode;
+      delete state.duration;
+      delete state.position;
+    } else {
+      delete state.chapter;
+      delete state.volume;
+      if (input.kind === 'movie') {
+        delete state.season;
+        delete state.episode;
+      }
+    }
+    return {
+      ...entry,
+      state,
+      resolved: { title, kind: input.kind, ids: {}, confidence: 1, source: 'user' },
+      corrected: true,
+      resolutionPending: false,
+    };
+  }
+  let result: ScrobbleEvent | null = null;
+  if (usesLedger()) {
+    const saved = await (
+      await applicationLedger()
+    ).mutate(id, (prior) => {
+      const entry = prior.event;
+      if (!entry || !canEditLocalMetadata(entry) || prior.jobs.length || prior.receipts.length) {
+        return null;
+      }
+      if (prior.archiveReceipts?.length) return null;
+      result = corrected(entry);
+      return { ...prior, event: result };
+    });
+    return saved ? result : null;
+  }
+  await withQueueState(async () => {
+    if (((await get('queue')) ?? []).some((row) => row.id === id)) return;
+    await update('history', (rows) =>
+      (rows ?? []).map((entry) => {
+        if (entry.id !== id || !canEditLocalMetadata(entry)) return entry;
+        result = corrected(entry);
+        return result;
+      }),
+    );
+  });
+  return result;
+}
+
+/** Edit a local start without altering raw capture, coverage, or an already resolved delivery. */
+export async function requestStartReview(id: string, rawTitle: string): Promise<boolean> {
+  const title = rawTitle.trim();
+  if (!title || title.length > 500 || !usesLedger()) return false;
+  return (await applicationLedger()).mutate(id, (prior) => {
+    if (
+      !prior.event?.startedOnly ||
+      prior.event.status !== 'pending' ||
+      prior.event.resolutionPending ||
+      prior.jobs.length ||
+      prior.receipts.length ||
+      prior.archiveReceipts?.length
+    ) {
+      return null;
+    }
+    return { ...prior, event: { ...prior.event, reviewTitle: title } };
+  });
+}
+
+/** Latest occurrence per source unit, not per title. A newer completion supersedes an old start. */
+export function continueItems(events: readonly ScrobbleEvent[], limit = 12): ScrobbleEvent[] {
+  const seen = new Set<string>();
+  const result: ScrobbleEvent[] = [];
+  for (const row of newestFirst(events)) {
+    const state = row.state;
+    const key =
+      sourceMediaKey(state) ??
+      JSON.stringify([
+        state.connectorId,
+        state.kind,
+        state.url,
+        state.rawTitle,
+        state.season,
+        state.episode,
+        state.chapter,
+      ]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!row.startedOnly || row.status !== 'pending' || isCancelledEvent(row)) continue;
+    result.push(row);
+    if (result.length >= limit) break;
+  }
   return result;
 }

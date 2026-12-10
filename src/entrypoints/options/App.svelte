@@ -9,6 +9,9 @@ import {
 } from '../../ui/navigation';
 import Sites from './Sites.svelte';
 import History from './History.svelte';
+import Library from './Library.svelte';
+import Learning from './Learning.svelte';
+import Journal from './Journal.svelte';
 import Stats from './Stats.svelte';
 import Accounts from './Accounts.svelte';
 import Preferences from './Preferences.svelte';
@@ -26,6 +29,14 @@ onMount(() => {
 </script>
 
 <div class="page">
+  <a
+    class="skip"
+    href="#settings-content"
+    onclick={(e) => {
+      e.preventDefault();
+      document.getElementById('settings-content')?.focus();
+    }}>Skip to settings content</a
+  >
   <header class="page-head">
     <h1>OmniScrobbler</h1>
   </header>
@@ -43,11 +54,17 @@ onMount(() => {
       {/each}
     </nav>
 
-    <div class="panel">
+    <main class="panel" id="settings-content" tabindex="-1">
       {#if tab === 'sites'}
         <Sites />
       {:else if tab === 'history'}
         <History />
+      {:else if tab === 'library'}
+        <Library />
+      {:else if tab === 'learning'}
+        <Learning />
+      {:else if tab === 'journal'}
+        <Journal />
       {:else if tab === 'stats'}
         <Stats />
       {:else if tab === 'accounts'}
@@ -55,11 +72,28 @@ onMount(() => {
       {:else}
         <Preferences />
       {/if}
-    </div>
+    </main>
   </div>
 </div>
 
 <style>
+.skip {
+  position: absolute;
+  top: -100px;
+  left: 1rem;
+  padding: 0.5rem;
+  background: var(--surface);
+  color: var(--text);
+  z-index: 2;
+}
+.skip:focus {
+  top: 0.5rem;
+}
+.rail a:focus-visible,
+.skip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .page {
   min-height: 100vh;
   padding: 1.25rem 1rem 3rem;

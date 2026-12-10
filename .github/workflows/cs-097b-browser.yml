@@ -82,6 +82,12 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/e2/node_modules
           E2_MEDIA: ${{ runner.temp }}/e2/fixture.webm
         run: node tests/browser/e2-chromium.cjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e4-screens-chromium
+          path: ${{ runner.temp }}/e4-screens-chromium
+          if-no-files-found: warn
   firefox:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -157,6 +163,12 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:18765/evidence
           "$RUNNER_TEMP/e2-python/bin/python" tests/browser/e2-firefox.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e4-screens-firefox
+          path: ${{ runner.temp }}/e4-screens-firefox
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

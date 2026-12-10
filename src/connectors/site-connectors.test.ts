@@ -143,7 +143,75 @@ describe('site connector pickConnector', () => {
 });
 
 describe('mangadex connector', () => {
-  it('reads chapter from URL and overrides kind to manga', () => {
+  const chapterUrl = 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc/1';
+
+  it('claims series pages but never records them as chapters', () => {
+    const { doc } = loadFixture('mangadex-chapter.html');
+    const url = 'https://mangadex.org/title/7f9915f2-3c98-4eb6-ac6f-f0bb489c8cb7/series';
+    expect(pickConnector(url, doc, connectors)?.id).toBe('mangadex');
+    expect(readMangaDexState(doc, url, 1000, 1)).toBeNull();
+  });
+
+  it('ignores a site-name-only loading shell', () => {
+    const { document } = parseHTML(
+      '<html><head><title>MangaDex</title><meta property="og:title" content="MangaDex"></head><body></body></html>',
+    );
+    expect(readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 1)).toBeNull();
+  });
+
+  it('prefers reader metadata over stale site-name metadata', () => {
+    const { document } = parseHTML(
+      '<html><head><title>MangaDex</title><meta property="og:title" content="MangaDex"></head><body><div class="md--reader-header"><a class="reader--header-manga">Tower of Sky</a><div class="reader--meta chapter">Ch. 12.5</div></div><div class="md--reader-pages"><div class="md--page"><img src="page.png"></div></div></body></html>',
+    );
+    expect(
+      readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 0.9),
+    ).toMatchObject({ rawTitle: 'Tower of Sky - Chapter 12.5', chapter: 12.5, progress: 0.9 });
+  });
+
+  it.each([
+    ['Oneshot', 'Haru no Umebi - Oneshot', undefined],
+    ['Special', 'Haru no Umebi - Special', undefined],
+    ['Vol. 4, Ch. 35', 'Haru no Umebi - Chapter 35', 35],
+  ] as const)(
+    'reads a real reader with %s and stable page-independent identity',
+    (position, title, chapter) => {
+      const { document } = parseHTML(
+        `<html><head><title>1 | ${position} - Haru no Umebi - MangaDex</title></head><body><div class="md--reader-header"><a class="reader--header-manga">Haru no Umebi</a><div class="reader--meta chapter">${position}</div><div class="reader--meta page">Pg. 1 / 79</div></div><div class="md--reader-pages"><div class="md--page"><img src="blob:https://mangadex.org/page"></div></div></body></html>`,
+      );
+      const state = readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 1);
+      expect(state?.rawTitle).toBe(title);
+      expect(state?.chapter).toBe(chapter);
+      expect(state?.progress).toBe(1 / 79);
+      document.title = `79 | ${position} - Haru no Umebi - MangaDex`;
+      document.querySelector('.reader--meta.page')!.textContent = 'Pg. 79 / 79';
+      const end = readMangaDexState(document as unknown as DocumentLike, chapterUrl, 2000, 0);
+      expect(end?.rawTitle).toBe(title);
+      expect(end?.progress).toBe(1);
+    },
+  );
+
+  it('uses hydrated reader metadata even before the document title exists', () => {
+    const { document } = parseHTML(
+      '<html><head></head><body><div class="md--reader-header"><a class="reader--header-manga">Haru no Umebi</a><div class="reader--meta chapter">Oneshot</div><div class="reader--meta page">Pg. 1 / 79</div></div><div class="md--reader-pages"><div class="md--page"><img src="page.png"></div></div></body></html>',
+    );
+    const doc = document as unknown as DocumentLike;
+    expect(readMangaDexState(doc, chapterUrl, 1000, 0)).toMatchObject({
+      rawTitle: 'Haru no Umebi - Oneshot',
+      progress: 1 / 79,
+    });
+    document.querySelector('img')!.setAttribute('src', '');
+    expect(readMangaDexState(doc, chapterUrl, 1000, 0)).toBeNull();
+    document.querySelector('img')!.setAttribute('src', 'page.png');
+    document.querySelector('.reader--meta.page')!.textContent = 'Pg. 1 / 999999999999999999999';
+    expect(readMangaDexState(doc, chapterUrl, 1000, 0)).toBeNull();
+  });
+
+  it('rejects chapter-looking titles without reader images', () => {
+    const { document } = parseHTML('<title>Chapter 35 - MangaDex</title><h1>Loading</h1>');
+    expect(readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 1)).toBeNull();
+  });
+
+  it('reads chapter from reader metadata and overrides kind to manga', () => {
     const { doc } = loadFixture('mangadex-chapter.html');
     const state = readMangaDexState(doc, 'https://mangadex.org/chapter/12.5/', 1000);
     expect(state).toMatchObject({
@@ -177,6 +245,31 @@ describe('mangadex connector', () => {
 });
 
 describe('webtoons connector', () => {
+  it.each([
+    'https://www.webtoons.com/en/fantasy/tower-of-sky/list?title_no=1',
+    'https://www.webtoons.com/en/fantasy/tower-of-sky/ep-12/viewer?title_no=1&episode_no=12',
+    'https://www.webtoons.com/en/romance/lore-olympus/episode-1/prologue/viewer?title_no=1720&episode_no=1',
+  ])('rejects non-reader and error pages at %s', (url) => {
+    const { document } = parseHTML(
+      '<html><head><title>WEBTOON</title></head><body><h1>404</h1></body></html>',
+    );
+    expect(readWebtoonsState(document as unknown as DocumentLike, url, 1000, 1)).toBeNull();
+  });
+
+  it('rejects an episode listing even if it has images', () => {
+    const { doc } = loadFixture('webtoons-chapter.html');
+    expect(
+      readWebtoonsState(doc, 'https://www.webtoons.com/en/fantasy/series/list', 1000, 1),
+    ).toBeNull();
+  });
+
+  it('uses the episode number rather than digits in the series slug', () => {
+    const { doc } = loadFixture('webtoons-chapter.html');
+    expect(
+      readWebtoonsState(doc, 'https://www.webtoons.com/en/fantasy/2024/ep-12/viewer', 1000),
+    ).toMatchObject({ chapter: 12 });
+  });
+
   it('declares the real viewer patterns, including www and m subdomains', () => {
     expect(webtoons.matches).toContain('*://*.webtoons.com/*');
   });
@@ -250,5 +343,18 @@ describe('batoto connector', () => {
       chapter: 12,
       paused: false,
     });
+  });
+});
+
+describe('reader route and content guard', () => {
+  it.each([
+    [readBatotoState, 'https://bato.to/chapter/12'],
+    [readAsuraScansState, 'https://asurascans.com/chapter/15'],
+    [readToonilyState, 'https://toonily.com/tower-of-sky/chapter-15'],
+  ] as const)('rejects reader-shaped error routes without reader panels', (read, url) => {
+    const { document } = parseHTML(
+      '<html><head><title>Chapter not found</title></head><body><p>Error</p></body></html>',
+    );
+    expect(read(document as unknown as DocumentLike, url, 1000, 1)).toBeNull();
   });
 });

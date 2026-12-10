@@ -36,8 +36,23 @@ describe('bookTemplate connector', () => {
 });
 
 describe('readBookState fixtures', () => {
-  it('reads title, author, year and chapter from a JSON-LD book page', () => {
-    const doc = loadFixture('goodreads-book.html');
+  it('never records scrolling through a Goodreads or StoryGraph description as reading', () => {
+    expect(readBookState(loadFixture('goodreads-book.html'), GOODREADS_URL, 1000, 1)).toBeNull();
+    expect(readBookState(loadFixture('storygraph-book.html'), STORYGRAPH_URL, 1000, 1)).toBeNull();
+  });
+
+  function readerFixture(name: string): DocumentLike {
+    const html = readFileSync(join(process.cwd(), 'test/fixtures', name), 'utf8');
+    const { document } = parseHTML(html);
+    const reader = document.createElement('div');
+    reader.id = 'chapter-content';
+    reader.textContent = 'Actual chapter text';
+    document.body.appendChild(reader);
+    return document as unknown as DocumentLike;
+  }
+
+  it('reads title, author and year when book metadata accompanies reader content', () => {
+    const doc = readerFixture('goodreads-book.html');
     const state = readBookState(doc, GOODREADS_URL, 1000, 0.93);
     expect(state).toMatchObject({
       connectorId: 'book-template',
@@ -53,7 +68,7 @@ describe('readBookState fixtures', () => {
   });
 
   it('reads an Open Graph book page with only a meta author', () => {
-    const doc = loadFixture('storygraph-book.html');
+    const doc = readerFixture('storygraph-book.html');
     const state = readBookState(doc, STORYGRAPH_URL, 2000, 0.9);
     expect(state).toMatchObject({
       connectorId: 'book-template',
@@ -68,7 +83,7 @@ describe('readBookState fixtures', () => {
   });
 
   it('keeps a chapter number when the reader URL carries one', () => {
-    const doc = loadFixture('goodreads-book.html');
+    const doc = readerFixture('goodreads-book.html');
     const state = readBookState(doc, 'https://www.goodreads.com/book/show/1/chapter-7', 0, 0.95);
     expect(state?.chapter).toBe(7);
   });

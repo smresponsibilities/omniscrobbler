@@ -1,3 +1,19 @@
+import { requestStartReview } from '../core/history';
+import { deliverDigest } from '../core/digest';
+import { deliverLibraryReminders } from '../core/library-reminders';
+import { tickAiringWatches } from '../core/airing-watch';
+import { tickChapterWatches } from '../core/chapter-watch';
+import { revokeBackgroundMusic, tickBackgroundMusic } from '../core/music-background';
+import { expirePlaylistCache } from '../core/playlist-cache';
+import { musicOrigin, musicSample } from '../core/music-observation';
+import {
+  customCaptureMatches,
+  isLongformConnector,
+  matchingCustomRule,
+} from '../core/custom-video';
+import { loadCustomRules } from '../core/custom-video-store';
+import { blockTitle } from '../core/blocklist';
+import { sourceMediaKey } from '../core/media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../core/ledger/runtime';
 import { createTriageEngine } from '../core/triage/engine';
 import { createInspector, validId } from '../core/triage/inspector';
@@ -8,9 +24,10 @@ import {
   isTrackingAllowed,
   logRegisteredSites,
   reconcileSiteRegistrations,
+  recoverMangaDexReader,
 } from '../core/site-registration';
 import { handleHeartbeat, resumePendingCaptures } from '../core/messages';
-import { migrateSessions, type CaptureArbitration } from '../core/tracker';
+import { cancelTracking, migrateSessions, type CaptureArbitration } from '../core/tracker';
 import { createArbitration } from '../core/session/arbitration-engine';
 import { connectedBackends, registry } from '../backends';
 import { cancelEvent, drain, queuedEvents } from '../core/queue';
@@ -86,8 +103,10 @@ export default defineBackground(() => {
     }
   };
   browser.tabs?.onRemoved?.addListener(forgetDocument);
-  browser.tabs?.onUpdated?.addListener((tabId, change) => {
+  browser.tabs?.onUpdated?.addListener((tabId, change, tab) => {
     if (change.status === 'loading') forgetDocument(tabId);
+    const href = change.url ?? (change.status === 'complete' ? tab.url : undefined);
+    if (href) void recoverMangaDexReader(tabId, href);
   });
   const purgeLegacyFeed = () => {
     void purgeCommunityRepository().catch(() =>
@@ -100,7 +119,17 @@ export default defineBackground(() => {
   void reconcileSiteRegistrations()
     .then(() => logRegisteredSites())
     .catch(() => {});
-  browser.permissions.onRemoved?.addListener(() => reconcileSiteRegistrations().catch(() => {}));
+  browser.permissions.onRemoved?.addListener(() => {
+    void reconcileSiteRegistrations().catch(() => {});
+    void revokeBackgroundMusic();
+  });
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    const oldSettings = changes.settings?.oldValue as { musicCapture?: unknown } | undefined;
+    const newSettings = changes.settings?.newValue as { musicCapture?: unknown } | undefined;
+    if (oldSettings?.musicCapture === true && newSettings?.musicCapture !== true)
+      void revokeBackgroundMusic();
+  });
   browser.runtime.onInstalled?.addListener(() => {
     purgeLegacyFeed();
     void reconcileSiteRegistrations();
@@ -116,7 +145,15 @@ export default defineBackground(() => {
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === DRAIN_ALARM || alarm.name === UNDO_ALARM || alarm.name.startsWith('cs-108:'))
       void drainQueue();
-    if (alarm.name === DRAIN_ALARM && usesLedger()) void reconcileAniList().catch(() => {});
+    if (alarm.name === DRAIN_ALARM && usesLedger()) {
+      void reconcileAniList().catch(() => {});
+      void deliverDigest().catch(() => {});
+      void deliverLibraryReminders().catch(() => {});
+      void tickAiringWatches().catch(() => {});
+      void tickChapterWatches().catch(() => {});
+      void tickBackgroundMusic().catch(() => {});
+      void expirePlaylistCache().catch(() => {});
+    }
   });
 
   void migrateSessions()
@@ -158,10 +195,38 @@ export default defineBackground(() => {
       return (async () => {
         if (usesLedger()) await applicationLedger();
         if (!(await isTrackingAllowed(state.url))) return [];
+        const custom = matchingCustomRule(state.url, await loadCustomRules());
+        if (!customCaptureMatches(state, custom)) return [];
+        if (isLongformConnector(state.connectorId)) {
+          if (tabId === undefined || documentId === undefined) return [];
+          const tab = await browser.tabs.get(tabId).catch(() => undefined);
+          if (!tab || documents.get(tabId) !== documentId || tab.url !== state.url) return [];
+          if (
+            tab.active !== true ||
+            (!['custom-article', 'custom-pdf'].includes(state.connectorId) && tab.audible !== true)
+          )
+            state.paused = true;
+          return handleHeartbeat(state, {
+            longformOwner: documentId + ':' + tabId,
+            canCapture: async () =>
+              documents.get(tabId) === documentId &&
+              (await isTrackingAllowed(state.url)) &&
+              customCaptureMatches(state, matchingCustomRule(state.url, await loadCustomRules())) &&
+              documents.get(tabId) === documentId,
+          });
+        }
+        if (
+          musicOrigin(state.url) &&
+          ((await get('settings'))?.musicCapture !== true || !musicSample(state))
+        )
+          return [];
         let captureArbitration: CaptureArbitration | undefined;
         if (usesLedger() && tabId !== undefined && documentId !== undefined && sender.tab) {
           const tab = await browser.tabs.get(tabId).catch(() => undefined);
-          if (tab && documents.get(tabId) === documentId) {
+          // A navigation or tab lookup failure must not bypass arbitration and create a start.
+          if (!tab || documents.get(tabId) !== documentId) return [];
+          if (state.connectorId === 'youtube-music' && tab.audible !== true) state.paused = true;
+          {
             const reading = state.kind === 'novel' || state.kind === 'manga';
             const explicitReplay =
               !reading &&
@@ -173,19 +238,32 @@ export default defineBackground(() => {
               database: await applicationLedgerDatabase(),
               diagnostic: () => {},
             });
-            const outcome = await arbitration.observe({
+            const audibleTabs =
+              !reading && tab.audible !== true
+                ? await browser.tabs
+                    .query({})
+                    .then((tabs) =>
+                      tabs.flatMap((item) =>
+                        item.id !== undefined && item.audible === true ? [item.id] : [],
+                      ),
+                    )
+                    .catch(() => undefined)
+                : undefined;
+            const observation = {
               tabId,
               documentId,
-              canonicalKey: JSON.stringify([
-                new URL(state.url).origin,
-                state.connectorId,
-                state.kind,
-                state.rawTitle,
-                state.year ?? null,
-                state.season ?? null,
-                state.episode ?? null,
-              ]),
-              kind: reading ? 'reading' : 'video',
+              canonicalKey:
+                sourceMediaKey(state) ??
+                JSON.stringify([
+                  new URL(state.url).origin,
+                  state.connectorId,
+                  state.kind,
+                  state.rawTitle,
+                  state.year ?? null,
+                  state.season ?? null,
+                  state.episode ?? null,
+                ]),
+              kind: reading ? ('reading' as const) : ('video' as const),
               progress: state.progress,
               observedAt,
               audible: tab.audible === true,
@@ -195,7 +273,10 @@ export default defineBackground(() => {
               explicitReplay,
               preview: !reading && state.duration !== undefined && state.duration < 5,
               unit: reading ? state.chapter : undefined,
-            });
+            };
+            if (documents.get(tabId) !== documentId) return [];
+            const outcome = await arbitration.observe(observation, audibleTabs);
+            if (documents.get(tabId) !== documentId) return [];
             // Delay unstable reading units until the persisted quiet deadline is met.
             // Paused beats still reach the tracker to stop dwell accumulation.
             if (reading && !state.paused && outcome.readingReady === false) return [];
@@ -236,7 +317,12 @@ export default defineBackground(() => {
             ambiguousIdentity = true;
           },
           arbitration: captureArbitration,
-          canCapture: () => isTrackingAllowed(state.url),
+          canCapture: async () =>
+            (tabId === undefined || documents.get(tabId) === documentId) &&
+            (await isTrackingAllowed(state.url)) &&
+            customCaptureMatches(state, matchingCustomRule(state.url, await loadCustomRules())) &&
+            (!musicOrigin(state.url) || (await get('settings'))?.musicCapture === true) &&
+            (tabId === undefined || documents.get(tabId) === documentId),
           onDecision: (value) => {
             decision = value;
           },
@@ -279,6 +365,74 @@ export default defineBackground(() => {
         }
         return events;
       });
+    }
+    if (type === 'cancel-tracking') {
+      const state = (message as { state?: unknown }).state;
+      const tabId = sender.tab?.id;
+      const href = sender.tab?.url;
+      if (
+        !validMediaState(state) ||
+        !trustedContent(sender, browser.runtime.id, state.url) ||
+        tabId === undefined ||
+        !href
+      ) {
+        return undefined;
+      }
+      const source = sourceMediaKey(state);
+      if (href !== state.url && (!source || source !== sourceMediaKey({ ...state, url: href }))) {
+        return undefined;
+      }
+      return (async () => {
+        if (!(await isTrackingAllowed(state.url))) return false;
+        return cancelTracking(state, tabId);
+      })();
+    }
+    if (type === 'review-start-title' || type === 'block-start-title') {
+      const { id, title } = message as { id?: unknown; title?: unknown };
+      if (
+        typeof id !== 'string' ||
+        !id.length ||
+        id.length > 256 ||
+        (type === 'review-start-title' &&
+          (typeof title !== 'string' || !title.trim() || title.length > 500)) ||
+        !usesLedger()
+      ) {
+        return undefined;
+      }
+      return (async () => {
+        const row = await (await applicationLedger()).getEvent(id);
+        if (
+          !row?.startedOnly ||
+          !trustedContent(sender, browser.runtime.id, row.state.url) ||
+          !(await isTrackingAllowed(row.state.url))
+        ) {
+          return false;
+        }
+        const href = sender.tab?.url;
+        const source = sourceMediaKey(row.state);
+        if (
+          !href ||
+          (href !== row.state.url &&
+            (!source || source !== sourceMediaKey({ ...row.state, url: href })))
+        ) {
+          return false;
+        }
+        const sessions = (await get('sessions')) ?? {};
+        if (
+          !Object.values(sessions).some(
+            (session) => session.tabId === sender.tab?.id && session.occurrenceId === id,
+          )
+        ) {
+          return false;
+        }
+        if (type === 'block-start-title') {
+          // Derive the title from the authorized occurrence, not a page-supplied string.
+          if (!row.state.rawTitle.trim() || row.state.rawTitle.trim().length > 500) return false;
+          await blockTitle(row.state.rawTitle);
+          return true;
+        }
+        return typeof title === 'string' && requestStartReview(id, title);
+      })();
     }
     // User clicked Cancel in the on-page toast or popup.
     if (type === 'cancel-scrobble') {

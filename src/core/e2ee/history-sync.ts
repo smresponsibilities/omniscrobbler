@@ -16,6 +16,7 @@ function portable(value: unknown): ScrobbleEvent {
     id: row.id,
     state: { ...row.state, url: url.href },
     ...(row.resolved ? { resolved: row.resolved } : {}),
+    ...(row.startedOnly ? { startedOnly: true } : {}),
     createdAt: row.createdAt,
     status: 'pending',
     attempts: 0,
@@ -56,6 +57,7 @@ export async function syncHistory(
   );
   const local: Operation[] = [];
   for (const value of await ledger.historySnapshot(5000)) {
+    if (value.startedOnly) continue; // Append-only sync cannot promote an incomplete row later.
     const row = portable(value);
     if (known.has(row.id)) continue;
     known.add(row.id);

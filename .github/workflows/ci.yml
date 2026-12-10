@@ -16,7 +16,15 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
+      - name: Lint committed source
+        id: lint
+        run: pnpm lint
+      - name: Print formatter patch when lint fails
+        if: failure() && steps.lint.conclusion == 'failure'
+        run: |
+          pnpm exec prettier --write . > /dev/null
+          git diff -- .
+          git restore --worktree -- .
       - run: pnpm check
       - run: pnpm test
       - run: pnpm build

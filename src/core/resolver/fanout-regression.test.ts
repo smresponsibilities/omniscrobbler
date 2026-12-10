@@ -5,7 +5,14 @@ import { deleteHistoryEntry } from '../history';
 import { resolveEvent } from './index';
 import { bestScore } from './score';
 import { cleanTitle } from './clean';
-import { CACHE_LIMIT, CACHE_TTL_MS, readCache, resolutionKey, writeCache } from './cache';
+import {
+  CACHE_LIMIT,
+  CACHE_TTL_MS,
+  decisionKey,
+  readCache,
+  resolutionKey,
+  writeCache,
+} from './cache';
 
 const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
 
@@ -63,6 +70,38 @@ function backend(id: string, rows: ResolvedMedia[], kind: MediaKind = 'anime') {
 beforeEach(() => store.clear());
 
 describe('DEF-015 resolver identity and precedence', () => {
+  it('holds equally plausible same-title works for user review rather than choosing the first', async () => {
+    const a = backend('anilist', [
+      result({ anilist: 21 }),
+      result({ anilist: 99 }, { year: 2024 }),
+    ]);
+    const resolved = await resolveEvent(event(), { candidates: [a.adapter] });
+    expect(resolved.resolved).toBeUndefined();
+    expect(resolved.needsConfirmation).toBe(true);
+  });
+
+  it('does not reuse a cached resolution with a conflicting known year', async () => {
+    const first = event();
+    await writeCache(first.state, result({ anilist: 21 }));
+    const next = { ...first.state, year: 2024 };
+    expect(await readCache(next)).toBeUndefined();
+  });
+
+  it('does not share known source decisions between two same-title videos', async () => {
+    const first = {
+      ...event('Same title', 'movie').state,
+      connectorId: 'youtube',
+      url: 'https://youtube.com/watch?v=first',
+    };
+    const second = { ...first, url: 'https://youtube.com/watch?v=second' };
+    const media = result({ tmdb: 21 }, { kind: 'movie', title: 'Same title' });
+    await writeCache(first, media);
+    expect(await readCache(second)).toBeUndefined();
+    expect(decisionKey('alias', first)).not.toBe(decisionKey('alias', second));
+    expect(decisionKey('not-media', first)).not.toBe(decisionKey('not-media', second));
+    expect(resolutionKey({ ...first, rawTitle: 'Renamed' })).toBe(resolutionKey(first));
+  });
+
   it('merges independently confirmed AniList and MAL IDs', async () => {
     const a = backend('anilist', [result({ anilist: 21 })]);
     const b = backend('mal', [result({ mal: 42 })]);

@@ -1,8 +1,11 @@
 # Local ledger and private knowledge graph
 
+**Current execution ledger (2026-12-09):** [Plan reconciliation and remaining work](PLAN_RECONCILIATION.md)
+separates merged foundation, PR #44 implementations, remaining engineering, and manual release gates.
+
 **Current repair specification:** [Consolidated Parts 1–4 audit](research/CONSOLIDATED_EXTENSION_AUDIT.md)
-contains DEF-001 through DEF-028, dependencies and release gates. CS-092 is merged; all
-follow-up IDs remain open. Treat earlier descriptions as historical where they conflict.
+contains DEF-001 through DEF-028, dependencies and historical release gates. The foundation
+implementation is merged; use the current execution ledger for remaining work and release evidence.
 
 **Independent review:** [Cross-platform contracts and security review](research/CROSS_PLATFORM_CONTRACTS.md)
 and [external LLM review handoff](research/EXTERNAL_REVIEW_HANDOFF.md). These identify proposed
@@ -12,11 +15,12 @@ changes and unresolved security/architecture questions, not shipped features.
 [verification matrix](research/DESKTOP_VERIFICATION_MATRIX.md). Claims of support require the
 corresponding validation gate, not merely a source link.
 
-Status: proposed architecture, not a shipped feature. Builds on the [competitive roadmap](COMPETITIVE_ROADMAP.md).
+Status: the durable ledger and migration/delivery substrate are implemented; the full private
+knowledge graph and category expansion remain proposed. Builds on the [competitive roadmap](COMPETITIVE_ROADMAP.md).
 Keep the current local-first and opt-in privacy rules. No graph database, hosted account, automatic
 recommendation service or remote inference is required.
 
-## Why the current design cannot yet be authoritative
+## Historical pre-ledger gaps (not current implementation claims)
 
 - `core/history.ts` caps history at 5,000 events and overwrites an existing id; import applies the same cap.
 - `core/id.ts` collapses same-day repeats into one id; a long-term journal must distinguish real repeat
@@ -29,7 +33,8 @@ recommendation service or remote inference is required.
 - `core/backup.ts` exports the full storage including connection settings. A portable history export must
   not include tokens, credentials, private diagnostic URLs or pending delivery actions by default.
 
-These are architectural gaps, not claims about features already shipped.
+These findings describe the pre-IndexedDB implementation. Do not reopen them without a current
+reproduction. See the execution ledger for the residual graph and retention work.
 
 ## Target model
 

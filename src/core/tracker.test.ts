@@ -14,6 +14,7 @@ vi.mock('wxt/browser', async () => ({
 import { generateOccurrenceId } from './id';
 import {
   DEFAULT_THRESHOLDS,
+  cancelTracking,
   selectSession,
   step,
   trackHeartbeat,
@@ -57,6 +58,23 @@ beforeEach(() => {
 });
 
 describe('tracker: scrobble decisions', () => {
+  it('retains a tracking cancellation through later heartbeats and allows an explicit replay', async () => {
+    const state = beat({ progress: 0.2 });
+    await trackHeartbeat(state, 11);
+    expect(await cancelTracking(state, 11)).toBe(true);
+    expect(await trackHeartbeat(beat({ progress: 0.85 }), 11)).toBeNull();
+    expect(await trackHeartbeat(beat({ progress: 0.95 }), 11)).toBeNull();
+    expect(store.get('history') ?? []).toEqual([]);
+    await trackHeartbeat(beat({ progress: 0.05 }), 11, undefined, undefined, {
+      explicitReplay: true,
+    });
+    let recorded = null;
+    for (const progress of [0.2, 0.4, 0.6, 0.8, 0.9]) {
+      recorded = (await trackHeartbeat(beat({ progress }), 11)) ?? recorded;
+    }
+    expect(recorded?.id).toBeTruthy();
+  });
+
   it('scrobbles once when normal playback crosses 80%', async () => {
     const states = await run([
       beat({ progress: 0.1 }),
@@ -82,6 +100,35 @@ describe('tracker: scrobble decisions', () => {
     const sessions = store.get('sessions') as Record<string, { occurrenceId: string }>;
     expect(Object.values(sessions)[0]?.occurrenceId).toBe(event?.id);
     expect(generateOccurrenceId(10_000)).not.toBe(event?.id);
+  });
+
+  it('records plausible final playback on pause before the next polling tick', async () => {
+    const first = beat({ progress: 0.7 });
+    const last = beat({ progress: 0.85, paused: true });
+    expect(step(step(undefined, first).session ?? undefined, last).event).not.toBeNull();
+  });
+
+  it('does not carry observed coverage between distinct same-title source videos', async () => {
+    const a = beat({ connectorId: 'youtube', url: 'https://youtube.com/watch?v=first' });
+    const b = beat({ connectorId: 'youtube', url: 'https://youtube.com/watch?v=second' });
+    const first = step(undefined, a);
+    const next = step(first.session ?? undefined, { ...b, progress: 0.85 });
+    expect(next.event).toBeNull();
+    expect(next.session?.watchedSeconds).toBe(0);
+  });
+
+  it('never reuses a completed tracker occurrence on explicit replay', async () => {
+    await trackHeartbeat(beat({ progress: 0.65 }), 1);
+    const first = await trackHeartbeat(beat({ progress: 0.85 }), 1);
+    expect(first?.id).toBeTruthy();
+    const arbitration = { occurrenceId: first!.id, explicitReplay: true };
+    await trackHeartbeat(beat({ progress: 0.05 }), 1, undefined, undefined, arbitration);
+    let replay = null;
+    for (const progress of [0.2, 0.4, 0.6, 0.8, 0.9]) {
+      replay = (await trackHeartbeat(beat({ progress }), 1)) ?? replay;
+    }
+    expect(replay?.id).toBeTruthy();
+    expect(replay?.id).not.toBe(first?.id);
   });
 
   it('scrobbles when the player reaches the end', async () => {
@@ -149,10 +196,11 @@ describe('tracker: scrobble decisions', () => {
     expect(states).toHaveLength(1);
   });
 
-  it('does not start a session from a paused or zero-progress heartbeat', async () => {
+  it('does not start from a paused heartbeat but accepts active playback at zero', async () => {
     expect(await trackHeartbeat(beat({ paused: true, progress: 0.9 }))).toBeNull();
-    expect(await trackHeartbeat(beat({ progress: 0 }))).toBeNull();
     expect(store.get('sessions') ?? {}).toEqual({});
+    expect(await trackHeartbeat(beat({ progress: 0 }))).toBeNull();
+    expect(Object.keys(store.get('sessions') ?? {})).toHaveLength(1);
     await trackHeartbeat(beat({ progress: 0.65 }));
     const event = await trackHeartbeat(beat({ progress: 0.85 }));
     expect(event?.state.progress).toBe(0.85);
@@ -208,34 +256,35 @@ describe('tracker: reading scrobble decisions', () => {
     expect(states.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('scrobbles on chapter change for same title', async () => {
+  it('does not complete a partially read chapter merely by navigating forward', async () => {
     const states1 = await run([
       readingBeat({ chapter: 1, rawTitle: 'Series Title', progress: 0.6 }),
       readingBeat({ chapter: 2, rawTitle: 'Series Title' }),
     ]);
-    expect(states1).toHaveLength(1);
-    expect(states1[0]).toMatchObject({ chapter: 1, progress: 0.6 });
+    expect(states1).toHaveLength(0);
   });
 
   it('records each completed chapter once in a continuous reading session', async () => {
-    const states = await run([
-      ...[1, 2, 3].flatMap((chapter) =>
+    const states = await run(
+      [1, 2, 3].flatMap((chapter) =>
         [0.2, 0.5, 0.8, 1, 1].map((progress) => readingBeat({ chapter, progress })),
       ),
-    ]);
+    );
     expect(states.map((state) => state.chapter)).toEqual([1, 2, 3]);
   });
 
   it('records the chapter just left, including its URL and progress', async () => {
     const states = await run([
-      readingBeat({ chapter: 1, url: 'https://reader.example.com/1', progress: 0.7 }),
+      ...[0.2, 0.5, 0.8, 0.95].map((progress) =>
+        readingBeat({ chapter: 1, url: 'https://reader.example.com/1', progress }),
+      ),
       readingBeat({ chapter: 2, url: 'https://reader.example.com/2', progress: 0 }),
       ...[0.2, 0.5, 0.8, 1].map((progress) =>
         readingBeat({ chapter: 2, url: 'https://reader.example.com/2', progress }),
       ),
     ]);
     expect(states.map((state) => [state.chapter, state.url, state.progress])).toEqual([
-      [1, 'https://reader.example.com/1', 0.7],
+      [1, 'https://reader.example.com/1', 0.95],
       [2, 'https://reader.example.com/2', 1],
     ]);
   });
@@ -262,12 +311,12 @@ describe('tracker: reading scrobble decisions', () => {
   it('chapter 12.5 survives the whole path', async () => {
     await trackHeartbeat(readingBeat({ chapter: 12, rawTitle: 'Series Title', progress: 0.6 }));
     const states = await run([readingBeat({ chapter: 12.5, rawTitle: 'Series Title' })]);
-    expect(states[0]?.chapter).toBe(12);
-    const fractional = await run([
-      ...[0.4, 0.7, 1].map((progress) =>
+    expect(states).toHaveLength(0);
+    const fractional = await run(
+      [0.4, 0.7, 1].map((progress) =>
         readingBeat({ chapter: 12.5, rawTitle: 'Series Title', progress }),
       ),
-    ]);
+    );
     expect(fractional).toHaveLength(1);
     expect(fractional[0]?.chapter).toBe(12.5);
   });
@@ -394,6 +443,15 @@ describe('DEF-028 active-tab session selection', () => {
     const b = { ...a, tabId: 12, rawTitle: 'Other tab', lastSeenAt: now };
     expect(selectSession({ a, b }, 11)).toEqual(['a', a]);
     expect(selectSession({ a, b }, 12)).toEqual(['b', b]);
+    expect(selectSession({ a, b }, 13)).toBeUndefined();
+    expect(selectSession({ a, b }, 11, 'https://a.example/watch')).toEqual(['a', a]);
+    expect(selectSession({ a, b }, 11, 'https://a.example/list')).toBeUndefined();
+    const youtube = { ...a, connectorId: 'youtube', url: 'https://youtube.com/watch?v=abc' };
+    expect(selectSession({ youtube }, 11, 'https://youtube.com/watch?v=abc&t=4')).toEqual([
+      'youtube',
+      youtube,
+    ]);
+    expect(selectSession({ youtube }, 11, 'https://youtube.com/watch?v=other')).toBeUndefined();
   });
 });
 

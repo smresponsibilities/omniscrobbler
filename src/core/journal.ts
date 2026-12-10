@@ -1,0 +1,461 @@
+import { get, update } from './storage';
+import { canonicalIsbn } from './isbn';
+import type { MediaKind } from '../types';
+
+export const JOURNAL_KEY = 'journal:v1';
+export const CATEGORIES = [
+  'music',
+  'game',
+  'book',
+  'film',
+  'series',
+  'article',
+  'podcast',
+  'course',
+  'other',
+] as const;
+export const RELATIONS = [
+  'related-to',
+  'part-of',
+  'cites',
+  'explains',
+  'prerequisite-for',
+  'revisits',
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+export type Relation = (typeof RELATIONS)[number];
+export type WorkStatus = 'planned' | 'active' | 'finished';
+
+export interface Work {
+  id: string;
+  title: string;
+  category: Category;
+  creator: string;
+  edition: string;
+  status: WorkStatus;
+  note: string;
+}
+export interface WorkEdition {
+  id: string;
+  workId: string;
+  label: string;
+  format: 'print' | 'ebook' | 'audiobook' | 'pdf' | 'other';
+  isbn?: string;
+}
+export interface ManualOccurrence {
+  id: string;
+  workId: string;
+  editionId?: string;
+  date: string;
+  minutes: number;
+  completed: boolean;
+  provenance: 'self-reported';
+}
+export interface Edge {
+  id: string;
+  from: string;
+  to: string;
+  relation: Relation;
+}
+export interface LibraryWorkLink {
+  key: string;
+  kind: MediaKind;
+  workId: string;
+  editionId?: string;
+}
+export interface ReadingBookmark {
+  id: string;
+  workId: string;
+  editionId: string;
+  unit: 'page' | 'chapter' | 'percent' | 'seconds';
+  position: number;
+  total?: number;
+  updatedAt: number;
+}
+export interface Journal {
+  version: 1;
+  works: Work[];
+  occurrences: ManualOccurrence[];
+  edges: Edge[];
+  /** Additive v1 field; legacy free-text editions remain untouched. */
+  editions?: WorkEdition[];
+  libraryLinks?: LibraryWorkLink[];
+  readingBookmarks?: ReadingBookmark[];
+}
+
+export function journal(raw: unknown): Journal {
+  if (raw === undefined || raw === null)
+    return { version: 1, works: [], occurrences: [], edges: [] };
+  const value = raw as Journal;
+  if (
+    value.version !== 1 ||
+    !Array.isArray(value.works) ||
+    !Array.isArray(value.occurrences) ||
+    !Array.isArray(value.edges)
+  ) {
+    throw new Error('Unsupported journal data; existing data preserved.');
+  }
+  validateEditions(value);
+  validateLibraryLinks(value);
+  validateReadingBookmarks(value);
+  return value;
+}
+
+export function addWork(data: Journal, fields: Omit<Work, 'id'>): Journal {
+  if (data.works.length >= 500) throw new Error('Journal has reached 500 works.');
+  const title = fields.title.trim();
+  if (
+    !title ||
+    title.length > 200 ||
+    fields.creator.length > 200 ||
+    fields.edition.length > 200 ||
+    fields.note.length > 2000 ||
+    !CATEGORIES.includes(fields.category) ||
+    !['planned', 'active', 'finished'].includes(fields.status)
+  )
+    throw new Error('Invalid work details.');
+  return { ...data, works: [...data.works, { ...fields, title, id: crypto.randomUUID() }] };
+}
+
+export function addOccurrence(
+  data: Journal,
+  input: Omit<ManualOccurrence, 'id' | 'provenance'>,
+): Journal {
+  const date = new Date(input.date + 'T00:00:00Z');
+  if (
+    !data.works.some((work) => work.id === input.workId) ||
+    (input.editionId !== undefined &&
+      !(data.editions ?? []).some(
+        (edition) => edition.id === input.editionId && edition.workId === input.workId,
+      )) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(input.date) ||
+    !Number.isFinite(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== input.date ||
+    !Number.isInteger(input.minutes) ||
+    input.minutes < 0 ||
+    input.minutes > 1440 ||
+    typeof input.completed !== 'boolean'
+  )
+    throw new Error('Invalid session.');
+  if (data.occurrences.length >= 5000) throw new Error('At most 5,000 manually reported sessions.');
+  return {
+    ...data,
+    occurrences: [
+      ...data.occurrences,
+      { ...input, id: crypto.randomUUID(), provenance: 'self-reported' },
+    ],
+  };
+}
+
+export function linkWorks(data: Journal, from: string, to: string, relation: Relation): Journal {
+  if (
+    from === to ||
+    !RELATIONS.includes(relation) ||
+    !data.works.some((work) => work.id === from) ||
+    !data.works.some((work) => work.id === to)
+  )
+    throw new Error('Choose two different existing works.');
+  if (data.edges.some((edge) => edge.from === from && edge.to === to && edge.relation === relation))
+    return data;
+  if (data.edges.length >= 2000) throw new Error('At most 2,000 relationships.');
+  return { ...data, edges: [...data.edges, { id: crypto.randomUUID(), from, to, relation }] };
+}
+
+export function deleteWork(data: Journal, id: string): Journal {
+  return {
+    ...data,
+    works: data.works.filter((work) => work.id !== id),
+    ...(data.editions
+      ? { editions: data.editions.filter((edition) => edition.workId !== id) }
+      : {}),
+    ...(data.libraryLinks
+      ? { libraryLinks: data.libraryLinks.filter((link) => link.workId !== id) }
+      : {}),
+    ...(data.readingBookmarks
+      ? { readingBookmarks: data.readingBookmarks.filter((row) => row.workId !== id) }
+      : {}),
+    occurrences: data.occurrences.filter((row) => row.workId !== id),
+    edges: data.edges.filter((edge) => edge.from !== id && edge.to !== id),
+  };
+}
+
+export function journalExport(data: Journal, includeActivity = false, includeNotes = false) {
+  return {
+    version: 1,
+    provenance: 'manual-local-journal',
+    works: data.works.map(({ note, ...work }) => (includeNotes ? { ...work, note } : work)),
+    edges: data.edges,
+    ...(data.editions ? { editions: data.editions } : {}),
+    ...(includeActivity
+      ? {
+          occurrences: data.occurrences,
+          ...(data.libraryLinks ? { libraryLinks: data.libraryLinks } : {}),
+          ...(data.readingBookmarks ? { readingBookmarks: data.readingBookmarks } : {}),
+        }
+      : {}),
+  };
+}
+
+export function journalJsonl(data: Journal, includeActivity = false, includeNotes = false): string {
+  const exported = journalExport(data, includeActivity, includeNotes);
+  return (
+    [
+      JSON.stringify({ type: 'manifest', version: 1, provenance: exported.provenance }),
+      ...exported.works.map((work) => JSON.stringify({ type: 'work', ...work })),
+      ...(exported.editions ?? []).map((edition) =>
+        JSON.stringify({ type: 'edition', ...edition }),
+      ),
+      ...exported.edges.map((edge) => JSON.stringify({ type: 'relationship', ...edge })),
+      ...(exported.libraryLinks ?? []).map((link) =>
+        JSON.stringify({ type: 'library-link', ...link }),
+      ),
+      ...(exported.readingBookmarks ?? []).map((row) =>
+        JSON.stringify({ type: 'reading-bookmark', ...row }),
+      ),
+      ...(exported.occurrences ?? []).map((row) => JSON.stringify({ type: 'occurrence', ...row })),
+    ].join('\n') + '\n'
+  );
+}
+
+export async function readJournal(): Promise<Journal> {
+  return journal(await get(JOURNAL_KEY));
+}
+export async function changeJournal(edit: (data: Journal) => Journal): Promise<void> {
+  await update(JOURNAL_KEY, (raw) => {
+    const next = edit(journal(raw));
+    if (new TextEncoder().encode(JSON.stringify(next)).length > 1024 * 1024)
+      throw new Error('Journal storage limit reached; export and delete old records.');
+    return next;
+  });
+}
+
+export const EDITION_FORMATS = ['print', 'ebook', 'audiobook', 'pdf', 'other'] as const;
+
+function validateEditions(data: Journal): void {
+  if (data.editions !== undefined) {
+    if (!Array.isArray(data.editions) || data.editions.length > 1000)
+      throw new Error('Invalid edition data.');
+    const ids = new Set<string>();
+    const isbns = new Set<string>();
+    for (const edition of data.editions) {
+      if (
+        !edition ||
+        typeof edition.id !== 'string' ||
+        !edition.id ||
+        ids.has(edition.id) ||
+        !data.works.some((work) => work.id === edition.workId && work.category === 'book') ||
+        typeof edition.label !== 'string' ||
+        !edition.label.trim() ||
+        edition.label.length > 200 ||
+        !EDITION_FORMATS.includes(edition.format) ||
+        (edition.isbn !== undefined &&
+          (typeof edition.isbn !== 'string' ||
+            canonicalIsbn(edition.isbn) !== edition.isbn ||
+            isbns.has(edition.isbn)))
+      )
+        throw new Error('Invalid or conflicting edition data.');
+      ids.add(edition.id);
+      if (edition.isbn) isbns.add(edition.isbn);
+    }
+  }
+  if (
+    data.occurrences.some(
+      (row) =>
+        row.editionId !== undefined &&
+        !(data.editions ?? []).some(
+          (edition) => edition.id === row.editionId && edition.workId === row.workId,
+        ),
+    )
+  )
+    throw new Error('Invalid session edition reference.');
+}
+
+export function saveEdition(
+  data: Journal,
+  input: Omit<WorkEdition, 'id' | 'isbn'> & { isbn?: string },
+  id?: string,
+): Journal {
+  validateEditions(data);
+  const rows = data.editions ?? [];
+  const previous = id ? rows.find((row) => row.id === id) : undefined;
+  if (id && (!previous || previous.workId !== input.workId))
+    throw new Error('Edition no longer exists or belongs to another work.');
+  const isbn = input.isbn?.trim() ? canonicalIsbn(input.isbn) : undefined;
+  if (input.isbn?.trim() && !isbn) throw new Error('Invalid ISBN checksum or format.');
+  const row: WorkEdition = {
+    id: id ?? crypto.randomUUID(),
+    workId: input.workId,
+    label: input.label.trim(),
+    format: input.format,
+    ...(isbn ? { isbn } : {}),
+  };
+  // Once a session references an edition, its format and ISBN cannot be repurposed.
+  if (
+    previous &&
+    (data.occurrences.some((item) => item.editionId === previous.id) ||
+      data.libraryLinks?.some((item) => item.editionId === previous.id) ||
+      data.readingBookmarks?.some((item) => item.editionId === previous.id)) &&
+    (previous.isbn !== row.isbn || previous.format !== row.format)
+  )
+    throw new Error(
+      'Existing sessions, bookmarks or Library links reference this edition. Create a separate edition instead.',
+    );
+  const next = { ...data, editions: [...rows.filter((item) => item.id !== row.id), row] };
+  validateEditions(next);
+  return next;
+}
+
+export function removeEdition(data: Journal, id: string): Journal {
+  if (
+    data.occurrences.some((row) => row.editionId === id) ||
+    data.libraryLinks?.some((link) => link.editionId === id) ||
+    data.readingBookmarks?.some((row) => row.editionId === id)
+  )
+    throw new Error(
+      'Unlink associated Library identities and remove associated sessions and bookmarks before deleting this edition.',
+    );
+  return { ...data, editions: (data.editions ?? []).filter((row) => row.id !== id) };
+}
+
+export function compatibleWork(kind: MediaKind, category: Category): boolean {
+  if (kind === 'movie') return category === 'film';
+  if (kind === 'show' || kind === 'anime') return category === 'series';
+  return (kind === 'manga' || kind === 'novel') && category === 'book';
+}
+
+function validateLibraryLinks(data: Journal): void {
+  const links = data.libraryLinks;
+  if (links === undefined) return;
+  if (!Array.isArray(links) || links.length > 2000) throw new Error('Invalid Library links.');
+  const keys = new Set<string>();
+  for (const link of links) {
+    if (
+      !link ||
+      typeof link.key !== 'string' ||
+      !link.key ||
+      link.key.length > 4096 ||
+      keys.has(link.key) ||
+      !data.works.some(
+        (work) => work.id === link.workId && compatibleWork(link.kind, work.category),
+      ) ||
+      (link.editionId !== undefined &&
+        !(data.editions ?? []).some(
+          (edition) => edition.id === link.editionId && edition.workId === link.workId,
+        ))
+    )
+      throw new Error('Invalid or conflicting Library link.');
+    keys.add(link.key);
+  }
+}
+
+export function linkLibraryWork(data: Journal, link: LibraryWorkLink): Journal {
+  validateLibraryLinks(data);
+  const next = {
+    ...data,
+    libraryLinks: [...(data.libraryLinks ?? []).filter((row) => row.key !== link.key), { ...link }],
+  };
+  validateLibraryLinks(next);
+  return next;
+}
+
+export function unlinkLibraryWork(data: Journal, key: string): Journal {
+  validateLibraryLinks(data);
+  return { ...data, libraryLinks: (data.libraryLinks ?? []).filter((row) => row.key !== key) };
+}
+
+export const BOOKMARK_UNITS = ['page', 'chapter', 'percent', 'seconds'] as const;
+
+function validateReadingBookmarks(data: Journal): void {
+  const rows = data.readingBookmarks;
+  if (rows === undefined) return;
+  if (!Array.isArray(rows) || rows.length > 1000) throw new Error('Invalid reading bookmarks.');
+  const identities = new Set<string>();
+  const ids = new Set<string>();
+  for (const row of rows) {
+    const edition = (data.editions ?? []).find(
+      (item) => item.id === row?.editionId && item.workId === row?.workId,
+    );
+    if (
+      !row ||
+      !edition ||
+      typeof row.id !== 'string' ||
+      !row.id ||
+      ids.has(row.id) ||
+      !BOOKMARK_UNITS.includes(row.unit) ||
+      (row.unit === 'seconds' && edition.format !== 'audiobook') ||
+      (row.unit === 'page' && edition.format === 'audiobook') ||
+      !Number.isFinite(row.position) ||
+      row.position < (row.unit === 'page' ? 1 : 0) ||
+      (row.unit !== 'chapter' && !Number.isSafeInteger(row.position)) ||
+      row.position > (row.unit === 'percent' ? 100 : row.unit === 'seconds' ? 31536000 : 100000) ||
+      (row.total !== undefined &&
+        (!Number.isFinite(row.total) ||
+          row.total <= 0 ||
+          row.total < row.position ||
+          row.total > (row.unit === 'percent' ? 100 : row.unit === 'seconds' ? 31536000 : 100000) ||
+          (row.unit !== 'chapter' && !Number.isSafeInteger(row.total)))) ||
+      !Number.isSafeInteger(row.updatedAt) ||
+      row.updatedAt < 0
+    )
+      throw new Error('Invalid edition-specific reading bookmark.');
+    const identity = JSON.stringify([row.editionId, row.unit]);
+    if (identities.has(identity)) throw new Error('Conflicting reading bookmarks.');
+    identities.add(identity);
+    ids.add(row.id);
+  }
+}
+
+export function saveReadingBookmark(
+  data: Journal,
+  fields: Omit<ReadingBookmark, 'id' | 'updatedAt'>,
+  now = Date.now(),
+): Journal {
+  validateReadingBookmarks(data);
+  const rows = data.readingBookmarks ?? [];
+  const previous = rows.find(
+    (row) => row.editionId === fields.editionId && row.unit === fields.unit,
+  );
+  const next = {
+    ...data,
+    readingBookmarks: [
+      ...rows.filter((row) => row.id !== previous?.id),
+      { ...fields, id: previous?.id ?? crypto.randomUUID(), updatedAt: now },
+    ],
+  };
+  validateReadingBookmarks(next);
+  return next;
+}
+
+export function deleteReadingBookmark(data: Journal, id: string): Journal {
+  return {
+    ...data,
+    readingBookmarks: (data.readingBookmarks ?? []).filter((row) => row.id !== id),
+  };
+}
+
+/** Preserve identity/category and all dependent references when correcting metadata. */
+export function editWork(
+  data: Journal,
+  id: string,
+  fields: Pick<Work, 'title' | 'creator' | 'edition' | 'note'>,
+): Journal {
+  const work = data.works.find((row) => row.id === id);
+  if (!work) throw new Error('Work no longer exists.');
+  const title = fields.title.trim();
+  if (
+    !title ||
+    title.length > 200 ||
+    fields.creator.length > 200 ||
+    fields.edition.length > 200 ||
+    fields.note.length > 2000
+  )
+    throw new Error('Invalid work details.');
+  return {
+    ...data,
+    works: data.works.map((row) =>
+      row.id === id
+        ? { ...row, title, creator: fields.creator, edition: fields.edition, note: fields.note }
+        : row,
+    ),
+  };
+}

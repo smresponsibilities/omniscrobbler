@@ -3,8 +3,9 @@ import { browser } from 'wxt/browser';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { onMount } from 'svelte';
 import { connectedBackends } from '../../backends';
-import { correctHistoryEntry } from '../../core/history';
-import { get, onLocalChange, update } from '../../core/storage';
+import { blockTitle } from '../../core/blocklist';
+import { correctHistoryEntry, requestStartReview } from '../../core/history';
+import { get, onLocalChange } from '../../core/storage';
 import { selectSession } from '../../core/tracker';
 import {
   cancelEvent,
@@ -27,7 +28,6 @@ import PopupView from './PopupView.svelte';
  * nothing here has to be rendered to be tested.
  */
 let session = $state<TrackerSession | null>(null);
-let activeSessionKey = $state<string | null>(null);
 let history = $state<ScrobbleEvent[]>([]);
 let queued = $state<ScrobbleEvent[]>([]);
 let queue = $state<QueueSummary>({ pending: 0, failed: 0 });
@@ -48,14 +48,25 @@ let refreshVersion = 0;
 async function refresh() {
   const version = ++refreshVersion;
   const [active] = await browser.tabs.query({ active: true, currentWindow: true });
-  const selected = selectSession((await get('sessions')) ?? {}, active?.id);
+  const selected =
+    active?.id !== undefined && active.url
+      ? selectSession((await get('sessions')) ?? {}, active.id, active.url)
+      : undefined;
   const recent = usesLedger()
     ? await (await applicationLedger()).historyPage(20)
     : ((await get('history')) ?? []);
   const jobs = await queuedEvents();
   if (version !== refreshVersion) return;
-  activeSessionKey = selected?.[0] ?? null;
   session = selected?.[1] ?? null;
+  const corrected = recent.find((row) => row.id === session?.occurrenceId && row.corrected);
+  if (session && corrected) {
+    session = {
+      ...session,
+      season: corrected.state.season,
+      episode: corrected.state.episode,
+      chapter: corrected.state.chapter,
+    };
+  }
   history = recent;
   queued = jobs;
   queue = queueSummary(queued);
@@ -67,8 +78,25 @@ async function refreshDestinations() {
   destinations = connected.map((backend) => connectorLabel(backend.id));
 }
 
+async function reviewCurrentTitle(id: string, title: string) {
+  try {
+    toggleNote = (await requestStartReview(id, title))
+      ? 'Title saved. Confirm the match before delivery when this item completes.'
+      : 'This capture can no longer be edited before delivery.';
+  } catch {
+    toggleNote = 'Unable to save the title for review.';
+  }
+  await refresh();
+}
+
 async function cancelScrobble(id: string) {
-  await cancelEvent(id);
+  try {
+    toggleNote = (await cancelEvent(id))
+      ? 'Capture cancelled.'
+      : 'Cannot cancel this capture. It may already be delivered or in progress.';
+  } catch {
+    toggleNote = 'Unable to cancel this capture.';
+  }
   await refresh();
 }
 
@@ -132,43 +160,37 @@ async function setTracked(next: boolean) {
   }
 }
 
-/** Step the active session's episode or chapter and keep history in step (CS-077). */
+/** Edit only a recorded occurrence. Never mutate the live tracker's identity or coverage. */
 async function stepSession(delta: number) {
-  if (!session || !activeSessionKey) return;
-  const key = activeSessionKey;
-  const next: TrackerSession = { ...session };
-  if (next.episode !== undefined) {
-    next.episode = Math.max(1, next.episode + delta);
-  } else if (next.chapter !== undefined) {
-    next.chapter = Math.max(1, next.chapter + delta);
-  } else {
-    return;
-  }
-  await update('sessions', (current) => {
-    const sessions = current ?? {};
-    const latest = sessions[key];
-    if (
-      !latest ||
-      latest.occurrenceId !== next.occurrenceId ||
-      latest.startedAt !== next.startedAt
-    ) {
-      return sessions;
+  const id = session?.occurrenceId;
+  if (!id || !session?.scrobbled) return;
+  const entry = usesLedger()
+    ? await (await applicationLedger()).getEvent(id)
+    : history.find((row) => row.id === id);
+  if (!entry) return;
+  try {
+    const correction =
+      entry.state.episode !== undefined
+        ? { episode: Math.max(0, entry.state.episode + delta) }
+        : entry.state.chapter !== undefined
+          ? { chapter: Math.max(0, entry.state.chapter + delta) }
+          : null;
+    if (correction && !(await correctHistoryEntry(id, correction))) {
+      toggleNote = 'This occurrence cannot be edited while delivery is unresolved.';
     }
-    return { ...sessions, [key]: { ...latest, episode: next.episode, chapter: next.chapter } };
-  });
-  const match =
-    usesLedger() && next.occurrenceId
-      ? await (await applicationLedger()).getEvent(next.occurrenceId)
-      : history.find((entry) => entry.id === next.occurrenceId);
-  if (match) {
-    await correctHistoryEntry(
-      match.id,
-      next.episode !== undefined
-        ? { season: next.season, episode: next.episode }
-        : { chapter: next.chapter },
-    );
+  } catch {
+    toggleNote = 'Unable to edit this occurrence.';
   }
   await refresh();
+}
+
+async function blockFutureTitle(title: string) {
+  try {
+    await blockTitle(title);
+    toggleNote = 'Future title matches blocked. Manage the blocklist in Preferences.';
+  } catch {
+    toggleNote = 'Unable to block this title.';
+  }
 }
 
 async function syncNow() {
@@ -176,7 +198,7 @@ async function syncNow() {
   syncNote = null;
   try {
     await browser.runtime.sendMessage({ type: 'sync-now' });
-    syncNote = 'Queue drained.';
+    syncNote = 'Sync requested. Delivery status is shown below.';
   } catch {
     syncNote = 'Background worker was asleep; it will retry on the next alarm.';
   } finally {
@@ -200,7 +222,9 @@ async function syncNow() {
   onToggle={setTracked}
   onSync={syncNow}
   onCancel={cancelScrobble}
-  onStep={stepSession}
+  onReviewTitle={reviewCurrentTitle}
+  onBlockTitle={blockFutureTitle}
+  onStep={session?.scrobbled ? stepSession : undefined}
   onOpenOptions={(tab) => {
     if (tab) {
       void browser.tabs.create({ url: browser.runtime.getURL(`/options.html#${tab}`) });
@@ -210,5 +234,8 @@ async function syncNow() {
   }}
 >
   <Confirm />
-  <DiagnosticPanel />
+  <details class="card">
+    <summary>Troubleshoot tracking</summary>
+    <DiagnosticPanel />
+  </details>
 </PopupView>

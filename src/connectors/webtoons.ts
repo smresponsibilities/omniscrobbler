@@ -16,16 +16,12 @@ export const webtoons: Connector = {
   matches: ['*://*.webtoons.com/*'],
   read() {
     const doc = document as unknown as DocumentLike;
-    const state = readReadingState(
+    return readWebtoonsState(
       doc,
       location.href,
       Date.now(),
       scrollDepth(document as unknown as ScrollingDocumentLike),
     );
-    if (!state) return null;
-    state.connectorId = 'webtoons';
-    state.kind = 'manga';
-    return state;
   },
 };
 
@@ -36,8 +32,27 @@ export function readWebtoonsState(
   now: number,
   scroll = 0,
 ): MediaState | null {
+  // Retain the broad origin claim so generic reading cannot capture listings or error pages.
+  let page: URL;
+  try {
+    page = new URL(url);
+  } catch {
+    return null;
+  }
+  if (!/\/viewer\/?$/.test(page.pathname)) return null;
+  if (!doc.querySelector('#_imageList img[data-url], #_imageList img[src]')) return null;
+
   const state = readReadingState(doc, url, now, scroll);
   if (!state) return null;
+  const episode = page.searchParams.get('episode_no');
+  const slug = page.pathname.split('/').filter(Boolean).at(-2) ?? '';
+  const chapter = episode ?? /(?:^|-)ep-(\d+)$/.exec(slug)?.[1];
+  // A series slug can contain numbers unrelated to the episode.
+  delete state.chapter;
+  if (chapter && /^\d+$/.test(chapter)) {
+    const number = Number(chapter);
+    if (Number.isSafeInteger(number) && number > 0) state.chapter = number;
+  }
   state.connectorId = 'webtoons';
   state.kind = 'manga';
   return state;

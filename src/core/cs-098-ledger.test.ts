@@ -21,9 +21,11 @@ vi.mock('wxt/browser', async () => ({
 
 import { browser } from 'wxt/browser';
 import { exportStore, importStore } from './backup';
-import { deleteHistoryEntry } from './history';
+import { deleteHistoryEntry, requestStartReview } from './history';
 import { cancelEvent, drain, enqueue, queuedEvents } from './queue';
 import { trackHeartbeat } from './tracker';
+import { mapPendingUnit } from './confirmation';
+import { resumePendingCaptures } from './messages';
 import { get, onLocalChange } from './storage';
 
 const NAME = 'omniscrobbler-ledger';
@@ -252,10 +254,248 @@ describe('CS-098 ledger behavioral contract', () => {
       trackHeartbeat({ ...b.state, progress: 0.2 }, 22),
     ]);
     expect((await queuedEvents()).map((row) => row.id)).toEqual([b.id]);
-    expect(await rows('events')).toHaveLength(2);
+    expect(await rows('events')).toHaveLength(4);
     expect(await rows('sessions')).toHaveLength(2);
     expect(await rows('queue')).toEqual([
       expect.objectContaining({ eventId: b.id, backendId: 'trakt' }),
+    ]);
+  });
+
+  it.each([
+    ['movie', 'youtube', 'https://www.youtube.com/watch?v=fixture'],
+    ['movie', 'netflix', 'https://www.netflix.com/watch/1'],
+    ['show', 'netflix', 'https://www.netflix.com/watch/2'],
+    ['anime', 'crunchyroll', 'https://www.crunchyroll.com/watch/ABC'],
+    ['manga', 'mangadex', 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc'],
+    ['manga', 'webtoons', 'https://www.webtoons.com/en/x/viewer?title_no=1&episode_no=1'],
+    ['novel', 'royal-road', 'https://www.royalroad.com/fiction/1/x/chapter/1'],
+  ] as const)(
+    'records %s on %s at start and promotes the same occurrence only after consumption',
+    async (kind, connectorId, url) => {
+      const reading = kind === 'manga' || kind === 'novel';
+      const state = {
+        ...event('Start fixture').state,
+        kind,
+        connectorId,
+        url,
+        progress: 0,
+        duration: reading ? undefined : 100,
+        ...(reading ? { chapter: 1 } : {}),
+      };
+      const started = await trackHeartbeat(state, 33);
+      expect(started?.startedOnly).toBe(true);
+      expect(await queuedEvents()).toEqual([]);
+      expect(
+        await enqueue({ ...started!, status: 'queued', destinationIds: ['trakt'] }),
+      ).toBeUndefined();
+      let completed;
+      const samples = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
+      for (const [index, progress] of samples.entries()) {
+        const captured = await trackHeartbeat(
+          { ...state, capturedAt: NOW + (index + 1) * 10_000, progress },
+          33,
+        );
+        if (captured) completed = captured;
+      }
+      expect(completed?.id).toBe(started?.id);
+      expect(await rows('events')).toEqual([
+        expect.objectContaining({ id: started?.id, startedOnly: false, resolutionPending: true }),
+      ]);
+      expect(await queuedEvents()).toEqual([]);
+    },
+  );
+
+  it('preserves a user review title through checkpoints and completion without changing raw evidence', async () => {
+    const state = { ...event('Captured title').state, duration: 100, progress: 0 };
+    const started = await trackHeartbeat(state, 33);
+    expect(await requestStartReview(started!.id, 'Correct title')).toBe(true);
+    for (let index = 1; index <= 9; index++) {
+      await trackHeartbeat(
+        { ...state, capturedAt: NOW + index * 10_000, progress: index / 10 },
+        33,
+      );
+    }
+    expect(await rows('events')).toEqual([
+      expect.objectContaining({
+        id: started?.id,
+        reviewTitle: 'Correct title',
+        startedOnly: false,
+        resolutionPending: true,
+        state: expect.objectContaining({ rawTitle: 'Captured title' }),
+      }),
+    ]);
+    expect(await requestStartReview(started!.id, 'Too late')).toBe(false);
+    const scrobble = vi.fn(async () => {});
+    const search = vi.fn(async () => []);
+    const backend: Backend = {
+      id: 'trakt',
+      supports: ['movie'],
+      isConnected: async () => true,
+      connect: async () => {},
+      disconnect: async () => {},
+      search,
+      scrobble,
+    };
+    await resumePendingCaptures({ candidates: [backend] });
+    expect(await rows('events')).toEqual([
+      expect.objectContaining({
+        id: started?.id,
+        reviewTitle: 'Correct title',
+        status: 'needs-confirmation',
+        resolutionPending: false,
+      }),
+    ]);
+    expect(await queuedEvents()).toEqual([]);
+    expect(search).not.toHaveBeenCalled();
+    expect(scrobble).not.toHaveBeenCalled();
+  });
+
+  it('checkpoints the latest position without announcing or completing another capture', async () => {
+    const state = {
+      ...event('Resume fixture').state,
+      duration: 100,
+      progress: 0,
+      position: 0,
+    };
+    const started = await trackHeartbeat(state, 33);
+    expect(started?.startedOnly).toBe(true);
+    expect(
+      await trackHeartbeat({ ...state, capturedAt: NOW + 20_000, progress: 0.2, position: 20 }, 33),
+    ).toBeNull();
+    expect(
+      await trackHeartbeat(
+        { ...state, capturedAt: NOW + 21_000, progress: 0.1, position: 10, paused: true },
+        33,
+      ),
+    ).toBeNull();
+    expect(await rows('events')).toEqual([
+      expect.objectContaining({
+        id: started?.id,
+        createdAt: NOW,
+        startedOnly: true,
+        state: expect.objectContaining({ progress: 0.1, position: 10, paused: true }),
+      }),
+    ]);
+    expect(await queuedEvents()).toEqual([]);
+  });
+
+  it.each([8, 19, 45])(
+    'records a known %s-second video locally without delivery',
+    async (duration) => {
+      const state = {
+        ...event('Short video').state,
+        connectorId: 'youtube',
+        url: 'https://www.youtube.com/watch?v=short123',
+        duration,
+        progress: 0,
+      };
+      const started = await trackHeartbeat(state, 33);
+      expect(started?.startedOnly).toBe(true);
+      expect(
+        await trackHeartbeat({ ...state, progress: 1, capturedAt: NOW + duration * 1000 }, 33),
+      ).toBeNull();
+      expect(await rows('events')).toEqual([
+        expect.objectContaining({ id: started?.id, startedOnly: true }),
+      ]);
+      expect(await queuedEvents()).toEqual([]);
+    },
+  );
+
+  it('records a recognized live stream once without completing it', async () => {
+    const state = {
+      ...event('Live broadcast').state,
+      connectorId: 'youtube',
+      url: 'https://www.youtube.com/live/live123',
+      duration: undefined,
+      live: true,
+      progress: 0,
+      position: 0,
+    };
+    const started = await trackHeartbeat(state, 33);
+    expect(started?.startedOnly).toBe(true);
+    expect(
+      await trackHeartbeat({ ...state, position: 20, capturedAt: NOW + 20_000 }, 33),
+    ).toBeNull();
+    expect(await rows('events')).toEqual([
+      expect.objectContaining({ id: started?.id, startedOnly: true }),
+    ]);
+    expect(await queuedEvents()).toEqual([]);
+  });
+
+  it('ignores a short interruption of an already recognized long YouTube video', async () => {
+    const state = {
+      ...event('Main video').state,
+      connectorId: 'youtube',
+      url: 'https://www.youtube.com/watch?v=main123',
+      duration: 100,
+      progress: 0,
+    };
+    const started = await trackHeartbeat(state, 33);
+    expect(
+      await trackHeartbeat({ ...state, duration: 8, rawTitle: 'Ad', capturedAt: NOW + 1000 }, 33),
+    ).toBeNull();
+    expect(await rows('events')).toEqual([expect.objectContaining({ id: started?.id, state })]);
+  });
+
+  it('does not create a start or replace the active ID when a short ad interrupts playback', async () => {
+    const state = { ...event('Main feature').state, duration: 100, progress: 0 };
+    const started = await trackHeartbeat(state, 33);
+    expect(started?.startedOnly).toBe(true);
+    expect(
+      await trackHeartbeat(
+        { ...state, rawTitle: 'Advertisement', duration: 8, capturedAt: NOW + 1000 },
+        33,
+      ),
+    ).toBeNull();
+    expect(await rows('events')).toEqual([
+      expect.objectContaining({ id: started?.id, startedOnly: true, state }),
+    ]);
+    expect(await rows('sessions')).toEqual([
+      expect.objectContaining({ occurrenceId: started?.id, rawTitle: state.rawTitle }),
+    ]);
+  });
+
+  it('maps a pending split-season episode without changing the captured unit or dispatching', async () => {
+    const row = event('mapped', { status: 'needs-confirmation' });
+    row.state = { ...row.state, kind: 'anime', episode: 24 };
+    await (
+      await import('./ledger/runtime')
+    )
+      .applicationLedger()
+      .then((ledger) => ledger.importHistory([row]));
+    const ledger = await (await import('./ledger/runtime')).applicationLedger();
+    await ledger.mutate(row.id, (prior) =>
+      prior.event ? { ...prior, event: { ...prior.event, status: 'needs-confirmation' } } : null,
+    );
+    expect(await mapPendingUnit(row.id, { episode: 12 })).toBe(true);
+    expect(await mapPendingUnit(row.id, { episode: 13 })).toBe(true);
+    expect(await mapPendingUnit(row.id, { episode: 1.5 })).toBe(false);
+    expect(await mapPendingUnit(row.id, { chapter: 4 })).toBe(false);
+    expect(await ledger.getEvent(row.id)).toMatchObject({
+      capturedUnit: { episode: 24 },
+      state: { episode: 13 },
+      status: 'needs-confirmation',
+    });
+    expect(await queuedEvents()).toEqual([]);
+  });
+
+  it('cancels an incomplete occurrence without sending or resurrecting it', async () => {
+    const state = { ...event('Cancelled start').state, duration: 100, progress: 0 };
+    const started = await trackHeartbeat(state, 33);
+    expect(started?.startedOnly).toBe(true);
+    expect(await cancelEvent(started!.id)).toBe(true);
+    for (const [index, progress] of [0.1, 0.2, 0.5, 0.8, 1].entries()) {
+      expect(
+        await trackHeartbeat({ ...state, capturedAt: NOW + (index + 1) * 10_000, progress }, 33),
+      ).toBeNull();
+    }
+    expect(await queuedEvents()).toEqual([]);
+    expect(await rows('events')).toEqual([
+      expect.objectContaining({
+        id: started?.id,
+        status: 'failed',
+        lastError: 'Cancelled by user',
+      }),
     ]);
   });
 

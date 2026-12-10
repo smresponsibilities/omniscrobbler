@@ -1,4 +1,5 @@
 import type { ScrobbleEvent, TrackerSession } from '../../types';
+import { matchesHistory, type HistoryFilters } from '../history-filters';
 import { LedgerDatabase, readRequest, scan } from './database';
 import { triageAuditRange, triageMetadataRange } from '../triage/records';
 import {
@@ -365,6 +366,7 @@ export class Ledger {
     return this.mutate(event.id, (prior) => {
       if (
         !prior.event ||
+        prior.event.startedOnly ||
         cancelled(prior.event) ||
         prior.event.status === 'sent' ||
         prior.jobs.length ||
@@ -388,6 +390,7 @@ export class Ledger {
         status: 'queued',
         resolutionPending: false,
         destinationIds: [...new Set(event.destinationIds)],
+        ...(event.destinationUnits ? { destinationUnits: event.destinationUnits } : {}),
         undoUntil: event.undoUntil,
         nextAttemptAt: Math.max(now, event.undoUntil ?? 0),
       };
@@ -605,7 +608,7 @@ export class Ledger {
           undoUntil: undefined,
           nextAttemptAt: undefined,
         },
-        sessions: prior.sessions.map((row) => ({ ...row, scrobbled: true })),
+        sessions: prior.sessions.map((row) => ({ ...row, scrobbled: true, cancelled: true })),
       };
     });
   }
@@ -796,11 +799,12 @@ export class Ledger {
     });
   }
 
-  /** Capture and the session transition share one commit, including forward-chapter completion. */
+  /** Capture, local resume checkpoint and session transition share one commit. */
   async changeSessions(
     transition: (current: Record<string, TrackerSession>) => {
       sessions: Record<string, TrackerSession>;
       event?: ScrobbleEvent;
+      checkpoint?: ScrobbleEvent;
     } | null,
   ): Promise<boolean> {
     const revision = await this.db.transact<number | null>(
@@ -833,14 +837,52 @@ export class Ledger {
               });
             };
             if (!next.event) {
-              commit();
+              const checkpoint = next.checkpoint;
+              if (!checkpoint) {
+                commit();
+                return;
+              }
+              readRequest(tx, events.get(checkpoint.id), (existing: ScrobbleEvent | undefined) => {
+                if (
+                  existing?.startedOnly &&
+                  existing.status === 'pending' &&
+                  !existing.resolutionPending &&
+                  checkpoint.state.capturedAt >= existing.state.capturedAt &&
+                  (checkpoint.state.paused !== existing.state.paused ||
+                    checkpoint.state.capturedAt - existing.state.capturedAt >= 15_000)
+                ) {
+                  events.put({ ...existing, state: checkpoint.state });
+                }
+                commit();
+              });
               return;
             }
             const event = next.event;
-            if (!validEvent(event) || event.status !== 'pending' || !event.resolutionPending)
+            if (
+              !validEvent(event) ||
+              event.status !== 'pending' ||
+              (event.startedOnly ? event.resolutionPending : !event.resolutionPending)
+            ) {
               throw new Error('Invalid capture');
-            readRequest(tx, events.get(event.id), (existing) => {
+            }
+            readRequest(tx, events.get(event.id), (existing: ScrobbleEvent | undefined) => {
               if (existing) {
+                if (
+                  !event.startedOnly &&
+                  existing.startedOnly &&
+                  existing.status === 'pending' &&
+                  !existing.resolutionPending &&
+                  Object.keys(existing.delivered).length === 0
+                ) {
+                  events.put({
+                    ...event,
+                    createdAt: existing.createdAt,
+                    startedOnly: false,
+                    ...(existing.reviewTitle ? { reviewTitle: existing.reviewTitle } : {}),
+                  });
+                  commit();
+                  return;
+                }
                 finish(null);
                 return;
               }
@@ -992,7 +1034,7 @@ export class Ledger {
   historyPage(
     limit = 100,
     before?: Cursor,
-    filters: { query?: string; since?: number; until?: number } = {},
+    filters: HistoryFilters = {},
   ): Promise<ScrobbleEvent[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
       return Promise.reject(new RangeError('History page size must be 1–1000'));
@@ -1007,7 +1049,6 @@ export class Ledger {
       }
       const useBefore = before && indexedDB.cmp(before, upper) < 0;
       const range = IDBKeyRange.bound(lower, useBefore ? before : upper, false, !!useBefore);
-      const needle = filters.query?.trim().toLowerCase();
       const rows: ScrobbleEvent[] = [];
       const req = index.openCursor(range, 'prev');
       readRequest(tx, req, (cursor) => {
@@ -1016,7 +1057,7 @@ export class Ledger {
           return;
         }
         const row = cursor.value as ScrobbleEvent;
-        if (!needle || row.state.rawTitle.toLowerCase().includes(needle)) rows.push(row);
+        if (matchesHistory(row, filters)) rows.push(row);
         if (rows.length === limit) finish(rows);
         else cursor.continue();
       });

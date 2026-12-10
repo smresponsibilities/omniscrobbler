@@ -230,7 +230,8 @@ const UNREACHABLE = ['mangastream'];
  * Listing them keeps the accounting above honest; a new file is either a connector that must be
  * selectable or an entry here saying why it is not.
  */
-const SUPPORT = ['cms-globals'];
+// youtube-music is called by the YouTube connector for the reserved music origin.
+const SUPPORT = ['cms-globals', 'youtube-music'];
 
 /** A page whose only signal is its own metadata: schema.org `Book` JSON-LD, or `og:type=books.book`. */
 function bookPage(): DocumentLike {
@@ -414,6 +415,22 @@ describe('DEF-024 registry trust boundary', () => {
     registry.pop();
     expect(pickConnector('https://example.com/watch', doc({}), registry)).toBeNull();
     expect(pickConnector('https://unrelated.test/watch', doc({}), registry)).toBeNull();
+  });
+
+  it('routes generic manga and webtoon readers to manga rather than novels', () => {
+    const page = doc({ paragraphs: 5, images: 8 });
+    expect(pickConnector('https://mangapill.com/chapters/123', page)?.kind).toBe('manga');
+    expect(pickConnector('https://tapas.io/episode/123', page)?.kind).toBe('manga');
+  });
+
+  it('does not mistake a known video site landing page for a novel', () => {
+    expect(pickConnector('https://vimeo.com/', doc({ paragraphs: 5 }))).toBeNull();
+    expect(pickConnector('https://www.goodreads.com/', doc({ paragraphs: 5 }))).toBeNull();
+  });
+
+  it('preserves anime classification for generic playback on an anime catalog site', () => {
+    const page = doc({ videos: [videoEl()] });
+    expect(pickConnector('https://www.hidive.com/watch/1', page)?.kind).toBe('anime');
   });
 
   it('routes a readable web novel page to a reading connector, not a movie identity', () => {

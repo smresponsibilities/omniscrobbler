@@ -5,7 +5,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseHTML } from 'linkedom';
-import { parseChapter, readReadingState, scrollDepth, type DocumentLike } from './generic-reading';
+import {
+  hasReaderContent,
+  parseChapter,
+  readerViewportProgress,
+  readReadingState,
+  scrollDepth,
+  type DocumentLike,
+} from './generic-reading';
 
 function loadFixture(name: string): {
   doc: DocumentLike;
@@ -160,6 +167,13 @@ describe('DEF-025 reading metadata boundary', () => {
     },
   );
 
+  it('does not mistake a numeric book ID or an unnumbered special for a chapter', () => {
+    const { doc } = loadFixture('paginated-reader.html');
+    expect(
+      readReadingState(doc, 'https://reader.example/book/999/chapter/special', 1000, 1)?.chapter,
+    ).toBeUndefined();
+  });
+
   it('does not infer a chapter number from an opaque document UUID', () => {
     const { doc } = loadFixture('paginated-reader.html');
     const result = readReadingState(
@@ -170,5 +184,58 @@ describe('DEF-025 reading metadata boundary', () => {
     );
     expect(result).not.toBeNull();
     expect(result?.chapter).toBeUndefined();
+  });
+});
+
+describe('generic reader evidence', () => {
+  it('does not turn a listing or error page into a reading session', () => {
+    const { doc } = loadFixture('text-novel.html');
+    expect(hasReaderContent(doc, 'https://reader.example/books')).toBe(false);
+    const { document } = parseHTML(
+      '<html><head><title>Error</title></head><body>Not found</body></html>',
+    );
+    expect(
+      hasReaderContent(document as unknown as DocumentLike, 'https://reader.example/chapter/1'),
+    ).toBe(false);
+  });
+
+  it('recognizes explicit chapter content on a reader route', () => {
+    const { doc } = loadFixture('text-novel.html');
+    expect(hasReaderContent(doc, 'https://reader.example/chapter/89')).toBe(true);
+    expect(hasReaderContent(doc, 'https://reader.example/chapter/89', true)).toBe(false);
+  });
+});
+
+describe('reader viewport progress', () => {
+  it('ignores a reader below the fold and a reader already above the viewport', () => {
+    expect(readerViewportProgress({ top: 900, bottom: 1900, height: 1000 }, 800)).toEqual({
+      visible: false,
+      progress: 0,
+    });
+    expect(readerViewportProgress({ top: -1000, bottom: 0, height: 1000 }, 800)).toEqual({
+      visible: false,
+      progress: 0,
+    });
+  });
+
+  it('measures actual reader geometry instead of surrounding page height', () => {
+    expect(readerViewportProgress({ top: -100, bottom: 900, height: 1000 }, 400)).toEqual({
+      visible: true,
+      progress: 0.5,
+    });
+    expect(readerViewportProgress({ top: 0, bottom: 400, height: 400 }, 800)).toEqual({
+      visible: true,
+      progress: 1,
+    });
+  });
+
+  it('uses the scrollable reader container rather than treating its viewport as complete', () => {
+    expect(
+      readerViewportProgress({ top: 0, bottom: 400, height: 400 }, 800, {
+        scrollTop: 200,
+        clientHeight: 400,
+        scrollHeight: 1200,
+      }),
+    ).toEqual({ visible: true, progress: 0.5 });
   });
 });

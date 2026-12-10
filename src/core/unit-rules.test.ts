@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import type { ScrobbleEvent } from '../types';
+import {
+  applyUnitRule,
+  freezeDestinationUnits,
+  projectDestinationUnit,
+  validUnitRule,
+  type UnitRule,
+} from './unit-rules';
+
+const event: ScrobbleEvent = {
+  id: 'fixture',
+  state: {
+    connectorId: 'fixture',
+    kind: 'show',
+    rawTitle: 'Series',
+    url: 'https://example.com/watch/42',
+    episode: 42,
+    progress: 1,
+    paused: false,
+    capturedAt: 1000,
+  },
+  status: 'pending',
+  attempts: 0,
+  delivered: {},
+  createdAt: 1000,
+};
+const rule: UnitRule = {
+  hostname: 'example.com',
+  title: 'Series',
+  kind: 'show',
+  first: 40,
+  last: 52,
+  targetFirst: 1,
+  targetSeason: 3,
+  createdAt: 500,
+};
+
+describe('explicit episode mapping', () => {
+  it('converts a range and retains the observed unit without modifying the source', () => {
+    const mapped = applyUnitRule(event, [rule]);
+    expect(mapped.state).toMatchObject({ episode: 3, season: 3 });
+    expect(mapped.capturedUnit?.episode).toBe(42);
+    expect(event.state.episode).toBe(42);
+    expect(applyUnitRule(mapped, [rule])).toBe(mapped);
+  });
+
+  it('fails closed on conflicting rules, wrong sources, titles or source seasons', () => {
+    expect(applyUnitRule(event, [rule, { ...rule, targetFirst: 5 }])).toBe(event);
+    expect(applyUnitRule(event, [{ ...rule, hostname: 'other.com' }])).toBe(event);
+    expect(applyUnitRule(event, [{ ...rule, title: 'Another' }])).toBe(event);
+    expect(applyUnitRule(event, [{ ...rule, sourceSeason: 2 }])).toBe(event);
+  });
+
+  it('never remaps started, manually corrected or older records', () => {
+    expect(applyUnitRule(event, [{ ...rule, createdAt: 1001 }])).toBe(event);
+    const started = { ...event, startedOnly: true };
+    expect(applyUnitRule(started, [rule])).toBe(started);
+    const corrected = { ...event, corrected: true };
+    expect(applyUnitRule(corrected, [rule])).toBe(corrected);
+  });
+
+  it('rejects invalid ranges and season-less series targets', () => {
+    expect(validUnitRule(rule)).toBe(true);
+    expect(validUnitRule({ ...rule, last: 1 })).toBe(false);
+    expect(validUnitRule({ ...rule, targetSeason: undefined })).toBe(false);
+    expect(validUnitRule({ ...rule, targetFirst: -1 })).toBe(false);
+  });
+});
+
+describe('destination-specific frozen episode mapping', () => {
+  const resolved = {
+    ...event,
+    destinationIds: ['trakt', 'simkl'],
+    resolved: {
+      kind: 'show' as const,
+      title: 'Series',
+      ids: { trakt: 123, simkl: 456 },
+      confidence: 1,
+      source: 'user' as const,
+    },
+  };
+  const trakt: UnitRule = { ...rule, destination: 'trakt', providerId: '123' };
+  const simkl: UnitRule = { ...rule, destination: 'simkl', providerId: '456', targetFirst: 10 };
+  it('preserves raw evidence and freezes different numbering for separate providers', () => {
+    const frozen = {
+      ...resolved,
+      destinationUnits: freezeDestinationUnits(resolved, [trakt, simkl]),
+    };
+    expect(projectDestinationUnit(frozen, 'trakt').state).toMatchObject({ episode: 3, season: 3 });
+    expect(projectDestinationUnit(frozen, 'simkl').state).toMatchObject({ episode: 12, season: 3 });
+    expect(projectDestinationUnit(frozen, 'webhook').state.episode).toBe(42);
+    expect(projectDestinationUnit(frozen, 'webhook').destinationUnits).toBeUndefined();
+    expect(frozen.state.episode).toBe(42);
+    expect(applyUnitRule(resolved, [trakt])).toBe(resolved);
+  });
+  it('rejects a conflicting identity or overlapping destination rules', () => {
+    expect(() => freezeDestinationUnits(resolved, [{ ...trakt, providerId: '999' }])).toThrow();
+    expect(() => freezeDestinationUnits(resolved, [trakt, { ...trakt, targetFirst: 2 }])).toThrow();
+    expect(freezeDestinationUnits({ ...resolved, corrected: true }, [trakt])).toBeUndefined();
+    const frozen = { ...resolved, destinationUnits: freezeDestinationUnits(resolved, [trakt]) };
+    expect(() =>
+      projectDestinationUnit(
+        { ...frozen, resolved: { ...resolved.resolved, ids: { trakt: 999 } } },
+        'trakt',
+      ),
+    ).toThrow();
+  });
+});

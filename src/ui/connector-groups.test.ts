@@ -67,6 +67,11 @@ describe('groupConnectors', () => {
 });
 
 describe('connectorLabel', () => {
+  it('uses the actual catalog brand instead of a generic adapter label', () => {
+    expect(connectorLabel('generic-video', 'https://vimeo.com/123')).toBe('Vimeo');
+    expect(connectorLabel('generic-video', 'https://vimeo.com.invalid/123')).toBe('Generic Video');
+  });
+
   it('prettifies hyphenated connector ids', () => {
     expect(connectorLabel('pluto-tv')).toBe('Pluto TV');
     expect(connectorLabel('amazon-prime')).toBe('Amazon Prime');

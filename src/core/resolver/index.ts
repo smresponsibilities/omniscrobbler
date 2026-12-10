@@ -1,5 +1,6 @@
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../ledger/runtime';
 import { get, update } from '../storage';
+import { sourceMediaKey } from '../media-identity';
 import { capHistory } from '../history';
 import { isCancelledEvent, withQueueState } from '../queue';
 import { hasDataConsent } from '../data-consent';
@@ -85,8 +86,12 @@ export async function resolveEvent(
   const scoped = (await get(decisionKey('alias', state))) as ResolvedMedia | undefined;
   const legacy = (await get(`alias:${normalizedTitle(state.rawTitle)}`)) as
     ResolvedMedia | undefined;
-  const alias = scoped ?? legacy;
-  const userChoice = alias?.kind === state.kind ? alias : undefined;
+  const alias = scoped ?? (sourceMediaKey(state) ? undefined : legacy);
+  const userChoice =
+    alias?.kind === state.kind &&
+    (state.year === undefined || alias.year === undefined || alias.year === state.year)
+      ? alias
+      : undefined;
   const ledger = usesLedger() ? await applicationLedger() : undefined;
   const graph = ledger
     ? createResolver({
@@ -100,7 +105,7 @@ export async function resolveEvent(
   const query = cleanTitle(state.rawTitle, await effectiveRules(), state.kind);
   const local = await graph?.resolve(lookupFor(state, query));
   const ambiguous = !userChoice && local?.status === 'ambiguous';
-  if (local?.status === 'hit') {
+  if (local?.status === 'hit' && (local.source === 'pin' || !sourceMediaKey(state))) {
     return {
       resolved: local.source === 'pin' ? local.media : (userChoice ?? local.media),
       needsConfirmation: false,
@@ -125,6 +130,7 @@ export async function resolveEvent(
 
   const results: ResolvedMedia[] = [];
   let searched = false;
+  let searchAmbiguous = false;
   for (const backend of connected) {
     if (resolved && hasUsableId(backend, resolved)) continue;
     if (!(await hasDataConsent('tracker'))) continue;
@@ -149,6 +155,19 @@ export async function resolveEvent(
       ({ media, score }) => score >= CONFIDENCE_BAR && (!resolved || agree(resolved, media)),
     );
     if (!match) continue;
+    if (
+      !resolved &&
+      ranked.some(
+        (other) =>
+          other !== match &&
+          other.score >= CONFIDENCE_BAR &&
+          match.score - other.score < 0.08 &&
+          !agree(match.media, other.media),
+      )
+    ) {
+      searchAmbiguous = true;
+      continue;
+    }
     if (!resolved) {
       resolved = { ...match.media, confidence: match.score };
     } else {
@@ -160,7 +179,7 @@ export async function resolveEvent(
       };
     }
   }
-  if (resolved) {
+  if (resolved && !searchAmbiguous) {
     if (!userChoice) {
       await writeCache(state, resolved);
       if (graph && Object.keys(resolved.ids).length) {
@@ -170,7 +189,8 @@ export async function resolveEvent(
     return { resolved, needsConfirmation: false };
   }
   if (!searched && !ambiguous) return { needsConfirmation: false };
-  const suggestion = ambiguous ? undefined : await (deps.rank ?? rankCandidate)(query, results);
+  const suggestion =
+    ambiguous || searchAmbiguous ? undefined : await (deps.rank ?? rankCandidate)(query, results);
   let marked = false;
   if (ledger) {
     marked = await ledger.mutate(event.id, (prior) => {

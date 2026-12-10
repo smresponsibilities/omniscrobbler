@@ -1,3 +1,4 @@
+import { sourceMediaKey } from '../core/media-identity';
 import { browser } from 'wxt/browser';
 import { pickConnector, type DocumentLike } from '../connectors';
 import { pageGlobals } from '../connectors/cms-globals';
@@ -5,8 +6,31 @@ import { getExtraction } from '../core/extractors/provenance';
 import { originPattern } from '../core/site-toggle';
 import { markLastRead } from '../core/last-read';
 import { createPageToast } from '../core/page-toast';
+import { createPageAccessGate } from '../core/page-access-gate';
+import { notificationModeFromSettings, type NotificationMode } from '../core/notification-mode';
+import { LEARNING_KEY, selectedLearningVideos, learningVideoKey } from '../core/learning-selection';
+import { musicOrigin } from '../core/music-observation';
+import {
+  CUSTOM_VIDEO_KEY,
+  customRules,
+  matchingCustomRule,
+  readCustomVideo,
+  readCustomReader,
+  customConnectorId,
+  customMediaKind,
+  isLongformConnector,
+  readCustomLongform,
+  type CustomVideoRule,
+} from '../core/custom-video';
 import { coverPalette } from '../ui/cover-tint';
+import { coverStamp } from '../ui/format';
 import type { Connector, MediaState, ScrobbleEvent } from '../types';
+
+function musicOptIn(value: unknown): boolean {
+  return (
+    !!value && typeof value === 'object' && 'musicCapture' in value && value.musicCapture === true
+  );
+}
 
 const TICK_MS = 10_000;
 const HIDE_LIMIT_MS = 5 * 60_000;
@@ -54,6 +78,7 @@ export function createDynamicConnector(pick: () => Connector | null): Connector 
 export function startHeartbeats(deps: HeartbeatDeps): () => void {
   let stopped = false;
   let hiddenAt: number | null = null;
+  let activeVideo = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   let scrollTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -76,7 +101,7 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
     if (deps.isHidden()) {
       if (hiddenAt === null) {
         hiddenAt = Date.now();
-      } else if (Date.now() - hiddenAt > HIDE_LIMIT_MS) {
+      } else if (!activeVideo && Date.now() - hiddenAt > HIDE_LIMIT_MS) {
         suspendPolling();
         return;
       }
@@ -90,6 +115,13 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
       reportError(error);
       return;
     }
+    activeVideo =
+      state !== null &&
+      state.kind !== 'novel' &&
+      state.kind !== 'manga' &&
+      !state.paused &&
+      (state.live === true ||
+        (typeof state.duration === 'number' && Number.isFinite(state.duration)));
     if (state !== null) {
       const reading = state.kind === 'novel' || state.kind === 'manga';
       deps.send(reading && deps.isHidden() ? { ...state, paused: true } : state);
@@ -100,7 +132,6 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
   const unsubscribeVisibility = deps.onVisibilityChange(() => {
     if (stopped) return;
     if (timer === undefined) {
-      if (deps.isHidden()) return;
       hiddenAt = null;
       timer = setInterval(tick, TICK_MS);
     }
@@ -132,15 +163,18 @@ export function startHeartbeats(deps: HeartbeatDeps): () => void {
 }
 
 function mediaItemKey(state: MediaState): string {
-  return [
-    state.connectorId,
-    state.url,
-    state.kind,
-    state.rawTitle.trim().toLowerCase(),
-    state.season ?? '',
-    state.episode ?? '',
-    state.chapter ?? '',
-  ].join(':');
+  return (
+    sourceMediaKey(state) ??
+    [
+      state.connectorId,
+      state.url,
+      state.kind,
+      state.rawTitle.trim().toLowerCase(),
+      state.season ?? '',
+      state.episode ?? '',
+      state.chapter ?? '',
+    ].join(':')
+  );
 }
 
 export function formatToastDetail(state: MediaState): string {
@@ -159,6 +193,7 @@ export function positionLabel(state: MediaState): string | null {
   if (state.season !== undefined && state.episode !== undefined) {
     return `S${state.season}E${state.episode}`;
   }
+  if (state.episode !== undefined) return `Ep ${state.episode}`;
   if (state.chapter !== undefined) {
     return `Ch ${state.chapter}`;
   }
@@ -167,14 +202,12 @@ export function positionLabel(state: MediaState): string | null {
 
 /** Serif stamp on the toast cover plate: "Ep 12", "Ch 4", "Film". */
 export function posterTextFor(state: MediaState): string {
-  if (state.episode !== undefined) return `Ep ${state.episode}`;
-  if (state.chapter !== undefined) return `Ch ${state.chapter}`;
-  return 'Film';
+  return coverStamp(state);
 }
 
 export default defineContentScript({
   registration: 'runtime',
-  main() {
+  async main() {
     const hostGlobals = globalThis as Record<string, unknown>;
     if (hostGlobals[CONTENT_GUARD_KEY]) return;
     hostGlobals[CONTENT_GUARD_KEY] = true;
@@ -183,10 +216,80 @@ export default defineContentScript({
     const cancelledKeys = new Set<string>();
     const dismissedKeys = new Set<string>();
     const shownTrackingKeys = new Set<string>();
+    const shownStartedIds = new Set<string>();
     const shownScrobblingIds = new Set<string>();
     const activeEventByKey = new Map<string, string>();
 
+    const access = createPageAccessGate();
+    let intentChanged = false;
+    let notificationMode: NotificationMode = 'all';
+    let settingsChanged = false;
+    let musicEnabled = false;
+    let customChanged = false;
+    let custom: CustomVideoRule[] = [];
+    let customInvalid = false;
+    function readCustomSettings(raw: unknown) {
+      try {
+        custom = customRules(raw);
+        customInvalid = false;
+      } catch {
+        custom = [];
+        customInvalid = true;
+      }
+    }
+    let learningChanged = false;
+    let learningVideos = new Set<string>();
+    const onSettingsChanged: Parameters<typeof browser.storage.onChanged.addListener>[0] = (
+      changes,
+      area,
+    ) => {
+      if (area !== 'local') return;
+      if (changes.trackedSiteIntent) {
+        intentChanged = true;
+        if (access.update(changes.trackedSiteIntent.newValue, location.href)) {
+          if (!access.allowed) {
+            toast.hide();
+            shownTrackingKeys.clear();
+          } else {
+            document.dispatchEvent(new Event('visibilitychange'));
+          }
+        }
+      }
+      if (changes.settings) {
+        settingsChanged = true;
+        notificationMode = notificationModeFromSettings(changes.settings.newValue);
+        musicEnabled = musicOptIn(changes.settings.newValue);
+      }
+      if (changes[CUSTOM_VIDEO_KEY]) {
+        customChanged = true;
+        readCustomSettings(changes[CUSTOM_VIDEO_KEY].newValue);
+      }
+      if (changes[LEARNING_KEY]) {
+        learningChanged = true;
+        learningVideos = selectedLearningVideos(changes[LEARNING_KEY].newValue);
+      }
+    };
+    browser.storage.onChanged.addListener(onSettingsChanged);
+    try {
+      const stored = await browser.storage.local.get([
+        'settings',
+        LEARNING_KEY,
+        CUSTOM_VIDEO_KEY,
+        'trackedSiteIntent',
+      ]);
+      if (!intentChanged) access.update(stored.trackedSiteIntent, location.href);
+      if (!settingsChanged) {
+        notificationMode = notificationModeFromSettings(stored.settings);
+        musicEnabled = musicOptIn(stored.settings);
+      }
+      if (!customChanged) readCustomSettings(stored[CUSTOM_VIDEO_KEY]);
+      if (!learningChanged) learningVideos = selectedLearningVideos(stored[LEARNING_KEY]);
+    } catch {
+      // A failed preference read must never disable capture or its completion undo notice.
+    }
+
     let replayRequested = false;
+    let replayGeneration = 0;
     const onReplayClick = (event: MouseEvent) => {
       if (event.isTrusted && event.target instanceof HTMLVideoElement && event.target.ended) {
         replayRequested = true;
@@ -202,6 +305,22 @@ export default defineContentScript({
         generation++;
         toast.hide();
       }
+      if (!access.allowed) return null;
+      if (musicOrigin(location.href) && !musicEnabled) return null;
+      if (customInvalid) return null;
+      const rule = matchingCustomRule(location.href, custom);
+      if (rule)
+        return {
+          id: customConnectorId(rule),
+          kind: customMediaKind(rule),
+          matches: [],
+          read: () =>
+            isLongformConnector(customConnectorId(rule))
+              ? readCustomLongform(document, location.href, rule, Date.now())
+              : customConnectorId(rule) === 'custom-reader'
+                ? readCustomReader(document, location.href, rule, Date.now())
+                : readCustomVideo(document, location.href, rule, Date.now()),
+        };
       return pickConnector(
         location.href,
         document as unknown as DocumentLike,
@@ -213,17 +332,28 @@ export default defineContentScript({
       connector,
       immediate: true,
       send: (state) => {
-        const key = mediaItemKey(state);
-        const readGeneration = generation;
         const explicitReplay = replayRequested && !state.paused && state.progress <= 0.1;
+        if (explicitReplay) {
+          replayGeneration++;
+          generation++;
+        }
         if (explicitReplay || state.progress > 0.1) replayRequested = false;
-        if (cancelledKeys.has(key)) return;
+        const key = JSON.stringify([mediaItemKey(state), replayGeneration]);
+        const readGeneration = generation;
+        const accessEpoch = access.epoch;
+        if (!access.allowed || cancelledKeys.has(key)) return;
 
         const onCancel = (): boolean | Promise<boolean> => {
+          if (disposed || !access.accepts(accessEpoch)) return false;
           const id = activeEventByKey.get(key);
           if (!id) {
-            cancelledKeys.add(key);
-            return true;
+            return browser.runtime.sendMessage({ type: 'cancel-tracking', state }).then(
+              (accepted) => {
+                if (accepted === true) cancelledKeys.add(key);
+                return accepted === true;
+              },
+              () => false,
+            );
           }
           return browser.runtime.sendMessage({ type: 'cancel-scrobble', id }).then(
             (accepted) => {
@@ -241,7 +371,7 @@ export default defineContentScript({
           cardTop: palette.cardTop,
           cardBot: palette.cardBot,
         };
-        const toastOpts = (mode: 'tracking' | 'scrobbling', title: string) => ({
+        const toastOpts = (mode: 'tracking' | 'started' | 'scrobbling', title: string) => ({
           mode,
           title,
           detail: positionLabel(state) ?? undefined,
@@ -250,9 +380,15 @@ export default defineContentScript({
           onCancel,
         });
 
+        const learningVideo = learningVideos.has(learningVideoKey(state.url) ?? '');
+        const musicVideo =
+          state.connectorId === 'youtube-music' || isLongformConnector(state.connectorId);
+        if (learningVideo || musicVideo) toast.hide();
         if (
+          !learningVideo &&
+          !musicVideo &&
+          notificationMode === 'all' &&
           !state.paused &&
-          state.progress > 0 &&
           !shownTrackingKeys.has(key) &&
           !dismissedKeys.has(key)
         ) {
@@ -274,6 +410,7 @@ export default defineContentScript({
             ...(explicitReplay ? { explicitReplay: true } : {}),
           })
           .then((res) => {
+            if (disposed || !access.accepts(accessEpoch)) return;
             if (!Array.isArray(res) || res.length === 0) return;
             const event = res.find(
               (item): item is ScrobbleEvent =>
@@ -292,6 +429,55 @@ export default defineContentScript({
               return;
             }
             if (disposed || readGeneration !== generation || route !== location.href) return;
+            if (learningVideos.has(learningVideoKey(state.url) ?? '')) return;
+            if (event.startedOnly) {
+              if (
+                notificationMode === 'all' &&
+                !dismissedKeys.has(key) &&
+                !shownStartedIds.has(event.id)
+              ) {
+                shownStartedIds.add(event.id);
+                toast.show({
+                  ...toastOpts('started', event.state.rawTitle),
+                  eventId: event.id,
+                  onDismiss: () => dismissedKeys.add(key),
+                  onBlockTitle: async () => {
+                    if (
+                      disposed ||
+                      !access.accepts(accessEpoch) ||
+                      readGeneration !== generation ||
+                      route !== location.href
+                    ) {
+                      return false;
+                    }
+                    return (
+                      (await browser.runtime.sendMessage({
+                        type: 'block-start-title',
+                        id: event.id,
+                      })) === true
+                    );
+                  },
+                  onReviewTitle: async (title) => {
+                    if (
+                      disposed ||
+                      !access.accepts(accessEpoch) ||
+                      readGeneration !== generation ||
+                      route !== location.href
+                    ) {
+                      return false;
+                    }
+                    return (
+                      (await browser.runtime.sendMessage({
+                        type: 'review-start-title',
+                        id: event.id,
+                        title,
+                      })) === true
+                    );
+                  },
+                });
+              }
+              return;
+            }
             if (!shownScrobblingIds.has(event.id)) {
               shownScrobblingIds.add(event.id);
               toast.show({
@@ -316,6 +502,12 @@ export default defineContentScript({
         window.addEventListener('hashchange', handler);
         document.addEventListener('yt-navigate-finish', handler);
         document.addEventListener('playing', handler, true);
+        document.addEventListener('pause', handler, true);
+        document.addEventListener('ended', handler, true);
+        document.addEventListener('seeking', handler, true);
+        document.addEventListener('seeked', handler, true);
+        document.addEventListener('waiting', handler, true);
+        document.addEventListener('stalled', handler, true);
         document.addEventListener('loadedmetadata', handler, true);
         return () => {
           document.removeEventListener('visibilitychange', handler);
@@ -323,22 +515,70 @@ export default defineContentScript({
           window.removeEventListener('hashchange', handler);
           document.removeEventListener('yt-navigate-finish', handler);
           document.removeEventListener('playing', handler, true);
+          document.removeEventListener('pause', handler, true);
+          document.removeEventListener('ended', handler, true);
+          document.removeEventListener('seeking', handler, true);
+          document.removeEventListener('seeked', handler, true);
+          document.removeEventListener('waiting', handler, true);
+          document.removeEventListener('stalled', handler, true);
           document.removeEventListener('loadedmetadata', handler, true);
         };
       },
+    });
+    // Nuxt may replace a verification shell or hydrate reader images between timer ticks.
+    // Observe only this dedicated reader host, coalesce mutations, and wake on a change
+    // of route/readiness rather than on every page mutation.
+    let readerWake: ReturnType<typeof setTimeout> | undefined;
+    let readerSignature = '';
+    const observer =
+      location.origin === 'https://mangadex.org'
+        ? new MutationObserver(() => {
+            if (readerWake !== undefined) return;
+            readerWake = setTimeout(() => {
+              readerWake = undefined;
+              const ready =
+                location.pathname.startsWith('/chapter/') &&
+                !!document.querySelector('.md--reader-header .reader--header-manga') &&
+                !!document.querySelector('.md--reader-header .reader--meta.chapter') &&
+                !!document.querySelector('.md--reader-pages .md--page img[src]');
+              const signature = JSON.stringify([location.pathname, ready]);
+              if (signature === readerSignature) return;
+              readerSignature = signature;
+              document.dispatchEvent(new Event('visibilitychange'));
+            }, SCROLL_COALESCE_MS);
+          })
+        : undefined;
+    observer?.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['src', 'class'],
     });
     const teardown = () => {
       if (disposed) return;
       disposed = true;
       generation++;
       stop();
+      observer?.disconnect();
+      if (readerWake !== undefined) clearTimeout(readerWake);
       document.removeEventListener('click', onReplayClick, true);
+      browser.storage.onChanged.removeListener(onSettingsChanged);
       toast.hide();
-      window.removeEventListener('pagehide', teardown);
-      window.removeEventListener('unload', teardown);
+      window.removeEventListener('pageshow', resumeCachedPage);
+      window.removeEventListener('pagehide', onPageHide);
       delete hostGlobals[CONTENT_GUARD_KEY];
     };
-    window.addEventListener('pagehide', teardown);
-    window.addEventListener('unload', teardown);
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        toast.hide();
+        return;
+      }
+      teardown();
+    };
+    const resumeCachedPage = (event: PageTransitionEvent) => {
+      if (event.persisted) document.dispatchEvent(new Event('visibilitychange'));
+    };
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', resumeCachedPage);
   },
 });

@@ -15,6 +15,7 @@ export default defineConfig({
     name: 'OmniScrobbler',
     // description and version are inherited from package.json so there is one source of truth.
     permissions: ['storage', 'alarms', 'scripting', 'identity', 'activeTab'],
+    optional_permissions: ['notifications'],
     optional_host_permissions: ['*://*/*'],
     content_security_policy: { extension_pages: "script-src 'self'; object-src 'self'" },
     browser_specific_settings: {

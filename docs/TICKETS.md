@@ -1,5 +1,8 @@
 # Tickets — OmniScrobbler
 
+**Current execution ledger (2026-12-09):** [Plan reconciliation and remaining work](PLAN_RECONCILIATION.md)
+separates merged foundation, PR #44 implementations, remaining engineering, and manual release gates.
+
 The executable backlog. One ticket per agent session. Check the box in the same commit that
 implements it. Anything discovered out of scope is appended at the bottom as a new `CS-xxx`
 entry — never fixed inline.

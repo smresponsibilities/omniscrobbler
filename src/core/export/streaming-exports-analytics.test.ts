@@ -373,7 +373,7 @@ describe('CS-101 portable UTF-8 exports', () => {
     expect(JSON.parse((await exported('json')).text())).toMatchObject({ occurrences: [] });
     const csv = await exported('csv');
     expect(csv.text()).toBe(
-      'id,created_at,kind,title,url,creator,season,episode,chapter,volume,progress,deliveries\r\n',
+      'id,created_at,kind,title,url,creator,season,episode,chapter,volume,progress,started_only,deliveries\r\n',
     );
     expect(csv.manifest.occurrenceCount).toBe(0);
   });
@@ -494,6 +494,37 @@ describe('CS-101 single-pass exact analytics', () => {
     expect(result.totalOccurrences).toBe(4);
     expect(result.activeOccurrences).toBe(1);
     expect(result.daily.at(-1)?.count).toBe(1);
+  });
+
+  it('exports a started record without counting it as completed activity', async () => {
+    const row = occurrence('started');
+    row.status = 'pending';
+    row.startedOnly = true;
+    row.state.progress = 0;
+    await seed([row]);
+    expect(JSON.parse((await exported('json')).text()).occurrences[0]).toMatchObject({
+      id: row.id,
+      startedOnly: true,
+      progress: 0,
+    });
+    expect((await analytics({ topLimit: 2 })).activeOccurrences).toBe(0);
+  });
+
+  it('ranks explicitly corrected titles without overwriting captured evidence', async () => {
+    const row = occurrence('a', 'movie', NOW, 'Captured title');
+    row.corrected = true;
+    row.resolved = {
+      kind: 'movie',
+      title: 'Corrected title',
+      ids: {},
+      confidence: 1,
+      source: 'user',
+    };
+    await seed([row]);
+    expect((await analytics({ topLimit: 2 })).topTitles).toEqual([
+      { title: 'Corrected title', count: 1 },
+    ]);
+    expect((await ledger.getEvent('a'))?.state.rawTitle).toBe('Captured title');
   });
 
   it('ranks titles deterministically with exact counts', async () => {

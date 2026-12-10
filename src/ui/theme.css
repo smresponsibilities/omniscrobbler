@@ -43,8 +43,34 @@
     'IBM Plex Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #f4f1ed;
+  --surface: #fbf9f6;
+  --surface-2: #ebe6df;
+  --border: rgba(28, 22, 24, 0.12);
+  --text: #1c1719;
+  --muted: #685b60;
+  --pill-bg: #362127;
+  --pill-ink: #faf5f6;
+  --accent: #7b3545;
+  --accent-soft: rgba(123, 53, 69, 0.1);
+  --accent-text: #faf5f6;
+  --ok: #137a54;
+  --ok-soft: rgba(19, 122, 84, 0.1);
+  --warn: #9a5d08;
+  --warn-soft: rgba(154, 93, 8, 0.12);
+  --danger: #be1e3a;
+  --danger-soft: rgba(190, 30, 58, 0.1);
+
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+
+  --shadow: 0 1px 2px rgba(28, 22, 24, 0.06), 0 18px 40px -16px rgba(28, 22, 24, 0.18);
+}
+
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme='dark']) {
     color-scheme: light;
 
     --bg: #f4f1ed;
@@ -321,4 +347,13 @@ label.field {
   text-align: center;
   color: var(--muted);
   font-size: 0.82rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

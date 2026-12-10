@@ -62,13 +62,24 @@ describe('readAo3State fixture', () => {
   it('omits the author rather than guessing when there is no byline', () => {
     const doc: DocumentLike = {
       title: 'Untitled Work',
-      querySelector: () => null,
+      querySelector: (selector) =>
+        selector === '#chapters .userstuff, #chapters.userstuff'
+          ? { getAttribute: () => null }
+          : null,
       querySelectorAll: () => [],
     };
     const state = readAo3State(doc, WORK_URL, 0, 0.4);
     expect(state?.rawTitle).toBe('Untitled Work');
     expect(state?.creator).toBeUndefined();
     expect(state?.chapter).toBeUndefined();
+  });
+
+  it('rejects listings and reader-shaped URLs without actual chapter content', () => {
+    expect(
+      readAo3State(loadFixture('ao3-work.html'), 'https://archiveofourown.org/works', 0, 1),
+    ).toBeNull();
+    const { document } = parseHTML('<title>Login | Archive of Our Own</title>');
+    expect(readAo3State(document as unknown as DocumentLike, WORK_URL, 0, 1)).toBeNull();
   });
 
   it('returns null when the page has no title at all', () => {

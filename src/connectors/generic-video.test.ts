@@ -50,6 +50,21 @@ function playing(
 }
 
 describe('generic-video fixtures', () => {
+  it('does not report buffering, seeking or ended playback as active', () => {
+    const { doc, videos } = loadFixture('bare-video.html');
+    const video = videos[0]!;
+    playing(video, { duration: 120, currentTime: 0 });
+    video.readyState = 2;
+    expect(readVideoState(doc, '', 0)?.paused).toBe(true);
+    video.readyState = 3;
+    expect(readVideoState(doc, '', 0)?.paused).toBe(false);
+    video.seeking = true;
+    expect(readVideoState(doc, '', 0)?.paused).toBe(true);
+    video.seeking = false;
+    video.ended = true;
+    expect(readVideoState(doc, '', 0)?.paused).toBe(true);
+  });
+
   it('reads a JSON-LD episode page: title, kind, season and episode', () => {
     const { doc, videos } = loadFixture('episode-jsonld.html');
     playing(videos[0], { duration: 2400, currentTime: 600 });
@@ -131,6 +146,20 @@ describe('generic-video fixtures', () => {
       currentTime: 20,
       rect: { width: 1920, height: 1080 },
     });
+    expect(readVideoState(doc, '', 0)?.position).toBe(20);
+  });
+
+  it('prefers active playback over an equally large paused player, not a tiny preview', () => {
+    const { doc, videos } = loadFixture('two-videos.html');
+    playing(videos[0], { duration: 1800, currentTime: 10, rect: { width: 1280, height: 720 } });
+    playing(videos[1], {
+      duration: 1800,
+      currentTime: 20,
+      paused: true,
+      rect: { width: 1280, height: 720 },
+    });
+    expect(readVideoState(doc, '', 0)?.position).toBe(10);
+    playing(videos[0], { duration: 1800, currentTime: 10, rect: { width: 320, height: 180 } });
     expect(readVideoState(doc, '', 0)?.position).toBe(20);
   });
 
@@ -231,6 +260,14 @@ describe('readStreamingVideoState', () => {
     expect(
       readStreamingVideoState('netflix', 'movie', doc, 'https://www.netflix.com/title/123', 500),
     ).toBeNull();
+  });
+
+  it('does not classify an anime episode as a regular TV series', () => {
+    const { doc, videos } = loadFixture('netflix-episode.html');
+    playing(videos[0], { duration: 2400, currentTime: 1200, paused: false });
+    expect(
+      readStreamingVideoState('crunchyroll', 'anime', doc, 'https://crunchyroll.com/watch/1', 500),
+    ).toMatchObject({ kind: 'anime', season: 3, episode: 12 });
   });
 
   it('keeps site default kind like anime when JSON-LD type is VideoObject', () => {
