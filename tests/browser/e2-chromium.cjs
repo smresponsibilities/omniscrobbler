@@ -368,12 +368,9 @@ async function encryptedSyncJourney(fixture) {
       const status = page
         .locator('section')
         .filter({ hasText: 'Encrypted history sync (preview)' })
-        .getByRole('status');
-      await status
-        .filter({ hasText: /Encrypted history synchronized|Sync did not complete/ })
-        .waitFor({
-          timeout: 60000,
-        });
+        .locator('[role="status"], [role="alert"]')
+        .filter({ hasText: /Encrypted history synchronized|Sync did not complete/ });
+      await status.waitFor({ timeout: 60000 });
       assert.match(
         await status.textContent(),
         success ? /Encrypted history synchronized/ : /Sync did not complete/,

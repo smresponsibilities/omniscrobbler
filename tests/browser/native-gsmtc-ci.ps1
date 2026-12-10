@@ -62,6 +62,9 @@ try {
         '-NoProfile','-NonInteractive','-File',('"' + $recorder + '"'),
         '-App',('"' + $app + '"'),'-Output',('"' + $output + '"'),'-Minutes','2','-AllowCapture'
     ) -RedirectStandardOutput (Join-Path $dir 'recorder.log') -RedirectStandardError (Join-Path $dir 'recorder-error.log') -PassThru
+    # Retain the native process handle before the child exits; otherwise .NET may
+    # no longer be able to retrieve its exit code from a Start-Process wrapper.
+    $null=$capture.Handle
     Start-Sleep -Seconds 12
     Publish-Fixture 'Paused' 15
     Start-Sleep -Seconds 12
@@ -88,7 +91,11 @@ try {
     }
     if (-not $recovered) { throw 'Same GSMTC source did not reappear.' }
     if (-not $capture.WaitForExit(120000)) { throw 'Recorder exceeded deadline.' }
-    if ($capture.ExitCode -ne 0) { throw "Recorder failed: $($capture.ExitCode)" }
+    $capture.WaitForExit()
+    $exitCode=$capture.ExitCode
+    if ($null -eq $exitCode -or $exitCode -ne 0) {
+        throw "Recorder exit unavailable or unsuccessful: $exitCode"
+    }
     $rows=@(Get-Content -Encoding UTF8 $output | ForEach-Object { $_ | ConvertFrom-Json })
     if ($rows.Count -lt 10 -or $rows.Count -gt 25) { throw 'Unexpected observation count.' }
     $prior=0
@@ -116,6 +123,12 @@ try {
         throw 'Missing recorder recovery evidence.'
     }
     Write-Host "PASS native WinRT publisher / GSMTC recorder: $($rows.Count) observations and reconnect."
+} catch {
+    foreach ($log in @('recorder.log','recorder-error.log')) {
+        $logPath=Join-Path $dir $log
+        if (Test-Path $logPath) { Get-Content $logPath -Tail 40 | Write-Host }
+    }
+    throw
 } finally {
     if ($capture -and -not $capture.HasExited) { $capture.Kill(); $capture.WaitForExit() }
     if ($player) { $player.Dispose() }

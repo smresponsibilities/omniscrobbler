@@ -109,7 +109,6 @@ body {
   font-family: var(--font);
   font-size: 0.875rem;
   line-height: 1.45;
-  overflow-wrap: anywhere;
 }
 
 h1,
@@ -397,7 +396,11 @@ label.field {
   }
 }
 
-@media (max-width: 400px) {
+@media (max-width: 340px) {
+  body {
+    overflow-wrap: anywhere;
+  }
+
   .split {
     flex-wrap: wrap;
   }

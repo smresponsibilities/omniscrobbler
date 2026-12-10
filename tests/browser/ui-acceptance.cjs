@@ -978,6 +978,7 @@ async function runUi(app, verifyServedBuild) {
       await section.getByRole('button', { name: 'Import listens locally' }).click();
       await section.getByText('1 imported listens', { exact: true }).waitFor();
       await page.reload();
+      await section.getByText('1 imported listens', { exact: true }).waitFor();
       await input.setInputFiles(file);
       await section.getByText('1 valid unique · 0 new · 1 repeated · 0 skipped').waitFor();
       assert(await section.getByRole('button', { name: 'Import listens locally' }).isDisabled());
@@ -1022,14 +1023,16 @@ async function runUi(app, verifyServedBuild) {
       await auth.fill('Bearer fixture');
       await endpoint.fill('https://second.invalid/object');
       assert.equal(await auth.inputValue(), '');
-      await panel.getByLabel('Storage', { exact: true }).selectOption('s3');
+      await panel.getByRole('combobox').selectOption('s3');
       await panel.getByLabel('Access key ID').fill('fixture-access');
       await panel.getByLabel('Secret access key').fill('fixture-secret');
-      await panel.getByLabel('Storage', { exact: true }).selectOption('webdav');
-      await panel.getByLabel('Storage', { exact: true }).selectOption('s3');
+      await panel.getByRole('combobox').selectOption('webdav');
+      await panel.getByRole('combobox').selectOption('s3');
       assert.equal(await panel.getByLabel('Access key ID').inputValue(), '');
       assert.equal(await panel.getByLabel('Secret access key').inputValue(), '');
-      assert(await panel.getByRole('button', { name: 'Synchronize encrypted history' }).isDisabled());
+      assert(
+        await panel.getByRole('button', { name: 'Synchronize encrypted history' }).isDisabled(),
+      );
       await screen('encrypted-credential-boundary', true);
     });
     await check('music-unauthorized-actions', async () => {
@@ -1048,7 +1051,9 @@ async function runUi(app, verifyServedBuild) {
     await check('playlist-clear-secret', async () => {
       await go(...tabs[3]);
       const panel = await disclosure(/^Live YouTube playlist discovery$/);
-      await panel.getByLabel('Public playlist URL').fill('https://www.youtube.com/playlist?list=fixture');
+      await panel
+        .getByLabel('Public playlist URL')
+        .fill('https://www.youtube.com/playlist?list=fixture');
       const key = panel.getByLabel('YouTube API key');
       await key.fill('synthetic-key');
       await panel.getByRole('button', { name: 'Clear preview' }).click();
@@ -1067,7 +1072,10 @@ async function runUi(app, verifyServedBuild) {
         buffer: Buffer.from('{invalid'),
       });
       await journal.getByRole('status').waitFor();
-      assert.equal(await journal.getByRole('button', { name: 'Restore previewed journal' }).count(), 0);
+      assert.equal(
+        await journal.getByRole('button', { name: 'Restore previewed journal' }).count(),
+        0,
+      );
       const game = await disclosure(/^Native Playnite session import · Windows pilot$/);
       await game.getByLabel('Playnite session JSONL').setInputFiles({
         name: 'invalid.jsonl',

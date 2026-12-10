@@ -176,6 +176,8 @@ onMount(() => {
 @media (forced-colors: active) {
   .rail a.active {
     border: 2px solid Highlight;
+    color: LinkText;
+    background: Canvas;
     font-weight: 700;
   }
 }

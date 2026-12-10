@@ -684,7 +684,6 @@ li {
 
 .repo-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
@@ -705,8 +704,9 @@ li {
   }
 }
 
-@media (max-width: 400px) {
+@media (max-width: 340px) {
   li,
+  .repo-actions,
   .group-head {
     flex-wrap: wrap;
   }
