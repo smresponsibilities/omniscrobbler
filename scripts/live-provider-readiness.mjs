@@ -47,6 +47,28 @@ export async function probe(name, env, send = fetch) {
   }
 }
 
+/** Negative control: a deliberately invalid token must not disclose an authenticated viewer. */
+export async function anilistDenied(send = fetch) {
+  const name = 'anilist-invalid-token';
+  try {
+    const response = await send('https://graphql.anilist.co', {
+      ...providers.anilist.request({ CI_ANILIST_ACCESS_TOKEN: 'invalid-ci-negative-control' }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+    });
+    if (response.status === 401 || response.status === 403) return { name, status: 'PASS' };
+    if (!response.ok) return { name, status: 'FAIL', httpStatus: response.status };
+    const body = await response.json();
+    return {
+      name,
+      status:
+        body?.errors?.length && body?.data?.Viewer == null ? 'PASS' : 'FAIL',
+    };
+  } catch {
+    return { name, status: 'FAIL' };
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const selection = process.argv[2];
   if (!['trakt', 'anilist', 'both'].includes(selection)) throw new Error('Invalid selection');
@@ -55,5 +77,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const result = await probe(name, process.env);
     console.log(JSON.stringify(result));
     if (result.status !== 'PASS') process.exitCode = 1;
+    if (name === 'anilist' && result.status === 'PASS') {
+      const denied = await anilistDenied();
+      console.log(JSON.stringify(denied));
+      if (denied.status !== 'PASS') process.exitCode = 1;
+    }
   }
 }

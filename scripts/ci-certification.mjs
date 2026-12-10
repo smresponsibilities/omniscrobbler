@@ -61,10 +61,10 @@ export function verdict(sha, runs, jobsByRun) {
         return true;
       return (nativeSteps[job] ?? []).some(
         (step) =>
-          !row.steps?.some(
+          row.steps?.filter(
             (item) =>
               item.name === step && item.status === 'completed' && item.conclusion === 'success',
-          ),
+          ).length !== 1 || row.steps.filter((item) => item.name === step).length !== 1,
       );
     });
     return missing.length
@@ -124,7 +124,22 @@ export async function collect(sha, repository, token, send = fetch) {
       throw new Error('Incomplete job listing');
     jobsByRun[key] = data.jobs;
   }
-  return verdict(sha, runs, jobsByRun);
+  // A rerun may have started while attempt-specific evidence was being collected.
+  const latest = await get('/actions/runs?event=push&branch=master&per_page=100&head_sha=' + sha);
+  if (!Array.isArray(latest.workflow_runs) || latest.total_count > latest.workflow_runs.length)
+    throw new Error('Incomplete workflow listing');
+  const snapshot = (rows) =>
+    JSON.stringify(
+      verdict(sha, rows, {}).checks.map(({ name, runId, attempt, status }) => ({
+        name,
+        runId,
+        attempt,
+        status,
+      })),
+    );
+  if (snapshot(runs) !== snapshot(latest.workflow_runs))
+    throw new Error('Workflow evidence changed during collection; collect a new snapshot');
+  return verdict(sha, latest.workflow_runs, jobsByRun);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -155,5 +170,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   ].join('\n');
   console.log(summary);
   if (GITHUB_STEP_SUMMARY) appendFileSync(GITHUB_STEP_SUMMARY, summary + '\n');
-  if (report.status === 'FAIL') process.exitCode = 1;
+  if (report.status === 'FAIL' || (process.argv.includes('--require-pass') && report.status !== 'PASS'))
+    process.exitCode = 1;
 }

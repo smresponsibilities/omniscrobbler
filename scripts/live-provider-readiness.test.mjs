@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { probe } from './live-provider-readiness.mjs';
+import { anilistDenied, probe } from './live-provider-readiness.mjs';
 
 const env = {
   CI_TRAKT_CLIENT_ID: 'fixture-id',
@@ -65,4 +65,24 @@ test('malformed, GraphQL errors and thrown failures never pass or expose content
     { name: 'trakt', status: 'FAIL' },
   );
   await assert.rejects(probe('__proto__', env), /Unknown provider/);
+});
+
+test('AniList negative control never uses the account token and rejects identity exposure', async () => {
+  for (const status of [401, 403, 429, 500]) {
+    const result = await anilistDenied(async (url, init) => {
+      assert.equal(url, 'https://graphql.anilist.co');
+      assert.equal(init.headers.Authorization, 'Bearer invalid-ci-negative-control');
+      assert.equal(init.redirect, 'error');
+      return new Response('private response', { status });
+    });
+    assert.equal(result.status, status === 401 || status === 403 ? 'PASS' : 'FAIL');
+  }
+  assert.equal(
+    (await anilistDenied(async () => Response.json({ data: { Viewer: { id: 1 } } }))).status,
+    'FAIL',
+  );
+  assert.equal(
+    (await anilistDenied(async () => Response.json({ errors: [{ message: 'denied' }] }))).status,
+    'PASS',
+  );
 });

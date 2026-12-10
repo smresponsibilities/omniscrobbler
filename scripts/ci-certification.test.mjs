@@ -134,3 +134,43 @@ test('API failure and truncated listings fail closed', async () => {
     /Incomplete workflow listing/,
   );
 });
+
+test('duplicate native step evidence is ambiguous even when both rows pass', () => {
+  const { runs, jobs } = fixture();
+  const row = jobs['6:1'][0];
+  row.steps.push(structuredClone(row.steps[0]));
+  assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
+});
+
+test('collector rejects evidence that changes during job collection', async () => {
+  const { runs, jobs } = fixture();
+  let listings = 0;
+  await assert.rejects(
+    collect(sha, 'owner/repo', 'fixture-token', async (url) => {
+      if (url.includes('/actions/runs?')) {
+        const current = structuredClone(runs);
+        if (++listings === 2) {
+          current[0].run_attempt = 2;
+          current[0].status = 'in_progress';
+        }
+        return Response.json({ total_count: current.length, workflow_runs: current });
+      }
+      const match = /runs\/(\d+)\/attempts\/(\d+)\/jobs/.exec(url);
+      assert(match);
+      const rows = jobs[match[1] + ':' + match[2]];
+      return Response.json({ total_count: rows.length, jobs: rows });
+    }),
+    /Workflow evidence changed during collection/,
+  );
+});
+
+test('deterministic permutations cannot hide cancelled or skipped workflow evidence', () => {
+  for (let seed = 0; seed < 24; seed++) {
+    const { runs, jobs } = fixture();
+    const index = seed % runs.length;
+    runs[index].conclusion = seed % 2 ? 'cancelled' : 'skipped';
+    const offset = (seed * 7) % runs.length;
+    const reordered = [...runs.slice(offset), ...runs.slice(0, offset)].reverse();
+    assert.equal(verdict(sha, reordered, jobs).status, 'FAIL', 'seed=' + seed);
+  }
+});

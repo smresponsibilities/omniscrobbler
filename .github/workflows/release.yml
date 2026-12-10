@@ -8,7 +8,32 @@ permissions:
   contents: read
 
 jobs:
+  master-evidence:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Require exact tagged master push certification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export CERTIFICATION_SHA="$(git rev-parse HEAD)"
+          node scripts/ci-certification.mjs --require-pass
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: release-master-certification
+          path: certification.json
+          if-no-files-found: error
   certify:
+    needs: master-evidence
     runs-on: ubuntu-latest
     permissions:
       contents: read

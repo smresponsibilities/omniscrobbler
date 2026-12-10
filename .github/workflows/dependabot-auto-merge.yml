@@ -69,16 +69,21 @@ jobs:
           fi
 
           jobs=$(gh api "repos/$REPO/actions/runs/$run_id/attempts/$attempt/jobs?per_page=100")
-          jq -e '
+          if ! jq -e '
+            (.total_count == (.jobs | length)) and (
             [.jobs[] | select(.name == "check" and .conclusion == "success")] |
             length == 1 and (
               .[0].steps | map(select(.conclusion == "success") | .name) |
               . as $passed |
-              ["Run pnpm install --frozen-lockfile", "Run pnpm lint", "Run pnpm check",
+              ["Run pnpm install --frozen-lockfile", "Lint committed source", "Run pnpm check",
                "Run pnpm test", "Run pnpm build", "Run pnpm build:firefox"] |
               all(. as $step | $passed | index($step) != null)
             )
-          ' <<< "$jobs" >/dev/null
+            )
+          ' <<< "$jobs" >/dev/null; then
+            echo 'Required exact-attempt CI job or step evidence missing; refusing merge.'
+            exit 1
+          fi
 
           # Only dependency manifests and existing CI/release action version updates.
           files=$(gh api --paginate --slurp "repos/$REPO/pulls/$number/files?per_page=100")
