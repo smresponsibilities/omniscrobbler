@@ -425,7 +425,9 @@ async function main() {
     await initial.getByText('No scrobbles yet.').waitFor({ timeout });
     // The empty History view can render before asynchronous ledger migration completes.
     await until('initial ledger migration committed', async () =>
-      (await snapshot(initial)).meta.some((row) => row.key === 'migrationVersion' && row.value === 1),
+      (await snapshot(initial)).meta.some(
+        (row) => row.key === 'migrationVersion' && row.value === 1,
+      ),
     );
     assert.equal(
       await initial.evaluate((p) => chrome.permissions.contains({ origins: [p] }), pattern),
