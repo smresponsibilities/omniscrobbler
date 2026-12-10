@@ -12,6 +12,8 @@ const providers = {
       },
     }),
     valid: (body) => typeof body?.user?.username === 'string' && !!body.user.username,
+    identity: (body) => body.user.username,
+    expected: 'CI_TRAKT_EXPECTED_USERNAME',
   },
   mal: {
     keys: ['CI_MAL_ACCESS_TOKEN'],
@@ -20,6 +22,8 @@ const providers = {
       headers: { Authorization: 'Bearer ' + env.CI_MAL_ACCESS_TOKEN },
     }),
     valid: (body) => Number.isSafeInteger(body?.id) && body.id > 0,
+    identity: (body) => String(body.id),
+    expected: 'CI_MAL_EXPECTED_USER_ID',
   },
   hardcover: {
     keys: ['CI_HARDCOVER_API_TOKEN'],
@@ -38,6 +42,8 @@ const providers = {
       body.data.me.length === 1 &&
       Number.isSafeInteger(body.data.me[0]?.id) &&
       body.data.me[0].id > 0,
+    identity: (body) => String(body.data.me[0].id),
+    expected: 'CI_HARDCOVER_EXPECTED_USER_ID',
   },
   anilist: {
     keys: ['CI_ANILIST_ACCESS_TOKEN'],
@@ -50,7 +56,12 @@ const providers = {
       },
       body: JSON.stringify({ query: 'query { Viewer { id } }' }),
     }),
-    valid: (body) => !body?.errors?.length && Number.isSafeInteger(body?.data?.Viewer?.id),
+    valid: (body) =>
+      !body?.errors?.length &&
+      Number.isSafeInteger(body?.data?.Viewer?.id) &&
+      body.data.Viewer.id > 0,
+    identity: (body) => String(body.data.Viewer.id),
+    expected: 'CI_ANILIST_EXPECTED_USER_ID',
   },
 };
 
@@ -67,7 +78,11 @@ export async function probe(name, env, send = fetch) {
     });
     if (!response.ok) return { name, status: 'FAIL', httpStatus: response.status };
     const body = await response.json();
-    return { name, status: provider.valid(body) ? 'PASS' : 'FAIL' };
+    if (!provider.valid(body)) return { name, status: 'FAIL' };
+    const expected = env[provider.expected]?.trim();
+    if (expected && provider.identity(body) !== expected)
+      return { name, status: 'FAIL', reason: 'account-mismatch' };
+    return expected ? { name, status: 'PASS', identityVerified: true } : { name, status: 'PASS' };
   } catch {
     return { name, status: 'FAIL' };
   }
@@ -96,7 +111,8 @@ export async function anilistDenied(send = fetch) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const selection = process.argv[2];
-  if (!['both', ...Object.keys(providers)].includes(selection)) throw new Error('Invalid selection');
+  if (!['both', ...Object.keys(providers)].includes(selection))
+    throw new Error('Invalid selection');
   const names = selection === 'both' ? ['trakt', 'anilist'] : [selection];
   for (const name of names) {
     const result = await probe(name, process.env);

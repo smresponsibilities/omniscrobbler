@@ -28,9 +28,9 @@ if (target !== 'chrome' && target !== 'firefox') {
 const validation = validatePublishEnv(process.env, target);
 if (!validation.valid) {
   console.warn(
-    `[publish] Skipped: Missing environment variables for ${target}: ${validation.missing.join(', ')}`,
+    `[publish] Blocked: Missing environment variables for ${target}: ${validation.missing.join(', ')}`,
   );
-  process.exit(0);
+  process.exit(1);
 }
 
 const outputDir = join(process.cwd(), '.output');

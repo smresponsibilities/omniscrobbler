@@ -123,3 +123,17 @@ test('MAL and Hardcover use fixed read-only identity requests and redact account
     });
   }
 });
+
+test('account binding rejects a valid token for the wrong identity without leaking identities', async () => {
+  const reply = async () => Response.json({ data: { Viewer: { id: 42 } } });
+  const credentials = { ...env, CI_ANILIST_EXPECTED_USER_ID: '43' };
+  const result = await probe('anilist', credentials, reply);
+  assert.deepEqual(result, { name: 'anilist', status: 'FAIL', reason: 'account-mismatch' });
+  assert(!JSON.stringify(result).includes('43'));
+  credentials.CI_ANILIST_EXPECTED_USER_ID = '42';
+  assert.deepEqual(await probe('anilist', credentials, reply), {
+    name: 'anilist',
+    status: 'PASS',
+    identityVerified: true,
+  });
+});

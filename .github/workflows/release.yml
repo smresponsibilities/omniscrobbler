@@ -100,10 +100,28 @@ jobs:
         with:
           name: certified-release
           path: .output/release-verified/
+      - name: Rehash downloaded release artifacts
+        run: node scripts/release-artifact-gate.mjs .output/release-verified "$(git rev-parse HEAD)"
       - name: Select only certified store archives
         run: |
           cp .output/release-verified/omniscrobbler-chrome.zip .output/
           cp .output/release-verified/omniscrobbler-firefox.zip .output/
+      - name: Require both store credential sets before publication
+        env:
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          AMO_EXTENSION_ID: ${{ secrets.AMO_EXTENSION_ID }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          for key in CHROME_EXTENSION_ID CHROME_CLIENT_ID CHROME_CLIENT_SECRET CHROME_REFRESH_TOKEN AMO_EXTENSION_ID AMO_JWT_ISSUER AMO_JWT_SECRET; do
+            if [[ -z "${!key}" ]]; then
+              echo "Missing release credential: $key"
+              exit 1
+            fi
+          done
       - name: Attach the zips to the GitHub release
         uses: softprops/action-gh-release@v3
         with:

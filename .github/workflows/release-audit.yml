@@ -34,6 +34,8 @@ jobs:
             curl --fail --silent --show-error --location --retry 3 "https://raw.githubusercontent.com/CycloneDX/specification/0bd48c88d1b1877c7a3536252e06893850763190/schema/$schema" -o "$schema_dir/$schema"
           done
           node scripts/validate-sbom-schema.mjs "$schema_dir" .output/release-verified/sbom.cdx.json
+      - name: Rehash certified release artifacts
+        run: node scripts/release-artifact-gate.mjs .output/release-verified "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

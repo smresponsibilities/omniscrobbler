@@ -34,4 +34,8 @@ jobs:
           CI_ANILIST_ACCESS_TOKEN: ${{ secrets.CI_ANILIST_ACCESS_TOKEN }}
           CI_MAL_ACCESS_TOKEN: ${{ secrets.CI_MAL_ACCESS_TOKEN }}
           CI_HARDCOVER_API_TOKEN: ${{ secrets.CI_HARDCOVER_API_TOKEN }}
+          CI_TRAKT_EXPECTED_USERNAME: ${{ secrets.CI_TRAKT_EXPECTED_USERNAME }}
+          CI_ANILIST_EXPECTED_USER_ID: ${{ secrets.CI_ANILIST_EXPECTED_USER_ID }}
+          CI_MAL_EXPECTED_USER_ID: ${{ secrets.CI_MAL_EXPECTED_USER_ID }}
+          CI_HARDCOVER_EXPECTED_USER_ID: ${{ secrets.CI_HARDCOVER_EXPECTED_USER_ID }}
         run: node scripts/live-provider-readiness.mjs "$PROVIDER"
