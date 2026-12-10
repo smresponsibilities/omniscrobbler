@@ -55,6 +55,7 @@ export function verdict(sha, runs, jobsByRun) {
   const checks = required.map(([name, file, jobs]) => {
     const matches = runs.filter(
       (run) =>
+        run.name === name &&
         run.head_sha === sha &&
         run.head_branch === 'master' &&
         run.event === 'push' &&
@@ -71,7 +72,14 @@ export function verdict(sha, runs, jobsByRun) {
       const rows = actual.filter((row) => row.name === job);
       if (rows.length !== 1) return true;
       const row = rows[0];
-      if (row.head_sha !== sha || row.status !== 'completed' || row.conclusion !== 'success')
+      if (
+        row.head_sha !== sha ||
+        row.run_id !== run.id ||
+        row.run_attempt !== run.run_attempt ||
+        row.status !== 'completed' ||
+        row.conclusion !== 'success' ||
+        !Array.isArray(row.steps)
+      )
         return true;
       return (nativeSteps[job] ?? []).some(
         (step) =>
@@ -136,6 +144,7 @@ export function verifyEvidence(name, sha, rows, requireStress = false, attempt =
     requireStress ||
     attempt > 1 ||
     names.some((name) => rows.some((row) => row.name === name + suffix));
+  const ids = new Set();
   return names.map((name) => {
     const artifact = bound ? name + suffix : name;
     const matches = rows.filter((row) => row.name === artifact);
@@ -144,11 +153,14 @@ export function verifyEvidence(name, sha, rows, requireStress = false, attempt =
       matches.length !== 1 ||
       row.expired !== false ||
       !Number.isSafeInteger(row.id) ||
+      row.id <= 0 ||
+      ids.has(row.id) ||
       !Number.isSafeInteger(row.size_in_bytes) ||
       row.size_in_bytes <= 0 ||
       !/^sha256:[a-f0-9]{64}$/.test(row.digest)
     )
       throw new Error('Missing or invalid certification artifact: ' + artifact);
+    ids.add(row.id);
     return { name: artifact, id: row.id, digest: row.digest, bytes: row.size_in_bytes };
   });
 }

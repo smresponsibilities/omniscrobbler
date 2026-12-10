@@ -41,6 +41,8 @@ const fixture = () => {
       names.map((name) => ({
         name,
         head_sha: sha,
+        run_id: index + 1,
+        run_attempt: 1,
         status: 'completed',
         conclusion: 'success',
         steps: structuredClone(steps),
@@ -67,6 +69,7 @@ test('missing workflows, unfinished runs and absent job evidence are not green',
 
 test('same-name PR, manual dispatch and different SHA never count', () => {
   for (const override of [
+    { name: 'wrong workflow' },
     { event: 'pull_request' },
     { event: 'workflow_dispatch' },
     { head_sha: 'b'.repeat(40) },
@@ -96,6 +99,9 @@ test('missing, skipped, duplicate, wrong-SHA or failed required jobs never certi
     (rows) => (rows[0].conclusion = 'skipped'),
     (rows) => rows.push(rows[0]),
     (rows) => (rows[0].head_sha = 'b'.repeat(40)),
+    (rows) => (rows[0].run_id = 99),
+    (rows) => (rows[0].run_attempt = 2),
+    (rows) => (rows[0].steps = null),
     (rows) => (rows[0].conclusion = 'failure'),
   ]) {
     const { runs, jobs } = fixture();
@@ -150,7 +156,11 @@ test('API failure and truncated listings fail closed', async () => {
 test('duplicate native step evidence is ambiguous even when both rows pass', () => {
   const { runs, jobs } = fixture();
   const row = jobs['6:1'][0];
-  row.steps.push(structuredClone(row.steps[0]));
+  const step = row.steps.find(
+    (item) => item.name === 'Real Linux media capture and Journal import',
+  );
+  assert(step);
+  row.steps.push(structuredClone(step));
   assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
 });
 
@@ -200,6 +210,8 @@ test('required artifacts must be unique, unexpired, nonempty and digest-bound', 
   for (const change of [
     (items) => items.pop(),
     (items) => items.push(items[0]),
+    (items) => (items[1].id = items[0].id),
+    (items) => (items[0].id = 0),
     (items) => (items[0].expired = true),
     (items) => (items[0].size_in_bytes = 0),
     (items) => (items[0].digest = 'unknown'),
