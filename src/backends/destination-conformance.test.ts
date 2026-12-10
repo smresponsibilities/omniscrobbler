@@ -28,8 +28,9 @@ vi.mock('../core/data-consent', async (importOriginal) => ({
 }));
 
 import { registry } from './index';
-import { drain, enqueue } from '../core/queue';
-import { applicationLedger } from '../core/ledger/runtime';
+import { executeDestination } from './sdk-executor';
+import { drain, enqueue, HttpError } from '../core/queue';
+import { applicationLedger, applicationLedgerDatabase } from '../core/ledger/runtime';
 
 function destination(backend: Backend): CapabilityDestination {
   const candidate = backend as Partial<CapabilityDestination>;
@@ -281,7 +282,171 @@ describe('CS-099 auth and form boundaries', () => {
   });
 });
 
+describe('SDK credential reauthorization', () => {
+  it('uses the current credentials at both read and mutation boundaries', async () => {
+    const { adapter, preflight } = fixture();
+    preflight.mockImplementation(async (_event, context) => {
+      await context.read(URL);
+    });
+    const old = { accountId: ACCOUNT_A, endpoint: URL, headers: { Authorization: 'Bearer old' } };
+    const current = { ...old, headers: { Authorization: 'Bearer current' } };
+    const outcome = await executeDestination(adapter, event(adapter), old, async () => current);
+    expect(outcome).toEqual({ outcome: 'ok' });
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(calls).toHaveLength(2);
+    for (const [, init] of calls) {
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer current');
+    }
+  });
+});
+
+describe('SDK mutation outcome fencing', () => {
+  const account = { accountId: ACCOUNT_A, endpoint: URL, headers: {} };
+
+  it('honors a direct 429 and records the provider backoff before returning retry', async () => {
+    const { adapter } = fixture();
+    const defer = vi.fn(async (_header: string) => {});
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response('', { status: 429, headers: { 'Retry-After': '120' } }),
+    );
+    const outcome = await executeDestination(
+      adapter,
+      event(adapter),
+      account,
+      async () => account,
+      undefined,
+      defer,
+    );
+    expect(outcome).toMatchObject({ outcome: 'retry', restoreAttempt: false });
+    expect(defer).toHaveBeenCalledExactlyOnceWith('120');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [408, undefined, 'uncertain'],
+    [403, { authFailed: true }, 'failed'],
+    [401, undefined, 'failed'],
+  ] as const)('classifies HTTP %s with %j as %s', async (status, options, expected) => {
+    const { adapter, deliver } = fixture();
+    const scoped = { ...adapter, requestPolicy: () => 'mutation' as const };
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('', { status }));
+    deliver.mockImplementation(async (_event, context) => {
+      await context.request(URL, { method: 'POST', body: '{}' });
+      throw new HttpError(status, 'Fixture failure', undefined, options);
+    });
+    const outcome = await executeDestination(scoped, event(scoped), account, async () => account);
+    expect(outcome).toMatchObject({ outcome: expected, restoreAttempt: false });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([403, 429, 500])(
+    'preserves uncertain delivery when a later mutation returns %s',
+    async (status) => {
+      const { adapter, deliver, body } = fixture();
+      const scoped = { ...adapter, requestPolicy: () => 'mutation' as const };
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(new Response('', { status: 200 }))
+        .mockResolvedValueOnce(new Response('', { status }));
+      deliver.mockImplementation(async (_event, context) => {
+        await context.mutate({ url: URL, method: 'POST', contentType: 'application/json', body });
+        await context.request(URL, { method: 'POST', body });
+        throw new HttpError(status, 'Fixture failure', undefined, { retryable: false });
+      });
+      const outcome = await executeDestination(scoped, event(scoped), account, async () => account);
+      expect(outcome).toMatchObject({ outcome: 'uncertain', restoreAttempt: false });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('does not retry a 429 if persisting the provider backoff fails', async () => {
+    const { adapter } = fixture();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('', { status: 429 }));
+    const outcome = await executeDestination(
+      adapter,
+      event(adapter),
+      account,
+      async () => account,
+      undefined,
+      async () => {
+        throw new Error('Storage unavailable');
+      },
+    );
+    expect(outcome).toMatchObject({ outcome: 'uncertain', restoreAttempt: false });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('CS-099 real queue and ledger safety boundary', () => {
+  it('never replays an acknowledged mutation when committing its receipt is interrupted', async () => {
+    await configure();
+    const { adapter } = fixture();
+    const { ledger, row } = await seed(adapter);
+    const add = IDBObjectStore.prototype.add;
+    let interrupted = false;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      const request = add.call(this, value, key);
+      if (this.name === 'receipts') {
+        request.addEventListener(
+          'success',
+          () => {
+            interrupted = true;
+            this.transaction.abort();
+          },
+          { once: true },
+        );
+      }
+      return request;
+    });
+    try {
+      await expect(drain([adapter], NOW)).rejects.toBeDefined();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(interrupted).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [claim] = await ledger.jobPage('inflight', Number.MAX_SAFE_INTEGER);
+    expect(claim?.claimToken).toBeTruthy();
+    (await applicationLedgerDatabase()).close();
+    await drain([adapter], NOW + 1000, { force: true });
+    expect(await ledger.getEvent(row.id)).toMatchObject({
+      status: 'failed',
+      delivered: { webhook: 'uncertain' },
+    });
+    expect(await ledger.jobPage('inflight', Number.MAX_SAFE_INTEGER)).toEqual([]);
+    expect(
+      await ledger.settle(row.id, adapter.id, claim!.claimToken!, {
+        outcome: 'ok',
+        outcomeAt: NOW + 2000,
+      }),
+    ).toBe(false);
+    await drain([adapter], NOW + 3000, { force: true });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails closed when an abandoned claim cannot be recovered and retries recovery later', async () => {
+    await configure();
+    const { adapter } = fixture();
+    const { ledger, row } = await seed(adapter);
+    expect(await ledger.claim(row.id, adapter.id, 'orphan', NOW, true, ACCOUNT_A)).toBe(true);
+    const recover = vi.spyOn(ledger, 'recoverAbandonedClaim').mockResolvedValue(false);
+    try {
+      await expect(drain([adapter], NOW + 1000)).rejects.toThrow('recovery made no progress');
+      expect(recover).toHaveBeenCalledTimes(1);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      recover.mockRestore();
+    }
+    await drain([adapter], NOW + 2000);
+    expect(await ledger.getEvent(row.id)).toMatchObject({
+      delivered: { webhook: 'uncertain' },
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('stamps the active account at actual enqueue, before a future account switch', async () => {
     await configure();
     const { adapter } = fixture();

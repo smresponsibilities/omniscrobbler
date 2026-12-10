@@ -226,7 +226,9 @@ describe('DEF-015 cache boundaries', () => {
     const old = result({ anilist: 21 });
     const fresh = result({ anilist: 99 });
     const key = resolutionKey(entry.state);
-    store.set('resolveCache', { [key]: { media: old, cachedAt: 0, accessedAt: 0 } });
+    store.set('resolveCache', {
+      [key]: { media: old, cachedAt: 0, accessedAt: 0, ruleRevision: 'initial' },
+    });
     const a = backend('anilist', [fresh]);
     const now = vi.spyOn(Date, 'now').mockReturnValue(CACHE_TTL_MS - 1);
     try {
@@ -260,7 +262,10 @@ describe('DEF-015 cache boundaries', () => {
       Object.fromEntries(
         states
           .slice(0, CACHE_LIMIT)
-          .map((state, i) => [resolutionKey(state), { media, cachedAt: i, accessedAt: i }]),
+          .map((state, i) => [
+            resolutionKey(state),
+            { media, cachedAt: i, accessedAt: i, ruleRevision: 'initial' },
+          ]),
       ),
     );
     expect(await readCache(states[0]!, CACHE_LIMIT)).toEqual(media);

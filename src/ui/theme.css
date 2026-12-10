@@ -59,7 +59,7 @@
   --accent-text: #faf5f6;
   --ok: #137a54;
   --ok-soft: rgba(19, 122, 84, 0.1);
-  --warn: #9a5d08;
+  --warn: #895006;
   --warn-soft: rgba(154, 93, 8, 0.12);
   --danger: #be1e3a;
   --danger-soft: rgba(190, 30, 58, 0.1);
@@ -86,7 +86,7 @@
     --accent-text: #faf5f6;
     --ok: #137a54;
     --ok-soft: rgba(19, 122, 84, 0.1);
-    --warn: #9a5d08;
+    --warn: #895006;
     --warn-soft: rgba(154, 93, 8, 0.12);
     --danger: #be1e3a;
     --danger-soft: rgba(190, 30, 58, 0.1);
@@ -107,7 +107,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
 }
 
@@ -228,6 +228,7 @@ button.primary {
 }
 
 button.primary:hover:not(:disabled) {
+  background: var(--accent);
   filter: brightness(1.08);
 }
 
@@ -257,6 +258,8 @@ select,
 textarea {
   font: inherit;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   color: var(--text);
   background: var(--bg);
   border: 1px solid var(--border);
@@ -355,5 +358,50 @@ label.field {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Preserve meaningful control boundaries when user-agent colors replace our palette. */
+@media (forced-colors: active) {
+  button,
+  button.primary,
+  button.danger,
+  button.ghost,
+  .card {
+    border-color: ButtonText;
+  }
+
+  button:disabled {
+    opacity: 1;
+    color: GrayText;
+    border-color: GrayText;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  summary:focus-visible {
+    outline-color: Highlight;
+  }
+
+  .progress {
+    border: 1px solid CanvasText;
+  }
+
+  .progress > span {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
+@media (max-width: 340px) {
+  body {
+    overflow-wrap: anywhere;
+  }
+
+  .split {
+    flex-wrap: wrap;
   }
 }

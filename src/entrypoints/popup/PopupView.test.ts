@@ -196,6 +196,33 @@ describe('popup, playing', () => {
   });
 });
 
+describe('popup mutation safety', () => {
+  it('keeps delivery and undo controls visible before the first history row loads', () => {
+    const body = popup({
+      tracked: false,
+      pendingEvents: [event({ status: 'queued' })],
+      queue: { pending: 1, failed: 0 },
+    });
+    expect(body).toContain('About to scrobble');
+    expect(body).toContain('Sync now');
+    expect(body).not.toContain('Choose sites to track');
+  });
+
+  it('disables the site toggle and capture mutations while a write is pending', () => {
+    const body = popup({
+      actionBusy: true,
+      session: session({ occurrenceId: 'evt-1' }),
+      onCancel: () => {},
+      onReviewTitle: () => {},
+      onBlockTitle: () => {},
+    });
+    expect(body).toMatch(/<button[^>]*disabled[^>]*>\s*Pause site/);
+    expect(body).toMatch(/<button[^>]*disabled[^>]*>Cancel this capture/);
+    expect(body).toMatch(/<button[^>]*disabled[^>]*>Correct title/);
+    expect(body).toMatch(/<button[^>]*disabled[^>]*>\s*Block title/);
+  });
+});
+
 describe('popup, site toggle', () => {
   it('explains a denied permission prompt instead of looking like a dead control', () => {
     const body = popup({

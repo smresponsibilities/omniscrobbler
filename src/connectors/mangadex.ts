@@ -1,5 +1,6 @@
 import type { Connector, MediaState } from '../types';
-import { currentReaderProgress, type DocumentLike } from './generic-reading';
+import { mangaDexSeriesId, sourceMediaKey } from '../core/media-identity';
+import { hasVisibleLoadedPanel, type DocumentLike } from './generic-reading';
 
 export const mangadex: Connector = {
   id: 'mangadex',
@@ -7,8 +8,10 @@ export const mangadex: Connector = {
   matches: ['*://mangadex.org/*'],
   read() {
     const doc = document as unknown as DocumentLike;
-    const { progress, visible } = currentReaderProgress('.md--reader-pages');
-    const state = readMangaDexState(doc, location.href, Date.now(), progress);
+    // Without a verified page counter, the visible document can be only one of many pages.
+    // Do not use document scroll depth as chapter completion evidence.
+    const state = readMangaDexState(doc, location.href, Date.now());
+    const visible = hasVisibleLoadedPanel('.md--reader-pages .md--page img[src]');
     return state ? { ...state, paused: !visible } : null;
   },
 };
@@ -26,27 +29,34 @@ export function readMangaDexState(
     return null;
   }
   // Own the whole origin so a series page cannot fall back to generic reading.
-  if (!/^\/chapter\/[^/]+(?:\/|$)/.test(page.pathname)) return null;
+  if (
+    page.hostname !== 'mangadex.org' ||
+    !sourceMediaKey({ connectorId: 'mangadex', kind: 'manga', url })
+  )
+    return null;
 
   // Both captured reader DOMs contain a real series link, chapter metadata and page images.
   // A title or a chapter-shaped URL alone is not evidence of readable content.
-  const series = doc.querySelector('.md--reader-header .reader--header-manga')?.textContent?.trim();
+  const seriesLink = doc.querySelector('.md--reader-header .reader--header-manga');
+  const series = seriesLink?.textContent?.trim();
+  const href = seriesLink?.getAttribute('href');
+  const mangaSeriesId = href ? mangaDexSeriesId(href, url) : undefined;
   const position = doc
     .querySelector('.md--reader-header .reader--meta.chapter')
     ?.textContent?.trim();
   const image = doc.querySelector('.md--reader-pages .md--page img[src]');
   if (!series || !position || !image?.getAttribute('src')?.trim()) return null;
-  const chapter = /\bch(?:apter)?\.?\s*(\d+(?:\.\d+)?)/i.exec(position);
+  const chapter = /\bch(?:apter)?\.?\s*(\d+(?:\.\d+)?)(?![\w.]|\s*[-–—/]\s*\d)/i.exec(position);
   const number = chapter ? Number(chapter[1]) : undefined;
+  const volumeMatch = /^vol(?:ume)?\.?\s*(\d+)\s*[,·-]?\s*ch(?:apter)?\b/i.exec(position);
+  const volume = volumeMatch ? Number(volumeMatch[1]) : undefined;
   if (number !== undefined && (!Number.isFinite(number) || number > Number.MAX_SAFE_INTEGER))
     return null;
   const title = chapter ? `${series} - Chapter ${number}` : `${series} - ${position}`;
   // Paged mode may fit entirely in the viewport even on the first page.
-  const pageText =
-    doc.querySelector('.md--reader-header .reader--meta.page')?.textContent?.trim() ?? '';
-  const pages = /^(?:Pg\.?|Page)\s*(\d+)\s*\/\s*(\d+)$/i.exec(pageText);
-  // A malformed counter must not fall back to a potentially complete scroll fraction.
-  if (pageText && !pages) return null;
+  const pageText = doc.querySelector('.md--reader-header .reader--meta.page')?.textContent ?? '';
+  const pages = /^\s*(?:Pg\.?|Page)\s*(\d+)\s*\/\s*(\d+)\s*$/i.exec(pageText);
+  if (pageText.trim() && !pages) return null;
   if (pages) {
     const current = Number(pages[1]);
     const total = Number(pages[2]);
@@ -77,6 +87,8 @@ export function readMangaDexState(
     url,
     rawTitle: title,
     ...(number !== undefined ? { chapter: number } : {}),
+    ...(mangaSeriesId ? { mangaSeriesId } : {}),
+    ...(volume !== undefined && Number.isSafeInteger(volume) ? { volume } : {}),
     progress: scroll,
     paused: false,
     capturedAt: now,

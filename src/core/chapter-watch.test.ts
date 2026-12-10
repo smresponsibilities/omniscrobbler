@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   advanceChapter,
+  chapterState,
   feedUrl,
   latestChapter,
   mangaId,
@@ -54,6 +55,31 @@ describe('chapter discovery', () => {
       ),
     ).toBeUndefined();
   });
+  it('ignores malformed relationship IDs without poisoning a valid feed row', () => {
+    const malformed = { ...row, relationships: [{ type: 'manga', id: 123 }] };
+    expect(latestChapter(payload([malformed, row]), manga, 'en', now)?.chapter).toBe(12.5);
+    expect(latestChapter(payload([malformed]), manga, 'en', now)).toBeUndefined();
+  });
+
+  it('accepts chapter zero as a baseline and advances once to chapter one', () => {
+    const zero = { ...row, attributes: { ...row.attributes, chapter: '0' } };
+    const release = latestChapter(payload([zero]), manga, 'en', now)!;
+    expect(release.chapter).toBe(0);
+    const watch: ChapterWatch = {
+      mangaId: manga,
+      language: 'en',
+      label: 'Manga',
+      token: 'zero',
+      nextCheck: 0,
+    };
+    const baseline = advanceChapter(watch, release, now);
+    expect(baseline.unseen).toBe(false);
+    expect(chapterState({ version: 1, nextRequest: 0, watches: [baseline] }).watches).toEqual([
+      baseline,
+    ]);
+    expect(advanceChapter(baseline, { ...release, chapter: 1 }, now).unseen).toBe(true);
+  });
+
   it('establishes a baseline without treating alternate translations as new chapter numbers', () => {
     const watch: ChapterWatch = {
       mangaId: manga,

@@ -20,6 +20,14 @@ describe('isolated native media observations', () => {
     expect(result[0]).not.toHaveProperty('completed');
     expect(mergeNativeMedia(result, result).added).toBe(0);
   });
+  it('accepts only the exact macOS Music source and strips private fields', () => {
+    const music = { ...row, source: 'music-applescript', app: 'com.apple.Music' };
+    expect(parseNativeMedia(JSON.stringify({ ...music, persistentId: 'private' }))).toEqual([
+      expect.not.objectContaining({ persistentId: 'private' }),
+    ]);
+    expect(() => parseNativeMedia(JSON.stringify({ ...music, app: 'Other.app' }))).toThrow();
+  });
+
   it('rejects empty recordings instead of silently producing an empty preview', () => {
     expect(() => parseNativeMedia('')).toThrow('No native observations in file.');
     expect(() => parseNativeMedia('\uFEFF\r\n  \n')).toThrow('No native observations in file.');

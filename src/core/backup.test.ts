@@ -367,6 +367,35 @@ describe('CS-092b backup boundaries', () => {
     ]);
   });
 
+  it('round-trips Webtoons episode identity without retaining private query values', async () => {
+    const url =
+      'https://www.webtoons.com/en/fantasy/example/ep-2/viewer?title_no=0012&episode_no=02&token=secret#private';
+    const state = { ...event().state, connectorId: 'webtoons', kind: 'manga' as const, url };
+    store.set('history', [event({ state })]);
+    const backup = await exportStore();
+    const expected =
+      'https://www.webtoons.com/en/fantasy/example/ep-2/viewer?title_no=12&episode_no=2';
+    expect(backup.store.history).toEqual([
+      expect.objectContaining({ state: expect.objectContaining({ url: expected }) }),
+    ]);
+    store.clear();
+    await importStore(backup);
+    expect(store.get('history')).toEqual(backup.store.history);
+    expect(store.has('queue')).toBe(false);
+  });
+
+  it.each([
+    'https://www.webtoons.com/en/a/b/ep-2/viewer?title_no=12&episode_no=2&episode_no=3',
+    'https://www.webtoons.com/en/a/b/ep-2/viewer?title_no=0&episode_no=2',
+    'https://webtoons.com.invalid/en/a/b/ep-2/viewer?title_no=12&episode_no=2',
+  ])('strips ambiguous or untrusted Webtoons identity parameters (%s)', async (url) => {
+    store.set('history', [event({ state: { ...event().state, url } })]);
+    const backup = await exportStore();
+    expect(backup.store.history).toEqual([
+      expect.objectContaining({ state: expect.objectContaining({ url: url.split('?')[0] }) }),
+    ]);
+  });
+
   it('does not keep identity query keys on unrelated domains', async () => {
     const url = 'https://example.com/watch?v=abcdefghijk&token=secret';
     store.set('history', [event({ state: { ...event().state, url } })]);

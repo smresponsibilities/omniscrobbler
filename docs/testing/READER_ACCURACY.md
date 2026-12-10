@@ -23,3 +23,7 @@ This is a conservative source/fixture improvement. Real long-strip, virtualized,
 4. Focused live numbered/fractional MangaDex and Webtoons acceptance, including permission revocation and interrupted reading.
 
 No provider mutations or external site acceptance were performed by this change.
+
+## Master integration (2026-12-10)
+
+PR #56 supersedes the earlier MangaDex scroll fallback and includes decoded panel visibility, page-counter validation, explicit rereads and canonical release evidence. The remaining Webtoons gap is a viewer whose explicit or slug episode number is absent, zero or outside the safe integer range. It now fails closed rather than recording unnumbered history. Five regressions cover this boundary. Existing valid numeric slugs and leading-zero IDs remain supported. The older permission-revocation tests are already present on master. Preserve those changes instead of overwriting the newer reader implementation. Real-site acceptance is still distinct from fixture tests.

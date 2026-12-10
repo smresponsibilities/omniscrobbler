@@ -89,7 +89,7 @@ def encrypted_sync_journey():
         message = "Encrypted history synchronized" if success else "Sync did not complete"
         status = WebDriverWait(device, 60).until(
             lambda d: next(
-                (element.text for element in d.find_elements(By.CSS_SELECTOR, "[role='status']")
+                (element.text for element in d.find_elements(By.CSS_SELECTOR, "[role='status'], [role='alert']")
                  if "Encrypted history synchronized" in element.text or "Sync did not complete" in element.text),
                 False,
             )
@@ -231,7 +231,9 @@ try:
     wait.until(lambda d: "Playing" in d.find_element(By.TAG_NAME, "body").text)
     driver.save_screenshot(str(screen_dir / "popup.png"))
     driver.get(base + "/options.html#sites")
-    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")).send_keys(PATTERN)
+    wait.until(lambda d: next((element for element in d.find_elements(
+        By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")
+        if element.is_displayed() and element.is_enabled()), False)).send_keys(PATTERN)
     driver.find_element(By.XPATH, "//button[normalize-space()='Add site']").click()
     wait.until(lambda d: script("return (await browser.scripting.getRegisteredContentScripts()).some(row=>row.id==='http://127.0.0.1/*');"))
     history = driver.current_window_handle

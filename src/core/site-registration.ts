@@ -47,11 +47,9 @@ async function forgetRecovery(pattern: string): Promise<void> {
 }
 
 async function granted(pattern: string): Promise<boolean> {
-  try {
-    return await browser.permissions.contains({ origins: [pattern] });
-  } catch {
-    return false;
-  }
+  // An unavailable permission API is not proof of revocation. Reconciliation
+  // must leave intent untouched until every permission lookup succeeds.
+  return browser.permissions.contains({ origins: [pattern] });
 }
 
 async function register(pattern: string): Promise<void> {
