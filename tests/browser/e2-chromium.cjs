@@ -1092,6 +1092,39 @@ async function main() {
     await history.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }));
     assert.equal(mutations(fixture, titles.uncertain).length, 2);
 
+    // A second real worker termination after committed acknowledgement must preserve
+    // both the original delivered occurrence and the explicitly repaired receipt.
+    const acceptedBeforeRestart = await snapshot(history);
+    const acceptedIds = [delivery.id, uncertain.id];
+    const acceptedReceipts = acceptedBeforeRestart.receipts.filter((row) =>
+      acceptedIds.includes(row.eventId),
+    );
+    assert.equal(acceptedReceipts.length, 2);
+    assert(acceptedReceipts.every((row) => row.outcome === 'ok'));
+    const acceptedWorker = ctx.serviceWorkers()[0] || app.worker;
+    const acceptedStop = await ctx.newCDPSession(history);
+    try {
+      await acceptedWorker.evaluate(() => {
+        globalThis.__e2AcceptedGeneration = 'before-accepted-restart';
+      });
+      await acceptedStop.send('ServiceWorker.enable');
+      await acceptedStop.send('ServiceWorker.stopAllWorkers');
+      await history.evaluate(() => chrome.runtime.sendMessage({ type: 'sync-now' }));
+      const fresh = ctx.serviceWorkers()[0] || acceptedWorker;
+      assert.equal(await fresh.evaluate(() => globalThis.__e2AcceptedGeneration), undefined);
+      const afterRestart = await snapshot(history);
+      assert.deepEqual(
+        afterRestart.receipts.filter((row) => acceptedIds.includes(row.eventId)),
+        acceptedReceipts,
+      );
+      assert(!afterRestart.queue.some((job) => acceptedIds.includes(job.eventId)));
+      assert.equal(mutations(fixture, titles.deliver).length, 1);
+      assert.equal(mutations(fixture, titles.uncertain).length, 2);
+      console.log('PASS E2-04b worker termination after accepted receipt, no replay');
+    } finally {
+      await acceptedStop.detach();
+    }
+
     const triageSeed = (await fs.readFile(path.join(__dirname, 'cs102-receipts.js'), 'utf8'))
       .trim()
       .replace(/;$/, '');

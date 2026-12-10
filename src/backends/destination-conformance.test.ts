@@ -30,7 +30,7 @@ vi.mock('../core/data-consent', async (importOriginal) => ({
 import { registry } from './index';
 import { executeDestination } from './sdk-executor';
 import { drain, enqueue, HttpError } from '../core/queue';
-import { applicationLedger } from '../core/ledger/runtime';
+import { applicationLedger, applicationLedgerDatabase } from '../core/ledger/runtime';
 
 function destination(backend: Backend): CapabilityDestination {
   const candidate = backend as Partial<CapabilityDestination>;
@@ -377,6 +377,76 @@ describe('SDK mutation outcome fencing', () => {
 });
 
 describe('CS-099 real queue and ledger safety boundary', () => {
+  it('never replays an acknowledged mutation when committing its receipt is interrupted', async () => {
+    await configure();
+    const { adapter } = fixture();
+    const { ledger, row } = await seed(adapter);
+    const add = IDBObjectStore.prototype.add;
+    let interrupted = false;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      const request = add.call(this, value, key);
+      if (this.name === 'receipts') {
+        request.addEventListener(
+          'success',
+          () => {
+            interrupted = true;
+            this.transaction.abort();
+          },
+          { once: true },
+        );
+      }
+      return request;
+    });
+    try {
+      await expect(drain([adapter], NOW)).rejects.toBeDefined();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(interrupted).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [claim] = await ledger.jobPage('inflight', Number.MAX_SAFE_INTEGER);
+    expect(claim?.claimToken).toBeTruthy();
+    (await applicationLedgerDatabase()).close();
+    await drain([adapter], NOW + 1000, { force: true });
+    expect(await ledger.getEvent(row.id)).toMatchObject({
+      status: 'failed',
+      delivered: { webhook: 'uncertain' },
+    });
+    expect(await ledger.jobPage('inflight', Number.MAX_SAFE_INTEGER)).toEqual([]);
+    expect(
+      await ledger.settle(row.id, adapter.id, claim!.claimToken!, {
+        outcome: 'ok',
+        outcomeAt: NOW + 2000,
+      }),
+    ).toBe(false);
+    await drain([adapter], NOW + 3000, { force: true });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails closed when an abandoned claim cannot be recovered and retries recovery later', async () => {
+    await configure();
+    const { adapter } = fixture();
+    const { ledger, row } = await seed(adapter);
+    expect(await ledger.claim(row.id, adapter.id, 'orphan', NOW, true, ACCOUNT_A)).toBe(true);
+    const recover = vi.spyOn(ledger, 'recoverAbandonedClaim').mockResolvedValue(false);
+    try {
+      await expect(drain([adapter], NOW + 1000)).rejects.toThrow('recovery made no progress');
+      expect(recover).toHaveBeenCalledTimes(1);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      recover.mockRestore();
+    }
+    await drain([adapter], NOW + 2000);
+    expect(await ledger.getEvent(row.id)).toMatchObject({
+      delivered: { webhook: 'uncertain' },
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('stamps the active account at actual enqueue, before a future account switch', async () => {
     await configure();
     const { adapter } = fixture();
