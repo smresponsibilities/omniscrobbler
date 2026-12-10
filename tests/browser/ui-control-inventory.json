@@ -9,9 +9,7 @@
     },
     "src/entrypoints/options/Ai.svelte": {
       "source": "39461153581406585fd414bbbe4d260b49b8b8e7",
-      "journeys": [
-        "ai-endpoint-key-isolation"
-      ],
+      "journeys": ["ai-endpoint-key-isolation"],
       "status": "partial"
     },
     "src/entrypoints/options/AiringWatches.svelte": {
@@ -26,9 +24,7 @@
     },
     "src/entrypoints/options/App.svelte": {
       "source": "917d2cb7426ef66a9161219214c6824bf6a536f9",
-      "journeys": [
-        "navigation-keyboard-reload-back"
-      ],
+      "journeys": ["navigation-keyboard-reload-back"],
       "status": "partial"
     },
     "src/entrypoints/options/BackgroundMusic.svelte": {
@@ -38,9 +34,7 @@
     },
     "src/entrypoints/options/Backup.svelte": {
       "source": "1287b2453f3a4c3be0eadb3fa4a0245df72f03e7",
-      "journeys": [
-        "corrupt-backup-preserves-history"
-      ],
+      "journeys": ["corrupt-backup-preserves-history"],
       "status": "partial"
     },
     "src/entrypoints/options/ChapterWatches.svelte": {
@@ -65,9 +59,7 @@
     },
     "src/entrypoints/options/EpisodeRules.svelte": {
       "source": "11b47d971c650681bff0258d623b3c5f3e295e28",
-      "journeys": [
-        "episode-rule-conflict-reload-and-remove"
-      ],
+      "journeys": ["episode-rule-conflict-reload-and-remove"],
       "status": "partial"
     },
     "src/entrypoints/options/GameImport.svelte": {
@@ -101,9 +93,7 @@
     },
     "src/entrypoints/options/Journal.svelte": {
       "source": "bfa7eeb244b9873fc6d35cae6c01fa8623d810d2",
-      "journeys": [
-        "journal-create-reload"
-      ],
+      "journeys": ["journal-create-reload"],
       "status": "partial"
     },
     "src/entrypoints/options/JournalRestore.svelte": {
@@ -137,9 +127,7 @@
     },
     "src/entrypoints/options/Library.svelte": {
       "source": "fcf92c712ad6b1acb31fa3a47c8e649547ddb1cc",
-      "journeys": [
-        "library-private-details"
-      ],
+      "journeys": ["library-private-details"],
       "status": "partial"
     },
     "src/entrypoints/options/LibraryWorkLink.svelte": {
@@ -174,9 +162,7 @@
     },
     "src/entrypoints/options/NativeMediaImport.svelte": {
       "source": "5596782f1111047d82f47488ab4a33e47af21a7a",
-      "journeys": [
-        "native-import-invalid-and-valid-recovery"
-      ],
+      "journeys": ["native-import-invalid-and-valid-recovery"],
       "status": "partial"
     },
     "src/entrypoints/options/NeoDBConnect.svelte": {
@@ -206,10 +192,7 @@
     },
     "src/entrypoints/options/Preferences.svelte": {
       "source": "413fe4524d2b18a2aa2f7fc29ae837e83a4e2661",
-      "journeys": [
-        "preferences-save-reload",
-        "preferences-disclosure-keyboard"
-      ],
+      "journeys": ["preferences-save-reload", "preferences-disclosure-keyboard"],
       "status": "partial"
     },
     "src/entrypoints/options/Rules.svelte": {
@@ -229,9 +212,7 @@
     },
     "src/entrypoints/options/SavedMatches.svelte": {
       "source": "112df3f7b7441207541134eaef49b6d3d6f191c4",
-      "journeys": [
-        "saved-match-forget-cancel-and-reset"
-      ],
+      "journeys": ["saved-match-forget-cancel-and-reset"],
       "status": "partial"
     },
     "src/entrypoints/options/SitePolicies.svelte": {
@@ -251,9 +232,7 @@
     },
     "src/entrypoints/options/Stats.svelte": {
       "source": "ea6a835ee31e4d9197264b142002ec1650ffb44f",
-      "journeys": [
-        "stats-populated"
-      ],
+      "journeys": ["stats-populated"],
       "status": "partial"
     },
     "src/entrypoints/options/TraktDeviceCode.svelte": {

@@ -22,7 +22,11 @@ function components(root, relative = 'src') {
 export function verifyControls(root, manifest, harness) {
   assert.equal(manifest.schema, 1);
   const actual = components(root).sort();
-  assert.deepEqual(Object.keys(manifest.components).sort(), actual, 'UI component inventory changed');
+  assert.deepEqual(
+    Object.keys(manifest.components).sort(),
+    actual,
+    'UI component inventory changed',
+  );
   for (const path of actual) {
     const entry = manifest.components[path];
     const source = readFileSync(join(root, path));
@@ -43,5 +47,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const manifest = JSON.parse(readFileSync('tests/browser/ui-control-inventory.json', 'utf8'));
   const harness = readFileSync('tests/browser/ui-acceptance.cjs', 'utf8');
   console.log('Reviewed UI components:', verifyControls('.', manifest, harness));
-  console.log('Partial coverage only; native and dynamic controls still require interaction evidence.');
+  console.log(
+    'Partial coverage only; native and dynamic controls still require interaction evidence.',
+  );
 }
