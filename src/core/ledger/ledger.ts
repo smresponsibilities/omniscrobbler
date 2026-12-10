@@ -911,7 +911,10 @@ export class Ledger {
                 sourceMediaKey(prior.state) !== sourceMediaKey(event.state);
               const remember = (row: ScrobbleEvent) => {
                 // Keep an unknown-volume witness independently of the latest known-volume row.
-                meta.put({ key: broadKey + (canonical ? ':known' : ':unknown'), eventId: event.id });
+                meta.put({
+                  key: broadKey + (canonical ? ':known' : ':unknown'),
+                  eventId: event.id,
+                });
                 if (exactKey) meta.put({ key: exactKey, eventId: event.id });
                 save(row);
               };
