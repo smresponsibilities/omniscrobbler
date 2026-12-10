@@ -39,11 +39,9 @@ export async function runDelivery(env, send = fetch, now = Date.now) {
   }
   try {
     const account = await request('/users/settings');
-    if (account?.user?.username !== username)
-      return { status: 'FAIL', phase: 'account-mismatch' };
+    if (account?.user?.username !== username) return { status: 'FAIL', phase: 'account-mismatch' };
     // Do not touch existing history. A dedicated account and an unwatched test title are required.
-    if ((await history()).length)
-      return { status: 'BLOCKED', phase: 'existing-history' };
+    if ((await history()).length) return { status: 'BLOCKED', phase: 'existing-history' };
   } catch {
     return { status: 'FAIL', phase: 'preflight' };
   }

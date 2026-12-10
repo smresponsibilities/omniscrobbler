@@ -100,3 +100,24 @@ Integrated secretless S256 PKCE directly in the production Trakt adapter (not ju
 AniList production callback now rejects foreign redirect URIs, duplicate token/expiry parameters, malformed expiries and denial fragments before persistence. Provider errors are redacted. Standard CI now uploads per-seed JSON stress evidence; the protected provider-read workflow adds an all-provider selection and redacted JSONL artifacts. The all-provider selection is deliberately fail-closed on missing credentials. No new live requests have been made.
 
 Corrected the two WebDAV formatter hunks from run 48566856586 and prevented the stress artifact upload from running when the stress step never started, without allowing missing artifacts after execution. Added opt-in Trakt dedicated account history delivery and exact-ID removal, with five fixture tests for missing approval, identity, preexisting history, lost acknowledgement and cleanup failure. Existing history is never overwritten or deleted. Provider activity/watchlist changes may persist, so this is limited to dedicated accounts. No real provider writes executed. Actual live provider and hardware acceptance remain separate.
+
+## Final implementation handoff (PR 60)
+
+The last standard run 48567478336 failed only on two formatting lines in the Trakt live helper; applied the exact patch. The production AniList adapter now validates the returned entry identifier and confirmed progress before recording successful delivery, and rejects invalid media IDs and media kinds before mutation. Public canaries now run on the full CI label in a same-repository PR without credentials or issue-write permissions; both independent probes must pass. Strict tag certification now also requires the uploaded stress artifact, while the PR reporter can still read historical master reports. Neither a green fixture nor a successful report-generation job certifies live integration.
+
+| Work package | Implemented evidence | Remaining acceptance |
+| --- | --- | --- |
+| CI-01 | Verified merged-branch cleanup and baseline master matrix | Final PR merge and exact-SHA matrix |
+| CI-02 | Exact commit, attempt, required jobs/steps, artifact metadata and snapshot race enforcement | Final master evidence |
+| CI-03 | AniList callback, expiry, denied token and expected account binding | Dedicated live read run |
+| CI-04 | Production S256 PKCE, secretless refresh and legacy migration path | Registered client and real browser consent |
+| CI-05 | Production receipt checks, bounded AniList and Trakt live write/cleanup workflows, existing provider fixtures | Dedicated accounts for each supported provider; disabled providers remain disabled; live workflows not dispatched |
+| CI-06 | All 52 component source mappings and installed-browser journeys | Individual control/state coverage not exhaustive |
+| CI-07 | Firefox desktop lifecycle, revocation and installed-byte verification | Native permission prompt denial and Firefox Android |
+| CI-08 | Catalog origin isolation for all 183 entries; three credential-free public canaries | Live per-site media observation and history, regional/login restrictions |
+| CI-09 | Native Linux/Windows fixture lifecycle and macOS no-player control | Real physical playback and macOS Automation consent |
+| CI-10 | Release digest, signed provenance, policy, reviewer rebuild and exact master evidence gates | Real store credentials and reviewer acceptance |
+| CI-11 | Conditional HTTP fixture, strong ETag safety, protected live HTTPS WebDAV integration | Dedicated external collection, S3/Gist and installed two-device acceptance |
+| CI-12 | Deterministic repeats and required stress artifact at tag time | Final exact-revision test execution |
+
+No external account, remote-storage mutation, release tag or store submission performed. The local execution container cannot resolve github.com, so full independent local clone/testing was unavailable. All changes must pass CI and review before merging. The full label is reapplied once after this batch; do not poll or claim completion from queued workflows.

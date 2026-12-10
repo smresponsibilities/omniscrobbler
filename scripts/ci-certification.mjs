@@ -91,8 +91,10 @@ export function verdict(sha, runs, jobsByRun) {
   };
 }
 
-export function evidenceNames(name, sha) {
+export function evidenceNames(name, sha, requireStress = false) {
   switch (name) {
+    case 'ci':
+      return requireStress ? ['stress-contract-evidence'] : [];
     case 'release audit':
       return ['release-audit-evidence'];
     case 'PR visual regression':
@@ -111,8 +113,8 @@ export function evidenceNames(name, sha) {
   }
 }
 
-export function verifyEvidence(name, sha, rows) {
-  return evidenceNames(name, sha).map((artifact) => {
+export function verifyEvidence(name, sha, rows, requireStress = false) {
+  return evidenceNames(name, sha, requireStress).map((artifact) => {
     const matches = rows.filter((row) => row.name === artifact);
     const row = matches[0];
     if (
@@ -128,7 +130,14 @@ export function verifyEvidence(name, sha, rows) {
   });
 }
 
-export async function collect(sha, repository, token, send = fetch, requireArtifacts = false) {
+export async function collect(
+  sha,
+  repository,
+  token,
+  send = fetch,
+  requireArtifacts = false,
+  requireStress = false,
+) {
   if (!/^[0-9a-f]{40}$/.test(sha) || !/^[\w.-]+\/[\w.-]+$/.test(repository) || !token)
     throw new Error('Invalid certification input');
   async function get(path) {
@@ -179,11 +188,11 @@ export async function collect(sha, repository, token, send = fetch, requireArtif
   const report = verdict(sha, latest.workflow_runs, jobsByRun);
   if (requireArtifacts && report.status === 'PASS') {
     for (const row of report.checks) {
-      if (!evidenceNames(row.name, sha).length) continue;
+      if (!evidenceNames(row.name, sha, requireStress).length) continue;
       const data = await get('/actions/runs/' + row.runId + '/artifacts?per_page=100');
       if (!Array.isArray(data.artifacts) || data.total_count > data.artifacts.length)
         throw new Error('Incomplete artifact listing');
-      row.artifacts = verifyEvidence(row.name, sha, data.artifacts);
+      row.artifacts = verifyEvidence(row.name, sha, data.artifacts, requireStress);
     }
     const final = await get('/actions/runs?event=push&branch=master&per_page=100&head_sha=' + sha);
     if (
@@ -198,7 +207,14 @@ export async function collect(sha, repository, token, send = fetch, requireArtif
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { GITHUB_REPOSITORY, GH_TOKEN, CERTIFICATION_SHA, GITHUB_STEP_SUMMARY } = process.env;
-  const report = await collect(CERTIFICATION_SHA, GITHUB_REPOSITORY, GH_TOKEN, fetch, true);
+  const report = await collect(
+    CERTIFICATION_SHA,
+    GITHUB_REPOSITORY,
+    GH_TOKEN,
+    fetch,
+    true,
+    process.argv.includes('--require-stress'),
+  );
   writeFileSync('certification.json', JSON.stringify(report, null, 2) + '\n');
   const summary = [
     '# Automated master certification: ' + report.status,

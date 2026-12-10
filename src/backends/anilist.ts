@@ -185,7 +185,10 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
     async scrobble(event: ScrobbleEvent): Promise<void> {
       return doFetch.withDelivery(async () => {
         const mediaId = event.resolved?.ids.anilist;
-        if (typeof mediaId !== 'number') throw new HttpError(400, 'event has no anilist media id');
+        if (typeof mediaId !== 'number' || !Number.isSafeInteger(mediaId) || mediaId <= 0)
+          throw new HttpError(400, 'event has no anilist media id');
+        if (event.state.kind !== 'anime' && event.state.kind !== 'manga')
+          throw new HttpError(400, 'Unsupported AniList media kind');
         const unit = event.state.kind === 'anime' ? event.state.episode : event.state.chapter;
         if (unit === undefined || !Number.isSafeInteger(unit) || unit < 1)
           throw new HttpError(400, 'AniList requires a real episode or chapter');
@@ -202,7 +205,9 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
           throw new BeforeMediaMutationError(new Error('Invalid AniList progress'));
         if (entry && (entry.progress >= progress || entry.status === 'COMPLETED')) return;
 
-        await graphql(
+        const receipt = await graphql<{
+          SaveMediaListEntry?: { id?: number; progress?: number };
+        }>(
           `
             mutation ($mediaId: Int, $progress: Int) {
               SaveMediaListEntry(mediaId: $mediaId, progress: $progress) {
@@ -214,6 +219,16 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
           { mediaId, progress },
           false,
         );
+        const saved = receipt?.SaveMediaListEntry;
+        if (
+          typeof saved?.id !== 'number' ||
+          !Number.isSafeInteger(saved.id) ||
+          saved.id <= 0 ||
+          typeof saved.progress !== 'number' ||
+          !Number.isSafeInteger(saved.progress) ||
+          saved.progress < progress
+        )
+          throw new Error('Unconfirmed AniList progress update');
         await recordSent(mediaId, progress);
       });
     },

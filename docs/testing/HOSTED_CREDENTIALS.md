@@ -55,3 +55,5 @@ Trakt production adapter now supports secretless S256 PKCE when clientSecret is 
 The read-only provider readiness workflow supports all (all five currently implemented identity probes) and uploads redacted JSONL output. Missing credentials cause a failing check; individual selections remain available.
 
 Trakt live history acceptance uses the same protected live-provider-write-test environment with CI_TRAKT_CLIENT_ID, CI_TRAKT_ACCESS_TOKEN, CI_TRAKT_EXPECTED_USERNAME and CI_TRAKT_TEST_MOVIE_ID. Use an unwatched movie not on the dedicated account watchlist; adding history can modify watchlist/activity even after removal. The workflow verifies one exact event and removes only its safe integer history ID. Any ambiguous result requires manual reconciliation. API contract: https://trakt.docs.apiary.io/reference/sync. No provider network in routine tests.
+
+The full PR label also runs a credential-free public canary against fixed public pages. The tag gate requires stress-contract-evidence in addition to the other certification artifacts. These checks do not authorize live provider writes or store publication.

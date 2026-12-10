@@ -25,7 +25,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           export CERTIFICATION_SHA="$(git rev-parse HEAD)"
-          node scripts/ci-certification.mjs --require-pass
+          node scripts/ci-certification.mjs --require-pass --require-stress
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -118,7 +118,7 @@ const browser = await chromium.launch({ headless: true });
 try {
   for (const target of targets) {
     const first = await probe(browser, target);
-    const second = first === 'selector-drift' ? await probe(browser, target) : first;
+    const second = await probe(browser, target);
     console.log(target.id, first, second);
     results.push({ id: target.id, first, second });
     if (first === 'selector-drift' && second === 'selector-drift') {

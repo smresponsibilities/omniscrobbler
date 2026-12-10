@@ -197,3 +197,9 @@ test('required artifacts must be unique, unexpired, nonempty and digest-bound', 
     assert.throws(() => verifyEvidence(name, sha, items), /certification artifact/);
   }
 });
+
+test('strict release requires stress evidence while historical reports remain readable', () => {
+  assert.deepEqual(evidenceNames('ci', sha), []);
+  assert.deepEqual(evidenceNames('ci', sha, true), ['stress-contract-evidence']);
+  assert.throws(() => verifyEvidence('ci', sha, [], true), /certification artifact/);
+});
