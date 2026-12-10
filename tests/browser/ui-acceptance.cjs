@@ -347,7 +347,11 @@ async function runUi(app, verifyServedBuild) {
     await check('work-resume-bookmark-lifecycle', async () => {
       await go(...tabs[4]);
       await page.getByLabel('Title', { exact: true }).fill('CI resume edition work');
-      await page.getByLabel('Category', { exact: true }).selectOption('book');
+      await page
+        .locator('label')
+        .filter({ hasText: /^Category/ })
+        .locator('select')
+        .selectOption('book');
       await page.getByRole('button', { name: 'Add work', exact: true }).click();
       const select = page.getByRole('combobox', { name: 'Select work' });
       await select.getByRole('option', { name: /CI resume edition work/ }).waitFor({
@@ -528,6 +532,8 @@ async function runUi(app, verifyServedBuild) {
     });
     await check('anilist-disconnected-action-guard', async () => {
       await go(...tabs[2]);
+      const back = page.getByRole('button', { name: 'Back to library' });
+      if (await back.isVisible()) await back.click();
       await page.getByLabel('Find a library title').fill('CI fractional chapter');
       await page.getByRole('button', { name: /CI fractional chapter/ }).click();
       const panel = await disclosure(/^AniList account rating and favourite$/);

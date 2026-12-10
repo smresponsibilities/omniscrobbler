@@ -7,7 +7,7 @@ on:
         description: Dedicated test account read-only authentication check
         required: true
         type: choice
-        options: [both, trakt, anilist]
+        options: [both, trakt, anilist, mal, hardcover]
 
 permissions:
   contents: read
@@ -32,4 +32,6 @@ jobs:
           CI_TRAKT_CLIENT_ID: ${{ secrets.CI_TRAKT_CLIENT_ID }}
           CI_TRAKT_ACCESS_TOKEN: ${{ secrets.CI_TRAKT_ACCESS_TOKEN }}
           CI_ANILIST_ACCESS_TOKEN: ${{ secrets.CI_ANILIST_ACCESS_TOKEN }}
+          CI_MAL_ACCESS_TOKEN: ${{ secrets.CI_MAL_ACCESS_TOKEN }}
+          CI_HARDCOVER_API_TOKEN: ${{ secrets.CI_HARDCOVER_API_TOKEN }}
         run: node scripts/live-provider-readiness.mjs "$PROVIDER"

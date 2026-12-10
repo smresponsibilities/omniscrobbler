@@ -219,6 +219,43 @@ def firefox_native_import():
     return screen("firefox-native-import")
 
 
+def firefox_permission_revocation():
+    go(*TABS[0])
+    pattern = "https://ci-permission.invalid/*"
+    def contains():
+        return driver.execute_async_script("""
+            browser.permissions.contains({origins:[arguments[0]]})
+              .then(arguments[arguments.length-1]);
+        """, pattern)
+    assert contains() is False
+    driver.set_context("chrome")
+    try:
+        granted = driver.execute_async_script("""
+            const id = arguments[0], origin = arguments[1], done = arguments[arguments.length-1];
+            (async () => {
+              const {ExtensionPermissions} = ChromeUtils.importESModule(
+                'resource://gre/modules/ExtensionPermissions.sys.mjs');
+              const extension = WebExtensionPolicy.getByID(id).extension;
+              await ExtensionPermissions.add(id, {permissions:[], origins:[origin], data_collection:[]}, extension);
+              return true;
+            })().then(done, error => done({error:String(error)}));
+        """, ADDON, pattern)
+    finally:
+        driver.set_context("content")
+    assert granted is True, granted
+    wait.until(lambda _: contains() is True)
+    removed = driver.execute_async_script("""
+        browser.permissions.remove({origins:[arguments[0]]})
+          .then(arguments[arguments.length-1]);
+    """, pattern)
+    assert removed is True
+    wait.until(lambda _: contains() is False)
+    driver.refresh()
+    heading(TABS[0][2])
+    assert contains() is False
+    return screen("firefox-permission-revocation")
+
+
 def firefox_addon_restart():
     driver.get("about:blank")
     driver.set_context("chrome")
@@ -304,6 +341,7 @@ try:
         ("firefox-pdf-bookmark", firefox_bookmark),
         ("firefox-native-import", firefox_native_import),
         ("firefox-addon-restart", firefox_addon_restart),
+        ("firefox-permission-revocation", firefox_permission_revocation),
     ):
         check(name, action)
 except Exception as error:
@@ -322,4 +360,4 @@ except Exception as error:
 finally:
     (out / "ui-results.json").write_text(json.dumps(results, indent=2))
     driver.quit()
-assert len(results) == 39 and all(row["status"] == "PASS" for row in results), "Firefox UI failures; inspect evidence"
+assert len(results) == 40 and all(row["status"] == "PASS" for row in results), "Firefox UI failures; inspect evidence"

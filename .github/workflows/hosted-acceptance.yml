@@ -102,6 +102,19 @@ jobs:
         run: |
           python3 -B tests/browser/native-music-test.py
           osacompile -l JavaScript -o "$RUNNER_TEMP/omni-music-probe.scpt" tools/native-media-music.jxa
+          # A clean native runner must produce no observation without launching Music.
+          if pgrep -x Music >/dev/null; then
+            echo "Unexpected Music process: cannot certify the no-player control."
+            exit 1
+          fi
+          result="$(osascript "$RUNNER_TEMP/omni-music-probe.scpt")"
+          test "$result" = null
+          if pgrep -x Music >/dev/null; then
+            echo "The read-only probe unexpectedly launched Music."
+            exit 1
+          fi
+          mkdir -p .output/omni-test/evidence/macos-music
+          printf '%s\n' '{"scope":"native-no-player-control","result":"PASS","playbackVerified":false}' > .output/omni-test/evidence/macos-music/no-player.json
       - name: Confirm source and builds unchanged
         if: always()
         run: |

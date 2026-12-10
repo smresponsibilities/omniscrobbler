@@ -9,7 +9,7 @@ const env = {
 };
 
 test('missing credentials fail closed without network access', async () => {
-  for (const name of ['trakt', 'anilist']) {
+  for (const name of ['trakt', 'anilist', 'mal', 'hardcover']) {
     const result = await probe(name, {}, () => assert.fail('Unexpected request'));
     assert.deepEqual(result, { name, status: 'BLOCKED' });
   }
@@ -85,4 +85,41 @@ test('AniList negative control never uses the account token and rejects identity
     (await anilistDenied(async () => Response.json({ errors: [{ message: 'denied' }] }))).status,
     'PASS',
   );
+});
+
+test('MAL and Hardcover use fixed read-only identity requests and redact account data', async () => {
+  const credentials = {
+    CI_MAL_ACCESS_TOKEN: 'fixture-mal',
+    CI_HARDCOVER_API_TOKEN: 'fixture-hardcover',
+  };
+  assert.deepEqual(
+    await probe('mal', credentials, async (url, init) => {
+      assert.equal(url, 'https://api.myanimelist.net/v2/users/@me');
+      assert.equal(init.method, undefined);
+      assert.equal(init.headers.Authorization, 'Bearer fixture-mal');
+      return Response.json({ id: 42, name: 'private fixture' });
+    }),
+    { name: 'mal', status: 'PASS' },
+  );
+  assert.deepEqual(
+    await probe('hardcover', credentials, async (url, init) => {
+      assert.equal(url, 'https://api.hardcover.app/v1/graphql');
+      assert.equal(init.method, 'POST');
+      assert.deepEqual(JSON.parse(init.body), { query: 'query Me { me { id } }' });
+      assert.equal(init.headers.Authorization, 'Bearer fixture-hardcover');
+      assert.equal(init.redirect, 'error');
+      return Response.json({ data: { me: [{ id: 42 }] } });
+    }),
+    { name: 'hardcover', status: 'PASS' },
+  );
+  for (const body of [
+    { data: { me: [] } },
+    { data: { me: [{ id: 42 }, { id: 43 }] } },
+    { data: { me: [{ id: 42 }] }, errors: [{ message: 'private' }] },
+  ]) {
+    assert.deepEqual(await probe('hardcover', credentials, async () => Response.json(body)), {
+      name: 'hardcover',
+      status: 'FAIL',
+    });
+  }
 });

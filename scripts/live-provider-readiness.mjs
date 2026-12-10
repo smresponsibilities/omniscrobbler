@@ -13,6 +13,32 @@ const providers = {
     }),
     valid: (body) => typeof body?.user?.username === 'string' && !!body.user.username,
   },
+  mal: {
+    keys: ['CI_MAL_ACCESS_TOKEN'],
+    url: 'https://api.myanimelist.net/v2/users/@me',
+    request: (env) => ({
+      headers: { Authorization: 'Bearer ' + env.CI_MAL_ACCESS_TOKEN },
+    }),
+    valid: (body) => Number.isSafeInteger(body?.id) && body.id > 0,
+  },
+  hardcover: {
+    keys: ['CI_HARDCOVER_API_TOKEN'],
+    url: 'https://api.hardcover.app/v1/graphql',
+    request: (env) => ({
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + env.CI_HARDCOVER_API_TOKEN,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ query: 'query Me { me { id } }' }),
+    }),
+    valid: (body) =>
+      !body?.errors?.length &&
+      Array.isArray(body?.data?.me) &&
+      body.data.me.length === 1 &&
+      Number.isSafeInteger(body.data.me[0]?.id) &&
+      body.data.me[0].id > 0,
+  },
   anilist: {
     keys: ['CI_ANILIST_ACCESS_TOKEN'],
     url: 'https://graphql.anilist.co',
@@ -70,7 +96,7 @@ export async function anilistDenied(send = fetch) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const selection = process.argv[2];
-  if (!['trakt', 'anilist', 'both'].includes(selection)) throw new Error('Invalid selection');
+  if (!['both', ...Object.keys(providers)].includes(selection)) throw new Error('Invalid selection');
   const names = selection === 'both' ? ['trakt', 'anilist'] : [selection];
   for (const name of names) {
     const result = await probe(name, process.env);
