@@ -70,7 +70,7 @@ describe('DEF-024 curated identities', () => {
 describe('catalog origin isolation for every declared site', () => {
   it.each(SITE_CATALOG)('rejects lookalike and credential-bearing origins for $id', (site) => {
     for (const pattern of site.patterns) {
-      const host = pattern.slice(4, -2).replace(/^\\*\\./, '');
+      const host = pattern.slice(pattern.startsWith('*://*.') ? 6 : 4, -2);
       expect(matchesSite(pattern, 'https://' + host + '/')).toBe(true);
       expect(matchesSite(pattern, 'https://' + host + '.invalid/')).toBe(false);
       expect(matchesSite(pattern, 'https://fake.invalid/?url=' + host)).toBe(false);

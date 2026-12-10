@@ -15,6 +15,20 @@ const providers = {
     identity: (body) => body.user.username,
     expected: 'CI_TRAKT_EXPECTED_USERNAME',
   },
+  simkl: {
+    keys: ['CI_SIMKL_CLIENT_ID', 'CI_SIMKL_ACCESS_TOKEN'],
+    url: 'https://api.simkl.com/users/settings',
+    request: (env) => ({
+      headers: {
+        Authorization: 'Bearer ' + env.CI_SIMKL_ACCESS_TOKEN,
+        'simkl-api-key': env.CI_SIMKL_CLIENT_ID,
+        'Content-Type': 'application/json',
+      },
+    }),
+    valid: (body) => Number.isSafeInteger(body?.user?.ids?.simkl) && body.user.ids.simkl > 0,
+    identity: (body) => String(body.user.ids.simkl),
+    expected: 'CI_SIMKL_EXPECTED_USER_ID',
+  },
   listenbrainz: {
     keys: ['CI_LISTENBRAINZ_TOKEN'],
     url: 'https://api.listenbrainz.org/1/validate-token',

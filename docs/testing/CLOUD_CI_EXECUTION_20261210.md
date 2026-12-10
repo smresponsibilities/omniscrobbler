@@ -121,3 +121,7 @@ The last standard run 48567478336 failed only on two formatting lines in the Tra
 | CI-12 | Deterministic repeats and required stress artifact at tag time | Final exact-revision test execution |
 
 No external account, remote-storage mutation, release tag or store submission performed. The local execution container cannot resolve github.com, so full independent local clone/testing was unavailable. All changes must pass CI and review before merging. The full label is reapplied once after this batch; do not poll or claim completion from queued workflows.
+
+### Final root-cause correction
+
+Exact PR head 3ba8f1f3: release audit, Trakt Accounts, visual and public canary workflows passed; standard run 48568216518 passed lint and type checking but failed three of 2465 tests (2462 passed). All three failures came from a double-escaped strong ETag regex rejecting valid opaque tags. Fixed the regex, checked five accepted and seven rejected values directly with the JavaScript engine, and added five production-transport acceptance cases. Also corrected wildcard host extraction in the catalog test and removed unsafe finally control flow from the WebDAV acceptance test. Added the sixth read-only provider readiness probe (SIMKL authenticated settings and expected numeric user ID; documented API https://simkl.docs.apiary.io/reference/redirect). This is a contract test, not proof of a live SIMKL account. Remaining external and behavioral gates in the preceding table remain open. Full CI requested once after this correction; no polling or merge.

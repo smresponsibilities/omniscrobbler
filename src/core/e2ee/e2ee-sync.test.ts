@@ -291,3 +291,27 @@ describe('conditional synchronization rejects unsafe entity tags', () => {
     },
   );
 });
+
+describe('conditional synchronization accepts strong entity tags', () => {
+  it.each(['"fixture-v1"', '"1"', '"abcXYZ-._:!~"', '""', '"a,b"'])(
+    'preserves the exact tag %s on a conditional update',
+    async (tag) => {
+      const a = api();
+      const envelope = await a.encrypt(passphrase, secret, 1);
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(new Response(JSON.stringify(envelope), { headers: { ETag: tag } }))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      const transport = a.createTransport({
+        kind: 'webdav',
+        endpoint: 'https://fixture.invalid/sync',
+        gate: async () => ({ trustedUi: true, hostPermission: true, approvedEndpoint: true }),
+        fetch,
+      });
+      await transport.pull();
+      await transport.push(envelope);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).get('If-Match')).toBe(tag);
+    },
+  );
+});

@@ -29,6 +29,7 @@ it('verifies and removes a unique encrypted object on a dedicated HTTPS WebDAV c
     });
   let created = false;
   let phase = 'initial-read';
+  let failure: string | undefined;
   try {
     const a = transport();
     const b = transport();
@@ -46,44 +47,44 @@ it('verifies and removes a unique encrypted object on a dedicated HTTPS WebDAV c
     phase = 'conflict-recovery';
     expect(await decrypt(passphrase, await b.pull())).toEqual(['fixture-b']);
   } catch {
-    throw new Error('Remote synchronization failed during ' + phase);
-  } finally {
-    // Never delete an existing object that was not successfully created by this run.
-    // Do not use wildcard deletion or retry after ambiguous acknowledgement.
-    if (created) {
-      try {
-        const init = {
-          headers: { Authorization: authorization },
-          redirect: 'error' as const,
-          signal: AbortSignal.timeout(15000),
-        };
-        const response = await fetch(endpoint, init);
-        const etag = response.headers.get('etag');
-        if (!response.ok || !etag || !/^"[\x21\x23-\x7e]*"$/.test(etag))
-          throw new Error('Unsafe cleanup');
-        const body = await response.text();
-        if (body !== JSON.stringify(first) && body !== JSON.stringify(second)) {
-          const decoded = JSON.parse(body);
-          const value = await decrypt(passphrase, decoded);
-          if (
-            JSON.stringify(value) !== '["fixture-a"]' &&
-            JSON.stringify(value) !== '["fixture-b"]'
-          )
-            throw new Error('Unexpected object');
-        }
-        const removed = await fetch(endpoint, {
-          ...init,
-          method: 'DELETE',
-          headers: { ...init.headers, 'If-Match': etag },
-        });
-        if (!removed.ok) throw new Error('Cleanup rejected');
-        if ((await fetch(endpoint, init)).status !== 404) throw new Error('Cleanup unconfirmed');
-      } catch {
-        throw new Error('Remote cleanup unconfirmed; inspect the dedicated CI collection manually');
-      }
-    } else if (phase === 'conditional-create') {
-      // An ambiguous creation cannot be safely deleted without independent reconciliation.
-      throw new Error('Remote creation unconfirmed; inspect the dedicated CI collection manually');
-    }
+    failure = 'Remote synchronization failed during ' + phase;
   }
+  // Never delete an existing object that was not successfully created by this run.
+  // Do not use wildcard deletion or retry after ambiguous acknowledgement.
+  if (created) {
+    try {
+      const init = {
+        headers: { Authorization: authorization },
+        redirect: 'error' as const,
+        signal: AbortSignal.timeout(15000),
+      };
+      const response = await fetch(endpoint, init);
+      const etag = response.headers.get('etag');
+      if (!response.ok || !etag || !/^"[\x21\x23-\x7e]*"$/.test(etag))
+        throw new Error('Unsafe cleanup');
+      const body = await response.text();
+      if (body !== JSON.stringify(first) && body !== JSON.stringify(second)) {
+        const decoded = JSON.parse(body);
+        const value = await decrypt(passphrase, decoded);
+        if (
+          JSON.stringify(value) !== '["fixture-a"]' &&
+          JSON.stringify(value) !== '["fixture-b"]'
+        )
+          throw new Error('Unexpected object');
+      }
+      const removed = await fetch(endpoint, {
+        ...init,
+        method: 'DELETE',
+        headers: { ...init.headers, 'If-Match': etag },
+      });
+      if (!removed.ok) throw new Error('Cleanup rejected');
+      if ((await fetch(endpoint, init)).status !== 404) throw new Error('Cleanup unconfirmed');
+    } catch {
+      throw new Error('Remote cleanup unconfirmed; inspect the dedicated CI collection manually');
+    }
+  } else if (phase === 'conditional-create') {
+    // An ambiguous creation cannot be safely deleted without independent reconciliation.
+    throw new Error('Remote creation unconfirmed; inspect the dedicated CI collection manually');
+  }
+  if (failure) throw new Error(failure);
 }, 120000);

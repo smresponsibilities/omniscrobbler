@@ -7,7 +7,7 @@ on:
         description: Dedicated test account read-only authentication check
         required: true
         type: choice
-        options: [both, all, trakt, anilist, mal, hardcover, listenbrainz]
+        options: [both, all, trakt, anilist, mal, hardcover, listenbrainz, simkl]
 
 permissions:
   contents: read
@@ -38,6 +38,9 @@ jobs:
           CI_ANILIST_EXPECTED_USER_ID: ${{ secrets.CI_ANILIST_EXPECTED_USER_ID }}
           CI_MAL_EXPECTED_USER_ID: ${{ secrets.CI_MAL_EXPECTED_USER_ID }}
           CI_HARDCOVER_EXPECTED_USER_ID: ${{ secrets.CI_HARDCOVER_EXPECTED_USER_ID }}
+          CI_SIMKL_CLIENT_ID: ${{ secrets.CI_SIMKL_CLIENT_ID }}
+          CI_SIMKL_ACCESS_TOKEN: ${{ secrets.CI_SIMKL_ACCESS_TOKEN }}
+          CI_SIMKL_EXPECTED_USER_ID: ${{ secrets.CI_SIMKL_EXPECTED_USER_ID }}
           CI_LISTENBRAINZ_TOKEN: ${{ secrets.CI_LISTENBRAINZ_TOKEN }}
           CI_LISTENBRAINZ_EXPECTED_USERNAME: ${{ secrets.CI_LISTENBRAINZ_EXPECTED_USERNAME }}
         run: |

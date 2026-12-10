@@ -9,7 +9,7 @@ const env = {
 };
 
 test('missing credentials fail closed without network access', async () => {
-  for (const name of ['trakt', 'anilist', 'mal', 'hardcover', 'listenbrainz']) {
+  for (const name of ['trakt', 'anilist', 'mal', 'hardcover', 'listenbrainz', 'simkl']) {
     const result = await probe(name, {}, () => assert.fail('Unexpected request'));
     assert.deepEqual(result, { name, status: 'BLOCKED' });
   }
@@ -159,4 +159,34 @@ test('ListenBrainz validates token identity without submitting a listen', async 
     ),
     { name: 'listenbrainz', status: 'FAIL' },
   );
+});
+
+test('SIMKL settings probe verifies exact dedicated identity and never exposes account data', async () => {
+  const env = {
+    CI_SIMKL_CLIENT_ID: 'fixture-client',
+    CI_SIMKL_ACCESS_TOKEN: 'fixture-token',
+    CI_SIMKL_EXPECTED_USER_ID: '42',
+  };
+  const send = async (url, init) => {
+    assert.equal(url, 'https://api.simkl.com/users/settings');
+    assert.equal(init.method, undefined);
+    assert.equal(init.headers['simkl-api-key'], 'fixture-client');
+    assert.equal(init.headers.Authorization, 'Bearer fixture-token');
+    assert.equal(init.redirect, 'error');
+    return Response.json({ user: { ids: { simkl: 42 }, name: 'private name' } });
+  };
+  assert.deepEqual(await probe('simkl', env, send), {
+    name: 'simkl',
+    status: 'PASS',
+    identityVerified: true,
+  });
+  assert.deepEqual(await probe('simkl', { ...env, CI_SIMKL_EXPECTED_USER_ID: '43' }, send), {
+    name: 'simkl',
+    status: 'FAIL',
+    reason: 'account-mismatch',
+  });
+  assert.deepEqual(await probe('simkl', env, async () => Response.json({ user: {} })), {
+    name: 'simkl',
+    status: 'FAIL',
+  });
 });
