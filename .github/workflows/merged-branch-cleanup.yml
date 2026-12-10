@@ -1,0 +1,61 @@
+name: Clean verified merged branches
+
+on:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/merged-branch-cleanup.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: merged-branch-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Delete only explicitly approved ancestral tips
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          while read -r branch expected; do
+            branches="$(gh api --paginate "repos/$REPO/branches?per_page=100" --slurp)"
+            row="$(jq -c --arg name "$branch" '[.[][] | select(.name == $name)][0] // null' <<< "$branches")"
+            if [[ "$row" == null ]]; then
+              echo "Already absent: $branch"
+              continue
+            fi
+            if [[ "$(jq -r '.commit.sha' <<< "$row")" != "$expected" || "$(jq -r '.protected' <<< "$row")" != false ]]; then
+              echo "Ref changed or protected: $branch"
+              exit 1
+            fi
+            open="$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" --slurp)"
+            if jq -e --arg name "$branch" --arg repo "$REPO" 'any(.[][]; (.base.repo.full_name == $repo and .base.ref == $name) or (.head.repo.full_name == $repo and .head.ref == $name))' <<< "$open" >/dev/null; then
+              echo "Open pull request dependency: $branch"
+              exit 1
+            fi
+            master="$(gh api "repos/$REPO/git/ref/heads/master" --jq .object.sha)"
+            comparison="$(gh api "repos/$REPO/compare/$expected...$master")"
+            if ! jq -e '.behind_by == 0 and (.status == "ahead" or .status == "identical")' <<< "$comparison" >/dev/null; then
+              echo "Not an ancestor of master: $branch"
+              exit 1
+            fi
+            latest="$(gh api "repos/$REPO/git/ref/heads/$branch" --jq .object.sha)"
+            [[ "$latest" == "$expected" ]]
+            gh api -X DELETE "repos/$REPO/git/refs/heads/$branch" --silent
+            echo "Deleted verified merged branch: $branch"
+          done <<'BRANCHES'
+          feat/developer-test-lab 85d8f64c48798afc44b417dfd3332b6f6ec14232
+          feat/manga-reader-accuracy 559383968352c035e449982e2a5bf5ffe6ed6c53
+          fix/combined-production-certification-20261210 47d39f23b29e86f66bdf2540d5c4442ff05b19e9
+          fix/e4-live-reader-capture 6166db5b3115b565921fec007d580b8b88ca164a
+          BRANCHES

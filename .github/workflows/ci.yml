@@ -35,6 +35,7 @@ jobs:
       - run: pnpm check
       - run: pnpm test
       - run: pnpm test:lab
+      - run: node --test scripts/live-provider-readiness.test.mjs
       - name: Verify reviewed UI control inventory
         run: |
           node --test scripts/ui-control-gate.test.mjs
