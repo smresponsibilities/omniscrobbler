@@ -344,6 +344,75 @@ describe('CS-104 ordered multipart restore', () => {
     expect(await rows('queue')).toEqual([]);
   });
 
+  it('cleans staged rows when cancelled while reading a later part, then retries safely', async () => {
+    const api = engine();
+    const input = await fixture();
+    const controller = new AbortController();
+    const second = input.files[1]!;
+    const read = second.blob.arrayBuffer.bind(second.blob);
+    const interrupted = vi.spyOn(second.blob, 'arrayBuffer').mockImplementation(async () => {
+      expect(JSON.stringify(await rows('meta'))).toContain('cs-104:restore:');
+      controller.abort();
+      return read();
+    });
+    await seed([occurrence('prior')]);
+    const before = await rows('events');
+    try {
+      await expect(
+        api.restoreArchive(input.manifest, input.files, controller.signal),
+      ).rejects.toThrow();
+      expect(interrupted).toHaveBeenCalledOnce();
+    } finally {
+      interrupted.mockRestore();
+    }
+    expect(await rows('events')).toEqual(before);
+    expect(await rows('queue')).toEqual([]);
+    expect(await rows('receipts')).toEqual([]);
+    expect(JSON.stringify(await rows('meta'))).not.toContain('cs-104:restore:');
+    expect(
+      await api.restoreArchive(input.manifest, input.files, new AbortController().signal),
+    ).toEqual({ inserted: 2, existing: 0 });
+  });
+
+  it('rolls back a final transaction interrupted after an event add succeeds', async () => {
+    const api = engine();
+    const input = await fixture();
+    await seed([occurrence('prior')]);
+    const before = await rows('events');
+    const controller = new AbortController();
+    const add = IDBObjectStore.prototype.add;
+    let interrupted = false;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      const request = add.call(this, value, key);
+      if (this.name === 'events' && !interrupted) {
+        request.addEventListener('success', () => {
+          interrupted = true;
+          controller.abort();
+        });
+      }
+      return request;
+    });
+    try {
+      await expect(
+        api.restoreArchive(input.manifest, input.files, controller.signal),
+      ).rejects.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(interrupted).toBe(true);
+    expect(await rows('events')).toEqual(before);
+    expect(await rows('queue')).toEqual([]);
+    expect(await rows('receipts')).toEqual([]);
+    expect(JSON.stringify(await rows('meta'))).not.toContain('cs-104:restore:');
+    expect(
+      await api.restoreArchive(input.manifest, input.files, new AbortController().signal),
+    ).toEqual({ inserted: 2, existing: 0 });
+  });
+
   it('rejects an aborted restore without visible mutation', async () => {
     const api = engine();
     const input = await fixture();

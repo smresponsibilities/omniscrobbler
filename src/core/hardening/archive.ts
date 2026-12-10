@@ -77,6 +77,7 @@ export function createArchiveOperations(database: LedgerDatabase, registry: Scra
     signal.throwIfAborted();
     const manifest = structuredClone(input);
     await validateManifest(manifest);
+    signal.throwIfAborted();
     const ordered = files.map((file) => ({ ...file }));
     if (ordered.length !== manifest.parts.length) throw new Error('Missing or extra archive parts');
     const owned = await registry.hold();
@@ -85,6 +86,7 @@ export function createArchiveOperations(database: LedgerDatabase, registry: Scra
       for (const [index, descriptor] of manifest.parts.entries()) {
         signal.throwIfAborted();
         await owned.renew();
+        signal.throwIfAborted();
         const file = ordered[index];
         if (
           !file ||
@@ -94,8 +96,10 @@ export function createArchiveOperations(database: LedgerDatabase, registry: Scra
         )
           throw new Error('Archive part order, name or length mismatch');
         const bytes = await file.blob.arrayBuffer();
-        if ((await digest(bytes)) !== descriptor.sha256)
-          throw new Error('Archive part digest mismatch');
+        signal.throwIfAborted();
+        const actualDigest = await digest(bytes);
+        signal.throwIfAborted();
+        if (actualDigest !== descriptor.sha256) throw new Error('Archive part digest mismatch');
         const raw: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
         const rows = portableRows(raw, descriptor.occurrenceCount, prefix);
         signal.throwIfAborted();

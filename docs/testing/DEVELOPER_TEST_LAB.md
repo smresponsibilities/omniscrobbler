@@ -202,3 +202,7 @@ Added eight installed-Chromium 320-CSS-pixel reflow journeys, a forced-colors na
 ### P1 static UI change-review gate
 
 Standard CI checks `tests/browser/ui-control-inventory.json` against every Svelte component's exact Git blob identity. A new component, added or removed control, or any same-count source edit requires explicit inventory review; listed Chromium journey names must still exist. All entries deliberately remain partial. Component-level links do not imply every control was exercised. This conservative gate also catches noninteractive source edits and can require updating the reviewed hash after formatting. It does not parse dynamic controls, assert action outcomes, cover content-script-generated markup or prevent an incorrect manual inventory update. New controls must be reviewed with behavioral evidence before certification. Run `node --test scripts/ui-control-gate.test.mjs` and `node scripts/ui-control-gate.mjs` locally. The test lab does not auto-refresh the manifest.
+
+### P0 multipart restore interruption boundaries
+
+Restores now recheck cancellation after manifest verification, lease renewal, blob reading and hashing. Two deterministic IndexedDB fault-injection regressions interrupt a later part after the first part has been staged, and interrupt the final atomic transaction after the first event insert succeeds. Both assert no visible partial history, no delivery jobs or receipts, removal of staged rows, and successful manual retry. These are synthetic transaction-boundary tests, not a physical browser-process-kill certification.
