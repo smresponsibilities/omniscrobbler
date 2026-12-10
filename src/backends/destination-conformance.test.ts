@@ -28,6 +28,7 @@ vi.mock('../core/data-consent', async (importOriginal) => ({
 }));
 
 import { registry } from './index';
+import { executeDestination } from './sdk-executor';
 import { drain, enqueue } from '../core/queue';
 import { applicationLedger } from '../core/ledger/runtime';
 
@@ -278,6 +279,24 @@ describe('CS-099 auth and form boundaries', () => {
       authMode: 'api-token',
       uiAuthKind: 'personal-access-token',
     });
+  });
+});
+
+describe('SDK credential reauthorization', () => {
+  it('uses the current credentials at both read and mutation boundaries', async () => {
+    const { adapter, preflight } = fixture();
+    preflight.mockImplementation(async (_event, context) => {
+      await context.read(URL);
+    });
+    const old = { accountId: ACCOUNT_A, endpoint: URL, headers: { Authorization: 'Bearer old' } };
+    const current = { ...old, headers: { Authorization: 'Bearer current' } };
+    const outcome = await executeDestination(adapter, event(adapter), old, async () => current);
+    expect(outcome).toEqual({ outcome: 'ok' });
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(calls).toHaveLength(2);
+    for (const [, init] of calls) {
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer current');
+    }
   });
 });
 

@@ -93,9 +93,10 @@ export async function executeDestination(
     return current;
   }
 
-  async function check(url: string): Promise<void> {
-    await currentAccount();
-    if (url !== account.endpoint) throw new GateClosed();
+  async function check(url: string): Promise<SdkAccount> {
+    const current = await currentAccount();
+    if (url !== current.endpoint) throw new GateClosed();
+    return current;
   }
 
   async function request(raw: string | URL, init: RequestInit = {}): Promise<Response> {
@@ -138,8 +139,8 @@ export async function executeDestination(
   }
   const read: DestinationReadContext = {
     async read(url) {
-      await check(url);
-      return observedFetch(url, { method: 'GET', headers: account.headers });
+      const current = await check(url);
+      return observedFetch(url, { method: 'GET', headers: current.headers });
     },
     async query() {
       // No query operations are registered until the provider migration.
@@ -156,8 +157,8 @@ export async function executeDestination(
       !contentType.trim()
     )
       throw new Rejected({ kind: 'invalid-payload' });
-    await check(url);
-    const headers = new Headers(account.headers);
+    const current = await check(url);
+    const headers = new Headers(current.headers);
     headers.set('Content-Type', contentType);
     dispatched = true;
     const response = await observedFetch(url, { method, headers, body });

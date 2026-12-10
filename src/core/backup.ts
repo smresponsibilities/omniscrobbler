@@ -68,6 +68,22 @@ function safeUrl(value: unknown): string | undefined {
     ) {
       return base + '?v=' + videoId;
     }
+    if (
+      ['webtoons.com', 'www.webtoons.com', 'm.webtoons.com'].includes(url.hostname) &&
+      /\/viewer\/?$/.test(url.pathname)
+    ) {
+      const title = url.searchParams.getAll('title_no');
+      const episode = url.searchParams.getAll('episode_no');
+      const valid = (values: string[]) =>
+        values.length === 1 && /^\d{1,20}$/.test(values[0]!) && !/^0+$/.test(values[0]!);
+      if (valid(title) && valid(episode)) {
+        const params = new URLSearchParams({
+          title_no: title[0]!.replace(/^0+/, ''),
+          episode_no: episode[0]!.replace(/^0+/, ''),
+        });
+        return base + '?' + params.toString();
+      }
+    }
     return base;
   } catch {
     return undefined;
