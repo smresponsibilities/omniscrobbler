@@ -174,8 +174,11 @@ function rowMeta(event: ScrobbleEvent): string {
         Choose sites to track
       </button>
       {#if pattern}
-        <button type="button" class="ghost" disabled={actionBusy || syncing} onclick={() => onToggle(true)}
-          >Track site</button
+        <button
+          type="button"
+          class="ghost"
+          disabled={actionBusy || syncing}
+          onclick={() => onToggle(true)}>Track site</button
         >
       {/if}
       {#if toggleNote}
@@ -296,7 +299,9 @@ function rowMeta(event: ScrobbleEvent): string {
               }}
             >
               <input aria-label="Title to review" maxlength="500" bind:value={reviewTitle} />
-              <button disabled={actionBusy || syncing || !reviewTitle.trim()}>Save for review</button>
+              <button disabled={actionBusy || syncing || !reviewTitle.trim()}
+                >Save for review</button
+              >
               <button type="button" class="ghost" onclick={() => (reviewId = null)}>Cancel</button>
             </form>
           {:else}

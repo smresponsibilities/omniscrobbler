@@ -147,7 +147,9 @@ async function setTracked(next: boolean) {
   } finally {
     try {
       const sites = await trackedSites();
-      matchingPatterns = tabUrl ? sites.filter((s) => s === pattern || matchPattern(s, tabUrl!)) : [];
+      matchingPatterns = tabUrl
+        ? sites.filter((s) => s === pattern || matchPattern(s, tabUrl!))
+        : [];
       tracked = matchingPatterns.length > 0;
     } catch {
       toggleNote = 'Unable to verify site tracking. Reopen the popup before retrying.';
