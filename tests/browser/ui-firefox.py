@@ -219,6 +219,32 @@ def firefox_native_import():
     return screen("firefox-native-import")
 
 
+def firefox_addon_restart():
+    go(*TABS[1])
+    driver.set_context("chrome")
+    try:
+        driver.set_script_timeout(30)
+        result = driver.execute_async_script("""
+            const id = arguments[0], done = arguments[arguments.length - 1];
+            (async () => {
+              const { AddonManager } = ChromeUtils.importESModule(
+                "resource://gre/modules/AddonManager.sys.mjs");
+              const addon = await AddonManager.getAddonByID(id);
+              if (!addon || !addon.isActive) throw Error("Add-on inactive before restart");
+              await addon.disable();
+              const disabled = !addon.isActive;
+              await addon.enable();
+              return {disabled, enabled: addon.isActive};
+            })().then(done, error => done({error: String(error)}));
+        """, ADDON)
+    finally:
+        driver.set_context("content")
+    assert result == {"disabled": True, "enabled": True}, result
+    go(*TABS[1])
+    assert driver.execute_script("return browser.runtime.id") == ADDON
+    return screen("firefox-addon-restart")
+
+
 def visit(tab, label, title, name):
     go(tab, label, title)
     return screen(name)
@@ -277,6 +303,7 @@ try:
         ("firefox-site-search", firefox_site_search),
         ("firefox-pdf-bookmark", firefox_bookmark),
         ("firefox-native-import", firefox_native_import),
+        ("firefox-addon-restart", firefox_addon_restart),
     ):
         check(name, action)
 except Exception as error:
@@ -295,4 +322,4 @@ except Exception as error:
 finally:
     (out / "ui-results.json").write_text(json.dumps(results, indent=2))
     driver.quit()
-assert len(results) == 38 and all(row["status"] == "PASS" for row in results), "Firefox UI failures; inspect evidence"
+assert len(results) == 39 and all(row["status"] == "PASS" for row in results), "Firefox UI failures; inspect evidence"

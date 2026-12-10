@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { writeFileSync } from 'node:fs';
 import { parseHTML } from 'linkedom';
 import { extractDocument } from '../src/core/extractors/cascade-engine.ts';
 
@@ -101,15 +102,21 @@ async function report(id) {
   throw new Error('Issue deduplication scan bound reached; no issue created');
 }
 
+const results = [];
 const browser = await chromium.launch({ headless: true });
 try {
   for (const target of targets) {
     const first = await probe(browser, target);
     const second = first === 'selector-drift' ? await probe(browser, target) : first;
     console.log(target.id, first, second);
-    if (first === 'selector-drift' && second === 'selector-drift') await report(target.id);
-    if (first === 'unavailable' || second === 'unavailable') process.exitCode = 1;
+    results.push({ id: target.id, first, second });
+    if (first === 'selector-drift' && second === 'selector-drift') {
+      process.exitCode = 1;
+      if (process.env.CANARY_REPORT_ISSUES === 'true') await report(target.id);
+    }
+    if (first !== 'ok' || second !== 'ok') process.exitCode = 1;
   }
 } finally {
   await browser.close();
+  writeFileSync('adapter-canary-results.json', JSON.stringify({ schema: 1, results }, null, 2));
 }

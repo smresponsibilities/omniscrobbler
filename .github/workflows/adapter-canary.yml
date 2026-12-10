@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '23 3 * * 1'
   workflow_dispatch:
+    inputs:
+      report_issues:
+        description: Open deduplicated issues for confirmed selector drift
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,6 +32,7 @@ jobs:
   live:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    if: github.ref == 'refs/heads/master'
     permissions:
       contents: read
       issues: write
@@ -51,4 +57,11 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/canary/node_modules
           GH_TOKEN: ${{ github.token }}
           CANARY_REPOSITORY: ${{ github.repository }}
+          CANARY_REPORT_ISSUES: ${{ github.event_name == 'schedule' || inputs.report_issues == true }}
         run: node scripts/adapter-canary.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: adapter-canary-results
+          path: adapter-canary-results.json
+          if-no-files-found: error
