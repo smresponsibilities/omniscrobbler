@@ -11,8 +11,7 @@ import { join } from 'node:path';
 import {
   formatAmoToken,
   getChromeWebStoreAuthUrl,
-  getChromeWebStorePublishUrl,
-  getChromeWebStoreUploadUrl,
+  submitChrome,
   getAmoUploadUrl,
   getAmoVersionCreateUrl,
   validatePublishEnv,
@@ -58,6 +57,8 @@ async function publishChrome(buffer) {
   const tokenRes = await fetch(getChromeWebStoreAuthUrl(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(30_000),
     body: new URLSearchParams({
       client_id: process.env.CHROME_CLIENT_ID,
       client_secret: process.env.CHROME_CLIENT_SECRET,
@@ -71,36 +72,17 @@ async function publishChrome(buffer) {
   }
 
   const { access_token } = await tokenRes.json();
-  const extId = process.env.CHROME_EXTENSION_ID;
-
-  console.log('[publish] Uploading package to Chrome Web Store...');
-  const uploadRes = await fetch(getChromeWebStoreUploadUrl(extId), {
-    method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${access_token}`,
-      'x-goog-api-version': '2',
-    },
-    body: buffer,
-  });
-
-  if (!uploadRes.ok) {
-    throw new Error(`Chrome upload failed: ${uploadRes.status}`);
-  }
-
-  console.log('[publish] Publishing new version on Chrome Web Store...');
-  const publishRes = await fetch(getChromeWebStorePublishUrl(extId), {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${access_token}`,
-      'x-goog-api-version': '2',
-    },
-  });
-
-  if (!publishRes.ok) {
-    throw new Error(`Chrome publish failed: ${publishRes.status}`);
-  }
-
-  console.log('[publish] Successfully submitted to Chrome Web Store!');
+  if (typeof access_token !== 'string' || !access_token.trim())
+    throw new Error('Invalid Google OAuth response');
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+  const state = await submitChrome(
+    process.env.CHROME_PUBLISHER_ID,
+    process.env.CHROME_EXTENSION_ID,
+    version,
+    access_token,
+    buffer,
+  );
+  console.log('[publish] Chrome submission state: ' + state + '. Not published.');
 }
 
 async function publishFirefox(buffer) {

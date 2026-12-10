@@ -151,7 +151,8 @@ describe('connect', () => {
     expect(deps.launchWebAuthFlowImpl).toHaveBeenCalledTimes(1);
     const authorizeUrl = JSON.stringify(launchedOptions(deps.launchWebAuthFlowImpl));
     expect(authorizeUrl).toContain('response_type=token');
-    expect(store.get('backends:anilist')).toEqual({
+    expect(store.get('backends:anilist')).toMatchObject({
+      accountId: expect.any(String),
       accessToken: 'tok_abc',
       expiresAt: deps.nowImpl() + 31536000 * 1000,
     });
@@ -400,6 +401,44 @@ describe('AniList callback validation', () => {
     await expect(createAnilist(deps).connect()).rejects.toThrow(/callback/i);
     expect(store.has('backends:anilist')).toBe(false);
     expect(deps.calls).toHaveLength(0);
+  });
+});
+
+describe('AniList connection isolation', () => {
+  it('never clears credentials installed while an old request is in flight', async () => {
+    store.set('backends:anilist', { accessToken: 'old' });
+    const fetchImpl = vi.fn(async () => {
+      store.set('backends:anilist', { accessToken: 'new' });
+      return jsonResponse(401, {});
+    });
+    await expect(createAnilist({ fetchImpl }).scrobble(event(21, 12))).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(store.get('backends:anilist')).toEqual({ accessToken: 'new' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not mutate using an account connected after progress preflight', async () => {
+    store.set('backends:anilist', { accessToken: 'old' });
+    const fetchImpl = vi.fn(async () => {
+      store.set('backends:anilist', { accessToken: 'new' });
+      return jsonResponse(200, { data: { Media: { mediaListEntry: null } } });
+    });
+    await expect(createAnilist({ fetchImpl }).scrobble(event(21, 12))).rejects.toMatchObject({
+      name: 'BeforeMediaMutationError',
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reconnect after a disconnect during authorization', async () => {
+    const adapter = createAnilist({
+      launchWebAuthFlowImpl: async () => {
+        await createAnilist().disconnect();
+        return 'https://ext-id.chromiumapp.org/#access_token=fixture';
+      },
+    });
+    await expect(adapter.connect()).rejects.toThrow(/superseded/i);
+    expect(store.has('backends:anilist')).toBe(false);
   });
 });
 

@@ -490,6 +490,33 @@ describe('Trakt history acknowledgement contract', () => {
   });
 });
 
+describe('Trakt account isolation', () => {
+  it('does not retry an old 401 with the replacement account', async () => {
+    store.set('backends:trakt', { accessToken: 'old', refreshToken: 'old-refresh' });
+    const fetchImpl = vi.fn(async () => {
+      store.set('backends:trakt', { accessToken: 'new', refreshToken: 'new-refresh' });
+      return jsonResponse(401, {});
+    });
+    await expect(createTrakt({ fetchImpl }).scrobble(event('movie'))).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(store.get('backends:trakt')).toMatchObject({ accessToken: 'new' });
+  });
+
+  it('does not clear a replacement account after a delayed 401 without refresh', async () => {
+    store.set('backends:trakt', { accessToken: 'old' });
+    const fetchImpl = vi.fn(async () => {
+      store.set('backends:trakt', { accessToken: 'new' });
+      return jsonResponse(401, {});
+    });
+    await expect(createTrakt({ fetchImpl }).scrobble(event('movie'))).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(store.get('backends:trakt')).toMatchObject({ accessToken: 'new' });
+  });
+});
+
 describe('Trakt production PKCE authorization', () => {
   it('exchanges a valid S256 callback and never sends a client secret', async () => {
     appConfig.clients.trakt.clientSecret = undefined;

@@ -2,6 +2,7 @@ import { pathToFileURL } from 'node:url';
 
 const providers = ['trakt', 'simkl', 'anilist', 'mal'];
 const stores = [
+  'CHROME_PUBLISHER_ID',
   'CHROME_EXTENSION_ID',
   'CHROME_CLIENT_ID',
   'CHROME_CLIENT_SECRET',

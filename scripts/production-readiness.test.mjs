@@ -7,6 +7,7 @@ const clients = Object.fromEntries(
 );
 const env = Object.fromEntries(
   [
+    'CHROME_PUBLISHER_ID',
     'CHROME_EXTENSION_ID',
     'CHROME_CLIENT_ID',
     'CHROME_CLIENT_SECRET',
@@ -22,7 +23,7 @@ test('missing registrations and credentials block publication without exposing v
   const report = readiness({}, {});
   assert.equal(report.ready, false);
   assert.equal(report.registrations.length, 4);
-  assert.equal(report.credentials.length, 7);
+  assert.equal(report.credentials.length, 8);
   assert(report.registrations.every((row) => row.status === 'MISSING_CLIENT_ID'));
 });
 

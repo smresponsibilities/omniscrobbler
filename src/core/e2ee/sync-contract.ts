@@ -43,6 +43,7 @@ export interface S3Credentials {
 }
 
 export interface Transport {
+  readonly readOnly?: boolean;
   push(envelope: Envelope): Promise<void>;
   pull(): Promise<Envelope>;
 }

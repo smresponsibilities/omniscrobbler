@@ -16,7 +16,7 @@ Baseline: PR #60 merged as `cb24a6b44d06958432bb10bc01d744e06d0b7927`. Its eight
 | CI-08 | Live media observation and history across catalog sites | Lawful access to login/region/subscription-restricted sites |
 | CI-09 | Physical native playback, application exit and consent | Windows, Linux, macOS Music and supported mobile devices |
 | CI-10 | Store submission contracts, policy, signing and review | Verified owner dashboards, store IDs and credentials |
-| CI-11 | Real WebDAV, S3 and private Gist integration, conflicts and cleanup | Disposable remote storage and explicit authorization |
+| CI-11 | Real WebDAV and S3 conditional writes; private Gist recovery-only validation | Disposable remote storage and explicit authorization |
 | CI-12 | Exact-attempt stress artifacts, no regressions | Final master matrix |
 
 The PR implements configuration and certification gates, not all of the above real-world acceptance. Never mark a fixture or mapped component as live-tested. CI-05 through CI-11 remain partially open.
@@ -28,10 +28,10 @@ The PR implements configuration and certification gates, not all of the above re
 3. Supply only the public client IDs for Trakt, SIMKL Auth V2, AniList and MAL in app.config.ts. Rebuild and run installed-extension authorization tests.
 4. Run read-only provider checks individually on master before choosing all. Configure expected account identifiers independently. Never log tokens.
 5. For the two existing controlled delivery workflows, create separate dedicated entries, enable only the exact approved mutation and inspect the cleanup result. Do not retry ambiguous provider writes. See HOSTED_CREDENTIALS.md for exact selectors and secret names.
-6. Use the separate live-sync-test environment for a dedicated HTTPS WebDAV collection. For S3 and Gist, do not provide production storage credentials: additional bounded live cleanup tooling is still needed.
+6. Use the separate live-sync-test environment for a dedicated HTTPS WebDAV collection. For S3, do not provide production storage credentials until bounded live cleanup tooling is ready. Private Gist is recovery-only; no remote writes are supported.
 7. Run the physical acceptance matrix and record OS, browser version, extension build hash, expected/actual results and redacted screenshots. Test real playback, pause/resume/seek/completion, permission refusal and revocation, restart, offline recovery and no duplicate remote history. For each real site, use only authorized content and note unavailable or region-limited cases.
-8. Prepare store accounts, initial dashboard submissions and reviewer information. Google requires the initial upload via dashboard before API updates. Review current API version and async upload validation before enabling the automated publish path. Confirm AMO extension ID matches manifest and provide the reproducible source archive. Do not upload an unregistered or uncertified build.
-9. Populate repository secrets CHROME_EXTENSION_ID, CHROME_CLIENT_ID, CHROME_CLIENT_SECRET, CHROME_REFRESH_TOKEN, AMO_EXTENSION_ID, AMO_JWT_ISSUER, AMO_JWT_SECRET; populate non-secret RELEASE_POLICY_JSON only with reviewed exact-lockfile digest, allowed licenses, waivers, prior versions and privacy URL. See scripts/supply-chain.mjs. Missing values block tag publication. Run Production configuration preflight manually on master. It checks presence only, not validity or authorization.
+8. Prepare store accounts, initial dashboard submissions and reviewer information. Google requires the initial upload via dashboard before API updates. Chrome uses v2 publisher-scoped endpoints and staged review; asynchronous uploads without a bound draft version require dashboard reconciliation before submission. Confirm AMO extension ID matches manifest and provide the reproducible source archive. Do not upload an unregistered or uncertified build.
+9. Populate repository secrets CHROME_PUBLISHER_ID, CHROME_EXTENSION_ID, CHROME_CLIENT_ID, CHROME_CLIENT_SECRET, CHROME_REFRESH_TOKEN, AMO_EXTENSION_ID, AMO_JWT_ISSUER, AMO_JWT_SECRET; populate non-secret RELEASE_POLICY_JSON only with reviewed exact-lockfile digest, allowed licenses, waivers, prior versions and privacy URL. See scripts/supply-chain.mjs. Missing values block tag publication. Run Production configuration preflight manually on master. It checks presence only, not validity or authorization.
 10. Reconcile every open acceptance item before authorizing a release. Never tag solely because the PR matrix is green. Keep store submission and reviewer acceptance distinct.
 
 ## Provider documentation
@@ -50,3 +50,7 @@ PR #59 diverged from the squash-merged master; its useful critical-step checks m
 ## Evidence and limits
 
 Configuration presence is not live account validation. All secrets remain inaccessible to PR CI. Store credentials are consumed only by master manual preflight or the existing tag release path after exact-commit certification. The new preflight does not dispatch provider mutations, publish a store item, create a tag or perform physical testing. Review and implement remaining engineering in this PR before declaring production readiness.
+
+## Independent engineering follow-up
+
+AniList pins its authorization generation through progress preflight and delivery; Trakt pins the account generation through refresh and retry. A late callback cannot restore a disconnected account. Private Gist is read-only because atomic conditional PATCH is not guaranteed by GitHub REST. WebDAV and S3 retain conditional writes. Chrome v2 checks the returned item and version before staged review, refuses unbound asynchronous uploads and never automatically publishes the staged item. These changes are locally exercised using mocked transport and storage, not live acceptance. No credentials, native playback, Android device, store reviewer approval or hosted results were verified in this batch.
