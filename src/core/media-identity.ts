@@ -34,14 +34,14 @@ export function sourceMediaKey(state: SourceMedia): string | undefined {
       }
       break;
     case 'mangadex':
-      if (on('mangadex.org')) {
+      if (host === 'mangadex.org') {
         id = /^\/chapter\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i
           .exec(url.pathname)?.[1]
           ?.toLowerCase();
       }
       break;
     case 'webtoons':
-      if (on('webtoons.com') && /\/viewer\/?$/.test(url.pathname)) {
+      if (['webtoons.com', 'www.webtoons.com', 'm.webtoons.com'].includes(host) && /\/viewer\/?$/.test(url.pathname)) {
         const series = positiveDecimalId(url.searchParams, 'title_no');
         const episode = positiveDecimalId(url.searchParams, 'episode_no');
         if (series && episode) id = series + ':' + episode;
@@ -67,4 +67,43 @@ export function sourceMediaKey(state: SourceMedia): string | undefined {
   }
   if (!id || !/^[A-Za-z0-9_:-]{1,160}$/.test(id)) return undefined;
   return 'source:' + state.connectorId + ':' + state.kind + ':' + id;
+}
+
+const MANGA_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function mangaDexSeriesId(href: string, base: string): string | undefined {
+  try {
+    const url = new URL(href, base);
+    if (
+      !['http:', 'https:'].includes(url.protocol) ||
+      url.hostname !== 'mangadex.org' ||
+      url.username ||
+      url.password
+    )
+      return undefined;
+    const id = /^\/title\/([^/]+)(?:\/|$)/.exec(url.pathname)?.[1];
+    return id && MANGA_UUID.test(id) ? id.toLowerCase() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Missing volume evidence is deliberately not sufficient for automatic deduplication. */
+export function canonicalMangaChapterKey(state: MediaState): string | undefined {
+  if (
+    state.kind !== 'manga' ||
+    state.connectorId !== 'mangadex' ||
+    !sourceMediaKey(state) ||
+    typeof state.mangaSeriesId !== 'string' ||
+    !MANGA_UUID.test(state.mangaSeriesId) ||
+    typeof state.volume !== 'number' ||
+    !Number.isSafeInteger(state.volume) ||
+    state.volume < 0 ||
+    typeof state.chapter !== 'number' ||
+    !Number.isFinite(state.chapter) ||
+    state.chapter < 0 ||
+    state.chapter > 100000
+  )
+    return undefined;
+  return 'mangadex:' + state.mangaSeriesId.toLowerCase() + ':' + state.volume + ':' + state.chapter;
 }

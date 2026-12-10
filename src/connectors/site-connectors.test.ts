@@ -28,6 +28,7 @@ const MEDIA_STATE_KEYS = [
   'episode',
   'chapter',
   'volume',
+  'mangaSeriesId',
   'year',
   'position',
   'duration',
@@ -239,6 +240,21 @@ describe('mangadex connector', () => {
     );
     document.querySelector('.reader--meta.page')!.textContent = counter;
     expect(readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 1)).toBeNull();
+  });
+
+  it('extracts only a valid same-origin series UUID and explicit volume from reader metadata', () => {
+    const id = '7f9915f2-3c98-4eb6-ac6f-f0bb489c8cb7';
+    const { document } = parseHTML(
+      `<div class="md--reader-header"><a class="reader--header-manga" href="/title/${id}/series">Example</a><div class="reader--meta chapter">Vol. 4, Ch. 12.5</div></div><div class="md--reader-pages"><div class="md--page"><img src="page.png"></div></div>`,
+    );
+    const doc = document as unknown as DocumentLike;
+    expect(readMangaDexState(doc, chapterUrl, 1000, 1)).toMatchObject({
+      mangaSeriesId: id,
+      volume: 4,
+      chapter: 12.5,
+    });
+    document.querySelector('a')!.setAttribute('href', 'https://example.invalid/title/' + id);
+    expect(readMangaDexState(doc, chapterUrl, 1000, 1)?.mangaSeriesId).toBeUndefined();
   });
 
   it('rejects chapter-looking titles without reader images', () => {

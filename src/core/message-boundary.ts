@@ -51,6 +51,14 @@ export function validMediaState(value: unknown): value is MediaState {
   ) {
     return false;
   }
+  if (
+    state.mangaSeriesId !== undefined &&
+    (state.connectorId !== 'mangadex' ||
+      state.kind !== 'manga' ||
+      typeof state.mangaSeriesId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(state.mangaSeriesId))
+  )
+    return false;
   if (state.creator !== undefined && !text(state.creator, 4096)) return false;
   return true;
 }

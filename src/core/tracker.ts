@@ -277,7 +277,7 @@ export async function trackHeartbeat(
         if (JSON.stringify(current) !== JSON.stringify(originalSessions)) return null;
         return { sessions, event, checkpoint };
       });
-      if (committed && event) result = event;
+      if (committed && event) result = (await ledger.getEvent(event.id)) ?? null;
       return;
     }
     if (next.event) {

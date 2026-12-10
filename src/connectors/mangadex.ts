@@ -1,5 +1,5 @@
 import type { Connector, MediaState } from '../types';
-import { sourceMediaKey } from '../core/media-identity';
+import { mangaDexSeriesId, sourceMediaKey } from '../core/media-identity';
 import { hasVisibleLoadedPanel, type DocumentLike } from './generic-reading';
 
 export const mangadex: Connector = {
@@ -37,7 +37,10 @@ export function readMangaDexState(
 
   // Both captured reader DOMs contain a real series link, chapter metadata and page images.
   // A title or a chapter-shaped URL alone is not evidence of readable content.
-  const series = doc.querySelector('.md--reader-header .reader--header-manga')?.textContent?.trim();
+  const seriesLink = doc.querySelector('.md--reader-header .reader--header-manga');
+  const series = seriesLink?.textContent?.trim();
+  const href = seriesLink?.getAttribute('href');
+  const mangaSeriesId = href ? mangaDexSeriesId(href, url) : undefined;
   const position = doc
     .querySelector('.md--reader-header .reader--meta.chapter')
     ?.textContent?.trim();
@@ -45,6 +48,8 @@ export function readMangaDexState(
   if (!series || !position || !image?.getAttribute('src')?.trim()) return null;
   const chapter = /\bch(?:apter)?\.?\s*(\d+(?:\.\d+)?)(?![\w.]|\s*[-–—/]\s*\d)/i.exec(position);
   const number = chapter ? Number(chapter[1]) : undefined;
+  const volumeMatch = /^vol(?:ume)?\.?\s*(\d+)\s*[,·-]?\s*ch(?:apter)?\b/i.exec(position);
+  const volume = volumeMatch ? Number(volumeMatch[1]) : undefined;
   if (number !== undefined && (!Number.isFinite(number) || number > Number.MAX_SAFE_INTEGER))
     return null;
   const title = chapter ? `${series} - Chapter ${number}` : `${series} - ${position}`;
@@ -82,6 +87,8 @@ export function readMangaDexState(
     url,
     rawTitle: title,
     ...(number !== undefined ? { chapter: number } : {}),
+    ...(mangaSeriesId ? { mangaSeriesId } : {}),
+    ...(volume !== undefined && Number.isSafeInteger(volume) ? { volume } : {}),
     progress: scroll,
     paused: false,
     capturedAt: now,

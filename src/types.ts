@@ -10,6 +10,8 @@ export interface MediaState {
   episode?: number;
   chapter?: number; // reading: may be fractional, e.g. 12.5
   volume?: number;
+  /** MangaDex series UUID from the reader's own title link. */
+  mangaSeriesId?: string;
   year?: number;
   /** Reading: the author or byline the page names, when it names one (books, AO3). */
   creator?: string;
@@ -57,6 +59,8 @@ export interface ScrobbleEvent {
   resolutionPending?: boolean;
   /** Explicit local reread, never automatically resolved or delivered. */
   localReread?: boolean;
+  /** Completed alternate release of a known canonical chapter, kept locally. */
+  alternateRelease?: boolean;
   /** Local playback/reading start, not a completed item or delivery request. */
   startedOnly?: boolean;
   /** User-entered title for explicit pre-delivery review; never treated as a provider ID. */

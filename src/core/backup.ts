@@ -105,6 +105,13 @@ function portableState(value: unknown): MediaState | undefined {
     const field = value[key];
     if (finite(field) && field >= 0) state[key] = field;
   }
+  if (
+    state.connectorId === 'mangadex' &&
+    state.kind === 'manga' &&
+    typeof value.mangaSeriesId === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.mangaSeriesId)
+  )
+    state.mangaSeriesId = value.mangaSeriesId.toLowerCase();
   if (textField(value.creator, 4096)) state.creator = value.creator;
   if (value.live === true && state.duration === undefined && state.progress === 0)
     state.live = true;
@@ -190,6 +197,8 @@ export function portableEvent(value: unknown): ScrobbleEvent | undefined {
   if (resolved) event.resolved = resolved;
   if (value.corrected === true) event.corrected = true;
   if (value.startedOnly === true) event.startedOnly = true;
+  if (value.localReread === true) event.localReread = true;
+  if (value.alternateRelease === true) event.alternateRelease = true;
   if (isRecord(value.capturedUnit)) {
     const unit: NonNullable<ScrobbleEvent['capturedUnit']> = {};
     for (const field of ['season', 'episode', 'chapter'] as const) {

@@ -1,5 +1,6 @@
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 import { matchesHistory, type HistoryFilters } from '../history-filters';
+import { canonicalMangaChapterKey, sourceMediaKey } from '../media-identity';
 import { LedgerDatabase, readRequest, scan } from './database';
 import { triageAuditRange, triageMetadataRange } from '../triage/records';
 import {
@@ -61,6 +62,7 @@ export type Occurrence = {
 
 const MUTATION_STORES = ['events', 'queue', 'receipts', 'sessions', 'revisions', 'meta'] as const;
 const INTERRUPTED = 'Delivery interrupted before confirmation; outcome uncertain';
+const CANONICAL_PREFIX = 'manga-canonical:';
 
 function validEvent(row: ScrobbleEvent): boolean {
   return Boolean(
@@ -868,28 +870,58 @@ export class Ledger {
               throw new Error('Invalid capture');
             }
             readRequest(tx, events.get(event.id), (existing: ScrobbleEvent | undefined) => {
-              if (existing) {
-                if (
-                  !event.startedOnly &&
-                  existing.startedOnly &&
-                  existing.status === 'pending' &&
-                  !existing.resolutionPending &&
-                  Object.keys(existing.delivered).length === 0
-                ) {
+              if (
+                existing &&
+                (event.startedOnly ||
+                  !existing.startedOnly ||
+                  existing.status !== 'pending' ||
+                  existing.resolutionPending ||
+                  Object.keys(existing.delivered).length !== 0)
+              ) {
+                finish(null);
+                return;
+              }
+              const save = (row: ScrobbleEvent) => {
+                if (existing) {
                   events.put({
-                    ...event,
+                    ...row,
                     createdAt: existing.createdAt,
                     startedOnly: false,
                     ...(existing.reviewTitle ? { reviewTitle: existing.reviewTitle } : {}),
                   });
-                  commit();
-                  return;
-                }
-                finish(null);
+                } else events.add(row);
+                commit();
+              };
+              const canonical =
+                event.startedOnly || event.localReread
+                  ? undefined
+                  : canonicalMangaChapterKey(event.state);
+              if (!canonical) {
+                save(event);
                 return;
               }
-              events.add(event);
-              commit();
+              const key = CANONICAL_PREFIX + canonical;
+              const remember = () => {
+                meta.put({ key, eventId: event.id });
+                save(event);
+              };
+              readRequest(tx, meta.get(key), (record: { eventId?: string } | undefined) => {
+                if (!record?.eventId) {
+                  remember();
+                  return;
+                }
+                readRequest(tx, events.get(record.eventId), (prior: ScrobbleEvent | undefined) => {
+                  if (
+                    prior &&
+                    !prior.startedOnly &&
+                    !cancelled(prior) &&
+                    canonicalMangaChapterKey(prior.state) === canonical &&
+                    sourceMediaKey(prior.state) !== sourceMediaKey(event.state)
+                  ) {
+                    save({ ...event, alternateRelease: true, resolutionPending: false });
+                  } else remember();
+                });
+              });
             });
           });
         });
@@ -917,6 +949,7 @@ export class Ledger {
             tx.objectStore('revisions').clear();
             meta.delete(BACKFILL_RECORD_RANGE());
             meta.delete(triageMetadataRange());
+            meta.delete(IDBKeyRange.bound(CANONICAL_PREFIX, 'manga-canonical;', false, true));
             readRequest(tx, meta.get('revision'), (prior: Revision | undefined) => {
               const revision = (prior?.value ?? 0) + 1;
               meta.put({ key: 'revision', value: revision });
