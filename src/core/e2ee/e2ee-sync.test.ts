@@ -166,6 +166,37 @@ describe('CS-107 BYO transport boundary', () => {
     },
   );
 
+  it.each(['timeout', 'conflict', 'success'])(
+    'requires a fresh pull after a %s write',
+    async (outcome) => {
+      const a = api();
+      const envelope = await a.encrypt(passphrase, secret, 1);
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      const response = () =>
+        new Response(JSON.stringify(envelope), { headers: { ETag: '"fixture-v1"' } });
+      fetch.mockResolvedValueOnce(response());
+      if (outcome === 'timeout') fetch.mockRejectedValueOnce(new Error('Network timeout'));
+      else fetch.mockResolvedValueOnce(new Response('', { status: outcome === 'conflict' ? 412 : 200 }));
+      const transport = a.createTransport({
+        kind: 'webdav',
+        endpoint: 'https://fixture.invalid/sync',
+        gate: async () => ({ trustedUi: true, hostPermission: true, approvedEndpoint: true }),
+        fetch,
+      });
+      await transport.pull();
+      if (outcome === 'success') await transport.push(envelope);
+      else await expect(transport.push(envelope)).rejects.toThrow();
+      await expect(transport.push(envelope)).rejects.toThrow(/ETag/);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      fetch.mockResolvedValueOnce(response());
+      fetch.mockResolvedValueOnce(new Response('', { status: 200 }));
+      await transport.pull();
+      await transport.push(envelope);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(new Headers(fetch.mock.calls[3]?.[1]?.headers).get('If-Match')).toBe('"fixture-v1"');
+    },
+  );
+
   it('never sends private plaintext on an approved transport', async () => {
     const a = api();
     const envelope = await a.encrypt(passphrase, secret, 1);

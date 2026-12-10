@@ -1,9 +1,69 @@
 import { describe, expect, it, vi } from 'vitest';
 import { syncHistory } from './history-sync';
-import { encrypt } from './sync-engine';
+import { encrypt, decrypt } from './sync-engine';
+import type { Envelope } from './sync-contract';
 import type { ScrobbleEvent } from '../../types';
 
 describe('CS-107 inert history projection', () => {
+  const passphrase = 'fixture recovery passphrase';
+  const row: ScrobbleEvent = {
+    id: 'remote-fixture',
+    state: {
+      connectorId: 'fixture',
+      kind: 'movie',
+      rawTitle: 'Fixture title',
+      url: 'https://fixture.invalid/watch?private=secret',
+      progress: 1,
+      paused: false,
+      capturedAt: 100,
+    },
+    createdAt: 100,
+    status: 'sent',
+    attempts: 2,
+    delivered: { trakt: 'ok' },
+  };
+
+  it('does not project locally when a remote write is rejected', async () => {
+    const transport = {
+      pull: async () => encrypt(passphrase, [], 1),
+      push: vi.fn(async () => {
+        throw new Error('Conditional write rejected');
+      }),
+    };
+    const ledger = {
+      historySnapshot: vi.fn(async () => [row]),
+      importHistory: vi.fn(async () => 0),
+    };
+    await expect(syncHistory(ledger, transport, passphrase, false)).rejects.toMatchObject({
+      phase: 'conditional remote write',
+    });
+    expect(ledger.importHistory).not.toHaveBeenCalled();
+  });
+
+  it('recovers an acknowledged remote write after interrupted local projection', async () => {
+    let remote: Envelope = await encrypt(passphrase, [], 1);
+    const transport = {
+      pull: async () => remote,
+      push: vi.fn(async (value: Envelope) => {
+        remote = value;
+      }),
+    };
+    const ledger = {
+      historySnapshot: vi.fn(async (): Promise<ScrobbleEvent[]> => [row]),
+      importHistory: vi.fn(async (_records: readonly ScrobbleEvent[]) => 1),
+    };
+    ledger.importHistory.mockRejectedValueOnce(new Error('Local transaction interrupted'));
+    await expect(syncHistory(ledger, transport, passphrase, false)).rejects.toMatchObject({
+      phase: 'local projection after remote write',
+    });
+    const committed = await decrypt(passphrase, remote);
+    expect(await syncHistory(ledger, transport, passphrase, false)).toBe(1);
+    expect(await decrypt(passphrase, remote)).toEqual(committed);
+    expect(ledger.importHistory).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: row.id, status: 'pending', attempts: 0, delivered: {} }),
+    ]);
+  });
+
   it('rejects a wrong passphrase without remote or local writes', async () => {
     const transport = {
       pull: async () => encrypt('fixture original passphrase', [], 1),
