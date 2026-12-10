@@ -182,3 +182,7 @@ Saved matches no longer expose stale actions after a failed refresh, permit dupl
 ### P1 preference initialization and AI credential isolation
 
 Appearance, digest and AI settings now fail closed on initial read failure, guard concurrent saves and distinguish errors from successful status messages. AI validates endpoint and model before requesting permission, catches permission rejection, and clears the draft API key on endpoint edits to avoid accidentally reusing a credential for another endpoint. The installed Chromium journey uses a synthetic key with the feature off, checks clearing, invalid public HTTP rejection and reload recovery; it does not contact a provider. Existing endpoint validation is a literal address policy, not a DNS sandbox.
+
+### P1 popup mutation coordination
+
+The popup now serializes capture mutations and site changes against manual sync, disables corresponding controls while pending, reports rejected operations, and refreshes the registered site state after a partially failed toggle. It no longer closes after a failed permission handoff tab creation. Pending delivery controls remain visible even when the history page is empty. SSR regressions verify the first-run gate and disabled controls; actual active-tab interaction coverage is still required. This does not certify cross-context atomicity or the separate confirmation component.
