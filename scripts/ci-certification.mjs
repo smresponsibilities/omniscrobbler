@@ -63,9 +63,7 @@ export function verdict(sha, runs, jobsByRun) {
         (step) =>
           !row.steps?.some(
             (item) =>
-              item.name === step &&
-              item.status === 'completed' &&
-              item.conclusion === 'success',
+              item.name === step && item.status === 'completed' && item.conclusion === 'success',
           ),
       );
     });
