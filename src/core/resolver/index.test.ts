@@ -80,6 +80,7 @@ describe('resolveEvent', () => {
     store.set('resolveCache', {
       'anime:one%20piece%20ep%2012:generic-video': {
         media: cached,
+        ruleRevision: 'initial',
         cachedAt: Date.now(),
         accessedAt: Date.now(),
       },

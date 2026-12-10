@@ -206,3 +206,7 @@ Standard CI checks `tests/browser/ui-control-inventory.json` against every Svelt
 ### P0 multipart restore interruption boundaries
 
 Restores now recheck cancellation after manifest verification, lease renewal, blob reading and hashing. Two deterministic IndexedDB fault-injection regressions interrupt a later part after the first part has been staged, and interrupt the final atomic transaction after the first event insert succeeds. Both assert no visible partial history, no delivery jobs or receipts, removal of staged rows, and successful manual retry. These are synthetic transaction-boundary tests, not a physical browser-process-kill certification.
+
+### P0 automatic resolver-cache generation fence
+
+Cleanup rule edits now commit a random cache revision in the same settings write as the rule chain. The resolver reads both from one settings snapshot, and automatic cache entries carry the revision of the search that produced them. Unversioned or mismatched entries are rejected lazily; a completed search from an older revision cannot deliberately seed the current cache. This removes the separate fallible cache deletion from the rule editor. Explicit aliases, not-media decisions and identity graph pins are not cleared. The reusable graph still resolves the current cleaned lookup against known candidate identities. An already-running provider resolution may finish for its original capture; this change fences reuse, not cancellation of every in-flight provider operation. Regression fixtures cover edits, old-generation writes, TTL and LRU behavior.

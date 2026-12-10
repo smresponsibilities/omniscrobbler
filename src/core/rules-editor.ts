@@ -15,6 +15,7 @@ const SETTINGS_KEY = 'settings';
 const RULES_FIELD = 'cleanupRules';
 
 interface Settings {
+  cleanupRulesRevision?: string;
   cleanupRules?: Array<{
     name: string;
     source: string;
@@ -112,6 +113,7 @@ async function editRules(edit: (rules: CleanRule[]) => CleanRule[]): Promise<voi
     const rules = edit(parseStoredRules((current as Settings | undefined) ?? {}));
     return {
       ...current,
+      cleanupRulesRevision: crypto.randomUUID(),
       [RULES_FIELD]: rules.map((rule) => ({
         name: rule.name,
         source: rule.pattern.source,
@@ -121,7 +123,6 @@ async function editRules(edit: (rules: CleanRule[]) => CleanRule[]): Promise<voi
       })),
     };
   });
-  await update('resolveCache', () => null);
 }
 
 /** Validate then persist one user rule. Invalid regexes are rejected, never saved. */
@@ -170,6 +171,14 @@ export async function moveRule(name: string, direction: number): Promise<void> {
  * rules. Read on every resolve; no caching; so an edit takes effect on the next
  * scrobble without reloading anything.
  */
+export async function effectiveRuleSnapshot(): Promise<{ rules: CleanRule[]; revision: string }> {
+  const settings = await readSettings();
+  return {
+    rules: [...defaultRules.map((rule) => ({ ...rule })), ...parseStoredRules(settings)],
+    revision: settings.cleanupRulesRevision ?? 'initial',
+  };
+}
+
 export async function effectiveRules(): Promise<CleanRule[]> {
-  return [...defaultRules.map((rule) => ({ ...rule })), ...(await userRules())];
+  return (await effectiveRuleSnapshot()).rules;
 }

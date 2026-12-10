@@ -6,7 +6,7 @@ import { isCancelledEvent, withQueueState } from '../queue';
 import { hasDataConsent } from '../data-consent';
 import { cleanTitle } from './clean';
 import { bestScore } from './score';
-import { effectiveRules } from '../rules-editor';
+import { effectiveRuleSnapshot } from '../rules-editor';
 import { rankCandidate } from './llm';
 import { createResolver, identityKey, lookupFor } from './fuzzy-engine';
 import { decisionKey, isNotMedia, normalizedTitle, readCache, writeCache } from './cache';
@@ -102,7 +102,8 @@ export async function resolveEvent(
         diagnostic: () => {},
       })
     : undefined;
-  const query = cleanTitle(state.rawTitle, await effectiveRules(), state.kind);
+  const { rules, revision } = await effectiveRuleSnapshot();
+  const query = cleanTitle(state.rawTitle, rules, state.kind);
   const local = await graph?.resolve(lookupFor(state, query));
   const ambiguous = !userChoice && local?.status === 'ambiguous';
   if (local?.status === 'hit' && (local.source === 'pin' || !sourceMediaKey(state))) {
@@ -111,7 +112,7 @@ export async function resolveEvent(
       needsConfirmation: false,
     };
   }
-  const cached = userChoice || ambiguous ? undefined : await readCache(state);
+  const cached = userChoice || ambiguous ? undefined : await readCache(state, Date.now(), revision);
   let resolved = userChoice ?? cached;
   const initial = ledger
     ? await ledger.getEvent(event.id)
@@ -181,7 +182,7 @@ export async function resolveEvent(
   }
   if (resolved && !searchAmbiguous) {
     if (!userChoice) {
-      await writeCache(state, resolved);
+      await writeCache(state, resolved, Date.now(), revision);
       if (graph && Object.keys(resolved.ids).length) {
         await graph.remember({ key: identityKey(resolved), media: resolved });
       }
