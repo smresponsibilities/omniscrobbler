@@ -7,7 +7,7 @@ on:
         description: Dedicated test account read-only authentication check
         required: true
         type: choice
-        options: [both, trakt, anilist, mal, hardcover, listenbrainz]
+        options: [both, all, trakt, anilist, mal, hardcover, listenbrainz]
 
 permissions:
   contents: read
@@ -40,4 +40,12 @@ jobs:
           CI_HARDCOVER_EXPECTED_USER_ID: ${{ secrets.CI_HARDCOVER_EXPECTED_USER_ID }}
           CI_LISTENBRAINZ_TOKEN: ${{ secrets.CI_LISTENBRAINZ_TOKEN }}
           CI_LISTENBRAINZ_EXPECTED_USERNAME: ${{ secrets.CI_LISTENBRAINZ_EXPECTED_USERNAME }}
-        run: node scripts/live-provider-readiness.mjs "$PROVIDER"
+        run: |
+          set -o pipefail
+          node scripts/live-provider-readiness.mjs "$PROVIDER" | tee provider-readiness.jsonl
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: live-provider-readiness-redacted
+          path: provider-readiness.jsonl
+          if-no-files-found: error

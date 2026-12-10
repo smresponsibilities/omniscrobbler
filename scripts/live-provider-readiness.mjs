@@ -122,9 +122,14 @@ export async function anilistDenied(send = fetch) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const selection = process.argv[2];
-  if (!['both', ...Object.keys(providers)].includes(selection))
+  if (!['all', 'both', ...Object.keys(providers)].includes(selection))
     throw new Error('Invalid selection');
-  const names = selection === 'both' ? ['trakt', 'anilist'] : [selection];
+  const names =
+    selection === 'all'
+      ? Object.keys(providers)
+      : selection === 'both'
+        ? ['trakt', 'anilist']
+        : [selection];
   for (const name of names) {
     const result = await probe(name, process.env);
     console.log(JSON.stringify(result));

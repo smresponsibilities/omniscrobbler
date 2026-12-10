@@ -37,10 +37,17 @@ jobs:
       - run: pnpm test
       - name: Repeat queue and synchronization fault contracts
         run: |
+          mkdir -p "$RUNNER_TEMP/omni-stress"
           for seed in 104729 130363; do
             echo "Fault contract seed: $seed"
-            pnpm exec vitest run --sequence.shuffle --sequence.seed="$seed" src/core/queue-reliability.test.ts src/core/e2ee/e2ee-sync.test.ts src/core/e2ee/history-sync.test.ts src/core/e2ee/http-transport.test.ts src/core/sync/reconcile-scheduler.test.ts src/backends/destination-conformance.test.ts src/core/music-delivery-boundary.test.ts
+            pnpm exec vitest run --sequence.shuffle --sequence.seed="$seed" --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/omni-stress/seed-$seed.json" src/core/queue-reliability.test.ts src/core/e2ee/e2ee-sync.test.ts src/core/e2ee/history-sync.test.ts src/core/e2ee/http-transport.test.ts src/core/sync/reconcile-scheduler.test.ts src/backends/destination-conformance.test.ts src/core/music-delivery-boundary.test.ts
           done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: stress-contract-evidence
+          path: ${{ runner.temp }}/omni-stress
+          if-no-files-found: error
       - run: pnpm test:lab
       - run: node --test scripts/live-provider-readiness.test.mjs scripts/trakt-pkce-contract.test.mjs scripts/live-anilist-delivery.test.mjs
       - name: Verify reviewed UI control inventory
