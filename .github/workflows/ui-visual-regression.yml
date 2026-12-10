@@ -43,7 +43,7 @@ jobs:
         with:
           version: 10.6.5
           package_json_file: candidate/package.json
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Build exact base
