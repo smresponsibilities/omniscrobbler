@@ -29,7 +29,7 @@ vi.mock('../core/data-consent', async (importOriginal) => ({
 
 import { registry } from './index';
 import { executeDestination } from './sdk-executor';
-import { drain, enqueue } from '../core/queue';
+import { drain, enqueue, HttpError } from '../core/queue';
 import { applicationLedger } from '../core/ledger/runtime';
 
 function destination(backend: Backend): CapabilityDestination {
@@ -297,6 +297,82 @@ describe('SDK credential reauthorization', () => {
     for (const [, init] of calls) {
       expect(new Headers(init?.headers).get('authorization')).toBe('Bearer current');
     }
+  });
+});
+
+describe('SDK mutation outcome fencing', () => {
+  const account = { accountId: ACCOUNT_A, endpoint: URL, headers: {} };
+
+  it('honors a direct 429 and records the provider backoff before returning retry', async () => {
+    const { adapter } = fixture();
+    const defer = vi.fn(async (_header: string) => {});
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response('', { status: 429, headers: { 'Retry-After': '120' } }),
+    );
+    const outcome = await executeDestination(
+      adapter,
+      event(adapter),
+      account,
+      async () => account,
+      undefined,
+      defer,
+    );
+    expect(outcome).toMatchObject({ outcome: 'retry', restoreAttempt: false });
+    expect(defer).toHaveBeenCalledExactlyOnceWith('120');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [408, undefined, 'uncertain'],
+    [403, { authFailed: true }, 'failed'],
+    [401, undefined, 'failed'],
+  ] as const)('classifies HTTP %s with %j as %s', async (status, options, expected) => {
+    const { adapter, deliver } = fixture();
+    const scoped = { ...adapter, requestPolicy: () => 'mutation' as const };
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('', { status }));
+    deliver.mockImplementation(async (_event, context) => {
+      await context.request(URL, { method: 'POST', body: '{}' });
+      throw new HttpError(status, 'Fixture failure', undefined, options);
+    });
+    const outcome = await executeDestination(scoped, event(scoped), account, async () => account);
+    expect(outcome).toMatchObject({ outcome: expected, restoreAttempt: false });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([403, 429, 500])(
+    'preserves uncertain delivery when a later mutation returns %s',
+    async (status) => {
+      const { adapter, deliver, body } = fixture();
+      const scoped = { ...adapter, requestPolicy: () => 'mutation' as const };
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(new Response('', { status: 200 }))
+        .mockResolvedValueOnce(new Response('', { status }));
+      deliver.mockImplementation(async (_event, context) => {
+        await context.mutate({ url: URL, method: 'POST', contentType: 'application/json', body });
+        await context.request(URL, { method: 'POST', body });
+        throw new HttpError(status, 'Fixture failure', undefined, { retryable: false });
+      });
+      const outcome = await executeDestination(scoped, event(scoped), account, async () => account);
+      expect(outcome).toMatchObject({ outcome: 'uncertain', restoreAttempt: false });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('does not retry a 429 if persisting the provider backoff fails', async () => {
+    const { adapter } = fixture();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('', { status: 429 }));
+    const outcome = await executeDestination(
+      adapter,
+      event(adapter),
+      account,
+      async () => account,
+      undefined,
+      async () => {
+        throw new Error('Storage unavailable');
+      },
+    );
+    expect(outcome).toMatchObject({ outcome: 'uncertain', restoreAttempt: false });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
 
