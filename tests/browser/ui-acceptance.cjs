@@ -1013,6 +1013,98 @@ async function runUi(app, verifyServedBuild) {
       await row.getByRole('button', { name: 'Connect', exact: true }).waitFor();
       await screen('webhook-form-cancelled', true);
     });
+    await check('encrypted-credential-boundary', async () => {
+      await go(...tabs[7]);
+      const panel = await disclosure(/^Encrypted history sync$/);
+      const endpoint = panel.getByLabel('HTTPS object URL');
+      await endpoint.fill('https://first.invalid/object');
+      const auth = panel.getByLabel('Authorization (Bearer required for Gist)');
+      await auth.fill('Bearer fixture');
+      await endpoint.fill('https://second.invalid/object');
+      assert.equal(await auth.inputValue(), '');
+      await panel.getByLabel('Storage', { exact: true }).selectOption('s3');
+      await panel.getByLabel('Access key ID').fill('fixture-access');
+      await panel.getByLabel('Secret access key').fill('fixture-secret');
+      await panel.getByLabel('Storage', { exact: true }).selectOption('webdav');
+      await panel.getByLabel('Storage', { exact: true }).selectOption('s3');
+      assert.equal(await panel.getByLabel('Access key ID').inputValue(), '');
+      assert.equal(await panel.getByLabel('Secret access key').inputValue(), '');
+      assert(await panel.getByRole('button', { name: 'Synchronize encrypted history' }).isDisabled());
+      await screen('encrypted-credential-boundary', true);
+    });
+    await check('music-unauthorized-actions', async () => {
+      await go(...tabs[4]);
+      for (const [title, submit] of [
+        [/^ListenBrainz delivery$/, 'Submit selected listen'],
+        [/^Last.fm delivery$/, 'Submit selected listen to Last.fm'],
+      ]) {
+        const panel = await disclosure(title);
+        for (const name of [submit, 'Start automatic delivery', 'Authorize background delivery']) {
+          assert(await panel.getByRole('button', { name, exact: true }).isDisabled());
+        }
+      }
+      await screen('music-unauthorized-actions', true);
+    });
+    await check('playlist-clear-secret', async () => {
+      await go(...tabs[3]);
+      const panel = await disclosure(/^Live YouTube playlist discovery$/);
+      await panel.getByLabel('Public playlist URL').fill('https://www.youtube.com/playlist?list=fixture');
+      const key = panel.getByLabel('YouTube API key');
+      await key.fill('synthetic-key');
+      await panel.getByRole('button', { name: 'Clear preview' }).click();
+      assert.equal(await key.inputValue(), '');
+      assert(await panel.getByRole('button', { name: 'Discover playlist' }).isDisabled());
+      await panel.getByRole('button', { name: 'Delete saved discovery' }).click();
+      await panel.getByText('Saved discovery deleted.').waitFor();
+      await screen('playlist-cleared', true);
+    });
+    await check('journal-and-game-invalid-imports', async () => {
+      await go(...tabs[4]);
+      const journal = await disclosure(/^Restore journal JSON$/);
+      await journal.getByLabel('Journal JSON file').setInputFiles({
+        name: 'invalid.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from('{invalid'),
+      });
+      await journal.getByRole('status').waitFor();
+      assert.equal(await journal.getByRole('button', { name: 'Restore previewed journal' }).count(), 0);
+      const game = await disclosure(/^Native Playnite session import · Windows pilot$/);
+      await game.getByLabel('Playnite session JSONL').setInputFiles({
+        name: 'invalid.jsonl',
+        mimeType: 'application/x-ndjson',
+        buffer: Buffer.from('{invalid'),
+      });
+      await game.getByText('Invalid file, conflicting identity or local limit reached.').waitFor();
+      assert.equal(await game.getByRole('button', { name: 'Import game sessions' }).count(), 0);
+      await screen('journal-game-invalid', true);
+    });
+    await check('viewing-import-lifecycle', async () => {
+      await go(...tabs[1]);
+      const netflix = await disclosure(/^Import Netflix viewing activity$/);
+      await netflix.getByLabel('Netflix CSV').setInputFiles({
+        name: 'activity.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('Title,Date\nCI Netflix fixture,12/03/2026\n'),
+      });
+      await netflix.getByText('1 valid rows · 1 new · 0 invalid (skipped)').waitFor();
+      await netflix.getByRole('button', { name: 'Import locally' }).click();
+      await netflix.getByText('1 imported activity rows', { exact: true }).waitFor();
+      await netflix.getByRole('button', { name: 'Clear imported activity…' }).click();
+      await netflix.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await netflix.getByText('1 imported activity rows', { exact: true }).waitFor();
+      await netflix.getByRole('button', { name: 'Clear imported activity…' }).click();
+      await netflix.getByRole('button', { name: 'Clear imported activity', exact: true }).click();
+      await netflix.getByText('Imported viewing activity cleared.').waitFor();
+      const youtube = await disclosure(/^Import YouTube viewing activity$/);
+      await youtube.getByLabel('YouTube watch-history JSON').setInputFiles({
+        name: 'invalid.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from('{invalid'),
+      });
+      await youtube.getByRole('alert').waitFor();
+      assert.equal(await youtube.getByRole('button', { name: 'Import locally' }).count(), 0);
+      await screen('viewing-import-cleared', true);
+    });
     await check('corrupt-backup-preserves-history', async () => {
       await go(...tabs[7]);
       const backup = page.locator('section').filter({

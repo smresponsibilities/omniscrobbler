@@ -29,7 +29,7 @@
     },
     "src/entrypoints/options/BackgroundMusic.svelte": {
       "source": "0f509c845b51ba80300a79a9a3cd2f0cc0b045a5",
-      "journeys": [],
+      "journeys": ["music-unauthorized-actions"],
       "status": "partial"
     },
     "src/entrypoints/options/Backup.svelte": {
@@ -54,7 +54,7 @@
     },
     "src/entrypoints/options/EncryptedHistory.svelte": {
       "source": "da178c72dd54ad8daad53e81d706cfa56a15e40a",
-      "journeys": [],
+      "journeys": ["encrypted-credential-boundary"],
       "status": "partial"
     },
     "src/entrypoints/options/EpisodeRules.svelte": {
@@ -69,7 +69,7 @@
     },
     "src/entrypoints/options/GameSessions.svelte": {
       "source": "aa45b7dca80d2cc6c4f86bd1eb734b4d5bb0c540",
-      "journeys": [],
+      "journeys": ["journal-and-game-invalid-imports"],
       "status": "partial"
     },
     "src/entrypoints/options/HardcoverConnect.svelte": {
@@ -98,7 +98,7 @@
     },
     "src/entrypoints/options/JournalRestore.svelte": {
       "source": "cf6366b6fd9faf0cace98ed5c483472185caf8c5",
-      "journeys": [],
+      "journeys": ["journal-and-game-invalid-imports"],
       "status": "partial"
     },
     "src/entrypoints/options/KOSyncConnect.svelte": {
@@ -113,7 +113,7 @@
     },
     "src/entrypoints/options/LastfmDelivery.svelte": {
       "source": "0ea02142f28d180879bef0f8ff6c81348c631572",
-      "journeys": [],
+      "journeys": ["music-unauthorized-actions"],
       "status": "partial"
     },
     "src/entrypoints/options/Learning.svelte": {
@@ -137,7 +137,7 @@
     },
     "src/entrypoints/options/ListenBrainzDelivery.svelte": {
       "source": "671fd351a39dcf9bb2461b0305323f66bd7cc3bd",
-      "journeys": [],
+      "journeys": ["music-unauthorized-actions"],
       "status": "partial"
     },
     "src/entrypoints/options/LongformActivity.svelte": {
@@ -147,7 +147,7 @@
     },
     "src/entrypoints/options/MusicAutoSession.svelte": {
       "source": "2a63c5420fd59f843da73fae22f0f0eac4073921",
-      "journeys": [],
+      "journeys": ["music-unauthorized-actions"],
       "status": "partial"
     },
     "src/entrypoints/options/MusicCapture.svelte": {
@@ -172,7 +172,7 @@
     },
     "src/entrypoints/options/NetflixImport.svelte": {
       "source": "46516bd404c7e7332802ea3551e7f4824498d2de",
-      "journeys": [],
+      "journeys": ["viewing-import-lifecycle"],
       "status": "partial"
     },
     "src/entrypoints/options/PdfBookmarks.svelte": {
@@ -187,7 +187,7 @@
     },
     "src/entrypoints/options/PlaylistPreview.svelte": {
       "source": "6522ceba185c8c91c877df8f1a746b818570bc70",
-      "journeys": [],
+      "journeys": ["playlist-clear-secret"],
       "status": "partial"
     },
     "src/entrypoints/options/Preferences.svelte": {
@@ -252,7 +252,7 @@
     },
     "src/entrypoints/options/YouTubeImport.svelte": {
       "source": "7c03a3d79a678db2396e74a491ab110139f08e9c",
-      "journeys": [],
+      "journeys": ["viewing-import-lifecycle"],
       "status": "partial"
     },
     "src/entrypoints/popup/App.svelte": {

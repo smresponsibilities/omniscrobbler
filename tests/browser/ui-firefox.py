@@ -167,7 +167,8 @@ def firefox_site_search():
     contains_text("No preloaded sites match that filter.")
     element.clear()
     element.send_keys("MangaDex")
-    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[aria-label="MangaDex"]'))
+    wait.until(lambda d: d.find_element(By.XPATH,
+        "//label[.//span[normalize-space()='MangaDex']]//input[@type='checkbox']"))
     return screen("firefox-site-search")
 
 
