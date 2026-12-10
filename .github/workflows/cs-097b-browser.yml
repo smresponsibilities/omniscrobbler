@@ -1,15 +1,14 @@
 name: CS-097b real-browser journeys
 on:
   pull_request:
-    paths:
-      - 'tests/browser/**'
-      - 'src/**'
-      - 'wxt.config.ts'
-      - '.github/workflows/cs-097b-browser.yml'
+    types: [labeled]
+  workflow_dispatch:
+
 permissions:
   contents: read
 jobs:
   chromium:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -33,55 +32,27 @@ jobs:
           ffmpeg -hide_banner -encoders 2>/dev/null | grep libvpx-vp9
       - name: Build unmodified production artifact
         run: pnpm build
-      - name: Build isolated loopback transport fixture
+      - name: Build disposable chrome loopback fixture
         run: |
-          python - <<'PY'
-          from pathlib import Path
-          p = Path('src/backends/trakt.ts')
-          s = p.read_text()
-          old = "const BASE = 'https://api.trakt.tv';"
-          assert s.count(old) == 1
-          p.write_text(s.replace(old, "const BASE = 'http://127.0.0.1:18765';"))
-          # Redirect fixed provider transports in fixture artifacts only.
-          for name, old, new in [
-              ('src/backends/hardcover.ts', 'https://api.hardcover.app/v1/graphql', 'http://127.0.0.1:18765/hardcover'),
-              ('src/backends/anilist.ts', 'https://graphql.anilist.co', 'http://127.0.0.1:18765/anilist'),
-              ('src/backends/index.ts', 'https://graphql.anilist.co/', 'http://127.0.0.1:18765/anilist'),
-              ('src/core/sync/anilist-runtime.ts', 'https://graphql.anilist.co/', 'http://127.0.0.1:18765/anilist'),
-          ]:
-              p = Path(name)
-              s = p.read_text()
-              assert s.count(old) == 1
-              p.write_text(s.replace(old, new))
-          p = Path('src/core/queue.ts')
-          s = p.read_text()
-          old = "caps.endpointKind === 'configured' && config.allowLocalNetwork === true"
-          assert s.count(old) == 2
-          p.write_text(s.replace(old, f"({old}) || ['http://127.0.0.1:18765', 'http://127.0.0.1:18765/hardcover', 'http://127.0.0.1:18765/anilist'].includes(raw)"))
-          # Exact loopback object URL only; never change the production artifact.
-          for name, old, new in [
-              ('src/core/e2ee/sync-engine.ts', 'validateEndpointUrl(input.endpoint)', "validateEndpointUrl(input.endpoint, { allowLocalNetwork: input.endpoint === 'http://127.0.0.1:18765/cs107/object' })"),
-              ('src/core/e2ee/sync-engine.ts', "endpoint.protocol !== 'https:' || endpoint.search", "(endpoint.protocol !== 'https:' && endpoint.href !== 'http://127.0.0.1:18765/cs107/object') || endpoint.search"),
-              ('src/entrypoints/options/EncryptedHistory.svelte', 'validateEndpointUrl(endpoint)', "validateEndpointUrl(endpoint, { allowLocalNetwork: endpoint === 'http://127.0.0.1:18765/cs107/object' })"),
-              ('src/entrypoints/options/EncryptedHistory.svelte', "url.protocol !== 'https:' || url.search", "(url.protocol !== 'https:' && url.href !== 'http://127.0.0.1:18765/cs107/object') || url.search"),
-          ]:
-              p = Path(name)
-              s = p.read_text()
-              assert s.count(old) == 1
-              p.write_text(s.replace(old, new))
-          PY
+          git worktree add --detach "$RUNNER_TEMP/omni-fixture" HEAD
+          cd "$RUNNER_TEMP/omni-fixture"
+          pnpm install --frozen-lockfile
+          python tests/browser/patch-fixture-transport.py chrome
           pnpm build
-          git restore src/backends/trakt.ts src/backends/hardcover.ts src/backends/anilist.ts src/backends/index.ts src/core/queue.ts src/core/sync/anilist-runtime.ts src/core/e2ee/sync-engine.ts src/entrypoints/options/EncryptedHistory.svelte
       - name: Install pinned browser runner and generate real media
         run: |
           npm install --prefix "$RUNNER_TEMP/e2" --no-audit --no-fund playwright@1.59.0
           "$RUNNER_TEMP/e2/node_modules/.bin/playwright" install --with-deps chromium
           ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=480x270:r=15 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 24 -c:v libvpx-vp9 -b:v 100k -c:a libopus -shortest "$RUNNER_TEMP/e2/fixture.webm"
       - name: Run Chromium live journeys
+        working-directory: ${{ runner.temp }}/omni-fixture
         env:
           NODE_PATH: ${{ runner.temp }}/e2/node_modules
           E2_MEDIA: ${{ runner.temp }}/e2/fixture.webm
         run: node tests/browser/e2-chromium.cjs
+      - name: Confirm production source unchanged
+        if: always()
+        run: test -z "$(git status --porcelain)"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -89,6 +60,7 @@ jobs:
           path: ${{ runner.temp }}/e4-screens-chromium
           if-no-files-found: warn
   firefox:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -112,40 +84,13 @@ jobs:
           ffmpeg -hide_banner -encoders 2>/dev/null | grep libvpx-vp9
       - run: pnpm build:firefox
       - run: pnpm exec web-ext lint --source-dir .output/firefox-mv3 --output json
-      - name: Build isolated Firefox category transport fixture
+      - name: Build disposable firefox loopback fixture
         run: |
-          python - <<'PY'
-          from pathlib import Path
-          # Redirect fixed provider transports in fixture artifacts only.
-          for name, old, new in [
-              ('src/backends/hardcover.ts', 'https://api.hardcover.app/v1/graphql', 'http://127.0.0.1:18765/hardcover'),
-              ('src/backends/anilist.ts', 'https://graphql.anilist.co', 'http://127.0.0.1:18765/anilist'),
-              ('src/backends/index.ts', 'https://graphql.anilist.co/', 'http://127.0.0.1:18765/anilist'),
-              ('src/core/sync/anilist-runtime.ts', 'https://graphql.anilist.co/', 'http://127.0.0.1:18765/anilist'),
-          ]:
-              p = Path(name)
-              s = p.read_text()
-              assert s.count(old) == 1
-              p.write_text(s.replace(old, new))
-          p = Path('src/core/queue.ts')
-          s = p.read_text()
-          old = "caps.endpointKind === 'configured' && config.allowLocalNetwork === true"
-          assert s.count(old) == 2
-          p.write_text(s.replace(old, f"({old}) || ['http://127.0.0.1:18765', 'http://127.0.0.1:18765/hardcover', 'http://127.0.0.1:18765/anilist'].includes(raw)"))
-          # Exact loopback object URL only; never change the production artifact.
-          for name, old, new in [
-              ('src/core/e2ee/sync-engine.ts', 'validateEndpointUrl(input.endpoint)', "validateEndpointUrl(input.endpoint, { allowLocalNetwork: input.endpoint === 'http://127.0.0.1:18765/cs107/object' })"),
-              ('src/core/e2ee/sync-engine.ts', "endpoint.protocol !== 'https:' || endpoint.search", "(endpoint.protocol !== 'https:' && endpoint.href !== 'http://127.0.0.1:18765/cs107/object') || endpoint.search"),
-              ('src/entrypoints/options/EncryptedHistory.svelte', 'validateEndpointUrl(endpoint)', "validateEndpointUrl(endpoint, { allowLocalNetwork: endpoint === 'http://127.0.0.1:18765/cs107/object' })"),
-              ('src/entrypoints/options/EncryptedHistory.svelte', "url.protocol !== 'https:' || url.search", "(url.protocol !== 'https:' && url.href !== 'http://127.0.0.1:18765/cs107/object') || url.search"),
-          ]:
-              p = Path(name)
-              s = p.read_text()
-              assert s.count(old) == 1
-              p.write_text(s.replace(old, new))
-          PY
+          git worktree add --detach "$RUNNER_TEMP/omni-fixture" HEAD
+          cd "$RUNNER_TEMP/omni-fixture"
+          pnpm install --frozen-lockfile
+          python tests/browser/patch-fixture-transport.py firefox
           pnpm build:firefox
-          git restore src/backends/hardcover.ts src/backends/anilist.ts src/backends/index.ts src/core/queue.ts src/core/sync/anilist-runtime.ts src/core/e2ee/sync-engine.ts src/entrypoints/options/EncryptedHistory.svelte
       - name: Install Selenium and locate real Firefox
         run: |
           python -m venv "$RUNNER_TEMP/e2-python"
@@ -153,6 +98,7 @@ jobs:
           firefox --version
           ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=480x270:r=15 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 24 -c:v libvpx-vp9 -b:v 100k -c:a libopus -shortest "$RUNNER_TEMP/fixture.webm"
       - name: Run GeckoDriver temporary add-on journeys
+        working-directory: ${{ runner.temp }}/omni-fixture
         run: |
           node tests/browser/e2-fixture.cjs 18765 "$RUNNER_TEMP/fixture.webm" > "$RUNNER_TEMP/fixture.log" 2>&1 &
           fixture_pid=$!
@@ -163,6 +109,9 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:18765/evidence
           "$RUNNER_TEMP/e2-python/bin/python" tests/browser/e2-firefox.py
+      - name: Confirm production source unchanged
+        if: always()
+        run: test -z "$(git status --porcelain)"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -173,5 +122,5 @@ jobs:
         if: failure()
         with:
           name: e2-firefox-diagnostics
-          path: geckodriver-e2.log
+          path: ${{ runner.temp }}/omni-fixture/geckodriver-e2.log
           if-no-files-found: ignore

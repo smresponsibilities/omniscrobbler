@@ -93,9 +93,10 @@ export async function executeDestination(
     return current;
   }
 
-  async function check(url: string): Promise<void> {
-    await currentAccount();
-    if (url !== account.endpoint) throw new GateClosed();
+  async function check(url: string): Promise<SdkAccount> {
+    const current = await currentAccount();
+    if (url !== current.endpoint) throw new GateClosed();
+    return current;
   }
 
   async function request(raw: string | URL, init: RequestInit = {}): Promise<Response> {
@@ -138,8 +139,8 @@ export async function executeDestination(
   }
   const read: DestinationReadContext = {
     async read(url) {
-      await check(url);
-      return observedFetch(url, { method: 'GET', headers: account.headers });
+      const current = await check(url);
+      return observedFetch(url, { method: 'GET', headers: current.headers });
     },
     async query() {
       // No query operations are registered until the provider migration.
@@ -156,13 +157,15 @@ export async function executeDestination(
       !contentType.trim()
     )
       throw new Rejected({ kind: 'invalid-payload' });
-    await check(url);
-    const headers = new Headers(account.headers);
+    const current = await check(url);
+    const headers = new Headers(current.headers);
     headers.set('Content-Type', contentType);
     dispatched = true;
+    mutations += 1;
     const response = await observedFetch(url, { method, headers, body });
     if (!response.ok) {
       if (acknowledged) throw new Rejected({ kind: 'network', phase: 'possibly-dispatched' });
+      if (response.status === 429) throw Object.assign(new Error('Rate limited'), { status: 429 });
       if (response.status === 401) throw new Rejected({ kind: 'authentication' });
       if ([400, 404, 405, 415, 422].includes(response.status))
         throw new Rejected({ kind: 'invalid-payload' });
@@ -197,21 +200,26 @@ export async function executeDestination(
       cause instanceof Error && 'status' in cause && typeof cause.status === 'number'
         ? (cause as Error & { status: number; retryable?: boolean; authFailed?: boolean })
         : undefined;
+    // A successful earlier mutation or multiple attempted mutations may have
+    // changed remote state. Never retry or claim a definitive rejection in that case.
+    if (acknowledged || mutations > 1) {
+      return { outcome: 'uncertain', message: 'Delivery outcome uncertain', restoreAttempt: false };
+    }
     const capacity = http?.status === 403 && http.retryable === false && !http.authFailed;
-    if (capacity && mutations <= 1) {
+    if (capacity) {
       classify(adapter, { kind: 'capacity' }, dispatched);
       return { outcome: 'failed', message: 'HTTP 403', restoreAttempt: false };
     }
-    if (http && !acknowledged && (http.status === 403 || http.status === 429)) {
+    if (http && !http.authFailed && (http.status === 403 || http.status === 429)) {
       classify(adapter, { kind: 'network', phase: 'before-mutation' }, false);
       return { outcome: 'retry', message: `HTTP ${http.status}`, restoreAttempt: false };
     }
     const failure: DestinationFailure =
       cause instanceof Rejected
         ? cause.failure
-        : http?.authFailed && !acknowledged
+        : http?.authFailed || http?.status === 401
           ? { kind: 'authentication' }
-          : http && http.status >= 400 && http.status < 500 && !acknowledged
+          : http && http.status >= 400 && http.status < 500 && http.status !== 408
             ? { kind: 'invalid-payload' }
             : { kind: 'network', phase: dispatched ? 'possibly-dispatched' : 'before-mutation' };
     const outcome = classify(adapter, failure, dispatched);

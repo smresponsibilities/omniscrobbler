@@ -37,6 +37,7 @@ let matchingPatterns = $state<string[]>([]);
 let pattern = $state<string | null>(null);
 let tracked = $state(false);
 let toggleNote = $state<string | null>(null);
+let actionBusy = $state(false);
 let syncing = $state(false);
 let syncNote = $state<string | null>(null);
 
@@ -47,30 +48,34 @@ const pendingScrobbles = $derived(
 let refreshVersion = 0;
 async function refresh() {
   const version = ++refreshVersion;
-  const [active] = await browser.tabs.query({ active: true, currentWindow: true });
-  const selected =
-    active?.id !== undefined && active.url
-      ? selectSession((await get('sessions')) ?? {}, active.id, active.url)
-      : undefined;
-  const recent = usesLedger()
-    ? await (await applicationLedger()).historyPage(20)
-    : ((await get('history')) ?? []);
-  const jobs = await queuedEvents();
-  if (version !== refreshVersion) return;
-  session = selected?.[1] ?? null;
-  const corrected = recent.find((row) => row.id === session?.occurrenceId && row.corrected);
-  if (session && corrected) {
-    session = {
-      ...session,
-      season: corrected.state.season,
-      episode: corrected.state.episode,
-      chapter: corrected.state.chapter,
-    };
+  try {
+    const [active] = await browser.tabs.query({ active: true, currentWindow: true });
+    const selected =
+      active?.id !== undefined && active.url
+        ? selectSession((await get('sessions')) ?? {}, active.id, active.url)
+        : undefined;
+    const recent = usesLedger()
+      ? await (await applicationLedger()).historyPage(20)
+      : ((await get('history')) ?? []);
+    const jobs = await queuedEvents();
+    if (version !== refreshVersion) return;
+    session = selected?.[1] ?? null;
+    const corrected = recent.find((row) => row.id === session?.occurrenceId && row.corrected);
+    if (session && corrected) {
+      session = {
+        ...session,
+        season: corrected.state.season,
+        episode: corrected.state.episode,
+        chapter: corrected.state.chapter,
+      };
+    }
+    history = recent;
+    queued = jobs;
+    queue = queueSummary(queued);
+    void refreshDestinations();
+  } catch {
+    if (version === refreshVersion) toggleNote = 'Unable to refresh the popup. Reopen it to retry.';
   }
-  history = recent;
-  queued = jobs;
-  queue = queueSummary(queued);
-  void refreshDestinations();
 }
 
 async function refreshDestinations() {
@@ -78,26 +83,34 @@ async function refreshDestinations() {
   destinations = connected.map((backend) => connectorLabel(backend.id));
 }
 
-async function reviewCurrentTitle(id: string, title: string) {
+async function captureAction(action: () => Promise<void>, failure: string) {
+  if (actionBusy || syncing) return;
+  actionBusy = true;
+  toggleNote = null;
   try {
+    await action();
+  } catch {
+    toggleNote = failure;
+  } finally {
+    await refresh();
+    actionBusy = false;
+  }
+}
+
+async function reviewCurrentTitle(id: string, title: string) {
+  await captureAction(async () => {
     toggleNote = (await requestStartReview(id, title))
       ? 'Title saved. Confirm the match before delivery when this item completes.'
       : 'This capture can no longer be edited before delivery.';
-  } catch {
-    toggleNote = 'Unable to save the title for review.';
-  }
-  await refresh();
+  }, 'Unable to save the title for review.');
 }
 
 async function cancelScrobble(id: string) {
-  try {
+  await captureAction(async () => {
     toggleNote = (await cancelEvent(id))
       ? 'Capture cancelled.'
       : 'Cannot cancel this capture. It may already be delivered or in progress.';
-  } catch {
-    toggleNote = 'Unable to cancel this capture.';
-  }
-  await refresh();
+  }, 'Unable to cancel this capture.');
 }
 
 onMount(() => {
@@ -125,6 +138,28 @@ onMount(() => {
 });
 
 async function setTracked(next: boolean) {
+  if (!pattern || actionBusy || syncing) return;
+  actionBusy = true;
+  try {
+    await changeTracking(next);
+  } catch {
+    toggleNote = 'Unable to change site tracking. Check Sites before retrying.';
+  } finally {
+    try {
+      const sites = await trackedSites();
+      matchingPatterns = tabUrl
+        ? sites.filter((s) => s === pattern || matchPattern(s, tabUrl!))
+        : [];
+      tracked = matchingPatterns.length > 0;
+    } catch {
+      toggleNote = 'Unable to verify site tracking. Reopen the popup before retrying.';
+      pattern = null;
+    }
+    actionBusy = false;
+  }
+}
+
+async function changeTracking(next: boolean) {
   if (!pattern) return;
   // A local copy keeps TS narrowing past the await points; `pattern` is a state proxy.
   const current = pattern;
@@ -140,7 +175,7 @@ async function setTracked(next: boolean) {
       const url = browser.runtime.getURL(
         `/options.html?grant=${encodeURIComponent(current)}#sites`,
       );
-      await browser.tabs.create({ url }).catch(() => {});
+      await browser.tabs.create({ url });
       window.close();
       return;
     }
@@ -164,11 +199,14 @@ async function setTracked(next: boolean) {
 async function stepSession(delta: number) {
   const id = session?.occurrenceId;
   if (!id || !session?.scrobbled) return;
-  const entry = usesLedger()
-    ? await (await applicationLedger()).getEvent(id)
-    : history.find((row) => row.id === id);
-  if (!entry) return;
-  try {
+  await captureAction(async () => {
+    const entry = usesLedger()
+      ? await (await applicationLedger()).getEvent(id)
+      : history.find((row) => row.id === id);
+    if (!entry) {
+      toggleNote = 'This occurrence is no longer available.';
+      return;
+    }
     const correction =
       entry.state.episode !== undefined
         ? { episode: Math.max(0, entry.state.episode + delta) }
@@ -178,22 +216,18 @@ async function stepSession(delta: number) {
     if (correction && !(await correctHistoryEntry(id, correction))) {
       toggleNote = 'This occurrence cannot be edited while delivery is unresolved.';
     }
-  } catch {
-    toggleNote = 'Unable to edit this occurrence.';
-  }
-  await refresh();
+  }, 'Unable to edit this occurrence.');
 }
 
 async function blockFutureTitle(title: string) {
-  try {
+  await captureAction(async () => {
     await blockTitle(title);
     toggleNote = 'Future title matches blocked. Manage the blocklist in Preferences.';
-  } catch {
-    toggleNote = 'Unable to block this title.';
-  }
+  }, 'Unable to block this title.');
 }
 
 async function syncNow() {
+  if (syncing || actionBusy) return;
   syncing = true;
   syncNote = null;
   try {
@@ -202,8 +236,8 @@ async function syncNow() {
   } catch {
     syncNote = 'Background worker was asleep; it will retry on the next alarm.';
   } finally {
-    syncing = false;
     await refresh();
+    syncing = false;
   }
 }
 </script>
@@ -217,6 +251,7 @@ async function syncNow() {
   {tracked}
   {destinations}
   {toggleNote}
+  {actionBusy}
   {syncing}
   {syncNote}
   onToggle={setTracked}

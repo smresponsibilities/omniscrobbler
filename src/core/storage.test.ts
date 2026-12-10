@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScrobbleEvent } from '../types';
 
-const { store, localChangeListeners } = vi.hoisted(() => ({
+const { store, localChangeListeners, beforeSet } = vi.hoisted(() => ({
+  beforeSet: vi.fn(),
   store: new Map<string, unknown>(),
   localChangeListeners: new Set<(changes: Record<string, unknown>, area: string) => void>(),
 }));
@@ -10,6 +11,7 @@ vi.mock('wxt/browser', async () => ({
   browser: {
     storage: (await import('../test/fake-storage')).fakeStorage(store, {
       listeners: localChangeListeners,
+      beforeSet,
     }),
   },
 }));
@@ -43,6 +45,7 @@ function event(id: string): ScrobbleEvent {
 beforeEach(() => {
   vi.stubGlobal('navigator', {});
   store.clear();
+  beforeSet.mockReset();
   localChangeListeners.clear();
 });
 
@@ -103,6 +106,27 @@ describe('storage wrapper', () => {
         throw new Error('update boom');
       }),
     ).rejects.toThrow('update boom');
+    expect(activeChainsCount()).toBe(0);
+  });
+
+  it('preserves committed settings and releases queued writes after a quota rejection', async () => {
+    await set('settings', { notificationMode: 'all', themeMode: 'dark' });
+    const original = await get('settings');
+    beforeSet.mockImplementationOnce(() => {
+      throw new Error('QUOTA_BYTES exceeded');
+    });
+    const failed = update('settings', (current) => ({ ...current, themeMode: 'light' }));
+    const rejected = expect(failed).rejects.toThrow('QUOTA_BYTES exceeded');
+    const recovered = update('settings', (current) => {
+      expect(current).toEqual(original);
+      return { ...current, notificationMode: 'completion-only' as const };
+    });
+    await rejected;
+    await recovered;
+    expect(await get('settings')).toEqual({
+      notificationMode: 'completion-only',
+      themeMode: 'dark',
+    });
     expect(activeChainsCount()).toBe(0);
   });
 

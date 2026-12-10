@@ -116,28 +116,40 @@ async function connect(id: string) {
     attempt.abort();
     controller = undefined;
     deviceCode = null;
-    busy = null;
     await refresh();
+    busy = null;
   }
 }
 
 async function disconnect(id: string) {
+  if (busy) return;
   busy = id;
+  connectionError = '';
   try {
     await registry.find((backend) => backend.id === id)?.disconnect();
+  } catch {
+    connectionError = 'Could not disconnect the account. Check its status before retrying.';
   } finally {
-    busy = null;
     await refresh();
+    busy = null;
   }
 }
 
 async function allowTransmission(id: string) {
+  if (busy) return;
+  busy = id;
   connectionError = '';
-  const caps = capability(id);
-  if (!caps || !(await requestDataConsent(caps.consentFeature))) {
-    connectionError = 'Data transmission remains paused.';
+  try {
+    const caps = capability(id);
+    if (!caps || !(await requestDataConsent(caps.consentFeature))) {
+      connectionError = 'Data transmission remains paused.';
+    }
+  } catch {
+    connectionError = 'Could not update data transmission permission. Check its status.';
+  } finally {
+    await refresh();
+    busy = null;
   }
-  await refresh();
 }
 
 onMount(() => {
@@ -185,34 +197,26 @@ onMount(() => {
             </span>
             <div class="actions">
               {#if entry.connected && inlineForm(entry.id)}
-                <button
-                  class="ghost"
-                  disabled={busy === entry.id}
-                  onclick={() => disconnect(entry.id)}
-                >
+                <button class="ghost" disabled={busy !== null} onclick={() => disconnect(entry.id)}>
                   Disconnect
                 </button>
                 <button
-                  disabled={busy === entry.id}
+                  disabled={busy !== null}
                   onclick={() => (openForm = openForm === entry.id ? null : entry.id)}
                 >
                   {openForm === entry.id ? 'Close' : 'Edit'}
                 </button>
               {:else if entry.connected}
-                <button disabled={busy === entry.id} onclick={() => disconnect(entry.id)}>
+                <button disabled={busy !== null} onclick={() => disconnect(entry.id)}>
                   Disconnect
                 </button>
               {:else if !inlineForm(entry.id)}
-                <button
-                  class="primary"
-                  disabled={busy === entry.id}
-                  onclick={() => connect(entry.id)}
-                >
+                <button class="primary" disabled={busy !== null} onclick={() => connect(entry.id)}>
                   Connect
                 </button>
               {:else}
                 <button
-                  disabled={busy === entry.id}
+                  disabled={busy !== null}
                   onclick={() => (openForm = openForm === entry.id ? null : entry.id)}
                 >
                   {openForm === entry.id ? 'Cancel' : 'Connect'}
@@ -232,7 +236,9 @@ onMount(() => {
           {/if}
           {#if entry.connected && consentById[entry.id] === false}
             <p class="muted">Data transmission paused.</p>
-            <button onclick={() => allowTransmission(entry.id)}>Allow data transmission</button>
+            <button disabled={busy !== null} onclick={() => allowTransmission(entry.id)}>
+              Allow data transmission
+            </button>
           {/if}
           {#if entry.lastError && !entry.connected}
             <p class="alert danger" role="alert">{entry.lastError}</p>

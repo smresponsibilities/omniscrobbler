@@ -18,6 +18,8 @@ let passphrase = $state('');
 let initialize = $state(false);
 let busy = $state(false);
 let result = $state('');
+let failure = $state('');
+let auditError = $state(false);
 let audits = $state<readonly SyncedAudit[]>([]);
 
 async function refreshAudits() {
@@ -25,13 +27,24 @@ async function refreshAudits() {
 }
 
 onMount(() => {
-  void refreshAudits().catch(() => {});
+  void refreshAudits().catch(() => (auditError = true));
 });
+
+function clearCredentials() {
+  authorization = '';
+  accessKeyId = '';
+  secretAccessKey = '';
+  sessionToken = '';
+  initialize = false;
+  result = '';
+  failure = '';
+}
 
 async function run() {
   if (busy) return;
   busy = true;
   result = '';
+  failure = '';
   let stage = 'endpoint validation';
   try {
     const url = validateEndpointUrl(endpoint);
@@ -76,18 +89,25 @@ async function run() {
       ),
     );
     stage = 'local projection';
-    await refreshAudits();
     result = 'Encrypted history synchronized. Imported ' + added + ' new local records.';
+    try {
+      await refreshAudits();
+      auditError = false;
+    } catch {
+      auditError = true;
+    }
   } catch (error) {
     if (error instanceof SyncPhaseError) stage = error.phase;
-    result =
+    failure =
       'Sync did not complete (' +
       stage +
       '). Check the endpoint, permission, credentials and passphrase. No automatic retry.';
   } finally {
     authorization = '';
+    accessKeyId = '';
     secretAccessKey = '';
     sessionToken = '';
+    initialize = false;
     passphrase = '';
     busy = false;
   }
@@ -103,13 +123,20 @@ async function run() {
   </p>
   <label
     >Storage
-    <select bind:value={kind} disabled={busy}>
+    <select bind:value={kind} disabled={busy} onchange={clearCredentials}>
       <option value="webdav">WebDAV</option>
       <option value="s3">S3 / R2</option>
       <option value="gist">Existing private Gist</option>
     </select>
   </label>
-  <label>HTTPS object URL <input bind:value={endpoint} disabled={busy} type="url" /></label>
+  <label
+    >HTTPS object URL <input
+      bind:value={endpoint}
+      disabled={busy}
+      type="url"
+      oninput={clearCredentials}
+    /></label
+  >
   {#if kind !== 's3'}
     <label
       >Authorization (Bearer required for Gist) <input
@@ -156,11 +183,16 @@ async function run() {
   <button onclick={run} disabled={busy || !endpoint || passphrase.length < 12}
     >Synchronize encrypted history</button
   >
+  {#if failure}<p role="alert">{failure}</p>{/if}
   <p role="status">{result}</p>
   <h3>Synced triage evidence (read-only)</h3>
-  {#each audits as row (row.key)}
-    <p>{row.audit.action} · {new Date(row.audit.at).toLocaleString()} · {row.key}</p>
+  {#if auditError}
+    <p role="alert">Unable to load synchronized evidence. Reload to retry.</p>
   {:else}
-    <p>No synchronized triage evidence.</p>
-  {/each}
+    {#each audits as row (row.key)}
+      <p>{row.audit.action} · {new Date(row.audit.at).toLocaleString()} · {row.key}</p>
+    {:else}
+      <p>No synchronized triage evidence.</p>
+    {/each}
+  {/if}
 </section>

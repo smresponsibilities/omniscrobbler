@@ -97,6 +97,12 @@ export async function syncHistory(
   await transport.push(envelope).catch(() => {
     throw new SyncPhaseError('conditional remote write');
   });
-  await applyState?.();
-  return ledger.importHistory(records);
+  try {
+    await applyState?.();
+    return await ledger.importHistory(records);
+  } catch {
+    // The remote write was acknowledged; missing-only import makes the next
+    // user-invoked pull recoverable without replaying delivery.
+    throw new SyncPhaseError('local projection after remote write');
+  }
 }

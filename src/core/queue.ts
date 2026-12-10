@@ -540,13 +540,21 @@ async function drainLedger(
   ) {
     throw new Error('Cross-context delivery lock unavailable');
   }
+  let unresolved = new Set<string>();
   for (;;) {
     const abandoned = await ledger.jobPage('inflight', Number.MAX_SAFE_INTEGER);
     if (!abandoned.length) break;
+    const failed = new Set<string>();
     for (const job of abandoned) {
       if (!job.claimToken) throw new Error('Invalid inflight ledger claim');
-      await ledger.recoverAbandonedClaim(job.eventId, job.backendId, job.claimToken, time());
+      const key = JSON.stringify([job.eventId, job.backendId, job.claimToken]);
+      // A disappeared claim can be a legitimate concurrent deletion. A persistent
+      // unrecoverable claim must stop the drain, not spin or allow new dispatches.
+      if (unresolved.has(key)) throw new Error('Abandoned delivery recovery made no progress');
+      if (!(await ledger.recoverAbandonedClaim(job.eventId, job.backendId, job.claimToken, time())))
+        failed.add(key);
     }
+    unresolved = failed;
   }
   const disconnected = new Set<string>();
   let after: LedgerJob | undefined;

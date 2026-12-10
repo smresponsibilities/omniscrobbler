@@ -425,17 +425,16 @@ export const createTransport: EncryptedSyncImplementation['createTransport'] = (
           : serialized;
       const headers = new Headers({ 'Content-Type': 'application/json' });
       headers.set(etag ? 'If-Match' : 'If-None-Match', etag ?? '*');
+      // Consume the read authorization before dispatch. A timeout, rejected
+      // response or successful write all require a fresh pull before another write.
+      readWithoutEtag = true;
+      privateGistVerified = false;
       const response = await request(endpoint, {
         method: input.kind === 'gist' ? 'PATCH' : 'PUT',
         headers,
         body,
       });
-      if (!response.ok) {
-        privateGistVerified = false;
-        throw new Error('Encrypted sync write failed');
-      }
-      etag = response.headers.get('etag') ?? undefined;
-      privateGistVerified = false;
+      if (!response.ok) throw new Error('Encrypted sync write failed');
     },
   };
 };

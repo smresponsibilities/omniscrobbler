@@ -1,0 +1,74 @@
+name: PR visual regression
+
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      base_sha:
+        description: Exact 40-character reviewed baseline commit SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visual-regression-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  visual:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ci:full' || github.event.label.name == 'ci:ui'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Require exact baseline SHA
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
+        run: '[[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
+          persist-credentials: false
+          path: baseline
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.6.5
+          package_json_file: candidate/package.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build exact base
+        working-directory: baseline
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Build exact candidate
+        working-directory: candidate
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Install pinned visual tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/omni-visual" --no-audit --no-fund playwright@1.59.0 pixelmatch@7.1.0 pngjs@7.0.0
+          node "$RUNNER_TEMP/omni-visual/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Compare all options screens and popup
+        env:
+          VISUAL_BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
+          VISUAL_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/omni-visual/node_modules"
+          node candidate/tests/browser/ui-visual.cjs baseline/.output/chrome-mv3 candidate/.output/chrome-mv3 "$RUNNER_TEMP/omni-visual-evidence"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: visual-regression-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/omni-visual-evidence
+          if-no-files-found: warn
+          retention-days: 14
