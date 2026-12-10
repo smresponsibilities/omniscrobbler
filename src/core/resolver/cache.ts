@@ -10,9 +10,15 @@ export interface CacheEntry {
   media: ResolvedMedia;
   cachedAt: number;
   accessedAt: number;
+  ruleRevision: string;
 }
 
 type Cache = Record<string, CacheEntry>;
+
+async function currentRuleRevision(): Promise<string> {
+  const revision = (await get('settings'))?.cleanupRulesRevision;
+  return typeof revision === 'string' ? revision : 'initial';
+}
 
 export function normalizedTitle(raw: string): string {
   return raw.trim().toLowerCase();
@@ -48,7 +54,9 @@ export async function isNotMedia(state: MediaState): Promise<boolean> {
 export async function readCache(
   state: MediaState,
   now = Date.now(),
+  ruleRevision?: string,
 ): Promise<ResolvedMedia | undefined> {
+  const revision = ruleRevision ?? (await currentRuleRevision());
   const key = resolutionKey(state);
   let result: ResolvedMedia | undefined;
   await update('resolveCache', (raw) => {
@@ -56,6 +64,7 @@ export async function readCache(
     const entry = cache[key];
     if (!entry) return cache;
     if (
+      entry.ruleRevision !== revision ||
       entry.media.kind !== state.kind ||
       (state.year !== undefined &&
         entry.media.year !== undefined &&
@@ -76,17 +85,22 @@ export async function writeCache(
   state: MediaState,
   media: ResolvedMedia,
   now = Date.now(),
+  ruleRevision?: string,
 ): Promise<void> {
+  const revision = ruleRevision ?? (await currentRuleRevision());
+  if (revision !== (await currentRuleRevision())) return;
   const key = resolutionKey(state);
   await update('resolveCache', (raw) => {
     const cache = (raw as Cache | undefined) ?? {};
     const next = Object.fromEntries(
       Object.entries(cache)
-        .filter(([k, e]) => k !== key && now - e.cachedAt < CACHE_TTL_MS)
+        .filter(
+          ([k, e]) => k !== key && e.ruleRevision === revision && now - e.cachedAt < CACHE_TTL_MS,
+        )
         .sort((a, b) => b[1].accessedAt - a[1].accessedAt)
         .slice(0, CACHE_LIMIT - 1),
     );
-    return { ...next, [key]: { media, cachedAt: now, accessedAt: now } };
+    return { ...next, [key]: { media, cachedAt: now, accessedAt: now, ruleRevision: revision } };
   });
 }
 

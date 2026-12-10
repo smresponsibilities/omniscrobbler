@@ -1,9 +1,9 @@
 import type { Connector, MediaState } from '../types';
 import {
+  currentReaderProgress,
+  hasVisibleLoadedPanel,
   readReadingState,
-  scrollDepth,
   type DocumentLike,
-  type ScrollingDocumentLike,
 } from './generic-reading';
 
 export const webtoons: Connector = {
@@ -16,12 +16,11 @@ export const webtoons: Connector = {
   matches: ['*://*.webtoons.com/*'],
   read() {
     const doc = document as unknown as DocumentLike;
-    return readWebtoonsState(
-      doc,
-      location.href,
-      Date.now(),
-      scrollDepth(document as unknown as ScrollingDocumentLike),
-    );
+    const { progress, visible } = currentReaderProgress('#_imageList');
+    const state = readWebtoonsState(doc, location.href, Date.now(), progress);
+    return state
+      ? { ...state, paused: !visible || !hasVisibleLoadedPanel('#_imageList img[src]') }
+      : null;
   },
 };
 
@@ -39,11 +38,31 @@ export function readWebtoonsState(
   } catch {
     return null;
   }
-  if (!/\/viewer\/?$/.test(page.pathname)) return null;
-  if (!doc.querySelector('#_imageList img[data-url], #_imageList img[src]')) return null;
+  if (
+    !['http:', 'https:'].includes(page.protocol) ||
+    page.username ||
+    page.password ||
+    !['webtoons.com', 'www.webtoons.com', 'm.webtoons.com'].includes(page.hostname) ||
+    !/\/viewer\/?$/.test(page.pathname)
+  )
+    return null;
+  const panel = doc.querySelector(
+    '#_imageList img[data-url]:not([data-url=""]), #_imageList img[src]:not([src=""])',
+  );
+  if (!panel || !(panel.getAttribute('data-url')?.trim() || panel.getAttribute('src')?.trim()))
+    return null;
 
   const state = readReadingState(doc, url, now, scroll);
   if (!state) return null;
+  // Ambiguous or invalid explicit IDs must not degrade to title-based capture.
+  for (const key of ['title_no', 'episode_no']) {
+    const values = page.searchParams.getAll(key);
+    if (
+      values.length > 1 ||
+      (values.length === 1 && (!/^\d{1,20}$/.test(values[0]!) || /^0+$/.test(values[0]!)))
+    )
+      return null;
+  }
   const episode = page.searchParams.get('episode_no');
   const slug = page.pathname.split('/').filter(Boolean).at(-2) ?? '';
   const chapter = episode ?? /(?:^|-)ep-(\d+)$/.exec(slug)?.[1];

@@ -1,0 +1,20 @@
+// Read-only Apple Music automation. No private MediaRemote APIs.
+ObjC.import('AppKit');
+function run() {
+  if ($.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.apple.Music').count !== 1) {
+    return 'null';
+  }
+  const music = Application('com.apple.Music');
+  const before = String(music.playerState());
+  if (before !== 'playing' && before !== 'paused') return 'null';
+  const track = music.currentTrack();
+  const identity = track.persistentID();
+  const row = {
+    title: track.name(), artist: track.artist(), duration: track.duration(),
+    position: music.playerPosition(), playing: before === 'playing'
+  };
+  if (identity !== music.currentTrack().persistentID() || before !== String(music.playerState())) {
+    return 'null';
+  }
+  return JSON.stringify(row);
+}

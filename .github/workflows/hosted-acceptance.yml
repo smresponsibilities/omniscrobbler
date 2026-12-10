@@ -1,0 +1,161 @@
+name: Hosted extension acceptance
+
+on:
+  pull_request:
+    types: [labeled]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-acceptance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  platform:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.label.name == 'ci:full' || github.event.label.name == 'ci:ui'
+    name: Production extension / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Test developer tooling
+        run: pnpm test:lab
+      - name: Build and verify production Chromium extension
+        run: |
+          pnpm lab build chrome --expected "$(git rev-parse HEAD)"
+          pnpm lab verify chrome --expected "$(git rev-parse HEAD)"
+      - name: Build and verify production Firefox extension
+        run: |
+          pnpm lab build firefox --expected "$(git rev-parse HEAD)"
+          pnpm lab verify firefox --expected "$(git rev-parse HEAD)"
+          pnpm exec web-ext lint --source-dir .output/firefox-mv3 --output json
+      - name: Install pinned Chromium runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/omni-playwright" --no-audit --no-fund playwright@1.59.0 axe-core@4.10.3
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            node "$RUNNER_TEMP/omni-playwright/node_modules/playwright/cli.js" install --with-deps chromium
+          else
+            node "$RUNNER_TEMP/omni-playwright/node_modules/playwright/cli.js" install chromium
+          fi
+      - name: All options screens and popup UI acceptance
+        id: ui
+        run: |
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/ui"
+          export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
+          mkdir -p "$evidence"
+          E2_JOURNEY=ui E2_EVIDENCE_DIR="$evidence" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/chrome.json" \
+            node tests/browser/e2-chromium.cjs
+      - name: Run isolated installed-extension reader journey (Linux grant setup)
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.ui.conclusion != 'skipped' }}
+        run: |
+          export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
+          pnpm lab browser chrome --suite manga-spa --expected "$(git rev-parse HEAD)"
+      - name: Real Linux media capture and Journal import
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.ui.conclusion != 'skipped' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mpv mpv-mpris playerctl dbus ffmpeg xvfb xauth
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/linux-mpris"
+          dbus-run-session -- xvfb-run -a bash tests/browser/native-mpris-ci.sh "$evidence"
+          export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
+          E2_JOURNEY=native-import E2_NATIVE_OBSERVATIONS="$evidence/observations.jsonl" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/chrome.json" \
+            E2_EVIDENCE_DIR="$evidence" node tests/browser/e2-chromium.cjs
+      - name: Real Windows GSMTC fixture and Journal import
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.ui.conclusion != 'skipped' }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidence = Join-Path $env:GITHUB_WORKSPACE '.output/omni-test/evidence/windows-gsmtc'
+          & ./tests/browser/native-gsmtc-ci.ps1 -Evidence $evidence
+          $env:NODE_PATH = Join-Path $env:RUNNER_TEMP 'omni-playwright/node_modules'
+          $env:E2_JOURNEY = 'native-import'
+          $env:E2_NATIVE_SOURCE = 'gsmtc'
+          $env:E2_NATIVE_OBSERVATIONS = Join-Path $evidence 'observations.jsonl'
+          $env:E2_BUILD_STAMP = Join-Path $env:GITHUB_WORKSPACE '.output/omni-test/chrome.json'
+          $env:E2_EVIDENCE_DIR = $evidence
+          node tests/browser/e2-chromium.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Installed native import failed.' }
+      - name: macOS Music recorder contract tests
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          python3 -B tests/browser/native-music-test.py
+          osacompile -l JavaScript -o "$RUNNER_TEMP/omni-music-probe.scpt" tools/native-media-music.jxa
+      - name: Confirm source and builds unchanged
+        if: always()
+        run: |
+          git diff --exit-code
+          git diff --cached --exit-code
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: hosted-acceptance-${{ matrix.os }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            .output/omni-test/chrome.json
+            .output/omni-test/firefox.json
+            .output/omni-test/evidence/
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 14
+
+  firefox-ui:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.label.name == 'ci:full' || github.event.label.name == 'ci:ui'
+    name: Production Firefox UI / Ubuntu
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lab build firefox --expected "$(git rev-parse HEAD)"
+      - name: Install Firefox automation and axe
+        run: |
+          python -m venv "$RUNNER_TEMP/omni-ui-python"
+          "$RUNNER_TEMP/omni-ui-python/bin/pip" install selenium==4.41.0
+          npm install --prefix "$RUNNER_TEMP/omni-axe" --no-audit --no-fund axe-core@4.10.3
+          firefox --version
+      - name: Audit installed production Firefox screens
+        run: |
+          export E2_EVIDENCE_DIR="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          export E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json"
+          export E2_AXE="$RUNNER_TEMP/omni-axe/node_modules/axe-core/axe.min.js"
+          "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/ui-firefox.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: hosted-firefox-ui-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            .output/omni-test/firefox.json
+            .output/omni-test/evidence/firefox-ui/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: warn

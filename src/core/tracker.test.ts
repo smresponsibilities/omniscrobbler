@@ -15,6 +15,7 @@ import { generateOccurrenceId } from './id';
 import {
   DEFAULT_THRESHOLDS,
   cancelTracking,
+  requestLocalReread,
   selectSession,
   step,
   trackHeartbeat,
@@ -215,6 +216,33 @@ describe('tracker: scrobble decisions', () => {
       scrobbled: false,
     });
     expect(store.has('session')).toBe(false);
+  });
+});
+
+describe('explicit local manga reread', () => {
+  it('requires fresh active dwell, retains the old record and never resolves the reread', async () => {
+    clock = Date.now() - 40_000;
+    const url = 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc';
+    const reading = (progress: number, paused = false) =>
+      beat({ connectorId: 'mangadex', kind: 'manga', url, chapter: 2, progress, paused });
+    let first = null;
+    for (const progress of [0.2, 0.5, 0.8, 1]) {
+      first = (await trackHeartbeat(reading(progress), 7)) ?? first;
+    }
+    expect(first?.id).toBeTruthy();
+    const id = first!.id;
+    expect(await requestLocalReread(8, url, id, async () => true)).toBe(false);
+    expect(await requestLocalReread(7, url, id, async () => false)).toBe(false);
+    expect(await requestLocalReread(7, url, id, async () => true)).toBe(true);
+    expect(await requestLocalReread(7, url, id, async () => true)).toBe(false);
+    expect(await trackHeartbeat(reading(1, true), 7)).toBeNull();
+    expect(await trackHeartbeat(reading(1), 7)).toBeNull();
+    expect(await trackHeartbeat(reading(1), 7)).toBeNull();
+    expect(await trackHeartbeat(reading(1), 7)).toBeNull();
+    const second = await trackHeartbeat(reading(1), 7);
+    expect(second).toMatchObject({ localReread: true, resolutionPending: false, delivered: {} });
+    expect(second?.id).not.toBe(id);
+    expect(store.get('history')).toEqual(expect.arrayContaining([first, second]));
   });
 });
 

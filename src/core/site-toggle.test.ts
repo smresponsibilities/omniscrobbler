@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
 
 const { registered, granted, registerCalls, unregisterCalls, executeCalls, openTabs, store } =
   vi.hoisted(() => ({
@@ -276,6 +277,31 @@ describe('DEF-016 permission and session boundaries', () => {
     expect(unregisterCalls.filter((id) => id === a)).toHaveLength(1);
     expect(store.get('sessions')).toEqual({ [keyB]: sessionB });
     expect(store.has('session')).toBe(false);
+  });
+
+  it('preserves intent and registrations when a permission lookup rejects', async () => {
+    const a = 'https://a.example.com/*';
+    const b = 'https://b.example.com/*';
+    await enableSites([a, b]);
+    const before = structuredClone(store.get('trackedSiteIntent'));
+    const contains = vi.spyOn(browser.permissions, 'contains');
+    contains.mockRejectedValueOnce(new Error('Permission API unavailable'));
+    try {
+      await expect(reconcileSiteRegistrations()).rejects.toThrow('Permission API unavailable');
+      expect(store.get('trackedSiteIntent')).toEqual(before);
+      expect([...registered]).toEqual([a, b]);
+      expect(unregisterCalls).toEqual([]);
+      expect(store.get('siteAccessRecovery')).toBeUndefined();
+      contains.mockRejectedValueOnce(new Error('Permission API unavailable'));
+      expect(await isTrackingAllowed('https://a.example.com/watch')).toBe(false);
+    } finally {
+      contains.mockRestore();
+    }
+    await reconcileSiteRegistrations();
+    expect(await listGrantedSites()).toEqual([
+      { pattern: a, lastRead: undefined },
+      { pattern: b, lastRead: undefined },
+    ]);
   });
 
   it('serializes concurrent registration restoration without duplicates', async () => {

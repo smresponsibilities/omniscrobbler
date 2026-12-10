@@ -23,6 +23,8 @@ async function refresh() {
     rows = await listSavedMatches();
     loaded = true;
   } catch {
+    loaded = false;
+    rows = [];
     note = 'Unable to load saved matches.';
   } finally {
     busy = false;
@@ -30,14 +32,18 @@ async function refresh() {
 }
 
 async function forget(key: string) {
+  if (busy || !loaded) return;
   busy = true;
+  note = '';
   forgetKey = null;
   try {
     const removed = await removeSavedMatch(key);
     await refresh();
-    note = removed
-      ? 'Decision forgotten. Automatic matching may run again.'
-      : 'This decision has already changed. The list was refreshed.';
+    if (loaded) {
+      note = removed
+        ? 'Decision forgotten. Automatic matching may run again.'
+        : 'This decision has already changed. The list was refreshed.';
+    }
   } catch {
     note = 'Unable to forget this decision.';
   } finally {
@@ -46,12 +52,14 @@ async function forget(key: string) {
 }
 
 async function reset() {
+  if (busy || !loaded) return;
   busy = true;
+  note = '';
   confirmReset = false;
   try {
     await clearSavedMatches();
     await refresh();
-    note = 'Saved matching decisions cleared. History and accounts were kept.';
+    if (loaded) note = 'Saved matching decisions cleared. History and accounts were kept.';
   } catch {
     note = 'Unable to clear all matching decisions. Refresh and try again.';
   } finally {
@@ -68,10 +76,14 @@ async function reset() {
   <button
     class="ghost"
     aria-expanded={open}
+    disabled={busy}
     onclick={() => {
       open = !open;
       if (open) void refresh();
-      else confirmReset = false;
+      else {
+        confirmReset = false;
+        forgetKey = null;
+      }
     }}
   >
     {open ? 'Hide saved matches' : 'Review saved matches'}
@@ -80,7 +92,9 @@ async function reset() {
     {#if note}<p role="status">{note}</p>{/if}
     {#if busy}
       <p class="muted" role="status">Loading…</p>
-    {:else if loaded}
+    {:else if !loaded}
+      <button class="ghost" onclick={refresh}>Retry loading saved matches</button>
+    {:else}
       {#if rows.length === 0}
         <p class="muted">No saved matching decisions.</p>
       {:else}

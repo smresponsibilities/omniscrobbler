@@ -8,23 +8,7 @@ param(
 $ErrorActionPreference='Stop'
 if (-not $AllowCapture) { throw 'Explicit -AllowCapture is required.' }
 if ([string]::IsNullOrWhiteSpace($App) -or $App.Length -gt 200 -or $App -match 'chrome|chromium|firefox|brave|edge|opera|vivaldi|browser') { throw 'Browser players are excluded.' }
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-$null=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
-$null=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties,Windows.Media.Control,ContentType=WindowsRuntime]
-$script:AsTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
-    $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and
-    $_.GetGenericArguments().Count -eq 1 -and $_.GetParameters().Count -eq 1 -and
-    $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
-} | Select-Object -First 1
-if (-not $script:AsTask) { throw 'WinRT async bridge unavailable.' }
-function Await-Operation($Operation, [Type]$ResultType) {
-    $task=$script:AsTask.MakeGenericMethod($ResultType).Invoke($null,@($Operation))
-    if (-not $task.Wait(3000)) { throw 'WinRT request timed out.' }
-    return $task.Result
-}
-function Get-Manager {
-    Await-Operation ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
-}
+. (Join-Path $PSScriptRoot 'native-media-gsmtc-common.ps1')
 $manager=Get-Manager
 $path=[IO.Path]::GetFullPath($Output)
 $stream=[IO.File]::Open($path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::Read)
@@ -44,7 +28,11 @@ try {
             }
             try { $manager=Get-Manager } catch { Start-Sleep -Seconds 5; continue }
         }
-        $sessions=@($manager.GetSessions() | Where-Object {$_.SourceAppUserModelId -ceq $App})
+        try { $sessions=@($manager.GetSessions() | Where-Object {$_.SourceAppUserModelId -ceq $App}) } catch {
+            if ($null -eq $unavailableSince) { $unavailableSince=$timer.Elapsed.TotalSeconds }
+            Start-Sleep -Seconds 5
+            continue
+        }
         if ($sessions.Count -gt 1) { Write-Warning 'Ambiguous exact source; recording stopped.'; break }
         if ($sessions.Count -eq 0) {
             if ($null -eq $unavailableSince) {
@@ -76,7 +64,11 @@ try {
             continue
         }
         # Recheck the exact selection after asynchronous WinRT reads. Never switch apps.
-        $current=@($manager.GetSessions() | Where-Object {$_.SourceAppUserModelId -ceq $App})
+        try { $current=@($manager.GetSessions() | Where-Object {$_.SourceAppUserModelId -ceq $App}) } catch {
+            if ($null -eq $unavailableSince) { $unavailableSince=$timer.Elapsed.TotalSeconds }
+            Start-Sleep -Seconds 5
+            continue
+        }
         if ($current.Count -gt 1) { Write-Warning 'Ambiguous exact source; recording stopped.'; break }
         if ($current.Count -eq 0) {
             if ($null -eq $unavailableSince) { $unavailableSince=$timer.Elapsed.TotalSeconds }
