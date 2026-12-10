@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { probe } from './live-provider-readiness.mjs';
+
+const env = {
+  CI_TRAKT_CLIENT_ID: 'fixture-id',
+  CI_TRAKT_ACCESS_TOKEN: 'fixture-token',
+  CI_ANILIST_ACCESS_TOKEN: 'fixture-anilist',
+};
+
+test('missing credentials fail closed without network access', async () => {
+  for (const name of ['trakt', 'anilist']) {
+    const result = await probe(name, {}, () => assert.fail('Unexpected request'));
+    assert.deepEqual(result, { name, status: 'BLOCKED' });
+  }
+});
+
+test('Trakt uses only the fixed authenticated read endpoint', async () => {
+  const result = await probe('trakt', env, async (url, init) => {
+    assert.equal(url, 'https://api.trakt.tv/users/settings');
+    assert.equal(init.method, undefined);
+    assert.equal(init.headers.Authorization, 'Bearer fixture-token');
+    assert.equal(init.headers['trakt-api-key'], 'fixture-id');
+    assert.equal(init.redirect, 'error');
+    return Response.json({ user: { username: 'private fixture' } });
+  });
+  assert.deepEqual(result, { name: 'trakt', status: 'PASS' });
+});
+
+test('AniList uses a Viewer query and never a mutation', async () => {
+  const result = await probe('anilist', env, async (url, init) => {
+    assert.equal(url, 'https://graphql.anilist.co');
+    assert.equal(init.method, 'POST');
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.headers.Authorization, 'Bearer fixture-anilist');
+    assert.deepEqual(JSON.parse(init.body), { query: 'query { Viewer { id } }' });
+    return Response.json({ data: { Viewer: { id: 123 } } });
+  });
+  assert.deepEqual(result, { name: 'anilist', status: 'PASS' });
+});
+
+test('HTTP errors are redacted and not retried', async () => {
+  for (const status of [401, 403, 429, 500]) {
+    let calls = 0;
+    const result = await probe('trakt', env, async () => {
+      calls++;
+      return new Response('private token or account detail', { status });
+    });
+    assert.deepEqual(result, { name: 'trakt', status: 'FAIL', httpStatus: status });
+    assert.equal(calls, 1);
+  }
+});
+
+test('malformed, GraphQL errors and thrown failures never pass or expose content', async () => {
+  for (const body of [{}, { data: { Viewer: { id: 1 } }, errors: [{ message: 'private' }] }]) {
+    assert.deepEqual(
+      await probe('anilist', env, async () => Response.json(body)),
+      { name: 'anilist', status: 'FAIL' },
+    );
+  }
+  assert.deepEqual(
+    await probe('trakt', env, async () => {
+      throw new Error('private');
+    }),
+    { name: 'trakt', status: 'FAIL' },
+  );
+  await assert.rejects(probe('__proto__', env), /Unknown provider/);
+});

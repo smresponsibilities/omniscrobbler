@@ -1,0 +1,35 @@
+name: Live provider readiness
+
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: Dedicated test account read-only authentication check
+        required: true
+        type: choice
+        options: [both, trakt, anilist]
+
+permissions:
+  contents: read
+
+jobs:
+  authenticated-read:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    environment: live-provider-test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node --test scripts/live-provider-readiness.test.mjs
+      - name: Check authorized provider account without writes
+        env:
+          PROVIDER: ${{ inputs.provider }}
+          CI_TRAKT_CLIENT_ID: ${{ secrets.CI_TRAKT_CLIENT_ID }}
+          CI_TRAKT_ACCESS_TOKEN: ${{ secrets.CI_TRAKT_ACCESS_TOKEN }}
+          CI_ANILIST_ACCESS_TOKEN: ${{ secrets.CI_ANILIST_ACCESS_TOKEN }}
+        run: node scripts/live-provider-readiness.mjs "$PROVIDER"
