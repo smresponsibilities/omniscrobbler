@@ -1,0 +1,55 @@
+name: Master certification report
+
+on:
+  workflow_run:
+    workflows:
+      - ci
+      - release audit
+      - Trakt Accounts interaction probe
+      - PR visual regression
+      - CS-097b real-browser journeys
+      - Hosted extension acceptance
+    branches: [master]
+    types: [completed]
+  workflow_dispatch:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/master-certification.yml'
+      - 'scripts/ci-certification.mjs'
+      - 'scripts/ci-certification.test.mjs'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  report:
+    if: >-
+      (github.ref == 'refs/heads/master' && (github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.event == 'push')) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    env:
+      CERTIFICATION_SHA: ${{ github.event.pull_request.base.sha || github.event.workflow_run.head_sha || github.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node --test scripts/ci-certification.test.mjs
+      - name: Collect exact-commit workflow and job verdicts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-certification.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: master-certification-${{ env.CERTIFICATION_SHA }}
+          path: certification.json
+          if-no-files-found: error
+          retention-days: 30

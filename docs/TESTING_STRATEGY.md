@@ -1,5 +1,7 @@
 # Testing strategy and audit
 
+**Current cloud-first execution ledger (2026-12-10):** [CI certification and product backlog](testing/CLOUD_CI_EXECUTION_20261210.md). The older audit below is historical where its coverage description differs from verified master results.
+
 **Current repair specification:** [Consolidated Parts 1–4 audit](research/CONSOLIDATED_EXTENSION_AUDIT.md)
 contains DEF-001 through DEF-028, dependencies and release gates. CS-092 is merged; all
 follow-up IDs remain open. Treat earlier descriptions as historical where they conflict.

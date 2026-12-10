@@ -32,6 +32,7 @@ jobs:
           pnpm exec prettier --write . > /dev/null
           git diff -- .
           git restore --worktree -- .
+      - run: node --test scripts/ci-certification.test.mjs
       - run: pnpm check
       - run: pnpm test
       - run: pnpm test:lab
