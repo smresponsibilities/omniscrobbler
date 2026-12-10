@@ -92,7 +92,8 @@ async function remove(rule: UnitRule) {
   </p>
   <form onsubmit={save}>
     <fieldset disabled={busy || !ready}>
-      <label>Source hostname <input bind:value={hostname} required placeholder="example.com" /></label
+      <label
+        >Source hostname <input bind:value={hostname} required placeholder="example.com" /></label
       >
       <label
         >Mapping scope <select bind:value={destination}
@@ -110,8 +111,8 @@ async function remove(rule: UnitRule) {
         >{/if}
       <p class="muted">
         Destination-only rules freeze the mapped episode when queued and leave local history
-        untouched. Use the confirmed provider ID. Conflicts pause queueing until corrected. Global and
-        destination rules cannot overlap.
+        untouched. Use the confirmed provider ID. Conflicts pause queueing until corrected. Global
+        and destination rules cannot overlap.
       </p>
       <label>Exact raw title <input bind:value={title} maxlength="500" required /></label>
       <label>
@@ -134,7 +135,8 @@ async function remove(rule: UnitRule) {
           /></label
         >
       {/if}
-      <label>First source episode <input type="number" min="0" bind:value={first} required /></label>
+      <label>First source episode <input type="number" min="0" bind:value={first} required /></label
+      >
       <label>Last source episode <input type="number" min="0" bind:value={last} required /></label>
       <label
         >First destination episode <input
@@ -161,7 +163,9 @@ async function remove(rule: UnitRule) {
         rule.first}
       {#if rule.kind === 'show'}
         · Season {rule.targetSeason}{/if}
-      <button class="ghost" disabled={busy || !ready} onclick={() => remove(rule)}>Remove rule</button>
+      <button class="ghost" disabled={busy || !ready} onclick={() => remove(rule)}
+        >Remove rule</button
+      >
     </p>
   {/each}
 </details>
