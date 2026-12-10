@@ -169,8 +169,9 @@ test('report includes required jobs and explicit critical-step evidence', () => 
   assert.equal(report.schema, 2);
   assert.equal(report.checks.flatMap((check) => check.jobs).length, 10);
   assert.equal(
-    report.checks[0].jobs[0].rows[0].criticalSteps.find((step) => step.name === 'Lint committed source')
-      .matches[0].conclusion,
+    report.checks[0].jobs[0].rows[0].criticalSteps.find(
+      (step) => step.name === 'Lint committed source',
+    ).matches[0].conclusion,
     'success',
   );
 });

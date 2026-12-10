@@ -1,13 +1,13 @@
 # Cloud-only certification and product backlog
 
-Checkpoint: 2026-12-10, master `75ccf29c99b40ffd496a7c0a3e8500ae8f81e5f7`. PRs #57 and #58 merged. Five of six exact-SHA push workflows passed at inspection; Chromium journeys still running. [Reporter run](https://github.com/smresponsibilities/omniscrobbler/actions/runs/48556577368) emitted PENDING with five PASS checks, one PENDING check and an uploaded JSON artifact. No claim of live credentials, writes, store release or physical-device certification.
+Checkpoint: 2026-12-10, master `75ccf29c99b40ffd496a7c0a3e8500ae8f81e5f7`. PRs #57 and #58 merged. All six exact-SHA push workflows passed. [Reporter run](https://github.com/smresponsibilities/omniscrobbler/actions/runs/48557208786) emitted PASS with six PASS checks; the downloaded schema-1 JSON artifact independently confirmed the SHA and attempt 1 for every run. No claim of live credentials, writes, store release or physical-device certification.
 
 ## Phase A: CI before feature development
 
 | ID | Priority | Deliverable and acceptance | State |
 | --- | --- | --- | --- |
-| CI-01 | P0 | Fix #57 startup readiness race, merge current master, full six-workflow green; verify exact-SHA branch cleanup. | Merged; cleanup and protected environment acceptance still under review |
-| CI-02 | P0 | One machine-readable master certification report, exact SHA, push event, latest attempt, six workflows and ten required jobs, critical native step checks; reject stale, skipped, missing and failed evidence. | Merged; hosted PENDING report observed; full PASS and release enforcement pending |
+| CI-01 | P0 | Fix #57 startup readiness race, merge current master, full six-workflow green; verify exact-SHA branch cleanup. | Merged; four approved branch deletions verified; protected environment acceptance pending |
+| CI-02 | P0 | One machine-readable master certification report, exact SHA, push event, latest attempt, six workflows and ten required jobs, critical native step checks; reject stale, skipped, missing and failed evidence. | Merged; hosted PASS and JSON verified; release enforcement pending |
 | CI-03 | P0 | Authenticate AniList dedicated test account via #57's protected environment, redact results, no writes. | Owner reports environment and token supplied; unverified |
 | CI-04 | P0 | Trakt secretless OAuth contract: verify current registration and PKCE requirements; secure hosted authorization and renewal without leaking credentials; rotation and expiry tests. Never use a local callback server as an undisclosed prerequisite. | Owner reports client ID supplied; token pending |
 | CI-05 | P0 | Provider test-account delivery contracts: approved fixtures, bounded explicit writes, durable receipts, idempotency, cleanup and reconciliation. Test all enabled providers independently. | Partial fixture coverage; live delivery blocked pending approval |
@@ -60,3 +60,9 @@ The Dependabot gate used the obsolete step name `Run pnpm lint`; actual master C
 The proposed schema-2 report includes individual required job and critical-step evidence; standard CI and Chromium journey step names become explicit gates. Duplicate critical-step names fail closed. Existing report artifacts remain schema 1.
 
 Current first-party Trakt [app registration](https://developer.trakt.tv/docs/create-an-app), [PKCE](https://developer.trakt.tv/docs/pkce) and [OAuth](https://developer.trakt.tv/docs/authentication-oauth) guides distinguish public clients from confidential apps. Public clients can use authorization code + S256 PKCE without a client secret. A public-data-only app cannot sign users in; verify the owner's app capabilities before authorization. Do not collect callback codes, tokens or verifier in public logs or PRs. The existing readiness probe requires an access token, not a client secret. AniList's [authenticated requests](https://docs.anilist.co/guide/auth/authenticated-requests) use a Viewer query, which verifies authentication but not independently approved account identity. Dedicated account binding and live delivery remain separate gates.
+
+### CI-03 / CI-05 account boundary follow-up
+
+Read-only probe reports MATCH, MISMATCH or UNVERIFIED separately from authentication. Expected IDs are independently configured optional protected-environment secrets, never printed. A successful unbound read must not authorize delivery. Invalid AniList IDs and simulated unauthorized/expired credentials are covered by negative contract tests. Actual live credentialed execution is still pending; no test account writes have been approved.
+
+The current destination registry distinguishes ten adapters: Trakt (device OAuth), SIMKL and AniList and MAL (redirect OAuth), Kitsu (disabled), NeoDB (configured instance; new connection disabled), Hardcover (API token), KOSync (userkey digest), Ryot (instance API token), webhook (custom headers). Last.fm, ListenBrainz and encrypted storage are separate surfaces, not entries in that registry. Existing detailed protocol contracts are in CS-096A/B; do not re-enable disabled paths simply to test them. Each live delivery case must independently verify account identity, known media/remote baseline, exact allowed operation, bounded writes, durable receipt and cleanup. No universal claim of idempotency or safe retry after ambiguous dispatch.
