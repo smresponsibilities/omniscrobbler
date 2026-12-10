@@ -113,8 +113,17 @@ export function evidenceNames(name, sha, requireStress = false) {
   }
 }
 
-export function verifyEvidence(name, sha, rows, requireStress = false) {
-  return evidenceNames(name, sha, requireStress).map((artifact) => {
+export function verifyEvidence(name, sha, rows, requireStress = false, attempt = 1) {
+  if (!Number.isSafeInteger(attempt) || attempt < 1) throw new Error('Invalid artifact attempt');
+  const names = evidenceNames(name, sha, requireStress);
+  const suffix = '-attempt-' + attempt;
+  // Historical first attempts predate named attempts. Release certification never falls back.
+  const bound =
+    requireStress ||
+    attempt > 1 ||
+    names.some((name) => rows.some((row) => row.name === name + suffix));
+  return names.map((name) => {
+    const artifact = bound ? name + suffix : name;
     const matches = rows.filter((row) => row.name === artifact);
     const row = matches[0];
     if (
@@ -192,7 +201,7 @@ export async function collect(
       const data = await get('/actions/runs/' + row.runId + '/artifacts?per_page=100');
       if (!Array.isArray(data.artifacts) || data.total_count > data.artifacts.length)
         throw new Error('Incomplete artifact listing');
-      row.artifacts = verifyEvidence(row.name, sha, data.artifacts, requireStress);
+      row.artifacts = verifyEvidence(row.name, sha, data.artifacts, requireStress, row.attempt);
     }
     const final = await get('/actions/runs?event=push&branch=master&per_page=100&head_sha=' + sha);
     if (

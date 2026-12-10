@@ -46,7 +46,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.stress.outcome != 'skipped' && steps.stress.outcome != '' }}
         with:
-          name: stress-contract-evidence
+          name: stress-contract-evidence-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/omni-stress
           if-no-files-found: error
       - run: pnpm test:lab

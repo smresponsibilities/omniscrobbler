@@ -66,10 +66,7 @@ it('verifies and removes a unique encrypted object on a dedicated HTTPS WebDAV c
       if (body !== JSON.stringify(first) && body !== JSON.stringify(second)) {
         const decoded = JSON.parse(body);
         const value = await decrypt(passphrase, decoded);
-        if (
-          JSON.stringify(value) !== '["fixture-a"]' &&
-          JSON.stringify(value) !== '["fixture-b"]'
-        )
+        if (JSON.stringify(value) !== '["fixture-a"]' && JSON.stringify(value) !== '["fixture-b"]')
           throw new Error('Unexpected object');
       }
       const removed = await fetch(endpoint, {

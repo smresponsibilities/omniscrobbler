@@ -203,3 +203,24 @@ test('strict release requires stress evidence while historical reports remain re
   assert.deepEqual(evidenceNames('ci', sha, true), ['stress-contract-evidence']);
   assert.throws(() => verifyEvidence('ci', sha, [], true), /certification artifact/);
 });
+
+test('release certification never substitutes artifacts from a previous attempt', () => {
+  const name = 'Hosted extension acceptance';
+  const names = evidenceNames(name, sha, true);
+  const rows = (attempt) =>
+    names.map((name, index) => ({
+      name: name + '-attempt-' + attempt,
+      id: index + 1,
+      digest: 'sha256:' + 'a'.repeat(64),
+      expired: false,
+      size_in_bytes: 100,
+    }));
+  assert.equal(verifyEvidence(name, sha, rows(2), true, 2).length, 4);
+  assert.throws(() => verifyEvidence(name, sha, rows(1), true, 2), /certification artifact/);
+  assert.throws(
+    () => verifyEvidence(name, sha, [...rows(1), ...rows(2).slice(1)], true, 2),
+    /certification artifact/,
+  );
+  assert.throws(() => verifyEvidence(name, sha, rows(1), false, 2), /certification artifact/);
+  assert.equal(verifyEvidence(name, sha, rows(1), false, 1).length, 4);
+});

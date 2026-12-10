@@ -59,3 +59,5 @@ Trakt live history acceptance uses the same protected live-provider-write-test e
 The full PR label also runs a credential-free public canary against fixed public pages. The tag gate requires stress-contract-evidence in addition to the other certification artifacts. These checks do not authorize live provider writes or store publication.
 
 SIMKL readiness requires CI_SIMKL_CLIENT_ID, CI_SIMKL_ACCESS_TOKEN and CI_SIMKL_EXPECTED_USER_ID in the read-only test environment. The expected response identity is user.ids.simkl; failure or mismatch is redacted and never retried. The all selection now includes six providers. See https://simkl.docs.apiary.io/reference/redirect for the authenticated settings contract.
+
+Release certification requires evidence artifact names ending in the exact GitHub run attempt. If rerunning a release-candidate master workflow, rerun all jobs so every required artifact is produced in the new attempt. Historical first-attempt evidence remains readable only for non-release reporting.

@@ -39,6 +39,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: release-audit-evidence
+          name: release-audit-evidence-attempt-${{ github.run_attempt }}
           path: .output/release-verified/
           if-no-files-found: error
