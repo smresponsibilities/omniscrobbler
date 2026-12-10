@@ -38,7 +38,8 @@ const fixture = () => {
   const jobs = Object.fromEntries(
     required.map(([, , names], index) => [
       index + 1 + ':1',
-      names.map((name) => ({
+      names.map((name, jobIndex) => ({
+        id: (index + 1) * 100 + jobIndex,
         name,
         head_sha: sha,
         run_id: index + 1,
@@ -264,5 +265,74 @@ test('successful enclosing jobs cannot hide skipped standard or browser acceptan
     item.conclusion = 'success';
     row.steps.push({ ...item });
     assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
+  }
+});
+
+function pagedEvidence(runs, jobs, mutate = (rows) => rows) {
+  return async (url) => {
+    const address = new URL(url);
+    const page = Number(address.searchParams.get('page') ?? 1);
+    const reply = (key, rows) =>
+      Response.json({
+        total_count: rows.length,
+        [key]: mutate(rows.slice((page - 1) * 100, page * 100), key, page),
+      });
+    if (address.pathname.endsWith('/actions/runs')) return reply('workflow_runs', runs);
+    const match = /runs\/(\d+)\/attempts\/(\d+)\/jobs/.exec(url);
+    if (match) return reply('jobs', jobs[match[1] + ':' + match[2]]);
+    const artifactRun = /runs\/(\d+)\/artifacts/.exec(url);
+    assert(artifactRun);
+    const run = runs.find((row) => row.id === Number(artifactRun[1]));
+    const artifacts = evidenceNames(run.name, sha, true).map((name, index) => ({
+      id: run.id * 100 + index,
+      name: name + '-attempt-1',
+      digest: 'sha256:' + 'b'.repeat(64),
+      size_in_bytes: 100,
+      expired: false,
+      expires_at: '2099-01-01T00:00:00Z',
+      workflow_run: { id: run.id, head_sha: sha, head_branch: 'master' },
+    }));
+    return reply('artifacts', artifacts);
+  };
+}
+
+test('collector follows all pages and rejects repeated identities across pages', async () => {
+  const { runs, jobs } = fixture();
+  const unrelated = Array.from({ length: 100 }, (_, index) => ({
+    ...runs[0],
+    id: 100 + index,
+    name: 'unrelated',
+  }));
+  const all = [...unrelated, ...runs];
+  const report = await collect(sha, 'owner/repo', 'token', pagedEvidence(all, jobs));
+  assert.equal(report.status, 'PASS');
+  const repeat = (rows, key, page) =>
+    key === 'workflow_runs' && page === 2 ? [unrelated[0], ...rows.slice(1)] : rows;
+  await assert.rejects(
+    collect(sha, 'owner/repo', 'token', pagedEvidence(all, jobs, repeat)),
+    /Incomplete workflow listing/,
+  );
+});
+
+test('collector rejects artifact metadata for another run or expired evidence', async () => {
+  const { runs, jobs } = fixture();
+  const valid = await collect(sha, 'owner/repo', 'token', pagedEvidence(runs, jobs), true, true);
+  assert.equal(valid.status, 'PASS');
+  assert.equal(valid.checks.flatMap((row) => row.artifacts ?? []).length, 9);
+  for (const change of [
+    (row) => (row.workflow_run.id = 999),
+    (row) => (row.workflow_run.head_sha = 'b'.repeat(40)),
+    (row) => (row.workflow_run.head_branch = 'feature'),
+    (row) => (row.expires_at = '2000-01-01T00:00:00Z'),
+    (row) => delete row.workflow_run,
+  ]) {
+    const tamper = (rows, key) => {
+      if (key === 'artifacts' && rows.length) change(rows[0]);
+      return rows;
+    };
+    await assert.rejects(
+      collect(sha, 'owner/repo', 'token', pagedEvidence(runs, jobs, tamper), true, true),
+      /certification artifact/,
+    );
   }
 });

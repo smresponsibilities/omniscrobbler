@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatAmoToken, getChromeWebStoreAuthUrl, submitChrome, validatePublishEnv } from './publish';
+import {
+  formatAmoToken,
+  getChromeWebStoreAuthUrl,
+  submitChrome,
+  validatePublishEnv,
+} from './publish';
 
 describe('CS-081: automated store publishing', () => {
   it('validates missing environment variables for Chrome Web Store', () => {

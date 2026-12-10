@@ -132,7 +132,9 @@ async function run() {
     </select>
   </label>
   {#if kind === 'gist'}
-    <p>Gist supports encrypted recovery only. GitHub does not guarantee atomic conditional writes.</p>
+    <p>
+      Gist supports encrypted recovery only. GitHub does not guarantee atomic conditional writes.
+    </p>
   {/if}
   <label
     >HTTPS object URL <input

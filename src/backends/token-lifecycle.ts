@@ -56,8 +56,7 @@ export function tokenLifecycle(
   const completeConnection = (tokens: OAuthTokens, attempt: string, signal?: AbortSignal) =>
     withStorageLock(key, async () => {
       signal?.throwIfAborted();
-      if ((await get(pendingKey)) !== attempt)
-        throw new HttpError(401, 'Authorization superseded');
+      if ((await get(pendingKey)) !== attempt) throw new HttpError(401, 'Authorization superseded');
       await save({ ...tokens, accountId: attempt });
       await browser.storage.local.remove(pendingKey);
     });

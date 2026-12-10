@@ -207,7 +207,9 @@ describe('CS-107 BYO transport boundary', () => {
       Response.json(
         {
           public: false,
-          files: { 'omniscrobbler-sync.json': { truncated: false, content: JSON.stringify(envelope) } },
+          files: {
+            'omniscrobbler-sync.json': { truncated: false, content: JSON.stringify(envelope) },
+          },
         },
         { headers: { ETag: '"fixture-v1"' } },
       ),

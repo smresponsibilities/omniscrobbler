@@ -95,7 +95,8 @@ export async function submitChrome(
       await sleep(5000);
       const status = await request(getChromeWebStoreStatusUrl(publisherId, extensionId), 'GET');
       if (status.lastAsyncUploadState === 'IN_PROGRESS') continue;
-      if (status.lastAsyncUploadState !== 'SUCCEEDED') throw new Error('Chrome async upload failed');
+      if (status.lastAsyncUploadState !== 'SUCCEEDED')
+        throw new Error('Chrome async upload failed');
       // fetchStatus does not identify the version of an unsubmitted async upload.
       throw new Error(
         'Chrome async upload succeeded; verify exact draft version in dashboard before submission',
