@@ -67,14 +67,16 @@ async function save() {
     </select>
   </label>
   <label
-    ><input type="checkbox" bind:checked={reminders} disabled={busy || !ready} /> Notify on chosen Library reminder
-    dates</label
+    ><input type="checkbox" bind:checked={reminders} disabled={busy || !ready} /> Notify on chosen Library
+    reminder dates</label
   >
   <p class="muted">
     One count-only alert on the chosen local calendar day while the browser is running. No
     background provider polling.
   </p>
-  <button class="primary" disabled={busy || !ready} onclick={save}>Save notification schedule</button>
+  <button class="primary" disabled={busy || !ready} onclick={save}
+    >Save notification schedule</button
+  >
   {#if error}<p role="alert">{error}</p>{/if}
   {#if note}<p role="status">{note}</p>{/if}
 </section>

@@ -113,7 +113,12 @@ onMount(() => {
   </label>
   <label class="field">
     <span>Model</span>
-    <input type="text" bind:value={model} placeholder="stealth/ox-alpha" disabled={!ready || saving} />
+    <input
+      type="text"
+      bind:value={model}
+      placeholder="stealth/ox-alpha"
+      disabled={!ready || saving}
+    />
   </label>
 
   <label class="field">
@@ -125,7 +130,9 @@ onMount(() => {
       autocomplete="off"
       disabled={!ready || saving}
     />
-    <span class="muted">Changing the endpoint clears the draft key. Enter a key for the new endpoint.</span>
+    <span class="muted"
+      >Changing the endpoint clears the draft key. Enter a key for the new endpoint.</span
+    >
     <span class="muted">
       Stored in this browser's local storage and sent only to the endpoint above. Nothing else
       leaves the extension: no page URL, no history, just the cleaned title and the candidate list.
