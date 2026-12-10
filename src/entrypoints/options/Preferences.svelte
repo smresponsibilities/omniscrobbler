@@ -24,22 +24,27 @@ let notificationMode = $state<NotificationMode>('all');
 let loading = $state(true);
 let saving = $state(false);
 let notice = $state('');
+let error = $state('');
+let ready = $state(false);
 
 onMount(async () => {
   try {
     const settings = await get('settings');
     notificationMode = notificationModeFromSettings(settings);
     appearance = themeMode(settings);
+    ready = true;
   } catch {
-    notice = 'Could not load notification preferences.';
+    error = 'Could not load notification preferences. Reload before editing.';
   } finally {
     loading = false;
   }
 });
 
 async function saveNotifications() {
+  if (!ready || saving) return;
   saving = true;
   notice = '';
+  error = '';
   try {
     await update('settings', (current) => ({
       ...current,
@@ -48,7 +53,7 @@ async function saveNotifications() {
     }));
     notice = 'Saved. Appearance and new notification preferences updated.';
   } catch {
-    notice = 'Could not save notification preferences. Try again.';
+    error = 'Could not save notification preferences. Try again.';
   } finally {
     saving = false;
   }
@@ -59,7 +64,7 @@ async function saveNotifications() {
   <h2>Appearance and page notifications</h2>
   <label class="field">
     Extension theme
-    <select bind:value={appearance} disabled={loading || saving}>
+    <select bind:value={appearance} disabled={loading || !ready || saving}>
       <option value="system">Follow system</option>
       <option value="light">Light</option>
       <option value="dark">Dark</option>
@@ -70,15 +75,16 @@ async function saveNotifications() {
   </p>
   <label class="field">
     Show
-    <select bind:value={notificationMode} disabled={loading || saving}>
+    <select bind:value={notificationMode} disabled={loading || !ready || saving}>
       <option value="all">Tracking and completion</option>
       <option value="completion-only">Completion only</option>
     </select>
   </label>
   <p class="muted">Completion notices retain the cancellation window in both modes.</p>
-  <button class="primary" disabled={loading || saving} onclick={saveNotifications}>
+  <button class="primary" disabled={loading || !ready || saving} onclick={saveNotifications}>
     Save preferences
   </button>
+  {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
 </section>
 

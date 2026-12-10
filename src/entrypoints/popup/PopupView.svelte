@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import { newestFirst } from '../../core/history';
+import { sourceMediaKey } from '../../core/media-identity';
 import { hasUncertainDelivery, isCancelledEvent, type QueueSummary } from '../../core/queue';
 import { coverPalette, thumbGradient } from '../../ui/cover-tint';
 import { connectorLabel } from '../../ui/connector-groups';
@@ -31,6 +32,7 @@ interface Props {
   /** Connected backend labels, e.g. ["AniList", "Webhook"]; empty means local-only mode. */
   destinations?: string[];
   toggleNote: string | null;
+  actionBusy?: boolean;
   syncing: boolean;
   syncNote: string | null;
   onToggle: (next: boolean) => void;
@@ -38,6 +40,7 @@ interface Props {
   onCancel?: (id: string) => void;
   onReviewTitle?: (id: string, title: string) => void;
   onBlockTitle?: (title: string) => void;
+  onReread?: (id: string) => void;
   /** Step the active session's episode or chapter by delta (-1 or +1). */
   onStep?: (delta: number) => void;
   /** Optional tab:"sites" | "accounts" routes the options page directly. */
@@ -54,6 +57,7 @@ let {
   tracked,
   destinations = [],
   toggleNote,
+  actionBusy = false,
   syncing,
   syncNote,
   onToggle,
@@ -61,6 +65,7 @@ let {
   onCancel,
   onReviewTitle,
   onBlockTitle,
+  onReread,
   onStep,
   onOpenOptions,
   children,
@@ -72,7 +77,11 @@ let reviewId = $state<string | null>(null);
 let reviewTitle = $state('');
 const activeRecord = $derived(history.find((row) => row.id === session?.occurrenceId));
 
-const firstRun = $derived(!tracked && history.length === 0 && !session);
+const showDelivery = $derived(queue.failed > 0 || queue.pending > 0 || Boolean(syncNote));
+
+const firstRun = $derived(
+  !tracked && history.length === 0 && !session && !pendingEvents.length && !showDelivery,
+);
 
 const palette = $derived(
   coverPalette(session?.kind ?? 'show', session?.rawTitle ?? 'OmniScrobbler'),
@@ -102,8 +111,6 @@ const progressPercent = $derived(
 const showHairline = $derived(Boolean(session) && session!.bestProgress > 0);
 
 const destinationText = $derived(destinations.join(' · ') || 'Local only');
-
-const showDelivery = $derived(queue.failed > 0 || queue.pending > 0 || Boolean(syncNote));
 
 function formatRetryDelay(at: number): string {
   const seconds = Math.max(0, Math.ceil((at - Date.now()) / 1000));
@@ -170,7 +177,12 @@ function rowMeta(event: ScrobbleEvent): string {
         Choose sites to track
       </button>
       {#if pattern}
-        <button type="button" class="ghost" onclick={() => onToggle(true)}>Track site</button>
+        <button
+          type="button"
+          class="ghost"
+          disabled={actionBusy || syncing}
+          onclick={() => onToggle(true)}>Track site</button
+        >
       {/if}
       {#if toggleNote}
         <p class="alert" role="alert">{toggleNote}</p>
@@ -216,6 +228,7 @@ function rowMeta(event: ScrobbleEvent): string {
                     class="hy-step"
                     type="button"
                     aria-label="Previous episode or chapter"
+                    disabled={actionBusy || syncing}
                     onclick={() => onStep?.(-1)}
                   >
                     -
@@ -225,6 +238,7 @@ function rowMeta(event: ScrobbleEvent): string {
                     class="hy-step"
                     type="button"
                     aria-label="Next episode or chapter"
+                    disabled={actionBusy || syncing}
                     onclick={() => onStep?.(1)}
                   >
                     +
@@ -257,6 +271,7 @@ function rowMeta(event: ScrobbleEvent): string {
               class="hy-track"
               type="button"
               aria-pressed={tracked}
+              disabled={actionBusy || syncing}
               onclick={() => onToggle(!tracked)}
             >
               {tracked ? 'Pause site' : 'Track site'}
@@ -268,9 +283,19 @@ function rowMeta(event: ScrobbleEvent): string {
 
     {#if session && onBlockTitle}
       <div class="card">
+        {#if onReread && session.kind === 'manga' && session.scrobbled && !session.cancelled && session.occurrenceId && sourceMediaKey(session)}
+          <button
+            class="ghost"
+            disabled={session.rereadRequestedAt !== undefined}
+            onclick={() => session?.occurrenceId && onReread?.(session.occurrenceId)}
+          >
+            {session.rereadRequestedAt !== undefined ? 'Reread requested' : 'Record local reread'}
+          </button>
+        {/if}
         {#if onCancel && session.occurrenceId && !session.scrobbled && !session.cancelled}
           <button
             class="ghost"
+            disabled={actionBusy || syncing}
             onclick={() => {
               if (session?.occurrenceId) onCancel?.(session.occurrenceId);
             }}>Cancel this capture</button
@@ -286,12 +311,15 @@ function rowMeta(event: ScrobbleEvent): string {
               }}
             >
               <input aria-label="Title to review" maxlength="500" bind:value={reviewTitle} />
-              <button disabled={!reviewTitle.trim()}>Save for review</button>
+              <button disabled={actionBusy || syncing || !reviewTitle.trim()}
+                >Save for review</button
+              >
               <button type="button" class="ghost" onclick={() => (reviewId = null)}>Cancel</button>
             </form>
           {:else}
             <button
               class="ghost"
+              disabled={actionBusy || syncing}
               onclick={() => {
                 reviewId = session?.occurrenceId ?? null;
                 reviewTitle = activeRecord?.reviewTitle ?? session?.rawTitle ?? '';
@@ -303,6 +331,7 @@ function rowMeta(event: ScrobbleEvent): string {
           <p class="muted">Block future titles containing “{session.rawTitle}” on every site?</p>
           <button
             class="ghost"
+            disabled={actionBusy || syncing}
             onclick={() => {
               if (session) onBlockTitle?.(session.rawTitle);
               confirmBlock = null;
@@ -310,7 +339,11 @@ function rowMeta(event: ScrobbleEvent): string {
           >
           <button class="ghost" onclick={() => (confirmBlock = null)}>Cancel</button>
         {:else}
-          <button class="ghost" onclick={() => (confirmBlock = session?.rawTitle ?? null)}>
+          <button
+            class="ghost"
+            disabled={actionBusy || syncing}
+            onclick={() => (confirmBlock = session?.rawTitle ?? null)}
+          >
             Block title…
           </button>
         {/if}
@@ -343,6 +376,7 @@ function rowMeta(event: ScrobbleEvent): string {
               class="ghost cancel-scrobble-btn"
               type="button"
               aria-label="Cancel scrobble for {pending.state.rawTitle}"
+              disabled={actionBusy || syncing}
               onclick={() => onCancel?.(pending.id)}
             >
               Cancel
@@ -356,7 +390,7 @@ function rowMeta(event: ScrobbleEvent): string {
       <section class="card">
         <div class="split">
           <h2>Delivery</h2>
-          <button class="ghost" type="button" disabled={syncing} onclick={onSync}>
+          <button class="ghost" type="button" disabled={syncing || actionBusy} onclick={onSync}>
             {syncing ? 'Syncing…' : 'Sync now'}
           </button>
         </div>

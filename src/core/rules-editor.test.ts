@@ -14,6 +14,7 @@ import {
   parseRule,
   previewRules,
   saveRule,
+  setRuleEnabled,
   deleteRule,
   moveRule,
   effectiveRules,
@@ -22,7 +23,8 @@ import {
 } from './rules-editor';
 import { cleanTitle, defaultRules, type CleanRule } from './resolver/clean';
 import { resolveEvent } from './resolver/index';
-import type { Backend } from '../types';
+import { readCache, writeCache } from './resolver/cache';
+import type { Backend, MediaState, ResolvedMedia } from '../types';
 
 beforeEach(() => store.clear());
 
@@ -57,6 +59,30 @@ describe('user rule persistence', () => {
     expect(await userRules()).toHaveLength(0);
     expect(writes).not.toHaveBeenCalled();
     writes.mockRestore();
+  });
+
+  it('does not recreate a rule deleted by another editor', async () => {
+    await saveRule(VALID);
+    await deleteRule(VALID.name);
+    await expect(setRuleEnabled(VALID.name, false)).rejects.toThrow('Rule no longer exists');
+    expect(await userRules()).toEqual([]);
+  });
+
+  it('changes only enabled state without overwriting a concurrent rule edit', async () => {
+    await saveRule(VALID);
+    await saveRule({ ...VALID, replacement: 'updated' });
+    await setRuleEnabled(VALID.name, false);
+    expect(await userRules()).toMatchObject([{ replacement: 'updated', enabled: false }]);
+  });
+
+  it('rejects a new rule beyond the readable limit without dropping existing rules', async () => {
+    for (let i = 0; i < 100; i++) {
+      await saveRule({ ...VALID, name: 'rule-' + i });
+    }
+    await expect(saveRule({ ...VALID, name: 'overflow' })).rejects.toThrow('At most 100');
+    expect(await userRules()).toHaveLength(100);
+    await saveRule({ ...VALID, name: 'rule-99', replacement: 'edited' });
+    expect((await userRules()).at(-1)?.replacement).toBe('edited');
   });
 
   it('saves valid rules and preserves order across moves', async () => {
@@ -201,11 +227,26 @@ describe('DEF-017 safe rules and cache invalidation', () => {
     expect(parseRule({ name: 'sticky', source: 'a', flags: 'y' }).rule).toBeUndefined();
   });
 
-  it('invalidates only the resolution cache on add, edit, reorder and delete', async () => {
+  it('invalidates automatic matches atomically while preserving explicit choices', async () => {
     const alias = { title: 'User choice' };
     store.set('alias:anime:fixture:generic-video', alias);
     store.set('not-media:anime:junk:generic-video', true);
-    const seedCache = () => store.set('resolveCache', { fixture: { cachedAt: 1 } });
+    const state: MediaState = {
+      connectorId: 'generic-video',
+      kind: 'anime',
+      url: 'https://fixture.invalid/watch',
+      rawTitle: 'Fixture',
+      progress: 1,
+      paused: false,
+      capturedAt: 1,
+    };
+    const media: ResolvedMedia = {
+      kind: 'anime',
+      title: 'Fixture',
+      ids: { anilist: 21 },
+      source: 'search',
+      confidence: 1,
+    };
     const edits = [
       () => saveRule(VALID),
       () => saveRule({ ...VALID, replacement: 'new' }),
@@ -214,11 +255,36 @@ describe('DEF-017 safe rules and cache invalidation', () => {
       () => deleteRule(VALID.name),
     ];
     for (const edit of edits) {
-      seedCache();
+      await writeCache(state, media);
+      expect(await readCache(state)).toEqual(media);
       await edit();
-      expect(store.get('resolveCache') ?? {}).toEqual({});
+      expect(await readCache(state)).toBeUndefined();
       expect(store.get('alias:anime:fixture:generic-video')).toEqual(alias);
       expect(store.get('not-media:anime:junk:generic-video')).toBe(true);
     }
+  });
+
+  it('does not repopulate the current cache with a search from before a rule edit', async () => {
+    const state: MediaState = {
+      connectorId: 'generic-video',
+      kind: 'anime',
+      url: 'https://fixture.invalid/watch',
+      rawTitle: 'Fixture',
+      progress: 1,
+      paused: false,
+      capturedAt: 1,
+    };
+    const media: ResolvedMedia = {
+      kind: 'anime',
+      title: 'Fixture',
+      ids: { anilist: 21 },
+      source: 'search',
+      confidence: 1,
+    };
+    await saveRule(VALID);
+    await writeCache(state, media, Date.now(), 'initial');
+    expect(await readCache(state)).toBeUndefined();
+    await writeCache(state, media);
+    expect(await readCache(state)).toEqual(media);
   });
 });

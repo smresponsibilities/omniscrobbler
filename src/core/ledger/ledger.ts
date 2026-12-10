@@ -1,5 +1,6 @@
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 import { matchesHistory, type HistoryFilters } from '../history-filters';
+import { canonicalMangaChapterKey, mangaChapterNumberKey, sourceMediaKey } from '../media-identity';
 import { LedgerDatabase, readRequest, scan } from './database';
 import { triageAuditRange, triageMetadataRange } from '../triage/records';
 import {
@@ -61,6 +62,7 @@ export type Occurrence = {
 
 const MUTATION_STORES = ['events', 'queue', 'receipts', 'sessions', 'revisions', 'meta'] as const;
 const INTERRUPTED = 'Delivery interrupted before confirmation; outcome uncertain';
+const CANONICAL_PREFIX = 'manga-canonical:';
 
 function validEvent(row: ScrobbleEvent): boolean {
   return Boolean(
@@ -861,33 +863,94 @@ export class Ledger {
             if (
               !validEvent(event) ||
               event.status !== 'pending' ||
-              (event.startedOnly ? event.resolutionPending : !event.resolutionPending)
+              (event.startedOnly || event.localReread
+                ? event.resolutionPending
+                : !event.resolutionPending)
             ) {
               throw new Error('Invalid capture');
             }
             readRequest(tx, events.get(event.id), (existing: ScrobbleEvent | undefined) => {
-              if (existing) {
-                if (
-                  !event.startedOnly &&
-                  existing.startedOnly &&
-                  existing.status === 'pending' &&
-                  !existing.resolutionPending &&
-                  Object.keys(existing.delivered).length === 0
-                ) {
+              if (
+                existing &&
+                (event.startedOnly ||
+                  !existing.startedOnly ||
+                  existing.status !== 'pending' ||
+                  existing.resolutionPending ||
+                  Object.keys(existing.delivered).length !== 0)
+              ) {
+                finish(null);
+                return;
+              }
+              const save = (row: ScrobbleEvent) => {
+                if (existing) {
                   events.put({
-                    ...event,
+                    ...row,
                     createdAt: existing.createdAt,
                     startedOnly: false,
                     ...(existing.reviewTitle ? { reviewTitle: existing.reviewTitle } : {}),
                   });
-                  commit();
-                  return;
-                }
-                finish(null);
+                } else events.add(row);
+                commit();
+              };
+              const broad =
+                event.startedOnly || event.localReread
+                  ? undefined
+                  : mangaChapterNumberKey(event.state);
+              if (!broad) {
+                save(event);
                 return;
               }
-              events.add(event);
-              commit();
+              const canonical = canonicalMangaChapterKey(event.state);
+              const broadKey = CANONICAL_PREFIX + 'number:' + broad;
+              const exactKey = canonical ? CANONICAL_PREFIX + canonical : undefined;
+              const differentRelease = (prior: ScrobbleEvent | undefined) =>
+                !!prior &&
+                !prior.startedOnly &&
+                !cancelled(prior) &&
+                mangaChapterNumberKey(prior.state) === broad &&
+                sourceMediaKey(prior.state) !== sourceMediaKey(event.state);
+              const remember = (row: ScrobbleEvent) => {
+                // Keep an unknown-volume witness independently of the latest known-volume row.
+                meta.put({
+                  key: broadKey + (canonical ? ':known' : ':unknown'),
+                  eventId: event.id,
+                });
+                if (exactKey) meta.put({ key: exactKey, eventId: event.id });
+                save(row);
+              };
+              const compare = (key: string, callback: (prior?: ScrobbleEvent) => void) => {
+                readRequest(tx, meta.get(key), (record: { eventId?: string } | undefined) => {
+                  if (record?.eventId) readRequest(tx, events.get(record.eventId), callback);
+                  else callback();
+                });
+              };
+              const review = () =>
+                remember({ ...event, status: 'needs-confirmation', resolutionPending: false });
+              const checkBroad = () => {
+                compare(broadKey + ':unknown', (prior) => {
+                  if (differentRelease(prior)) {
+                    review();
+                    return;
+                  }
+                  if (canonical) {
+                    remember(event);
+                    return;
+                  }
+                  compare(broadKey + ':known', (known) => {
+                    if (differentRelease(known)) review();
+                    else remember(event);
+                  });
+                });
+              };
+              if (!exactKey) {
+                checkBroad();
+                return;
+              }
+              compare(exactKey, (prior) => {
+                if (differentRelease(prior) && canonicalMangaChapterKey(prior!.state) === canonical)
+                  save({ ...event, alternateRelease: true, resolutionPending: false });
+                else checkBroad();
+              });
             });
           });
         });
@@ -915,6 +978,7 @@ export class Ledger {
             tx.objectStore('revisions').clear();
             meta.delete(BACKFILL_RECORD_RANGE());
             meta.delete(triageMetadataRange());
+            meta.delete(IDBKeyRange.bound(CANONICAL_PREFIX, 'manga-canonical;', false, true));
             readRequest(tx, meta.get('revision'), (prior: Revision | undefined) => {
               const revision = (prior?.value ?? 0) + 1;
               meta.put({ key: 'revision', value: revision });

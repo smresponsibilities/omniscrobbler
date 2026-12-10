@@ -56,7 +56,7 @@ async function choose(file?: File) {
     added = mergeListens(rows, result.rows).added;
     preview = result.rows;
     skipped = result.skipped;
-    duplicates = result.duplicates;
+    duplicates = result.duplicates + result.rows.length - added;
     if (!preview.length) notice = 'No valid listening activity found.';
   } catch {
     if (current === revision) error = 'Unable to preview this file or local limit reached.';

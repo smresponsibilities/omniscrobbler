@@ -3,7 +3,7 @@ import { get, update } from './storage';
 export const NATIVE_MEDIA_KEY = 'imports:native-media:v1';
 export const NATIVE_MEDIA_LIMIT = 2 * 1024 * 1024;
 export interface NativeObservation {
-  source: 'mpris' | 'gsmtc';
+  source: 'mpris' | 'gsmtc' | 'music-applescript';
   app: string;
   title: string;
   artist: string;
@@ -17,7 +17,8 @@ function valid(raw: unknown): raw is NativeObservation {
   if (!raw || typeof raw !== 'object') return false;
   const row = raw as NativeObservation;
   return (
-    ['mpris', 'gsmtc'].includes(row.source) &&
+    ['mpris', 'gsmtc', 'music-applescript'].includes(row.source) &&
+    (row.source !== 'music-applescript' || row.app === 'com.apple.Music') &&
     typeof row.app === 'string' &&
     !!row.app.trim() &&
     row.app.length <= 200 &&

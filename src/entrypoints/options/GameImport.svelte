@@ -57,6 +57,7 @@ async function choose(file?: File) {
 }
 async function commit() {
   if (
+    busy ||
     !preview ||
     !window.confirm(
       'Replace the previous imported game snapshot? This never adds or deletes manually logged sessions.',
@@ -65,6 +66,8 @@ async function commit() {
     return;
   busy = true;
   version++;
+  error = '';
+  note = '';
   try {
     await replaceGames(preview);
     rows = await loadGames();
@@ -77,9 +80,12 @@ async function commit() {
   }
 }
 async function clear() {
-  if (!window.confirm('Clear imported game snapshot? Manual journal remains unchanged.')) return;
+  if (busy || !window.confirm('Clear imported game snapshot? Manual journal remains unchanged.'))
+    return;
   busy = true;
   version++;
+  error = '';
+  note = '';
   try {
     await clearGames();
     rows = [];
@@ -110,7 +116,11 @@ async function clear() {
       type="file"
       accept=".json,application/json"
       disabled={busy}
-      onchange={(e) => void choose(e.currentTarget.files?.[0])}
+      onchange={(event) => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        void choose(file);
+      }}
     /></label
   >
   {#if error}<p role="alert">{error}</p>{/if}

@@ -1,13 +1,16 @@
 name: Trakt Accounts interaction probe
 on:
   pull_request:
-    paths:
-      - 'src/**'
-      - '.github/workflows/trakt-device-probe.yml'
+    types: [labeled]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
 permissions:
   contents: read
 jobs:
   accounts:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:

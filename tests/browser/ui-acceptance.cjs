@@ -1,0 +1,1214 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+
+const tabs = [
+  ['sites', 'Sites', 'Tracked sites'],
+  ['history', 'History', 'History'],
+  ['library', 'Library', 'Library'],
+  ['learning', 'Learning', 'Learning · local pilot'],
+  ['journal', 'Journal', 'Private journal · manual pilot'],
+  ['stats', 'Stats', 'Activity'],
+  ['accounts', 'Accounts', 'Accounts'],
+  ['preferences', 'Preferences', 'Appearance and page notifications'],
+];
+
+async function runUi(app, verifyServedBuild) {
+  const evidence = process.env.E2_EVIDENCE_DIR;
+  assert(evidence, 'UI evidence directory required');
+  await fs.mkdir(evidence, { recursive: true });
+  const results = [];
+  const errors = [];
+  app.ctx.on('weberror', (event) => errors.push(event.error().message));
+  const page = await app.ctx.newPage();
+  page.setDefaultTimeout(10000);
+  await app.ctx.tracing.start({ screenshots: true, snapshots: true, sources: false });
+  const opts = app.url + '/options.html';
+  const axe = await fs.readFile(require.resolve('axe-core/axe.min.js'), 'utf8');
+
+  async function check(name, action) {
+    const started = Date.now();
+    try {
+      await action();
+      results.push({ name, status: 'PASS', durationMs: Date.now() - started });
+    } catch (error) {
+      results.push({
+        name,
+        status: 'FAIL',
+        error: String(error),
+        durationMs: Date.now() - started,
+      });
+      await page.screenshot({ path: path.join(evidence, name + '-failure.png') }).catch(() => {});
+    }
+    console.log(results.at(-1));
+  }
+
+  async function screen(name, audit = false) {
+    const controls = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('button,input,select,textarea,a[href],summary'))
+        .filter((el) => {
+          if (!el.getClientRects().length || !el.checkVisibility({ visibilityProperty: true }))
+            return false;
+          for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+            if (
+              parent.matches('details:not([open])') &&
+              !parent.querySelector(':scope > summary')?.contains(el)
+            )
+              return false;
+          }
+          return true;
+        })
+        .map((el) => ({
+          tag: el.tagName.toLowerCase(),
+          type: el.getAttribute('type'),
+          label: (
+            el.getAttribute('aria-label') ||
+            Array.from(el.labels || [])
+              .map((label) => label.textContent)
+              .join(' ') ||
+            el.textContent ||
+            el.getAttribute('title') ||
+            ''
+          )
+            .trim()
+            .slice(0, 200),
+          disabled: el.matches(':disabled,[aria-disabled="true"]'),
+        })),
+    );
+    await fs.writeFile(
+      path.join(evidence, name + '-controls.json'),
+      JSON.stringify(controls, null, 2),
+    );
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    const geometry = await page.evaluate(() => ({
+      viewport: document.documentElement.clientWidth,
+      content: document.documentElement.scrollWidth,
+    }));
+    await page.screenshot({ path: path.join(evidence, name + '.png'), fullPage: true });
+    if (audit) {
+      // Evaluation through the automation protocol; no production CSP changes.
+      await page.evaluate(axe);
+      const result = await page.evaluate(async () => {
+        const report = await window.axe.run(document, {
+          runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+        });
+        return {
+          violations: report.violations.map(({ id, impact, nodes }) => ({
+            id,
+            impact,
+            nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })),
+          })),
+          incomplete: report.incomplete.map(({ id, nodes }) => ({ id, count: nodes.length })),
+        };
+      });
+      await fs.writeFile(path.join(evidence, name + '-axe.json'), JSON.stringify(result, null, 2));
+      assert.equal(result.violations.length, 0, JSON.stringify(result.violations));
+    }
+    assert(geometry.content <= geometry.viewport + 1, JSON.stringify(geometry));
+  }
+
+  async function go(id, label, heading) {
+    await page.goto(opts + '#' + id);
+    await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+    const active = page
+      .getByRole('navigation', { name: 'Settings sections' })
+      .locator('[aria-current="page"]');
+    assert.equal(await active.count(), 1);
+    assert.equal((await active.textContent()).trim(), label);
+  }
+
+  try {
+    await page.goto(opts + '#history');
+    await page.getByText('No scrobbles yet.').waitFor();
+    await verifyServedBuild(page);
+    for (const [theme, width, height] of [
+      ['light', 1280, 900],
+      ['dark', 1280, 900],
+      ['light', 360, 800],
+      ['dark', 360, 800],
+    ]) {
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+      await page.setViewportSize({ width, height });
+      for (const [id, label, heading] of tabs) {
+        const name = theme + '-' + width + '-' + id;
+        await check(name, async () => {
+          await go(id, label, heading);
+          if (id === 'sites')
+            await page
+              .getByText('Loading site access…', { exact: true })
+              .waitFor({ state: 'hidden' });
+          await screen(name, true);
+        });
+      }
+    }
+    // Reflow at the WCAG 400%-zoom-equivalent CSS viewport, not pinch zoom.
+    await page.setViewportSize({ width: 320, height: 800 });
+    for (const tab of tabs) {
+      await check('reflow-320-' + tab[0], async () => {
+        await go(...tab);
+        await screen('reflow-320-' + tab[0], true);
+      });
+    }
+    await check('forced-colors-native-site-checkbox', async () => {
+      await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+      try {
+        await go(...tabs[0]);
+        await page.getByRole('searchbox', { name: 'Filter preloaded sites' }).fill('MangaDex');
+        const checkbox = page.getByRole('checkbox', { name: 'MangaDex', exact: true });
+        await checkbox.waitFor();
+        const state = await checkbox.evaluate((element) => ({
+          forced: matchMedia('(forced-colors: active)').matches,
+          opacity: getComputedStyle(element).opacity,
+          width: element.getBoundingClientRect().width,
+          customDisplay: getComputedStyle(element.nextElementSibling).display,
+        }));
+        assert(state.forced && state.opacity === '1' && state.width > 1);
+        assert.equal(state.customDisplay, 'none');
+        await screen('forced-colors-sites', true);
+      } finally {
+        await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'reduce' });
+      }
+    });
+    await check('rtl-narrow-sites-navigation', async () => {
+      await go(...tabs[0]);
+      await page.evaluate(() => (document.documentElement.dir = 'rtl'));
+      try {
+        await page.getByRole('searchbox', { name: 'Filter preloaded sites' }).fill('MangaDex');
+        const checkbox = page.getByRole('checkbox', { name: 'MangaDex', exact: true });
+        await checkbox.waitFor();
+        await checkbox.focus();
+        assert(await checkbox.evaluate((element) => document.activeElement === element));
+        await screen('rtl-320-sites', true);
+      } finally {
+        await page.evaluate(() => document.documentElement.removeAttribute('dir'));
+      }
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await check('primary-hover-contrast-both-themes', async () => {
+      for (const theme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+        await go(...tabs[3]);
+        const button = page.getByRole('button', { name: 'Create course', exact: true });
+        await button.hover();
+        const contrast = await button.evaluate((element) => {
+          const luminance = (color) => {
+            const channels = color
+              .match(/\d+(?:\.\d+)?/g)
+              .slice(0, 3)
+              .map((value) => {
+                const c = Number(value) / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+              });
+            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+          };
+          const style = getComputedStyle(element);
+          const foreground = luminance(style.color);
+          const background = luminance(style.backgroundColor);
+          return (
+            (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05)
+          );
+        });
+        assert(contrast >= 4.5, theme + ' primary hover contrast: ' + contrast);
+        await screen('primary-hover-' + theme, true);
+      }
+    });
+    await check('navigation-keyboard-reload-back', async () => {
+      await go(...tabs[0]);
+      await page.reload();
+      await page.getByRole('heading', { name: 'Tracked sites', exact: true }).waitFor();
+      await page.keyboard.press('Tab');
+      assert.equal(
+        await page.evaluate(() => document.activeElement.textContent.trim()),
+        'Skip to settings content',
+      );
+      await page.keyboard.press('Enter');
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'settings-content');
+      const nav = page.getByRole('navigation', { name: 'Settings sections' });
+      for (const [id, label, heading] of tabs) {
+        await nav.getByRole('link', { name: label, exact: true }).click();
+        await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+        assert.equal(new URL(page.url()).hash, '#' + id);
+      }
+      await page.reload();
+      await page.getByRole('heading', { name: tabs.at(-1)[2], exact: true }).waitFor();
+      await page.goBack();
+      await page.getByRole('heading', { name: 'Accounts', exact: true }).waitFor();
+      for (const hash of ['rules', 'ai', 'backup']) {
+        await page.goto(opts + '#' + hash);
+        await page.getByRole('heading', { name: tabs.at(-1)[2], exact: true }).waitFor();
+      }
+    });
+    await check('sites-search', async () => {
+      await go(...tabs[0]);
+      await page.getByText('Loading site access…', { exact: true }).waitFor({ state: 'hidden' });
+      await page.getByRole('searchbox', { name: 'Filter preloaded sites' }).fill('MangaDex');
+      await page.getByRole('checkbox', { name: 'MangaDex', exact: true }).waitFor();
+      assert.equal(await page.locator('.site-list li').count(), 1);
+      await screen('sites-search');
+    });
+    await check('learning-create-reload', async () => {
+      await go(...tabs[3]);
+      await page.getByLabel('Course title').fill('CI fixture course');
+      await page.getByRole('button', { name: 'Create course', exact: true }).click();
+      await page.getByRole('heading', { name: 'CI fixture course', exact: true }).waitFor();
+      await page.getByLabel('Lesson title').fill('CI fixture lesson');
+      await page.getByRole('button', { name: 'Add lesson', exact: true }).click();
+      await page.getByText('1. CI fixture lesson', { exact: true }).first().waitFor();
+      await page.reload();
+      await page.getByText('1. CI fixture lesson', { exact: true }).first().waitFor();
+      await screen('learning-populated', true);
+    });
+    await check('learning-reorder-complete-cross-tab-delete', async () => {
+      await go(...tabs[3]);
+      await page.getByText('1. CI fixture lesson', { exact: true }).waitFor();
+      const lesson = (title) =>
+        page.locator('div.card').filter({ has: page.getByText(title, { exact: true }) });
+      const first = lesson('1. CI fixture lesson');
+      assert(await first.getByRole('button', { name: 'Move up' }).isDisabled());
+      assert(await first.getByRole('button', { name: 'Move down' }).isDisabled());
+      await page.getByLabel('Lesson title').fill('CI 日本語 • δεύτερο');
+      await page.getByRole('button', { name: 'Add lesson', exact: true }).click();
+      await page.getByText('2. CI 日本語 • δεύτερο', { exact: true }).waitFor();
+      const other = await app.ctx.newPage();
+      try {
+        await other.goto(opts + '#learning');
+        await other.getByText('2. CI 日本語 • δεύτερο', { exact: true }).waitFor();
+        await lesson('2. CI 日本語 • δεύτερο').getByRole('button', { name: 'Move up' }).click();
+        await page.getByText('1. CI 日本語 • δεύτερο', { exact: true }).waitFor();
+        await other.getByText('1. CI 日本語 • δεύτερο', { exact: true }).waitFor();
+        const top = lesson('1. CI 日本語 • δεύτερο');
+        await top.getByRole('checkbox', { name: 'Self-reported complete' }).check();
+        await page.getByText('1 / 2 lessons marked complete', { exact: true }).waitFor();
+        await other.getByText('1 / 2 lessons marked complete', { exact: true }).waitFor();
+        await page.reload();
+        await page.getByText('1 / 2 lessons marked complete', { exact: true }).waitFor();
+        assert(await top.getByRole('checkbox', { name: 'Self-reported complete' }).isChecked());
+        page.once('dialog', (dialog) => void dialog.dismiss());
+        await top.getByRole('button', { name: 'Remove lesson' }).click();
+        await page.getByText('1. CI 日本語 • δεύτερο', { exact: true }).waitFor();
+        page.once('dialog', (dialog) => void dialog.accept());
+        await top.getByRole('button', { name: 'Remove lesson' }).click();
+        await page.getByText('1. CI fixture lesson', { exact: true }).waitFor();
+        await other.getByText('1. CI fixture lesson', { exact: true }).waitFor();
+        await other
+          .getByText('1. CI 日本語 • δεύτερο', { exact: true })
+          .waitFor({ state: 'hidden' });
+        await screen('learning-cross-tab', true);
+      } finally {
+        await other.close();
+      }
+    });
+    await check('learning-invalid-batch-and-course-isolation', async () => {
+      await go(...tabs[3]);
+      const first = page.getByRole('heading', { name: 'CI fixture course', exact: true });
+      await first.waitFor();
+      const course = page.getByRole('combobox', { name: 'Course', exact: true });
+      const original = await course.inputValue();
+      await page.getByLabel('Course title').fill('CI second course');
+      await page.getByRole('button', { name: 'Create course' }).click();
+      await course.locator('option').filter({ hasText: 'CI second course' }).waitFor({
+        state: 'attached',
+      });
+      await page.getByText('Add multiple lesson links', { exact: true }).click();
+      const links = page.getByLabel('Lesson links', { exact: true });
+      const add = page.getByRole('button', { name: 'Add links', exact: true });
+      const url = 'https://www.youtube.com/watch?v=abcdefghijk';
+      await links.fill(url + '\nhttps://invalid.example/video');
+      await add.click();
+      await page.getByRole('alert').filter({ hasText: 'No lessons added.' }).waitFor();
+      await page.getByText('0 / 1 lessons marked complete', { exact: true }).waitFor();
+      await links.fill(url + '\nhttps://youtu.be/abcdefghijk');
+      await add.click();
+      await page.getByText('0 / 2 lessons marked complete', { exact: true }).waitFor();
+      await page.getByLabel('Lesson title').fill('Unsaved course-specific draft');
+      await course.selectOption({ label: 'CI second course' });
+      await page.getByRole('heading', { name: 'CI second course', exact: true }).waitFor();
+      assert.equal(await page.getByLabel('Lesson title').inputValue(), '');
+      await page.getByText('Add multiple lesson links', { exact: true }).click();
+      assert.equal(await links.inputValue(), '');
+      assert(await add.isDisabled());
+      await page.getByText('0 / 0 lessons marked complete', { exact: true }).waitFor();
+      await course.selectOption(original);
+      await page.getByText('0 / 2 lessons marked complete', { exact: true }).waitFor();
+      await screen('learning-course-isolation', true);
+    });
+    await check('journal-create-reload', async () => {
+      await go(...tabs[4]);
+      await page.getByLabel('Title', { exact: true }).fill('CI fixture book');
+      await page.getByRole('button', { name: 'Add work', exact: true }).click();
+      await page.getByRole('heading', { name: 'Works', exact: true }).waitFor();
+      await page.reload();
+      await page.getByRole('heading', { name: 'Works', exact: true }).waitFor();
+      const select = page.getByRole('combobox', { name: 'Select work' });
+      const choices = await select.locator('option').allTextContents();
+      assert(choices.some((value) => value.includes('CI fixture book')));
+      await screen('journal-populated', true);
+    });
+    await check('preferences-save-reload', async () => {
+      await go(...tabs[7]);
+      const theme = page.getByLabel('Extension theme');
+      await theme.selectOption('dark');
+      await page.getByRole('button', { name: 'Save preferences', exact: true }).click();
+      await page.getByRole('status').filter({ hasText: /saved/i }).first().waitFor();
+      await page.reload();
+      await page.waitForFunction(() => document.querySelector('select')?.value === 'dark');
+      await screen('preferences-saved');
+      for (const label of ['AI tie-breaker', 'Encrypted history sync']) {
+        await page.locator('summary').filter({ hasText: label }).click();
+      }
+      await screen('preferences-expanded', true);
+    });
+    await check('preferences-disclosure-keyboard', async () => {
+      await go(...tabs[7]);
+      for (const name of ['Cleanup rules', 'Blocked titles and sites', 'Scrobble thresholds']) {
+        const summary = page.locator('summary').filter({ hasText: name });
+        const details = summary.locator('..');
+        const initial = await details.evaluate((element) => element.open);
+        await summary.focus();
+        await page.keyboard.press('Enter');
+        assert.equal(await details.evaluate((element) => element.open), !initial);
+        assert(await summary.evaluate((element) => document.activeElement === element));
+        await page.keyboard.press('Space');
+        assert.equal(await details.evaluate((element) => element.open), initial);
+      }
+      await screen('preferences-keyboard-disclosures', true);
+    });
+    for (const width of [320, 376]) {
+      await check('popup-' + width, async () => {
+        await page.setViewportSize({ width, height: 600 });
+        await page.goto(app.url + '/popup.html');
+        await page.getByRole('heading', { name: 'Start tracking', exact: true }).waitFor();
+        await screen('popup-' + width, true);
+        await page.getByText('Troubleshoot tracking', { exact: true }).click();
+        await page.getByRole('button', { name: 'Refresh diagnostics' }).click();
+        await screen('popup-diagnostics-' + width, true);
+        const opened = app.ctx.waitForEvent('page');
+        await page.getByRole('button', { name: 'Choose sites to track' }).click();
+        const settings = await opened;
+        await settings.getByRole('heading', { name: 'Tracked sites', exact: true }).waitFor();
+        assert.equal(new URL(settings.url()).hash, '#sites');
+        await settings.close();
+      });
+    }
+    await check('seed-populated-history', async () => {
+      await go(...tabs[1]);
+      await page.getByText('No scrobbles yet.').waitFor();
+      const seed = await fs.readFile(path.join(__dirname, 'ui-history-seed.js'), 'utf8');
+      await page.evaluate(seed);
+      await page.reload();
+      await page.getByText('CI editable movie', { exact: true }).first().waitFor();
+    });
+    await check('history-pagination-filters', async () => {
+      await go(...tabs[1]);
+      await page.getByText('CI editable movie', { exact: true }).first().waitFor();
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await page.getByText('CI history 60', { exact: true }).first().waitFor();
+      await page.getByRole('button', { name: 'Prev', exact: true }).click();
+      const filter = page.getByLabel('Filter history by title');
+      await filter.fill('CI fractional chapter');
+      await page.getByText('CI fractional chapter', { exact: true }).first().waitFor();
+      await page.getByLabel('Media type', { exact: true }).selectOption('movie');
+      await page.getByText('Nothing matches that filter.').waitFor();
+      await page.getByRole('button', { name: 'Clear filters', exact: true }).first().click();
+      await page.getByText('CI editable movie', { exact: true }).first().waitFor();
+      await screen('history-populated-desktop', true);
+      await page.setViewportSize({ width: 360, height: 800 });
+      await screen('history-populated-narrow', true);
+      await page.setViewportSize({ width: 1280, height: 900 });
+    });
+    await check('history-edit-persist-cancel', async () => {
+      await go(...tabs[1]);
+      const filter = page.getByLabel('Filter history by title');
+      await filter.fill('CI editable movie');
+      await page
+        .locator('li')
+        .filter({ has: page.getByText('CI editable movie', { exact: true }) })
+        .getByRole('button', { name: 'Edit title/type', exact: true })
+        .click();
+      await page.getByLabel('Corrected title').fill('CI renamed movie');
+      await screen('history-edit-form', true);
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await page.getByText('CI editable movie', { exact: true }).first().waitFor();
+      await page
+        .locator('li')
+        .filter({ has: page.getByText('CI editable movie', { exact: true }) })
+        .getByRole('button', { name: 'Edit title/type', exact: true })
+        .click();
+      await page.getByLabel('Corrected title').fill('CI renamed movie');
+      await page.getByRole('button', { name: 'Save locally', exact: true }).click();
+      await filter.fill('');
+      await page.getByText('CI renamed movie', { exact: true }).first().waitFor();
+      await page.reload();
+      await page.getByText('CI renamed movie', { exact: true }).first().waitFor();
+    });
+    await check('library-private-details', async () => {
+      await go(...tabs[2]);
+      await page.getByLabel('Find a library title').fill('CI fractional chapter');
+      await page.getByRole('button', { name: /CI fractional chapter/ }).click();
+      await page.getByLabel('Favourite', { exact: true }).check();
+      await page.getByLabel('Rating (1–10, optional)', { exact: true }).fill('8');
+      await page.getByLabel('Private note', { exact: true }).fill('CI private note');
+      await page.getByRole('button', { name: 'Save personal details', exact: true }).click();
+      await page.getByText('Saved on this device.', { exact: true }).waitFor();
+      await screen('library-detail', true);
+      await page.reload();
+      await page.getByLabel('Find a library title').fill('CI fractional chapter');
+      await page.getByRole('button', { name: /CI fractional chapter/ }).click();
+      assert.equal(
+        await page.getByLabel('Private note', { exact: true }).inputValue(),
+        'CI private note',
+      );
+      assert.equal(await page.getByLabel('Favourite', { exact: true }).isChecked(), true);
+      page.once('dialog', (dialog) => void dialog.dismiss());
+      await page.getByRole('button', { name: 'Delete personal details', exact: true }).click();
+      assert.equal(
+        await page.getByLabel('Private note', { exact: true }).inputValue(),
+        'CI private note',
+      );
+    });
+    await check('stats-populated', async () => {
+      await go(...tabs[5]);
+      await page.getByRole('img', { name: 'Scrobbles per week' }).waitFor();
+      await page.getByRole('img', { name: 'Daily scrobble heatmap' }).waitFor();
+      await screen('stats-populated', true);
+    });
+    await check('invalid-site-and-empty-search', async () => {
+      await go(...tabs[0]);
+      await page.getByText('Loading site access…', { exact: true }).waitFor({ state: 'hidden' });
+      const input = page.getByLabel('Custom site URL or pattern');
+      const before = await page.evaluate(() => chrome.storage.local.get('trackedSiteIntent'));
+      await input.fill('https://');
+      await page.getByRole('button', { name: 'Add site', exact: true }).click();
+      await page.getByRole('alert').filter({ hasText: 'Enter a valid host' }).waitFor();
+      assert.deepEqual(
+        await page.evaluate(() => chrome.storage.local.get('trackedSiteIntent')),
+        before,
+      );
+      await page.getByLabel('Filter preloaded sites').fill('zzzz-no-fixture-match');
+      await page.getByText('No preloaded sites match that filter.').waitFor();
+      await screen('sites-invalid', true);
+    });
+    await check('invalid-rule-and-reload', async () => {
+      await go(...tabs[7]);
+      await page.getByText('Cleanup rules', { exact: true }).click();
+      const rule = page.getByPlaceholder('My rule');
+      await rule.fill('CI invalid rule');
+      await page.getByLabel('Pattern (regular expression)').fill('[');
+      await page.getByRole('button', { name: 'Save rule', exact: true }).click();
+      const section = page.locator('details').filter({
+        has: page.getByRole('heading', { name: 'Cleanup rules', exact: true }),
+      });
+      await section.getByRole('alert').waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Delete CI invalid rule' }).count(), 0);
+      await screen('preferences-invalid-rule', true);
+      await page.reload();
+      await page.getByText('Cleanup rules', { exact: true }).click();
+      assert.equal(await page.getByRole('button', { name: 'Delete CI invalid rule' }).count(), 0);
+    });
+    await check('cleanup-rule-lifecycle', async () => {
+      await go(...tabs[7]);
+      await page.reload();
+      const panel = page.locator('details').filter({
+        has: page.getByRole('heading', { name: 'Cleanup rules', exact: true }),
+      });
+      await panel.locator('summary').first().click();
+      const name = panel.getByPlaceholder('My rule');
+      const pattern = panel.getByLabel('Pattern (regular expression)');
+      const replacement = panel.getByLabel('Replace with');
+      const save = panel.getByRole('button', { name: 'Save rule', exact: true });
+      const status = panel.getByRole('status');
+      async function submit(label, source, value) {
+        await name.fill(label);
+        await pattern.fill(source);
+        await replacement.fill(value);
+        await save.click();
+        await status.waitFor();
+      }
+      const stored = () =>
+        page.evaluate(
+          async () => (await chrome.storage.local.get('settings')).settings.cleanupRules,
+        );
+      await submit('CI first', 'alpha', 'beta');
+      await submit('CI second', 'beta', 'gamma');
+      assert(await panel.getByRole('button', { name: 'Move CI first up' }).isDisabled());
+      assert(await panel.getByRole('button', { name: 'Move CI second down' }).isDisabled());
+      await panel.getByRole('button', { name: 'Move CI second up' }).click();
+      await status.filter({ hasText: 'order' }).waitFor();
+      assert.deepEqual(
+        (await stored()).map((rule) => rule.name),
+        ['CI second', 'CI first'],
+      );
+      await submit('CI first', 'alpha', 'delta');
+      await panel.getByRole('checkbox', { name: 'Enable CI first' }).click();
+      await status.filter({ hasText: 'Updated cleanup rule.' }).waitFor();
+      assert.equal(
+        await panel.getByRole('checkbox', { name: 'Enable CI first' }).isChecked(),
+        false,
+      );
+      assert.equal((await stored())[1].replacement, 'delta');
+      assert.equal((await stored())[1].enabled, false);
+      await page.reload();
+      await panel.locator('summary').first().click();
+      await panel.getByRole('button', { name: 'Delete CI first' }).waitFor();
+      assert.equal(
+        await panel.getByRole('checkbox', { name: 'Enable CI first' }).isChecked(),
+        false,
+      );
+      await screen('cleanup-rules-populated', true);
+      await panel.getByRole('button', { name: 'Delete CI second' }).click();
+      await panel.getByRole('button', { name: 'Delete CI second' }).waitFor({ state: 'detached' });
+      await panel.getByRole('button', { name: 'Delete CI first' }).click();
+      await panel.getByText('No custom rules yet.', { exact: false }).waitFor();
+      assert.deepEqual(await stored(), []);
+    });
+    await check('blocklist-save-failure-recovery', async () => {
+      await go(...tabs[7]);
+      const panel = page.locator('details').filter({
+        has: page.getByRole('heading', { name: 'Blocked titles and sites', exact: true }),
+      });
+      await panel.locator('summary').click();
+      const titles = panel.getByLabel('Titles (one per line)');
+      const sites = panel.getByLabel('Sites (one per line)');
+      const save = panel.getByRole('button', { name: 'Save blocklist' });
+      await titles.fill('CI blocked title');
+      await sites.fill('blocked.example');
+      await save.click();
+      await panel.getByRole('status').waitFor();
+      const stored = await page.evaluate(
+        async () => (await chrome.storage.local.get('settings')).settings,
+      );
+      assert.deepEqual(stored.blocklist, {
+        titles: ['CI blocked title'],
+        sites: ['blocked.example'],
+      });
+      await titles.fill('CI rejected title');
+      // Inject a rejected lock acquisition in this disposable extension page only.
+      await page.evaluate(() => {
+        const locks = navigator.locks;
+        const request = locks.request.bind(locks);
+        if (Object.hasOwn(locks, 'request')) throw new Error('Unexpected own request method');
+        Object.defineProperty(locks, 'request', {
+          configurable: true,
+          value: (name, ...args) =>
+            name === 'omni:storage:settings'
+              ? Promise.reject(new Error('CI simulated storage lock failure'))
+              : request(name, ...args),
+        });
+      });
+      try {
+        await save.click();
+        await panel.getByRole('alert').waitFor();
+        assert.equal(await panel.getByRole('status').count(), 0);
+        assert.equal(await titles.inputValue(), 'CI rejected title');
+        assert.deepEqual(
+          await page.evaluate(async () => (await chrome.storage.local.get('settings')).settings),
+          stored,
+        );
+        await screen('blocklist-write-rejected', true);
+      } finally {
+        await page.evaluate(() => delete navigator.locks.request);
+      }
+      await save.click();
+      await panel.getByRole('status').waitFor();
+      assert.equal(await panel.getByRole('alert').count(), 0);
+      await page.reload();
+      await panel.locator('summary').click();
+      await page.waitForFunction(() => {
+        const input = Array.from(document.querySelectorAll('textarea')).find((element) =>
+          element.labels?.[0]?.textContent.includes('Titles (one per line)'),
+        );
+        return input?.value === 'CI rejected title';
+      });
+      assert.equal(await sites.inputValue(), 'blocked.example');
+      await screen('blocklist-recovered', true);
+    });
+    await check('thresholds-save-reject-recover', async () => {
+      await go(...tabs[7]);
+      const panel = page.locator('details').filter({
+        has: page.getByRole('heading', { name: 'Scrobble thresholds', exact: true }),
+      });
+      await panel.locator('summary').click();
+      const min = panel.getByLabel('Minimum video duration (seconds)');
+      const video = panel.getByLabel('Video progress (%)');
+      const save = panel.getByRole('button', { name: 'Save thresholds' });
+      await video.fill('75');
+      await min.fill('65');
+      await save.click();
+      await panel.getByRole('status').waitFor();
+      const stored = await page.evaluate(
+        async () => (await chrome.storage.local.get('settings')).settings,
+      );
+      assert.equal(stored.thresholds.videoThreshold, 0.75);
+      assert.equal(stored.thresholds.minDurationSeconds, 65);
+      await min.fill('0');
+      await save.click();
+      await panel.getByRole('alert').waitFor();
+      assert.equal(await panel.getByRole('status').count(), 0);
+      assert.deepEqual(
+        await page.evaluate(async () => (await chrome.storage.local.get('settings')).settings),
+        stored,
+      );
+      await screen('thresholds-invalid-after-save', true);
+      await page.reload();
+      await panel.locator('summary').click();
+      await page.waitForFunction(() => {
+        const input = Array.from(document.querySelectorAll('input')).find((element) =>
+          element.labels?.[0]?.textContent.includes('Minimum video duration'),
+        );
+        return input?.value === '65';
+      });
+      assert.equal(await video.inputValue(), '75');
+      await min.fill('60');
+      await save.click();
+      await panel.getByRole('status').waitFor();
+      assert.equal(await panel.getByRole('alert').count(), 0);
+      await screen('thresholds-recovered', true);
+    });
+    await check('ai-endpoint-key-isolation', async () => {
+      await go(...tabs[7]);
+      const panel = page.locator('details').filter({
+        has: page.locator('summary').filter({ hasText: /^AI tie-breaker$/ }),
+      });
+      await panel.locator('summary').click();
+      const endpoint = panel.getByLabel('Endpoint (OpenAI-compatible)', { exact: true });
+      const key = panel.getByLabel('API key', { exact: false });
+      const save = panel.getByRole('button', { name: 'Save', exact: true });
+      await endpoint.fill('https://first.invalid/v1');
+      await key.fill('synthetic-fixture-key');
+      await endpoint.fill('https://second.invalid/v1');
+      assert.equal(await key.inputValue(), '');
+      await endpoint.fill('http://public.invalid/v1');
+      await save.click();
+      await panel.getByRole('alert').waitFor();
+      assert.equal(await panel.getByRole('status').count(), 0);
+      await endpoint.fill('https://second.invalid/v1');
+      await save.click();
+      await panel.getByRole('status').filter({ hasText: 'Saved. Off.' }).waitFor();
+      await page.reload();
+      await panel.locator('summary').click();
+      await endpoint.waitFor();
+      await page.waitForFunction(() =>
+        Array.from(document.querySelectorAll('input[type=url]')).some(
+          (input) => input.value === 'https://second.invalid/v1',
+        ),
+      );
+      assert.equal(await key.inputValue(), '');
+      await screen('ai-endpoint-recovered', true);
+    });
+    await check('saved-match-forget-cancel-and-reset', async () => {
+      await go(...tabs[7]);
+      const keys = ['not-media:ci-fixture-one', 'not-media:ci-fixture-two'];
+      await page.evaluate(
+        (keys) => chrome.storage.local.set(Object.fromEntries(keys.map((key) => [key, true]))),
+        keys,
+      );
+      const section = page.locator('section').filter({
+        has: page.getByRole('heading', { name: 'Saved matching decisions', exact: true }),
+      });
+      await section.getByRole('button', { name: 'Review saved matches' }).click();
+      const filter = section.getByRole('searchbox');
+      await filter.fill('ci-fixture-one');
+      const row = section.locator('li').filter({ hasText: 'ci-fixture-one' });
+      await row.getByRole('button', { name: 'Forget Not media' }).click();
+      await row.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await row.getByRole('button', { name: 'Forget Not media' }).click();
+      await section.getByRole('button', { name: 'Hide saved matches' }).click();
+      await section.getByRole('button', { name: 'Review saved matches' }).click();
+      await row.getByRole('button', { name: 'Forget Not media' }).click();
+      await row.getByRole('button', { name: 'Forget decision' }).click();
+      await section.getByText('Decision forgotten.', { exact: false }).waitFor();
+      assert.deepEqual(await page.evaluate((keys) => chrome.storage.local.get(keys), keys), {
+        [keys[1]]: true,
+      });
+      await filter.fill('');
+      await section.getByRole('button', { name: 'Reset matching decisions…' }).click();
+      await section.getByRole('button', { name: 'Cancel', exact: true }).click();
+      assert.deepEqual(await page.evaluate((keys) => chrome.storage.local.get(keys), keys), {
+        [keys[1]]: true,
+      });
+      await section.getByRole('button', { name: 'Reset matching decisions…' }).click();
+      await section.getByRole('button', { name: 'Clear all matching decisions' }).click();
+      await section.getByText('No saved matching decisions.').waitFor();
+      assert.deepEqual(await page.evaluate((keys) => chrome.storage.local.get(keys), keys), {});
+      await screen('saved-matches-cleared', true);
+    });
+    await check('episode-rule-conflict-reload-and-remove', async () => {
+      await go(...tabs[7]);
+      const section = page.locator('details').filter({
+        has: page.getByText('Episode numbering rules', { exact: true }),
+      });
+      await section.locator('summary').click();
+      await section.getByLabel('Source hostname').fill('example.com');
+      await section.getByLabel('Exact raw title').fill('CI Episode Fixture');
+      await section.getByLabel('First source episode').fill('1');
+      await section.getByLabel('Last source episode').fill('12');
+      await section.getByLabel('First destination episode').fill('13');
+      const save = section.getByRole('button', { name: 'Save episode rule' });
+      await save.click();
+      await section.getByRole('status').waitFor();
+      await section.getByLabel('First source episode').fill('2');
+      await save.click();
+      await section.getByRole('alert').filter({ hasText: 'Overlapping episode rules' }).waitFor();
+      await page.reload();
+      await section.locator('summary').click();
+      const remove = section.getByRole('button', { name: 'Remove rule' });
+      await remove.waitFor();
+      assert.equal(await remove.count(), 1);
+      await remove.click();
+      await section.getByRole('status').filter({ hasText: 'Rule removed' }).waitFor();
+      assert.equal(await remove.count(), 0);
+      await screen('episode-rule-removed', true);
+    });
+    await check('native-import-invalid-and-valid-recovery', async () => {
+      await go(...tabs[4]);
+      const panel = page.locator('details').filter({
+        hasText: 'Native media observations · platform pilot',
+      });
+      await panel.locator('summary').click();
+      const input = panel.getByLabel('Native media JSONL file');
+      const invalid = {
+        name: 'invalid.jsonl',
+        mimeType: 'application/x-ndjson',
+        buffer: Buffer.from('{not valid json'),
+      };
+      const valid = {
+        name: 'valid.jsonl',
+        mimeType: 'application/x-ndjson',
+        buffer: Buffer.from(
+          JSON.stringify({
+            version: 1,
+            source: 'mpris',
+            app: 'fixture-player',
+            artist: 'CI artist',
+            title: 'CI native recovery track',
+            position: 10,
+            duration: 100,
+            playing: true,
+            at: 1700000000000,
+          }),
+        ),
+      };
+      await input.setInputFiles(invalid);
+      await panel.getByText('Invalid file, identity conflict or storage limit.').waitFor();
+      assert.equal(
+        await panel.getByRole('button', { name: 'Import native observations' }).count(),
+        0,
+      );
+      await screen('native-invalid-import', true);
+      await input.setInputFiles(valid);
+      await panel.getByText('1 new of 1 observations', { exact: true }).waitFor();
+      await input.setInputFiles(invalid);
+      await panel.getByText('Invalid file, identity conflict or storage limit.').waitFor();
+      assert.equal(
+        await panel.getByRole('button', { name: 'Import native observations' }).count(),
+        0,
+      );
+      await input.setInputFiles(valid);
+      await panel.getByText('1 new of 1 observations', { exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Import native observations' }).click();
+      await panel.getByText('1 observations imported.', { exact: true }).waitFor();
+      await input.setInputFiles(valid);
+      await panel.getByText('0 new of 1 observations', { exact: true }).waitFor();
+      assert(await panel.getByRole('button', { name: 'Import native observations' }).isDisabled());
+      await page.reload();
+      await panel.locator('summary').click();
+      await panel.getByText('1 native observations', { exact: true }).waitFor();
+      page.once('dialog', (dialog) => void dialog.dismiss());
+      await panel.getByRole('button', { name: 'Clear native observations…' }).click();
+      await panel.getByText('1 native observations', { exact: true }).waitFor();
+      page.once('dialog', (dialog) => void dialog.accept());
+      await panel.getByRole('button', { name: 'Clear native observations…' }).click();
+      await panel.getByText('0 native observations', { exact: true }).waitFor();
+    });
+    async function disclosure(title) {
+      const summary = page.locator('summary').filter({ hasText: title });
+      await summary.waitFor();
+      const panel = summary.locator('..');
+      if (!(await panel.evaluate((element) => element.open))) await summary.click();
+      return panel;
+    }
+    await check('site-policy-lifecycle', async () => {
+      await go(...tabs[0]);
+      const panel = await disclosure(/^Site-specific tracking and routing$/);
+      await panel.getByLabel('Site URL', { exact: true }).fill('https://policy.invalid');
+      await panel.getByLabel('Automatic destinations').selectOption('selected');
+      await panel.getByRole('button', { name: 'Save site policy' }).click();
+      await panel.getByRole('alert').waitFor();
+      await panel.getByLabel('Automatic destinations').selectOption('local');
+      await panel.getByRole('button', { name: 'Save site policy' }).click();
+      await panel.getByRole('status').waitFor();
+      await page.reload();
+      const reopened = await disclosure(/^Site-specific tracking and routing$/);
+      await reopened.getByText('https://policy.invalid · Local only', { exact: true }).waitFor();
+      await reopened.getByRole('button', { name: 'Edit policy' }).click();
+      assert.equal(await reopened.getByLabel('Automatic destinations').inputValue(), 'local');
+      await reopened.getByRole('button', { name: 'Remove policy' }).click();
+      await reopened.getByText('Site now inherits global settings.').waitFor();
+      await screen('site-policy-removed', true);
+    });
+    await check('custom-wizard-preview-guard', async () => {
+      await go(...tabs[0]);
+      const panel = await disclosure(/^Custom video \/ reader connector wizard$/);
+      await panel.getByLabel('Site origin').fill('https://ungranted.invalid');
+      await panel.getByLabel('Media type').selectOption('manga');
+      await panel.getByLabel('Chapter number CSS selector').waitFor();
+      await panel.getByLabel('Title CSS selector').fill('h1');
+      await panel.getByLabel('Video, audio or reading-content CSS selector').fill('article');
+      await panel.getByRole('button', { name: 'Preview on open tab' }).click();
+      await panel.getByRole('alert').waitFor();
+      assert(await panel.getByRole('button', { name: 'Save custom connector' }).isDisabled());
+      await panel.getByLabel('Media type').selectOption('pdf');
+      await panel.getByText(/PDF.js-style/).waitFor();
+      assert(await panel.getByRole('button', { name: 'Save custom connector' }).isDisabled());
+      await screen('custom-wizard-ungranted', true);
+    });
+    await check('chapter-watch-lifecycle', async () => {
+      await go(...tabs[2]);
+      const panel = await disclosure(/^MangaDex chapter watches$/);
+      await panel.getByLabel('MangaDex title URL').fill('https://example.invalid/title/fake');
+      await panel.getByLabel('Local title label').fill('CI watch');
+      await panel.getByRole('button', { name: 'Watch chapters' }).click();
+      await panel.getByText('Use a MangaDex title URL, language code and local label.').waitFor();
+      await panel
+        .getByLabel('MangaDex title URL')
+        .fill('https://mangadex.org/title/12345678-1234-1234-1234-123456789abc');
+      await panel.getByRole('button', { name: 'Watch chapters' }).click();
+      await panel.getByText('CI watch · en', { exact: true }).waitFor();
+      await page.reload();
+      const reopened = await disclosure(/^MangaDex chapter watches$/);
+      await reopened.getByText('CI watch · en', { exact: true }).waitFor();
+      await reopened.getByRole('button', { name: 'Stop watching' }).click();
+      await reopened.getByText('CI watch · en', { exact: true }).waitFor({ state: 'detached' });
+      await screen('chapter-watch-removed', true);
+    });
+    await check('digest-off-persistence', async () => {
+      await go(...tabs[7]);
+      const section = page.locator('section').filter({
+        has: page.getByRole('heading', { name: 'Activity digest', exact: true }),
+      });
+      await section.getByLabel('Frequency').selectOption('off');
+      await section.getByRole('button', { name: 'Save notification schedule' }).click();
+      await section.getByText('Digest preference saved.').waitFor();
+      await page.reload();
+      assert.equal(await section.getByLabel('Frequency').inputValue(), 'off');
+      await screen('digest-off', true);
+    });
+    await check('pdf-bookmark-lifecycle', async () => {
+      await go(...tabs[4]);
+      const panel = await disclosure(/^PDF page bookmarks · manual$/);
+      await panel.getByLabel('PDF title').fill('CI PDF bookmark');
+      await panel.getByLabel('Current page').fill('9');
+      await panel.getByLabel('Total pages').fill('8');
+      await panel.getByRole('button', { name: 'Save page bookmark' }).click();
+      await panel.getByText('Unable to save bookmark. Check the title and page range.').waitFor();
+      await panel.getByLabel('Total pages').fill('12');
+      await panel.getByRole('button', { name: 'Save page bookmark' }).click();
+      await panel.getByText('Manual page bookmark saved.').waitFor();
+      await page.reload();
+      const reopened = await disclosure(/^PDF page bookmarks · manual$/);
+      await reopened.getByText('Edition unspecified · Page 9 / 12').waitFor();
+      await reopened.getByRole('button', { name: 'Edit page' }).click();
+      await reopened.getByLabel('Current page').fill('10');
+      await reopened.getByRole('button', { name: 'Save page bookmark' }).click();
+      await reopened.getByText('Edition unspecified · Page 10 / 12').waitFor();
+      page.once('dialog', (dialog) => void dialog.dismiss());
+      await reopened.getByRole('button', { name: 'Remove bookmark' }).click();
+      await reopened.getByText('CI PDF bookmark', { exact: true }).waitFor();
+      page.once('dialog', (dialog) => void dialog.accept());
+      await reopened.getByRole('button', { name: 'Remove bookmark' }).click();
+      await reopened.getByText('Bookmark removed.').waitFor();
+      await screen('pdf-bookmark-removed', true);
+    });
+    await check('playnite-replace-and-clear', async () => {
+      await go(...tabs[4]);
+      const section = page.locator('section').filter({
+        has: page.getByRole('heading', { name: 'Playnite library snapshot', exact: true }),
+      });
+      const input = section.getByLabel('Playnite snapshot JSON');
+      const file = (seconds) => ({
+        name: 'games.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(
+          JSON.stringify({
+            version: 1,
+            source: 'playnite',
+            games: [
+              {
+                id: '12345678-1234-1234-1234-123456789abc',
+                title: 'CI game',
+                seconds,
+              },
+            ],
+          }),
+        ),
+      });
+      const replace = section.getByRole('button', { name: 'Replace game snapshot' });
+      const saved = section.getByText('Game snapshot replaced.', { exact: true });
+      const key = 'imports:playnite:v1';
+      const stored = () =>
+        page.evaluate(async (key) => (await chrome.storage.local.get(key))[key], key);
+      async function persisted(seconds) {
+        await saved.waitFor();
+        await replace.waitFor({ state: 'detached' });
+        assert.deepEqual(await stored(), [
+          {
+            id: '12345678-1234-1234-1234-123456789abc',
+            title: 'CI game',
+            seconds,
+          },
+        ]);
+        await page.reload();
+        await section
+          .getByText('CI game · ' + Math.floor(seconds / 60) + ' min total', { exact: true })
+          .waitFor();
+      }
+      await input.setInputFiles(file(120));
+      page.once('dialog', (dialog) => void dialog.accept());
+      await replace.click();
+      await persisted(120);
+
+      // Cancel a lower counter and verify that the preview is not persisted.
+      await input.setInputFiles(file(60));
+      await section.getByText(/1 lower counters/).waitFor();
+      page.once('dialog', (dialog) => void dialog.dismiss());
+      await replace.click();
+      assert.equal((await stored())[0].seconds, 120);
+
+      // A rejected storage lock must retain the preview and existing snapshot.
+      await page.evaluate(() => {
+        const locks = navigator.locks;
+        const request = locks.request.bind(locks);
+        if (Object.hasOwn(locks, 'request')) throw new Error('Unexpected own request method');
+        Object.defineProperty(locks, 'request', {
+          configurable: true,
+          value: (name, ...args) =>
+            name === 'omni:storage:imports:playnite:v1'
+              ? Promise.reject(new Error('CI simulated snapshot write failure'))
+              : request(name, ...args),
+        });
+      });
+      try {
+        page.once('dialog', (dialog) => void dialog.accept());
+        await replace.click();
+        await section.getByText('Unable to replace game snapshot.').waitFor();
+        assert.equal((await stored())[0].seconds, 120);
+        assert(await replace.isVisible());
+      } finally {
+        await page.evaluate(() => delete navigator.locks.request);
+      }
+      page.once('dialog', (dialog) => void dialog.accept());
+      await replace.click();
+      await persisted(60);
+
+      // Repeat actual replacement and reload, not a retry of a failing assertion.
+      for (const seconds of [120, 60, 180, 0, 240, 60, 120, 120, 0, 60]) {
+        await input.setInputFiles(file(seconds));
+        page.once('dialog', (dialog) => void dialog.accept());
+        await replace.click();
+        await persisted(seconds);
+      }
+      page.once('dialog', (dialog) => void dialog.accept());
+      await section.getByRole('button', { name: 'Clear imported games…' }).click();
+      await section.getByText('Game snapshot cleared.').waitFor();
+      assert.equal(await stored(), undefined);
+      await page.reload();
+      await input.waitFor();
+      assert.equal(await section.getByText('1 imported games', { exact: true }).count(), 0);
+      await screen('playnite-cleared', true);
+    });
+    await check('music-import-dedup-clear', async () => {
+      await go(...tabs[4]);
+      const section = page.locator('section').filter({
+        has: page.getByRole('heading', { name: 'Imported music history', exact: true }),
+      });
+      const file = {
+        name: 'music.jsonl',
+        mimeType: 'application/x-ndjson',
+        buffer: Buffer.from(
+          JSON.stringify({
+            listened_at: 1700000000,
+            track_metadata: { artist_name: 'CI Artist', track_name: 'CI Music' },
+          }),
+        ),
+      };
+      const input = section.getByLabel('ListenBrainz monthly JSONL');
+      await input.setInputFiles(file);
+      await section.getByRole('button', { name: 'Import listens locally' }).click();
+      await section.getByText('1 imported listens', { exact: true }).waitFor();
+      await page.reload();
+      await section.getByText('1 imported listens', { exact: true }).waitFor();
+      await input.setInputFiles(file);
+      await section.getByText('1 valid unique · 0 new · 1 repeated · 0 skipped').waitFor();
+      assert(await section.getByRole('button', { name: 'Import listens locally' }).isDisabled());
+      page.once('dialog', (dialog) => void dialog.accept());
+      await section.getByRole('button', { name: 'Clear imported music…' }).click();
+      await section.getByText('1 imported listens', { exact: true }).waitFor({ state: 'detached' });
+      await screen('music-import-cleared', true);
+    });
+    await check('retention-empty-preview', async () => {
+      await go(...tabs[7]);
+      const panel = await disclosure(/^Imported history storage and retention$/);
+      await panel.getByLabel('Imported activity source').selectOption('imports:youtube');
+      await panel.getByLabel('Delete rows before this UTC date').fill('1970-01-01');
+      await panel.getByRole('button', { name: 'Preview deletion' }).click();
+      await panel.getByText(/0 rows eligible for deletion/).waitFor();
+      assert(await panel.getByRole('button', { name: 'Delete previewed rows' }).isDisabled());
+      await panel.getByLabel('Delete rows before this UTC date').fill('1970-01-02');
+      assert.equal(await panel.getByRole('button', { name: 'Delete previewed rows' }).count(), 0);
+      await screen('retention-empty', true);
+    });
+    await check('account-form-cancel', async () => {
+      await go(...tabs[6]);
+      const row = page.locator('li').filter({
+        has: page.getByText('Webhook', { exact: true }),
+      });
+      await row.getByRole('button', { name: 'Connect', exact: true }).click();
+      await row.getByLabel('Webhook URL').fill('https://fixture.invalid/hook');
+      await row.getByLabel('Optional headers (JSON)').fill('{invalid');
+      await row.getByRole('button', { name: 'Save Webhook' }).click();
+      await row.getByText('Invalid JSON in headers.').waitFor();
+      assert.deepEqual(await page.evaluate(() => chrome.storage.local.get('backends:webhook')), {});
+      await row.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await row.getByRole('button', { name: 'Connect', exact: true }).waitFor();
+      await screen('webhook-form-cancelled', true);
+    });
+    await check('encrypted-credential-boundary', async () => {
+      await go(...tabs[7]);
+      const panel = await disclosure(/^Encrypted history sync$/);
+      const endpoint = panel.getByLabel('HTTPS object URL');
+      await endpoint.fill('https://first.invalid/object');
+      const auth = panel.getByLabel('Authorization (Bearer required for Gist)');
+      await auth.fill('Bearer fixture');
+      await endpoint.fill('https://second.invalid/object');
+      assert.equal(await auth.inputValue(), '');
+      await panel.getByRole('combobox').selectOption('s3');
+      await panel.getByLabel('Access key ID').fill('fixture-access');
+      await panel.getByLabel('Secret access key').fill('fixture-secret');
+      await panel.getByRole('combobox').selectOption('webdav');
+      await panel.getByRole('combobox').selectOption('s3');
+      assert.equal(await panel.getByLabel('Access key ID').inputValue(), '');
+      assert.equal(await panel.getByLabel('Secret access key').inputValue(), '');
+      assert(
+        await panel.getByRole('button', { name: 'Synchronize encrypted history' }).isDisabled(),
+      );
+      await screen('encrypted-credential-boundary', true);
+    });
+    await check('music-unauthorized-actions', async () => {
+      await go(...tabs[4]);
+      for (const [title, submit] of [
+        [/^ListenBrainz delivery$/, 'Submit selected listen'],
+        [/^Last.fm delivery$/, 'Submit selected listen to Last.fm'],
+      ]) {
+        const panel = await disclosure(title);
+        for (const name of [submit, 'Start automatic delivery', 'Authorize background delivery']) {
+          assert(await panel.getByRole('button', { name, exact: true }).isDisabled());
+        }
+      }
+      await screen('music-unauthorized-actions', true);
+    });
+    await check('playlist-clear-secret', async () => {
+      await go(...tabs[3]);
+      const panel = await disclosure(/^Live YouTube playlist discovery$/);
+      await panel
+        .getByLabel('Public playlist URL')
+        .fill('https://www.youtube.com/playlist?list=fixture');
+      const key = panel.getByLabel('YouTube API key');
+      await key.fill('synthetic-key');
+      await panel.getByRole('button', { name: 'Clear preview' }).click();
+      assert.equal(await key.inputValue(), '');
+      assert(await panel.getByRole('button', { name: 'Discover playlist' }).isDisabled());
+      await panel.getByRole('button', { name: 'Delete saved discovery' }).click();
+      await panel.getByText('Saved discovery deleted.').waitFor();
+      await screen('playlist-cleared', true);
+    });
+    await check('journal-and-game-invalid-imports', async () => {
+      await go(...tabs[4]);
+      const journal = await disclosure(/^Restore journal JSON$/);
+      await journal.getByLabel('Journal JSON file').setInputFiles({
+        name: 'invalid.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from('{invalid'),
+      });
+      await journal.getByRole('status').waitFor();
+      assert.equal(
+        await journal.getByRole('button', { name: 'Restore previewed journal' }).count(),
+        0,
+      );
+      const game = await disclosure(/^Native Playnite session import · Windows pilot$/);
+      await game.getByLabel('Playnite session JSONL').setInputFiles({
+        name: 'invalid.jsonl',
+        mimeType: 'application/x-ndjson',
+        buffer: Buffer.from('{invalid'),
+      });
+      await game.getByText('Invalid file, conflicting identity or local limit reached.').waitFor();
+      assert.equal(await game.getByRole('button', { name: 'Import game sessions' }).count(), 0);
+      await screen('journal-game-invalid', true);
+    });
+    await check('viewing-import-lifecycle', async () => {
+      await go(...tabs[1]);
+      const netflix = await disclosure(/^Import Netflix viewing activity$/);
+      await netflix.getByLabel('Netflix CSV').setInputFiles({
+        name: 'activity.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('Title,Date\nCI Netflix fixture,12/03/2026\n'),
+      });
+      await netflix.getByText('1 valid rows · 1 new · 0 invalid (skipped)').waitFor();
+      await netflix.getByRole('button', { name: 'Import locally' }).click();
+      await netflix.getByText('1 imported activity rows', { exact: true }).waitFor();
+      await netflix.getByRole('button', { name: 'Clear imported activity…' }).click();
+      await netflix.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await netflix.getByText('1 imported activity rows', { exact: true }).waitFor();
+      await netflix.getByRole('button', { name: 'Clear imported activity…' }).click();
+      await netflix.getByRole('button', { name: 'Clear imported activity', exact: true }).click();
+      await netflix.getByText('Imported viewing activity cleared.').waitFor();
+      const youtube = await disclosure(/^Import YouTube viewing activity$/);
+      await youtube.getByLabel('YouTube watch-history JSON').setInputFiles({
+        name: 'invalid.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from('{invalid'),
+      });
+      await youtube.getByRole('alert').waitFor();
+      assert.equal(await youtube.getByRole('button', { name: 'Import locally' }).count(), 0);
+      await screen('viewing-import-cleared', true);
+    });
+    await check('corrupt-backup-preserves-history', async () => {
+      await go(...tabs[7]);
+      const backup = page.locator('section').filter({
+        has: page.getByRole('heading', { name: 'Backup', exact: true }),
+      });
+      await backup.getByLabel('Import a backup file').setInputFiles({
+        name: 'broken.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from('{broken'),
+      });
+      await backup.getByRole('alert').waitFor();
+      await screen('backup-corrupt', true);
+      await go(...tabs[1]);
+      await page.getByText('CI fractional chapter', { exact: true }).first().waitFor();
+    });
+    await check('history-clear-confirmation', async () => {
+      await go(...tabs[1]);
+      await page.getByRole('button', { name: 'Delete all…', exact: true }).click();
+      await screen('history-clear-confirmation', true);
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await page.getByText('CI fractional chapter', { exact: true }).first().waitFor();
+      await page.getByRole('button', { name: 'Delete all…', exact: true }).click();
+      await page.getByRole('button', { name: 'Yes, delete all', exact: true }).click();
+      await page.getByText('No scrobbles yet.').waitFor();
+      await page.reload();
+      await page.getByText('No scrobbles yet.').waitFor();
+    });
+  } finally {
+    results.push({ name: 'uncaught-page-errors', status: errors.length ? 'FAIL' : 'PASS', errors });
+    await fs.writeFile(path.join(evidence, 'ui-results.json'), JSON.stringify(results, null, 2));
+    await app.ctx.tracing.stop({ path: path.join(evidence, 'ui-trace.zip') });
+    await page.close();
+  }
+  assert.equal(
+    results.filter((result) => result.status === 'FAIL').length,
+    0,
+    'UI failures: see evidence',
+  );
+}
+
+module.exports = { runUi };

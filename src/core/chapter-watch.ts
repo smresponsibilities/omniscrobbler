@@ -44,9 +44,11 @@ function validRelease(value: ChapterRelease | undefined): boolean {
   return (
     value === undefined ||
     (!!value &&
+      typeof value.id === 'string' &&
       uuid.test(value.id) &&
       Number.isFinite(value.chapter) &&
-      value.chapter > 0 &&
+      value.chapter >= 0 &&
+      value.chapter <= 100000 &&
       Number.isFinite(value.published))
   );
 }
@@ -122,22 +124,27 @@ export function latestChapter(
       !uuid.test(row.id) ||
       !Array.isArray(row.relationships) ||
       !row.relationships.some(
-        (item) => item?.type === 'manga' && item.id?.toLowerCase() === manga.toLowerCase(),
+        (item) =>
+          item?.type === 'manga' &&
+          typeof item.id === 'string' &&
+          item.id.toLowerCase() === manga.toLowerCase(),
       ) ||
       !a ||
       a.translatedLanguage !== language ||
-      a.externalUrl ||
+      (a.externalUrl !== undefined && a.externalUrl !== null && a.externalUrl !== '') ||
       !Number.isInteger(a.pages) ||
       (a.pages ?? 0) <= 0 ||
       typeof a.chapter !== 'string' ||
-      !/^\d+(?:\.\d+)?$/.test(a.chapter)
+      !/^\d+(?:\.\d+)?$/.test(a.chapter) ||
+      typeof a.publishAt !== 'string' ||
+      typeof a.readableAt !== 'string'
     )
       continue;
     const chapter = Number(a.chapter);
-    const published = Math.max(Date.parse(a.publishAt ?? ''), Date.parse(a.readableAt ?? ''));
+    const published = Math.max(Date.parse(a.publishAt), Date.parse(a.readableAt));
     if (
       !Number.isFinite(chapter) ||
-      chapter <= 0 ||
+      chapter < 0 ||
       chapter > 100000 ||
       !Number.isFinite(published) ||
       published > now

@@ -68,6 +68,22 @@ function safeUrl(value: unknown): string | undefined {
     ) {
       return base + '?v=' + videoId;
     }
+    if (
+      ['webtoons.com', 'www.webtoons.com', 'm.webtoons.com'].includes(url.hostname) &&
+      /\/viewer\/?$/.test(url.pathname)
+    ) {
+      const title = url.searchParams.getAll('title_no');
+      const episode = url.searchParams.getAll('episode_no');
+      const valid = (values: string[]) =>
+        values.length === 1 && /^\d{1,20}$/.test(values[0]!) && !/^0+$/.test(values[0]!);
+      if (valid(title) && valid(episode)) {
+        const params = new URLSearchParams({
+          title_no: title[0]!.replace(/^0+/, ''),
+          episode_no: episode[0]!.replace(/^0+/, ''),
+        });
+        return base + '?' + params.toString();
+      }
+    }
     return base;
   } catch {
     return undefined;
@@ -105,6 +121,13 @@ function portableState(value: unknown): MediaState | undefined {
     const field = value[key];
     if (finite(field) && field >= 0) state[key] = field;
   }
+  if (
+    state.connectorId === 'mangadex' &&
+    state.kind === 'manga' &&
+    typeof value.mangaSeriesId === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.mangaSeriesId)
+  )
+    state.mangaSeriesId = value.mangaSeriesId.toLowerCase();
   if (textField(value.creator, 4096)) state.creator = value.creator;
   if (value.live === true && state.duration === undefined && state.progress === 0)
     state.live = true;
@@ -190,6 +213,8 @@ export function portableEvent(value: unknown): ScrobbleEvent | undefined {
   if (resolved) event.resolved = resolved;
   if (value.corrected === true) event.corrected = true;
   if (value.startedOnly === true) event.startedOnly = true;
+  if (value.localReread === true) event.localReread = true;
+  if (value.alternateRelease === true) event.alternateRelease = true;
   if (isRecord(value.capturedUnit)) {
     const unit: NonNullable<ScrobbleEvent['capturedUnit']> = {};
     for (const field of ['season', 'episode', 'chapter'] as const) {

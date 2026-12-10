@@ -29,6 +29,9 @@ let registered = $state<string[]>([]);
 let recovery = $state<string[]>([]);
 let recoveryOpen = $state(false);
 let loading = $state(true);
+let accessReady = $state(false);
+let accessVersion = 0;
+let accessError = $state('');
 let busy = $state<string | null>(null);
 let searchQuery = $state('');
 let activeCategory = $state<SiteCategoryId | 'all'>('all');
@@ -69,10 +72,20 @@ function displayHost(pattern: string): string {
 }
 
 async function refresh() {
-  const [current, missing] = await Promise.all([listGrantedSites(), sitesNeedingAccess()]);
-  sites = current;
-  recovery = missing;
-  registered = current.map((site) => site.pattern);
+  const version = ++accessVersion;
+  try {
+    const [current, missing] = await Promise.all([listGrantedSites(), sitesNeedingAccess()]);
+    if (version !== accessVersion) return;
+    sites = current;
+    recovery = missing;
+    registered = current.map((site) => site.pattern);
+    accessReady = true;
+    accessError = '';
+  } catch {
+    if (version !== accessVersion) return;
+    accessReady = false;
+    accessError = 'Unable to verify site access. Retry loading before changing permissions.';
+  }
 }
 
 function siteEnabled(patterns: readonly string[]): boolean {
@@ -80,6 +93,7 @@ function siteEnabled(patterns: readonly string[]): boolean {
 }
 
 async function toggleSite(id: string, patterns: readonly string[], next: boolean) {
+  if (!accessReady || busy || grantWorking) return;
   busy = id;
   actionError = '';
   try {
@@ -98,6 +112,7 @@ async function toggleSite(id: string, patterns: readonly string[], next: boolean
 }
 
 async function enableCategory(categoryId: SiteCategoryId, patterns: readonly string[]) {
+  if (!accessReady || busy || grantWorking) return;
   busy = `cat:${categoryId}`;
   actionError = '';
   try {
@@ -105,12 +120,13 @@ async function enableCategory(categoryId: SiteCategoryId, patterns: readonly str
   } catch {
     actionError = 'Could not update category access. Try again.';
   } finally {
-    busy = null;
     await refresh();
+    busy = null;
   }
 }
 
 async function revoke(pattern: string) {
+  if (!accessReady || busy || grantWorking) return;
   busy = pattern;
   actionError = '';
   try {
@@ -118,12 +134,13 @@ async function revoke(pattern: string) {
   } catch {
     actionError = 'Could not revoke site access. Try again.';
   } finally {
-    busy = null;
     await refresh();
+    busy = null;
   }
 }
 
 async function restoreAccess(pattern: string) {
+  if (!accessReady || busy || grantWorking) return;
   busy = pattern;
   actionError = '';
   try {
@@ -137,6 +154,7 @@ async function restoreAccess(pattern: string) {
 
 async function addCustomSite(event: SubmitEvent) {
   event.preventDefault();
+  if (!accessReady || busy || grantWorking) return;
   customSiteError = '';
   const pattern = normalizeCustomSitePattern(customSite);
   if (!pattern) {
@@ -164,7 +182,7 @@ async function addCustomSite(event: SubmitEvent) {
  * runs inside a real user click, which is the only context Chrome accepts for the prompt.
  */
 async function allowGrant() {
-  if (!pendingGrant) return;
+  if (!pendingGrant || !accessReady || busy || grantWorking) return;
   grantWorking = true;
   grantError = '';
   try {
@@ -175,9 +193,10 @@ async function allowGrant() {
     }
     await reconcileSiteRegistrations();
     await refresh();
-    clearGrantQuery();
-  } catch (err) {
-    grantError = err instanceof Error ? err.message : String(err);
+    if (accessReady) clearGrantQuery();
+    else grantError = 'Access could not be verified. Retry loading.';
+  } catch {
+    grantError = 'Unable to update site access. Check browser permissions before retrying.';
   } finally {
     grantWorking = false;
   }
@@ -199,7 +218,7 @@ onMount(() => {
       await reconcileSiteRegistrations();
       await refresh();
     } catch {
-      actionError = 'Unable to load site access. Reload this page to try again.';
+      accessError = 'Unable to load site access. Reload this page to try again.';
     } finally {
       loading = false;
     }
@@ -209,7 +228,10 @@ onMount(() => {
   const onRemoved = () =>
     void reconcileSiteRegistrations()
       .then(refresh)
-      .catch(() => {});
+      .catch(() => {
+        accessReady = false;
+        accessError = 'Unable to reconcile site access. Reload before changing permissions.';
+      });
   browser.permissions.onRemoved.addListener(onRemoved);
   return () => {
     unsubscribe();
@@ -227,7 +249,11 @@ onMount(() => {
         Granting access lets this site be tracked immediately, without reloading the page.
       </p>
     </div>
-    <button class="primary" disabled={grantWorking} onclick={allowGrant}>{grantLabel}</button>
+    <button
+      class="primary"
+      disabled={!accessReady || busy !== null || grantWorking}
+      onclick={allowGrant}>{grantLabel}</button
+    >
     {#if grantError}
       <p class="alert danger" role="alert">{grantError}</p>
     {/if}
@@ -257,10 +283,17 @@ onMount(() => {
         {#each recovery.slice(0, PAGE_SIZE) as origin (origin)}
           <li>
             <span class="pattern" title={origin}>{displayHost(origin)}</span>
-            <button disabled={busy !== null} onclick={() => restoreAccess(origin)}>
+            <button
+              disabled={!accessReady || busy !== null || grantWorking}
+              onclick={() => restoreAccess(origin)}
+            >
               Restore access
             </button>
-            <button class="ghost" disabled={busy !== null} onclick={() => revoke(origin)}>
+            <button
+              class="ghost"
+              disabled={!accessReady || busy !== null || grantWorking}
+              onclick={() => revoke(origin)}
+            >
               Forget
             </button>
           </li>
@@ -274,6 +307,9 @@ onMount(() => {
 
   {#if loading}
     <p class="muted" role="status">Loading site access…</p>
+  {:else if !accessReady}
+    <p role="alert">{accessError}</p>
+    <button class="ghost" onclick={refresh}>Retry loading site access</button>
   {:else if sites.length === 0}
     <p class="empty">
       No sites tracked yet. Enable sites from the preloaded lists below or flip “Track this site” in
@@ -300,7 +336,11 @@ onMount(() => {
                 ? `last activity ${formatRelativeTime(site.lastRead)}`
                 : 'No activity yet'}
             </span>
-            <button class="danger" disabled={busy !== null} onclick={() => revoke(site.pattern)}>
+            <button
+              class="danger"
+              disabled={!accessReady || busy !== null || grantWorking}
+              onclick={() => revoke(site.pattern)}
+            >
               Revoke
             </button>
           </li>
@@ -321,9 +361,10 @@ onMount(() => {
       aria-label="Custom site URL or pattern"
       placeholder="Add custom site (e.g. http://127.0.0.1/* or example.com)"
       bind:value={customSite}
+      disabled={!accessReady || busy !== null || grantWorking}
       style="flex:1"
     />
-    <button type="submit" disabled={busy !== null}>Add site</button>
+    <button type="submit" disabled={!accessReady || busy !== null || grantWorking}>Add site</button>
   </form>
   {#if customSiteError}<p class="error" role="alert">{customSiteError}</p>{/if}
   {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
@@ -395,7 +436,11 @@ onMount(() => {
         </button>
         <button
           class="ghost small"
-          disabled={loading || busy !== null || enabledCount === group.sites.length}
+          disabled={loading ||
+            !accessReady ||
+            grantWorking ||
+            busy !== null ||
+            enabledCount === group.sites.length}
           onclick={() =>
             enableCategory(
               group.id,
@@ -417,9 +462,12 @@ onMount(() => {
                 <input
                   type="checkbox"
                   checked={siteEnabled(site.patterns)}
-                  disabled={loading || busy !== null}
-                  onchange={(event) =>
-                    toggleSite(site.id, site.patterns, event.currentTarget.checked)}
+                  disabled={loading || !accessReady || grantWorking || busy !== null}
+                  onchange={(event) => {
+                    const next = event.currentTarget.checked;
+                    event.currentTarget.checked = siteEnabled(site.patterns);
+                    void toggleSite(site.id, site.patterns, next);
+                  }}
                 />
                 <span class="knob-track" aria-hidden="true"><span class="knob"></span></span>
                 <span class="name">{site.label}</span>
@@ -502,7 +550,7 @@ p {
 .knob {
   position: absolute;
   top: 2px;
-  left: 2px;
+  inset-inline-start: 2px;
   width: 12px;
   height: 12px;
   border-radius: 999px;
@@ -520,6 +568,10 @@ p {
 .toggle input:checked + .knob-track > .knob {
   transform: translateX(12px);
   background: var(--accent);
+}
+
+:global([dir='rtl']) .toggle input:checked + .knob-track > .knob {
+  transform: translateX(-12px);
 }
 
 .toggle input:focus-visible + .knob-track {
@@ -626,7 +678,7 @@ li {
 }
 
 .patterns {
-  margin-left: auto;
+  margin-inline-start: auto;
   max-width: 18rem;
 }
 
@@ -634,5 +686,34 @@ li {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+@media (forced-colors: active) {
+  .toggle input {
+    position: static;
+    opacity: 1;
+    width: auto;
+    height: auto;
+  }
+
+  .knob-track {
+    display: none;
+  }
+
+  .pills button.active-pill {
+    border: 2px solid Highlight;
+  }
+}
+
+@media (max-width: 340px) {
+  li,
+  .repo-actions,
+  .group-head {
+    flex-wrap: wrap;
+  }
+
+  .patterns {
+    max-width: 100%;
+    white-space: normal;
+  }
 }
 </style>

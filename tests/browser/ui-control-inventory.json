@@ -1,0 +1,284 @@
+{
+  "schema": 1,
+  "scope": "static component review; not behavioral certification",
+  "components": {
+    "src/entrypoints/options/Accounts.svelte": {
+      "source": "9061b7a89fe35d6fa6d7a9e177b49ae0458b82e5",
+      "journeys": ["account-form-cancel"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/Ai.svelte": {
+      "source": "39461153581406585fd414bbbe4d260b49b8b8e7",
+      "journeys": ["ai-endpoint-key-isolation"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/AiringWatches.svelte": {
+      "source": "243e1499531ad7581fbe8206bd06e3b2bfaea805",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/options/AnilistAccountActions.svelte": {
+      "source": "512a397ddaf75a4fe0f1a4b25f3d960cb134ac07",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/options/App.svelte": {
+      "source": "517692a59ee69309dd415108ec28db79729215ad",
+      "journeys": ["navigation-keyboard-reload-back"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/BackgroundMusic.svelte": {
+      "source": "0f509c845b51ba80300a79a9a3cd2f0cc0b045a5",
+      "journeys": ["music-unauthorized-actions"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/Backup.svelte": {
+      "source": "1287b2453f3a4c3be0eadb3fa4a0245df72f03e7",
+      "journeys": ["corrupt-backup-preserves-history"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/ChapterWatches.svelte": {
+      "source": "b58efa7ec5d008d58c934ef0979f7ae3a1f2a01f",
+      "journeys": ["chapter-watch-lifecycle"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/CustomVideoWizard.svelte": {
+      "source": "50386c8858757efa9f68794b132b64e36078550b",
+      "journeys": ["custom-wizard-preview-guard"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/DigestPreferences.svelte": {
+      "source": "bc3fec6a44129fccb8e24c5c31b7ba79bd57229b",
+      "journeys": ["digest-off-persistence"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/EncryptedHistory.svelte": {
+      "source": "da178c72dd54ad8daad53e81d706cfa56a15e40a",
+      "journeys": ["encrypted-credential-boundary"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/EpisodeRules.svelte": {
+      "source": "11b47d971c650681bff0258d623b3c5f3e295e28",
+      "journeys": ["episode-rule-conflict-reload-and-remove"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/GameImport.svelte": {
+      "source": "a37e65f41decf54155d05bca387ec132c02e2a57",
+      "journeys": ["playnite-replace-and-clear"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/GameSessions.svelte": {
+      "source": "aa45b7dca80d2cc6c4f86bd1eb734b4d5bb0c540",
+      "journeys": ["journal-and-game-invalid-imports"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/HardcoverConnect.svelte": {
+      "source": "dc4ffef917c241034d51d47d9351fc06604ab89b",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/options/History.svelte": {
+      "source": "ec3daca51e677b8dfdef54484c3504c827b99a71",
+      "journeys": [
+        "history-pagination-filters",
+        "history-edit-persist-cancel",
+        "history-clear-confirmation"
+      ],
+      "status": "partial"
+    },
+    "src/entrypoints/options/ImportRetention.svelte": {
+      "source": "9284e2ce9dcda686daf59974fc82b88ba6edebe2",
+      "journeys": ["retention-empty-preview"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/Journal.svelte": {
+      "source": "bfa7eeb244b9873fc6d35cae6c01fa8623d810d2",
+      "journeys": ["journal-create-reload"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/JournalRestore.svelte": {
+      "source": "cf6366b6fd9faf0cace98ed5c483472185caf8c5",
+      "journeys": ["journal-and-game-invalid-imports"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/KOSyncConnect.svelte": {
+      "source": "f558846d3125400eabf912fe2fe24a817e4dd52e",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/options/KitsuConnect.svelte": {
+      "source": "b44b42da181780707f33493fbc483d141ee3e4c7",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/options/LastfmDelivery.svelte": {
+      "source": "0ea02142f28d180879bef0f8ff6c81348c631572",
+      "journeys": ["music-unauthorized-actions"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/Learning.svelte": {
+      "source": "36016525e5c8606ba8b91146f30dad255e857907",
+      "journeys": [
+        "learning-create-reload",
+        "learning-reorder-complete-cross-tab-delete",
+        "learning-invalid-batch-and-course-isolation"
+      ],
+      "status": "partial"
+    },
+    "src/entrypoints/options/Library.svelte": {
+      "source": "fcf92c712ad6b1acb31fa3a47c8e649547ddb1cc",
+      "journeys": ["library-private-details"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/LibraryWorkLink.svelte": {
+      "source": "340fb4546603acdf4e633e50ae597c76de35dc90",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/options/ListenBrainzDelivery.svelte": {
+      "source": "671fd351a39dcf9bb2461b0305323f66bd7cc3bd",
+      "journeys": ["music-unauthorized-actions"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/LongformActivity.svelte": {
+      "source": "4bd4686da0528f47796ebd1b35f0bea94df09652",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/options/MusicAutoSession.svelte": {
+      "source": "2a63c5420fd59f843da73fae22f0f0eac4073921",
+      "journeys": ["music-unauthorized-actions"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/MusicCapture.svelte": {
+      "source": "42e5c9170d95ae8a98598451240ddd9db0902fb2",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/options/MusicImport.svelte": {
+      "source": "49b6706f6170ad7e9866c105e6defa88e9c7c6d6",
+      "journeys": ["music-import-dedup-clear"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/NativeMediaImport.svelte": {
+      "source": "3f65b45edc282a2bd785ac9f5d28c92e51dbf9a9",
+      "journeys": ["native-import-invalid-and-valid-recovery"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/NeoDBConnect.svelte": {
+      "source": "fc39c262fc434bf07eca4935cadc6a5d3d12e54c",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/options/NetflixImport.svelte": {
+      "source": "46516bd404c7e7332802ea3551e7f4824498d2de",
+      "journeys": ["viewing-import-lifecycle"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/PdfBookmarks.svelte": {
+      "source": "dbc37f994bd179aee2376a9bc77e6cc696fef210",
+      "journeys": ["pdf-bookmark-lifecycle"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/PdfObservations.svelte": {
+      "source": "29d7c37411143294b328119f34d5c455f85bbcb2",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/options/PlaylistPreview.svelte": {
+      "source": "6522ceba185c8c91c877df8f1a746b818570bc70",
+      "journeys": ["playlist-clear-secret"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/Preferences.svelte": {
+      "source": "413fe4524d2b18a2aa2f7fc29ae837e83a4e2661",
+      "journeys": ["preferences-save-reload", "preferences-disclosure-keyboard"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/Rules.svelte": {
+      "source": "e8d789ebb0b42959f37838ad367617caedc9cb1c",
+      "journeys": [
+        "cleanup-rule-lifecycle",
+        "blocklist-save-failure-recovery",
+        "thresholds-save-reject-recover",
+        "invalid-rule-and-reload"
+      ],
+      "status": "partial"
+    },
+    "src/entrypoints/options/RyotConnect.svelte": {
+      "source": "c5754a7d735e12f470615d639807b882e17e01dc",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/options/SavedMatches.svelte": {
+      "source": "112df3f7b7441207541134eaef49b6d3d6f191c4",
+      "journeys": ["saved-match-forget-cancel-and-reset"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/SitePolicies.svelte": {
+      "source": "307d9a476ce749196dddcf6a6325d1dcb3e83ed7",
+      "journeys": ["site-policy-lifecycle"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/Sites.svelte": {
+      "source": "246b9ce9cc91178b9cb7f16252704d55e59b9307",
+      "journeys": [
+        "sites-search",
+        "invalid-site-and-empty-search",
+        "forced-colors-native-site-checkbox",
+        "rtl-narrow-sites-navigation"
+      ],
+      "status": "partial"
+    },
+    "src/entrypoints/options/Stats.svelte": {
+      "source": "ea6a835ee31e4d9197264b142002ec1650ffb44f",
+      "journeys": ["stats-populated"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/TraktDeviceCode.svelte": {
+      "source": "7a0664e7cd2eceb13e96f3630e79711654b93468",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/options/WebhookConnect.svelte": {
+      "source": "367fd3681e57cb2f2ea7de208f3430f0dcb3711d",
+      "journeys": ["account-form-cancel"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/WorkResume.svelte": {
+      "source": "5c4830e5dbf69bd0c5088c918095c08253050116",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/options/YouTubeImport.svelte": {
+      "source": "7c03a3d79a678db2396e74a491ab110139f08e9c",
+      "journeys": ["viewing-import-lifecycle"],
+      "status": "partial"
+    },
+    "src/entrypoints/popup/App.svelte": {
+      "source": "dfefbb79458a009c1a26749cab8d82a18edd2279",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/popup/Confirm.svelte": {
+      "source": "b02958aa697a87f42c5c8acc4a0c31b603f11091",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/entrypoints/popup/PopupView.svelte": {
+      "source": "cfbb27af3f2d50083bcc352bffa91aca75e23cbb",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/ui/DiagnosticPanel.svelte": {
+      "source": "540f4a934c88d5d205a852aeab4f026333b5b1b7",
+      "journeys": [],
+      "status": "partial"
+    },
+    "src/ui/TriagePanel.svelte": {
+      "source": "385cbc2d428223a24bc0461cd97fa4abf719e9c2",
+      "journeys": [],
+      "status": "partial"
+    }
+  }
+}
