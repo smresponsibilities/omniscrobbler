@@ -41,7 +41,10 @@ export function sourceMediaKey(state: SourceMedia): string | undefined {
       }
       break;
     case 'webtoons':
-      if (['webtoons.com', 'www.webtoons.com', 'm.webtoons.com'].includes(host) && /\/viewer\/?$/.test(url.pathname)) {
+      if (
+        ['webtoons.com', 'www.webtoons.com', 'm.webtoons.com'].includes(host) &&
+        /\/viewer\/?$/.test(url.pathname)
+      ) {
         const series = positiveDecimalId(url.searchParams, 'title_no');
         const episode = positiveDecimalId(url.searchParams, 'episode_no');
         if (series && episode) id = series + ':' + episode;
