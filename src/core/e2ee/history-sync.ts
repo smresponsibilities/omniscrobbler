@@ -38,6 +38,7 @@ export async function syncHistory(
   initialize: boolean,
   database?: LedgerDatabase,
 ): Promise<number> {
+  if (transport.readOnly && initialize) throw new SyncPhaseError('read-only transport');
   let remote: readonly Operation[] = [];
   let keyVersion = 1;
   try {
@@ -91,18 +92,22 @@ export async function syncHistory(
   }
   // Validate all operations before any write. A failed or stale remote write cannot
   // import local data, and a successful remote write is recoverable on the next pull.
-  const envelope = await encrypt(passphrase, combined.operations, keyVersion).catch(() => {
-    throw new SyncPhaseError('encryption');
-  });
-  await transport.push(envelope).catch(() => {
-    throw new SyncPhaseError('conditional remote write');
-  });
+  if (!transport.readOnly) {
+    const envelope = await encrypt(passphrase, combined.operations, keyVersion).catch(() => {
+      throw new SyncPhaseError('encryption');
+    });
+    await transport.push(envelope).catch(() => {
+      throw new SyncPhaseError('conditional remote write');
+    });
+  }
   try {
     await applyState?.();
     return await ledger.importHistory(records);
   } catch {
     // The remote write was acknowledged; missing-only import makes the next
     // user-invoked pull recoverable without replaying delivery.
-    throw new SyncPhaseError('local projection after remote write');
+    throw new SyncPhaseError(
+      transport.readOnly ? 'local read-only projection' : 'local projection after remote write',
+    );
   }
 }

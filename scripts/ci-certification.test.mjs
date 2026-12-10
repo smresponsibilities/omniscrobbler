@@ -16,6 +16,18 @@ const fixture = () => {
     conclusion: 'success',
   }));
   const steps = [
+    'Run pnpm install --frozen-lockfile',
+    'Lint committed source',
+    'Run pnpm check',
+    'Run pnpm test',
+    'Repeat queue and synchronization fault contracts',
+    'Run pnpm test:lab',
+    'Verify reviewed UI control inventory',
+    'Run pnpm build',
+    'Run pnpm build:firefox',
+    'Lint built Firefox extension manifest',
+    'Run Chromium live journeys',
+    'Run GeckoDriver temporary add-on journeys',
     'All options screens and popup UI acceptance',
     'Real Linux media capture and Journal import',
     'Run isolated installed-extension reader journey (Linux grant setup)',
@@ -26,9 +38,12 @@ const fixture = () => {
   const jobs = Object.fromEntries(
     required.map(([, , names], index) => [
       index + 1 + ':1',
-      names.map((name) => ({
+      names.map((name, jobIndex) => ({
+        id: (index + 1) * 100 + jobIndex,
         name,
         head_sha: sha,
+        run_id: index + 1,
+        run_attempt: 1,
         status: 'completed',
         conclusion: 'success',
         steps: structuredClone(steps),
@@ -55,6 +70,7 @@ test('missing workflows, unfinished runs and absent job evidence are not green',
 
 test('same-name PR, manual dispatch and different SHA never count', () => {
   for (const override of [
+    { name: 'wrong workflow' },
     { event: 'pull_request' },
     { event: 'workflow_dispatch' },
     { head_sha: 'b'.repeat(40) },
@@ -84,6 +100,9 @@ test('missing, skipped, duplicate, wrong-SHA or failed required jobs never certi
     (rows) => (rows[0].conclusion = 'skipped'),
     (rows) => rows.push(rows[0]),
     (rows) => (rows[0].head_sha = 'b'.repeat(40)),
+    (rows) => (rows[0].run_id = 99),
+    (rows) => (rows[0].run_attempt = 2),
+    (rows) => (rows[0].steps = null),
     (rows) => (rows[0].conclusion = 'failure'),
   ]) {
     const { runs, jobs } = fixture();
@@ -138,7 +157,11 @@ test('API failure and truncated listings fail closed', async () => {
 test('duplicate native step evidence is ambiguous even when both rows pass', () => {
   const { runs, jobs } = fixture();
   const row = jobs['6:1'][0];
-  row.steps.push(structuredClone(row.steps[0]));
+  const step = row.steps.find(
+    (item) => item.name === 'Real Linux media capture and Journal import',
+  );
+  assert(step);
+  row.steps.push(structuredClone(step));
   assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
 });
 
@@ -188,6 +211,8 @@ test('required artifacts must be unique, unexpired, nonempty and digest-bound', 
   for (const change of [
     (items) => items.pop(),
     (items) => items.push(items[0]),
+    (items) => (items[1].id = items[0].id),
+    (items) => (items[0].id = 0),
     (items) => (items[0].expired = true),
     (items) => (items[0].size_in_bytes = 0),
     (items) => (items[0].digest = 'unknown'),
@@ -223,4 +248,91 @@ test('release certification never substitutes artifacts from a previous attempt'
   );
   assert.throws(() => verifyEvidence(name, sha, rows(1), false, 2), /certification artifact/);
   assert.equal(verifyEvidence(name, sha, rows(1), false, 1).length, 4);
+});
+
+test('successful enclosing jobs cannot hide skipped standard or browser acceptance steps', () => {
+  for (const [key, index, step] of [
+    ['1:1', 0, 'Lint committed source'],
+    ['1:1', 0, 'Repeat queue and synchronization fault contracts'],
+    ['5:1', 0, 'Run Chromium live journeys'],
+    ['5:1', 1, 'Run GeckoDriver temporary add-on journeys'],
+  ]) {
+    const { runs, jobs } = fixture();
+    const row = jobs[key][index];
+    const item = row.steps.find((entry) => entry.name === step);
+    item.conclusion = 'skipped';
+    assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
+    item.conclusion = 'success';
+    row.steps.push({ ...item });
+    assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
+  }
+});
+
+function pagedEvidence(runs, jobs, mutate = (rows) => rows) {
+  return async (url) => {
+    const address = new URL(url);
+    const page = Number(address.searchParams.get('page') ?? 1);
+    const reply = (key, rows) =>
+      Response.json({
+        total_count: rows.length,
+        [key]: mutate(rows.slice((page - 1) * 100, page * 100), key, page),
+      });
+    if (address.pathname.endsWith('/actions/runs')) return reply('workflow_runs', runs);
+    const match = /runs\/(\d+)\/attempts\/(\d+)\/jobs/.exec(url);
+    if (match) return reply('jobs', jobs[match[1] + ':' + match[2]]);
+    const artifactRun = /runs\/(\d+)\/artifacts/.exec(url);
+    assert(artifactRun);
+    const run = runs.find((row) => row.id === Number(artifactRun[1]));
+    const artifacts = evidenceNames(run.name, sha, true).map((name, index) => ({
+      id: run.id * 100 + index,
+      name: name + '-attempt-1',
+      digest: 'sha256:' + 'b'.repeat(64),
+      size_in_bytes: 100,
+      expired: false,
+      expires_at: '2099-01-01T00:00:00Z',
+      workflow_run: { id: run.id, head_sha: sha, head_branch: 'master' },
+    }));
+    return reply('artifacts', artifacts);
+  };
+}
+
+test('collector follows all pages and rejects repeated identities across pages', async () => {
+  const { runs, jobs } = fixture();
+  const unrelated = Array.from({ length: 100 }, (_, index) => ({
+    ...runs[0],
+    id: 100 + index,
+    name: 'unrelated',
+  }));
+  const all = [...unrelated, ...runs];
+  const report = await collect(sha, 'owner/repo', 'token', pagedEvidence(all, jobs));
+  assert.equal(report.status, 'PASS');
+  const repeat = (rows, key, page) =>
+    key === 'workflow_runs' && page === 2 ? [unrelated[0], ...rows.slice(1)] : rows;
+  await assert.rejects(
+    collect(sha, 'owner/repo', 'token', pagedEvidence(all, jobs, repeat)),
+    /Incomplete workflow listing/,
+  );
+});
+
+test('collector rejects artifact metadata for another run or expired evidence', async () => {
+  const { runs, jobs } = fixture();
+  const valid = await collect(sha, 'owner/repo', 'token', pagedEvidence(runs, jobs), true, true);
+  assert.equal(valid.status, 'PASS');
+  assert.equal(valid.checks.flatMap((row) => row.artifacts ?? []).length, 9);
+  for (const change of [
+    (row) => (row.workflow_run.id = 999),
+    (row) => (row.workflow_run.head_sha = 'b'.repeat(40)),
+    (row) => (row.workflow_run.head_branch = 'feature'),
+    (row) => (row.expires_at = '2000-01-01T00:00:00Z'),
+    (row) => delete row.workflow_run,
+  ]) {
+    const tamper = (rows, key) => {
+      if (key === 'artifacts' && rows.length) change(rows[0]);
+      return rows;
+    };
+    await assert.rejects(
+      collect(sha, 'owner/repo', 'token', pagedEvidence(runs, jobs, tamper), true, true),
+      /certification artifact/,
+    );
+  }
 });

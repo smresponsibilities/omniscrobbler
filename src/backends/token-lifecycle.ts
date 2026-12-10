@@ -46,12 +46,36 @@ export function tokenLifecycle(
 ) {
   const read = async () => (await get(key)) as OAuthTokens | undefined;
   const save = (tokens: OAuthTokens) => set(key, tokens);
-  const clear = () => withStorageLock(key, () => browser.storage.local.remove(key));
-  async function authorize(rejected?: string): Promise<OAuthTokens> {
+  const pendingKey = `authorization-attempt:${key}`;
+  const clear = () => withStorageLock(key, () => browser.storage.local.remove([key, pendingKey]));
+  const beginConnection = async () => {
+    const attempt = crypto.randomUUID();
+    await withStorageLock(key, () => set(pendingKey, attempt));
+    return attempt;
+  };
+  const completeConnection = (tokens: OAuthTokens, attempt: string, signal?: AbortSignal) =>
+    withStorageLock(key, async () => {
+      signal?.throwIfAborted();
+      if ((await get(pendingKey)) !== attempt) throw new HttpError(401, 'Authorization superseded');
+      await save({ ...tokens, accountId: attempt });
+      await browser.storage.local.remove(pendingKey);
+    });
+  const clearIfCurrent = (access: string, accountId: string | undefined) =>
+    withStorageLock(key, async () => {
+      const current = await read();
+      if (current?.accessToken === access && (await accountIdentityFor(current)) === accountId)
+        await browser.storage.local.remove(key);
+    });
+  async function authorize(rejected?: string, expectedAccountId?: string): Promise<OAuthTokens> {
     let result: OAuthTokens | undefined;
     await withStorageLock(key, async () => {
       const current = await read();
       if (!current?.accessToken) throw new HttpError(401, 'Not connected');
+      if (
+        expectedAccountId !== undefined &&
+        (await accountIdentityFor(current)) !== expectedAccountId
+      )
+        throw new HttpError(401, 'Connected account changed');
       if (
         (rejected === undefined || current.accessToken !== rejected) &&
         (current.expiresAt === undefined || current.expiresAt > now())
@@ -78,6 +102,9 @@ export function tokenLifecycle(
     read,
     authorize,
     clear,
+    beginConnection,
+    completeConnection,
+    clearIfCurrent,
     save: (tokens: OAuthTokens, signal?: AbortSignal) =>
       withStorageLock(key, async () => {
         signal?.throwIfAborted();

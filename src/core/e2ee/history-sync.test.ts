@@ -64,6 +64,21 @@ describe('CS-107 inert history projection', () => {
     ]);
   });
 
+  it('imports an authenticated read-only source without a remote write', async () => {
+    const transport = {
+      readOnly: true,
+      pull: async () => encrypt(passphrase, [], 1),
+      push: vi.fn(async () => {}),
+    };
+    const ledger = {
+      historySnapshot: vi.fn(async () => [row]),
+      importHistory: vi.fn(async () => 1),
+    };
+    await expect(syncHistory(ledger, transport, passphrase, false)).resolves.toBe(1);
+    expect(transport.push).not.toHaveBeenCalled();
+    expect(ledger.importHistory).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects a wrong passphrase without remote or local writes', async () => {
     const transport = {
       pull: async () => encrypt('fixture original passphrase', [], 1),

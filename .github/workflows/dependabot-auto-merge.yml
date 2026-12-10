@@ -68,16 +68,27 @@ jobs:
             exit 0
           fi
 
+          latest=$(gh api "repos/$REPO/actions/runs/$run_id")
+          if ! jq -e --arg head "$tested_head" --argjson attempt "$attempt" '
+            .head_sha == $head and .run_attempt == $attempt and
+            .status == "completed" and .conclusion == "success"
+          ' <<< "$latest" >/dev/null; then
+            echo "CI attempt changed after completion; refusing stale evidence."
+            exit 0
+          fi
+
           jobs=$(gh api "repos/$REPO/actions/runs/$run_id/attempts/$attempt/jobs?per_page=100")
-          if ! jq -e '
+          if ! jq -e --arg head "$tested_head" --argjson run "$run_id" --argjson attempt "$attempt" '
             (.total_count == (.jobs | length)) and (
-            [.jobs[] | select(.name == "check" and .conclusion == "success")] |
-            length == 1 and (
-              .[0].steps | map(select(.conclusion == "success") | .name) |
-              . as $passed |
+            [.jobs[] | select(.name == "check")] |
+            length == 1 and (.[0] |
+              .head_sha == $head and .run_id == $run and .run_attempt == $attempt and
+              .status == "completed" and .conclusion == "success" and
+              (.steps as $steps |
               ["Run pnpm install --frozen-lockfile", "Lint committed source", "Run pnpm check",
                "Run pnpm test", "Run pnpm build", "Run pnpm build:firefox"] |
-              all(. as $step | $passed | index($step) != null)
+              all(. as $step | [$steps[] | select(.name == $step)] |
+                length == 1 and .[0].status == "completed" and .[0].conclusion == "success"))
             )
             )
           ' <<< "$jobs" >/dev/null; then
@@ -87,7 +98,7 @@ jobs:
 
           # Only dependency manifests and existing CI/release action version updates.
           files=$(gh api --paginate --slurp "repos/$REPO/pulls/$number/files?per_page=100")
-          jq -e '
+          if ! jq -e '
             add | length > 0 and all(.[];
               .status == "modified" and (
                 .filename == "package.json" or .filename == "pnpm-lock.yaml" or
@@ -102,7 +113,10 @@ jobs:
                   )))
               )
             )
-          ' <<< "$files" >/dev/null
+          ' <<< "$files" >/dev/null; then
+            echo "::notice::Changes outside the dependency auto-merge allowlist; manual review required."
+            exit 0
+          fi
 
           # The merge API also rejects a changed PR head. Branch protection with
           # strict required checks is recommended to close the remaining base race.

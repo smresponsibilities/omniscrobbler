@@ -20,6 +20,20 @@ export const required = [
 ];
 
 const nativeSteps = {
+  check: [
+    'Run pnpm install --frozen-lockfile',
+    'Lint committed source',
+    'Run pnpm check',
+    'Run pnpm test',
+    'Repeat queue and synchronization fault contracts',
+    'Run pnpm test:lab',
+    'Verify reviewed UI control inventory',
+    'Run pnpm build',
+    'Run pnpm build:firefox',
+    'Lint built Firefox extension manifest',
+  ],
+  chromium: ['Run Chromium live journeys'],
+  firefox: ['Run GeckoDriver temporary add-on journeys'],
   'Production extension / ubuntu-24.04': [
     'All options screens and popup UI acceptance',
     'Real Linux media capture and Journal import',
@@ -41,6 +55,7 @@ export function verdict(sha, runs, jobsByRun) {
   const checks = required.map(([name, file, jobs]) => {
     const matches = runs.filter(
       (run) =>
+        run.name === name &&
         run.head_sha === sha &&
         run.head_branch === 'master' &&
         run.event === 'push' &&
@@ -57,7 +72,14 @@ export function verdict(sha, runs, jobsByRun) {
       const rows = actual.filter((row) => row.name === job);
       if (rows.length !== 1) return true;
       const row = rows[0];
-      if (row.head_sha !== sha || row.status !== 'completed' || row.conclusion !== 'success')
+      if (
+        row.head_sha !== sha ||
+        row.run_id !== run.id ||
+        row.run_attempt !== run.run_attempt ||
+        row.status !== 'completed' ||
+        row.conclusion !== 'success' ||
+        !Array.isArray(row.steps)
+      )
         return true;
       return (nativeSteps[job] ?? []).some(
         (step) =>
@@ -113,7 +135,7 @@ export function evidenceNames(name, sha, requireStress = false) {
   }
 }
 
-export function verifyEvidence(name, sha, rows, requireStress = false, attempt = 1) {
+export function verifyEvidence(name, sha, rows, requireStress = false, attempt = 1, runId) {
   if (!Number.isSafeInteger(attempt) || attempt < 1) throw new Error('Invalid artifact attempt');
   const names = evidenceNames(name, sha, requireStress);
   const suffix = '-attempt-' + attempt;
@@ -122,6 +144,7 @@ export function verifyEvidence(name, sha, rows, requireStress = false, attempt =
     requireStress ||
     attempt > 1 ||
     names.some((name) => rows.some((row) => row.name === name + suffix));
+  const ids = new Set();
   return names.map((name) => {
     const artifact = bound ? name + suffix : name;
     const matches = rows.filter((row) => row.name === artifact);
@@ -130,11 +153,19 @@ export function verifyEvidence(name, sha, rows, requireStress = false, attempt =
       matches.length !== 1 ||
       row.expired !== false ||
       !Number.isSafeInteger(row.id) ||
+      row.id <= 0 ||
+      ids.has(row.id) ||
       !Number.isSafeInteger(row.size_in_bytes) ||
       row.size_in_bytes <= 0 ||
-      !/^sha256:[a-f0-9]{64}$/.test(row.digest)
+      !/^sha256:[a-f0-9]{64}$/.test(row.digest) ||
+      (runId !== undefined &&
+        (row.workflow_run?.id !== runId ||
+          row.workflow_run?.head_sha !== sha ||
+          row.workflow_run?.head_branch !== 'master' ||
+          !(Date.parse(row.expires_at) > Date.now())))
     )
       throw new Error('Missing or invalid certification artifact: ' + artifact);
+    ids.add(row.id);
     return { name: artifact, id: row.id, digest: row.digest, bytes: row.size_in_bytes };
   });
 }
@@ -162,27 +193,54 @@ export async function collect(
     if (!response.ok) throw new Error('GitHub evidence request failed: ' + response.status);
     return response.json();
   }
-  const data = await get('/actions/runs?event=push&branch=master&per_page=100&head_sha=' + sha);
-  if (!Array.isArray(data.workflow_runs) || data.total_count > data.workflow_runs.length)
-    throw new Error('Incomplete workflow listing');
-  const runs = data.workflow_runs;
+  async function listing(path, key, label) {
+    const rows = [];
+    const ids = new Set();
+    let total;
+    for (let page = 1; page <= 10; page++) {
+      const data = await get(path + (page === 1 ? '' : '&page=' + page));
+      total ??= data.total_count;
+      const items = data[key];
+      if (
+        !Number.isSafeInteger(total) ||
+        total < 0 ||
+        total > 1000 ||
+        data.total_count !== total ||
+        !Array.isArray(items) ||
+        items.length !== Math.min(100, total - rows.length)
+      )
+        throw new Error('Incomplete ' + label + ' listing');
+      for (const item of items) {
+        if (!Number.isSafeInteger(item?.id) || item.id <= 0 || ids.has(item.id))
+          throw new Error('Incomplete ' + label + ' listing: invalid or repeated ID');
+        ids.add(item.id);
+        rows.push(item);
+      }
+      if (rows.length === total) return rows;
+    }
+    throw new Error('Incomplete ' + label + ' listing');
+  }
+  const listRuns = () =>
+    listing(
+      '/actions/runs?event=push&branch=master&per_page=100&head_sha=' + sha,
+      'workflow_runs',
+      'workflow',
+    );
+  const runs = await listRuns();
   const initial = verdict(sha, runs, {});
   const jobsByRun = {};
   for (const check of initial.checks.filter((row) => row.status === 'INCOMPLETE')) {
     if (!Number.isSafeInteger(check.runId) || !Number.isSafeInteger(check.attempt))
       throw new Error('Invalid workflow attempt identity');
     const key = check.runId + ':' + check.attempt;
-    const data = await get(
+    jobsByRun[key] = await listing(
       '/actions/runs/' + check.runId + '/attempts/' + check.attempt + '/jobs?per_page=100',
+      'jobs',
+      'job',
     );
-    if (!Array.isArray(data.jobs) || data.total_count > data.jobs.length)
-      throw new Error('Incomplete job listing');
-    jobsByRun[key] = data.jobs;
   }
   // A rerun may have started while attempt-specific evidence was being collected.
-  const latest = await get('/actions/runs?event=push&branch=master&per_page=100&head_sha=' + sha);
-  if (!Array.isArray(latest.workflow_runs) || latest.total_count > latest.workflow_runs.length)
-    throw new Error('Incomplete workflow listing');
+  const latest = await listRuns();
   const snapshot = (rows) =>
     JSON.stringify(
       verdict(sha, rows, {}).checks.map(({ name, runId, attempt, status }) => ({
@@ -192,23 +250,28 @@ export async function collect(
         status,
       })),
     );
-  if (snapshot(runs) !== snapshot(latest.workflow_runs))
+  if (snapshot(runs) !== snapshot(latest))
     throw new Error('Workflow evidence changed during collection; collect a new snapshot');
-  const report = verdict(sha, latest.workflow_runs, jobsByRun);
+  const report = verdict(sha, latest, jobsByRun);
   if (requireArtifacts && report.status === 'PASS') {
     for (const row of report.checks) {
       if (!evidenceNames(row.name, sha, requireStress).length) continue;
-      const data = await get('/actions/runs/' + row.runId + '/artifacts?per_page=100');
-      if (!Array.isArray(data.artifacts) || data.total_count > data.artifacts.length)
-        throw new Error('Incomplete artifact listing');
-      row.artifacts = verifyEvidence(row.name, sha, data.artifacts, requireStress, row.attempt);
+      const artifacts = await listing(
+        '/actions/runs/' + row.runId + '/artifacts?per_page=100',
+        'artifacts',
+        'artifact',
+      );
+      row.artifacts = verifyEvidence(
+        row.name,
+        sha,
+        artifacts,
+        requireStress,
+        row.attempt,
+        row.runId,
+      );
     }
-    const final = await get('/actions/runs?event=push&branch=master&per_page=100&head_sha=' + sha);
-    if (
-      !Array.isArray(final.workflow_runs) ||
-      final.total_count > final.workflow_runs.length ||
-      snapshot(latest.workflow_runs) !== snapshot(final.workflow_runs)
-    )
+    const final = await listRuns();
+    if (snapshot(latest) !== snapshot(final))
       throw new Error('Workflow evidence changed during artifact collection');
   }
   return report;

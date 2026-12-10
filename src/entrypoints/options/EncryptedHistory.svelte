@@ -89,7 +89,9 @@ async function run() {
       ),
     );
     stage = 'local projection';
-    result = 'Encrypted history synchronized. Imported ' + added + ' new local records.';
+    result = transport.readOnly
+      ? 'Read-only import complete. Imported ' + added + ' new local records.'
+      : 'Encrypted history synchronized. Imported ' + added + ' new local records.';
     try {
       await refreshAudits();
       auditError = false;
@@ -126,9 +128,14 @@ async function run() {
     <select bind:value={kind} disabled={busy} onchange={clearCredentials}>
       <option value="webdav">WebDAV</option>
       <option value="s3">S3 / R2</option>
-      <option value="gist">Existing private Gist</option>
+      <option value="gist">Existing private Gist (read-only)</option>
     </select>
   </label>
+  {#if kind === 'gist'}
+    <p>
+      Gist supports encrypted recovery only. GitHub does not guarantee atomic conditional writes.
+    </p>
+  {/if}
   <label
     >HTTPS object URL <input
       bind:value={endpoint}
@@ -181,7 +188,7 @@ async function run() {
     only if missing</label
   >
   <button onclick={run} disabled={busy || !endpoint || passphrase.length < 12}
-    >Synchronize encrypted history</button
+    >{kind === 'gist' ? 'Import encrypted history' : 'Synchronize encrypted history'}</button
   >
   {#if failure}<p role="alert">{failure}</p>{/if}
   <p role="status">{result}</p>

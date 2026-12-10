@@ -20,7 +20,7 @@ References: [Trakt OAuth](https://developer.trakt.tv/docs/authentication-oauth),
 
 SIMKL, MAL, Kitsu, NeoDB, Hardcover, Ryot, KOSync, Last.fm, ListenBrainz and optional sync endpoints require provider-specific test account setup and verified read contracts before adding live cases. Real delivery tests require explicit approval, dedicated test accounts, known fixture media, cleanup/reconciliation and per-provider mutation limits. No live writes are enabled here. Native permission prompts, live websites with access restrictions, real macOS Music Automation consent, physical playback and store reviewer decisions remain distinct acceptance gates; do not work around them.
 
-Store publication is separate from testing. The existing tag workflow reads repository secrets CHROME_EXTENSION_ID, CHROME_CLIENT_ID, CHROME_CLIENT_SECRET, CHROME_REFRESH_TOKEN, AMO_EXTENSION_ID, AMO_JWT_ISSUER, AMO_JWT_SECRET and the non-secret repository variable RELEASE_POLICY_JSON. Confirm current store API registration requirements before configuring them. Do not tag or submit until reviewed. No store credentials are needed for the ordinary six-workflow matrix.
+Store publication is separate from testing. The existing tag workflow reads repository secrets CHROME_PUBLISHER_ID, CHROME_EXTENSION_ID, CHROME_CLIENT_ID, CHROME_CLIENT_SECRET, CHROME_REFRESH_TOKEN, AMO_EXTENSION_ID, AMO_JWT_ISSUER, AMO_JWT_SECRET and the non-secret repository variable RELEASE_POLICY_JSON. Confirm current store API registration requirements before configuring them. Do not tag or submit until reviewed. No store credentials are needed for the ordinary six-workflow matrix.
 
 ## Branch housekeeping
 
@@ -61,3 +61,9 @@ The full PR label also runs a credential-free public canary against fixed public
 SIMKL readiness requires CI_SIMKL_CLIENT_ID, CI_SIMKL_ACCESS_TOKEN and CI_SIMKL_EXPECTED_USER_ID in the read-only test environment. The expected response identity is user.ids.simkl; failure or mismatch is redacted and never retried. The all selection now includes six providers. See https://simkl.docs.apiary.io/reference/redirect for the authenticated settings contract.
 
 Release certification requires evidence artifact names ending in the exact GitHub run attempt. If rerunning a release-candidate master workflow, rerun all jobs so every required artifact is produced in the new attempt. Historical first-attempt evidence remains readable only for non-release reporting.
+
+## Current production checklist
+
+See [Production acceptance and owner handoff](PRODUCTION_ACCEPTANCE.md) for the outstanding scope, exact secret names, manual steps and release decision. The older sections above are historical checkpoints. Production configuration preflight is separate from real authentication and store review; it checks presence only and blocks automatic tag publication for placeholder client IDs, embedded client secrets or missing store inputs. No credentials are logged.
+
+Chrome store submissions require `CHROME_PUBLISHER_ID` in addition to the extension ID. The v2 helper submits only a confirmed exact-version upload for staged review; async uploads without exact draft-version evidence stop for manual reconciliation. Private Gist permits encrypted recovery only; do not supply a Gist for writable synchronization. See https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api and https://developer.chrome.com/docs/webstore/using-api.
