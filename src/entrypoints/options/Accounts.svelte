@@ -197,11 +197,7 @@ onMount(() => {
             </span>
             <div class="actions">
               {#if entry.connected && inlineForm(entry.id)}
-                <button
-                  class="ghost"
-                  disabled={busy !== null}
-                  onclick={() => disconnect(entry.id)}
-                >
+                <button class="ghost" disabled={busy !== null} onclick={() => disconnect(entry.id)}>
                   Disconnect
                 </button>
                 <button
@@ -215,11 +211,7 @@ onMount(() => {
                   Disconnect
                 </button>
               {:else if !inlineForm(entry.id)}
-                <button
-                  class="primary"
-                  disabled={busy !== null}
-                  onclick={() => connect(entry.id)}
-                >
+                <button class="primary" disabled={busy !== null} onclick={() => connect(entry.id)}>
                   Connect
                 </button>
               {:else}
