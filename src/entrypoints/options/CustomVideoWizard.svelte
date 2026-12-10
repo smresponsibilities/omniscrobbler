@@ -20,6 +20,7 @@ let player = $state('video');
 let kind = $state<NonNullable<CustomVideoRule['kind']>>('movie');
 let chapter = $state('.chapter-number');
 let busy = $state(true);
+let ready = $state(false);
 let note = $state('');
 let error = $state('');
 let previewKey = $state('');
@@ -35,6 +36,7 @@ const fingerprint = $derived(JSON.stringify(rule));
 onMount(async () => {
   try {
     rows = await loadCustomRules();
+    ready = true;
   } catch {
     error = 'Unable to load custom connectors.';
   } finally {
@@ -42,6 +44,8 @@ onMount(async () => {
   }
 });
 function edit(item: CustomVideoRule) {
+  if (busy || !ready) return;
+  error = '';
   url = item.origin;
   prefix = item.path;
   title = item.titleSelector;
@@ -52,6 +56,7 @@ function edit(item: CustomVideoRule) {
   note = '';
 }
 async function preview() {
+  if (busy || !ready) return;
   const current = { ...rule };
   const key = JSON.stringify(current);
   previewKey = '';
@@ -173,10 +178,16 @@ async function preview() {
   }
 }
 async function save() {
-  if (previewKey !== fingerprint || !validCustomRule(rule)) return;
+  if (busy || !ready || previewKey !== fingerprint || !validCustomRule(rule)) return;
   busy = true;
   error = '';
   try {
+    if (!(await isTrackingAllowed(rule.origin))) {
+      previewKey = '';
+      note = '';
+      error = 'Site access changed. Enable the site and preview again.';
+      return;
+    }
     await saveCustomRule({ ...rule });
     rows = await loadCustomRules();
     note = 'Local-only connector saved.';
@@ -188,8 +199,11 @@ async function save() {
   }
 }
 async function remove(origin: string) {
+  if (busy || !ready) return;
   busy = true;
   error = '';
+  note = '';
+  previewKey = '';
   try {
     await removeCustomRule(origin);
     rows = await loadCustomRules();
@@ -215,22 +229,22 @@ async function remove(origin: string) {
       type="url"
       bind:value={url}
       placeholder="https://example.com"
-      disabled={busy}
+      disabled={busy || !ready}
     /></label
   >
   <label class="field"
     >Page path prefix <input
       bind:value={prefix}
       placeholder="/watch"
-      disabled={busy}
+      disabled={busy || !ready}
       maxlength="500"
     /></label
   >
   <label class="field"
-    >Title CSS selector <input bind:value={title} disabled={busy} maxlength="300" /></label
+    >Title CSS selector <input bind:value={title} disabled={busy || !ready} maxlength="300" /></label
   >
   <label class="field"
-    >Media type <select bind:value={kind} disabled={busy}
+    >Media type <select bind:value={kind} disabled={busy || !ready}
       ><option value="movie">Video</option><option value="manga">Manga chapter</option><option
         value="novel">Novel chapter</option
       ><option value="podcast">Podcast episode</option><option value="audiobook"
@@ -241,14 +255,14 @@ async function remove(origin: string) {
   {#if kind === 'manga' || kind === 'novel'}<label class="field"
       >Chapter number CSS selector <input
         bind:value={chapter}
-        disabled={busy}
+        disabled={busy || !ready}
         maxlength="300"
       /></label
     >{/if}
   <label class="field"
     >Video, audio or reading-content CSS selector <input
       bind:value={player}
-      disabled={busy}
+      disabled={busy || !ready}
       maxlength="300"
     /></label
   >
@@ -263,9 +277,9 @@ async function remove(origin: string) {
       document text is collected.
     </p>{/if}
   <div class="split">
-    <button disabled={busy} onclick={preview}>Preview on open tab</button><button
+    <button disabled={busy || !ready} onclick={preview}>Preview on open tab</button><button
       class="primary"
-      disabled={busy || previewKey !== fingerprint}
+      disabled={busy || !ready || previewKey !== fingerprint}
       onclick={save}>Save custom connector</button
     >
   </div>
@@ -274,8 +288,8 @@ async function remove(origin: string) {
   {#each rows as item (item.origin)}
     <p>{item.origin}{item.path} · {item.titleSelector} · {item.playerSelector}</p>
     <div class="split">
-      <button disabled={busy} onclick={() => edit(item)}>Edit connector</button><button
-        disabled={busy}
+      <button disabled={busy || !ready} onclick={() => edit(item)}>Edit connector</button><button
+        disabled={busy || !ready}
         onclick={() => remove(item.origin)}>Remove connector</button
       >
     </div>

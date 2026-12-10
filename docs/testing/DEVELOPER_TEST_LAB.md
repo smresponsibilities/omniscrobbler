@@ -186,3 +186,7 @@ Appearance, digest and AI settings now fail closed on initial read failure, guar
 ### P1 popup mutation coordination
 
 The popup now serializes capture mutations and site changes against manual sync, disables corresponding controls while pending, reports rejected operations, and refreshes the registered site state after a partially failed toggle. It no longer closes after a failed permission handoff tab creation. Pending delivery controls remain visible even when the history page is empty. SSR regressions verify the first-run gate and disabled controls; actual active-tab interaction coverage is still required. This does not certify cross-context atomicity or the separate confirmation component.
+
+### P1 custom site and permission lifecycle
+
+A rejected permission lookup must not be treated as revocation: reconciliation now propagates the failure without removing tracking intent, while the capture gate still fails closed. A simulated browser-API rejection regression verifies both behaviors and successful recovery. Sites now ignore stale refresh completions, disable mutations when access cannot be verified, keep the busy guard through refresh, and restore the checkbox to committed state before asynchronous permission prompts. The custom connector wizard requires a successful initial load and rechecks tracking permission before persisting a previously previewed rule. Native permission prompts and cross-context races remain separate acceptance gates.
