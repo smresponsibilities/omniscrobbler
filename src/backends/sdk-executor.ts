@@ -217,7 +217,7 @@ export async function executeDestination(
     const failure: DestinationFailure =
       cause instanceof Rejected
         ? cause.failure
-        : (http?.authFailed || http?.status === 401)
+        : http?.authFailed || http?.status === 401
           ? { kind: 'authentication' }
           : http && http.status >= 400 && http.status < 500 && http.status !== 408
             ? { kind: 'invalid-payload' }
