@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearGames, compareGames, loadGames, parsePlaynite, replaceGames } from './playnite-import';
+import {
+  clearGames,
+  compareGames,
+  loadGames,
+  parsePlaynite,
+  replaceGames,
+} from './playnite-import';
 
 const { store, beforeSet } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
