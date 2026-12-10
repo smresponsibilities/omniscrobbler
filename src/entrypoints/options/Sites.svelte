@@ -249,7 +249,11 @@ onMount(() => {
         Granting access lets this site be tracked immediately, without reloading the page.
       </p>
     </div>
-    <button class="primary" disabled={!accessReady || busy !== null || grantWorking} onclick={allowGrant}>{grantLabel}</button>
+    <button
+      class="primary"
+      disabled={!accessReady || busy !== null || grantWorking}
+      onclick={allowGrant}>{grantLabel}</button
+    >
     {#if grantError}
       <p class="alert danger" role="alert">{grantError}</p>
     {/if}
@@ -279,10 +283,17 @@ onMount(() => {
         {#each recovery.slice(0, PAGE_SIZE) as origin (origin)}
           <li>
             <span class="pattern" title={origin}>{displayHost(origin)}</span>
-            <button disabled={!accessReady || busy !== null || grantWorking} onclick={() => restoreAccess(origin)}>
+            <button
+              disabled={!accessReady || busy !== null || grantWorking}
+              onclick={() => restoreAccess(origin)}
+            >
               Restore access
             </button>
-            <button class="ghost" disabled={!accessReady || busy !== null || grantWorking} onclick={() => revoke(origin)}>
+            <button
+              class="ghost"
+              disabled={!accessReady || busy !== null || grantWorking}
+              onclick={() => revoke(origin)}
+            >
               Forget
             </button>
           </li>
@@ -325,7 +336,11 @@ onMount(() => {
                 ? `last activity ${formatRelativeTime(site.lastRead)}`
                 : 'No activity yet'}
             </span>
-            <button class="danger" disabled={!accessReady || busy !== null || grantWorking} onclick={() => revoke(site.pattern)}>
+            <button
+              class="danger"
+              disabled={!accessReady || busy !== null || grantWorking}
+              onclick={() => revoke(site.pattern)}
+            >
               Revoke
             </button>
           </li>
@@ -421,7 +436,11 @@ onMount(() => {
         </button>
         <button
           class="ghost small"
-          disabled={loading || !accessReady || grantWorking || busy !== null || enabledCount === group.sites.length}
+          disabled={loading ||
+            !accessReady ||
+            grantWorking ||
+            busy !== null ||
+            enabledCount === group.sites.length}
           onclick={() =>
             enableCategory(
               group.id,

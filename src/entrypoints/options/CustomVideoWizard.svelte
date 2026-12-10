@@ -241,7 +241,11 @@ async function remove(origin: string) {
     /></label
   >
   <label class="field"
-    >Title CSS selector <input bind:value={title} disabled={busy || !ready} maxlength="300" /></label
+    >Title CSS selector <input
+      bind:value={title}
+      disabled={busy || !ready}
+      maxlength="300"
+    /></label
   >
   <label class="field"
     >Media type <select bind:value={kind} disabled={busy || !ready}
