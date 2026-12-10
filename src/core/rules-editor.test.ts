@@ -14,6 +14,7 @@ import {
   parseRule,
   previewRules,
   saveRule,
+  setRuleEnabled,
   deleteRule,
   moveRule,
   effectiveRules,
@@ -57,6 +58,30 @@ describe('user rule persistence', () => {
     expect(await userRules()).toHaveLength(0);
     expect(writes).not.toHaveBeenCalled();
     writes.mockRestore();
+  });
+
+  it('does not recreate a rule deleted by another editor', async () => {
+    await saveRule(VALID);
+    await deleteRule(VALID.name);
+    await expect(setRuleEnabled(VALID.name, false)).rejects.toThrow('Rule no longer exists');
+    expect(await userRules()).toEqual([]);
+  });
+
+  it('changes only enabled state without overwriting a concurrent rule edit', async () => {
+    await saveRule(VALID);
+    await saveRule({ ...VALID, replacement: 'updated' });
+    await setRuleEnabled(VALID.name, false);
+    expect(await userRules()).toMatchObject([{ replacement: 'updated', enabled: false }]);
+  });
+
+  it('rejects a new rule beyond the readable limit without dropping existing rules', async () => {
+    for (let i = 0; i < 100; i++) {
+      await saveRule({ ...VALID, name: 'rule-' + i });
+    }
+    await expect(saveRule({ ...VALID, name: 'overflow' })).rejects.toThrow('At most 100');
+    expect(await userRules()).toHaveLength(100);
+    await saveRule({ ...VALID, name: 'rule-99', replacement: 'edited' });
+    expect((await userRules()).at(-1)?.replacement).toBe('edited');
   });
 
   it('saves valid rules and preserves order across moves', async () => {

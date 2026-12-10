@@ -131,11 +131,23 @@ export async function saveRule(input: RuleInput): Promise<ParseResult> {
   if (!rule) return parsed;
   await editRules((rules) => {
     const existing = rules.findIndex((entry) => entry.name === rule.name);
-    if (existing === -1) rules.push(rule);
-    else rules[existing] = rule;
+    if (existing === -1) {
+      if (rules.length >= 100) throw new Error('At most 100 cleanup rules.');
+      rules.push(rule);
+    } else rules[existing] = rule;
     return rules;
   });
   return parsed;
+}
+
+/** Change the current stored rule, not a stale copy from an options page. */
+export async function setRuleEnabled(name: string, enabled: boolean): Promise<void> {
+  await editRules((rules) => {
+    const rule = rules.find((entry) => entry.name === name);
+    if (!rule) throw new Error('Rule no longer exists.');
+    rule.enabled = enabled;
+    return rules;
+  });
 }
 
 export async function deleteRule(name: string): Promise<void> {

@@ -5,6 +5,7 @@ import {
   moveRule,
   previewRules,
   saveRule,
+  setRuleEnabled,
   userRules,
   type RuleInput,
 } from '../../core/rules-editor';
@@ -23,6 +24,8 @@ let draft = $state<RuleInput>({ name: '', source: '', replacement: '' });
 let draftError = $state<string | undefined>();
 let sample = $state('Anime Z - Episode 12 [1080p] - Watch Online');
 let saved = $state('');
+let rulesReady = $state(false);
+let rulesBusy = $state(false);
 
 // Blocklist (CS-071): one entry per line, matched as a case-insensitive substring of the page
 // title, or as a host / match pattern for the site.
@@ -44,40 +47,66 @@ $effect(() => {
 });
 
 async function refresh() {
-  rules = await userRules();
+  try {
+    rules = await userRules();
+    rulesReady = true;
+  } catch {
+    rulesReady = false;
+    draftError = 'Could not load cleanup rules. Reload this page before editing.';
+  }
+}
+
+async function ruleAction(action: () => Promise<string | undefined>) {
+  if (!rulesReady || rulesBusy) return;
+  rulesBusy = true;
+  saved = '';
+  draftError = undefined;
+  try {
+    const message = await action();
+    await refresh();
+    if (rulesReady) saved = message ?? '';
+  } catch {
+    draftError = 'Could not finish updating cleanup rules. Check the saved list before retrying.';
+    await refresh();
+  } finally {
+    rulesBusy = false;
+  }
 }
 
 async function add() {
-  saved = '';
-  const result = await saveRule(draft);
-  if (result.error) {
-    draftError = result.error; // invalid regexes cannot be saved
-    return;
-  }
-  draftError = undefined;
-  saved = `Saved “${draft.name}”. It applies to the next scrobble, no reload needed.`;
-  draft = { name: '', source: '', replacement: '' };
-  await refresh();
+  const input = { ...draft };
+  await ruleAction(async () => {
+    const result = await saveRule(input);
+    if (result.error) {
+      draftError = result.error;
+      return;
+    }
+    draft = { name: '', source: '', replacement: '' };
+    return `Saved “${input.name}”. It applies to the next scrobble, no reload needed.`;
+  });
 }
 
 async function toggle(rule: CleanRule) {
-  await saveRule({
-    name: rule.name,
-    source: rule.pattern.source,
-    flags: rule.pattern.flags,
-    replacement: rule.replacement,
-    enabled: !rule.enabled,
+  const name = rule.name;
+  const enabled = !rule.enabled;
+  await ruleAction(async () => {
+    await setRuleEnabled(name, enabled);
+    return 'Updated cleanup rule.';
   });
-  await refresh();
 }
 
 async function remove(name: string) {
-  await deleteRule(name);
-  await refresh();
+  await ruleAction(async () => {
+    await deleteRule(name);
+    return 'Deleted cleanup rule.';
+  });
 }
 
-function move(name: string, direction: number) {
-  void moveRule(name, direction).then(refresh);
+async function move(name: string, direction: number) {
+  await ruleAction(async () => {
+    await moveRule(name, direction);
+    return 'Updated cleanup rule order.';
+  });
 }
 
 async function loadBlocklist() {
@@ -193,7 +222,11 @@ onMount(() => {
               type="checkbox"
               checked={rule.enabled}
               aria-label="Enable {rule.name}"
-              onchange={() => toggle(rule)}
+              disabled={!rulesReady || rulesBusy}
+              onchange={(event) => {
+                event.currentTarget.checked = rule.enabled;
+                void toggle(rule);
+              }}
             />
             <span class="name">{rule.name}</span>
           </label>
@@ -204,7 +237,7 @@ onMount(() => {
               class="ghost"
               title="Move up"
               aria-label="Move {rule.name} up"
-              disabled={index === 0}
+              disabled={!rulesReady || rulesBusy || index === 0}
               onclick={() => move(rule.name, -1)}
             >
               ↑
@@ -213,12 +246,17 @@ onMount(() => {
               class="ghost"
               title="Move down"
               aria-label="Move {rule.name} down"
-              disabled={index === rules.length - 1}
+              disabled={!rulesReady || rulesBusy || index === rules.length - 1}
               onclick={() => move(rule.name, 1)}
             >
               ↓
             </button>
-            <button class="ghost" aria-label="Delete {rule.name}" onclick={() => remove(rule.name)}>
+            <button
+              class="ghost"
+              aria-label="Delete {rule.name}"
+              disabled={!rulesReady || rulesBusy}
+              onclick={() => remove(rule.name)}
+            >
               ✕
             </button>
           </span>
@@ -231,25 +269,44 @@ onMount(() => {
   <div class="form">
     <label class="field">
       Name
-      <input type="text" placeholder="My rule" bind:value={draft.name} />
+      <input
+        type="text"
+        placeholder="My rule"
+        bind:value={draft.name}
+        disabled={!rulesReady || rulesBusy}
+      />
     </label>
     <label class="field">
       Pattern (regular expression)
-      <input type="text" placeholder="\\s*-\\s*now streaming$" bind:value={draft.source} />
+      <input
+        type="text"
+        placeholder="\\s*-\\s*now streaming$"
+        bind:value={draft.source}
+        disabled={!rulesReady || rulesBusy}
+      />
     </label>
     <label class="field">
       Replace with
-      <input type="text" placeholder="(usually empty)" bind:value={draft.replacement} />
+      <input
+        type="text"
+        placeholder="(usually empty)"
+        bind:value={draft.replacement}
+        disabled={!rulesReady || rulesBusy}
+      />
     </label>
     <label class="field flags">
       Flags
-      <input type="text" placeholder="i" bind:value={draft.flags} />
+      <input type="text" placeholder="i" bind:value={draft.flags} disabled={!rulesReady || rulesBusy} />
     </label>
   </div>
   {#if draftError}
     <p class="alert danger" role="alert">{draftError}</p>
   {/if}
-  <button class="primary" disabled={!draft.name || !draft.source} onclick={add}>Save rule</button>
+  <button
+    class="primary"
+    disabled={!rulesReady || rulesBusy || !draft.name || !draft.source}
+    onclick={add}>Save rule</button
+  >
   {#if saved}
     <p class="alert" role="status">{saved}</p>
   {/if}

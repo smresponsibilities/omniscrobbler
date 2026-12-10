@@ -463,6 +463,51 @@ async function runUi(app, verifyServedBuild) {
       await page.getByText('Cleanup rules', { exact: true }).click();
       assert.equal(await page.getByRole('button', { name: 'Delete CI invalid rule' }).count(), 0);
     });
+    await check('cleanup-rule-lifecycle', async () => {
+      await go(...tabs[7]);
+      await page.reload();
+      const panel = page.locator('details').filter({
+        has: page.getByRole('heading', { name: 'Cleanup rules', exact: true }),
+      });
+      await panel.locator('summary').first().click();
+      const name = panel.getByPlaceholder('My rule');
+      const pattern = panel.getByLabel('Pattern (regular expression)');
+      const replacement = panel.getByLabel('Replace with');
+      const save = panel.getByRole('button', { name: 'Save rule', exact: true });
+      const status = panel.getByRole('status');
+      async function submit(label, source, value) {
+        await name.fill(label);
+        await pattern.fill(source);
+        await replacement.fill(value);
+        await save.click();
+        await status.waitFor();
+      }
+      const stored = () =>
+        page.evaluate(async () => (await chrome.storage.local.get('settings')).settings.cleanupRules);
+      await submit('CI first', 'alpha', 'beta');
+      await submit('CI second', 'beta', 'gamma');
+      assert(await panel.getByRole('button', { name: 'Move CI first up' }).isDisabled());
+      assert(await panel.getByRole('button', { name: 'Move CI second down' }).isDisabled());
+      await panel.getByRole('button', { name: 'Move CI second up' }).click();
+      await status.filter({ hasText: 'order' }).waitFor();
+      assert.deepEqual((await stored()).map((rule) => rule.name), ['CI second', 'CI first']);
+      await submit('CI first', 'alpha', 'delta');
+      await panel.getByRole('checkbox', { name: 'Enable CI first' }).click();
+      await status.filter({ hasText: 'Updated cleanup rule.' }).waitFor();
+      assert.equal(await panel.getByRole('checkbox', { name: 'Enable CI first' }).isChecked(), false);
+      assert.equal((await stored())[1].replacement, 'delta');
+      assert.equal((await stored())[1].enabled, false);
+      await page.reload();
+      await panel.locator('summary').first().click();
+      await panel.getByRole('button', { name: 'Delete CI first' }).waitFor();
+      assert.equal(await panel.getByRole('checkbox', { name: 'Enable CI first' }).isChecked(), false);
+      await screen('cleanup-rules-populated', true);
+      await panel.getByRole('button', { name: 'Delete CI second' }).click();
+      await panel.getByRole('button', { name: 'Delete CI second' }).waitFor({ state: 'detached' });
+      await panel.getByRole('button', { name: 'Delete CI first' }).click();
+      await panel.getByText('No custom rules yet.', { exact: false }).waitFor();
+      assert.deepEqual(await stored(), []);
+    });
     await check('blocklist-save-failure-recovery', async () => {
       await go(...tabs[7]);
       const panel = page.locator('details').filter({
