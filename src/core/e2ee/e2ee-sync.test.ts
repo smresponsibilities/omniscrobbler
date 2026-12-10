@@ -276,9 +276,9 @@ describe('conditional synchronization rejects unsafe entity tags', () => {
     async (tag) => {
       const a = api();
       const envelope = await a.encrypt(passphrase, secret, 1);
-      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
-        new Response(JSON.stringify(envelope), { headers: { ETag: tag } }),
-      );
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValue(new Response(JSON.stringify(envelope), { headers: { ETag: tag } }));
       const transport = a.createTransport({
         kind: 'webdav',
         endpoint: 'https://fixture.invalid/sync',

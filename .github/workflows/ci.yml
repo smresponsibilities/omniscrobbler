@@ -42,7 +42,7 @@ jobs:
             pnpm exec vitest run --sequence.shuffle --sequence.seed="$seed" src/core/queue-reliability.test.ts src/core/e2ee/e2ee-sync.test.ts src/core/e2ee/history-sync.test.ts src/core/e2ee/http-transport.test.ts src/core/sync/reconcile-scheduler.test.ts src/backends/destination-conformance.test.ts src/core/music-delivery-boundary.test.ts
           done
       - run: pnpm test:lab
-      - run: node --test scripts/live-provider-readiness.test.mjs scripts/trakt-pkce-contract.test.mjs
+      - run: node --test scripts/live-provider-readiness.test.mjs scripts/trakt-pkce-contract.test.mjs scripts/live-anilist-delivery.test.mjs
       - name: Verify reviewed UI control inventory
         run: |
           node --test scripts/ui-control-gate.test.mjs

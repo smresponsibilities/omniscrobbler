@@ -41,3 +41,7 @@ For optional exact account binding, configure the environment secrets CI_TRAKT_E
 ListenBrainz read-only token validation is available using CI_LISTENBRAINZ_TOKEN and optional CI_LISTENBRAINZ_EXPECTED_USERNAME; see https://listenbrainz.readthedocs.io/en/latest/users/api/core.html. No listen is submitted.
 
 Release requires current, unexpired CI artifacts and signed GitHub-hosted release attestations bound to the exact tag and source digest. Failed provenance is a release blocker. No store upload has been attempted.
+
+## Dedicated AniList write acceptance (explicit opt-in only)
+
+Create a separately protected environment `live-provider-write-test` with reviewer approval, dedicated account access token, expected numeric user ID and an existing test anime ID (CI_ANILIST_ACCESS_TOKEN, CI_ANILIST_EXPECTED_USER_ID, CI_ANILIST_TEST_MEDIA_ID). Select an entry in CURRENT status at least two episodes short of its total. Dispatch Live AniList delivery and restore on master only with the explicit approval choice. The canary increments progress once, verifies the receipt and readback, then restores the old progress and verifies again. Do not use a personal account; provider activity or timestamps may persist even after progress restoration. Do not edit the test entry concurrently. If manual reconciliation is reported, check the dedicated account manually; never automatically rerun. No credentials are required for routine fixture tests. This is direct API verification, not proof of extension delivery.
