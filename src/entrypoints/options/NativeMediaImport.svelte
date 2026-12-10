@@ -78,9 +78,9 @@ async function clear() {
 <details class="card">
   <summary>Native media observations · platform pilot</summary>
   <p class="muted">
-    Import an explicitly recorded GSMTC, MPRIS or macOS Music JSONL file. Snapshots are separate from completed
-    listens and never delivered to a provider. No native messaging or automatic filesystem access.
-    Browser-player snapshots are excluded.
+    Import an explicitly recorded GSMTC, MPRIS or macOS Music JSONL file. Snapshots are separate
+    from completed listens and never delivered to a provider. No native messaging or automatic
+    filesystem access. Browser-player snapshots are excluded.
   </p>
   <label class="field"
     >Native media JSONL file <input

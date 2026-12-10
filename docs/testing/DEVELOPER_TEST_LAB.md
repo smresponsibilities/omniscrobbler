@@ -226,3 +226,7 @@ Added an OS-native WinRT SMTC publisher fixture, production GSMTC recorder execu
 ### P1 native platform extension
 
 Added the opt-in macOS Music-only recorder and strict import source contract, with hosted JXA compilation and Python observation tests. Extended the Windows native fixture to verify a real GSMTC disappearance and same-app recovery. Real macOS Automation approval/playback and physical Windows player reconnect are not claimed by these fixtures.
+
+### P1 behavioral expansion and Firefox parity
+
+Added Chromium journeys for site policy validation and persistence, custom wizard preview gating, chapter watch lifecycle, digest off persistence, PDF bookmark validation/edit/delete, Playnite snapshot replacement, music import deduplication, retention preview invalidation and webhook form validation/cancel. Ten previously unmapped components now reference an actual acceptance journey, but remain partial. Firefox now exercises navigation, site search, PDF bookmark editing and native Music-format import/deduplication in addition to the existing 34 screen audits. No browser permission approval or real provider credentials are simulated as certification. Remaining conditional account forms and populated-state controls are not fully exercised.

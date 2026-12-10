@@ -6,6 +6,7 @@ from pathlib import Path
 
 from selenium import webdriver
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.support.ui import Select, WebDriverWait
@@ -122,6 +123,101 @@ def set_theme(theme):
     wait.until(lambda d: "Saved. Appearance" in d.find_element(By.TAG_NAME, "body").text)
 
 
+def field(label):
+    return wait.until(lambda d: next((e for e in d.find_elements(
+        By.XPATH, "//label[normalize-space(text())=" + json.dumps(label) + "]//input | //label[normalize-space(text())=" + json.dumps(label) + "]//select")
+        if e.is_displayed() and e.is_enabled()), False))
+
+
+def click_text(text, tag="button"):
+    wait.until(lambda d: next((e for e in d.find_elements(By.TAG_NAME, tag)
+                              if e.is_displayed() and e.is_enabled()
+                              and e.get_property("textContent").strip() == text), False)).click()
+
+
+def contains_text(text):
+    wait.until(lambda d: text in d.find_element(By.TAG_NAME, "body").text)
+
+
+def fill(label, value):
+    element = field(label)
+    element.clear()
+    element.send_keys(value)
+
+
+def firefox_navigation():
+    go(*TABS[0])
+    skip = driver.find_element(By.CSS_SELECTOR, ".skip")
+    driver.execute_script("arguments[0].focus()", skip)
+    skip.send_keys(Keys.ENTER)
+    assert driver.execute_script("return document.activeElement.id") == "settings-content"
+    for tab, label, title in TABS:
+        click_text(label, "a")
+        heading(title)
+        assert driver.current_url.endswith("#" + tab)
+    driver.refresh()
+    heading(TABS[-1][2])
+    return screen("firefox-navigation")
+
+
+def firefox_site_search():
+    go(*TABS[0])
+    element = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[aria-label="Filter preloaded sites"]'))
+    element.send_keys("zzzz-no-fixture-match")
+    contains_text("No preloaded sites match that filter.")
+    element.clear()
+    element.send_keys("MangaDex")
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[aria-label="MangaDex"]'))
+    return screen("firefox-site-search")
+
+
+def firefox_bookmark():
+    go(*TABS[4])
+    click_text("PDF page bookmarks · manual", "summary")
+    fill("PDF title", "Firefox PDF fixture")
+    fill("Current page", "3")
+    fill("Total pages", "10")
+    click_text("Save page bookmark")
+    contains_text("Manual page bookmark saved.")
+    driver.refresh()
+    click_text("PDF page bookmarks · manual", "summary")
+    contains_text("Page 3 / 10")
+    click_text("Edit page")
+    fill("Current page", "4")
+    click_text("Save page bookmark")
+    contains_text("Page 4 / 10")
+    click_text("Remove bookmark")
+    wait.until(lambda d: d.switch_to.alert).dismiss()
+    contains_text("Firefox PDF fixture")
+    click_text("Remove bookmark")
+    wait.until(lambda d: d.switch_to.alert).accept()
+    contains_text("Bookmark removed.")
+    return screen("firefox-pdf-bookmark")
+
+
+def firefox_native_import():
+    go(*TABS[4])
+    click_text("Native media observations · platform pilot", "summary")
+    file = out / "firefox-native-fixture.jsonl"
+    file.write_text(json.dumps(dict(version=1, source="music-applescript", app="com.apple.Music",
+        title="Firefox fixture", artist="Fixture", position=5, duration=100,
+        playing=True, at=1700000000000)), encoding="utf-8")
+    field("Native media JSONL file").send_keys(str(file.resolve()))
+    contains_text("1 new of 1 observations")
+    click_text("Import native observations")
+    contains_text("1 observations imported.")
+    driver.refresh()
+    click_text("Native media observations · platform pilot", "summary")
+    field("Native media JSONL file").send_keys(str(file.resolve()))
+    contains_text("0 new of 1 observations")
+    button = driver.find_element(By.XPATH, "//button[normalize-space()='Import native observations']")
+    assert not button.is_enabled()
+    click_text("Clear native observations…")
+    wait.until(lambda d: d.switch_to.alert).accept()
+    contains_text("0 native observations")
+    return screen("firefox-native-import")
+
+
 def visit(tab, label, title, name):
     go(tab, label, title)
     return screen(name)
@@ -174,6 +270,14 @@ try:
             heading("Start tracking")
             return screen(theme + "-popup")
         check(theme + "-popup", popup)
+    driver.set_window_size(1280, 900)
+    for name, action in (
+        ("firefox-navigation", firefox_navigation),
+        ("firefox-site-search", firefox_site_search),
+        ("firefox-pdf-bookmark", firefox_bookmark),
+        ("firefox-native-import", firefox_native_import),
+    ):
+        check(name, action)
 except Exception as error:
     results.append({"name": "startup-or-harness", "status": "FAIL", "error": str(error)})
     try:
@@ -190,4 +294,4 @@ except Exception as error:
 finally:
     (out / "ui-results.json").write_text(json.dumps(results, indent=2))
     driver.quit()
-assert len(results) == 34 and all(row["status"] == "PASS" for row in results), "Firefox UI failures; inspect evidence"
+assert len(results) == 38 and all(row["status"] == "PASS" for row in results), "Firefox UI failures; inspect evidence"

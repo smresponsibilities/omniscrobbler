@@ -4,7 +4,7 @@
   "components": {
     "src/entrypoints/options/Accounts.svelte": {
       "source": "9061b7a89fe35d6fa6d7a9e177b49ae0458b82e5",
-      "journeys": [],
+      "journeys": ["account-form-cancel"],
       "status": "partial"
     },
     "src/entrypoints/options/Ai.svelte": {
@@ -39,17 +39,17 @@
     },
     "src/entrypoints/options/ChapterWatches.svelte": {
       "source": "b58efa7ec5d008d58c934ef0979f7ae3a1f2a01f",
-      "journeys": [],
+      "journeys": ["chapter-watch-lifecycle"],
       "status": "partial"
     },
     "src/entrypoints/options/CustomVideoWizard.svelte": {
       "source": "50386c8858757efa9f68794b132b64e36078550b",
-      "journeys": [],
+      "journeys": ["custom-wizard-preview-guard"],
       "status": "partial"
     },
     "src/entrypoints/options/DigestPreferences.svelte": {
       "source": "bc3fec6a44129fccb8e24c5c31b7ba79bd57229b",
-      "journeys": [],
+      "journeys": ["digest-off-persistence"],
       "status": "partial"
     },
     "src/entrypoints/options/EncryptedHistory.svelte": {
@@ -64,7 +64,7 @@
     },
     "src/entrypoints/options/GameImport.svelte": {
       "source": "c4d76c4fc0f12a8450bbc10f9aae78b58d6380ea",
-      "journeys": [],
+      "journeys": ["playnite-replace-and-clear"],
       "status": "partial"
     },
     "src/entrypoints/options/GameSessions.svelte": {
@@ -88,7 +88,7 @@
     },
     "src/entrypoints/options/ImportRetention.svelte": {
       "source": "9284e2ce9dcda686daf59974fc82b88ba6edebe2",
-      "journeys": [],
+      "journeys": ["retention-empty-preview"],
       "status": "partial"
     },
     "src/entrypoints/options/Journal.svelte": {
@@ -157,11 +157,11 @@
     },
     "src/entrypoints/options/MusicImport.svelte": {
       "source": "3a803ac6e489384729d226adb58b691dc3792cc2",
-      "journeys": [],
+      "journeys": ["music-import-dedup-clear"],
       "status": "partial"
     },
     "src/entrypoints/options/NativeMediaImport.svelte": {
-      "source": "ccb2e39a8a0676fac0d80f43b63868e751a9e8ce",
+      "source": "3f65b45edc282a2bd785ac9f5d28c92e51dbf9a9",
       "journeys": ["native-import-invalid-and-valid-recovery"],
       "status": "partial"
     },
@@ -177,7 +177,7 @@
     },
     "src/entrypoints/options/PdfBookmarks.svelte": {
       "source": "dbc37f994bd179aee2376a9bc77e6cc696fef210",
-      "journeys": [],
+      "journeys": ["pdf-bookmark-lifecycle"],
       "status": "partial"
     },
     "src/entrypoints/options/PdfObservations.svelte": {
@@ -217,7 +217,7 @@
     },
     "src/entrypoints/options/SitePolicies.svelte": {
       "source": "307d9a476ce749196dddcf6a6325d1dcb3e83ed7",
-      "journeys": [],
+      "journeys": ["site-policy-lifecycle"],
       "status": "partial"
     },
     "src/entrypoints/options/Sites.svelte": {
@@ -242,7 +242,7 @@
     },
     "src/entrypoints/options/WebhookConnect.svelte": {
       "source": "367fd3681e57cb2f2ea7de208f3430f0dcb3711d",
-      "journeys": [],
+      "journeys": ["account-form-cancel"],
       "status": "partial"
     },
     "src/entrypoints/options/WorkResume.svelte": {

@@ -667,7 +667,7 @@ async function runUi(app, verifyServedBuild) {
     await check('ai-endpoint-key-isolation', async () => {
       await go(...tabs[7]);
       const panel = page.locator('details').filter({
-        has: page.getByRole('heading', { name: 'AI tie-breaker', exact: true }),
+        has: page.locator('summary').filter({ hasText: /^AI tie-breaker$/ }),
       });
       await panel.locator('summary').click();
       const endpoint = panel.getByLabel('Endpoint (OpenAI-compatible)', { exact: true });
@@ -819,6 +819,199 @@ async function runUi(app, verifyServedBuild) {
       page.once('dialog', (dialog) => void dialog.accept());
       await panel.getByRole('button', { name: 'Clear native observations…' }).click();
       await panel.getByText('0 native observations', { exact: true }).waitFor();
+    });
+    async function disclosure(title) {
+      const summary = page.locator('summary').filter({ hasText: title });
+      await summary.waitFor();
+      const panel = summary.locator('..');
+      if (!(await panel.evaluate((element) => element.open))) await summary.click();
+      return panel;
+    }
+    await check('site-policy-lifecycle', async () => {
+      await go(...tabs[0]);
+      const panel = await disclosure(/^Site-specific tracking and routing$/);
+      await panel.getByLabel('Site URL', { exact: true }).fill('https://policy.invalid');
+      await panel.getByLabel('Automatic destinations').selectOption('selected');
+      await panel.getByRole('button', { name: 'Save site policy' }).click();
+      await panel.getByRole('alert').waitFor();
+      await panel.getByLabel('Automatic destinations').selectOption('local');
+      await panel.getByRole('button', { name: 'Save site policy' }).click();
+      await panel.getByRole('status').waitFor();
+      await page.reload();
+      const reopened = await disclosure(/^Site-specific tracking and routing$/);
+      await reopened.getByText('https://policy.invalid · Local only', { exact: true }).waitFor();
+      await reopened.getByRole('button', { name: 'Edit policy' }).click();
+      assert.equal(await reopened.getByLabel('Automatic destinations').inputValue(), 'local');
+      await reopened.getByRole('button', { name: 'Remove policy' }).click();
+      await reopened.getByText('Site now inherits global settings.').waitFor();
+      await screen('site-policy-removed', true);
+    });
+    await check('custom-wizard-preview-guard', async () => {
+      await go(...tabs[0]);
+      const panel = await disclosure(/^Custom video \/ reader connector wizard$/);
+      await panel.getByLabel('Site origin').fill('https://ungranted.invalid');
+      await panel.getByLabel('Media type').selectOption('manga');
+      await panel.getByLabel('Chapter number CSS selector').waitFor();
+      await panel.getByLabel('Title CSS selector').fill('h1');
+      await panel.getByLabel('Video, audio or reading-content CSS selector').fill('article');
+      await panel.getByRole('button', { name: 'Preview on open tab' }).click();
+      await panel.getByRole('alert').waitFor();
+      assert(await panel.getByRole('button', { name: 'Save custom connector' }).isDisabled());
+      await panel.getByLabel('Media type').selectOption('pdf');
+      await panel.getByText(/PDF.js-style/).waitFor();
+      assert(await panel.getByRole('button', { name: 'Save custom connector' }).isDisabled());
+      await screen('custom-wizard-ungranted', true);
+    });
+    await check('chapter-watch-lifecycle', async () => {
+      await go(...tabs[2]);
+      const panel = await disclosure(/^MangaDex chapter watches$/);
+      await panel.getByLabel('MangaDex title URL').fill('https://example.invalid/title/fake');
+      await panel.getByLabel('Local title label').fill('CI watch');
+      await panel.getByRole('button', { name: 'Watch chapters' }).click();
+      await panel.getByText('Use a MangaDex title URL, language code and local label.').waitFor();
+      await panel
+        .getByLabel('MangaDex title URL')
+        .fill('https://mangadex.org/title/12345678-1234-1234-1234-123456789abc');
+      await panel.getByRole('button', { name: 'Watch chapters' }).click();
+      await panel.getByText('CI watch · en', { exact: true }).waitFor();
+      await page.reload();
+      const reopened = await disclosure(/^MangaDex chapter watches$/);
+      await reopened.getByText('CI watch · en', { exact: true }).waitFor();
+      await reopened.getByRole('button', { name: 'Stop watching' }).click();
+      await reopened.getByText('CI watch · en', { exact: true }).waitFor({ state: 'detached' });
+      await screen('chapter-watch-removed', true);
+    });
+    await check('digest-off-persistence', async () => {
+      await go(...tabs[7]);
+      const section = page.locator('section').filter({
+        has: page.getByRole('heading', { name: 'Activity digest', exact: true }),
+      });
+      await section.getByLabel('Frequency').selectOption('off');
+      await section.getByRole('button', { name: 'Save notification schedule' }).click();
+      await section.getByText('Digest preference saved.').waitFor();
+      await page.reload();
+      assert.equal(await section.getByLabel('Frequency').inputValue(), 'off');
+      await screen('digest-off', true);
+    });
+    await check('pdf-bookmark-lifecycle', async () => {
+      await go(...tabs[4]);
+      const panel = await disclosure(/^PDF page bookmarks · manual$/);
+      await panel.getByLabel('PDF title').fill('CI PDF bookmark');
+      await panel.getByLabel('Current page').fill('9');
+      await panel.getByLabel('Total pages').fill('8');
+      await panel.getByRole('button', { name: 'Save page bookmark' }).click();
+      await panel.getByText('Unable to save bookmark. Check the title and page range.').waitFor();
+      await panel.getByLabel('Total pages').fill('12');
+      await panel.getByRole('button', { name: 'Save page bookmark' }).click();
+      await panel.getByText('Manual page bookmark saved.').waitFor();
+      await page.reload();
+      const reopened = await disclosure(/^PDF page bookmarks · manual$/);
+      await reopened.getByText('Edition unspecified · Page 9 / 12').waitFor();
+      await reopened.getByRole('button', { name: 'Edit page' }).click();
+      await reopened.getByLabel('Current page').fill('10');
+      await reopened.getByRole('button', { name: 'Save page bookmark' }).click();
+      await reopened.getByText('Edition unspecified · Page 10 / 12').waitFor();
+      page.once('dialog', (dialog) => void dialog.dismiss());
+      await reopened.getByRole('button', { name: 'Remove bookmark' }).click();
+      await reopened.getByText('CI PDF bookmark', { exact: true }).waitFor();
+      page.once('dialog', (dialog) => void dialog.accept());
+      await reopened.getByRole('button', { name: 'Remove bookmark' }).click();
+      await reopened.getByText('Bookmark removed.').waitFor();
+      await screen('pdf-bookmark-removed', true);
+    });
+    await check('playnite-replace-and-clear', async () => {
+      await go(...tabs[4]);
+      const section = page.locator('section').filter({
+        has: page.getByRole('heading', { name: 'Playnite library snapshot', exact: true }),
+      });
+      const input = section.getByLabel('Playnite snapshot JSON');
+      const file = (seconds) => ({
+        name: 'games.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(
+          JSON.stringify({
+            version: 1,
+            source: 'playnite',
+            games: [
+              {
+                id: '12345678-1234-1234-1234-123456789abc',
+                title: 'CI game',
+                seconds,
+              },
+            ],
+          }),
+        ),
+      });
+      await input.setInputFiles(file(120));
+      page.once('dialog', (dialog) => void dialog.accept());
+      await section.getByRole('button', { name: 'Replace game snapshot' }).click();
+      await section.getByText('Game snapshot replaced.').waitFor();
+      await input.setInputFiles(file(60));
+      await section.getByText(/1 lower counters/).waitFor();
+      page.once('dialog', (dialog) => void dialog.accept());
+      await section.getByRole('button', { name: 'Replace game snapshot' }).click();
+      await section.getByText('CI game · 1 min total', { exact: true }).waitFor();
+      await page.reload();
+      await section.getByText('CI game · 1 min total', { exact: true }).waitFor();
+      page.once('dialog', (dialog) => void dialog.accept());
+      await section.getByRole('button', { name: 'Clear imported games…' }).click();
+      await section.getByText('Game snapshot cleared.').waitFor();
+      await screen('playnite-cleared', true);
+    });
+    await check('music-import-dedup-clear', async () => {
+      await go(...tabs[4]);
+      const section = page.locator('section').filter({
+        has: page.getByRole('heading', { name: 'Imported music history', exact: true }),
+      });
+      const file = {
+        name: 'music.jsonl',
+        mimeType: 'application/x-ndjson',
+        buffer: Buffer.from(
+          JSON.stringify({
+            listened_at: 1700000000,
+            track_metadata: { artist_name: 'CI Artist', track_name: 'CI Music' },
+          }),
+        ),
+      };
+      const input = section.getByLabel('ListenBrainz monthly JSONL');
+      await input.setInputFiles(file);
+      await section.getByRole('button', { name: 'Import listens locally' }).click();
+      await section.getByText('1 imported listens', { exact: true }).waitFor();
+      await page.reload();
+      await input.setInputFiles(file);
+      await section.getByText('1 valid unique · 0 new · 1 repeated · 0 skipped').waitFor();
+      assert(await section.getByRole('button', { name: 'Import listens locally' }).isDisabled());
+      page.once('dialog', (dialog) => void dialog.accept());
+      await section.getByRole('button', { name: 'Clear imported music…' }).click();
+      await section.getByText('1 imported listens', { exact: true }).waitFor({ state: 'detached' });
+      await screen('music-import-cleared', true);
+    });
+    await check('retention-empty-preview', async () => {
+      await go(...tabs[7]);
+      const panel = await disclosure(/^Imported history storage and retention$/);
+      await panel.getByLabel('Imported activity source').selectOption('imports:youtube');
+      await panel.getByLabel('Delete rows before this UTC date').fill('1970-01-01');
+      await panel.getByRole('button', { name: 'Preview deletion' }).click();
+      await panel.getByText(/0 rows eligible for deletion/).waitFor();
+      assert(await panel.getByRole('button', { name: 'Delete previewed rows' }).isDisabled());
+      await panel.getByLabel('Delete rows before this UTC date').fill('1970-01-02');
+      assert.equal(await panel.getByRole('button', { name: 'Delete previewed rows' }).count(), 0);
+      await screen('retention-empty', true);
+    });
+    await check('account-form-cancel', async () => {
+      await go(...tabs[6]);
+      const row = page.locator('li').filter({
+        has: page.getByText('Webhook', { exact: true }),
+      });
+      await row.getByRole('button', { name: 'Connect', exact: true }).click();
+      await row.getByLabel('Webhook URL').fill('https://fixture.invalid/hook');
+      await row.getByLabel('Optional headers (JSON)').fill('{invalid');
+      await row.getByRole('button', { name: 'Save Webhook' }).click();
+      await row.getByText('Invalid JSON in headers.').waitFor();
+      assert.deepEqual(await page.evaluate(() => chrome.storage.local.get('backends:webhook')), {});
+      await row.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await row.getByRole('button', { name: 'Connect', exact: true }).waitFor();
+      await screen('webhook-form-cancelled', true);
     });
     await check('corrupt-backup-preserves-history', async () => {
       await go(...tabs[7]);

@@ -98,7 +98,7 @@ jobs:
       - name: macOS Music recorder contract tests
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
-          python3 tests/browser/native-music-test.py
+          python3 -B tests/browser/native-music-test.py
           osacompile -l JavaScript -o "$RUNNER_TEMP/omni-music-probe.scpt" tools/native-media-music.jxa
       - name: Confirm source and builds unchanged
         if: always()
