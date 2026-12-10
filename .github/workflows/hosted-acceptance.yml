@@ -95,6 +95,11 @@ jobs:
           $env:E2_EVIDENCE_DIR = $evidence
           node tests/browser/e2-chromium.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Installed native import failed.' }
+      - name: macOS Music recorder contract tests
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          python3 tests/browser/native-music-test.py
+          osacompile -l JavaScript -o "$RUNNER_TEMP/omni-music-probe.scpt" tools/native-media-music.jxa
       - name: Confirm source and builds unchanged
         if: always()
         run: |

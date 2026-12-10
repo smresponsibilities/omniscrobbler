@@ -762,7 +762,7 @@ async function runUi(app, verifyServedBuild) {
     await check('native-import-invalid-and-valid-recovery', async () => {
       await go(...tabs[4]);
       const panel = page.locator('details').filter({
-        hasText: 'Native media observations · Windows / Linux pilot',
+        hasText: 'Native media observations · platform pilot',
       });
       await panel.locator('summary').click();
       const input = panel.getByLabel('Native media JSONL file');

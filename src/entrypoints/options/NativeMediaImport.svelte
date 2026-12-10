@@ -76,9 +76,9 @@ async function clear() {
 </script>
 
 <details class="card">
-  <summary>Native media observations · Windows / Linux pilot</summary>
+  <summary>Native media observations · platform pilot</summary>
   <p class="muted">
-    Import an explicitly recorded GSMTC or MPRIS JSONL file. Snapshots are separate from completed
+    Import an explicitly recorded GSMTC, MPRIS or macOS Music JSONL file. Snapshots are separate from completed
     listens and never delivered to a provider. No native messaging or automatic filesystem access.
     Browser-player snapshots are excluded.
   </p>

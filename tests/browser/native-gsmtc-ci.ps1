@@ -60,16 +60,37 @@ try {
     $recorder=Join-Path $root 'tools/native-media-gsmtc.ps1'
     $capture=Start-Process -FilePath "$PSHOME\powershell.exe" -ArgumentList @(
         '-NoProfile','-NonInteractive','-File',('"' + $recorder + '"'),
-        '-App',('"' + $app + '"'),'-Output',('"' + $output + '"'),'-Minutes','1','-AllowCapture'
+        '-App',('"' + $app + '"'),'-Output',('"' + $output + '"'),'-Minutes','2','-AllowCapture'
     ) -RedirectStandardOutput (Join-Path $dir 'recorder.log') -RedirectStandardError (Join-Path $dir 'recorder-error.log') -PassThru
     Start-Sleep -Seconds 12
     Publish-Fixture 'Paused' 15
     Start-Sleep -Seconds 12
     Publish-Fixture 'Playing' 45
-    if (-not $capture.WaitForExit(60000)) { throw 'Recorder exceeded deadline.' }
+    Start-Sleep -Seconds 12
+    $player.Dispose()
+    $player=$null
+    $absent=$false
+    for ($i=0;$i -lt 12;$i++) {
+        if (@(Find-Fixture).Count -eq 0) { $absent=$true; break }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $absent) { throw 'Disposed fixture remained visible in GSMTC.' }
+    $absentAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    Start-Sleep -Seconds 9
+    $player=[Windows.Media.Playback.MediaPlayer]::new()
+    $player.CommandManager.IsEnabled=$false
+    Publish-Fixture 'Playing' 70
+    $recovered=$false
+    for ($i=0;$i -lt 12;$i++) {
+        $matches=@(Find-Fixture)
+        if ($matches.Count -eq 1 -and $matches[0] -ceq $app) { $recovered=$true; break }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $recovered) { throw 'Same GSMTC source did not reappear.' }
+    if (-not $capture.WaitForExit(120000)) { throw 'Recorder exceeded deadline.' }
     if ($capture.ExitCode -ne 0) { throw "Recorder failed: $($capture.ExitCode)" }
     $rows=@(Get-Content -Encoding UTF8 $output | ForEach-Object { $_ | ConvertFrom-Json })
-    if ($rows.Count -lt 6 -or $rows.Count -gt 15) { throw 'Unexpected observation count.' }
+    if ($rows.Count -lt 10 -or $rows.Count -gt 25) { throw 'Unexpected observation count.' }
     $prior=0
     foreach ($row in $rows) {
         $keys=@($row.PSObject.Properties.Name | Sort-Object) -join ','
@@ -85,7 +106,16 @@ try {
         -not @($rows | Where-Object {$_.playing -and $_.position -ge 45}).Count) {
         throw 'Missing playing, pause or seek/resume evidence.'
     }
-    Write-Host "PASS native WinRT publisher / GSMTC recorder: $($rows.Count) observations."
+    if (@($rows | Where-Object {$_.at -ge $absentAt -and $_.at -lt ($absentAt + 8000)}).Count) {
+        throw 'Observation recorded while fixture absent.'
+    }
+    if (-not @($rows | Where-Object {$_.playing -and $_.position -ge 70}).Count) {
+        throw 'Missing post-reconnect observation.'
+    }
+    if (-not (Select-String -Path (Join-Path $dir 'recorder.log') -SimpleMatch 'Selected source recovered; new snapshot recorded.')) {
+        throw 'Missing recorder recovery evidence.'
+    }
+    Write-Host "PASS native WinRT publisher / GSMTC recorder: $($rows.Count) observations and reconnect."
 } finally {
     if ($capture -and -not $capture.HasExited) { $capture.Kill(); $capture.WaitForExit() }
     if ($player) { $player.Dispose() }

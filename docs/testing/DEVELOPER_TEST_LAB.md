@@ -222,3 +222,7 @@ Existing E2-04 already terminates the actual Chromium MV3 worker after a held pr
 ### P1 Windows GSMTC hosted gate
 
 Added an OS-native WinRT SMTC publisher fixture, production GSMTC recorder execution, strict JSONL verification and installed Chromium import using the recorded file. The Windows hosted acceptance job now fails if the runner does not provide an eligible media session or if play/pause/seek evidence is missing. This uses synthetic metadata through actual OS APIs, not a real audio playback or reconnect certification. Native logs, source ID, JSONL and screenshot are uploaded with existing hosted evidence. No Windows execution is claimed until the hosted gate completes.
+
+### P1 native platform extension
+
+Added the opt-in macOS Music-only recorder and strict import source contract, with hosted JXA compilation and Python observation tests. Extended the Windows native fixture to verify a real GSMTC disappearance and same-app recovery. Real macOS Automation approval/playback and physical Windows player reconnect are not claimed by these fixtures.

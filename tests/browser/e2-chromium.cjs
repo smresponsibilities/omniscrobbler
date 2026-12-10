@@ -950,7 +950,7 @@ async function main() {
         .waitFor({ timeout });
       await learningPage.getByRole('button', { name: 'Import listens locally' }).click();
       await learningPage.getByText('1 new listens imported locally.').waitFor({ timeout });
-      await learningPage.getByText('Native media observations · Windows / Linux pilot').click();
+      await learningPage.getByText('Native media observations · platform pilot').click();
       const nativeFile = {
         name: 'native-fixture.jsonl',
         mimeType: 'application/x-ndjson',
@@ -1665,7 +1665,7 @@ async function nativeImportJourney() {
     const page = await app.ctx.newPage();
     await page.goto(app.url + '/options.html#journal');
     await verifyServedBuild(page);
-    await page.getByText('Native media observations · Windows / Linux pilot').click();
+    await page.getByText('Native media observations · platform pilot').click();
     const input = page.getByLabel('Native media JSONL file');
     await input.setInputFiles(file);
     await page
