@@ -176,7 +176,10 @@ describe('CS-107 BYO transport boundary', () => {
         new Response(JSON.stringify(envelope), { headers: { ETag: '"fixture-v1"' } });
       fetch.mockResolvedValueOnce(response());
       if (outcome === 'timeout') fetch.mockRejectedValueOnce(new Error('Network timeout'));
-      else fetch.mockResolvedValueOnce(new Response('', { status: outcome === 'conflict' ? 412 : 200 }));
+      else
+        fetch.mockResolvedValueOnce(
+          new Response('', { status: outcome === 'conflict' ? 412 : 200 }),
+        );
       const transport = a.createTransport({
         kind: 'webdav',
         endpoint: 'https://fixture.invalid/sync',
