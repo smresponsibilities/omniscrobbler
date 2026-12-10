@@ -344,6 +344,39 @@ async function runUi(app, verifyServedBuild) {
       assert(choices.some((value) => value.includes('CI fixture book')));
       await screen('journal-populated', true);
     });
+    await check('work-resume-bookmark-lifecycle', async () => {
+      await go(...tabs[4]);
+      await page.getByLabel('Title', { exact: true }).fill('CI resume edition work');
+      await page.getByLabel('Category', { exact: true }).selectOption('book');
+      await page.getByRole('button', { name: 'Add work', exact: true }).click();
+      const select = page.getByRole('combobox', { name: 'Select work' });
+      await select.getByRole('option', { name: /CI resume edition work/ }).waitFor({
+        state: 'attached',
+      });
+      await select.selectOption({ label: 'CI resume edition work · book' });
+      await page.getByLabel('Edition label').fill('CI paperback');
+      await page.getByRole('button', { name: 'Add edition', exact: true }).click();
+      await page.getByText('Edition saved locally.', { exact: true }).waitFor();
+      const panel = await disclosure(/^Resume this work$/);
+      assert(await panel.getByRole('button', { name: 'Find linked sources (0)' }).isDisabled());
+      await panel.getByLabel('Position', { exact: true }).fill('3');
+      await panel.getByLabel('Total (optional)').fill('10');
+      await panel.getByRole('button', { name: 'Save reading bookmark' }).click();
+      await panel.getByText('Manual bookmark saved.', { exact: true }).waitFor();
+      await page.reload();
+      await select.selectOption({ label: 'CI resume edition work · book' });
+      await disclosure(/^Resume this work$/);
+      await panel.getByRole('button', { name: 'Edit bookmark' }).click();
+      assert.equal(await panel.getByLabel('Position', { exact: true }).inputValue(), '3');
+      page.once('dialog', (dialog) => void dialog.dismiss());
+      await panel.getByRole('button', { name: 'Remove bookmark' }).click();
+      await panel.getByRole('button', { name: 'Edit bookmark' }).waitFor();
+      page.once('dialog', (dialog) => void dialog.accept());
+      await panel.getByRole('button', { name: 'Remove bookmark' }).click();
+      await panel.getByText('Bookmark removed.', { exact: true }).waitFor();
+      assert.equal(await panel.getByRole('button', { name: 'Edit bookmark' }).count(), 0);
+      await screen('work-resume-bookmark-lifecycle', true);
+    });
     await check('preferences-save-reload', async () => {
       await go(...tabs[7]);
       const theme = page.getByLabel('Extension theme');
@@ -490,6 +523,17 @@ async function runUi(app, verifyServedBuild) {
         await page.getByLabel('Private note', { exact: true }).inputValue(),
         'CI private note',
       );
+    });
+    await check('anilist-disconnected-action-guard', async () => {
+      await go(...tabs[2]);
+      await page.getByLabel('Find a library title').fill('CI fractional chapter');
+      await page.getByRole('button', { name: /CI fractional chapter/ }).click();
+      const panel = await disclosure(/^AniList account rating and favourite$/);
+      await panel.getByRole('button', { name: 'Read current AniList values' }).click();
+      await panel.getByText(/Unable to verify account and media/).waitFor();
+      assert.equal(await panel.getByRole('button', { name: 'Apply AniList rating' }).count(), 0);
+      assert.equal(await panel.getByRole('button', { name: 'Apply AniList favourite' }).count(), 0);
+      await screen('anilist-disconnected-action-guard', true);
     });
     await check('stats-populated', async () => {
       await go(...tabs[5]);

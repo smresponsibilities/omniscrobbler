@@ -25,7 +25,9 @@
     },
     "src/entrypoints/options/AnilistAccountActions.svelte": {
       "source": "512a397ddaf75a4fe0f1a4b25f3d960cb134ac07",
-      "journeys": [],
+      "journeys": [
+        "anilist-disconnected-action-guard"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/App.svelte": {
@@ -314,7 +316,9 @@
     },
     "src/entrypoints/options/TraktDeviceCode.svelte": {
       "source": "7a0664e7cd2eceb13e96f3630e79711654b93468",
-      "journeys": [],
+      "journeys": [
+        "trakt-device-transport-fixture"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/WebhookConnect.svelte": {
@@ -326,7 +330,9 @@
     },
     "src/entrypoints/options/WorkResume.svelte": {
       "source": "5c4830e5dbf69bd0c5088c918095c08253050116",
-      "journeys": [],
+      "journeys": [
+        "work-resume-bookmark-lifecycle"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/YouTubeImport.svelte": {

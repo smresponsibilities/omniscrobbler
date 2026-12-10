@@ -35,6 +35,17 @@
             paused: false,
             progress: 1,
           },
+          ...(manga
+            ? {
+                resolved: {
+                  kind: 'manga',
+                  title: rawTitle,
+                  ids: { anilist: 987654 },
+                  confidence: 1,
+                  source: 'cache',
+                },
+              }
+            : {}),
           status: 'pending',
           attempts: 0,
           delivered: {},

@@ -220,7 +220,7 @@ def firefox_native_import():
 
 
 def firefox_addon_restart():
-    go(*TABS[1])
+    driver.get("about:blank")
     driver.set_context("chrome")
     try:
         driver.set_script_timeout(30)
