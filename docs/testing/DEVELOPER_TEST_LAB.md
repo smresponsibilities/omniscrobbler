@@ -174,3 +174,7 @@ The unit regressions exercise stale toggles, concurrent edits and the rule limit
 The SDK read and direct mutation paths previously reauthorized an account but reused the headers captured before authorization. They now use the current account headers at the I/O boundary. The conformance regression rotates the header and verifies the actual two fetch calls. Account disconnect and consent changes now share the existing exclusive UI busy state, report errors without exposing exception payloads, and retain that state until refresh completes. Inline provider forms remain separate and are not certified by this change.
 
 Portable backups now retain only validated Webtoons title and episode IDs on reviewed viewer hosts; all unrelated query values are stripped. Round-trip and invalid-identity regressions cover the history-only import path. The multipart exporter uses the same portable occurrence sanitizer. Actual browser and multipart acceptance remain required.
+
+### P1 matching and numbering interactions
+
+Saved matches no longer expose stale actions after a failed refresh, permit duplicate mutations, or retain a hidden forget confirmation. Episode numbering disables the entire form while loading/saving, prevents writes after an initial read failure, and clears stale feedback on removal. Installed Chromium journeys cover forget/cancel/hide/reopen/reset and conflicting episode ranges, reload and removal. These are synthetic local fixtures, not live-provider certification.

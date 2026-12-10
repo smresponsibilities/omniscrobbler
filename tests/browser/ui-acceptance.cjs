@@ -622,6 +622,70 @@ async function runUi(app, verifyServedBuild) {
       assert.equal(await panel.getByRole('alert').count(), 0);
       await screen('thresholds-recovered', true);
     });
+    await check('saved-match-forget-cancel-and-reset', async () => {
+      await go(...tabs[7]);
+      const keys = ['not-media:ci-fixture-one', 'not-media:ci-fixture-two'];
+      await page.evaluate(
+        (keys) => chrome.storage.local.set(Object.fromEntries(keys.map((key) => [key, true]))),
+        keys,
+      );
+      const section = page.locator('section').filter({
+        has: page.getByRole('heading', { name: 'Saved matching decisions', exact: true }),
+      });
+      await section.getByRole('button', { name: 'Review saved matches' }).click();
+      const filter = section.getByRole('searchbox');
+      await filter.fill('ci-fixture-one');
+      const row = section.locator('li').filter({ hasText: 'ci-fixture-one' });
+      await row.getByRole('button', { name: 'Forget Not media' }).click();
+      await row.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await row.getByRole('button', { name: 'Forget Not media' }).click();
+      await section.getByRole('button', { name: 'Hide saved matches' }).click();
+      await section.getByRole('button', { name: 'Review saved matches' }).click();
+      await row.getByRole('button', { name: 'Forget Not media' }).click();
+      await row.getByRole('button', { name: 'Forget decision' }).click();
+      await section.getByText('Decision forgotten.', { exact: false }).waitFor();
+      assert.deepEqual(await page.evaluate((keys) => chrome.storage.local.get(keys), keys), {
+        [keys[1]]: true,
+      });
+      await filter.fill('');
+      await section.getByRole('button', { name: 'Reset matching decisions…' }).click();
+      await section.getByRole('button', { name: 'Cancel', exact: true }).click();
+      assert.deepEqual(await page.evaluate((keys) => chrome.storage.local.get(keys), keys), {
+        [keys[1]]: true,
+      });
+      await section.getByRole('button', { name: 'Reset matching decisions…' }).click();
+      await section.getByRole('button', { name: 'Clear all matching decisions' }).click();
+      await section.getByText('No saved matching decisions.').waitFor();
+      assert.deepEqual(await page.evaluate((keys) => chrome.storage.local.get(keys), keys), {});
+      await screen('saved-matches-cleared', true);
+    });
+    await check('episode-rule-conflict-reload-and-remove', async () => {
+      await go(...tabs[7]);
+      const section = page.locator('details').filter({
+        has: page.getByText('Episode numbering rules', { exact: true }),
+      });
+      await section.locator('summary').click();
+      await section.getByLabel('Source hostname').fill('example.com');
+      await section.getByLabel('Exact raw title').fill('CI Episode Fixture');
+      await section.getByLabel('First source episode').fill('1');
+      await section.getByLabel('Last source episode').fill('12');
+      await section.getByLabel('First destination episode').fill('13');
+      const save = section.getByRole('button', { name: 'Save episode rule' });
+      await save.click();
+      await section.getByRole('status').waitFor();
+      await section.getByLabel('First source episode').fill('2');
+      await save.click();
+      await section.getByRole('alert').filter({ hasText: 'Overlapping episode rules' }).waitFor();
+      await page.reload();
+      await section.locator('summary').click();
+      const remove = section.getByRole('button', { name: 'Remove rule' });
+      await remove.waitFor();
+      assert.equal(await remove.count(), 1);
+      await remove.click();
+      await section.getByRole('status').filter({ hasText: 'Rule removed' }).waitFor();
+      assert.equal(await remove.count(), 0);
+      await screen('episode-rule-removed', true);
+    });
     await check('native-import-invalid-and-valid-recovery', async () => {
       await go(...tabs[4]);
       const panel = page.locator('details').filter({
