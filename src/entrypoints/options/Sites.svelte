@@ -550,7 +550,7 @@ p {
 .knob {
   position: absolute;
   top: 2px;
-  left: 2px;
+  inset-inline-start: 2px;
   width: 12px;
   height: 12px;
   border-radius: 999px;
@@ -568,6 +568,10 @@ p {
 .toggle input:checked + .knob-track > .knob {
   transform: translateX(12px);
   background: var(--accent);
+}
+
+:global([dir='rtl']) .toggle input:checked + .knob-track > .knob {
+  transform: translateX(-12px);
 }
 
 .toggle input:focus-visible + .knob-track {
@@ -674,13 +678,42 @@ li {
 }
 
 .patterns {
-  margin-left: auto;
+  margin-inline-start: auto;
   max-width: 18rem;
 }
 
 .repo-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+}
+@media (forced-colors: active) {
+  .toggle input {
+    position: static;
+    opacity: 1;
+    width: auto;
+    height: auto;
+  }
+
+  .knob-track {
+    display: none;
+  }
+
+  .pills button.active-pill {
+    border: 2px solid Highlight;
+  }
+}
+
+@media (max-width: 400px) {
+  li,
+  .group-head {
+    flex-wrap: wrap;
+  }
+
+  .patterns {
+    max-width: 100%;
+    white-space: normal;
+  }
 }
 </style>

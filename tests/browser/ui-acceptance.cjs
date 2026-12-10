@@ -141,6 +141,48 @@ async function runUi(app, verifyServedBuild) {
         });
       }
     }
+    // Reflow at the WCAG 400%-zoom-equivalent CSS viewport, not pinch zoom.
+    await page.setViewportSize({ width: 320, height: 800 });
+    for (const tab of tabs) {
+      await check('reflow-320-' + tab[0], async () => {
+        await go(...tab);
+        await screen('reflow-320-' + tab[0], true);
+      });
+    }
+    await check('forced-colors-native-site-checkbox', async () => {
+      await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+      try {
+        await go(...tabs[0]);
+        await page.getByRole('searchbox', { name: 'Filter preloaded sites' }).fill('MangaDex');
+        const checkbox = page.getByRole('checkbox', { name: 'MangaDex', exact: true });
+        await checkbox.waitFor();
+        const state = await checkbox.evaluate((element) => ({
+          forced: matchMedia('(forced-colors: active)').matches,
+          opacity: getComputedStyle(element).opacity,
+          width: element.getBoundingClientRect().width,
+          customDisplay: getComputedStyle(element.nextElementSibling).display,
+        }));
+        assert(state.forced && state.opacity === '1' && state.width > 1);
+        assert.equal(state.customDisplay, 'none');
+        await screen('forced-colors-sites', true);
+      } finally {
+        await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'reduce' });
+      }
+    });
+    await check('rtl-narrow-sites-navigation', async () => {
+      await go(...tabs[0]);
+      await page.evaluate(() => (document.documentElement.dir = 'rtl'));
+      try {
+        await page.getByRole('searchbox', { name: 'Filter preloaded sites' }).fill('MangaDex');
+        const checkbox = page.getByRole('checkbox', { name: 'MangaDex', exact: true });
+        await checkbox.waitFor();
+        await checkbox.focus();
+        assert(await checkbox.evaluate((element) => document.activeElement === element));
+        await screen('rtl-320-sites', true);
+      } finally {
+        await page.evaluate(() => document.documentElement.removeAttribute('dir'));
+      }
+    });
     await page.setViewportSize({ width: 1280, height: 900 });
     await check('primary-hover-contrast-both-themes', async () => {
       for (const theme of ['light', 'dark']) {

@@ -80,7 +80,7 @@ onMount(() => {
 .skip {
   position: absolute;
   top: -100px;
-  left: 1rem;
+  inset-inline-start: 1rem;
   padding: 0.5rem;
   background: var(--surface);
   color: var(--text);
@@ -170,6 +170,13 @@ onMount(() => {
     border-radius: 999px;
     padding: 0.3rem 0.75rem;
     border: 1px solid var(--border);
+  }
+}
+
+@media (forced-colors: active) {
+  .rail a.active {
+    border: 2px solid Highlight;
+    font-weight: 700;
   }
 }
 
