@@ -15,6 +15,17 @@ const providers = {
     identity: (body) => body.user.username,
     expected: 'CI_TRAKT_EXPECTED_USERNAME',
   },
+  listenbrainz: {
+    keys: ['CI_LISTENBRAINZ_TOKEN'],
+    url: 'https://api.listenbrainz.org/1/validate-token',
+    request: (env) => ({
+      headers: { Authorization: 'Token ' + env.CI_LISTENBRAINZ_TOKEN },
+    }),
+    valid: (body) =>
+      body?.valid === true && typeof body.user_name === 'string' && !!body.user_name.trim(),
+    identity: (body) => body.user_name,
+    expected: 'CI_LISTENBRAINZ_EXPECTED_USERNAME',
+  },
   mal: {
     keys: ['CI_MAL_ACCESS_TOKEN'],
     url: 'https://api.myanimelist.net/v2/users/@me',

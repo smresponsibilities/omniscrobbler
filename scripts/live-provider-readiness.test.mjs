@@ -137,3 +137,26 @@ test('account binding rejects a valid token for the wrong identity without leaki
     identityVerified: true,
   });
 });
+
+test('ListenBrainz validates token identity without submitting a listen', async () => {
+  const credentials = {
+    CI_LISTENBRAINZ_TOKEN: 'fixture-token',
+    CI_LISTENBRAINZ_EXPECTED_USERNAME: 'fixture-account',
+  };
+  assert.deepEqual(
+    await probe('listenbrainz', credentials, async (url, init) => {
+      assert.equal(url, 'https://api.listenbrainz.org/1/validate-token');
+      assert.equal(init.method, undefined);
+      assert.equal(init.headers.Authorization, 'Token fixture-token');
+      assert.equal(init.redirect, 'error');
+      return Response.json({ valid: true, user_name: 'fixture-account' });
+    }),
+    { name: 'listenbrainz', status: 'PASS', identityVerified: true },
+  );
+  assert.deepEqual(
+    await probe('listenbrainz', credentials, async () =>
+      Response.json({ valid: false, user_name: 'fixture-account' }),
+    ),
+    { name: 'listenbrainz', status: 'FAIL' },
+  );
+});

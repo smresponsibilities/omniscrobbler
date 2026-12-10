@@ -2,10 +2,17 @@ import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 import { parseHTML } from 'linkedom';
 import { extractDocument } from '../src/core/extractors/cascade-engine.ts';
+import { readBookState } from '../src/connectors/book-template.ts';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const targets = [
+  {
+    id: 'openlibrary-catalog-negative',
+    url: 'https://openlibrary.org/books/OL27242141M/Pride_and_Prejudice',
+    title: /pride and prejudice/i,
+    catalogOnly: true,
+  },
   {
     id: 'commons-open-film',
     url: 'https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_alt.webm',
@@ -27,7 +34,7 @@ async function probe(browser, target) {
     await context.route('**/*', (route) => {
       const request = route.request();
       const url = new URL(request.url());
-      return url.hostname === 'commons.wikimedia.org' &&
+      return url.origin === new URL(target.url).origin &&
         !['media', 'image', 'font'].includes(request.resourceType()) &&
         request.method() === 'GET'
         ? route.continue()
@@ -38,14 +45,20 @@ async function probe(browser, target) {
     if (
       !response ||
       response.status() !== 200 ||
-      new URL(page.url()).hostname !== 'commons.wikimedia.org'
+      new URL(page.url()).origin !== new URL(target.url).origin
     )
       return 'unavailable';
     const html = await page.content();
     if (/captcha|access denied|verify you are human|rate limit exceeded/i.test(await page.title()))
       return 'unavailable';
-    if (!html.includes('mw-content-text')) return 'unavailable';
     const { document } = parseHTML(html);
+    if (target.catalogOnly) {
+      if (!target.title.test(document.title)) return 'unavailable';
+      return readBookState(document, target.url, Date.now(), 1) === null
+        ? 'ok'
+        : 'selector-drift';
+    }
+    if (!html.includes('mw-content-text')) return 'unavailable';
     const video = document.querySelector('video, .mw-tmh-player, .mw-tmh-play');
     const title =
       document.querySelector('meta[property="og:title"]')?.getAttribute('content') ??
