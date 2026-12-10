@@ -119,7 +119,12 @@ test('collector uses exact SHA and attempts, does not expose token or response b
 
 test('API failure and truncated listings fail closed', async () => {
   await assert.rejects(
-    collect(sha, 'owner/repo', 'fixture-token', async () => new Response('private', { status: 403 })),
+    collect(
+      sha,
+      'owner/repo',
+      'fixture-token',
+      async () => new Response('private', { status: 403 }),
+    ),
     /evidence request failed: 403/,
   );
   await assert.rejects(
