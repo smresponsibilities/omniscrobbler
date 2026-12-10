@@ -1,5 +1,17 @@
-import { describe, expect, it } from 'vitest';
-import { compareGames, parsePlaynite } from './playnite-import';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearGames, compareGames, loadGames, parsePlaynite, replaceGames } from './playnite-import';
+
+const { store, beforeSet } = vi.hoisted(() => ({
+  store: new Map<string, unknown>(),
+  beforeSet: vi.fn(),
+}));
+vi.mock('wxt/browser', async () => ({
+  browser: { storage: (await import('../test/fake-storage')).fakeStorage(store, { beforeSet }) },
+}));
+beforeEach(() => {
+  store.clear();
+  beforeSet.mockReset();
+});
 const game = {
   id: '01234567-89ab-cdef-0123-456789abcdef',
   title: 'Game',
@@ -25,5 +37,31 @@ describe('Playnite snapshots', () => {
   it('rejects duplicate IDs and ignores invalid counters', () => {
     expect(() => parse([game, { ...game, id: game.id.toUpperCase() }])).toThrow();
     expect(parse([{ ...game, seconds: -1 }, game]).skipped).toBe(1);
+  });
+});
+
+describe('Playnite snapshot persistence', () => {
+  it('replaces and reloads 100 snapshots without accumulating counters', async () => {
+    for (let index = 0; index < 100; index++) {
+      const seconds = index % 3 === 0 ? 0 : (100 - index) * 60;
+      const rows = parse([{ ...game, seconds }]).rows;
+      await replaceGames(rows);
+      expect(await loadGames()).toEqual(rows);
+    }
+    await clearGames();
+    expect(await loadGames()).toEqual([]);
+  });
+
+  it('keeps the previous snapshot when persistence fails and permits a fresh retry', async () => {
+    const old = parse([game]).rows;
+    const next = parse([{ ...game, seconds: 60 }]).rows;
+    await replaceGames(old);
+    beforeSet.mockImplementationOnce(() => {
+      throw new Error('Storage unavailable');
+    });
+    await expect(replaceGames(next)).rejects.toThrow('Storage unavailable');
+    expect(await loadGames()).toEqual(old);
+    await replaceGames(next);
+    expect(await loadGames()).toEqual(next);
   });
 });

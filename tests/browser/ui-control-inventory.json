@@ -63,7 +63,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/GameImport.svelte": {
-      "source": "c4d76c4fc0f12a8450bbc10f9aae78b58d6380ea",
+      "source": "a37e65f41decf54155d05bca387ec132c02e2a57",
       "journeys": ["playnite-replace-and-clear"],
       "status": "partial"
     },

@@ -942,20 +942,78 @@ async function runUi(app, verifyServedBuild) {
           }),
         ),
       });
+      const replace = section.getByRole('button', { name: 'Replace game snapshot' });
+      const saved = section.getByText('Game snapshot replaced.', { exact: true });
+      const key = 'imports:playnite:v1';
+      const stored = () =>
+        page.evaluate(async (key) => (await chrome.storage.local.get(key))[key], key);
+      async function persisted(seconds) {
+        await saved.waitFor();
+        await replace.waitFor({ state: 'detached' });
+        assert.deepEqual(await stored(), [
+          {
+            id: '12345678-1234-1234-1234-123456789abc',
+            title: 'CI game',
+            seconds,
+          },
+        ]);
+        await page.reload();
+        await section
+          .getByText('CI game · ' + Math.floor(seconds / 60) + ' min total', { exact: true })
+          .waitFor();
+      }
       await input.setInputFiles(file(120));
       page.once('dialog', (dialog) => void dialog.accept());
-      await section.getByRole('button', { name: 'Replace game snapshot' }).click();
-      await section.getByText('Game snapshot replaced.').waitFor();
+      await replace.click();
+      await persisted(120);
+
+      // Cancel a lower counter and verify that the preview is not persisted.
       await input.setInputFiles(file(60));
       await section.getByText(/1 lower counters/).waitFor();
+      page.once('dialog', (dialog) => void dialog.dismiss());
+      await replace.click();
+      assert.equal((await stored())[0].seconds, 120);
+
+      // A rejected storage lock must retain the preview and existing snapshot.
+      await page.evaluate(() => {
+        const locks = navigator.locks;
+        const request = locks.request.bind(locks);
+        if (Object.hasOwn(locks, 'request')) throw new Error('Unexpected own request method');
+        Object.defineProperty(locks, 'request', {
+          configurable: true,
+          value: (name, ...args) =>
+            name === 'omni:storage:imports:playnite:v1'
+              ? Promise.reject(new Error('CI simulated snapshot write failure'))
+              : request(name, ...args),
+        });
+      });
+      try {
+        page.once('dialog', (dialog) => void dialog.accept());
+        await replace.click();
+        await section.getByText('Unable to replace game snapshot.').waitFor();
+        assert.equal((await stored())[0].seconds, 120);
+        assert(await replace.isVisible());
+      } finally {
+        await page.evaluate(() => delete navigator.locks.request);
+      }
       page.once('dialog', (dialog) => void dialog.accept());
-      await section.getByRole('button', { name: 'Replace game snapshot' }).click();
-      await section.getByText('CI game · 1 min total', { exact: true }).waitFor();
-      await page.reload();
-      await section.getByText('CI game · 1 min total', { exact: true }).waitFor();
+      await replace.click();
+      await persisted(60);
+
+      // Repeat actual replacement and reload, not a retry of a failing assertion.
+      for (const seconds of [120, 60, 180, 0, 240, 60, 120, 120, 0, 60]) {
+        await input.setInputFiles(file(seconds));
+        page.once('dialog', (dialog) => void dialog.accept());
+        await replace.click();
+        await persisted(seconds);
+      }
       page.once('dialog', (dialog) => void dialog.accept());
       await section.getByRole('button', { name: 'Clear imported games…' }).click();
       await section.getByText('Game snapshot cleared.').waitFor();
+      assert.equal(await stored(), undefined);
+      await page.reload();
+      await input.waitFor();
+      assert.equal(await section.getByText('1 imported games', { exact: true }).count(), 0);
       await screen('playnite-cleared', true);
     });
     await check('music-import-dedup-clear', async () => {
