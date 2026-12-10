@@ -269,3 +269,25 @@ describe('CS-107 deterministic high-volume merge', () => {
     }
   });
 });
+
+describe('conditional synchronization rejects unsafe entity tags', () => {
+  it.each(['*', 'W/"fixture"', '"first", "second"', 'unquoted', ''])(
+    'does not dispatch a write after an invalid ETag %s',
+    async (tag) => {
+      const a = api();
+      const envelope = await a.encrypt(passphrase, secret, 1);
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+        new Response(JSON.stringify(envelope), { headers: { ETag: tag } }),
+      );
+      const transport = a.createTransport({
+        kind: 'webdav',
+        endpoint: 'https://fixture.invalid/sync',
+        gate: async () => ({ trustedUi: true, hostPermission: true, approvedEndpoint: true }),
+        fetch,
+      });
+      await transport.pull();
+      await expect(transport.push(envelope)).rejects.toThrow(/ETag/);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
+});

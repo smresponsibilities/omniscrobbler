@@ -89,6 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      attestations: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -102,6 +103,14 @@ jobs:
           path: .output/release-verified/
       - name: Rehash downloaded release artifacts
         run: node scripts/release-artifact-gate.mjs .output/release-verified "$(git rev-parse HEAD)"
+      - name: Verify signed provenance of downloaded archives and reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          for artifact in omniscrobbler-chrome.zip omniscrobbler-firefox.zip omniscrobbler-amo-source.zip sbom.cdx.json release-verification.json; do
+            gh attestation verify ".output/release-verified/$artifact" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-digest "$sha" --source-ref "$GITHUB_REF" --deny-self-hosted-runners
+          done
       - name: Select only certified store archives
         run: |
           cp .output/release-verified/omniscrobbler-chrome.zip .output/

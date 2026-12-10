@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { collect, required, verdict } from './ci-certification.mjs';
+import { collect, evidenceNames, required, verdict, verifyEvidence } from './ci-certification.mjs';
 
 const sha = 'a'.repeat(40);
 const fixture = () => {
@@ -172,5 +172,28 @@ test('deterministic permutations cannot hide cancelled or skipped workflow evide
     const offset = (seed * 7) % runs.length;
     const reordered = [...runs.slice(offset), ...runs.slice(0, offset)].reverse();
     assert.equal(verdict(sha, reordered, jobs).status, 'FAIL', 'seed=' + seed);
+  }
+});
+
+test('required artifacts must be unique, unexpired, nonempty and digest-bound', () => {
+  const name = 'Hosted extension acceptance';
+  const rows = evidenceNames(name, sha).map((artifact, index) => ({
+    name: artifact,
+    id: index + 1,
+    digest: 'sha256:' + 'a'.repeat(64),
+    expired: false,
+    size_in_bytes: 100,
+  }));
+  assert.equal(verifyEvidence(name, sha, rows).length, 4);
+  for (const change of [
+    (items) => items.pop(),
+    (items) => items.push(items[0]),
+    (items) => (items[0].expired = true),
+    (items) => (items[0].size_in_bytes = 0),
+    (items) => (items[0].digest = 'unknown'),
+  ]) {
+    const items = structuredClone(rows);
+    change(items);
+    assert.throws(() => verifyEvidence(name, sha, items), /certification artifact/);
   }
 });

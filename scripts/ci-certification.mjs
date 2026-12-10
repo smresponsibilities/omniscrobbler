@@ -91,7 +91,44 @@ export function verdict(sha, runs, jobsByRun) {
   };
 }
 
-export async function collect(sha, repository, token, send = fetch) {
+export function evidenceNames(name, sha) {
+  switch (name) {
+    case 'release audit':
+      return ['release-audit-evidence'];
+    case 'PR visual regression':
+      return ['visual-regression-' + sha];
+    case 'CS-097b real-browser journeys':
+      return ['e4-screens-chromium', 'e4-screens-firefox'];
+    case 'Hosted extension acceptance':
+      return [
+        ...['ubuntu-24.04', 'windows-2025', 'macos-15'].map(
+          (os) => 'hosted-acceptance-' + os + '-' + sha,
+        ),
+        'hosted-firefox-ui-' + sha,
+      ];
+    default:
+      return [];
+  }
+}
+
+export function verifyEvidence(name, sha, rows) {
+  return evidenceNames(name, sha).map((artifact) => {
+    const matches = rows.filter((row) => row.name === artifact);
+    const row = matches[0];
+    if (
+      matches.length !== 1 ||
+      row.expired !== false ||
+      !Number.isSafeInteger(row.id) ||
+      !Number.isSafeInteger(row.size_in_bytes) ||
+      row.size_in_bytes <= 0 ||
+      !/^sha256:[a-f0-9]{64}$/.test(row.digest)
+    )
+      throw new Error('Missing or invalid certification artifact: ' + artifact);
+    return { name: artifact, id: row.id, digest: row.digest, bytes: row.size_in_bytes };
+  });
+}
+
+export async function collect(sha, repository, token, send = fetch, requireArtifacts = false) {
   if (!/^[0-9a-f]{40}$/.test(sha) || !/^[\w.-]+\/[\w.-]+$/.test(repository) || !token)
     throw new Error('Invalid certification input');
   async function get(path) {
@@ -139,12 +176,29 @@ export async function collect(sha, repository, token, send = fetch) {
     );
   if (snapshot(runs) !== snapshot(latest.workflow_runs))
     throw new Error('Workflow evidence changed during collection; collect a new snapshot');
-  return verdict(sha, latest.workflow_runs, jobsByRun);
+  const report = verdict(sha, latest.workflow_runs, jobsByRun);
+  if (requireArtifacts && report.status === 'PASS') {
+    for (const row of report.checks) {
+      if (!evidenceNames(row.name, sha).length) continue;
+      const data = await get('/actions/runs/' + row.runId + '/artifacts?per_page=100');
+      if (!Array.isArray(data.artifacts) || data.total_count > data.artifacts.length)
+        throw new Error('Incomplete artifact listing');
+      row.artifacts = verifyEvidence(row.name, sha, data.artifacts);
+    }
+    const final = await get('/actions/runs?event=push&branch=master&per_page=100&head_sha=' + sha);
+    if (
+      !Array.isArray(final.workflow_runs) ||
+      final.total_count > final.workflow_runs.length ||
+      snapshot(latest.workflow_runs) !== snapshot(final.workflow_runs)
+    )
+      throw new Error('Workflow evidence changed during artifact collection');
+  }
+  return report;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { GITHUB_REPOSITORY, GH_TOKEN, CERTIFICATION_SHA, GITHUB_STEP_SUMMARY } = process.env;
-  const report = await collect(CERTIFICATION_SHA, GITHUB_REPOSITORY, GH_TOKEN);
+  const report = await collect(CERTIFICATION_SHA, GITHUB_REPOSITORY, GH_TOKEN, fetch, true);
   writeFileSync('certification.json', JSON.stringify(report, null, 2) + '\n');
   const summary = [
     '# Automated master certification: ' + report.status,

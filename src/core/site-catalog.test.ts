@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { connectors } from '../connectors';
 import { BOOK_TEMPLATES } from './book-templates';
 import { SITE_CATALOG, filterSiteCatalog, groupSiteCatalog } from './site-catalog';
+import { matchesSite } from './site-pattern';
 
 describe('site catalog', () => {
   it('never silently drops a declared catalog site', () => {
@@ -63,5 +64,17 @@ describe('DEF-024 curated identities', () => {
     const ids = SITE_CATALOG.map((entry) => entry.id);
     expect(ids.every((id) => id.trim().length > 0)).toBe(true);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe('catalog origin isolation for every declared site', () => {
+  it.each(SITE_CATALOG)('rejects lookalike and credential-bearing origins for $id', (site) => {
+    for (const pattern of site.patterns) {
+      const host = pattern.slice(4, -2).replace(/^\\*\\./, '');
+      expect(matchesSite(pattern, 'https://' + host + '/')).toBe(true);
+      expect(matchesSite(pattern, 'https://' + host + '.invalid/')).toBe(false);
+      expect(matchesSite(pattern, 'https://fake.invalid/?url=' + host)).toBe(false);
+      expect(matchesSite(pattern, 'https://fixture@' + host + '/')).toBe(false);
+    }
   });
 });

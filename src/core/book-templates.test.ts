@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BOOK_TEMPLATES,
+  hasBookReader,
   isBookDocument,
   parseBookJsonLd,
   readBookMetadata,
@@ -129,5 +130,13 @@ describe('readBookMetadata', () => {
   it('returns null when a book page exposes no usable title', () => {
     expect(readBookMetadata({ ogType: 'book' })).toBeNull();
     expect(readBookMetadata({ ogType: 'book', ogTitle: '   ', title: '' })).toBeNull();
+  });
+});
+
+describe('catalog consumption boundary', () => {
+  it('requires a nonempty explicit reader surface, not catalog metadata', () => {
+    expect(hasBookReader({ querySelector: () => null })).toBe(false);
+    expect(hasBookReader({ querySelector: () => ({ textContent: '  ' }) })).toBe(false);
+    expect(hasBookReader({ querySelector: () => ({ textContent: 'Chapter text' }) })).toBe(true);
   });
 });

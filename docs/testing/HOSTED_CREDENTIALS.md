@@ -39,3 +39,5 @@ Optional additional read-only readiness selections: MAL uses `CI_MAL_ACCESS_TOKE
 For optional exact account binding, configure the environment secrets CI_TRAKT_EXPECTED_USERNAME, CI_ANILIST_EXPECTED_USER_ID, CI_MAL_EXPECTED_USER_ID or CI_HARDCOVER_EXPECTED_USER_ID. A match emits only identityVerified=true; mismatch fails without printing the account identifier. Without a binding, a PASS still means authenticated connectivity only. Do not use a personal account for mutation tests. Store publication now refuses missing credentials before attaching release files and rehashes the downloaded artifacts against exact-commit evidence.
 
 ListenBrainz read-only token validation is available using CI_LISTENBRAINZ_TOKEN and optional CI_LISTENBRAINZ_EXPECTED_USERNAME; see https://listenbrainz.readthedocs.io/en/latest/users/api/core.html. No listen is submitted.
+
+Release requires current, unexpired CI artifacts and signed GitHub-hosted release attestations bound to the exact tag and source digest. Failed provenance is a release blocker. No store upload has been attempted.
