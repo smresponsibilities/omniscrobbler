@@ -178,3 +178,7 @@ Portable backups now retain only validated Webtoons title and episode IDs on rev
 ### P1 matching and numbering interactions
 
 Saved matches no longer expose stale actions after a failed refresh, permit duplicate mutations, or retain a hidden forget confirmation. Episode numbering disables the entire form while loading/saving, prevents writes after an initial read failure, and clears stale feedback on removal. Installed Chromium journeys cover forget/cancel/hide/reopen/reset and conflicting episode ranges, reload and removal. These are synthetic local fixtures, not live-provider certification.
+
+### P1 preference initialization and AI credential isolation
+
+Appearance, digest and AI settings now fail closed on initial read failure, guard concurrent saves and distinguish errors from successful status messages. AI validates endpoint and model before requesting permission, catches permission rejection, and clears the draft API key on endpoint edits to avoid accidentally reusing a credential for another endpoint. The installed Chromium journey uses a synthetic key with the feature off, checks clearing, invalid public HTTP rejection and reload recovery; it does not contact a provider. Existing endpoint validation is a literal address policy, not a DNS sandbox.

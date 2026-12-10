@@ -8,28 +8,33 @@ let mode = $state<DigestMode>('off');
 let reminders = $state(false);
 let busy = $state(true);
 let note = $state('');
+let error = $state('');
+let ready = $state(false);
 
 onMount(async () => {
   try {
     const settings = await get('settings');
     mode = digestMode(settings?.digestMode);
     reminders = settings?.libraryReminders === true;
+    ready = true;
   } catch {
-    note = 'Unable to load digest preferences.';
+    error = 'Unable to load digest preferences. Reload before editing.';
   } finally {
     busy = false;
   }
 });
 
 async function save() {
+  if (!ready || busy) return;
   busy = true;
   note = '';
+  error = '';
   try {
     if (mode !== 'off' || reminders) {
       // Native permission request occurs directly in a user gesture.
       const granted = await browser.permissions.request({ permissions: ['notifications'] });
       if (!granted) {
-        note = 'Notification permission was not granted. Digest preference unchanged.';
+        error = 'Notification permission was not granted. Digest preference unchanged.';
         return;
       }
     }
@@ -40,7 +45,7 @@ async function save() {
     }));
     note = 'Digest preference saved.';
   } catch {
-    note = 'Unable to save digest preferences.';
+    error = 'Unable to save digest preferences.';
   } finally {
     busy = false;
   }
@@ -55,20 +60,21 @@ async function save() {
   </p>
   <label class="field">
     Frequency
-    <select bind:value={mode} disabled={busy}>
+    <select bind:value={mode} disabled={busy || !ready}>
       <option value="off">Off</option>
       <option value="weekly">Weekly</option>
       <option value="monthly">Monthly</option>
     </select>
   </label>
   <label
-    ><input type="checkbox" bind:checked={reminders} disabled={busy} /> Notify on chosen Library reminder
+    ><input type="checkbox" bind:checked={reminders} disabled={busy || !ready} /> Notify on chosen Library reminder
     dates</label
   >
   <p class="muted">
     One count-only alert on the chosen local calendar day while the browser is running. No
     background provider polling.
   </p>
-  <button class="primary" disabled={busy} onclick={save}>Save notification schedule</button>
+  <button class="primary" disabled={busy || !ready} onclick={save}>Save notification schedule</button>
+  {#if error}<p role="alert">{error}</p>{/if}
   {#if note}<p role="status">{note}</p>{/if}
 </section>

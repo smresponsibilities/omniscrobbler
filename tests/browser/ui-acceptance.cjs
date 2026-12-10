@@ -622,6 +622,37 @@ async function runUi(app, verifyServedBuild) {
       assert.equal(await panel.getByRole('alert').count(), 0);
       await screen('thresholds-recovered', true);
     });
+    await check('ai-endpoint-key-isolation', async () => {
+      await go(...tabs[7]);
+      const panel = page.locator('details').filter({
+        has: page.getByRole('heading', { name: 'AI tie-breaker', exact: true }),
+      });
+      await panel.locator('summary').click();
+      const endpoint = panel.getByLabel('Endpoint (OpenAI-compatible)', { exact: true });
+      const key = panel.getByLabel('API key', { exact: false });
+      const save = panel.getByRole('button', { name: 'Save', exact: true });
+      await endpoint.fill('https://first.invalid/v1');
+      await key.fill('synthetic-fixture-key');
+      await endpoint.fill('https://second.invalid/v1');
+      assert.equal(await key.inputValue(), '');
+      await endpoint.fill('http://public.invalid/v1');
+      await save.click();
+      await panel.getByRole('alert').waitFor();
+      assert.equal(await panel.getByRole('status').count(), 0);
+      await endpoint.fill('https://second.invalid/v1');
+      await save.click();
+      await panel.getByRole('status').filter({ hasText: 'Saved. Off.' }).waitFor();
+      await page.reload();
+      await panel.locator('summary').click();
+      await endpoint.waitFor();
+      await page.waitForFunction(() =>
+        Array.from(document.querySelectorAll('input[type=url]')).some(
+          (input) => input.value === 'https://second.invalid/v1',
+        ),
+      );
+      assert.equal(await key.inputValue(), '');
+      await screen('ai-endpoint-recovered', true);
+    });
     await check('saved-match-forget-cancel-and-reset', async () => {
       await go(...tabs[7]);
       const keys = ['not-media:ci-fixture-one', 'not-media:ci-fixture-two'];
