@@ -43,9 +43,7 @@ export function readMangaDexState(
     ?.textContent?.trim();
   const image = doc.querySelector('.md--reader-pages .md--page img[src]');
   if (!series || !position || !image?.getAttribute('src')?.trim()) return null;
-  const chapter = /\bch(?:apter)?\.?\s*(\d+(?:\.\d+)?)(?![\w.]|\s*[-–—/]\s*\d)/i.exec(
-    position,
-  );
+  const chapter = /\bch(?:apter)?\.?\s*(\d+(?:\.\d+)?)(?![\w.]|\s*[-–—/]\s*\d)/i.exec(position);
   const number = chapter ? Number(chapter[1]) : undefined;
   if (number !== undefined && (!Number.isFinite(number) || number > Number.MAX_SAFE_INTEGER))
     return null;
