@@ -1287,7 +1287,7 @@ files, do, acceptance.
 
 ### CS-091: Isolate reading chapter completion
 
-- [ ] **Est:** 8
+- [x] **Est:** 8
 - **Goal:** Record each chapter independently and attribute forward navigation to the chapter left.
 - **Files:** `src/core/tracker.ts`, `src/core/tracker.test.ts`, `docs/ARCHITECTURE.md`
 - **Acceptance:** Consecutive completed chapters each produce one event; forward navigation records
@@ -1422,11 +1422,11 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
 
 #### Later phases
 
-- [ ] E3 / CS-099: Capability-typed destination SDK, shared conformance suite and first compatible self-hosted target. Implementation automated gates passed; PR #30 awaits post-cleanup verification and merge. Preserve account-scoped receipts, migration preview and resumable projection requirements.
+- [x] E3 / CS-099: Capability-typed destination SDK, shared conformance suite and first compatible self-hosted target. On master at `ff54347`. Preserve account-scoped receipts, migration preview and resumable projection requirements.
   - Exact implementation HEAD `95c8999b2c8c4ee3cee26b47b1afad7fed819d50`: [Permanent CI](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47373529504) passed Prettier, Oxlint (0 errors, 3 warnings), type checking (0 errors/warnings), 1,196/1,196 unit and conformance tests across 84 files, Chromium and Firefox production builds, application HTML-sink inspection and web-ext lint (0 errors/notices, 1 existing bundled Svelte innerHTML warning). [Independent verification](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47373529461) independently passed all 1,196 tests and type checking. [Browser journeys](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47373529860) passed Chromium 5/5, including interruption and late-response races, and Firefox 2/2. [Trakt probe](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47373529483) passed 3/3.
   - Ryot CE native GraphQL source pin: `v10.5.5` / `b42a77098289515a0f05647fc4d9577d5f82efcd`; `supportsIdempotencyKey: false`. Live Ryot CE instance acceptance, including actual movie and episode history readback without a Pro key, is an explicit manual E4 release gate, not certified by these tests. Retain all existing E4 manual release gates, including live provider acceptance, representative live sites, native permission prompts, AMO source-package validation, and the existing bundled Svelte warning. Post-cleanup exact-head CI and authorized squash merge remain required; no release or live provider write is claimed.
   - [Detailed SDK evidence](research/CS-099_DESTINATION_SDK.md).
-- [ ] E3 / CS-100: Cross-provider backfill and ID-graph migration. Required implementation automated gates passed; PR #31 awaits post-cleanup verification and merge.
+- [x] E3 / CS-100: Cross-provider backfill and ID-graph migration. On master at `c41639b`.
   - Exact implementation HEAD `751e394627b2f14bbc5efc9ab82520db5e4bbeea`: [Permanent CI](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47386080737) passed Prettier, Oxlint (0 errors, 3 existing warnings), type checking (0 errors/warnings), 1,238/1,238 tests across 85 files, Chromium and Firefox production builds, HTML-sink inspection and web-ext lint (0 errors/notices, 1 existing bundled Svelte innerHTML warning). [Independent verification](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47386080662) passed all 1,196 baseline and 42 backfill acceptance tests. [Real-browser journeys](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47386080698) passed Chromium 5/5, including E2-04 actual MV3 interruption after POST, uncertain receipt and no replay, and Firefox 2/2, including authoritative ledger initialization and history reload. [Trakt probe](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47386080759) passed 3/3.
   - Chromium regression on `3ac1edef`: content-script registration rejected the bundle as not UTF-8 encoded. The fix removes the U+FFFF sentinel (a Unicode noncharacter that can be emitted literally by bundlers) from the backfill key ranges. `src/core/ledger/backfill-records.ts:10–14,25–27` uses inclusive prefix lower bounds and exclusive prefix-increment upper bounds (`:` to `;`), not an ASCII suffix cap. Every suffix, including arbitrary Unicode, sorts within these bounds; neighboring prefixes remain excluded. `src/core/ledger/ledger.ts:311,872` uses these helpers for occurrence-specific archive and whole-backfill metadata deletion. The exact-head Chromium rerun passed all five journeys. The prior failing log is consistent with literal noncharacter emission; no failed bundle byte artifact was retained to independently prove the byte sequence.
   - The v1 native store names, key paths and indexes are unchanged; versioned logical meta records persist run epochs, checkpoints, account ownership, pacing fences and archived account receipts. The normal queue/SDK remains the only delivery owner. External ledger revision drift conservatively blocks execution and requires a fresh confirmed preview. The 42 acceptance tests exercise fake-indexeddb, not actual MV3 backfill-run interruption or long-running multi-context contention; those remain integration obligations, alongside live provider acceptance (including Ryot CE), native permission prompts and store packaging. No UI activation, live provider writes or release certification is claimed. Post-cleanup exact-head CI and squash merge of PR #31 remain required.
@@ -1434,7 +1434,7 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
 - [ ] E4: Local product polish, manual entry, course pilot, private graph and safe export.
   Include streaming/segmented portable archives above 25,000 records and unbounded statistics,
   with bounded memory, consistent snapshots and explicit progress/error reporting.
-- [ ] E4 / CS-101: Unbounded cursor-streamed exports and analytics. Required implementation automated gates passed; PR #32 awaits post-cleanup verification and merge.
+- [x] E4 / CS-101: Unbounded cursor-streamed exports and analytics. On master at `c61ad2e`.
   - Exact certified implementation HEAD `24dd30e5dc4a45506f46c65e5d775f003ca16e8e`: [Permanent CI](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47417016805) passed Prettier, Oxlint (0 errors, 3 existing warnings), type checking (0 errors/warnings), 1,282/1,282 tests across 86 files, Chromium and Firefox production builds, HTML-sink inspection and web-ext lint (0 errors/notices, 1 existing bundled Svelte innerHTML warning). [Independent verification](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47417016855) passed all 1,238 baseline and 44 CS-101 acceptance cases. [Real-browser journeys](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47417016978) passed Chromium 6/6 (25,006 exported records) and Firefox 3/3 (25,002 exported records), including real JSON downloads, cancellation without publication, query/fragment scrubbing and exact Stats totals and top-title counts after seeding 25,001 additional occurrences in native IndexedDB. [Trakt probe](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47417016918) passed 3/3.
   - Source boundary inspection found no literal Unicode noncharacters or escaped noncharacter sentinels in analytics.ts, local-stage.ts, backup-parts.ts or backup.ts. The reader uses compound array upper keys and the existing Unicode-safe archive prefix bounds; no U+FFFF sentinel is introduced. The import limits remain 64 MiB per file, 25,000 records and the 8 MiB legacy retained-history budget. The only change to backup.ts from Slice 1 is exporting its existing portableEvent function; import validation and inert idempotent merge behavior remain unchanged. Production Backup and Stats consumers use cursor streaming, while bounded compatibility helpers remain for legacy callers/tests.
   - Follow-up verification remains required for forced-process-termination scratch database reclamation and large multipart download/restore. The new native-browser journeys certify single-file JSON download above the former record cap, not arbitrary-size multipart recovery or full browser/provider parity. Keep the manual E4 gates, including native permission prompts, representative live sites, live provider acceptance (including Ryot CE), AMO source package validation and the existing bundled Svelte innerHTML warning. CS-102 and CS-103 remain separate pending tickets. Post-cleanup exact-head CI and authorized squash merge of PR #32 remain required; no release or live provider writes are certified.
@@ -1444,7 +1444,7 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
   - The native occurrence-wide uncertain retry bypass is closed (`queue.ts:910–935`); manual retry is receipt-scoped, with durable single-shot claim and duplicate-risk acknowledgement. Static boundary audit verified `background.ts:216–232` gates diagnostic reads and all triage mutations through `trustedUi`, and `message-boundary.ts:61–88` checks extension identity, origin, permitted page and frame/tab provenance. The pre-dispatch account revalidation in `retry.ts:112–115` on e43487c8 is now at `retry.ts:117–120` after formatting. Source scans of retry.ts, records.ts, DiagnosticPanel.svelte and TriagePanel.svelte found zero UTF-8 noncharacters, zero escaped noncharacter sentinels and zero new innerHTML or Svelte `{@html}` sinks. No new web-ext lint warning was introduced.
   - Remaining scope: browser.storage and IndexedDB do not share an atomic transaction; local configuration is rechecked before dispatch but this is not a cross-store atomic guarantee. Live inspector evidence covers capture-stage decisions, not comprehensive destination-stage instrumentation or every unmatched/permission-denied path. Firefox certifies live inspector, local Confirm/Dismiss and blocked Retry Once, not live provider delivery; Chromium certifies explicit single retry using the isolated loopback transport. Trakt uses mocked transport, not live credentials. Native permission prompts, representative live sites, live-provider acceptance (including Ryot CE), AMO source-package validation and CS-101 forced-termination scratch reclamation/multipart restore remain manual or follow-up gates. PR #33 still requires post-cleanup exact-head CI and authorized squash merge; CS-103 remains separate and no release is certified.
   - [Detailed inspector and triage evidence](research/CS-102_INSPECTOR_UNCERTAIN_TRIAGE.md).
-- [ ] E4 / CS-103: Reproducible store builds, AMO reviewer source package and permission/privacy audit. All automated implementation gates passed; PR #34 awaits exact cleanup-head CI and authorized squash merge.
+- [x] E4 / CS-103: Reproducible store builds, AMO reviewer source package and permission/privacy audit. On master at `04bfb6c`. Manual E4 gates below remain open.
   - Exact certified implementation HEAD `70231783f8be1be73c446ec56417aacdbded086f`: [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47437982396), [permanent release audit](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47437982448), [independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47437982428), [browser journeys](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47437982423), [Trakt Accounts](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47437982398). All five workflows passed. Permanent CI passed Prettier, Oxlint (0 errors, 3 existing warnings), type checking (0 errors/warnings), 1,395/1,395 tests across 88 files, Chrome and Firefox builds, application HTML-sink inspection and web-ext lint (0 errors/notices, 1 existing Svelte compiler warning). Independent verification separately passed 1,329/1,329 existing tests and 66/66 CS-103 acceptance tests. Chromium 7/7, Firefox 4/4 and Trakt Accounts 3/3 passed.
   - Chrome unsigned SHA-256: `75473122a7b65a862b98b811382d8d3f357edc7710c9385a818ecb14890d1372`; Firefox unsigned SHA-256: `df154edb86205826cd42b9aa86a650cbe2e259c9881e6f7b8bba71829730b2a4`; AMO source SHA-256: `0e0eec241988bec8b350d7ae83aef07e151896e14c0f53c4bbb1883c70093ef1`. Both independent clean rebuilds match; extracted AMO source rebuild produces the same Firefox bytes and hash. Extracted ZIP round-trip, zero source-map/dev/test/noncharacter leakage checks, manifest/disclosure audits and both Svelte compiler provenance checks passed. Both release reports exited 0 with zero issues.
   - [Detailed evidence and remaining Manual E4 gates](research/CS-103_STORE_BUILDS_PRIVACY_AUDIT.md). Retain native permission/consent prompts, dated representative live sites, live provider acceptance including Ryot CE, owner AMO identity/store setup and disclosure/reviewer review of the existing Svelte warning, and CS-101 forced-termination scratch reclamation/large multipart restore follow-up. No release or tag is authorized by automated certification.
@@ -1461,7 +1461,7 @@ permanent CI, independent verification, and an authorized merge.
 
 ### CS-104 — Crash-safe scratch reclamation, multipart restore and destination diagnostics
 
-- [ ] **Depends on:** CS-101, CS-102, CS-103.
+- [x] **Depends on:** CS-101, CS-102, CS-103.
 - **Files:** `src/core/hardening/`, `src/core/export/local-stage.ts`,
   `src/core/export/backup-parts.ts`, ledger startup, SDK destination producers,
   inspector and DiagnosticPanel, both E2 browser harnesses.
@@ -1474,13 +1474,13 @@ permanent CI, independent verification, and an authorized merge.
   Certify real loopback Retry Once and Reading, Anime, Ryot CE and KOSync parity on
   Chromium and Firefox. Preserve all 1,395 baseline tests and 14 browser journeys.
 
-- **Status:** Automated implementation certified; draft PR #35 awaits post-cleanup CI and authorized squash merge. Native OS process-kill reclamation remains manual.
+- **Status:** Automated implementation certified; on master at `9d73b71`. Native OS process-kill reclamation remains manual.
 - Exact certified implementation HEAD `8676324e04389c8c9f4c3c09e3fce813df1d6a15`: [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096601), [independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096586), [release audit](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096481), [real-browser journeys](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096477), [Trakt Accounts](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096590). All five workflows passed. Permanent CI verified Prettier, Oxlint (0 errors, 3 existing warnings), type checking (0 errors/warnings), 1,425/1,425 tests across 89 files, both production builds, and web-ext lint (0 errors/notices, 1 existing reviewed compiler warning). Independent verification separately certified 1,395 baseline and 30 CS-104 tests (8 scratch, 12 archive, 10 diagnostics). Source diff inspection against the base found no added application HTML sink or literal or escaped noncharacter sentinel.
 - Chromium 9/9 and Firefox 6/6 logged journey groups, including both browsers' Hardcover, AniList, KOSync, Ryot CE, Webhook, live single retry and multipart restore; Trakt Accounts 3/3. See [exact browser matrix and residual boundaries](research/CS-104_HARDENING_PARITY.md#automated-certification-2026-12-05). Manual E4 remains independent.
 
 ### CS-105 — Local ID graph and offline fuzzy resolution
 
-- [ ] **Depends on:** CS-104, CS-102.
+- [x] **Depends on:** CS-104, CS-102.
 - **Contract:** IndexedDB normalized title/alias/year/unit index across all 11 existing ID
   namespaces, bounded deterministic LRU and Unicode-safe exclusive successor bounds.
   Normalize tokens and score using trigram/Jaro-Winkler similarity with stable tie ordering.
@@ -1497,7 +1497,7 @@ permanent CI, independent verification, and an authorized merge.
 
 ### CS-106 — Live-site adapter canary and extractor fallback
 
-- [ ] **Depends on:** CS-105, CS-109.
+- [x] **Depends on:** CS-105, CS-109.
 - **Contract:** Deterministic structured metadata (MediaSession, JSON-LD, OpenGraph),
   versioned DOM selectors, then sanitized URL/document title fallback. Validate identity
   and confidence at every tier; record tier evidence locally. Weekly/manual Playwright
@@ -1513,7 +1513,7 @@ permanent CI, independent verification, and an authorized merge.
 
 ### CS-107 — Zero-knowledge multi-device ledger synchronization
 
-- [ ] **Depends on:** CS-108, CS-104, CS-099.
+- [x] **Depends on:** CS-108, CS-104, CS-099.
 - **Contract:** Client-side PBKDF2-SHA256 with versioned calibrated work factor or audited
   Argon2id, AES-256-GCM per chunk with unique random 96-bit nonce and authenticated
   version/rotation metadata. Deterministic append-only CRDT/HLC deltas for occurrences,
@@ -1532,7 +1532,7 @@ permanent CI, independent verification, and an authorized merge.
 
 ### CS-108 — Incremental two-way reconciliation and durable rate scheduling
 
-- [ ] **Depends on:** CS-106, CS-105, CS-104.
+- [x] **Depends on:** CS-106, CS-105, CS-104.
 - **Contract:** Per-provider/account high-water cursors with pagination and overlap
   deduplication; classify local-ahead, remote-ahead and divergent progress/timestamps.
   Merge only strictly monotonic advances; route destructive/divergent changes to triage.
@@ -1548,7 +1548,7 @@ permanent CI, independent verification, and an authorized merge.
 
 ### CS-109 — Cross-tab session arbitration and fingerprinting
 
-- [ ] **Depends on:** CS-105, CS-104.
+- [x] **Depends on:** CS-105, CS-104.
 - **Contract:** Background-owned arbitration among active watch/read tabs, including
   Picture-in-Picture. Ignore muted ads, previews and idle tabs without cancelling the
   primary session. Canonical media identity plus durable progress/time windows resume
@@ -1564,7 +1564,7 @@ permanent CI, independent verification, and an authorized merge.
 
 ### CS-110 — Supply-chain provenance, SBOM and store preflight
 
-- [ ] **Depends on:** CS-107, CS-103.
+- [x] **Depends on:** CS-107, CS-103.
 - **Contract:** SLSA build provenance via GitHub attestation and deterministic CycloneDX
   SBOM for certified Chrome/Firefox ZIPs and AMO reviewer archive; keep byte-for-byte
   rebuild parity. Frozen lockfile, high/critical audit and reviewed license allowlist
@@ -1575,3 +1575,78 @@ permanent CI, independent verification, and an authorized merge.
   audit outage, and keep least-privilege permissions. Store credential use and actual
   publishing remain separate explicit owner-authorized actions.
 - **Automated combined implementation certification (2026-12-05):** Exact combined implementation HEAD `9a5c5b66657637c6e5829aabb6e7c2fc11abf859`: [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291477), [independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291556), [release audit](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291483), [real-browser journeys](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291580), [Trakt Accounts](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291506). All five workflows passed. Prettier passed; Oxlint 0 errors / 3 existing warnings; Svelte check 0/0; 1,513/1,513 unit tests (1,497 baseline + 16 CS-110 acceptance); Chrome and Firefox production builds passed; web-ext lint 0 errors / 1 existing warning. Chromium 13/13, Firefox 10/10, Trakt 3/3. Chrome double-build SHA-256 `5feab49c3d0a5f2557ca50069c29739c9b5b0d61323e9c8ad5557825c164ac92`; Firefox double-build and AMO reviewer rebuild SHA-256 `0bf5eee5d11d2329c6a0b0b576fbff998ae7d4b194b3fe752b945a00570cd235`; AMO source archive SHA-256 `544c4fa17724aff534dfb1499f1ba3252b8fb4faa0cf26eeab7ae14619d3010d`. Release bundle audits reported zero issues. SBOM inventory generation ran in the offline release audit; deterministic SBOM, dependency policy, store dry-run and provenance contract acceptance passed in unit tests. The PR audit does not set `RELEASE_POLICY_EVIDENCE`: actual owner-bound store preflight and policy enforcement, production SBOM double-build digest certification, tag-triggered attestation and Manual E4 remain unverified release gates. No owner approval, waiver, release tag or publishing is claimed.
+
+## Collaborator backlog (opened 2026-12-11)
+
+### CS-111 — Open the options page in a full tab with a wide layout
+
+- [ ] **Depends on:** nothing · **Est:** 10
+- **Goal:** The options page is declared as an embedded `options_ui`, so Chrome and Arc render it
+  inside a ~400 px dialog on the extensions page. Tabs wrap onto two rows, the history filters
+  stack, and the page reads as cramped even though the popup gear button is meant to open the full
+  settings surface. Open it in its own tab and give it a layout that uses the width.
+- **Files:** `src/entrypoints/options/index.html`, `src/entrypoints/options/App.svelte`,
+  `src/entrypoints/options/History.svelte`, `src/entrypoints/options/Sites.svelte`,
+  `src/ui/theme.css`, `src/core/release/manifest.ts` and its test, matching `*.test.ts` files.
+- **Do:** Set `open_in_tab: true` on `options_ui` (WXT: `<meta name="manifest.open_in_tab"
+  content="true" />`). Replace the wrapping tab pills with a persistent side navigation at
+  desktop widths that collapses to the current pills below ~640 px. Put the history title filter
+  and the date range on one row, and render history as a table (title, source, when, status,
+  actions) at desktop widths. Keep every existing control reachable and keep the focus ring.
+- **Acceptance:** Built manifest has `options_ui.open_in_tab === true` for both Chrome and
+  Firefox and the release manifest check still passes; at 1280 px the navigation is one column
+  with no wrapped rows; at 400 px the layout matches today's behavior; keyboard navigation reaches
+  every tab and control in order; `pnpm test`, `pnpm check` and `pnpm lint` pass.
+
+### CS-112 — Visual design pass on popup and options (design first)
+
+- [ ] **Depends on:** CS-111 · **Est:** 30
+- **Goal:** Reduce clutter and strengthen hierarchy across the popup and options surfaces,
+  building on the CS-089 Anodized Cover-Tint direction rather than replacing it.
+- **Files:** `docs/UI_CRAFT_GUIDE.md`, `docs/design-journey/`, `src/ui/theme.css`,
+  `src/entrypoints/popup/*`, `src/entrypoints/options/*`.
+- **Do:** Before any code, record the specific complaints (spacing, type scale, competing
+  accents, warning banners that sit above content, raw match patterns shown to users) and two or
+  three mockups in `docs/design-journey/`, checked against `UI_CRAFT_GUIDE.md`. The collaborator
+  and owner pick one direction; only then write the implementation tickets it implies.
+- **Acceptance:** A design-journey entry with the chosen direction and its rationale is merged,
+  and follow-up implementation tickets with testable acceptance bullets are appended here. No
+  production UI code changes under this ticket.
+
+### CS-113 — Reconcile the consolidated audit with what has merged
+
+- [ ] **Depends on:** nothing · **Est:** 6
+- **Goal:** `docs/research/CONSOLIDATED_EXTENSION_AUDIT.md` still labels DEF-001 through DEF-028
+  "accepted implementation backlog, not shipped fixes", and `ARCHITECTURE.md`,
+  `DESKTOP_SCROBBLER.md` and `PLAN.md` repeat that "all follow-up IDs remain open". PRs #22–#29
+  and the CS-098–CS-110 commits closed most of them.
+- **Files:** `docs/research/CONSOLIDATED_EXTENSION_AUDIT.md`, `docs/ARCHITECTURE.md`,
+  `docs/DESKTOP_SCROBBLER.md`, `docs/PLAN.md`, `HUMAN-GATES.md`.
+- **Do:** For each DEF, record the merged commit or PR that closed it, or state what remains and
+  who owns it (code, or a manual owner gate). Update the header banners in the other docs to
+  point at the reconciled status instead of saying everything is open. Do not change code.
+- **Acceptance:** Every DEF-001–DEF-028 has a status line with a commit hash, a PR number, or an
+  explicit open reason; no doc banner claims all follow-ups are open; `pnpm lint` passes.
+
+### CS-114 — Opt-in "track every site" mode (needs owner decision)
+
+- [ ] **Depends on:** owner approval of the product-rule change · **Est:** 20
+- **Goal:** Let a user choose, explicitly, to have the extension watch every site they visit
+  instead of granting origins one at a time.
+- **Blocker:** AGENTS.md section 2 forbids holding broad `<all_urls>` access by default, and
+  ARCHITECTURE.md section 10 calls an actually-granted `<all_urls>` a bug. A user-initiated grant
+  is arguably "not by default", but the architecture text must be amended by the owner first.
+- **Files:** `AGENTS.md`, `docs/ARCHITECTURE.md` sections 4 and 10, `PRIVACY.md`, `README.md`,
+  `src/core/site-toggle.ts`, `src/core/site-registration.ts`, `src/core/blocklist.ts`,
+  `src/connectors/index.ts`, `src/entrypoints/options/Sites.svelte`, matching tests.
+- **Do:** One switch in Sites requests `*://*/*` through `permissions.request` (already a subset
+  of the declared optional pattern, so no manifest change) and registers the content script for
+  all origins. In this mode, use video connectors and named site connectors only; do not run the
+  generic reading detector on arbitrary pages, since it treats any page with three paragraphs as
+  a novel. Ship a default exclusion list (mail, banking, search, localhost) on top of the
+  existing blocklist. Turning the switch off unregisters the script and removes the permission.
+- **Acceptance:** Fresh install still holds zero host permissions; enabling the mode shows the
+  browser's all-sites prompt and denial leaves state unchanged; a plain article page produces no
+  event in this mode; a page with a qualifying video produces one; excluded and blocklisted
+  origins never receive the content script; disabling removes the permission and the
+  registration; privacy docs describe the mode.
