@@ -1647,3 +1647,47 @@ permanent CI, independent verification, and an authorized merge.
   event in this mode; a page with a qualifying video produces one; excluded and blocklisted
   origins never receive the content script; disabling removes the permission and the
   registration; privacy docs describe the mode.
+
+### CS-115 — Redesign the Sites tab as a "site shelf"
+
+- [ ] **Depends on:** CS-111 · **Est:** 24
+- **Goal:** The Sites tab is the first screen a new user sees, and today it is a flat 182-row list
+  of toggles with raw match patterns (`*://*.youtube.com/*`), connector jargon badges (`site`,
+  `generic`), loud red Revoke buttons and a category chip row that wraps. It sits in an 860 px
+  column on a wide tab, leaving most of the screen empty. The two-second job of this view is:
+  which sites am I tracking, are they working, and how do I add one.
+- **Files:** `src/entrypoints/options/Sites.svelte`, `src/entrypoints/options/App.svelte`,
+  `src/ui/theme.css`, `src/ui/connector-groups.ts`, `src/ui/cover-tint.ts`,
+  `docs/design-journey/`, matching `*.test.ts` files.
+- **Design direction (proposal, to be confirmed by the prototype step):**
+  - **Your shelf.** Tracked sites become tiles in a responsive grid, not table rows. Each tile has
+    a monogram plate tinted with the existing `coverPalette` (same metaphor as the popup hero),
+    the bare domain in IBM Plex Mono (`youtube.com`, never the match pattern), and one status line
+    with a health dot: emerald "Last scrobble 12m ago", amber "Visited, nothing caught yet"
+    (today's "never read", which usually means a broken connector), slate "Not visited yet".
+    Pause and Remove move into a quiet overflow menu on the tile; nothing is red until the user
+    confirms a removal.
+  - **Add a site as a command bar.** One input that accepts a URL or a name, autocompletes
+    against the catalog and previews the result before granting: "YouTube: dedicated connector"
+    or "example.com: basic video and reading detection".
+  - **Discover.** The 182-site catalog becomes a browsable section under the shelf: a sticky
+    search plus a segmented category control with counts in a recessed well (no wrapping), and a
+    dense grid of small tiles with a toggle each. Replace the `site` / `generic` badges with plain
+    support levels ("Full support", "Basic detection"); show match patterns only in a tooltip.
+    Per-category "Enable all" moves behind a confirmation that says how many permission prompts
+    it will cause.
+  - **Use the width.** Let this tab grow to ~1200 px with the grid adding columns, and give
+    the empty shelf an inviting first-run state pointing at the command bar and the catalog.
+- **Do:** Follow `docs/UI_CRAFT_GUIDE.md` section 3: prototype three structurally distinct
+  directions (the shelf above plus two alternatives) in one HTML file under
+  `docs/design-journey/`, screenshot them in Chrome, and pick one with the owner before writing
+  Svelte. Then implement the chosen direction with the existing theme tokens; no new
+  dependencies, fonts already in use only.
+- **Acceptance:** A design-journey entry with the three prototypes, screenshots and the chosen
+  direction exists. In the built page: no raw match pattern is visible without hovering; tracked
+  sites show bare domains and one of the three health states derived from existing `lastRead`
+  data; revoking still removes the host permission and the content-script registration; the
+  category control never wraps at 1280 px and stays usable at 400 px; every control is keyboard
+  reachable with a visible focus ring; existing Sites and site-toggle tests stay green and new
+  tests cover the domain formatting and health-state mapping; `pnpm test`, `pnpm check` and
+  `pnpm lint` pass.
