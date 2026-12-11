@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sites Tab Concepts</title>
+<!--
+  CS-115 prototype step (UI_CRAFT_GUIDE.md section 3): three structurally distinct directions
+  for the options Sites tab, built on the real Anodized Cover-Tint tokens from src/ui/theme.css.
+  Static mock data only; nothing here ships.
+-->
+<style>
+:root {
+  --bg: #0b090d; --surface: #141013; --surface-2: #1e171b; --well: rgba(12, 8, 10, 0.55);
+  --border: rgba(255, 210, 222, 0.12); --text: #f6eaed; --muted: #a6959b;
+  --pill-bg: #f2d5da; --pill-ink: #2a1419; --ok: #34d399; --warn: #f5b971; --danger: #fb7185;
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 18px 40px -16px rgba(0,0,0,.55);
+  --font: 'Space Grotesk', 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+  --serif: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  --mono: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #050406; color: var(--text); font: 14px/1.45 var(--font); padding: 40px 0 80px; }
+.concept { width: 1280px; margin: 0 auto 56px; }
+.label { display: flex; align-items: baseline; gap: 14px; margin: 0 4px 14px; }
+.label b { font: 400 34px/1 var(--serif); letter-spacing: -.01em; }
+.label span { color: var(--muted); font-size: 13px; }
+.frame { background: var(--bg); border: 1px solid var(--border); border-radius: 18px; overflow: hidden; box-shadow: 0 40px 80px -30px #000; }
+.chrome { display: flex; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: #0e0b0f; }
+.chrome i { width: 10px; height: 10px; border-radius: 50%; background: #2a2226; }
+.chrome em { margin-left: 14px; font: 11px var(--mono); color: var(--muted); font-style: normal; }
+.page { display: grid; grid-template-columns: 190px 1fr; gap: 28px; padding: 28px 32px 36px; }
+.rail { display: flex; flex-direction: column; gap: 3px; }
+.rail .brand { font-weight: 700; font-size: 15px; margin: 4px 10px 16px; }
+.rail a { color: var(--muted); padding: 7px 12px; border-radius: 999px; font-size: 13px; font-weight: 550; }
+.rail a.on { background: var(--pill-bg); color: var(--pill-ink); }
+h2 { font-size: 22px; letter-spacing: -.02em; margin: 0; font-weight: 650; }
+h3 { font: 600 11px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.sub { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+.mono { font-family: var(--mono); font-size: 12px; }
+.muted { color: var(--muted); }
+.card { background: linear-gradient(180deg, rgba(28,20,24,.96), rgba(16,12,15,.98)); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--specular), var(--shadow); }
+.plate { flex: none; display: grid; place-items: end start; padding: 5px 6px; border-radius: 9px; border: 1px solid rgba(255,255,255,.14); box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 6px 14px rgba(0,0,0,.35); font: 400 18px/1 var(--serif); color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+.ok { background: var(--ok); box-shadow: 0 0 10px var(--ok); } .warn { background: var(--warn); box-shadow: 0 0 10px var(--warn); } .idle { background: #5d5257; }
+.well { display: inline-flex; gap: 2px; padding: 3px; background: var(--well); border: 1px solid var(--border); border-radius: 999px; box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
+.well span { padding: 5px 12px; border-radius: 999px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.well span b { font: 500 11px var(--mono); margin-left: 6px; opacity: .7; }
+.well span.on { background: var(--surface-2); color: var(--text); box-shadow: var(--specular); }
+.toggle { width: 30px; height: 17px; border-radius: 999px; background: var(--well); border: 1px solid var(--border); position: relative; flex: none; }
+.toggle::after { content: ''; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #6b5d63; }
+.toggle.on { background: rgba(52,211,153,.25); border-color: rgba(52,211,153,.5); }
+.toggle.on::after { left: 15px; background: var(--ok); }
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--pill-bg); color: var(--pill-ink); }
+.ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); font-weight: 500; }
+.kbd { font: 11px var(--mono); padding: 2px 6px; border-radius: 5px; border: 1px solid var(--border); color: var(--muted); }
+.tag { font: 500 10.5px var(--mono); letter-spacing: .04em; color: var(--muted); }
+.tag.full { color: var(--ok); }
+
+/* Concept A: shelf */
+.cmd { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 14px; background: var(--well); border: 1px solid var(--border); box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
+.cmd svg { width: 16px; height: 16px; opacity: .6; }
+.cmd .ph { flex: 1; color: var(--muted); }
+.suggest { margin-top: 6px; padding: 6px; }
+.suggest .row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; }
+.suggest .row.hi { background: rgba(255,255,255,.05); }
+.shelf { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.tile { position: relative; padding: 16px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+.tile::before { content: ''; position: absolute; inset: -40px auto auto -40px; width: 160px; height: 160px; background: radial-gradient(circle, var(--g), transparent 70%); opacity: .55; pointer-events: none; }
+.tile .top { display: flex; justify-content: space-between; align-items: flex-start; position: relative; }
+.tile .name { font-weight: 650; font-size: 15px; position: relative; }
+.tile .status { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); position: relative; }
+.tile .meta { display: flex; justify-content: space-between; position: relative; }
+.more { color: var(--muted); letter-spacing: 2px; font-weight: 700; }
+.add-tile { border: 1px dashed rgba(255,210,222,.22); border-radius: 14px; display: grid; place-items: center; color: var(--muted); font-size: 13px; text-align: center; gap: 6px; padding: 20px; }
+.add-tile big { font: 400 30px/1 var(--serif); color: var(--text); }
+.discover { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.mini { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.mini .t { flex: 1; min-width: 0; }
+.mini .t b { display: block; font-size: 13px; font-weight: 600; }
+
+/* Concept B: control room */
+.room { display: grid; grid-template-columns: 230px 1fr 340px; gap: 0; height: 640px; }
+.room > div { border-right: 1px solid var(--border); padding: 18px; overflow: hidden; }
+.room > div:last-child { border-right: 0; }
+.cat { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 9px; font-size: 13px; color: var(--muted); }
+.cat.on { background: var(--surface-2); color: var(--text); box-shadow: var(--specular); }
+.bar { height: 3px; border-radius: 3px; background: var(--well); margin: 4px 10px 10px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--ok); }
+.lrow { display: grid; grid-template-columns: 28px 1fr auto auto; gap: 12px; align-items: center; padding: 9px 10px; border-radius: 10px; }
+.lrow.sel { background: rgba(255,255,255,.05); outline: 1px solid var(--border); }
+.detail .hero { position: relative; padding: 22px; border-radius: 16px; overflow: hidden; background: radial-gradient(220px 140px at 20% 30%, rgba(235,80,80,.32), transparent 72%), linear-gradient(155deg, #4b2025, #170b0d); border: 1px solid rgba(255,255,255,.1); box-shadow: var(--specular), 0 20px 40px -18px #000; }
+.stat { display: flex; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.spark { display: flex; gap: 3px; align-items: flex-end; height: 44px; margin-top: 10px; }
+.spark i { flex: 1; border-radius: 2px; background: rgba(255,255,255,.18); }
+.spark i.hot { background: var(--pill-bg); }
+
+/* Concept C: posters */
+.strip { display: flex; gap: 10px; align-items: center; padding: 12px 14px; }
+.chip { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12.5px; }
+.posters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.poster { position: relative; height: 196px; border-radius: 18px; padding: 18px; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; border: 1px solid rgba(255,255,255,.12); box-shadow: var(--specular), 0 24px 46px -20px #000; }
+.poster h4 { margin: 0; font: 400 34px/1 var(--serif); letter-spacing: -.01em; }
+.poster .faces { display: flex; }
+.poster .faces .plate { width: 30px; height: 30px; font-size: 14px; margin-right: -8px; border-radius: 50%; place-items: center; padding: 0; }
+.poster .foot { display: flex; justify-content: space-between; align-items: flex-end; }
+.poster .count { font: 500 12px var(--mono); padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.35); }
+.poster.open { outline: 2px solid var(--pill-bg); outline-offset: 3px; }
+.drawer { margin-top: 16px; padding: 16px 18px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 28px; }
+.drow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.drow span:nth-child(2) { flex: 1; }
+.note { margin: 14px 4px 0; color: var(--muted); font-size: 13px; max-width: 900px; }
+.note b { color: var(--text); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<!-- ============ A ============ -->
+<section class="concept">
+  <div class="label"><b>A · Site shelf</b><span>Tracked sites as tinted tiles, a command bar to add, the catalog as a browsable grid.</span></div>
+  <div class="frame">
+    <div class="chrome"><i></i><i></i><i></i><em>chrome-extension://omniscrobbler/options.html#sites</em></div>
+    <div class="page">
+      <nav class="rail"><div class="brand">OmniScrobbler</div><a class="on">Sites</a><a>History</a><a>Stats</a><a>Accounts</a><a>Preferences</a></nav>
+      <main style="display:flex;flex-direction:column;gap:26px">
+        <div style="display:flex;justify-content:space-between;align-items:flex-end">
+          <div><h2>Your sites</h2><p class="sub">3 tracked · 1 needs a look</p></div>
+        </div>
+
+        <div>
+          <div class="cmd"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="5" stroke="#fff" fill="none" stroke-width="1.6"/><path d="M11 11l3.5 3.5" stroke="#fff" stroke-width="1.6"/></svg><span class="ph"><span style="color:var(--text)">crunch</span>▍</span><span class="kbd">Enter to track</span></div>
+          <div class="card suggest">
+            <div class="row hi"><span class="plate" style="width:30px;height:30px;font-size:14px;background:linear-gradient(150deg,#d8743c,#3a1a0c)">C</span><div style="flex:1"><b style="font-size:13.5px">Crunchyroll</b> <span class="mono muted" style="margin-left:6px">crunchyroll.com</span></div><span class="tag full">FULL SUPPORT</span></div>
+            <div class="row"><span class="plate" style="width:30px;height:30px;font-size:14px;background:linear-gradient(150deg,#555b88,#14161f)">c</span><div style="flex:1"><b style="font-size:13.5px">crunchy.example.org</b> <span class="muted" style="margin-left:6px;font-size:12.5px">not in catalog</span></div><span class="tag">BASIC DETECTION</span></div>
+          </div>
+        </div>
+
+        <div class="shelf">
+          <div class="card tile" style="--g:rgba(240,70,70,.6)">
+            <div class="top"><span class="plate" style="width:44px;height:44px;background:linear-gradient(150deg,#e0453f,#3a0f10)">Y</span><span class="more">···</span></div>
+            <div><div class="name">YouTube</div><div class="mono muted">youtube.com</div></div>
+            <div class="status"><span class="dot ok"></span>Last scrobble 12m ago</div>
+            <div class="meta"><span class="tag full">FULL SUPPORT</span><span class="mono muted">14 this week</span></div>
+          </div>
+          <div class="card tile" style="--g:rgba(80,170,230,.55)">
+            <div class="top"><span class="plate" style="width:44px;height:44px;background:linear-gradient(150deg,#3c8fc2,#0d2130)">V</span><span class="more">···</span></div>
+            <div><div class="name">Vimeo</div><div class="mono muted">vimeo.com</div></div>
+            <div class="status"><span class="dot idle"></span>Not visited yet</div>
+            <div class="meta"><span class="tag">BASIC DETECTION</span><span class="mono muted">0</span></div>
+          </div>
+          <div class="card tile" style="--g:rgba(245,185,113,.45)">
+            <div class="top"><span class="plate" style="width:44px;height:44px;background:linear-gradient(150deg,#5a5560,#141216)">X</span><span class="more">···</span></div>
+            <div><div class="name">X</div><div class="mono muted">x.com</div></div>
+            <div class="status" style="color:var(--warn)"><span class="dot warn"></span>Visited, nothing caught yet</div>
+            <div class="meta"><span class="tag">BASIC DETECTION</span><span class="mono muted">0</span></div>
+          </div>
+          <div class="add-tile"><big>+</big>Track another site<span class="kbd">/</span></div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div><h3>Discover · 182 sites</h3></div>
+            <div class="well"><span>All<b>182</b></span><span class="on">Video<b>27</b></span><span>Movies &amp; TV<b>61</b></span><span>Anime<b>15</b></span><span>Manga<b>20</b></span><span>Webtoons<b>18</b></span><span>Books<b>41</b></span></div>
+          </div>
+          <div class="discover">
+            <div class="mini"><span class="plate" style="width:30px;height:30px;font-size:14px;background:linear-gradient(150deg,#3a6fd8,#0e1a33)">D</span><div class="t"><b>Dailymotion</b><span class="tag">BASIC</span></div><span class="toggle"></span></div>
+            <div class="mini"><span class="plate" style="width:30px;height:30px;font-size:14px;background:linear-gradient(150deg,#9a6b3e,#241509)">I</span><div class="t"><b>Internet Archive</b><span class="tag">BASIC</span></div><span class="toggle"></span></div>
+            <div class="mini"><span class="plate" style="width:30px;height:30px;font-size:14px;background:linear-gradient(150deg,#d86aa0,#2a0e1c)">B</span><div class="t"><b>Bilibili</b><span class="tag">BASIC</span></div><span class="toggle"></span></div>
+            <div class="mini"><span class="plate" style="width:30px;height:30px;font-size:14px;background:linear-gradient(150deg,#7b5ad1,#170f2c)">T</span><div class="t"><b>Twitch</b><span class="tag">BASIC</span></div><span class="toggle"></span></div>
+            <div class="mini"><span class="plate" style="width:30px;height:30px;font-size:14px;background:linear-gradient(150deg,#e0453f,#3a0f10)">Y</span><div class="t"><b>YouTube</b><span class="tag full">FULL</span></div><span class="toggle on"></span></div>
+            <div class="mini"><span class="plate" style="width:30px;height:30px;font-size:14px;background:linear-gradient(150deg,#3aa37a,#0b231a)">K</span><div class="t"><b>Kick</b><span class="tag">BASIC</span></div><span class="toggle"></span></div>
+            <div class="mini"><span class="plate" style="width:30px;height:30px;font-size:14px;background:linear-gradient(150deg,#c23b4b,#2a0b10)">T</span><div class="t"><b>TED</b><span class="tag">BASIC</span></div><span class="toggle"></span></div>
+            <div class="mini"><span class="plate" style="width:30px;height:30px;font-size:14px;background:linear-gradient(150deg,#3b6fb0,#0d1a2b)">C</span><div class="t"><b>Coursera</b><span class="tag">BASIC</span></div><span class="toggle"></span></div>
+            <div class="mini"><span class="plate" style="width:30px;height:30px;font-size:14px;background:linear-gradient(150deg,#8c4fd0,#1b0d2c)">U</span><div class="t"><b>Udemy</b><span class="tag">BASIC</span></div><span class="toggle"></span></div>
+            <div class="mini"><span class="plate" style="width:30px;height:30px;font-size:14px;background:linear-gradient(150deg,#3c8fc2,#0d2130)">V</span><div class="t"><b>Vimeo</b><span class="tag">BASIC</span></div><span class="toggle on"></span></div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <p class="note"><b>Why it works:</b> answers "what am I tracking and is it working" at a glance. Health dot replaces "never read". Patterns and connector jargon disappear. <b>Cost:</b> the most new UI of the three.</p>
+</section>
+
+<!-- ============ B ============ -->
+<section class="concept">
+  <div class="label"><b>B · Control room</b><span>Three panes: categories, sites, and a detail panel for the selected site.</span></div>
+  <div class="frame">
+    <div class="chrome"><i></i><i></i><i></i><em>chrome-extension://omniscrobbler/options.html#sites</em></div>
+    <div class="room">
+      <div>
+        <h3 style="margin:2px 10px 14px">Library</h3>
+        <div class="cat on"><span>Tracking</span><span class="mono">3</span></div>
+        <div style="height:12px"></div>
+        <h3 style="margin:2px 10px 10px">Catalog</h3>
+        <div class="cat"><span>Video platforms</span><span class="mono">3/27</span></div><div class="bar"><i style="width:11%"></i></div>
+        <div class="cat"><span>Movies &amp; TV</span><span class="mono">0/61</span></div><div class="bar"><i style="width:0"></i></div>
+        <div class="cat"><span>Anime</span><span class="mono">0/15</span></div><div class="bar"><i style="width:0"></i></div>
+        <div class="cat"><span>Manga &amp; Manhwa</span><span class="mono">0/20</span></div><div class="bar"><i style="width:0"></i></div>
+        <div class="cat"><span>Webtoons</span><span class="mono">0/18</span></div><div class="bar"><i style="width:0"></i></div>
+        <div class="cat"><span>Books &amp; novels</span><span class="mono">0/41</span></div><div class="bar"><i style="width:0"></i></div>
+        <div style="margin:18px 10px 0" class="btn ghost">+ Custom site</div>
+      </div>
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><h2 style="font-size:19px">Tracking</h2><div class="cmd" style="padding:7px 12px;width:260px"><span class="ph">Filter…</span><span class="kbd">/</span></div></div>
+        <div class="lrow sel"><span class="plate" style="width:28px;height:28px;font-size:13px;background:linear-gradient(150deg,#e0453f,#3a0f10)">Y</span><div><b>YouTube</b><div class="mono muted">youtube.com</div></div><span class="tag full">FULL</span><span class="dot ok"></span></div>
+        <div class="lrow"><span class="plate" style="width:28px;height:28px;font-size:13px;background:linear-gradient(150deg,#5a5560,#141216)">X</span><div><b>X</b><div class="mono muted">x.com</div></div><span class="tag">BASIC</span><span class="dot warn"></span></div>
+        <div class="lrow"><span class="plate" style="width:28px;height:28px;font-size:13px;background:linear-gradient(150deg,#3c8fc2,#0d2130)">V</span><div><b>Vimeo</b><div class="mono muted">vimeo.com</div></div><span class="tag">BASIC</span><span class="dot idle"></span></div>
+        <p class="muted" style="margin:26px 10px;font-size:13px">Pick a catalog category on the left to add more sites.</p>
+      </div>
+      <div class="detail">
+        <div class="hero">
+          <span class="plate" style="width:56px;height:56px;font-size:24px;background:linear-gradient(150deg,#e0453f,#3a0f10)">Y</span>
+          <h2 style="margin-top:16px">YouTube</h2>
+          <div class="mono muted" style="margin-top:2px">youtube.com</div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:13px"><span class="dot ok"></span>Working · last scrobble 12m ago</div>
+        </div>
+        <div style="margin-top:18px"><h3>Last 14 days</h3>
+          <div class="spark"><i style="height:20%"></i><i style="height:45%"></i><i style="height:10%"></i><i style="height:0"></i><i style="height:60%"></i><i style="height:30%"></i><i style="height:80%"></i><i style="height:25%"></i><i style="height:0"></i><i style="height:40%"></i><i style="height:55%"></i><i style="height:15%"></i><i style="height:70%"></i><i class="hot" style="height:100%"></i></div>
+        </div>
+        <div style="margin-top:14px">
+          <div class="stat"><span class="muted">Connector</span><span>YouTube (full support)</span></div>
+          <div class="stat"><span class="muted">Scrobbles</span><span class="mono">14 this week</span></div>
+          <div class="stat"><span class="muted">Access</span><span class="mono">*.youtube.com</span></div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:16px"><span class="btn ghost">Pause</span><span class="btn ghost" style="color:var(--danger)">Stop tracking</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="note"><b>Why it works:</b> feels like a real app (Linear / Raycast). Per-site detail has room for health, activity and permissions. <b>Cost:</b> needs ≥1100 px; must collapse to a single pane on narrow windows.</p>
+</section>
+
+<!-- ============ C ============ -->
+<section class="concept">
+  <div class="label"><b>C · Category posters</b><span>Categories as tinted poster cards; tracked sites as a slim strip above.</span></div>
+  <div class="frame">
+    <div class="chrome"><i></i><i></i><i></i><em>chrome-extension://omniscrobbler/options.html#sites</em></div>
+    <div class="page">
+      <nav class="rail"><div class="brand">OmniScrobbler</div><a class="on">Sites</a><a>History</a><a>Stats</a><a>Accounts</a><a>Preferences</a></nav>
+      <main>
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:16px"><div><h2>What do you watch and read?</h2><p class="sub">Turn on a whole shelf, or open one to pick sites.</p></div><span class="btn ghost">+ Custom site</span></div>
+        <div class="card strip">
+          <h3 style="margin-right:6px">Tracking</h3>
+          <span class="chip"><span class="plate" style="width:22px;height:22px;font-size:11px;border-radius:50%;place-items:center;padding:0;background:linear-gradient(150deg,#e0453f,#3a0f10)">Y</span>youtube.com<span class="dot ok"></span></span>
+          <span class="chip"><span class="plate" style="width:22px;height:22px;font-size:11px;border-radius:50%;place-items:center;padding:0;background:linear-gradient(150deg,#5a5560,#141216)">X</span>x.com<span class="dot warn"></span></span>
+          <span class="chip"><span class="plate" style="width:22px;height:22px;font-size:11px;border-radius:50%;place-items:center;padding:0;background:linear-gradient(150deg,#3c8fc2,#0d2130)">V</span>vimeo.com<span class="dot idle"></span></span>
+        </div>
+        <div class="posters" style="margin-top:18px">
+          <div class="poster open" style="background:radial-gradient(260px 160px at 15% 20%, rgba(240,90,80,.45), transparent 70%), linear-gradient(155deg,#4a1d22,#140809)">
+            <div style="display:flex;justify-content:space-between"><span class="tag" style="color:#fff;opacity:.75">VIDEO PLATFORMS</span><span class="count">3 / 27</span></div>
+            <div class="foot"><h4>Video</h4><div class="faces"><span class="plate" style="background:linear-gradient(150deg,#e0453f,#3a0f10)">Y</span><span class="plate" style="background:linear-gradient(150deg,#7b5ad1,#170f2c)">T</span><span class="plate" style="background:linear-gradient(150deg,#d86aa0,#2a0e1c)">B</span></div></div>
+          </div>
+          <div class="poster" style="background:radial-gradient(260px 160px at 15% 20%, rgba(90,120,220,.45), transparent 70%), linear-gradient(155deg,#1e2446,#0a0c18)">
+            <div style="display:flex;justify-content:space-between"><span class="tag" style="color:#fff;opacity:.75">STREAMING</span><span class="count">0 / 61</span></div>
+            <div class="foot"><h4>Movies &amp; TV</h4><div class="faces"><span class="plate" style="background:linear-gradient(150deg,#c8202b,#2a0507)">N</span><span class="plate" style="background:linear-gradient(150deg,#2e6fd8,#0b1a33)">D</span><span class="plate" style="background:linear-gradient(150deg,#5b3fd1,#140c2c)">M</span></div></div>
+          </div>
+          <div class="poster" style="background:radial-gradient(260px 160px at 15% 20%, rgba(240,150,70,.45), transparent 70%), linear-gradient(155deg,#4a2a14,#170c05)">
+            <div style="display:flex;justify-content:space-between"><span class="tag" style="color:#fff;opacity:.75">ANIME</span><span class="count">0 / 15</span></div>
+            <div class="foot"><h4>Anime</h4><div class="faces"><span class="plate" style="background:linear-gradient(150deg,#e07a2f,#3a1a08)">C</span><span class="plate" style="background:linear-gradient(150deg,#3a8fd0,#0c1f2e)">H</span></div></div>
+          </div>
+          <div class="poster" style="background:radial-gradient(260px 160px at 15% 20%, rgba(60,190,140,.4), transparent 70%), linear-gradient(155deg,#123a2c,#06140f)">
+            <div style="display:flex;justify-content:space-between"><span class="tag" style="color:#fff;opacity:.75">MANGA &amp; MANHWA</span><span class="count">0 / 20</span></div>
+            <div class="foot"><h4>Manga</h4><div class="faces"><span class="plate" style="background:linear-gradient(150deg,#e4793a,#3a1a08)">M</span><span class="plate" style="background:linear-gradient(150deg,#4b4f5a,#121316)">B</span></div></div>
+          </div>
+          <div class="poster" style="background:radial-gradient(260px 160px at 15% 20%, rgba(80,200,120,.4), transparent 70%), linear-gradient(155deg,#16341c,#07120a)">
+            <div style="display:flex;justify-content:space-between"><span class="tag" style="color:#fff;opacity:.75">WEBTOONS</span><span class="count">0 / 18</span></div>
+            <div class="foot"><h4>Webtoons</h4><div class="faces"><span class="plate" style="background:linear-gradient(150deg,#2fbf62,#082611)">W</span><span class="plate" style="background:linear-gradient(150deg,#e0453f,#3a0f10)">T</span></div></div>
+          </div>
+          <div class="poster" style="background:radial-gradient(260px 160px at 15% 20%, rgba(200,160,110,.4), transparent 70%), linear-gradient(155deg,#3a2c1c,#120c06)">
+            <div style="display:flex;justify-content:space-between"><span class="tag" style="color:#fff;opacity:.75">BOOKS &amp; NOVELS</span><span class="count">0 / 41</span></div>
+            <div class="foot"><h4>Books</h4><div class="faces"><span class="plate" style="background:linear-gradient(150deg,#b02a2a,#2a0808)">A</span><span class="plate" style="background:linear-gradient(150deg,#4a5ad0,#0f1430)">R</span></div></div>
+          </div>
+        </div>
+        <div class="card drawer">
+          <div class="drow"><span class="toggle on"></span><span>YouTube</span><span class="tag full">FULL</span></div>
+          <div class="drow"><span class="toggle on"></span><span>Vimeo</span><span class="tag">BASIC</span></div>
+          <div class="drow"><span class="toggle on"></span><span>X</span><span class="tag">BASIC</span></div>
+          <div class="drow"><span class="toggle"></span><span>Dailymotion</span><span class="tag">BASIC</span></div>
+          <div class="drow"><span class="toggle"></span><span>Twitch</span><span class="tag">BASIC</span></div>
+          <div class="drow"><span class="toggle"></span><span>Bilibili</span><span class="tag">BASIC</span></div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <p class="note"><b>Why it works:</b> great first-run feel: you choose by interest, not by domain. <b>Cost:</b> tracked-site health is less prominent; the strip gets crowded past ~8 sites.</p>
+</section>
+
+</body>
+</html>
