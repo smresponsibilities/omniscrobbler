@@ -1578,25 +1578,21 @@ permanent CI, independent verification, and an authorized merge.
 
 ## Collaborator backlog (opened 2026-12-11)
 
-### CS-111 — Open the options page in a full tab with a wide layout
+### CS-111 — Open the options page in a full tab
 
-- [ ] **Depends on:** nothing · **Est:** 10
-- **Goal:** The options page is declared as an embedded `options_ui`, so Chrome and Arc render it
-  inside a ~400 px dialog on the extensions page. Tabs wrap onto two rows, the history filters
-  stack, and the page reads as cramped even though the popup gear button is meant to open the full
-  settings surface. Open it in its own tab and give it a layout that uses the width.
-- **Files:** `src/entrypoints/options/index.html`, `src/entrypoints/options/App.svelte`,
-  `src/entrypoints/options/History.svelte`, `src/entrypoints/options/Sites.svelte`,
-  `src/ui/theme.css`, `src/core/release/manifest.ts` and its test, matching `*.test.ts` files.
-- **Do:** Set `open_in_tab: true` on `options_ui` (WXT: `<meta name="manifest.open_in_tab"
-  content="true" />`). Replace the wrapping tab pills with a persistent side navigation at
-  desktop widths that collapses to the current pills below ~640 px. Put the history title filter
-  and the date range on one row, and render history as a table (title, source, when, status,
-  actions) at desktop widths. Keep every existing control reachable and keep the focus ring.
-- **Acceptance:** Built manifest has `options_ui.open_in_tab === true` for both Chrome and
-  Firefox and the release manifest check still passes; at 1280 px the navigation is one column
-  with no wrapped rows; at 400 px the layout matches today's behavior; keyboard navigation reaches
-  every tab and control in order; `pnpm test`, `pnpm check` and `pnpm lint` pass.
+- [x] **Depends on:** nothing · **Est:** 2
+- **Goal:** The options page was declared as an embedded `options_ui` without `open_in_tab`, so
+  Chrome and Arc rendered it inside a ~400 px dialog on the extensions page. Tabs wrapped onto two
+  rows and the history filters stacked, although `App.svelte` already switches to a side rail and
+  a one-row filter bar at 760 px and wider. Opening it in its own tab is the whole fix.
+- **Files:** `src/entrypoints/options/index.html`,
+  `src/entrypoints/options/options-page.test.ts`.
+- **Do:** Add `<meta name="manifest.open_in_tab" content="true" />` next to the existing
+  `manifest.type` tag. The history-as-table layout first proposed here moves to CS-112, where it
+  belongs with the rest of the visual decisions.
+- **Acceptance:** `options-page.test.ts` asserts the page is `options_ui` with `open_in_tab`;
+  the built Chrome and Firefox manifests both contain `"options_ui": {"open_in_tab": true, ...}`;
+  `pnpm test`, `pnpm check` and `pnpm lint` pass.
 
 ### CS-112 — Visual design pass on popup and options (design first)
 
@@ -1607,7 +1603,8 @@ permanent CI, independent verification, and an authorized merge.
   `src/entrypoints/popup/*`, `src/entrypoints/options/*`.
 - **Do:** Before any code, record the specific complaints (spacing, type scale, competing
   accents, warning banners that sit above content, raw match patterns shown to users) and two or
-  three mockups in `docs/design-journey/`, checked against `UI_CRAFT_GUIDE.md`. The collaborator
+  three mockups in `docs/design-journey/`, checked against `UI_CRAFT_GUIDE.md`. Include the
+  history-as-table layout deferred from CS-111 (title, source, when, status, actions). The collaborator
   and owner pick one direction; only then write the implementation tickets it implies.
 - **Acceptance:** A design-journey entry with the chosen direction and its rationale is merged,
   and follow-up implementation tickets with testable acceptance bullets are appended here. No
