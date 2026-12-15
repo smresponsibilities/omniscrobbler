@@ -100,7 +100,7 @@ export const registry: readonly CapabilityDestination[] = [
     graphQLPolicy(
       ['query ($id: Int) { Media(id: $id) { mediaListEntry { progress status } } }'],
       [
-        'mutation ($mediaId: Int, $progress: Int) { SaveMediaListEntry(mediaId: $mediaId, progress: $progress) { id progress } }',
+        'mutation ($mediaId: Int, $progress: Int) { SaveMediaListEntry(mediaId: $mediaId, progress: $progress) { id mediaId progress } }',
       ],
     ),
     'https://graphql.anilist.co/',

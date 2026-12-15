@@ -14,7 +14,9 @@ vi.mock('wxt/browser', async () => ({
 }));
 
 import { appConfig } from '../../app.config';
+import { drain } from '../core/queue';
 import { createAnilist } from './anilist';
+import { registry } from './index';
 import type { ScrobbleEvent } from '../types';
 
 const FIXTURES = {
@@ -24,7 +26,8 @@ const FIXTURES = {
         media: [
           {
             id: 21,
-            title: { romaji: 'One Piece', english: 'One Piece', synonyms: ['OP'] },
+            title: { romaji: 'One Piece', english: 'One Piece' },
+            synonyms: ['OP'],
             seasonYear: 1999,
             episodes: 1000,
             chapters: null,
@@ -33,7 +36,7 @@ const FIXTURES = {
       },
     },
   },
-  saveEntry: { data: { SaveMediaListEntry: { id: 987, progress: 12 } } },
+  saveEntry: { data: { SaveMediaListEntry: { id: 987, mediaId: 21, progress: 12 } } },
 };
 
 function jsonResponse(status: number, body: unknown, headers: Record<string, string> = {}) {
@@ -149,9 +152,14 @@ describe('connect', () => {
     const anilist = createAnilist({ ...deps });
     await anilist.connect();
     expect(deps.launchWebAuthFlowImpl).toHaveBeenCalledTimes(1);
-    const authorizeUrl = JSON.stringify(launchedOptions(deps.launchWebAuthFlowImpl));
-    expect(authorizeUrl).toContain('response_type=token');
-    expect(store.get('backends:anilist')).toEqual({
+    const authorizeUrl = new URL(launchedOptions(deps.launchWebAuthFlowImpl).url);
+    expect(Object.fromEntries(authorizeUrl.searchParams)).toEqual({
+      client_id: 'fixture-anilist',
+      response_type: 'token',
+      redirect_uri: 'https://ext-id.chromiumapp.org/',
+    });
+    expect(store.get('backends:anilist')).toMatchObject({
+      accountId: expect.any(String),
       accessToken: 'tok_abc',
       expiresAt: deps.nowImpl() + 31536000 * 1000,
     });
@@ -163,6 +171,15 @@ describe('connect', () => {
   it('reports not connected without stored tokens', async () => {
     const anilist = createAnilist({ ...makeDeps([]) });
     await expect(anilist.isConnected()).resolves.toBe(false);
+  });
+
+  it('rejects an empty stored credential before delivery', async () => {
+    store.set('backends:anilist', { accessToken: ' ' });
+    const deps = makeDeps([]);
+    const adapter = createAnilist(deps);
+    await expect(adapter.isConnected()).resolves.toBe(false);
+    await expect(adapter.scrobble(event(21, 12))).rejects.toMatchObject({ status: 401 });
+    expect(deps.calls).toHaveLength(0);
   });
 });
 
@@ -181,6 +198,7 @@ describe('search', () => {
     expect(call.url).toBe('https://graphql.anilist.co');
     const body = JSON.parse(String(call.init.body));
     expect(body.query).toContain('Page(perPage: 10)');
+    expect(body.query).toMatch(/title\s*\{\s*romaji\s+english\s*\}\s*synonyms/);
     expect(body.variables).toMatchObject({ search: 'one piece', type: 'ANIME' });
   });
 
@@ -192,7 +210,8 @@ describe('search', () => {
             media: [
               {
                 id: 300,
-                title: { romaji: 'Some Manga', english: null, synonyms: [] },
+                title: { romaji: 'Some Manga', english: null },
+                synonyms: [],
                 seasonYear: null,
                 episodes: null,
                 chapters: 120,
@@ -225,7 +244,16 @@ describe('scrobble', () => {
     await anilist.scrobble(event(21, 12));
     expect(deps.calls).toHaveLength(2);
     const body = JSON.parse(String(callAt(deps.calls, 1).init.body));
-    expect(body.query).toContain('SaveMediaListEntry');
+    expect(body.query).toMatch(/\{\s*id\s+mediaId\s+progress\s*\}/);
+    const destination = registry.find((backend) => backend.id === 'anilist');
+    const mutation = callAt(deps.calls, 1);
+    expect(
+      destination?.requestPolicy?.(
+        new URL('https://graphql.anilist.co/'),
+        new URL(mutation.url),
+        mutation.init,
+      ),
+    ).toBe('mutation');
     expect(body.variables).toMatchObject({ mediaId: 21, progress: 12 });
     const headers = callAt(deps.calls, 0).init.headers as Record<string, string>;
     expect(headers.Authorization).toBe('Bearer tok_1');
@@ -252,12 +280,26 @@ describe('scrobble', () => {
       jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
       jsonResponse(200, FIXTURES.saveEntry),
       jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
-      jsonResponse(200, FIXTURES.saveEntry),
+      jsonResponse(200, { data: { SaveMediaListEntry: { id: 988, mediaId: 22, progress: 5 } } }),
     ]);
     const anilist = await connected(deps);
     await anilist.scrobble(event(21, 12));
     await anilist.scrobble(event(22, 5));
     expect(deps.calls).toHaveLength(4);
+  });
+
+  it('keeps a mismatched receipt uncertain across drains without replaying the mutation', async () => {
+    const item = event(21, 12);
+    store.set('queue', [item]);
+    store.set('history', [structuredClone(item)]);
+    const deps = makeDeps([
+      jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
+      jsonResponse(200, { data: { SaveMediaListEntry: { id: 987, mediaId: 22, progress: 12 } } }),
+    ]);
+    await drain([await connected(deps)], deps.nowImpl());
+    await drain([createAnilist(deps)], deps.nowImpl() + 86400000);
+    expect(store.get('history')).toMatchObject([{ delivered: { anilist: 'uncertain' } }]);
+    expect(deps.calls).toHaveLength(2);
   });
 
   it('clears credentials immediately on 401; there is no refresh path', async () => {
@@ -280,7 +322,7 @@ describe('scrobble', () => {
   it('CS-031: reading chapter 5 raises AniList progress to 5', async () => {
     const deps = makeDeps([
       jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
-      jsonResponse(200, { data: { SaveMediaListEntry: { id: 987, progress: 5 } } }),
+      jsonResponse(200, { data: { SaveMediaListEntry: { id: 987, mediaId: 300, progress: 5 } } }),
     ]);
     const anilist = await connected(deps);
     await anilist.scrobble(mangaEvent(300, 5));
@@ -291,7 +333,7 @@ describe('scrobble', () => {
   it('CS-031: re-reading chapter 3 after chapter 5 does not lower progress', async () => {
     const deps = makeDeps([
       jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
-      jsonResponse(200, { data: { SaveMediaListEntry: { id: 987, progress: 5 } } }),
+      jsonResponse(200, { data: { SaveMediaListEntry: { id: 987, mediaId: 300, progress: 5 } } }),
       jsonResponse(200, {
         data: { Media: { mediaListEntry: { progress: 5, status: 'CURRENT' } } },
       }),
@@ -307,7 +349,7 @@ describe('scrobble', () => {
   it('CS-031: suppression survives a service worker restart', async () => {
     const deps = makeDeps([
       jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
-      jsonResponse(200, { data: { SaveMediaListEntry: { id: 987, progress: 5 } } }),
+      jsonResponse(200, { data: { SaveMediaListEntry: { id: 987, mediaId: 300, progress: 5 } } }),
       jsonResponse(200, {
         data: { Media: { mediaListEntry: { progress: 5, status: 'CURRENT' } } },
       }),
@@ -403,18 +445,75 @@ describe('AniList callback validation', () => {
   });
 });
 
+describe('AniList connection isolation', () => {
+  it('keeps late receipts out of replacement connections', async () => {
+    const deps = makeDeps([]);
+    const adapter = createAnilist(deps);
+    await adapter.connect();
+    deps.fetchImpl.mockImplementationOnce(async () =>
+      jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
+    );
+    deps.fetchImpl.mockImplementationOnce(async () => {
+      await adapter.connect();
+      return jsonResponse(200, FIXTURES.saveEntry);
+    });
+    await adapter.scrobble(event(21, 12));
+    expect(store.has('backends:anilist:progress')).toBe(false);
+  });
+
+  it('never clears credentials installed while an old request is in flight', async () => {
+    store.set('backends:anilist', { accessToken: 'old' });
+    const fetchImpl = vi.fn(async () => {
+      store.set('backends:anilist', { accessToken: 'new' });
+      return jsonResponse(401, {});
+    });
+    await expect(createAnilist({ fetchImpl }).scrobble(event(21, 12))).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(store.get('backends:anilist')).toEqual({ accessToken: 'new' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not mutate using an account connected after progress preflight', async () => {
+    store.set('backends:anilist', { accessToken: 'old' });
+    const fetchImpl = vi.fn(async () => {
+      store.set('backends:anilist', { accessToken: 'new' });
+      return jsonResponse(200, { data: { Media: { mediaListEntry: null } } });
+    });
+    await expect(createAnilist({ fetchImpl }).scrobble(event(21, 12))).rejects.toMatchObject({
+      name: 'BeforeMediaMutationError',
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reconnect after a disconnect during authorization', async () => {
+    const adapter = createAnilist({
+      launchWebAuthFlowImpl: async () => {
+        await createAnilist().disconnect();
+        return 'https://ext-id.chromiumapp.org/#access_token=fixture';
+      },
+    });
+    await expect(adapter.connect()).rejects.toThrow(/superseded/i);
+    expect(store.has('backends:anilist')).toBe(false);
+  });
+});
+
 describe('AniList mutation receipt boundary', () => {
-  it.each([{}, { id: 0, progress: 12 }, { id: 42, progress: 11 }, { id: 42, progress: 12.5 }])(
-    'does not acknowledge an invalid success body %j',
-    async (entry) => {
-      store.set('backends:anilist', { accessToken: 'fixture' });
-      const deps = makeDeps([
-        jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
-        jsonResponse(200, { data: { SaveMediaListEntry: entry } }),
-      ]);
-      await expect(createAnilist(deps).scrobble(event(21, 12))).rejects.toThrow(/unconfirmed/i);
-      expect(store.has('backends:anilist:progress')).toBe(false);
-      expect(deps.calls).toHaveLength(2);
-    },
-  );
+  it.each([
+    {},
+    { id: 0, mediaId: 21, progress: 12 },
+    { id: 42, mediaId: 21, progress: 11 },
+    { id: 42, mediaId: 21, progress: 12.5 },
+    { id: 42, progress: 12 },
+    { id: 42, mediaId: 22, progress: 12 },
+  ])('does not acknowledge an invalid success body %j', async (entry) => {
+    store.set('backends:anilist', { accessToken: 'fixture' });
+    const deps = makeDeps([
+      jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
+      jsonResponse(200, { data: { SaveMediaListEntry: entry } }),
+    ]);
+    await expect(createAnilist(deps).scrobble(event(21, 12))).rejects.toThrow(/unconfirmed/i);
+    expect(store.has('backends:anilist:progress')).toBe(false);
+    expect(deps.calls).toHaveLength(2);
+  });
 });
