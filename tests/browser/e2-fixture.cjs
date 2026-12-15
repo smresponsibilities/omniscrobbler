@@ -181,7 +181,7 @@ async function startFixture(port, file) {
         } else if (query.includes('mediaListEntry')) data = { Media: { mediaListEntry: null } };
         else if (query.includes('SaveMediaListEntry') && variables.mediaId === 702) {
           record('anilist');
-          data = { SaveMediaListEntry: { id: 1, progress: 1 } };
+          data = { SaveMediaListEntry: { id: 1, mediaId: 702, progress: 1 } };
         }
       } else if (query.includes('userDetails')) data = { userDetails: { id: 'fixture-user' } };
       else if (query.includes('metadataSearch')) {

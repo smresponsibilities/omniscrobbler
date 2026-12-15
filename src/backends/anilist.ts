@@ -206,12 +206,13 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
         if (entry && (entry.progress >= progress || entry.status === 'COMPLETED')) return;
 
         const receipt = await graphql<{
-          SaveMediaListEntry?: { id?: number; progress?: number };
+          SaveMediaListEntry?: { id?: number; mediaId?: number; progress?: number };
         }>(
           `
             mutation ($mediaId: Int, $progress: Int) {
               SaveMediaListEntry(mediaId: $mediaId, progress: $progress) {
                 id
+                mediaId
                 progress
               }
             }
@@ -224,6 +225,7 @@ export function createAnilist(deps: Partial<AnilistDeps> = {}) {
           typeof saved?.id !== 'number' ||
           !Number.isSafeInteger(saved.id) ||
           saved.id <= 0 ||
+          saved.mediaId !== mediaId ||
           typeof saved.progress !== 'number' ||
           !Number.isSafeInteger(saved.progress) ||
           saved.progress < progress
