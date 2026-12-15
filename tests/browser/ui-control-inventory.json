@@ -53,7 +53,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/EncryptedHistory.svelte": {
-      "source": "da178c72dd54ad8daad53e81d706cfa56a15e40a",
+      "source": "37ec47dba5afe0ad62e82f71a80bd589eafd64ee",
       "journeys": ["encrypted-credential-boundary"],
       "status": "partial"
     },

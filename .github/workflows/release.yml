@@ -3,12 +3,68 @@ name: release
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/release-dispatch.mjs'
+      - 'scripts/release-dispatch.test.mjs'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact stable package version (without v)
+        type: string
+        required: true
+      create_draft:
+        description: Create a verified GitHub draft release; never publish automatically
+        type: boolean
+        default: false
+      submit_chrome:
+        description: Explicitly authorize Chrome store submission
+        type: boolean
+        default: false
+      submit_firefox:
+        description: Explicitly authorize Firefox AMO submission
+        type: boolean
+        default: false
+
+concurrency:
+  group: omni-release-${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  dispatch-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node --test scripts/release-dispatch.test.mjs
+  release-rehearsal:
+    if: github.event_name == 'pull_request'
+    needs: dispatch-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm release-verify
+      - run: node scripts/release-artifact-gate.mjs .output/release-verified "$(git rev-parse HEAD)"
   master-evidence:
+    if: github.event_name != 'pull_request'
+    needs: dispatch-contract
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -20,6 +76,18 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - name: Check version and owner authority
+        env:
+          VERSION: ${{ inputs.version }}
+          DRAFT: ${{ inputs.create_draft }}
+          CHROME: ${{ inputs.submit_chrome }}
+          FIREFOX: ${{ inputs.submit_firefox }}
+        run: |
+          set -euo pipefail
+          node scripts/release-dispatch.mjs
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            test "$(git ls-remote origin refs/heads/master | cut -f1)" = "$GITHUB_SHA"
+          fi
       - name: Require exact tagged master push certification
         env:
           GH_TOKEN: ${{ github.token }}
@@ -42,6 +110,7 @@ jobs:
         if: always()
         with:
           name: release-master-certification
+          overwrite: ${{ github.run_attempt > 1 }}
           path: certification.json
           if-no-files-found: error
   certify:
@@ -94,9 +163,11 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: certified-release
+          overwrite: ${{ github.run_attempt > 1 }}
           path: .output/release-verified/
           if-no-files-found: error
   release:
+    if: github.event_name == 'workflow_dispatch' && inputs.create_draft && github.ref == 'refs/heads/master'
     needs: certify
     runs-on: ubuntu-latest
     permissions:
@@ -144,17 +215,80 @@ jobs:
               exit 1
             fi
           done
-      - name: Attach the zips to the GitHub release
-        uses: softprops/action-gh-release@v3
+      - name: Create draft only and independently read back every certified file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTOR" = "$GITHUB_REPOSITORY_OWNER"
+          test "$(git ls-remote origin refs/heads/master | cut -f1)" = "$GITHUB_SHA"
+          tag="v$VERSION"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/existing-tags"
+          if grep -Fxq "$tag" "$RUNNER_TEMP/existing-tags"; then
+            echo "Release already exists; reconcile manually, never overwrite" >&2
+            exit 1
+          fi
+          git fetch --tags origin
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$GITHUB_SHA"
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          root=.output/release-verified
+          files=(omniscrobbler-chrome.zip omniscrobbler-firefox.zip omniscrobbler-amo-source.zip AMO_REVIEWER_BUILD.md release-verification.json sbom.cdx.json supply-chain-policy.json)
+          mkdir -p "$RUNNER_TEMP/omni-release"
+          for file in "${files[@]}"; do
+            test -s "$root/$file"
+            cp "$root/$file" "$RUNNER_TEMP/omni-release/"
+          done
+          cd "$RUNNER_TEMP/omni-release"
+          sha256sum "${files[@]}" > SHA256SUMS
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "OmniScrobbler $tag" --notes "Certified release candidate; store review and owner publication remain separate." "${files[@]}" SHA256SUMS
+          test "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          mkdir downloaded
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir downloaded --pattern '*'
+          test "$(find downloaded -maxdepth 1 -type f | wc -l)" -eq 8
+          for file in "${files[@]}" SHA256SUMS; do cmp "$file" "downloaded/$file"; done
+          (cd downloaded && sha256sum --strict --check SHA256SUMS)
+
+  chrome-submission:
+    if: inputs.submit_chrome
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@v7
         with:
-          files: |
-            .output/omniscrobbler-chrome.zip
-            .output/omniscrobbler-firefox.zip
-            .output/release-verified/omniscrobbler-amo-source.zip
-            .output/release-verified/AMO_REVIEWER_BUILD.md
-            .output/release-verified/release-verification.json
-            .output/release-verified/sbom.cdx.json
-            .output/release-verified/supply-chain-policy.json
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: certified-release
+          path: .output/release-verified/
+      - name: Verify certified bytes and exact draft before submission
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTOR" = "$GITHUB_REPOSITORY_OWNER"
+          node scripts/release-artifact-gate.mjs .output/release-verified "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/master | cut -f1)" = "$GITHUB_SHA"
+          git fetch --tags origin
+          test "$(git rev-parse "refs/tags/v$VERSION^{commit}")" = "$GITHUB_SHA"
+          gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease | jq -e '.isDraft and (.isPrerelease | not)' >/dev/null
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/store-readback" --pattern '*'
+          for artifact in omniscrobbler-chrome.zip omniscrobbler-firefox.zip omniscrobbler-amo-source.zip sbom.cdx.json release-verification.json; do
+            gh attestation verify ".output/release-verified/$artifact" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF" --deny-self-hosted-runners
+            cmp ".output/release-verified/$artifact" "$RUNNER_TEMP/store-readback/$artifact"
+          done
+          cp .output/release-verified/omniscrobbler-chrome.zip .output/
+          cp .output/release-verified/omniscrobbler-firefox.zip .output/
       - name: Publish to Chrome Web Store
         run: node scripts/publish.mjs chrome
         env:
@@ -163,6 +297,44 @@ jobs:
           CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
           CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
           CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+
+  firefox-submission:
+    if: inputs.submit_firefox
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: certified-release
+          path: .output/release-verified/
+      - name: Verify certified bytes and exact draft before submission
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTOR" = "$GITHUB_REPOSITORY_OWNER"
+          node scripts/release-artifact-gate.mjs .output/release-verified "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/master | cut -f1)" = "$GITHUB_SHA"
+          git fetch --tags origin
+          test "$(git rev-parse "refs/tags/v$VERSION^{commit}")" = "$GITHUB_SHA"
+          gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease | jq -e '.isDraft and (.isPrerelease | not)' >/dev/null
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/store-readback" --pattern '*'
+          for artifact in omniscrobbler-chrome.zip omniscrobbler-firefox.zip omniscrobbler-amo-source.zip sbom.cdx.json release-verification.json; do
+            gh attestation verify ".output/release-verified/$artifact" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF" --deny-self-hosted-runners
+            cmp ".output/release-verified/$artifact" "$RUNNER_TEMP/store-readback/$artifact"
+          done
+          cp .output/release-verified/omniscrobbler-chrome.zip .output/
+          cp .output/release-verified/omniscrobbler-firefox.zip .output/
       - name: Publish to Mozilla AMO
         run: node scripts/publish.mjs firefox
         env:
