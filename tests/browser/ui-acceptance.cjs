@@ -1274,12 +1274,8 @@ async function runUi(app, verifyServedBuild) {
       await panel.getByText('Existing private Gist (read-only)', { exact: true }).waitFor({
         state: 'attached',
       });
-      await panel
-        .getByText('Gist supports encrypted recovery only.', { exact: false })
-        .waitFor();
-      assert(
-        await panel.getByRole('button', { name: 'Import encrypted history' }).isDisabled(),
-      );
+      await panel.getByText('Gist supports encrypted recovery only.', { exact: false }).waitFor();
+      assert(await panel.getByRole('button', { name: 'Import encrypted history' }).isDisabled());
       assert.equal(
         await panel.getByRole('button', { name: 'Synchronize encrypted history' }).count(),
         0,
