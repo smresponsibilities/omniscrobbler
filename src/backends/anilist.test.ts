@@ -26,7 +26,8 @@ const FIXTURES = {
         media: [
           {
             id: 21,
-            title: { romaji: 'One Piece', english: 'One Piece', synonyms: ['OP'] },
+            title: { romaji: 'One Piece', english: 'One Piece' },
+            synonyms: ['OP'],
             seasonYear: 1999,
             episodes: 1000,
             chapters: null,
@@ -151,9 +152,14 @@ describe('connect', () => {
     const anilist = createAnilist({ ...deps });
     await anilist.connect();
     expect(deps.launchWebAuthFlowImpl).toHaveBeenCalledTimes(1);
-    const authorizeUrl = JSON.stringify(launchedOptions(deps.launchWebAuthFlowImpl));
-    expect(authorizeUrl).toContain('response_type=token');
-    expect(store.get('backends:anilist')).toEqual({
+    const authorizeUrl = new URL(launchedOptions(deps.launchWebAuthFlowImpl).url);
+    expect(Object.fromEntries(authorizeUrl.searchParams)).toEqual({
+      client_id: 'fixture-anilist',
+      response_type: 'token',
+      redirect_uri: 'https://ext-id.chromiumapp.org/',
+    });
+    expect(store.get('backends:anilist')).toMatchObject({
+      accountId: expect.any(String),
       accessToken: 'tok_abc',
       expiresAt: deps.nowImpl() + 31536000 * 1000,
     });
@@ -165,6 +171,15 @@ describe('connect', () => {
   it('reports not connected without stored tokens', async () => {
     const anilist = createAnilist({ ...makeDeps([]) });
     await expect(anilist.isConnected()).resolves.toBe(false);
+  });
+
+  it('rejects an empty stored credential before delivery', async () => {
+    store.set('backends:anilist', { accessToken: ' ' });
+    const deps = makeDeps([]);
+    const adapter = createAnilist(deps);
+    await expect(adapter.isConnected()).resolves.toBe(false);
+    await expect(adapter.scrobble(event(21, 12))).rejects.toMatchObject({ status: 401 });
+    expect(deps.calls).toHaveLength(0);
   });
 });
 
@@ -183,6 +198,7 @@ describe('search', () => {
     expect(call.url).toBe('https://graphql.anilist.co');
     const body = JSON.parse(String(call.init.body));
     expect(body.query).toContain('Page(perPage: 10)');
+    expect(body.query).toMatch(/title\s*\{\s*romaji\s+english\s*\}\s*synonyms/);
     expect(body.variables).toMatchObject({ search: 'one piece', type: 'ANIME' });
   });
 
@@ -194,7 +210,8 @@ describe('search', () => {
             media: [
               {
                 id: 300,
-                title: { romaji: 'Some Manga', english: null, synonyms: [] },
+                title: { romaji: 'Some Manga', english: null },
+                synonyms: [],
                 seasonYear: null,
                 episodes: null,
                 chapters: 120,
@@ -425,6 +442,59 @@ describe('AniList callback validation', () => {
     await expect(createAnilist(deps).connect()).rejects.toThrow(/callback/i);
     expect(store.has('backends:anilist')).toBe(false);
     expect(deps.calls).toHaveLength(0);
+  });
+});
+
+describe('AniList connection isolation', () => {
+  it('keeps late receipts out of replacement connections', async () => {
+    const deps = makeDeps([]);
+    const adapter = createAnilist(deps);
+    await adapter.connect();
+    deps.fetchImpl.mockImplementationOnce(async () =>
+      jsonResponse(200, { data: { Media: { mediaListEntry: null } } }),
+    );
+    deps.fetchImpl.mockImplementationOnce(async () => {
+      await adapter.connect();
+      return jsonResponse(200, FIXTURES.saveEntry);
+    });
+    await adapter.scrobble(event(21, 12));
+    expect(store.has('backends:anilist:progress')).toBe(false);
+  });
+
+  it('never clears credentials installed while an old request is in flight', async () => {
+    store.set('backends:anilist', { accessToken: 'old' });
+    const fetchImpl = vi.fn(async () => {
+      store.set('backends:anilist', { accessToken: 'new' });
+      return jsonResponse(401, {});
+    });
+    await expect(createAnilist({ fetchImpl }).scrobble(event(21, 12))).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(store.get('backends:anilist')).toEqual({ accessToken: 'new' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not mutate using an account connected after progress preflight', async () => {
+    store.set('backends:anilist', { accessToken: 'old' });
+    const fetchImpl = vi.fn(async () => {
+      store.set('backends:anilist', { accessToken: 'new' });
+      return jsonResponse(200, { data: { Media: { mediaListEntry: null } } });
+    });
+    await expect(createAnilist({ fetchImpl }).scrobble(event(21, 12))).rejects.toMatchObject({
+      name: 'BeforeMediaMutationError',
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reconnect after a disconnect during authorization', async () => {
+    const adapter = createAnilist({
+      launchWebAuthFlowImpl: async () => {
+        await createAnilist().disconnect();
+        return 'https://ext-id.chromiumapp.org/#access_token=fixture';
+      },
+    });
+    await expect(adapter.connect()).rejects.toThrow(/superseded/i);
+    expect(store.has('backends:anilist')).toBe(false);
   });
 });
 

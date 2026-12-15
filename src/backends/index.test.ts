@@ -90,10 +90,11 @@ describe('connectedBackends', () => {
 });
 
 describe('appConfig', () => {
-  it('has exactly one placeholder entry per backend that needs one', () => {
+  it('configures the public AniList registration without a secret', () => {
     expect(Object.keys(appConfig.clients).sort()).toEqual(['anilist', 'mal', 'simkl', 'trakt']);
-    for (const client of Object.values(appConfig.clients)) {
-      expect(client.clientId).toBe('REPLACE_ME');
+    expect(appConfig.clients.anilist.clientId).toMatch(/^[1-9]\d*$/);
+    for (const id of ['trakt', 'mal', 'simkl'] as const) {
+      expect(appConfig.clients[id].clientId).toBe('REPLACE_ME');
     }
     // Only Trakt's device flow requires a secret.
     expect(appConfig.clients.trakt?.clientSecret).toBe('REPLACE_ME');
