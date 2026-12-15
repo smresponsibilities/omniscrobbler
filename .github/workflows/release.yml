@@ -3,6 +3,11 @@ name: release
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/release-dispatch.mjs'
+      - 'scripts/release-dispatch.test.mjs'
   workflow_dispatch:
     inputs:
       version:
@@ -30,7 +35,36 @@ permissions:
   contents: read
 
 jobs:
+  dispatch-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node --test scripts/release-dispatch.test.mjs
+  release-rehearsal:
+    if: github.event_name == 'pull_request'
+    needs: dispatch-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm release-verify
+      - run: node scripts/release-artifact-gate.mjs .output/release-verified "$(git rev-parse HEAD)"
   master-evidence:
+    if: github.event_name != 'pull_request'
+    needs: dispatch-contract
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -50,18 +84,9 @@ jobs:
           FIREFOX: ${{ inputs.submit_firefox }}
         run: |
           set -euo pipefail
-          actual="$(node -p 'require("./package.json").version')"
-          [[ "$actual" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          node scripts/release-dispatch.mjs
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            test "$GITHUB_REF" = refs/heads/master
-            test "$GITHUB_ACTOR" = "$GITHUB_REPOSITORY_OWNER"
-            test "$VERSION" = "$actual"
             test "$(git ls-remote origin refs/heads/master | cut -f1)" = "$GITHUB_SHA"
-            if [[ "$CHROME" == true || "$FIREFOX" == true ]]; then
-              test "$DRAFT" = true
-            fi
-          else
-            test "$GITHUB_REF_NAME" = "v$actual"
           fi
       - name: Require exact tagged master push certification
         env:
