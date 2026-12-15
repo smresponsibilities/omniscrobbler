@@ -110,6 +110,7 @@ jobs:
         if: always()
         with:
           name: release-master-certification
+          overwrite: ${{ github.run_attempt > 1 }}
           path: certification.json
           if-no-files-found: error
   certify:
@@ -162,6 +163,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: certified-release
+          overwrite: ${{ github.run_attempt > 1 }}
           path: .output/release-verified/
           if-no-files-found: error
   release:
