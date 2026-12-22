@@ -1,0 +1,41 @@
+name: Production configuration preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node --test scripts/production-readiness.test.mjs
+      - name: Check configuration presence without provider or store requests
+        env:
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          AMO_EXTENSION_ID: ${{ secrets.AMO_EXTENSION_ID }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          RELEASE_POLICY_JSON: ${{ vars.RELEASE_POLICY_JSON }}
+        run: |
+          set -o pipefail
+          node scripts/production-readiness.mjs --require-ready | tee production-readiness.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: production-readiness-redacted
+          path: production-readiness.json
+          if-no-files-found: error

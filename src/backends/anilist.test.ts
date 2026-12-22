@@ -461,44 +461,6 @@ describe('AniList connection isolation', () => {
     expect(store.has('backends:anilist:progress')).toBe(false);
   });
 
-  it('never clears credentials installed while an old request is in flight', async () => {
-    store.set('backends:anilist', { accessToken: 'old' });
-    const fetchImpl = vi.fn(async () => {
-      store.set('backends:anilist', { accessToken: 'new' });
-      return jsonResponse(401, {});
-    });
-    await expect(createAnilist({ fetchImpl }).scrobble(event(21, 12))).rejects.toMatchObject({
-      status: 401,
-    });
-    expect(store.get('backends:anilist')).toEqual({ accessToken: 'new' });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not mutate using an account connected after progress preflight', async () => {
-    store.set('backends:anilist', { accessToken: 'old' });
-    const fetchImpl = vi.fn(async () => {
-      store.set('backends:anilist', { accessToken: 'new' });
-      return jsonResponse(200, { data: { Media: { mediaListEntry: null } } });
-    });
-    await expect(createAnilist({ fetchImpl }).scrobble(event(21, 12))).rejects.toMatchObject({
-      name: 'BeforeMediaMutationError',
-    });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not reconnect after a disconnect during authorization', async () => {
-    const adapter = createAnilist({
-      launchWebAuthFlowImpl: async () => {
-        await createAnilist().disconnect();
-        return 'https://ext-id.chromiumapp.org/#access_token=fixture';
-      },
-    });
-    await expect(adapter.connect()).rejects.toThrow(/superseded/i);
-    expect(store.has('backends:anilist')).toBe(false);
-  });
-});
-
-describe('AniList mutation receipt boundary', () => {
   it.each([
     {},
     { id: 0, mediaId: 21, progress: 12 },

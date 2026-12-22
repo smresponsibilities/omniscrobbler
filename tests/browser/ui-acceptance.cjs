@@ -1270,6 +1270,20 @@ async function runUi(app, verifyServedBuild) {
       assert(
         await panel.getByRole('button', { name: 'Synchronize encrypted history' }).isDisabled(),
       );
+      await panel.getByRole('combobox').selectOption('gist');
+      await panel.getByText('Existing private Gist (read-only)', { exact: true }).waitFor({
+        state: 'attached',
+      });
+      await panel.getByText('Gist supports encrypted recovery only.', { exact: false }).waitFor();
+      assert(await panel.getByRole('button', { name: 'Import encrypted history' }).isDisabled());
+      assert.equal(
+        await panel.getByRole('button', { name: 'Synchronize encrypted history' }).count(),
+        0,
+      );
+      await panel.getByRole('combobox').selectOption('webdav');
+      assert(
+        await panel.getByRole('button', { name: 'Synchronize encrypted history' }).isDisabled(),
+      );
       await screen('encrypted-credential-boundary', true);
     });
     await check('music-unauthorized-actions', async () => {
