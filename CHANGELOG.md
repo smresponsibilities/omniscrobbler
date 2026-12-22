@@ -8,6 +8,21 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Active-tab popup browser journeys and automatic UI/E2E PR runs.** The installed-Chromium
+  UI suite now exercises the popup against a real fixture tab. A browser-native action
+  popup is not a Playwright page, so the popup document is opened in a tab and only the
+  active-tab lookup answers with the real fixture tab identity; every other popup call is
+  the installed extension's own code against real browser APIs. One journey clicks "Track
+  site" on an ungranted origin and verifies the handoff to the options grant banner and
+  its exact `?grant=` pattern. Another seeds a pending local session and occurrence in the
+  disposable ledger, then verifies the popup's title-correction cancel, block-title
+  confirmation with persisted settings and capture cancellation with the stored cancelled
+  occurrence. Hosted extension acceptance, the real-browser journeys and PR visual
+  regression now run automatically on every non-draft PR from a person and on master
+  pushes, instead of waiting for a `ci:ui` or `ci:full` label; Dependabot PRs skip the
+  heavy suites to keep auto-merge fast. The native action-popup window and the native
+  per-origin permission prompt remain manual release gates. See
+  `docs/testing/DEVELOPER_TEST_LAB.md`.
 - **Explicit release dispatch and production configuration preflight.** A tag push now only
   certifies. On merged master, the release workflow takes an explicit dispatch with separate
   opt-ins for a draft, a Chrome submission and a Firefox submission. Store writes run as
