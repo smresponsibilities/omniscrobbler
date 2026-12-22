@@ -135,7 +135,35 @@ export function evidenceNames(name, sha, requireStress = false) {
   }
 }
 
-export function verifyEvidence(name, sha, rows, requireStress = false, attempt = 1, runId) {
+const artifactJobNames = (name, sha) => {
+  switch (name) {
+    case 'CS-097b real-browser journeys':
+      return [
+        ['e4-screens-chromium', 'chromium'],
+        ['e4-screens-firefox', 'firefox'],
+      ];
+    case 'Hosted extension acceptance':
+      return [
+        ...['ubuntu-24.04', 'windows-2025', 'macos-15'].map((os) => [
+          'hosted-acceptance-' + os + '-' + sha,
+          'Production extension / ' + os,
+        ]),
+        ['hosted-firefox-ui-' + sha, 'Production Firefox UI / Ubuntu'],
+      ];
+    default:
+      return [];
+  }
+};
+
+export function verifyEvidence(
+  name,
+  sha,
+  rows,
+  requireStress = false,
+  attempt = 1,
+  runId,
+  jobAttempts = {},
+) {
   if (!Number.isSafeInteger(attempt) || attempt < 1) throw new Error('Invalid artifact attempt');
   const names = evidenceNames(name, sha, requireStress);
   const suffix = '-attempt-' + attempt;
@@ -146,7 +174,40 @@ export function verifyEvidence(name, sha, rows, requireStress = false, attempt =
     names.some((name) => rows.some((row) => row.name === name + suffix));
   const ids = new Set();
   return names.map((name) => {
-    const artifact = bound ? name + suffix : name;
+    let artifact;
+    if (!requireStress && Object.hasOwn(jobAttempts, name)) {
+      const jobAttempt = jobAttempts[name];
+      const attemptOf = (rowName) => {
+        if (rowName === name) return 1;
+        const prefix = name + '-attempt-';
+        if (!rowName.startsWith(prefix)) return null;
+        const raw = rowName.slice(prefix.length);
+        return /^\d+$/.test(raw) ? Number(raw) : null;
+      };
+      if (Number.isSafeInteger(jobAttempt) && jobAttempt >= 1 && jobAttempt <= attempt) {
+        artifact =
+          jobAttempt > 1 || rows.some((row) => row.name === name + '-attempt-1')
+            ? name + '-attempt-' + jobAttempt
+            : name;
+      } else if (jobAttempt === null) {
+        let best = null;
+        for (const row of rows) {
+          const value = attemptOf(row.name);
+          if (value === null || value < 1 || value > attempt) continue;
+          if (best === null || value > best) best = value;
+        }
+        artifact =
+          best === null
+            ? name + suffix
+            : best === 1 && !rows.some((row) => row.name === name + '-attempt-1')
+              ? name
+              : name + '-attempt-' + best;
+      } else {
+        artifact = bound ? name + suffix : name;
+      }
+    } else {
+      artifact = bound ? name + suffix : name;
+    }
     const matches = rows.filter((row) => row.name === artifact);
     const row = matches[0];
     if (
@@ -261,6 +322,18 @@ export async function collect(
         'artifacts',
         'artifact',
       );
+      const run = latest.find((item) => item.id === row.runId);
+      const jobs = jobsByRun[row.runId + ':' + row.attempt] ?? [];
+      const jobAttempts = {};
+      for (const [artifactName, jobName] of artifactJobNames(row.name, sha)) {
+        const job = jobs.find((item) => item.name === jobName);
+        if (!job) continue;
+        const carriedOver =
+          run?.run_started_at &&
+          job.started_at &&
+          Date.parse(job.started_at) < Date.parse(run.run_started_at);
+        jobAttempts[artifactName] = carriedOver ? null : row.attempt;
+      }
       row.artifacts = verifyEvidence(
         row.name,
         sha,
@@ -268,6 +341,7 @@ export async function collect(
         requireStress,
         row.attempt,
         row.runId,
+        jobAttempts,
       );
     }
     const final = await listRuns();

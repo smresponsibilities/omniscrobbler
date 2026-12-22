@@ -250,6 +250,57 @@ test('release certification never substitutes artifacts from a previous attempt'
   assert.equal(verifyEvidence(name, sha, rows(1), false, 1).length, 4);
 });
 
+test('partial reruns bind each artifact to the attempt of the job that produced it', async () => {
+  const { runs, jobs: baseJobs } = fixture();
+  const browserRun = runs.find((row) => row.name === 'CS-097b real-browser journeys');
+  browserRun.run_attempt = 2;
+  browserRun.run_started_at = '2026-12-22T21:24:50Z';
+  const jobs = {
+    ...baseJobs,
+    ['5:2']: structuredClone(baseJobs['5:1']).map((row) => ({ ...row, run_attempt: 2 })),
+  };
+  const chromium = jobs['5:2'].find((row) => row.name === 'chromium');
+  const firefox = jobs['5:2'].find((row) => row.name === 'firefox');
+  chromium.started_at = '2026-12-22T21:06:02Z';
+  firefox.started_at = '2026-12-22T21:25:30Z';
+  const send = (firefoxAttempt) => async (url) => {
+    if (url.includes('/actions/runs?'))
+      return Response.json({ total_count: runs.length, workflow_runs: runs });
+    const jobMatch = /runs\/(\d+)\/attempts\/(\d+)\/jobs/.exec(url);
+    if (jobMatch) {
+      const rows = jobs[jobMatch[1] + ':' + jobMatch[2]];
+      return Response.json({ total_count: rows.length, jobs: rows });
+    }
+    const artifactRun = /runs\/(\d+)\/artifacts/.exec(url);
+    assert(artifactRun);
+    const runRow = runs.find((row) => row.id === Number(artifactRun[1]));
+    const artifacts = evidenceNames(runRow.name, sha).map((name, index) => ({
+      id: runRow.id * 100 + index,
+      name:
+        name +
+        '-attempt-' +
+        (name === 'e4-screens-chromium' ? 1 : name === 'e4-screens-firefox' ? firefoxAttempt : 1),
+      digest: 'sha256:' + 'b'.repeat(64),
+      size_in_bytes: 100,
+      expired: false,
+      expires_at: '2099-01-01T00:00:00Z',
+      workflow_run: { id: runRow.id, head_sha: sha, head_branch: 'master' },
+    }));
+    return Response.json({ total_count: artifacts.length, artifacts });
+  };
+  const report = await collect(sha, 'owner/repo', 'token', send(2), true, false);
+  assert.equal(report.status, 'PASS');
+  const browser = report.checks.find((row) => row.name === 'CS-097b real-browser journeys');
+  assert.deepEqual(
+    browser.artifacts.map((row) => row.name),
+    ['e4-screens-chromium-attempt-1', 'e4-screens-firefox-attempt-2'],
+  );
+  await assert.rejects(
+    collect(sha, 'owner/repo', 'token', send(1), true, false),
+    /certification artifact/,
+  );
+});
+
 test('successful enclosing jobs cannot hide skipped standard or browser acceptance steps', () => {
   for (const [key, index, step] of [
     ['1:1', 0, 'Lint committed source'],
