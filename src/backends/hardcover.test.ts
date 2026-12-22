@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHardcover, HARDCOVER_TOKEN_KEY } from './hardcover';
+import { connectHardcover, createHardcover, HARDCOVER_TOKEN_KEY } from './hardcover';
 import type { ScrobbleEvent } from '../types';
 
 const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
@@ -313,6 +313,112 @@ describe('DEF-021 Hardcover contract-shape verification (mocked transport)', () 
       reply({ me: [{ id: 7 }], user_books: [], insert_user_book: { id: null, error: 'Denied' } }),
     );
     await expect(createHardcover({ fetchImpl: transport }).scrobble(fakeEvent())).rejects.toThrow();
+  });
+});
+
+describe('Hardcover connection isolation and rejected-token recovery', () => {
+  beforeEach(() => {
+    store.clear();
+  });
+
+  it('verifies the account and saves the trimmed token', async () => {
+    const transport = vi.fn(
+      async () => new Response(JSON.stringify({ data: { me: [{ id: 7 }] } }), { status: 200 }),
+    );
+    await connectHardcover('  hc_token  ', { fetchImpl: transport });
+    expect(store.get(HARDCOVER_TOKEN_KEY)).toMatchObject({
+      token: 'hc_token',
+      accountId: expect.any(String),
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['empty token', '   ']])(
+    'rejects an %s without a request or saved credentials',
+    async (_label, token) => {
+      const transport = vi.fn();
+      await expect(connectHardcover(token, { fetchImpl: transport })).rejects.toThrow(/token/i);
+      expect(transport).not.toHaveBeenCalled();
+      expect(store.has(HARDCOVER_TOKEN_KEY)).toBe(false);
+    },
+  );
+
+  it.each([
+    ['401 response', new Response('{}', { status: 401 })],
+    ['empty account list', new Response(JSON.stringify({ data: { me: [] } }), { status: 200 })],
+    [
+      'GraphQL error',
+      new Response(JSON.stringify({ errors: [{ message: 'Denied' }] }), { status: 200 }),
+    ],
+  ])('rejects an invalid verification (%s) without saving credentials', async (_label, reply) => {
+    const transport = vi.fn(async () => reply);
+    await expect(connectHardcover('hc_bad', { fetchImpl: transport })).rejects.toThrow();
+    expect(store.has(HARDCOVER_TOKEN_KEY)).toBe(false);
+    expect(store.has('authorization-attempt:backends:hardcover')).toBe(false);
+  });
+
+  it('rejects a superseded connect and keeps the newer token', async () => {
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let firstStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+    const transport = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      const token = new Headers(init?.headers).get('authorization');
+      if (token === 'Bearer hc_first') {
+        firstStarted();
+        await firstGate;
+      }
+      return new Response(JSON.stringify({ data: { me: [{ id: 7 }] } }), { status: 200 });
+    });
+    const first = connectHardcover('hc_first', { fetchImpl: transport });
+    const rejection = expect(first).rejects.toThrow(/superseded/i);
+    await started;
+    await connectHardcover('hc_second', { fetchImpl: transport });
+    releaseFirst();
+    await rejection;
+    expect(store.get(HARDCOVER_TOKEN_KEY)).toMatchObject({ token: 'hc_second' });
+  });
+
+  it('rejects a connect that a disconnect invalidated', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const transport = vi.fn(async () => {
+      started();
+      await gate;
+      return new Response(JSON.stringify({ data: { me: [{ id: 7 }] } }), { status: 200 });
+    });
+    const pending = connectHardcover('hc_late', { fetchImpl: transport });
+    const rejection = expect(pending).rejects.toThrow(/superseded/i);
+    await ready;
+    await createHardcover().disconnect();
+    release();
+    await rejection;
+    expect(store.has(HARDCOVER_TOKEN_KEY)).toBe(false);
+  });
+
+  it('keeps a newer connection generation when a late 401 has the same token', async () => {
+    store.set(HARDCOVER_TOKEN_KEY, { token: 'same', accountId: 'old-generation' });
+    const transport = vi.fn(async () => {
+      store.set(HARDCOVER_TOKEN_KEY, { token: 'same', accountId: 'new-generation' });
+      return new Response('{}', { status: 401 });
+    });
+    await expect(
+      createHardcover({ fetchImpl: transport }).scrobble(fakeEvent()),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(store.get(HARDCOVER_TOKEN_KEY)).toEqual({
+      token: 'same',
+      accountId: 'new-generation',
+    });
   });
 });
 

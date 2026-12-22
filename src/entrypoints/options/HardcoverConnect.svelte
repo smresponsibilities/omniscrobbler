@@ -1,6 +1,6 @@
 <script lang="ts">
-import { consentFetch, requestDataConsent } from '../../core/data-consent';
-import { saveHardcoverToken, HARDCOVER_GRAPHQL_ENDPOINT } from '../../backends/hardcover';
+import { requestDataConsent } from '../../core/data-consent';
+import { connectHardcover } from '../../backends/hardcover';
 
 let { onsuccess } = $props<{ onsuccess?: () => void }>();
 
@@ -19,36 +19,7 @@ async function connect(e: Event) {
 
   try {
     if (!(await requestDataConsent('tracker'))) throw new Error('Data transmission not allowed.');
-    const res = await consentFetch('tracker')(HARDCOVER_GRAPHQL_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        authorization: `Bearer ${token.trim()}`,
-      },
-      body: JSON.stringify({
-        query: `
-          query Me {
-            me {
-              id
-              username
-            }
-          }
-        `,
-      }),
-    });
-
-    if (!res.ok) {
-      throw new Error(`Hardcover error: ${res.status}`);
-    }
-
-    const payload = await res.json();
-    if (payload.errors && payload.errors.length > 0) {
-      throw new Error(payload.errors[0].message);
-    }
-
-    if (!Array.isArray(payload.data?.me) || !Number.isSafeInteger(payload.data.me[0]?.id))
-      throw new Error('Hardcover account could not be verified.');
-    await saveHardcoverToken(token);
+    await connectHardcover(token);
     token = '';
     status = 'Successfully connected!';
     if (onsuccess) onsuccess();

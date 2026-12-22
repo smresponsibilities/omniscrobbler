@@ -1,11 +1,11 @@
 import { endpointBase, fetchJsonWithTimeout, fetchWithTimeout } from '../core/net';
 import { BeforeMediaMutationError, consentFetch } from '../core/data-consent';
-import { browser } from 'wxt/browser';
-import { get } from '../core/storage';
 import { HttpError, parseRetryAfter } from '../core/queue';
+import { credentialLifecycle } from './token-lifecycle';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
 const TOKEN_KEY = 'backends:neodb';
+const credentials = credentialLifecycle(TOKEN_KEY);
 
 export interface NeoDBTokens {
   instanceUrl: string;
@@ -26,7 +26,7 @@ export function createNeoDB(
   const doFetch = consentFetch('tracker', deps.fetchImpl);
 
   async function tokens(): Promise<NeoDBTokens | undefined> {
-    return (await get(TOKEN_KEY)) as NeoDBTokens | undefined;
+    return credentials.read<NeoDBTokens & Record<string, unknown>>();
   }
 
   return {
@@ -47,7 +47,7 @@ export function createNeoDB(
     },
 
     async disconnect(): Promise<void> {
-      await browser.storage.local.remove(TOKEN_KEY);
+      await credentials.clear();
     },
 
     async search(query: string, kind: MediaKind): Promise<ResolvedMedia[]> {
@@ -100,6 +100,10 @@ export function createNeoDB(
         const { response: read, body } = await doFetch.json(endpoint, { headers });
         if (read.status >= 500)
           throw new BeforeMediaMutationError(new Error('NeoDB shelf read failed'));
+        if (read.status === 401) {
+          await credentials.clearIfCurrent(t);
+          throw new HttpError(401, 'NeoDB shelf read failed');
+        }
         if (!read.ok && read.status !== 404)
           throw new HttpError(
             read.status,
@@ -132,6 +136,7 @@ export function createNeoDB(
             tags: existing?.tags ?? [],
           }),
         });
+        if (response.status === 401) await credentials.clearIfCurrent(t);
         if (!response.ok)
           throw new HttpError(response.status, `history add failed: ${response.status}`);
         if (event.state.kind === 'novel' || event.state.kind === 'manga') {
@@ -142,6 +147,7 @@ export function createNeoDB(
               headers,
               body: JSON.stringify({ type: 'chapter', value: String(chapter) }),
             });
+            if (progress.status === 401) await credentials.clearIfCurrent(t);
             if (!progress.ok)
               throw new Error(`NeoDB shelf saved, progress unconfirmed: ${progress.status}`);
           }

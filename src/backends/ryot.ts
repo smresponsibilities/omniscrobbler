@@ -1,11 +1,12 @@
 import { browser } from 'wxt/browser';
 import { consentFetch } from '../core/data-consent';
 import { endpointBase } from '../core/net';
-import { get, set } from '../core/storage';
 import { HttpError } from '../core/queue';
+import { credentialLifecycle } from './token-lifecycle';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
 export const RYOT_CONFIG_KEY = 'backends:ryot';
+const credentials = credentialLifecycle(RYOT_CONFIG_KEY);
 export const RYOT_USER_QUERY = 'query { userDetails { ... on UserDetails { id } } }';
 export const RYOT_SEARCH_QUERY =
   'query Search($input: MetadataSearchInput!) { metadataSearch(input: $input) { response { items } } }';
@@ -57,7 +58,7 @@ export function ryotOrigin(url: string, allowLocalNetwork = false): string {
 }
 
 async function configuration(): Promise<RyotConfig | undefined> {
-  const config = (await get(RYOT_CONFIG_KEY)) as RyotConfig | undefined;
+  const config = await credentials.read<RyotConfig & Record<string, unknown>>();
   return config?.url && config.token && config.accountId && config.userId ? config : undefined;
 }
 
@@ -108,18 +109,21 @@ export async function saveRyotConfig(
   if (!(await browser.permissions.contains({ origins: [origin] })))
     throw new Error('Allow access to this Ryot instance first');
   const config = { url, token: token.trim() };
-  const userId = await verifyUser(consentFetch('tracker'), config);
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(url));
-  const approvedEndpointFingerprint = Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('');
-  await set(RYOT_CONFIG_KEY, {
-    ...config,
-    userId,
-    accountId: crypto.randomUUID(),
-    approvedEndpointFingerprint,
-    allowLocalNetwork,
-  });
+  const attempt = await credentials.beginConnection();
+  try {
+    const userId = await verifyUser(consentFetch('tracker'), config);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(url));
+    const approvedEndpointFingerprint = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('');
+    await credentials.completeConnection(
+      { ...config, userId, approvedEndpointFingerprint, allowLocalNetwork },
+      attempt,
+    );
+  } catch (error) {
+    await credentials.abandonConnection(attempt);
+    throw error;
+  }
 }
 
 export function createRyot(
@@ -179,6 +183,86 @@ export function createRyot(
     return rows;
   }
 
+  async function deliverScrobble(event: ScrobbleEvent, config: RyotConfig): Promise<void> {
+    const { kind, season, episode } = event.state;
+    const tmdb = event.resolved?.ids.tmdb;
+    const title = event.resolved?.title;
+    if (
+      (kind !== 'movie' && kind !== 'show') ||
+      !title ||
+      !/^\d+$/.test(String(tmdb)) ||
+      !Number.isSafeInteger(Number(tmdb)) ||
+      Number(tmdb) <= 0
+    )
+      throw new HttpError(400, 'Ryot requires a resolved TMDb movie or show');
+    if (
+      kind === 'show' &&
+      (!Number.isInteger(season) ||
+        (season ?? -1) < 0 ||
+        !Number.isInteger(episode) ||
+        (episode ?? 0) < 1)
+    )
+      throw new HttpError(400, 'Ryot requires a season and episode');
+    if ((await verifyUser(transport, config)) !== config.userId)
+      throw new HttpError(401, 'Ryot account changed');
+    const matches = (await metadata(config, title, kind)).filter(
+      (row) => Number(row.identifier) === Number(tmdb),
+    );
+    const match = matches[0];
+    if (matches.length !== 1 || !match)
+      throw new HttpError(400, 'Ryot TMDb identity not uniquely resolved');
+    if (
+      kind === 'show' &&
+      !match.showSpecifics?.seasons.some(
+        (item) =>
+          item.seasonNumber === season &&
+          item.episodes.some((entry) => entry.episodeNumber === episode),
+      )
+    )
+      throw new HttpError(400, 'Ryot episode not found in resolved show');
+
+    const finishedOn = new Date(event.createdAt).toISOString();
+    const matchesOccurrence = (row: RyotSeen) =>
+      Number(row.progress) === 100 &&
+      Date.parse(row.finishedOn ?? '') === Date.parse(finishedOn) &&
+      (kind === 'movie'
+        ? !row.showExtraInformation
+        : row.showExtraInformation?.season === season &&
+          row.showExtraInformation?.episode === episode);
+    const before = await history(config, match.id);
+    if (before.some(matchesOccurrence)) return;
+    const oldIds = new Set(before.map((row) => row.id));
+    const completed = {
+      timestamp: finishedOn,
+      ...(kind === 'show' ? { showSeasonNumber: season, showEpisodeNumber: episode } : {}),
+    };
+    const accepted = await call<{ deployBulkMetadataProgressUpdate?: boolean }>(
+      transport,
+      config,
+      RYOT_PROGRESS_MUTATION,
+      {
+        input: [
+          {
+            metadataId: match.id,
+            change: { createNewCompleted: { finishedOnDate: completed } },
+          },
+        ],
+      },
+      true,
+    );
+    if (accepted.deployBulkMetadataProgressUpdate !== true)
+      throw new Error('Ryot progress acceptance unconfirmed');
+    // The native mutation queues a job; a true result is not a committed receipt.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const rows = await history(config, match.id);
+      const fresh = rows.filter((row) => !oldIds.has(row.id) && matchesOccurrence(row));
+      if (fresh.length === 1) return;
+      if (fresh.length > 1) break;
+      if (attempt < 4) await sleep(500);
+    }
+    throw new Error('Ryot queued progress but no unique committed history receipt was observed');
+  }
+
   return {
     id: 'ryot',
     supports: ['movie', 'show'],
@@ -192,7 +276,7 @@ export function createRyot(
       throw new Error('Use the Ryot instance and token form');
     },
     async disconnect() {
-      await browser.storage.local.remove(RYOT_CONFIG_KEY);
+      await credentials.clear();
     },
     async search(query, kind): Promise<ResolvedMedia[]> {
       const config = await configuration();
@@ -210,85 +294,13 @@ export function createRyot(
       return transport.withDelivery(async () => {
         const config = await configuration();
         if (!config) throw new HttpError(401, 'Ryot not connected');
-        const { kind, season, episode } = event.state;
-        const tmdb = event.resolved?.ids.tmdb;
-        const title = event.resolved?.title;
-        if (
-          (kind !== 'movie' && kind !== 'show') ||
-          !title ||
-          !/^\d+$/.test(String(tmdb)) ||
-          !Number.isSafeInteger(Number(tmdb)) ||
-          Number(tmdb) <= 0
-        )
-          throw new HttpError(400, 'Ryot requires a resolved TMDb movie or show');
-        if (
-          kind === 'show' &&
-          (!Number.isInteger(season) ||
-            (season ?? -1) < 0 ||
-            !Number.isInteger(episode) ||
-            (episode ?? 0) < 1)
-        )
-          throw new HttpError(400, 'Ryot requires a season and episode');
-        if ((await verifyUser(transport, config)) !== config.userId)
-          throw new HttpError(401, 'Ryot account changed');
-        const matches = (await metadata(config, title, kind)).filter(
-          (row) => Number(row.identifier) === Number(tmdb),
-        );
-        const match = matches[0];
-        if (matches.length !== 1 || !match)
-          throw new HttpError(400, 'Ryot TMDb identity not uniquely resolved');
-        if (
-          kind === 'show' &&
-          !match.showSpecifics?.seasons.some(
-            (item) =>
-              item.seasonNumber === season &&
-              item.episodes.some((entry) => entry.episodeNumber === episode),
-          )
-        )
-          throw new HttpError(400, 'Ryot episode not found in resolved show');
-
-        const finishedOn = new Date(event.createdAt).toISOString();
-        const matchesOccurrence = (row: RyotSeen) =>
-          Number(row.progress) === 100 &&
-          Date.parse(row.finishedOn ?? '') === Date.parse(finishedOn) &&
-          (kind === 'movie'
-            ? !row.showExtraInformation
-            : row.showExtraInformation?.season === season &&
-              row.showExtraInformation?.episode === episode);
-        const before = await history(config, match.id);
-        if (before.some(matchesOccurrence)) return;
-        const oldIds = new Set(before.map((row) => row.id));
-        const completed = {
-          timestamp: finishedOn,
-          ...(kind === 'show' ? { showSeasonNumber: season, showEpisodeNumber: episode } : {}),
-        };
-        const accepted = await call<{ deployBulkMetadataProgressUpdate?: boolean }>(
-          transport,
-          config,
-          RYOT_PROGRESS_MUTATION,
-          {
-            input: [
-              {
-                metadataId: match.id,
-                change: { createNewCompleted: { finishedOnDate: completed } },
-              },
-            ],
-          },
-          true,
-        );
-        if (accepted.deployBulkMetadataProgressUpdate !== true)
-          throw new Error('Ryot progress acceptance unconfirmed');
-        // The native mutation queues a job; a true result is not a committed receipt.
-        for (let attempt = 0; attempt < 5; attempt++) {
-          const rows = await history(config, match.id);
-          const fresh = rows.filter((row) => !oldIds.has(row.id) && matchesOccurrence(row));
-          if (fresh.length === 1) return;
-          if (fresh.length > 1) break;
-          if (attempt < 4) await sleep(500);
+        try {
+          return await deliverScrobble(event, config);
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 401)
+            await credentials.clearIfCurrent(config);
+          throw error;
         }
-        throw new Error(
-          'Ryot queued progress but no unique committed history receipt was observed',
-        );
       });
     },
   };

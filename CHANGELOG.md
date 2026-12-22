@@ -88,9 +88,12 @@ All notable changes to this project are documented in this file. The format foll
   tokens in AniList, Trakt, Simkl and MAL. Trakt and MAL callbacks reject duplicate `code` or
   `state` parameters, and MAL rejects an `error` parameter. MAL refreshes once and retries a
   401 on a progress read or write, clears a rejected token when no refresh token exists, and
-  never clears a newer token. Hardcover clears its token on a 401 or an empty account result
-  only when the stored token is still the rejected one. These are unit and fixture checks,
-  not live provider acceptance.
+  never clears a newer token. Hardcover and KOSync verify credentials before saving one
+  connection generation, so a superseded connect or a disconnect cannot overwrite newer
+  credentials. Hardcover, KOSync, Ryot and NeoDB clear stored credentials on a rejected
+  request only when the stored connection is still the rejected generation, even when the
+  credential value is the same. These are unit and fixture checks, not live provider
+  acceptance.
 - **Nothing called the resolver or the queue.** `handleHeartbeat` recorded every scrobble to local
   history with `status: 'pending'` and stopped there: `resolveEvent` and `enqueue` had no production
   caller, so no service ever received a scrobble, `needs-confirmation` was never produced, and the

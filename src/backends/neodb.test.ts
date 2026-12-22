@@ -217,3 +217,39 @@ it('DEF-022 routes reading position to the separate NeoDB progress endpoint', as
   expect(progress.init.method).toBe('POST');
   expect(JSON.parse(String(progress.init.body))).toEqual({ type: 'chapter', value: '4' });
 });
+
+describe('NeoDB rejected-token recovery', () => {
+  const uuid = '4upSY7ttUqa5kjvcnXflWt';
+  const instanceUrl = 'https://custom.neodb';
+
+  beforeEach(() => {
+    storageStore.clear();
+  });
+
+  it('clears stored credentials after a rejected shelf read', async () => {
+    storageStore.set('backends:neodb', { instanceUrl, accessToken: 'fixture' });
+    const deps = makeDeps([jsonResponse(401, {})]);
+    await expect(
+      createNeoDB(deps).scrobble(makeEvent(instanceUrl + '|' + uuid)),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(storageStore.has('backends:neodb')).toBe(false);
+  });
+
+  it('keeps a newer connection generation when a late 401 has the same token', async () => {
+    storageStore.set('backends:neodb', { instanceUrl, accessToken: 'fixture' });
+    const backend = createNeoDB({
+      fetchImpl: vi.fn(async () => {
+        storageStore.set('backends:neodb', {
+          instanceUrl,
+          accessToken: 'fixture',
+          accountId: 'new-generation',
+        });
+        return jsonResponse(401, {});
+      }),
+    });
+    await expect(backend.scrobble(makeEvent(instanceUrl + '|' + uuid))).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(storageStore.get('backends:neodb')).toMatchObject({ accountId: 'new-generation' });
+  });
+});

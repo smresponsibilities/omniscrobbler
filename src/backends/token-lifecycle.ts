@@ -38,6 +38,62 @@ export function tokenResponse(body: unknown, now: number, previous?: OAuthTokens
   };
 }
 
+/** Connection generations and token-bound cleanup for static credential stores. */
+export function credentialLifecycle(key: `backends:${string}`) {
+  const pendingKey = `authorization-attempt:${key}`;
+  const read = async <T extends object = Record<string, unknown>>() =>
+    (await get(key)) as T | undefined;
+  const save = (value: object) =>
+    withStorageLock(key, async () => {
+      const record = value as Record<string, unknown>;
+      const accountId =
+        typeof record.accountId === 'string' && record.accountId
+          ? record.accountId
+          : crypto.randomUUID();
+      await set(key, { ...record, accountId });
+    });
+  const clear = () => withStorageLock(key, () => browser.storage.local.remove([key, pendingKey]));
+  const beginConnection = async () => {
+    const attempt = crypto.randomUUID();
+    await withStorageLock(key, () => set(pendingKey, attempt));
+    return attempt;
+  };
+  const assertConnection = async (attempt: string) => {
+    if ((await get(pendingKey)) !== attempt) throw new HttpError(401, 'Authorization superseded');
+  };
+  const abandonConnection = (attempt: string) =>
+    withStorageLock(key, async () => {
+      if ((await get(pendingKey)) === attempt) await browser.storage.local.remove(pendingKey);
+    });
+  const completeConnection = (value: object, attempt: string) =>
+    withStorageLock(key, async () => {
+      await assertConnection(attempt);
+      await set(key, { ...(value as Record<string, unknown>), accountId: attempt });
+      await browser.storage.local.remove(pendingKey);
+    });
+  const clearIfCurrent = (expected: object | undefined) =>
+    withStorageLock(key, async () => {
+      if (!expected) return;
+      const current = await read();
+      const currentIdentity = current
+        ? await accountIdentityFor(current as Record<string, unknown>)
+        : undefined;
+      const expectedIdentity = await accountIdentityFor(expected as Record<string, unknown>);
+      if (currentIdentity && currentIdentity === expectedIdentity)
+        await browser.storage.local.remove(key);
+    });
+  return {
+    read,
+    save,
+    clear,
+    beginConnection,
+    assertConnection,
+    abandonConnection,
+    completeConnection,
+    clearIfCurrent,
+  };
+}
+
 /** Cross-context Web Locks where available; realm-local fallback otherwise. Re-read inside lock. */
 export function tokenLifecycle(
   key: `backends:${string}`,

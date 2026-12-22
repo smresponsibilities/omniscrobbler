@@ -1,10 +1,10 @@
-import { BeforeMediaMutationError, consentFetch } from '../core/data-consent';
-import { browser } from 'wxt/browser';
-import { get, set } from '../core/storage';
+import { BeforeMediaMutationError, consentFetch, requireDataConsent } from '../core/data-consent';
 import { HttpError, parseRetryAfter } from '../core/queue';
+import { credentialLifecycle } from './token-lifecycle';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
 export const HARDCOVER_TOKEN_KEY = 'backends:hardcover';
+const credentials = credentialLifecycle(HARDCOVER_TOKEN_KEY);
 export const HARDCOVER_GRAPHQL_ENDPOINT = 'https://api.hardcover.app/v1/graphql';
 
 export interface HardcoverTokens {
@@ -19,26 +19,24 @@ export function createHardcover(
   const doFetch = consentFetch('tracker', deps.fetchImpl);
 
   async function getTokens(): Promise<HardcoverTokens | undefined> {
-    return (await get(HARDCOVER_TOKEN_KEY)) as HardcoverTokens | undefined;
+    return credentials.read<HardcoverTokens & Record<string, unknown>>();
   }
 
-  async function clearIfCurrent(rejected: string): Promise<void> {
-    if ((await getTokens())?.token === rejected) {
-      await browser.storage.local.remove(HARDCOVER_TOKEN_KEY);
-    }
+  async function clearIfCurrent(rejected: HardcoverTokens | undefined): Promise<void> {
+    await credentials.clearIfCurrent(rejected);
   }
 
   async function executeGraphQL<T>(
     query: string,
     variables: Record<string, unknown>,
-    token: string,
+    snapshot: HardcoverTokens,
     preflight = true,
   ): Promise<T> {
     const init = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        authorization: `Bearer ${token}`,
+        authorization: `Bearer ${snapshot.token}`,
       },
       body: JSON.stringify({ query, variables }),
     };
@@ -49,7 +47,7 @@ export function createHardcover(
       [403],
     );
     if (response.status === 401) {
-      await clearIfCurrent(token);
+      await clearIfCurrent(snapshot);
       throw new HttpError(401, 'hardcover error: 401');
     }
     if (response.status === 429)
@@ -102,7 +100,7 @@ export function createHardcover(
     },
 
     async disconnect(): Promise<void> {
-      await browser.storage.local.remove(HARDCOVER_TOKEN_KEY);
+      await credentials.clear();
     },
 
     async search(query: string, kind: MediaKind): Promise<ResolvedMedia[]> {
@@ -120,7 +118,7 @@ export function createHardcover(
       }>(
         'query Search($query: String!) { search(query: $query, query_type: "book", page: 1, per_page: 5) { results error } }',
         { query },
-        tokens.token,
+        tokens,
       );
       if (data.search?.error) throw new HttpError(400, 'Hardcover search error');
       return (data.search?.results?.hits ?? []).flatMap(({ document: book }) =>
@@ -154,11 +152,11 @@ export function createHardcover(
         const me = await executeGraphQL<{ me: Array<{ id: number }> | null }>(
           'query Me { me { id } }',
           {},
-          tokens.token,
+          tokens,
         );
         const userId = me.me?.[0]?.id;
         if (!Number.isSafeInteger(userId)) {
-          await clearIfCurrent(tokens.token);
+          await clearIfCurrent(tokens);
           throw new HttpError(401, 'Hardcover account unavailable');
         }
         const library = await executeGraphQL<{
@@ -166,7 +164,7 @@ export function createHardcover(
         }>(
           'query Library($userId: Int!, $bookId: Int!) { user_books(where: { user_id: { _eq: $userId }, book_id: { _eq: $bookId } }, limit: 1) { id status_id } }',
           { userId, bookId: Number(bookId) },
-          tokens.token,
+          tokens,
         );
         if (!Array.isArray(library.user_books))
           throw new BeforeMediaMutationError(new Error('Missing Hardcover library'));
@@ -186,7 +184,7 @@ export function createHardcover(
           existing
             ? { id: existing.id, object: { status_id: statusId } }
             : { object: { book_id: Number(bookId), status_id: statusId } },
-          tokens.token,
+          tokens,
           false,
         );
         const receipt = data[action];
@@ -198,5 +196,47 @@ export function createHardcover(
 }
 
 export async function saveHardcoverToken(token: string): Promise<void> {
-  await set(HARDCOVER_TOKEN_KEY, { token: token.trim() });
+  const trimmed = token.trim();
+  if (!trimmed) throw new Error('Enter a Hardcover API token.');
+  await credentials.save({ token: trimmed });
+}
+
+/** Verify one token attempt against Hardcover before saving a connection generation. */
+export async function connectHardcover(
+  token: string,
+  deps: { fetchImpl?: (url: string | URL, init?: RequestInit) => Promise<Response> } = {},
+): Promise<void> {
+  const trimmed = token.trim();
+  if (!trimmed) throw new Error('Enter a Hardcover API token.');
+  await requireDataConsent('tracker');
+  const attempt = await credentials.beginConnection();
+  try {
+    const send = consentFetch('tracker', deps.fetchImpl);
+    const { response, body } = await send.json(
+      HARDCOVER_GRAPHQL_ENDPOINT,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          authorization: `Bearer ${trimmed}`,
+        },
+        body: JSON.stringify({ query: 'query Me { me { id username } }' }),
+      },
+      true,
+    );
+    if (!response.ok) throw new Error(`Hardcover error: ${response.status}`);
+    const payload = body as {
+      data?: { me?: Array<{ id?: number }> };
+      errors?: Array<{ message?: string }>;
+    } | null;
+    if (payload?.errors?.length) {
+      throw new Error(payload.errors[0]?.message ?? 'Hardcover error');
+    }
+    if (!Array.isArray(payload?.data?.me) || !Number.isSafeInteger(payload.data.me[0]?.id))
+      throw new Error('Hardcover account could not be verified.');
+    await credentials.completeConnection({ token: trimmed }, attempt);
+  } catch (error) {
+    await credentials.abandonConnection(attempt);
+    throw error;
+  }
 }

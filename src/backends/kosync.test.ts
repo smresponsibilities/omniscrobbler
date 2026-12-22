@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createKOSync, KOSYNC_CONFIG_KEY, parseDocumentMappings, saveKOSyncConfig } from './kosync';
+import {
+  connectKOSync,
+  createKOSync,
+  KOSYNC_CONFIG_KEY,
+  parseDocumentMappings,
+  saveKOSyncConfig,
+} from './kosync';
 import type { ScrobbleEvent } from '../types';
 
 const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
@@ -362,5 +368,136 @@ describe('DEF-022 KOSync explicit document mappings', () => {
         }),
       ),
     ).toThrow();
+  });
+});
+
+describe('KOSync connection isolation and rejected-credential recovery', () => {
+  const digest = '0123456789abcdef0123456789abcdef';
+  const source = 'https://example.com/books/three-body-problem';
+
+  function config(overrides: Record<string, unknown> = {}) {
+    return {
+      url: 'https://sync.koreader.rocks',
+      username: 'alice',
+      userkey: digest,
+      documentMappings: {
+        [source]: {
+          digest,
+          positions: { 'chapter:14': '56' },
+          percentages: { 'chapter:14': 0.85 },
+        },
+      },
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    store.clear();
+  });
+
+  it('verifies credentials before saving and stores one connection generation', async () => {
+    const fetchImpl = vi.fn(async () => new Response('{}', { status: 200 }));
+    await connectKOSync(config(), { fetchImpl });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(String((fetchImpl.mock.calls[0] as unknown[])[0])).toBe(
+      'https://sync.koreader.rocks/users/auth',
+    );
+    expect(store.get(KOSYNC_CONFIG_KEY)).toMatchObject({
+      username: 'alice',
+      userkey: digest,
+      accountId: expect.any(String),
+    });
+  });
+
+  it('rejects an unsuccessful authentication response without saving credentials', async () => {
+    const fetchImpl = vi.fn(async () => new Response('{}', { status: 401 }));
+    await expect(connectKOSync(config(), { fetchImpl })).rejects.toThrow(/401/);
+    expect(store.has(KOSYNC_CONFIG_KEY)).toBe(false);
+    expect(store.has('authorization-attempt:backends:kosync')).toBe(false);
+  });
+
+  it('rejects invalid credentials before any request', async () => {
+    const fetchImpl = vi.fn();
+    await expect(connectKOSync(config({ userkey: 'not-a-digest' }), { fetchImpl })).rejects.toThrow(
+      /MD5/i,
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(store.has(KOSYNC_CONFIG_KEY)).toBe(false);
+  });
+
+  it('rejects a superseded connect and keeps the newer credentials', async () => {
+    let releaseFirst!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let firstStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+    const fetchImpl = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      const user = new Headers(init?.headers).get('x-auth-user');
+      if (user === 'alice_first') {
+        firstStarted();
+        await gate;
+      }
+      return new Response('{}', { status: 200 });
+    });
+    const first = connectKOSync(config({ username: 'alice_first' }), { fetchImpl });
+    const rejection = expect(first).rejects.toThrow(/superseded/i);
+    await started;
+    await connectKOSync(config({ username: 'alice_second' }), { fetchImpl });
+    releaseFirst();
+    await rejection;
+    expect(store.get(KOSYNC_CONFIG_KEY)).toMatchObject({ username: 'alice_second' });
+  });
+
+  it('rejects a connect that a disconnect invalidated', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const fetchImpl = vi.fn(async () => {
+      started();
+      await gate;
+      return new Response('{}', { status: 200 });
+    });
+    const pending = connectKOSync(config(), { fetchImpl });
+    const rejection = expect(pending).rejects.toThrow(/superseded/i);
+    await ready;
+    await createKOSync().disconnect();
+    release();
+    await rejection;
+    expect(store.has(KOSYNC_CONFIG_KEY)).toBe(false);
+  });
+
+  it.each(['GET', 'PUT'])('clears credentials after a rejected %s request', async (method) => {
+    store.set(KOSYNC_CONFIG_KEY, config());
+    const fetchImpl = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      if (method === 'PUT' && init?.method !== 'PUT')
+        return new Response(JSON.stringify({ document: digest, percentage: 0.3 }), {
+          status: 200,
+        });
+      return new Response('{}', { status: 401 });
+    });
+    await expect(createKOSync({ fetchImpl }).scrobble(fakeEvent())).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(store.has(KOSYNC_CONFIG_KEY)).toBe(false);
+  });
+
+  it('keeps a newer connection generation when a late 401 has the same credentials', async () => {
+    store.set(KOSYNC_CONFIG_KEY, { ...config(), accountId: 'old-generation' });
+    const fetchImpl = vi.fn(async () => {
+      store.set(KOSYNC_CONFIG_KEY, { ...config(), accountId: 'new-generation' });
+      return new Response('{}', { status: 401 });
+    });
+    await expect(createKOSync({ fetchImpl }).scrobble(fakeEvent())).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(store.get(KOSYNC_CONFIG_KEY)).toMatchObject({ accountId: 'new-generation' });
   });
 });
