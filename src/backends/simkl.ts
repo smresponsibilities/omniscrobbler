@@ -1,6 +1,7 @@
 import { consentFetch, requireDataConsent } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { appConfig, requireOAuthClient } from '../../app.config';
+import { get, set, withStorageLock } from '../core/storage';
 import { HttpError, parseRetryAfter } from '../core/queue';
 import { codeChallengeS256, generateCodeVerifier, randomState } from '../core/pkce';
 import { connected, tokenLifecycle, tokenResponse } from './token-lifecycle';
@@ -10,6 +11,8 @@ import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types'
 const BASE = 'https://api.simkl.com';
 const ISSUER = 'https://simkl.com';
 const SCOPE = 'media:read media:write';
+const TOKEN_KEY = 'backends:simkl';
+const ATTEMPT_KEY = 'simkl:authorization-attempt';
 
 interface SimklDeps {
   launchWebAuthFlowImpl: (options: { url: string; interactive: boolean }) => Promise<string>;
@@ -53,13 +56,20 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
     check(result.response);
     return result.body;
   }
-  const tokens = tokenLifecycle('backends:simkl', now, async (current) =>
+  const tokens = tokenLifecycle(TOKEN_KEY, now, async (current) =>
     tokenResponse(
       await exchange({ grant_type: 'refresh_token', refresh_token: current.refreshToken! }),
       now(),
       current,
     ),
   );
+
+  async function clearIfCurrent(accessToken: string): Promise<void> {
+    await withStorageLock(TOKEN_KEY, async () => {
+      const current = (await get(TOKEN_KEY)) as { accessToken?: string } | undefined;
+      if (current?.accessToken === accessToken) await browser.storage.local.remove(TOKEN_KEY);
+    });
+  }
 
   function headers(access?: string, write = false): Record<string, string> {
     return {
@@ -91,6 +101,8 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
         scope: SCOPE,
       }).toString();
       await requireDataConsent('tracker');
+      const attempt = crypto.randomUUID();
+      await withStorageLock(TOKEN_KEY, () => set(ATTEMPT_KEY, attempt));
       const final = await launch({ url: url.href, interactive: true });
       if (!final) throw new Error('Authorization cancelled');
       const callback = new URL(final);
@@ -100,19 +112,28 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
       if (
         callback.origin !== expected.origin ||
         callback.pathname !== expected.pathname ||
+        callback.searchParams.has('error') ||
+        callback.searchParams.getAll('code').length !== 1 ||
+        callback.searchParams.getAll('state').length !== 1 ||
         !code ||
         callback.searchParams.get('state') !== state ||
         (issuer !== null && issuer !== ISSUER)
       ) {
         throw new Error('Invalid authorization callback');
       }
+      if ((await get(ATTEMPT_KEY)) !== attempt) throw new Error('Simkl authorization superseded');
       const body = await exchange({
         code,
         redirect_uri: redirect,
         code_verifier: verifier,
         grant_type: 'authorization_code',
       });
-      await tokens.save(tokenResponse(body, now()));
+      const result = tokenResponse(body, now());
+      await withStorageLock(TOKEN_KEY, async () => {
+        if ((await get(ATTEMPT_KEY)) !== attempt) throw new Error('Simkl authorization superseded');
+        await browser.storage.local.remove(ATTEMPT_KEY);
+        await set(TOKEN_KEY, { ...result, accountId: attempt });
+      });
     },
     async disconnect() {
       const current = await tokens.read();
@@ -129,7 +150,9 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
           });
         }
       } finally {
-        await tokens.clear();
+        await withStorageLock(TOKEN_KEY, () =>
+          browser.storage.local.remove([TOKEN_KEY, ATTEMPT_KEY]),
+        );
       }
     },
     async search(query: string, kind: MediaKind): Promise<ResolvedMedia[]> {
@@ -198,14 +221,22 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
             };
           } else throw new HttpError(400, 'Unsupported Simkl media');
         }
-        const auth = await tokens.authorize();
-        const { response, body: receipt } = await send.json(urlFor('/sync/history').href, {
-          method: 'POST',
-          headers: headers(auth.accessToken, true),
-          body: JSON.stringify(body),
-        });
-        check(response);
-        verifyHistoryReceipt(receipt, kind === 'movie' ? 'movies' : 'episodes', true);
+        let auth = await tokens.authorize();
+        const postHistory = (accessToken: string) =>
+          send.json(urlFor('/sync/history').href, {
+            method: 'POST',
+            headers: headers(accessToken, true),
+            body: JSON.stringify(body),
+          });
+        let result = await postHistory(auth.accessToken);
+        // A definite rejection is not an accepted mutation, so one refresh-and-retry is safe.
+        if (result.response.status === 401 && auth.refreshToken) {
+          auth = await tokens.authorize(auth.accessToken);
+          result = await postHistory(auth.accessToken);
+        }
+        if (result.response.status === 401) await clearIfCurrent(auth.accessToken);
+        check(result.response);
+        verifyHistoryReceipt(result.body, kind === 'movie' ? 'movies' : 'episodes', true);
       });
     },
   };

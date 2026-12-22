@@ -33,6 +33,7 @@ jobs:
           git diff -- .
           git restore --worktree -- .
       - run: node --test scripts/ci-certification.test.mjs scripts/release-artifact-gate.test.mjs
+      - run: node --test scripts/production-readiness.test.mjs
       - run: pnpm check
       - run: pnpm test
       - name: Repeat queue and synchronization fault contracts

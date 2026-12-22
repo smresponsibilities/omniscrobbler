@@ -129,3 +129,19 @@ Exact PR head 3ba8f1f3: release audit, Trakt Accounts, visual and public canary 
 ### Attempt-bound release evidence
 
 Verified PR head a6fa145e: release audit, Trakt Accounts, visual regression and adapter canary passed. Standard run 48570147087 failed solely on the WebDAV formatter hunk; applied the exact reported patch. Browser journeys were cancelled and hosted acceptance was pending, not certified. Added explicit GitHub run-attempt suffixes to the nine required release/stress/browser/native/visual artifacts, requiring the exact current attempt in strict release certification. Historical unsuffixed first attempts remain readable in non-release reporting only; partial reruns without a complete new artifact set cannot certify a release. Use rerun all jobs, not failed jobs only, when producing fresh release evidence. Added regression tests for mixed, stale, missing and current attempt evidence. No credentials, external device, provider mutation, merge or release performed. The outstanding external acceptance and individual UI gaps listed above remain open.
+
+## Provider authorization hardening and branch consolidation (2026-12-22)
+
+Merged `feat/release-distribution-dispatch` into the working branch, which brings PR #61 (production acceptance closure) and PR #63 (explicit release dispatch) on top of the AniList delivery work from PR #62. Conflict resolution kept the stronger AniList callback and receipt checks and reused the shared `tokenLifecycle` connection API in Trakt.
+
+Connection isolation and rejected-token recovery now cover AniList, Trakt, Simkl, MAL and Hardcover. A superseded connect or a disconnect during authorization rejects and cannot save tokens. Trakt and MAL callbacks reject duplicate `code` or `state` parameters, and MAL rejects an `error` parameter. MAL refreshes once and retries a 401 on read or write, clears a token rejected without a refresh token, and never clears a newer token. Hardcover clears its token only when it still matches the rejected one. Tests were written first and seen failing. Local checks: 2,504 tests in 148 files, `lint`, `check`, Chrome build and Firefox build all pass. No live provider call was made.
+
+Branch state at this checkpoint:
+
+- `feat/anilist-delivery` (PR #62) is already in the working branch history.
+- `feat/production-acceptance-closure-20261210` (PR #61) and `feat/release-distribution-dispatch` (PR #63) are contained in the working branch through the merge above. Both remain drafts until reviewed and certified.
+- `ci/release-gate-provider-contracts-20261210` has no diff against master; its content is already present.
+- `ci/evidence-and-provider-boundaries-20261210` (PR #59), `ci/unified-certification-20261210`, `feat/hosted-provider-readiness-20261210` and `evidence/e4-dom-snapshots` are older than master and lack content master already carries. They were not merged.
+- Dependabot npm bumps are based on older master and were not merged. The two GitHub Actions bumps (upload-artifact, setup-node) remain small open PRs.
+
+Remaining acceptance is unchanged: dedicated live provider accounts, native browser permission prompts and Firefox Android, physical playback, real remote sync endpoints, store review, and the P1/P2 product slices DEV-02 to DEV-10. These need credentials, devices or store access and were not attempted here.

@@ -312,7 +312,6 @@ export class SyncObjectMissing extends Error {}
 
 export const createTransport: EncryptedSyncImplementation['createTransport'] = (input) => {
   let etag: string | undefined;
-  let privateGistVerified = false;
   let readWithoutEtag = false;
   async function authorize() {
     const gate = await input.gate();
@@ -390,12 +389,11 @@ export const createTransport: EncryptedSyncImplementation['createTransport'] = (
     // If-Match must identify exactly one strong entity tag, never the wildcard.
     etag = candidate && /^"[\x21\x23-\x7e]*"$/.test(candidate) ? candidate : undefined;
     readWithoutEtag = !etag;
-    privateGistVerified = input.kind === 'gist';
     return envelope;
   }
   return {
+    readOnly: input.kind === 'gist',
     async pull() {
-      privateGistVerified = false;
       etag = undefined;
       readWithoutEtag = true;
       const endpoint = await authorize();
@@ -409,9 +407,9 @@ export const createTransport: EncryptedSyncImplementation['createTransport'] = (
     async push(envelope) {
       validate(envelope);
       const endpoint = await authorize();
+      // GitHub REST does not document atomic conditional PATCH for Gists.
+      if (input.kind === 'gist') throw new Error('Gist is read-only: atomic writes unsupported');
       if (readWithoutEtag) throw new Error('Conditional write requires a valid ETag');
-      if (input.kind === 'gist' && (!privateGistVerified || !etag))
-        throw new Error('Read private Gist before writing');
       const clean = {
         version: envelope.version,
         keyVersion: envelope.keyVersion,
@@ -420,19 +418,14 @@ export const createTransport: EncryptedSyncImplementation['createTransport'] = (
         nonce: envelope.nonce,
         ciphertext: envelope.ciphertext,
       };
-      const serialized = JSON.stringify(clean);
-      const body =
-        input.kind === 'gist'
-          ? JSON.stringify({ files: { 'omniscrobbler-sync.json': { content: serialized } } })
-          : serialized;
+      const body = JSON.stringify(clean);
       const headers = new Headers({ 'Content-Type': 'application/json' });
       headers.set(etag ? 'If-Match' : 'If-None-Match', etag ?? '*');
       // Consume the read authorization before dispatch. A timeout, rejected
       // response or successful write all require a fresh pull before another write.
       readWithoutEtag = true;
-      privateGistVerified = false;
       const response = await request(endpoint, {
-        method: input.kind === 'gist' ? 'PATCH' : 'PUT',
+        method: 'PUT',
         headers,
         body,
       });

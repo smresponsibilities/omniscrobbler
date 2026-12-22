@@ -1,7 +1,7 @@
 import { BeforeMediaMutationError, consentFetch, requireDataConsent } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { appConfig, requireOAuthClient } from '../../app.config';
-import { withStorageLock } from '../core/storage';
+import { get, set, withStorageLock } from '../core/storage';
 import { HttpError, parseRetryAfter } from '../core/queue';
 import { generateCodeVerifier, randomState } from '../core/pkce';
 import { connected, tokenLifecycle, tokenResponse } from './token-lifecycle';
@@ -9,6 +9,9 @@ import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types'
 
 const AUTH = 'https://myanimelist.net/v1/oauth2';
 const BASE = 'https://api.myanimelist.net/v2';
+const TOKEN_KEY = 'backends:mal';
+const PROGRESS_KEY = 'backends:mal:progress';
+const ATTEMPT_KEY = 'mal:authorization-attempt';
 
 interface MalDeps {
   launchWebAuthFlowImpl: (options: { url: string; interactive: boolean }) => Promise<string>;
@@ -45,13 +48,20 @@ export function createMal(deps: Partial<MalDeps> = {}) {
     check(response);
     return body;
   }
-  const tokens = tokenLifecycle('backends:mal', now, async (current) =>
+  const tokens = tokenLifecycle(TOKEN_KEY, now, async (current) =>
     tokenResponse(
       await exchange({ grant_type: 'refresh_token', refresh_token: current.refreshToken! }),
       now(),
       current,
     ),
   );
+  async function clearIfCurrent(rejected: string) {
+    await withStorageLock(TOKEN_KEY, async () => {
+      if ((await tokens.read())?.accessToken === rejected) {
+        await browser.storage.local.remove(TOKEN_KEY);
+      }
+    });
+  }
   return {
     id: 'mal',
     supports: ['anime', 'manga'] as MediaKind[],
@@ -73,6 +83,8 @@ export function createMal(deps: Partial<MalDeps> = {}) {
         state,
       }).toString();
       await requireDataConsent('tracker');
+      const attempt = crypto.randomUUID();
+      await withStorageLock(TOKEN_KEY, () => set(ATTEMPT_KEY, attempt));
       const final = await launch({ url: url.href, interactive: true });
       if (!final) throw new Error('Authorization cancelled');
       const callback = new URL(final);
@@ -81,26 +93,34 @@ export function createMal(deps: Partial<MalDeps> = {}) {
       if (
         callback.origin !== expected.origin ||
         callback.pathname !== expected.pathname ||
+        callback.searchParams.has('error') ||
+        callback.searchParams.getAll('code').length !== 1 ||
+        callback.searchParams.getAll('state').length !== 1 ||
         !code ||
         callback.searchParams.get('state') !== state
       ) {
         throw new Error('Invalid authorization callback');
       }
-      await tokens.save(
-        tokenResponse(
-          await exchange({
-            code,
-            grant_type: 'authorization_code',
-            code_verifier: verifier,
-            redirect_uri: redirect,
-          }),
-          now(),
-        ),
+      if ((await get(ATTEMPT_KEY)) !== attempt) throw new Error('MAL authorization superseded');
+      const result = tokenResponse(
+        await exchange({
+          code,
+          grant_type: 'authorization_code',
+          code_verifier: verifier,
+          redirect_uri: redirect,
+        }),
+        now(),
       );
+      await withStorageLock(TOKEN_KEY, async () => {
+        if ((await get(ATTEMPT_KEY)) !== attempt) throw new Error('MAL authorization superseded');
+        await browser.storage.local.remove(ATTEMPT_KEY);
+        await set(TOKEN_KEY, { ...result, accountId: attempt });
+      });
     },
     async disconnect() {
-      await tokens.clear();
-      await browser.storage.local.remove('backends:mal:progress');
+      await withStorageLock(TOKEN_KEY, () =>
+        browser.storage.local.remove([TOKEN_KEY, PROGRESS_KEY, ATTEMPT_KEY]),
+      );
     },
     async search(query: string, kind: MediaKind): Promise<ResolvedMedia[]> {
       if (kind !== 'anime' && kind !== 'manga') return [];
@@ -159,10 +179,29 @@ export function createMal(deps: Partial<MalDeps> = {}) {
         )
           throw new HttpError(400, 'Missing valid MAL identity or unit');
         await withStorageLock('mal-progress:' + kind + ':' + id, async () => {
-          const auth = await tokens.authorize();
-          const headers = { Authorization: `Bearer ${auth.accessToken}` };
+          let auth = await tokens.authorize();
+          const request = async (url: string, init: RequestInit = {}) => {
+            const withToken = (token: string) =>
+              send.json(url, {
+                ...init,
+                headers: {
+                  ...(init.headers as Record<string, string> | undefined),
+                  Authorization: `Bearer ${token}`,
+                },
+              });
+            let result = await withToken(auth.accessToken);
+            if (result.response.status !== 401) return result;
+            if (!auth.refreshToken) {
+              await clearIfCurrent(auth.accessToken);
+              return result;
+            }
+            auth = await tokens.authorize(auth.accessToken);
+            result = await withToken(auth.accessToken);
+            if (result.response.status === 401) await clearIfCurrent(auth.accessToken);
+            return result;
+          };
           const path = BASE + '/' + kind + '/' + id;
-          const read = await send.json(path + '?fields=my_list_status', { headers });
+          const read = await request(path + '?fields=my_list_status');
           check(read.response);
           const record = read.body as
             { id?: number; my_list_status?: Record<string, unknown> | null } | undefined;
@@ -180,9 +219,9 @@ export function createMal(deps: Partial<MalDeps> = {}) {
           if (typeof remote !== 'number' || !Number.isInteger(remote) || remote < 0)
             throw new BeforeMediaMutationError(new Error('Invalid MAL progress response'));
           if (remote >= progress!) return;
-          const write = await send.json(path + '/my_list_status', {
+          const write = await request(path + '/my_list_status', {
             method: 'PATCH',
-            headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: new URLSearchParams({
               [kind === 'anime' ? 'num_watched_episodes' : 'num_chapters_read']: String(progress),
             }),

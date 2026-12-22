@@ -60,7 +60,7 @@ function jsonResponse(status: number, body: unknown): Response {
 
 type Call = { url: string; init: RequestInit };
 
-function makeDeps(responses: Array<Response | Error>) {
+function makeDeps(responses: Array<Response | Error>, redirectUrl?: string) {
   const calls: Call[] = [];
   let step = 0;
   const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit): Promise<Response> => {
@@ -74,7 +74,7 @@ function makeDeps(responses: Array<Response | Error>) {
   });
   const launchWebAuthFlowImpl = vi.fn(
     async (_options: { url: string; interactive: boolean }) =>
-      'https://ext-id.chromiumapp.org/?code=auth_code_1&state=state_1',
+      redirectUrl ?? 'https://ext-id.chromiumapp.org/?code=auth_code_1&state=state_1',
   );
   return {
     calls,
@@ -363,5 +363,182 @@ describe('MAL high-water and receipt boundaries (provisional contract)', () => {
       /unconfirmed/i,
     );
     expect(deps.calls).toHaveLength(2);
+  });
+});
+
+describe('MAL rejected-token recovery', () => {
+  it('refreshes once and retries when the read is rejected with 401', async () => {
+    storageStore.set('backends:mal', {
+      accessToken: 'stale',
+      refreshToken: 'rt_old',
+      expiresAt: 1_700_000_000_000 + 86_400_000,
+    });
+    const deps = makeDeps([
+      jsonResponse(401, {}),
+      jsonResponse(200, { access_token: 'at_new', refresh_token: 'rt_new', expires_in: 3600 }),
+      jsonResponse(200, { id: 42, my_list_status: { num_episodes_watched: 2 } }),
+      jsonResponse(200, { num_episodes_watched: 12 }),
+    ]);
+    await createMal(deps).scrobble(makeEvent('anime', 42, 0.9, 12));
+    expect(deps.calls.map((call) => new URL(call.url).pathname)).toEqual([
+      '/v2/anime/42',
+      '/v1/oauth2/token',
+      '/v2/anime/42',
+      '/v2/anime/42/my_list_status',
+    ]);
+    expect(new Headers(callAt(deps.calls, 2).init.headers).get('authorization')).toBe(
+      'Bearer at_new',
+    );
+    expect(storageStore.get('backends:mal')).toMatchObject({
+      accessToken: 'at_new',
+      refreshToken: 'rt_new',
+    });
+  });
+
+  it('refreshes once and retries a rejected write', async () => {
+    storageStore.set('backends:mal', {
+      accessToken: 'stale',
+      refreshToken: 'rt_old',
+      expiresAt: 1_700_000_000_000 + 86_400_000,
+    });
+    const deps = makeDeps([
+      jsonResponse(200, { id: 42, my_list_status: { num_episodes_watched: 2 } }),
+      jsonResponse(401, {}),
+      jsonResponse(200, { access_token: 'at_new', refresh_token: 'rt_new', expires_in: 3600 }),
+      jsonResponse(200, { num_episodes_watched: 12 }),
+    ]);
+    await createMal(deps).scrobble(makeEvent('anime', 42, 0.9, 12));
+    expect(deps.calls).toHaveLength(4);
+    expect(callAt(deps.calls, 2).url).toBe('https://myanimelist.net/v1/oauth2/token');
+    expect(new Headers(callAt(deps.calls, 3).init.headers).get('authorization')).toBe(
+      'Bearer at_new',
+    );
+  });
+
+  it('clears a rejected token without a refresh token and does not retry', async () => {
+    storageStore.set('backends:mal', { accessToken: 'stale' });
+    const deps = makeDeps([jsonResponse(401, {})]);
+    await expect(createMal(deps).scrobble(makeEvent('anime', 42, 0.9, 12))).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(deps.calls).toHaveLength(1);
+    expect(storageStore.has('backends:mal')).toBe(false);
+  });
+
+  it('keeps a newer token when a late 401 belongs to the replaced one', async () => {
+    storageStore.set('backends:mal', { accessToken: 'stale', refreshToken: 'rt_old' });
+    const calls: Call[] = [];
+    let step = 0;
+    const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit): Promise<Response> => {
+      calls.push({ url: String(url), init: init ?? {} });
+      step += 1;
+      if (step === 1) return jsonResponse(401, {});
+      if (step === 2)
+        return jsonResponse(200, {
+          access_token: 'at_new',
+          refresh_token: 'rt_new',
+          expires_in: 3600,
+        });
+      storageStore.set('backends:mal', { accessToken: 'newer', refreshToken: 'rt_newer' });
+      return jsonResponse(401, {});
+    });
+    await expect(
+      createMal({ ...makeDeps([]), fetchImpl }).scrobble(makeEvent('anime', 42, 0.9, 12)),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(calls).toHaveLength(3);
+    expect(storageStore.get('backends:mal')).toEqual({
+      accessToken: 'newer',
+      refreshToken: 'rt_newer',
+    });
+  });
+});
+
+describe('MAL connection isolation', () => {
+  it('rejects a superseded connect and keeps the newer tokens', async () => {
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let firstLaunched!: () => void;
+    const launched = new Promise<void>((resolve) => {
+      firstLaunched = resolve;
+    });
+    let launches = 0;
+    const calls: Call[] = [];
+    const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit): Promise<Response> => {
+      calls.push({ url: String(url), init: init ?? {} });
+      const code = new URLSearchParams(String(init?.body)).get('code');
+      return jsonResponse(200, {
+        access_token: code === 'code_second' ? 'at_second' : 'at_first',
+        expires_in: 31536000,
+      });
+    });
+    const launchWebAuthFlowImpl = vi.fn(async (_options: { url: string; interactive: boolean }) => {
+      launches += 1;
+      if (launches === 1) {
+        firstLaunched();
+        await firstGate;
+        return 'https://ext-id.chromiumapp.org/?code=code_first&state=state_1';
+      }
+      return 'https://ext-id.chromiumapp.org/?code=code_second&state=state_1';
+    });
+    const adapter = createMal({
+      fetchImpl,
+      launchWebAuthFlowImpl,
+      nowImpl: () => 1_700_000_000_000,
+      generateState: () => 'state_1',
+    });
+    const first = adapter.connect();
+    const rejection = expect(first).rejects.toThrow(/superseded/i);
+    await launched;
+    await adapter.connect();
+    releaseFirst();
+    await rejection;
+    expect(storageStore.get('backends:mal')).toMatchObject({ accessToken: 'at_second' });
+    expect(
+      calls.filter((call) => call.url === 'https://myanimelist.net/v1/oauth2/token'),
+    ).toHaveLength(1);
+  });
+
+  it('rejects a connect that a disconnect invalidated', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let launched!: () => void;
+    const started = new Promise<void>((resolve) => {
+      launched = resolve;
+    });
+    const deps = makeDeps([jsonResponse(200, { access_token: 'at_late', expires_in: 31536000 })]);
+    const adapter = createMal({
+      ...deps,
+      generateState: () => 'state_1',
+      launchWebAuthFlowImpl: async () => {
+        launched();
+        await gate;
+        return 'https://ext-id.chromiumapp.org/?code=auth_code_1&state=state_1';
+      },
+    });
+    const pending = adapter.connect();
+    const rejection = expect(pending).rejects.toThrow(/superseded/i);
+    await started;
+    await adapter.disconnect();
+    release();
+    await rejection;
+    expect(deps.calls).toHaveLength(0);
+    expect(storageStore.has('backends:mal')).toBe(false);
+  });
+
+  it.each([
+    'https://ext-id.chromiumapp.org/?code=a&code=b&state=state_1',
+    'https://ext-id.chromiumapp.org/?code=a&state=state_1&state=state_1',
+    'https://ext-id.chromiumapp.org/?error=access_denied&code=a&state=state_1',
+  ])('rejects an ambiguous or failed authorization callback %s', async (redirect) => {
+    const deps = makeDeps([jsonResponse(200, { access_token: 'at_bad' })], redirect);
+    await expect(
+      createMal({ ...deps, generateState: () => 'state_1' }).connect(),
+    ).rejects.toThrow();
+    expect(deps.calls).toHaveLength(0);
+    expect(storageStore.has('backends:mal')).toBe(false);
   });
 });

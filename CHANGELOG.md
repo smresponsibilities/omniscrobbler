@@ -8,6 +8,17 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Explicit release dispatch and production configuration preflight.** A tag push now only
+  certifies. On merged master, the release workflow takes an explicit dispatch with separate
+  opt-ins for a draft, a Chrome submission and a Firefox submission. Store writes run as
+  isolated jobs, existing releases are refused, and the downloaded draft is compared byte for
+  byte before any store submission. The preflight reports missing release secrets without
+  printing values. See `docs/RELEASE_DISPATCH.md` and `docs/testing/PRODUCTION_ACCEPTANCE.md`.
+  No live submission or tag was created.
+- **Shared connection identity in `src/backends/token-lifecycle.ts`.** `beginConnection`,
+  `assertConnection`, `completeConnection` and `clearIfCurrent` bind one authorization attempt,
+  and one 401 cleanup, to one connection generation. AniList and Trakt use it; Simkl and MAL
+  apply the same guards.
 - **Preloaded site catalog expanded from 47 to 84 sites.** New entries in every category:
   video platforms (Twitch, Bilibili, Kick, TikTok, Crackle), movies & TV (Acorn TV, AMC+,
   BritBox, The Criterion Channel, Hoopla, The Roku Channel, Starz, Vudu), anime (AniWave,
@@ -72,6 +83,14 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- **Provider authorization races and rejected-token handling.** A superseded connect, or a
+  disconnect during authorization, now rejects with a superseded error and cannot save
+  tokens in AniList, Trakt, Simkl and MAL. Trakt and MAL callbacks reject duplicate `code` or
+  `state` parameters, and MAL rejects an `error` parameter. MAL refreshes once and retries a
+  401 on a progress read or write, clears a rejected token when no refresh token exists, and
+  never clears a newer token. Hardcover clears its token on a 401 or an empty account result
+  only when the stored token is still the rejected one. These are unit and fixture checks,
+  not live provider acceptance.
 - **Nothing called the resolver or the queue.** `handleHeartbeat` recorded every scrobble to local
   history with `status: 'pending'` and stopped there: `resolveEvent` and `enqueue` had no production
   caller, so no service ever received a scrobble, `needs-confirmation` was never produced, and the

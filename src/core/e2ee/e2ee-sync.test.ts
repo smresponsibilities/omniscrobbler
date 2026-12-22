@@ -200,6 +200,33 @@ describe('CS-107 BYO transport boundary', () => {
     },
   );
 
+  it('reads a private Gist but never dispatches a non-atomic PATCH', async () => {
+    const a = api();
+    const envelope = await a.encrypt(passphrase, secret, 1);
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(
+      Response.json(
+        {
+          public: false,
+          files: {
+            'omniscrobbler-sync.json': { truncated: false, content: JSON.stringify(envelope) },
+          },
+        },
+        { headers: { ETag: '"fixture-v1"' } },
+      ),
+    );
+    const transport = a.createTransport({
+      kind: 'gist',
+      endpoint: 'https://api.github.com/gists/abcdef',
+      authorization: 'Bearer fixture-token',
+      gate: async () => ({ trustedUi: true, hostPermission: true, approvedEndpoint: true }),
+      fetch,
+    });
+    expect(transport.readOnly).toBe(true);
+    expect(await transport.pull()).toEqual(envelope);
+    await expect(transport.push(envelope)).rejects.toThrow(/read-only/);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('never sends private plaintext on an approved transport', async () => {
     const a = api();
     const envelope = await a.encrypt(passphrase, secret, 1);

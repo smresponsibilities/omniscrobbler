@@ -385,6 +385,137 @@ describe('DEF-018 Simkl AUTH V2 contract-shape verification (mocked transport)',
   });
 });
 
+describe('Simkl connection isolation and rejected-token recovery', () => {
+  it('rejects a superseded connect and keeps the newer tokens', async () => {
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let firstLaunched!: () => void;
+    const launched = new Promise<void>((resolve) => {
+      firstLaunched = resolve;
+    });
+    let launches = 0;
+    const calls: Call[] = [];
+    const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit): Promise<Response> => {
+      calls.push({ url: String(url), init: init ?? {} });
+      const code = new URLSearchParams(String(init?.body)).get('code');
+      return jsonResponse(200, {
+        access_token: code === 'code_second' ? 'at_second' : 'at_first',
+        expires_in: 604800,
+      });
+    });
+    const launchWebAuthFlowImpl = vi.fn(async (_options: { url: string; interactive: boolean }) => {
+      launches += 1;
+      if (launches === 1) {
+        firstLaunched();
+        await firstGate;
+        return 'https://ext-id.chromiumapp.org/?code=code_first&state=state_1';
+      }
+      return 'https://ext-id.chromiumapp.org/?code=code_second&state=state_1';
+    });
+    const adapter = createSimkl({
+      fetchImpl,
+      launchWebAuthFlowImpl,
+      nowImpl: () => 1_700_000_000_000,
+      generateState: () => 'state_1',
+    });
+    const first = adapter.connect();
+    const firstRejection = expect(first).rejects.toThrow(/superseded/i);
+    await launched;
+    await adapter.connect();
+    releaseFirst();
+    await firstRejection;
+    expect(store.get('backends:simkl')).toMatchObject({ accessToken: 'at_second' });
+    expect(calls.filter((call) => new URL(call.url).pathname === '/oauth2/token')).toHaveLength(1);
+  });
+
+  it('rejects a connect that a disconnect invalidated while the flow was open', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let launched!: () => void;
+    const started = new Promise<void>((resolve) => {
+      launched = resolve;
+    });
+    const deps = makeDeps([jsonResponse(200, { access_token: 'at_late' })]);
+    const adapter = createSimkl({
+      ...deps,
+      launchWebAuthFlowImpl: async () => {
+        launched();
+        await gate;
+        return 'https://ext-id.chromiumapp.org/?code=auth_code_1&state=state_1';
+      },
+    });
+    const pending = adapter.connect();
+    const rejection = expect(pending).rejects.toThrow(/superseded/i);
+    await started;
+    await adapter.disconnect();
+    release();
+    await rejection;
+    expect(store.has('backends:simkl')).toBe(false);
+    expect(deps.calls).toHaveLength(0);
+  });
+
+  it.each([
+    'https://ext-id.chromiumapp.org/?code=a&code=b&state=state_1',
+    'https://ext-id.chromiumapp.org/?code=a&state=state_1&state=state_1',
+    'https://ext-id.chromiumapp.org/?error=access_denied&code=a&state=state_1',
+  ])('rejects an ambiguous or failed authorization callback %s', async (redirect) => {
+    const deps = makeDeps([jsonResponse(200, { access_token: 'at_bad' })], redirect);
+    await expect(createSimkl(deps).connect()).rejects.toThrow();
+    expect(deps.calls).toHaveLength(0);
+    expect(store.has('backends:simkl')).toBe(false);
+  });
+
+  it('refreshes once and retries history after a rejected access token', async () => {
+    const deps = makeDeps([
+      jsonResponse(401, { error: 'invalid_token' }),
+      jsonResponse(200, { access_token: 'at_new', refresh_token: 'rt_new', expires_in: 604800 }),
+      jsonResponse(201, { added: { movies: 1 } }),
+    ]);
+    store.set('backends:simkl', {
+      accessToken: 'at_old',
+      refreshToken: 'rt_old',
+      expiresAt: deps.nowImpl() + 1000,
+    });
+    await createSimkl(deps).scrobble(event('movie'));
+    expect(deps.calls).toHaveLength(3);
+    const refresh = callAt(deps.calls, 1);
+    expect(new URL(refresh.url).pathname).toBe('/oauth2/token');
+    expect(new URLSearchParams(String(refresh.init.body)).get('grant_type')).toBe('refresh_token');
+    const retry = callAt(deps.calls, 2);
+    expect(new URL(retry.url).pathname).toBe('/sync/history');
+    expect(new Headers(retry.init.headers).get('authorization')).toBe('Bearer at_new');
+    expect(store.get('backends:simkl')).toMatchObject({
+      accessToken: 'at_new',
+      refreshToken: 'rt_new',
+    });
+  });
+
+  it('clears credentials after a terminal rejected token without a refresh token', async () => {
+    store.set('backends:simkl', { accessToken: 'at_expired' });
+    const deps = makeDeps([jsonResponse(401, { error: 'invalid_token' })]);
+    await expect(createSimkl(deps).scrobble(event('movie'))).rejects.toMatchObject({
+      status: 401,
+      authFailed: true,
+    });
+    expect(store.has('backends:simkl')).toBe(false);
+  });
+
+  it('does not erase a newer connection when an older delivery is rejected', async () => {
+    store.set('backends:simkl', { accessToken: 'at_old' });
+    const fetchImpl = vi.fn(async (): Promise<Response> => {
+      store.set('backends:simkl', { accessToken: 'at_new' });
+      return jsonResponse(401, { error: 'invalid_token' });
+    });
+    const adapter = createSimkl({ fetchImpl, nowImpl: () => 1_700_000_000_000 });
+    await expect(adapter.scrobble(event('movie'))).rejects.toMatchObject({ status: 401 });
+    expect(store.get('backends:simkl')).toEqual({ accessToken: 'at_new' });
+  });
+});
+
 describe('Simkl token concurrency (contract-shape verification)', () => {
   it('uses a single refresh across separate adapter instances and then the rotated token', async () => {
     const deps = makeDeps([

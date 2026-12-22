@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { codeChallengeS256, generateCodeVerifier, randomState } from '../core/pkce';
 import { appConfig, requireOAuthClient } from '../../app.config';
 import { HttpError, parseRetryAfter } from '../core/queue';
+import { accountIdentityFor } from '../core/account-identity';
 import { connected, tokenLifecycle, tokenResponse } from './token-lifecycle';
 import { verifyHistoryReceipt } from './history-receipt';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent, DeviceCodeInfo } from '../types';
@@ -10,6 +11,7 @@ import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent, DeviceCodeInfo }
 const BASE = 'https://api.trakt.tv';
 export const TRAKT_DELIVERY_ENDPOINT = BASE;
 const AUTH = 'https://auth.trakt.tv';
+const TOKEN_KEY = 'backends:trakt';
 
 interface TraktDeps {
   fetchImpl: (url: string | URL, init?: RequestInit) => Promise<Response>;
@@ -61,7 +63,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     const secret = appConfig.clients.trakt.clientSecret?.trim();
     return secret && secret !== 'REPLACE_ME' ? secret : undefined;
   };
-  async function connectPkce(signal?: AbortSignal) {
+  async function connectPkce(attempt: string, signal?: AbortSignal) {
     const redirect = browser.identity.getRedirectURL();
     const expected = new URL(redirect);
     if (
@@ -103,6 +105,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
       !code
     )
       throw new Error('Invalid Trakt authorization callback');
+    await tokens.assertConnection(attempt);
     const { response, body } = await authPost(
       '/oauth/token',
       {
@@ -119,7 +122,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     const result = tokenResponse(body, now());
     if (!result.refreshToken || !result.expiresAt || result.expiresAt <= now())
       throw new Error('Invalid Trakt PKCE token response');
-    await tokens.save(result, signal);
+    await tokens.completeConnection(result, attempt, signal);
   }
   async function authPost(path: string, body: Record<string, unknown>, signal?: AbortSignal) {
     return send.json(
@@ -128,7 +131,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
       true,
     );
   }
-  const tokens = tokenLifecycle('backends:trakt', now, async (current) => {
+  const tokens = tokenLifecycle(TOKEN_KEY, now, async (current) => {
     const { response, body } = await authPost('/oauth/token', {
       refresh_token: current.refreshToken,
       client_id: appConfig.clients.trakt.clientId,
@@ -142,7 +145,8 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
   });
   async function authorized(path: string, method: 'GET' | 'POST', body?: unknown) {
     let auth = await tokens.read();
-    if (auth) auth = await tokens.authorize();
+    const accountId = await accountIdentityFor(auth);
+    if (auth) auth = await tokens.authorize(undefined, accountId);
     if (!auth && method === 'POST') throw new HttpError(401, 'Not connected');
     const request = (access?: string) =>
       send.json(BASE + path, {
@@ -153,10 +157,11 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     let result = await request(auth?.accessToken);
     // A definite authentication refusal is not an accepted history mutation.
     if (result.response.status === 401 && auth?.refreshToken) {
-      auth = await tokens.authorize(auth.accessToken);
+      auth = await tokens.authorize(auth.accessToken, accountId);
       result = await request(auth.accessToken);
     }
-    if (result.response.status === 401) await tokens.clear();
+    if (result.response.status === 401 && auth)
+      await tokens.clearIfCurrent(auth.accessToken, accountId);
     check(result.response);
     return result.body;
   }
@@ -170,7 +175,8 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     async connect(onUserCode?: (info: DeviceCodeInfo) => void, signal?: AbortSignal) {
       requireOAuthClient({ clientId: appConfig.clients.trakt.clientId });
       signal?.throwIfAborted();
-      if (!legacySecret()) return connectPkce(signal);
+      const attempt = await tokens.beginConnection();
+      if (!legacySecret()) return connectPkce(attempt, signal);
       const result = await authPost(
         '/oauth/device/code',
         { client_id: appConfig.clients.trakt.clientId },
@@ -208,6 +214,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
       let remaining = deps.maxPollsOverrideForTests ?? Math.ceil(code.expires_in / code.interval);
       while (now() < deadline && remaining-- > 0) {
         signal?.throwIfAborted();
+        await tokens.assertConnection(attempt);
         await (deps.sleepImpl ? deps.sleepImpl(interval) : abortableSleep(interval, signal));
         signal?.throwIfAborted();
         if (now() >= deadline) break;
@@ -223,7 +230,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
         signal?.throwIfAborted();
         if (now() >= deadline) break;
         if (poll.response.ok) {
-          await tokens.save(tokenResponse(poll.body, now()), signal);
+          await tokens.completeConnection(tokenResponse(poll.body, now()), attempt, signal);
           return;
         }
         if (poll.response.status === 400) continue;

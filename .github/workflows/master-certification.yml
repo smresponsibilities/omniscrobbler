@@ -43,11 +43,12 @@ jobs:
           node-version: 24
       - run: node --test scripts/ci-certification.test.mjs
       - name: Collect exact-commit workflow and job verdicts
+        id: collect
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci-certification.mjs
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: ${{ !cancelled() && (steps.collect.outcome == 'success' || hashFiles('certification.json') != '') }}
         with:
           name: master-certification-${{ env.CERTIFICATION_SHA }}
           path: certification.json
