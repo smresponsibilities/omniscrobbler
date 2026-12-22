@@ -257,7 +257,11 @@
     },
     "src/entrypoints/popup/App.svelte": {
       "source": "dfefbb79458a009c1a26749cab8d82a18edd2279",
-      "journeys": ["popup-diagnostic-navigation"],
+      "journeys": [
+        "popup-diagnostic-navigation",
+        "popup-active-tab-handoff",
+        "popup-session-actions"
+      ],
       "status": "partial"
     },
     "src/entrypoints/popup/Confirm.svelte": {
@@ -267,7 +271,11 @@
     },
     "src/entrypoints/popup/PopupView.svelte": {
       "source": "cfbb27af3f2d50083bcc352bffa91aca75e23cbb",
-      "journeys": ["popup-diagnostic-navigation"],
+      "journeys": [
+        "popup-diagnostic-navigation",
+        "popup-active-tab-handoff",
+        "popup-session-actions"
+      ],
       "status": "partial"
     },
     "src/ui/DiagnosticPanel.svelte": {

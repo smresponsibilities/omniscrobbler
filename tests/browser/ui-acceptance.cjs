@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const http = require('node:http');
 
 const tabs = [
   ['sites', 'Sites', 'Tracked sites'],
@@ -115,6 +116,40 @@ async function runUi(app, verifyServedBuild) {
       .locator('[aria-current="page"]');
     assert.equal(await active.count(), 1);
     assert.equal((await active.textContent()).trim(), label);
+  }
+
+  // Open the real action popup over the active tab; a normal extension page tab cannot
+  // stand in for it because the popup reads the active tab's origin.
+  async function openPopup(active) {
+    await active.bringToFront();
+    const pending = app.ctx.waitForEvent('page', { timeout: 15000 });
+    await app.worker.evaluate(() => chrome.action.openPopup());
+    const popup = await pending;
+    await popup.waitForLoadState('domcontentloaded');
+    assert.equal(new URL(popup.url()).pathname, '/popup.html');
+    return popup;
+  }
+
+  function fixtureServer() {
+    const server = http.createServer((request, response) => {
+      response.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      response.end(
+        '<!doctype html><html><head><title>Omni popup fixture</title></head>' +
+          '<body><h1>Omni popup fixture</h1></body></html>',
+      );
+    });
+    return new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () =>
+        resolve({
+          url: 'http://127.0.0.1:' + server.address().port + '/watch',
+          close: () => new Promise((done) => server.close(done)),
+        }),
+      );
+    });
   }
 
   try {
@@ -1390,6 +1425,170 @@ async function runUi(app, verifyServedBuild) {
       await page.getByText('No scrobbles yet.').waitFor();
       await page.reload();
       await page.getByText('No scrobbles yet.').waitFor();
+    });
+    await check('popup-active-tab-handoff', async () => {
+      const fixture = await fixtureServer();
+      const tab = await app.ctx.newPage();
+      try {
+        await tab.goto(fixture.url);
+        const popup = await openPopup(tab);
+        await popup.getByRole('heading', { name: 'Start tracking', exact: true }).waitFor();
+        const track = popup.getByRole('button', { name: 'Track site', exact: true });
+        await track.waitFor();
+        await popup.screenshot({
+          path: path.join(evidence, 'popup-active-tab.png'),
+          fullPage: true,
+        });
+        const opened = app.ctx.waitForEvent('page', { timeout: 15000 });
+        const closed = popup.waitForEvent('close', { timeout: 15000 });
+        await track.click();
+        const grant = await opened;
+        await grant.waitForLoadState('domcontentloaded');
+        const address = new URL(grant.url());
+        assert.equal(address.pathname, '/options.html');
+        assert.equal(address.hash, '#sites');
+        assert.equal(address.searchParams.get('grant'), 'http://127.0.0.1/*');
+        await grant.getByRole('heading', { name: 'Tracked sites', exact: true }).waitFor();
+        const banner = grant.getByRole('region', { name: 'Grant site permission' });
+        await banner.getByText('127.0.0.1', { exact: true }).waitFor();
+        await banner
+          .getByRole('button', { name: 'Allow http://127.0.0.1/*', exact: true })
+          .waitFor();
+        await closed;
+        await grant.close();
+        console.log('PASS Chromium popup active-tab tracking handoff');
+      } finally {
+        await tab.close().catch(() => {});
+        await fixture.close();
+      }
+    });
+    await check('popup-session-actions', async () => {
+      const fixture = await fixtureServer();
+      const tab = await app.ctx.newPage();
+      try {
+        await tab.goto(opts + '#history');
+        await tab.getByText('No scrobbles yet.').waitFor();
+        const seeded = await tab.evaluate(
+          async ({ url, rawTitle, id }) => {
+            const current = await chrome.tabs.getCurrent();
+            if (!current || current.id === undefined) throw new Error('No fixture tab identity');
+            const now = Date.now();
+            const state = {
+              connectorId: 'fixture',
+              kind: 'show',
+              season: 1,
+              episode: 4,
+              url,
+              rawTitle,
+              capturedAt: now,
+              paused: false,
+              progress: 0.4,
+            };
+            const db = await new Promise((resolve, reject) => {
+              const request = indexedDB.open('omniscrobbler-ledger');
+              request.onsuccess = () => resolve(request.result);
+              request.onerror = () => reject(request.error);
+            });
+            try {
+              await new Promise((resolve, reject) => {
+                const tx = db.transaction(['events', 'sessions', 'meta'], 'readwrite');
+                tx.objectStore('events').add({
+                  id,
+                  createdAt: now,
+                  state,
+                  status: 'pending',
+                  attempts: 0,
+                  delivered: {},
+                  resolutionPending: false,
+                });
+                tx.objectStore('sessions').add({
+                  key: current.id + ':' + new URL(url).origin + ':fixture',
+                  connectorId: 'fixture',
+                  kind: 'show',
+                  season: 1,
+                  episode: 4,
+                  url,
+                  rawTitle,
+                  bestProgress: 0.4,
+                  startedAt: now,
+                  lastSeenAt: now,
+                  scrobbled: false,
+                  occurrenceId: id,
+                  tabId: current.id,
+                  lastProgress: 0.4,
+                  lastPaused: false,
+                });
+                const meta = tx.objectStore('meta');
+                const revision = meta.get('revision');
+                revision.onsuccess = () =>
+                  meta.put({ key: 'revision', value: (revision.result?.value ?? 0) + 1 });
+                tx.oncomplete = resolve;
+                tx.onabort = () => reject(tx.error);
+              });
+            } finally {
+              db.close();
+            }
+            return current.id;
+          },
+          { url: fixture.url, rawTitle: 'CI popup session', id: 'ci-popup-occurrence' },
+        );
+        assert(Number.isSafeInteger(seeded));
+        await tab.goto(fixture.url);
+        const popup = await openPopup(tab);
+        await popup.getByRole('heading', { name: 'CI popup session', exact: true }).waitFor();
+        await popup.getByText('Tracking', { exact: true }).waitFor();
+        await popup.getByRole('button', { name: 'Correct title…', exact: true }).click();
+        const review = popup.getByLabel('Title to review');
+        assert.equal(await review.inputValue(), 'CI popup session');
+        await popup.locator('form').getByRole('button', { name: 'Cancel', exact: true }).click();
+        assert.equal(await popup.getByLabel('Title to review').count(), 0);
+        await popup.getByRole('button', { name: 'Block title…', exact: true }).click();
+        await popup
+          .getByText('Block future titles containing “CI popup session” on every site?', {
+            exact: true,
+          })
+          .waitFor();
+        await popup.getByRole('button', { name: 'Block future matches', exact: true }).click();
+        await popup
+          .getByRole('alert')
+          .filter({ hasText: 'Future title matches blocked.' })
+          .waitFor();
+        const blocked = await popup.evaluate(
+          async () => (await chrome.storage.local.get('settings')).settings.blocklist.titles,
+        );
+        assert(blocked.includes('CI popup session'), JSON.stringify(blocked));
+        await popup.getByRole('button', { name: 'Cancel this capture', exact: true }).click();
+        await popup.getByRole('alert').filter({ hasText: 'Capture cancelled.' }).waitFor();
+        await popup.getByText('Cancelled', { exact: true }).waitFor();
+        const stored = await popup.evaluate(async (id) => {
+          const db = await new Promise((resolve, reject) => {
+            const request = indexedDB.open('omniscrobbler-ledger');
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          try {
+            return await new Promise((resolve, reject) => {
+              const tx = db.transaction(['events'], 'readonly');
+              const read = tx.objectStore('events').get(id);
+              read.onsuccess = () => resolve(read.result ?? null);
+              read.onerror = () => reject(read.error);
+            });
+          } finally {
+            db.close();
+          }
+        }, 'ci-popup-occurrence');
+        assert.equal(stored?.status, 'failed');
+        assert.equal(stored?.lastError, 'Cancelled by user');
+        await popup.screenshot({
+          path: path.join(evidence, 'popup-session-cancelled.png'),
+          fullPage: true,
+        });
+        console.log('PASS Chromium popup active session actions');
+        await popup.close();
+      } finally {
+        await tab.close().catch(() => {});
+        await fixture.close();
+      }
     });
   } finally {
     results.push({ name: 'uncaught-page-errors', status: errors.length ? 'FAIL' : 'PASS', errors });
