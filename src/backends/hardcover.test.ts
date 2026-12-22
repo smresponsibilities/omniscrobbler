@@ -234,6 +234,28 @@ describe('DEF-021 Hardcover contract-shape verification (mocked transport)', () 
     expect(store.get(HARDCOVER_TOKEN_KEY)).toEqual({ token: 'fixture' });
   });
 
+  it('keeps a newer token when a late 401 belongs to the replaced one', async () => {
+    const transport = vi.fn(async () => {
+      store.set(HARDCOVER_TOKEN_KEY, { token: 'newer' });
+      return new Response('{}', { status: 401 });
+    });
+    await expect(
+      createHardcover({ fetchImpl: transport }).scrobble(fakeEvent()),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(store.get(HARDCOVER_TOKEN_KEY)).toEqual({ token: 'newer' });
+  });
+
+  it('keeps a newer token when a late empty account result belongs to the replaced one', async () => {
+    const transport = vi.fn(async () => {
+      store.set(HARDCOVER_TOKEN_KEY, { token: 'newer' });
+      return reply({ me: null });
+    });
+    await expect(
+      createHardcover({ fetchImpl: transport }).scrobble(fakeEvent()),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(store.get(HARDCOVER_TOKEN_KEY)).toEqual({ token: 'newer' });
+  });
+
   it('disconnects on a definitive 401', async () => {
     const transport = vi.fn(async () => new Response('{}', { status: 401 }));
     await expect(

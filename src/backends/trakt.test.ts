@@ -467,6 +467,121 @@ describe('Trakt token concurrency and cancellation (contract-shape verification)
   });
 });
 
+describe('Trakt connection isolation', () => {
+  it('rejects a superseded PKCE attempt and keeps the newer tokens', async () => {
+    appConfig.clients.trakt.clientSecret = undefined;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let firstLaunched!: () => void;
+    const launched = new Promise<void>((resolve) => {
+      firstLaunched = resolve;
+    });
+    let launches = 0;
+    const calls: Call[] = [];
+    const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit): Promise<Response> => {
+      calls.push({ url: String(url), init: init ?? {} });
+      const code = JSON.parse(String(init?.body)).code;
+      return jsonResponse(
+        200,
+        code === 'code_second'
+          ? { access_token: 'at_second', refresh_token: 'rt_second', expires_in: 7776000 }
+          : { access_token: 'at_first', refresh_token: 'rt_first', expires_in: 7776000 },
+      );
+    });
+    const launch = async ({ url }: { url: string }) => {
+      launches += 1;
+      const state = new URL(url).searchParams.get('state');
+      if (launches === 1) {
+        firstLaunched();
+        await firstGate;
+        return `https://ext-id.chromiumapp.org/?code=code_first&state=${state}`;
+      }
+      return `https://ext-id.chromiumapp.org/?code=code_second&state=${state}`;
+    };
+    const adapter = createTrakt({
+      fetchImpl,
+      launchWebAuthFlowImpl: launch,
+      nowImpl: () => 1_700_000_000_000,
+    });
+    const first = adapter.connect();
+    const rejection = expect(first).rejects.toThrow(/superseded/i);
+    await launched;
+    await adapter.connect();
+    releaseFirst();
+    await rejection;
+    expect(store.get('backends:trakt')).toMatchObject({ accessToken: 'at_second' });
+    expect(calls.filter((call) => call.url === 'https://auth.trakt.tv/oauth/token')).toHaveLength(
+      1,
+    );
+  });
+
+  it('rejects a superseded device-code flow and keeps the newer tokens', async () => {
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let heldFirst = false;
+    const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit): Promise<Response> => {
+      const target = String(url);
+      if (target.endsWith('/device/code')) {
+        return jsonResponse(200, {
+          ...FIXTURES.deviceCode,
+          device_code: heldFirst ? 'dc_second' : 'dc_first',
+        });
+      }
+      if (JSON.parse(String(init?.body)).code === 'dc_first') {
+        heldFirst = true;
+        await firstGate;
+        return jsonResponse(200, {
+          access_token: 'at_first',
+          refresh_token: 'rt_first',
+          expires_in: 7776000,
+        });
+      }
+      return jsonResponse(200, FIXTURES.tokenSuccess);
+    });
+    const adapter = createTrakt({
+      fetchImpl,
+      sleepImpl: async () => {},
+      nowImpl: () => 1_700_000_000_000,
+    });
+    const first = adapter.connect();
+    const rejection = expect(first).rejects.toThrow(/superseded/i);
+    // Let the first flow reach its token poll before the second connect starts.
+    for (let i = 0; i < 20 && !heldFirst; i += 1) await Promise.resolve();
+    expect(heldFirst).toBe(true);
+    await adapter.connect();
+    releaseFirst();
+    await rejection;
+    expect(store.get('backends:trakt')).toMatchObject({ accessToken: 'at_1' });
+  });
+
+  it('rejects a device-code flow that a disconnect invalidated', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held = false;
+    const fetchImpl = vi.fn(async (url: string | URL): Promise<Response> => {
+      if (String(url).endsWith('/device/code')) return jsonResponse(200, FIXTURES.deviceCode);
+      held = true;
+      await gate;
+      return jsonResponse(200, FIXTURES.tokenSuccess);
+    });
+    const adapter = createTrakt({ fetchImpl, sleepImpl: async () => {} });
+    const pending = adapter.connect();
+    const rejection = expect(pending).rejects.toThrow(/superseded/i);
+    for (let i = 0; i < 20 && !held; i += 1) await Promise.resolve();
+    expect(held).toBe(true);
+    await adapter.disconnect();
+    release();
+    await rejection;
+    expect(store.has('backends:trakt')).toBe(false);
+  });
+});
+
 describe('Trakt history acknowledgement contract', () => {
   it.each([{}, { added: { movies: 0 } }])(
     'does not acknowledge an ambiguous 2xx body %j',
@@ -520,7 +635,7 @@ describe('Trakt production PKCE authorization', () => {
     expect(store.get('backends:trakt')).toMatchObject({ accessToken: 'at_1' });
   });
 
-  it.each(['wrong-origin', 'wrong-state', 'duplicate-code', 'cancelled'])(
+  it.each(['wrong-origin', 'wrong-state', 'duplicate-code', 'duplicate-state', 'cancelled'])(
     'rejects %s before exchange or token persistence',
     async (mode) => {
       appConfig.clients.trakt.clientSecret = undefined;
@@ -535,7 +650,8 @@ describe('Trakt production PKCE authorization', () => {
           origin +
           '?code=fixture&state=' +
           (mode === 'wrong-state' ? 'wrong' : state) +
-          (mode === 'duplicate-code' ? '&code=second' : '')
+          (mode === 'duplicate-code' ? '&code=second' : '') +
+          (mode === 'duplicate-state' ? '&state=' + state : '')
         );
       };
       await expect(

@@ -22,6 +22,12 @@ export function createHardcover(
     return (await get(HARDCOVER_TOKEN_KEY)) as HardcoverTokens | undefined;
   }
 
+  async function clearIfCurrent(rejected: string): Promise<void> {
+    if ((await getTokens())?.token === rejected) {
+      await browser.storage.local.remove(HARDCOVER_TOKEN_KEY);
+    }
+  }
+
   async function executeGraphQL<T>(
     query: string,
     variables: Record<string, unknown>,
@@ -43,7 +49,7 @@ export function createHardcover(
       [403],
     );
     if (response.status === 401) {
-      await browser.storage.local.remove(HARDCOVER_TOKEN_KEY);
+      await clearIfCurrent(token);
       throw new HttpError(401, 'hardcover error: 401');
     }
     if (response.status === 429)
@@ -152,7 +158,7 @@ export function createHardcover(
         );
         const userId = me.me?.[0]?.id;
         if (!Number.isSafeInteger(userId)) {
-          await browser.storage.local.remove(HARDCOVER_TOKEN_KEY);
+          await clearIfCurrent(tokens.token);
           throw new HttpError(401, 'Hardcover account unavailable');
         }
         const library = await executeGraphQL<{

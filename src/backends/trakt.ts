@@ -2,14 +2,17 @@ import { consentFetch, requireDataConsent } from '../core/data-consent';
 import { browser } from 'wxt/browser';
 import { codeChallengeS256, generateCodeVerifier, randomState } from '../core/pkce';
 import { appConfig, requireOAuthClient } from '../../app.config';
+import { get, set, withStorageLock } from '../core/storage';
 import { HttpError, parseRetryAfter } from '../core/queue';
-import { connected, tokenLifecycle, tokenResponse } from './token-lifecycle';
+import { connected, tokenLifecycle, tokenResponse, type OAuthTokens } from './token-lifecycle';
 import { verifyHistoryReceipt } from './history-receipt';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent, DeviceCodeInfo } from '../types';
 
 const BASE = 'https://api.trakt.tv';
 export const TRAKT_DELIVERY_ENDPOINT = BASE;
 const AUTH = 'https://auth.trakt.tv';
+const TOKEN_KEY = 'backends:trakt';
+const ATTEMPT_KEY = 'trakt:authorization-attempt';
 
 interface TraktDeps {
   fetchImpl: (url: string | URL, init?: RequestInit) => Promise<Response>;
@@ -61,7 +64,24 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     const secret = appConfig.clients.trakt.clientSecret?.trim();
     return secret && secret !== 'REPLACE_ME' ? secret : undefined;
   };
-  async function connectPkce(signal?: AbortSignal) {
+  async function beginAttempt(): Promise<string> {
+    const attempt = crypto.randomUUID();
+    await withStorageLock(TOKEN_KEY, () => set(ATTEMPT_KEY, attempt));
+    return attempt;
+  }
+  async function requireAttempt(attempt: string): Promise<void> {
+    if ((await get(ATTEMPT_KEY)) !== attempt) throw new Error('Trakt authorization superseded');
+  }
+  async function finishAttempt(attempt: string, result: OAuthTokens, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    await withStorageLock(TOKEN_KEY, async () => {
+      signal?.throwIfAborted();
+      await requireAttempt(attempt);
+      await browser.storage.local.remove(ATTEMPT_KEY);
+      await set(TOKEN_KEY, { ...result, accountId: attempt });
+    });
+  }
+  async function connectPkce(attempt: string, signal?: AbortSignal) {
     const redirect = browser.identity.getRedirectURL();
     const expected = new URL(redirect);
     if (
@@ -103,6 +123,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
       !code
     )
       throw new Error('Invalid Trakt authorization callback');
+    await requireAttempt(attempt);
     const { response, body } = await authPost(
       '/oauth/token',
       {
@@ -119,7 +140,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     const result = tokenResponse(body, now());
     if (!result.refreshToken || !result.expiresAt || result.expiresAt <= now())
       throw new Error('Invalid Trakt PKCE token response');
-    await tokens.save(result, signal);
+    await finishAttempt(attempt, result, signal);
   }
   async function authPost(path: string, body: Record<string, unknown>, signal?: AbortSignal) {
     return send.json(
@@ -128,7 +149,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
       true,
     );
   }
-  const tokens = tokenLifecycle('backends:trakt', now, async (current) => {
+  const tokens = tokenLifecycle(TOKEN_KEY, now, async (current) => {
     const { response, body } = await authPost('/oauth/token', {
       refresh_token: current.refreshToken,
       client_id: appConfig.clients.trakt.clientId,
@@ -170,7 +191,8 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     async connect(onUserCode?: (info: DeviceCodeInfo) => void, signal?: AbortSignal) {
       requireOAuthClient({ clientId: appConfig.clients.trakt.clientId });
       signal?.throwIfAborted();
-      if (!legacySecret()) return connectPkce(signal);
+      const attempt = await beginAttempt();
+      if (!legacySecret()) return connectPkce(attempt, signal);
       const result = await authPost(
         '/oauth/device/code',
         { client_id: appConfig.clients.trakt.clientId },
@@ -208,6 +230,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
       let remaining = deps.maxPollsOverrideForTests ?? Math.ceil(code.expires_in / code.interval);
       while (now() < deadline && remaining-- > 0) {
         signal?.throwIfAborted();
+        await requireAttempt(attempt);
         await (deps.sleepImpl ? deps.sleepImpl(interval) : abortableSleep(interval, signal));
         signal?.throwIfAborted();
         if (now() >= deadline) break;
@@ -223,7 +246,7 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
         signal?.throwIfAborted();
         if (now() >= deadline) break;
         if (poll.response.ok) {
-          await tokens.save(tokenResponse(poll.body, now()), signal);
+          await finishAttempt(attempt, tokenResponse(poll.body, now()), signal);
           return;
         }
         if (poll.response.status === 400) continue;
@@ -239,7 +262,9 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
       throw new HttpError(400, 'Device code expired or timed out');
     },
     async disconnect() {
-      await tokens.clear();
+      await withStorageLock(TOKEN_KEY, () =>
+        browser.storage.local.remove([TOKEN_KEY, ATTEMPT_KEY]),
+      );
     },
     async search(query: string, kind: MediaKind): Promise<ResolvedMedia[]> {
       if (kind !== 'movie' && kind !== 'show') return [];
