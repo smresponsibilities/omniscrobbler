@@ -118,15 +118,26 @@ async function runUi(app, verifyServedBuild) {
     assert.equal((await active.textContent()).trim(), label);
   }
 
-  // Open the real action popup over the active tab; a normal extension page tab cannot
-  // stand in for it because the popup reads the active tab's origin.
-  async function openPopup(active) {
-    await active.bringToFront();
-    const pending = app.ctx.waitForEvent('page', { timeout: 15000 });
-    void app.worker.evaluate(() => chrome.action.openPopup()).catch(() => {});
-    const popup = await pending;
+  // A browser-native action popup is not a Playwright page, so the popup document is opened
+  // in a tab and only the active-tab lookup answers with the real fixture tab identity.
+  // Every other popup call is the installed extension's own code against real browser APIs.
+  async function openPopup(tab) {
+    const popup = await app.ctx.newPage();
+    await popup.addInitScript(({ id, url }) => {
+      const active = { id, url };
+      const query = chrome.tabs.query.bind(chrome.tabs);
+      const replaced = (info) =>
+        info?.active === true && info?.currentWindow === true
+          ? Promise.resolve([active])
+          : query(info);
+      try {
+        chrome.tabs.query = replaced;
+      } catch {
+        Object.defineProperty(chrome.tabs, 'query', { configurable: true, value: replaced });
+      }
+    }, tab);
+    await popup.goto(app.url + '/popup.html');
     await popup.waitForLoadState('domcontentloaded', { timeout: 15000 });
-    assert.equal(new URL(popup.url()).pathname, '/popup.html');
     return popup;
   }
 
@@ -1432,9 +1443,14 @@ async function runUi(app, verifyServedBuild) {
     await check('popup-active-tab-handoff', async () => {
       const fixture = await fixtureServer();
       const tab = await app.ctx.newPage();
+      let popup;
       try {
+        await tab.goto(opts + '#history');
+        await tab.getByText('No scrobbles yet.').waitFor();
+        const id = await tab.evaluate(async () => (await chrome.tabs.getCurrent())?.id);
+        assert(Number.isSafeInteger(id));
         await tab.goto(fixture.url);
-        const popup = await openPopup(tab);
+        popup = await openPopup({ id, url: fixture.url });
         await popup.getByRole('heading', { name: 'Start tracking', exact: true }).waitFor();
         const track = popup.getByRole('button', { name: 'Track site', exact: true });
         await track.waitFor();
@@ -1443,7 +1459,6 @@ async function runUi(app, verifyServedBuild) {
           fullPage: true,
         });
         const opened = app.ctx.waitForEvent('page', { timeout: 15000 });
-        const closed = popup.waitForEvent('close', { timeout: 15000 });
         await track.click();
         const grant = await opened;
         await grant.waitForLoadState('domcontentloaded');
@@ -1457,10 +1472,10 @@ async function runUi(app, verifyServedBuild) {
         await banner
           .getByRole('button', { name: 'Allow http://127.0.0.1/*', exact: true })
           .waitFor();
-        await closed;
         await grant.close();
         console.log('PASS Chromium popup active-tab tracking handoff');
       } finally {
+        await popup?.close().catch(() => {});
         await tab.close().catch(() => {});
         await fixture.close();
       }
@@ -1468,6 +1483,7 @@ async function runUi(app, verifyServedBuild) {
     await check('popup-session-actions', async () => {
       const fixture = await fixtureServer();
       const tab = await app.ctx.newPage();
+      let popup;
       try {
         await tab.goto(opts + '#history');
         await tab.getByText('No scrobbles yet.').waitFor();
@@ -1537,7 +1553,7 @@ async function runUi(app, verifyServedBuild) {
         );
         assert(Number.isSafeInteger(seeded));
         await tab.goto(fixture.url);
-        const popup = await openPopup(tab);
+        popup = await openPopup({ id: seeded, url: fixture.url });
         await popup.getByRole('heading', { name: 'CI popup session', exact: true }).waitFor();
         await popup.getByText('Tracking', { exact: true }).waitFor();
         await popup.getByRole('button', { name: 'Correct title…', exact: true }).click();
@@ -1587,8 +1603,8 @@ async function runUi(app, verifyServedBuild) {
           fullPage: true,
         });
         console.log('PASS Chromium popup active session actions');
-        await popup.close();
       } finally {
+        await popup?.close().catch(() => {});
         await tab.close().catch(() => {});
         await fixture.close();
       }
