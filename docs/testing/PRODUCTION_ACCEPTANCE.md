@@ -45,7 +45,7 @@ The PR implements configuration and certification gates, not all of the above re
 
 ## Branch reconciliation
 
-PR #59 diverged from the squash-merged master; its useful critical-step checks must be ported against current names, not blindly merged. On 2026-12-22, `feat/release-distribution-dispatch` (with PR #61 and #63 content) and provider authorization hardening were merged into the working branch; local tests and builds pass, but review and exact-SHA hosted certification are still required before merge to master. PR #60's branch tip is not a master ancestor after squash merge; the old ancestry-only cleanup workflow correctly refuses it. Delete the branch from the merged PR page after confirming no open dependencies. Do not delete PR #59 or Dependabot branches automatically.
+On 2026-12-22, PR #64 squashed into master as `cb4effe8b857598a18c6944c55b3ab5aba27b9a1`. It carries the AniList delivery work from PR #62, the production acceptance closure from PR #61, the explicit release dispatch from PR #63 and the provider authorization hardening. PRs #59, #61, #62 and #63 were closed as superseded. The stale remote branches were deleted after confirming their content was in master; `evidence/e4-dom-snapshots` and the Dependabot branches were kept. PR #60's branch tip is not a master ancestor after squash merge; the old ancestry-only cleanup workflow correctly refuses it. The useful changes from PR #59 are already present in master: the corrected lint-step check, provider identity bindings and live readiness checks.
 
 ## Evidence and limits
 

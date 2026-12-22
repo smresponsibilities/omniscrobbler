@@ -136,12 +136,6 @@ Merged `feat/release-distribution-dispatch` into the working branch, which bring
 
 Connection isolation and rejected-token recovery now cover AniList, Trakt, Simkl, MAL and Hardcover. A superseded connect or a disconnect during authorization rejects and cannot save tokens. Trakt and MAL callbacks reject duplicate `code` or `state` parameters, and MAL rejects an `error` parameter. MAL refreshes once and retries a 401 on read or write, clears a token rejected without a refresh token, and never clears a newer token. Hardcover clears its token only when it still matches the rejected one. Tests were written first and seen failing. Local checks: 2,504 tests in 148 files, `lint`, `check`, Chrome build and Firefox build all pass. No live provider call was made.
 
-Branch state at this checkpoint:
-
-- `feat/anilist-delivery` (PR #62) is already in the working branch history.
-- `feat/production-acceptance-closure-20261210` (PR #61) and `feat/release-distribution-dispatch` (PR #63) are contained in the working branch through the merge above. Both remain drafts until reviewed and certified.
-- `ci/release-gate-provider-contracts-20261210` has no diff against master; its content is already present.
-- `ci/evidence-and-provider-boundaries-20261210` (PR #59), `ci/unified-certification-20261210`, `feat/hosted-provider-readiness-20261210` and `evidence/e4-dom-snapshots` are older than master and lack content master already carries. They were not merged.
-- Dependabot npm bumps are based on older master and were not merged. The two GitHub Actions bumps (upload-artifact, setup-node) remain small open PRs.
+PR #64 then squashed into master as `cb4effe8b857598a18c6944c55b3ab5aba27b9a1`. PRs #59, #61, #62 and #63 were closed as superseded. The stale remote branches `feat/anilist-delivery`, `feat/production-acceptance-closure-20261210`, `feat/release-distribution-dispatch`, `ci/evidence-and-provider-boundaries-20261210`, `ci/unified-certification-20261210`, `feat/hosted-provider-readiness-20261210`, `ci/release-gate-provider-contracts-20261210` and `fix/reader-surface-accuracy` were deleted after confirming their content was in master. `evidence/e4-dom-snapshots` and the Dependabot branches remain; Dependabot PRs were not merged.
 
 Remaining acceptance is unchanged: dedicated live provider accounts, native browser permission prompts and Firefox Android, physical playback, real remote sync endpoints, store review, and the P1/P2 product slices DEV-02 to DEV-10. These need credentials, devices or store access and were not attempted here.
