@@ -45,7 +45,7 @@ The PR implements configuration and certification gates, not all of the above re
 
 ## Branch reconciliation
 
-PR #59 diverged from the squash-merged master; its useful critical-step checks must be ported against current names, not blindly merged. PR #60's branch tip is not a master ancestor after squash merge; the old ancestry-only cleanup workflow correctly refuses it. Delete the branch from the merged PR page after confirming no open dependencies. Do not delete PR #59 or Dependabot branches automatically.
+PR #59 diverged from the squash-merged master; its useful critical-step checks must be ported against current names, not blindly merged. On 2026-12-22, `feat/release-distribution-dispatch` (with PR #61 and #63 content) and provider authorization hardening were merged into the working branch; local tests and builds pass, but review and exact-SHA hosted certification are still required before merge to master. PR #60's branch tip is not a master ancestor after squash merge; the old ancestry-only cleanup workflow correctly refuses it. Delete the branch from the merged PR page after confirming no open dependencies. Do not delete PR #59 or Dependabot branches automatically.
 
 ## Evidence and limits
 
