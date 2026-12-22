@@ -83,6 +83,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- **Master certification report after partial reruns.** The reporter now binds each uploaded
+  artifact to the attempt of the job that produced it, not to the latest run attempt. A job
+  that ran in the latest attempt must present an artifact from that attempt. A job carried
+  over from an earlier attempt uses its newest artifact from that attempt. Strict release
+  certification still requires fresh artifacts from the latest attempt for every job. A
+  regression test covers mixed attempt artifacts and rejects a rerun job that falls back to
+  an old attempt.
 - **Provider authorization races and rejected-token handling.** A superseded connect, or a
   disconnect during authorization, now rejects with a superseded error and cannot save
   tokens in AniList, Trakt, Simkl and MAL. Trakt and MAL callbacks reject duplicate `code` or
