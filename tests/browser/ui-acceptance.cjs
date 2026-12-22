@@ -123,9 +123,9 @@ async function runUi(app, verifyServedBuild) {
   async function openPopup(active) {
     await active.bringToFront();
     const pending = app.ctx.waitForEvent('page', { timeout: 15000 });
-    await app.worker.evaluate(() => chrome.action.openPopup());
+    void app.worker.evaluate(() => chrome.action.openPopup()).catch(() => {});
     const popup = await pending;
-    await popup.waitForLoadState('domcontentloaded');
+    await popup.waitForLoadState('domcontentloaded', { timeout: 15000 });
     assert.equal(new URL(popup.url()).pathname, '/popup.html');
     return popup;
   }
@@ -146,7 +146,10 @@ async function runUi(app, verifyServedBuild) {
       server.listen(0, '127.0.0.1', () =>
         resolve({
           url: 'http://127.0.0.1:' + server.address().port + '/watch',
-          close: () => new Promise((done) => server.close(done)),
+          close: () => {
+            server.closeAllConnections?.();
+            return new Promise((done) => server.close(done));
+          },
         }),
       );
     });
