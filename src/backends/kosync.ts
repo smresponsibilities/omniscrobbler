@@ -1,11 +1,11 @@
-import { endpointBase } from '../core/net';
-import { BeforeMediaMutationError, consentFetch } from '../core/data-consent';
-import { browser } from 'wxt/browser';
-import { get, set } from '../core/storage';
+import { endpointBase, fetchWithTimeout } from '../core/net';
+import { BeforeMediaMutationError, consentFetch, requireDataConsent } from '../core/data-consent';
 import { HttpError, parseRetryAfter } from '../core/queue';
+import { credentialLifecycle } from './token-lifecycle';
 import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent } from '../types';
 
 export const KOSYNC_CONFIG_KEY = 'backends:kosync';
+const credentials = credentialLifecycle(KOSYNC_CONFIG_KEY);
 export const DEFAULT_KOSYNC_URL = 'https://sync.koreader.rocks';
 
 export type DocumentMappings = Record<
@@ -71,7 +71,7 @@ export function createKOSync(
   const doFetch = consentFetch('tracker', deps.fetchImpl);
 
   async function getConfig(): Promise<KOSyncConfig | undefined> {
-    return (await get(KOSYNC_CONFIG_KEY)) as KOSyncConfig | undefined;
+    return credentials.read<KOSyncConfig & Record<string, unknown>>();
   }
 
   return {
@@ -89,7 +89,7 @@ export function createKOSync(
     },
 
     async disconnect(): Promise<void> {
-      await browser.storage.local.remove(KOSYNC_CONFIG_KEY);
+      await credentials.clear();
     },
 
     async search(): Promise<ResolvedMedia[]> {
@@ -147,6 +147,10 @@ export function createKOSync(
           );
         if (read.status >= 500)
           throw new BeforeMediaMutationError(new HttpError(read.status, 'KOSync preflight failed'));
+        if (read.status === 401) {
+          await credentials.clearIfCurrent(cfg);
+          throw new HttpError(401, `kosync returned ${read.status}`);
+        }
         if (!read.ok && read.status !== 404)
           throw new HttpError(read.status, `kosync returned ${read.status}`);
         if (read.ok) {
@@ -174,6 +178,7 @@ export function createKOSync(
             device_id: 'omniscrobbler-web',
           }),
         });
+        if (response.status === 401) await credentials.clearIfCurrent(cfg);
         if (!response.ok)
           throw new HttpError(
             response.status,
@@ -185,14 +190,51 @@ export function createKOSync(
   };
 }
 
-export async function saveKOSyncConfig(config: KOSyncConfig): Promise<void> {
-  await set(KOSYNC_CONFIG_KEY, {
+function normalizeKOSyncConfig(config: KOSyncConfig): KOSyncConfig {
+  const username = config.username.trim();
+  const userkey = config.userkey.trim();
+  if (!username) throw new Error('Enter the KOSync username.');
+  if (!/^[a-f0-9]{32}$/i.test(userkey)) throw new Error('Enter the MD5 authentication key.');
+  return {
     url: endpointBase(config.url, config),
     allowLocalNetwork: config.allowLocalNetwork === true,
-    username: config.username.trim(),
-    userkey: config.userkey.trim(),
+    username,
+    userkey,
     ...(config.documentMappings
       ? { documentMappings: parseDocumentMappings(JSON.stringify(config.documentMappings)) }
       : {}),
-  });
+  };
+}
+
+export async function saveKOSyncConfig(config: KOSyncConfig): Promise<void> {
+  await credentials.save(normalizeKOSyncConfig(config));
+}
+
+/** Verify KOSync credentials before saving one connection generation. */
+export async function connectKOSync(
+  config: KOSyncConfig,
+  deps: { fetchImpl?: (url: string | URL, init?: RequestInit) => Promise<Response> } = {},
+): Promise<void> {
+  const normalized = normalizeKOSyncConfig(config);
+  await requireDataConsent('tracker');
+  const attempt = await credentials.beginConnection();
+  try {
+    const response = await fetchWithTimeout(
+      consentFetch('tracker', deps.fetchImpl),
+      `${normalized.url}/users/auth`,
+      {
+        method: 'GET',
+        headers: {
+          Accept: 'application/vnd.koreader.v1+json',
+          'x-auth-user': normalized.username,
+          'x-auth-key': normalized.userkey,
+        },
+      },
+    );
+    if (!response.ok) throw new Error(`KOSync authentication failed: HTTP ${response.status}`);
+    await credentials.completeConnection(normalized, attempt);
+  } catch (error) {
+    await credentials.abandonConnection(attempt);
+    throw error;
+  }
 }

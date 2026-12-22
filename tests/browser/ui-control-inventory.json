@@ -73,7 +73,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/HardcoverConnect.svelte": {
-      "source": "dc4ffef917c241034d51d47d9351fc06604ab89b",
+      "source": "35cb729a232511fb9a71a286e824e08c685ed9fe",
       "journeys": ["provider-forms-local-validation"],
       "status": "partial"
     },
@@ -102,7 +102,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/KOSyncConnect.svelte": {
-      "source": "f558846d3125400eabf912fe2fe24a817e4dd52e",
+      "source": "8a22d891420ba52bee7ce6acb653c2e37cad4508",
       "journeys": ["provider-forms-local-validation"],
       "status": "partial"
     },

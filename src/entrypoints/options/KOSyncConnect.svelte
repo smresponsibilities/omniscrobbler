@@ -1,8 +1,7 @@
 <script lang="ts">
-import { endpointBase, fetchWithTimeout } from '../../core/net';
-import { consentFetch, requestDataConsent } from '../../core/data-consent';
+import { requestDataConsent } from '../../core/data-consent';
 import {
-  saveKOSyncConfig,
+  connectKOSync,
   DEFAULT_KOSYNC_URL,
   KOSYNC_CONFIG_KEY,
   parseDocumentMappings,
@@ -46,23 +45,11 @@ async function connect(e: Event) {
     if (!/^[a-f0-9]{32}$/i.test(userkey.trim()))
       throw new Error('Enter the MD5 authentication key.');
     const documentMappings = parseDocumentMappings(mappingsJson);
-    const cleanUrl = endpointBase(url, { allowLocalNetwork });
-    const res = await fetchWithTimeout(consentFetch('tracker'), `${cleanUrl}/users/auth`, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/vnd.koreader.v1+json',
-        'x-auth-user': username.trim(),
-        'x-auth-key': userkey.trim(),
-      },
-    });
-
-    if (!res.ok) throw new Error(`KOSync authentication failed: HTTP ${res.status}`);
-
-    await saveKOSyncConfig({
-      url: cleanUrl,
+    await connectKOSync({
+      url,
       allowLocalNetwork,
-      username: username.trim(),
-      userkey: userkey.trim(),
+      username,
+      userkey,
       documentMappings,
     });
 
