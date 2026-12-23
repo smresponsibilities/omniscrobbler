@@ -49,7 +49,8 @@ async function refresh() {
     data = next;
     const valid = next.feeds.some(
       (feed) =>
-        feed.id === selectedFeedId && feed.episodes.some((episode) => episode.guid === selectedGuid),
+        feed.id === selectedFeedId &&
+        feed.episodes.some((episode) => episode.guid === selectedGuid),
     );
     if (!valid) {
       const first = next.feeds[0];

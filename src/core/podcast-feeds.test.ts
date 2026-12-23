@@ -76,9 +76,10 @@ describe('podcast feed parsing', () => {
   });
 
   it('fetches only a bounded HTTP(S) feed URL', async () => {
-    const fetchImpl = vi.fn(async () => new Response(feedXml('Fetched Show', [
-      { guid: 'fetched', title: 'Fetched episode' },
-    ])));
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(feedXml('Fetched Show', [{ guid: 'fetched', title: 'Fetched episode' }])),
+    );
     const result = await fetchPodcastFeed('https://feeds.example.test/show.xml?token=abc', {
       fetchImpl,
     });
@@ -88,7 +89,12 @@ describe('podcast feed parsing', () => {
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(String(url)).toBe('https://feeds.example.test/show.xml?token=abc');
     expect(init).toMatchObject({ credentials: 'omit', redirect: 'error' });
-    for (const value of ['ftp://feeds.example.test/show.xml', 'https://u:p@feeds.example.test/a', 'https://feeds.example.test/a#x', 'not a url']) {
+    for (const value of [
+      'ftp://feeds.example.test/show.xml',
+      'https://u:p@feeds.example.test/a',
+      'https://feeds.example.test/a#x',
+      'not a url',
+    ]) {
       expect(() => podcastFeedUrl(value)).toThrow();
     }
     await expect(
@@ -187,12 +193,8 @@ describe('bounded podcast feed store', () => {
       ],
       finished: false,
     });
-    expect(() =>
-      recordPodcastSegment(data, { ...input, start: 10, end: 5 }, 500),
-    ).toThrow();
-    expect(() =>
-      recordPodcastResume(data, { ...input, positionSeconds: -1 }, 500),
-    ).toThrow();
+    expect(() => recordPodcastSegment(data, { ...input, start: 10, end: 5 }, 500)).toThrow();
+    expect(() => recordPodcastResume(data, { ...input, positionSeconds: -1 }, 500)).toThrow();
     expect(() =>
       recordPodcastResume(data, { feedId: 'missing', guid: 'episode-one', positionSeconds: 1 }),
     ).toThrow();
@@ -242,7 +244,9 @@ describe('bounded podcast feed store', () => {
       })),
       truncated: false,
     };
-    expect(() => addPodcastFeed({ version: 1, feeds: [] }, 'https://feeds.example.test/a.xml', tooMany)).toThrow();
+    expect(() =>
+      addPodcastFeed({ version: 1, feeds: [] }, 'https://feeds.example.test/a.xml', tooMany),
+    ).toThrow();
     let segments = state();
     for (let index = 0; index < PODCAST_SEGMENT_LIMIT + 1; index++) {
       segments = recordPodcastSegment(
@@ -301,7 +305,13 @@ describe('bounded podcast feed store', () => {
           {
             ...feed,
             episodes: [
-              { ...episode, segments: [{ start: 10, end: 20 }, { start: 15, end: 25 }] },
+              {
+                ...episode,
+                segments: [
+                  { start: 10, end: 20 },
+                  { start: 15, end: 25 },
+                ],
+              },
             ],
           },
         ],

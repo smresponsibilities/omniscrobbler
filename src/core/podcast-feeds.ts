@@ -85,8 +85,7 @@ export function parsePodcastFeed(xml: string): ParsedPodcastFeed {
   if (new TextEncoder().encode(xml).length > PODCAST_FEED_BYTES)
     throw new Error('Podcast feed is too large.');
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  if (doc.getElementsByTagName('parsererror').length)
-    throw new Error('Invalid podcast feed XML.');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('Invalid podcast feed XML.');
   const root = doc.documentElement;
   if (!root || elementName(root) !== 'rss') throw new Error('Unsupported podcast feed.');
   const channel = child(root, 'channel');
@@ -99,13 +98,7 @@ export function parsePodcastFeed(xml: string): ParsedPodcastFeed {
   for (const item of items.slice(0, PODCAST_EPISODE_LIMIT)) {
     const guid = text(item, 'guid');
     const episodeTitle = text(item, 'title');
-    if (
-      !guid ||
-      guid.length > 1000 ||
-      !episodeTitle ||
-      episodeTitle.length > 500 ||
-      seen.has(guid)
-    )
+    if (!guid || guid.length > 1000 || !episodeTitle || episodeTitle.length > 500 || seen.has(guid))
       continue;
     seen.add(guid);
     episodes.push({ guid, title: episodeTitle });
@@ -138,10 +131,7 @@ export async function fetchPodcastFeed(
 
 function storedText(value: unknown, max: number): value is string {
   return (
-    typeof value === 'string' &&
-    !!value.trim() &&
-    value === value.trim() &&
-    value.length <= max
+    typeof value === 'string' && !!value.trim() && value === value.trim() && value.length <= max
   );
 }
 
@@ -156,14 +146,9 @@ function secondsValue(value: unknown): value is number {
 
 export function podcastFeedState(raw: unknown): PodcastFeedState {
   if (raw === undefined || raw === null) return { version: 1, feeds: [] };
-  if (typeof raw !== 'object' || Array.isArray(raw))
-    throw new Error('Invalid podcast feed data.');
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid podcast feed data.');
   const value = raw as Partial<PodcastFeedState>;
-  if (
-    value.version !== 1 ||
-    !Array.isArray(value.feeds) ||
-    value.feeds.length > PODCAST_FEED_LIMIT
-  )
+  if (value.version !== 1 || !Array.isArray(value.feeds) || value.feeds.length > PODCAST_FEED_LIMIT)
     throw new Error('Invalid podcast feed data.');
   const feedIds = new Set<string>();
   const feedUrls = new Set<string>();
@@ -246,8 +231,7 @@ export function addPodcastFeed(
 ): PodcastFeedState {
   const state = podcastFeedState(data);
   const url = podcastFeedUrl(feedUrl).href;
-  if (!parsed || !storedText(parsed.title, 200))
-    throw new Error('Podcast feed title missing.');
+  if (!parsed || !storedText(parsed.title, 200)) throw new Error('Podcast feed title missing.');
   if (!Array.isArray(parsed.episodes) || parsed.episodes.length > PODCAST_EPISODE_LIMIT)
     throw new Error('Podcast feed episode limit reached.');
   const seeds: PodcastEpisodeSeed[] = [];
@@ -314,9 +298,7 @@ function updateEpisode(
       row.id === feed.id
         ? {
             ...row,
-            episodes: row.episodes.map((item) =>
-              item.guid === guid ? nextEpisode : item,
-            ),
+            episodes: row.episodes.map((item) => (item.guid === guid ? nextEpisode : item)),
           }
         : row,
     ),
@@ -334,8 +316,7 @@ export function recordPodcastResume(
   input: PodcastProgressInput,
   now = Date.now(),
 ): PodcastFeedState {
-  if (!secondsValue(input.positionSeconds))
-    throw new Error('Enter a valid resume position.');
+  if (!secondsValue(input.positionSeconds)) throw new Error('Enter a valid resume position.');
   return updateEpisode(data, input.feedId, input.guid, (episode) => ({
     ...episode,
     positionSeconds: input.positionSeconds,
@@ -355,17 +336,16 @@ export function recordPodcastSegment(
   input: PodcastSegmentInput,
   now = Date.now(),
 ): PodcastFeedState {
-  if (
-    !secondsValue(input.start) ||
-    !secondsValue(input.end) ||
-    input.end <= input.start
-  )
+  if (!secondsValue(input.start) || !secondsValue(input.end) || input.end <= input.start)
     throw new Error('Enter a valid listened segment.');
   return updateEpisode(data, input.feedId, input.guid, (episode) => {
-    const segments = [...episode.segments.map((segment) => ({ ...segment })), {
-      start: input.start,
-      end: input.end,
-    }].sort((a, b) => a.start - b.start || a.end - b.end);
+    const segments = [
+      ...episode.segments.map((segment) => ({ ...segment })),
+      {
+        start: input.start,
+        end: input.end,
+      },
+    ].sort((a, b) => a.start - b.start || a.end - b.end);
     const merged: PodcastSegment[] = [];
     for (const segment of segments) {
       const last = merged.at(-1);
