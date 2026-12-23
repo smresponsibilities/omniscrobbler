@@ -216,7 +216,7 @@ async function readerSpaJourney() {
     await app.ctx.close();
     await provision(dir, id, [grant]);
     app = await start(dir);
-    const settings = await app.ctx.newPage();
+    let settings = await app.ctx.newPage();
     await settings.goto(app.url + '/options.html#sites');
     assert.equal(
       await settings.evaluate((p) => chrome.permissions.contains({ origins: [p] }), grant),
@@ -237,6 +237,62 @@ async function readerSpaJourney() {
         grant,
       ),
     );
+    // An extension reload can leave durable intent and a browser grant but erase the
+    // dynamic registration. Fail just the first reconciliation lock in the new UI.
+    await settings.close();
+    await app.worker.evaluate(
+      (id) => chrome.scripting.unregisterContentScripts({ ids: [id] }),
+      grant,
+    );
+    settings = await app.ctx.newPage();
+    await settings.addInitScript(() => {
+      const locks = navigator.locks;
+      const request = locks.request.bind(locks);
+      let failOnce = true;
+      Object.defineProperty(locks, 'request', {
+        configurable: true,
+        value: (name, ...args) => {
+          if (failOnce && name === 'omni:storage:site-registrations') {
+            failOnce = false;
+            return Promise.reject(new Error('CI transient registration lock failure'));
+          }
+          return request(name, ...args);
+        },
+      });
+    });
+    await settings.goto(app.url + '/options.html#sites');
+    await settings
+      .getByText('Unable to load site access. Retry before changing permissions.', { exact: true })
+      .waitFor({ timeout });
+    assert.equal(
+      await settings
+        .evaluate(
+          async (origin) => ({
+            allowed: await chrome.permissions.contains({ origins: [origin] }),
+            registered: (await chrome.scripting.getRegisteredContentScripts()).some(
+              (row) => row.id === origin,
+            ),
+          }),
+          grant,
+        )
+        .then((snapshot) => snapshot.allowed && !snapshot.registered),
+      true,
+      'the existing host grant remains but tracking is not active before retry',
+    );
+    await settings.getByRole('button', { name: 'Retry loading site access', exact: true }).click();
+    await settings
+      .getByRole('button', { name: 'Manage tracked sites (1)', exact: true })
+      .waitFor({ timeout });
+    assert.equal(
+      await settings.evaluate(
+        async (origin) =>
+          (await chrome.scripting.getRegisteredContentScripts()).some((row) => row.id === origin),
+        grant,
+      ),
+      true,
+      'Retry must restore the dynamic script without a new grant or reload',
+    );
+    console.log('PASS site access retry recovered the installed fixture registration');
     const reader = await app.ctx.newPage();
     await reader.route(series, (route) =>
       route.fulfill({
