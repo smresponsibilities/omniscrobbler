@@ -3,6 +3,7 @@ import { onMount } from 'svelte';
 import { browser } from 'wxt/browser';
 import { onLocalChange } from '../../core/storage';
 import {
+  OPML_IMPORT_BYTES,
   PODCAST_FEEDS_KEY,
   PODCAST_MAX_SECONDS,
   addPodcastFeed,
@@ -12,8 +13,10 @@ import {
   finishPodcastEpisode,
   listPodcastFeeds,
   podcastFeedUrl,
+  previewOpmlImport,
   recordPodcastResume,
   recordPodcastSegment,
+  type OpmlPreview,
   type PodcastFeedState,
 } from '../../core/podcast-feeds';
 
@@ -26,6 +29,7 @@ let segmentStart = $state<number | undefined>();
 let segmentEnd = $state<number | undefined>();
 let busy = $state(true);
 let note = $state('');
+let opmlPreview = $state<OpmlPreview | null>(null);
 let disposed = false;
 const feeds = $derived(data.feeds);
 const options = $derived(
@@ -37,6 +41,17 @@ const options = $derived(
   ),
 );
 const selectedKey = $derived(JSON.stringify([selectedFeedId, selectedGuid]));
+const opmlSummary = $derived(
+  opmlPreview
+    ? opmlPreview.urls.length +
+        ' new · ' +
+        opmlPreview.duplicates +
+        ' duplicate(s) skipped · ' +
+        opmlPreview.malformed +
+        ' malformed skipped' +
+        (opmlPreview.limitSkipped ? ' · ' + opmlPreview.limitSkipped + ' skipped at feed cap' : '')
+    : '',
+);
 const selectedFeed = $derived(data.feeds.find((feed) => feed.id === selectedFeedId));
 const selectedEpisode = $derived(
   selectedFeed?.episodes.find((episode) => episode.guid === selectedGuid),
@@ -203,6 +218,58 @@ async function remove(id: string) {
     busy = false;
   }
 }
+
+async function loadOpml(file: File | undefined) {
+  opmlPreview = null;
+  note = '';
+  if (!file || busy) return;
+  busy = true;
+  try {
+    if (file.size > OPML_IMPORT_BYTES) throw new Error('OPML file is too large.');
+    const text = await file.text();
+    opmlPreview = previewOpmlImport(data, text);
+    note = opmlPreview.urls.length
+      ? opmlPreview.urls.length === 1
+        ? '1 feed URL ready to import.'
+        : opmlPreview.urls.length + ' feed URLs ready to import.'
+      : 'No valid new feed URLs in OPML file.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to read OPML file.';
+  } finally {
+    busy = false;
+  }
+}
+
+function clearOpml() {
+  opmlPreview = null;
+  note = '';
+}
+
+async function importOpml() {
+  if (busy || !opmlPreview || !opmlPreview.urls.length) return;
+  const urls = [...opmlPreview.urls];
+  busy = true;
+  note = '';
+  let imported = 0;
+  let failed = 0;
+  try {
+    for (const url of urls) {
+      try {
+        const parsed = await fetchPodcastFeed(url);
+        await changePodcastFeeds((state) => addPodcastFeed(state, url, parsed));
+        imported++;
+      } catch {
+        failed++;
+      }
+    }
+    await refresh();
+    opmlPreview = null;
+    const label = imported === 1 ? '1 podcast feed imported' : imported + ' podcast feeds imported';
+    note = label + (failed ? ' · ' + failed + ' failed.' : '.');
+  } finally {
+    busy = false;
+  }
+}
 </script>
 
 <div class="stack">
@@ -229,6 +296,36 @@ async function remove(id: string) {
       >Add podcast feed</button
     >
   </form>
+  <div class="stack">
+    <strong>Import OPML subscriptions</strong>
+    <label class="field"
+      >OPML subscription file <input
+        type="file"
+        accept=".opml,.xml,application/xml,text/xml"
+        disabled={busy}
+        onchange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          void loadOpml(file);
+        }}
+      /></label
+    >
+    {#if opmlPreview}
+      <div class="stack">
+        <p class="muted">{opmlSummary}</p>
+        {#each opmlPreview.urls as url (url)}
+          <p class="muted">{url}</p>
+        {/each}
+        <button
+          class="primary"
+          type="button"
+          disabled={busy || !opmlPreview.urls.length}
+          onclick={() => void importOpml()}>Import OPML feeds</button
+        >
+        <button type="button" disabled={busy} onclick={clearOpml}>Clear OPML preview</button>
+      </div>
+    {/if}
+  </div>
   {#if note}<p role="status">{note}</p>{/if}
   {#each feeds as feed (feed.id)}
     <div class="stack">

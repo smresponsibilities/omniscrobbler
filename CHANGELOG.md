@@ -8,6 +8,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **OPML podcast import.** Journal podcast feed controls accept a local OPML subscription
+  file with preview. Valid new feed URLs are listed before confirmation; duplicate URLs
+  and malformed entries are skipped without changing existing feeds or GUID progress. Only
+  confirmed URLs are fetched, within the bounded podcast feed store. See `README.md` and
+  `PRIVACY.md`.
 - **Podcast feed tracking.** Journal accepts an RSS feed URL and identifies each episode by
   GUID. Each episode keeps a resume position and self-reported listened segments in a bounded
   local store. Episodes remain unfinished until an explicit finished action; partial progress

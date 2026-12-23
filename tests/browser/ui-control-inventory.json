@@ -191,8 +191,8 @@
       "status": "partial"
     },
     "src/entrypoints/options/PodcastFeeds.svelte": {
-      "source": "d66395976329d12de9231d85c8b674addf652ce1",
-      "journeys": ["podcast-feed-tracking"],
+      "source": "d6f677850dad1ca4e19da42754462fcb6bb6db55",
+      "journeys": ["podcast-feed-tracking", "opml-podcast-import"],
       "status": "partial"
     },
     "src/entrypoints/options/Preferences.svelte": {

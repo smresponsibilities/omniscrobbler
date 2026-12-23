@@ -1863,6 +1863,97 @@ async function runUi(app, verifyServedBuild) {
         await page.unroute(feed).catch(() => {});
       }
     });
+    await check('opml-podcast-import', async () => {
+      await go(...tabs[4]);
+      const existing = 'https://feeds.invalid/opml-existing.xml';
+      const imported = 'https://feeds.invalid/opml-new.xml';
+      let existingRequests = 0;
+      let importedRequests = 0;
+      const rss = (title, guid) =>
+        '<?xml version="1.0"?><rss version="2.0"><channel><title>' +
+        title +
+        '</title><item><guid>' +
+        guid +
+        '</guid><title>' +
+        title +
+        ' episode</title></item></channel></rss>';
+      await page.route(existing, (route) => {
+        existingRequests++;
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/rss+xml',
+          headers: { 'access-control-allow-origin': '*' },
+          body: rss('OPML Existing Feed', 'opml-existing-1'),
+        });
+      });
+      await page.route(imported, (route) => {
+        importedRequests++;
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/rss+xml',
+          headers: { 'access-control-allow-origin': '*' },
+          body: rss('OPML New Feed', 'opml-new-1'),
+        });
+      });
+      try {
+        const panel = await disclosure(/^Podcasts, audiobook parts and articles/);
+        await panel.getByLabel('Podcast feed URL').fill(existing);
+        await panel.getByRole('button', { name: 'Add podcast feed', exact: true }).click();
+        await panel.getByText('Podcast feed saved.', { exact: true }).waitFor();
+        await panel.getByText('OPML Existing Feed · 1 episodes', { exact: true }).waitFor();
+        await panel.getByLabel('Resume position (seconds)').fill('25');
+        await panel.getByRole('button', { name: 'Save resume position', exact: true }).click();
+        await panel.getByText('Resume position saved.', { exact: true }).waitFor();
+        await panel.getByLabel('Segment start (seconds)').fill('0');
+        await panel.getByLabel('Segment end (seconds)').fill('10');
+        await panel.getByRole('button', { name: 'Add listened segment', exact: true }).click();
+        await panel.getByText('Listened segment recorded.', { exact: true }).waitFor();
+        const opml =
+          '<?xml version="1.0"?><opml version="2.0"><head><title>Podcasts</title></head><body>' +
+          '<outline text="Existing" xmlUrl="' +
+          existing +
+          '"/>' +
+          '<outline text="New" xmlUrl="' +
+          imported +
+          '"/>' +
+          '<outline text="Duplicate" xmlUrl="' +
+          imported +
+          '"/>' +
+          '<outline text="Bad" xmlUrl="ftp://feeds.invalid/bad.xml"/>' +
+          '<outline text="Folder"></outline>' +
+          '</body></opml>';
+        await panel.getByLabel('OPML subscription file').setInputFiles({
+          name: 'podcasts.opml',
+          mimeType: 'text/xml',
+          buffer: Buffer.from(opml),
+        });
+        await panel.getByText('1 feed URL ready to import.', { exact: true }).waitFor();
+        await panel
+          .getByText('1 new · 2 duplicate(s) skipped · 1 malformed skipped', { exact: true })
+          .waitFor();
+        await panel.getByText(imported, { exact: true }).waitFor();
+        assert.equal(importedRequests, 0);
+        await panel.getByRole('button', { name: 'Import OPML feeds', exact: true }).click();
+        await panel.getByText('1 podcast feed imported.', { exact: true }).waitFor();
+        await panel.getByText('OPML New Feed · 1 episodes', { exact: true }).waitFor();
+        assert.equal(importedRequests, 1);
+        assert.equal(existingRequests, 1);
+        await panel.getByLabel('Podcast episode').selectOption({
+          label: 'OPML Existing Feed · OPML Existing Feed episode · GUID opml-existing-1',
+        });
+        await panel.getByText('Resume 25s · Not finished', { exact: true }).waitFor();
+        await panel.getByText('0-10s', { exact: true }).waitFor();
+        await screen('opml-podcast-import', true);
+      } finally {
+        await page.unroute(existing).catch(() => {});
+        await page.unroute(imported).catch(() => {});
+        await page
+          .evaluate(async () => {
+            await chrome.storage.local.remove('podcast-feeds:v1');
+          })
+          .catch(() => {});
+      }
+    });
   } finally {
     results.push({ name: 'uncaught-page-errors', status: errors.length ? 'FAIL' : 'PASS', errors });
     await fs.writeFile(path.join(evidence, 'ui-results.json'), JSON.stringify(results, null, 2));

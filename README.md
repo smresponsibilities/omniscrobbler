@@ -199,6 +199,8 @@ Audiobook progress can be added manually or selected from a connected catalog th
 
 Podcast feed tracking accepts an RSS feed URL in Journal. Episodes are identified only by feed item GUID; the extension keeps a resume position and self-reported listened segments in bounded local storage. An episode is marked finished only by explicit action; partial progress never completes it. Feeds are fetched only when added; no provider delivery or automatic refresh.
 
+Journal podcast feed controls also accept a local OPML subscription file. The preview lists valid new feed URLs and skips duplicate or malformed entries before any network request; confirming imports fetch only the listed feeds and preserve existing feeds and GUID progress within the same bounded store.
+
 Journal JSON restore is local-only, strictly validates own-export schema and dependent identities, previews counts, and requires an empty journal at commit time with cross-context locking. No existing captured history or provider receipts are imported or overwritten. Work metadata can be corrected without changing category, IDs or dependent references. Selective exports cannot restore omitted data.
 
 Explicit AniList account rating/favourite actions read the connected account and exact media ID, require confirmation, and send only the requested rating or favourite mutation. Ratings update existing entries only; no progress/status change or automatic local rating upload. Durable uncertain receipts prevent replay. Actual account certification remains required.
