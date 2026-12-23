@@ -51,6 +51,8 @@ export interface DestinationCapabilities {
   readonly consentFeature: 'tracker' | 'webhook';
   readonly needsResolution: boolean;
   readonly selfHosted: boolean;
+  /** True only for a destination with an implemented, opt-in now-playing contract. */
+  readonly supportsNowPlaying?: boolean;
 }
 
 /** Opaque connection-generation identity, never a token, username or secret endpoint. */

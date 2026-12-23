@@ -27,7 +27,9 @@ import {
   recoverMangaDexReader,
 } from '../core/site-registration';
 import { handleHeartbeat, resumePendingCaptures } from '../core/messages';
+import { observeNowPlaying } from '../core/now-playing';
 import { cancelTracking, migrateSessions, type CaptureArbitration } from '../core/tracker';
+import type { NowPlayingTransition } from '../types';
 import { createArbitration } from '../core/session/arbitration-engine';
 import { connectedBackends, registry } from '../backends';
 import { cancelEvent, drain, queuedEvents } from '../core/queue';
@@ -39,6 +41,15 @@ import { trustedContent, trustedUi, validMediaState } from '../core/message-boun
 
 const DRAIN_ALARM = 'queue-drain';
 const UNDO_ALARM = 'queue-undo-drain';
+
+/** Explicit opt-in provider now playing never blocks local tracking. */
+const publishNowPlaying = async (transition: NowPlayingTransition): Promise<void> => {
+  try {
+    await observeNowPlaying(transition);
+  } catch {
+    // Provider now-playing is ephemeral and never blocks local tracking.
+  }
+};
 
 /** A timer for responsiveness, an alarm for suspended worker recovery. */
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -208,6 +219,7 @@ export default defineBackground(() => {
             state.paused = true;
           return handleHeartbeat(state, {
             longformOwner: documentId + ':' + tabId,
+            onNowPlaying: publishNowPlaying,
             canCapture: async () =>
               documents.get(tabId) === documentId &&
               (await isTrackingAllowed(state.url)) &&
@@ -313,6 +325,7 @@ export default defineBackground(() => {
         let ambiguousIdentity = false;
         const events = await handleHeartbeat(state, {
           tabId,
+          onNowPlaying: publishNowPlaying,
           onAmbiguous: () => {
             ambiguousIdentity = true;
           },
@@ -384,7 +397,7 @@ export default defineBackground(() => {
       }
       return (async () => {
         if (!(await isTrackingAllowed(state.url))) return false;
-        return cancelTracking(state, tabId);
+        return cancelTracking(state, tabId, publishNowPlaying);
       })();
     }
     if (type === 'review-start-title' || type === 'block-start-title') {

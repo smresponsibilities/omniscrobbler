@@ -22,6 +22,8 @@ import type { CapabilityDestination, DestinationRequestPolicy } from './destinat
 const traktPolicy: DestinationRequestPolicy = (base, url, init) => {
   if (init.method !== 'POST') return undefined;
   if (url.origin === base.origin && url.pathname === '/sync/history') return 'mutation';
+  if (url.origin === base.origin && /^\/scrobble\/(start|pause|stop)$/.test(url.pathname))
+    return 'mutation';
   if (url.href === 'https://auth.trakt.tv/oauth/token') return 'auth';
   return undefined;
 };
@@ -29,6 +31,7 @@ const traktPolicy: DestinationRequestPolicy = (base, url, init) => {
 const simklPolicy: DestinationRequestPolicy = (base, url, init) => {
   if (url.origin !== base.origin || init.method !== 'POST') return undefined;
   if (url.pathname === '/sync/history') return 'mutation';
+  if (/^\/scrobble\/(start|pause|stop)$/.test(url.pathname)) return 'mutation';
   if (url.pathname === '/oauth2/token') return 'auth';
   return undefined;
 };
@@ -77,14 +80,24 @@ export const registry: readonly CapabilityDestination[] = [
   registerDestination(
     trakt,
     (fetchImpl) => createTrakt({ fetchImpl }),
-    { authMode: 'oauth-device', uiAuthKind: 'device-code', endpointKind: 'fixed' },
+    {
+      authMode: 'oauth-device',
+      uiAuthKind: 'device-code',
+      endpointKind: 'fixed',
+      supportsNowPlaying: true,
+    },
     traktPolicy,
     TRAKT_DELIVERY_ENDPOINT,
   ),
   registerDestination(
     simkl,
     (fetchImpl) => createSimkl({ fetchImpl }),
-    { authMode: 'oauth-redirect', uiAuthKind: 'oauth-redirect', endpointKind: 'fixed' },
+    {
+      authMode: 'oauth-redirect',
+      uiAuthKind: 'oauth-redirect',
+      endpointKind: 'fixed',
+      supportsNowPlaying: true,
+    },
     simklPolicy,
     'https://api.simkl.com/',
   ),

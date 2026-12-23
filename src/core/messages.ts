@@ -11,7 +11,13 @@ import { applyUnitRule, loadUnitRules } from './unit-rules';
 import { routeLearning } from './learning';
 import { routeMusic } from './music-capture';
 import { routeLongform } from './longform';
-import type { Backend, MediaState, ResolvedMedia, ScrobbleEvent } from '../types';
+import type {
+  Backend,
+  MediaState,
+  NowPlayingTransition,
+  ResolvedMedia,
+  ScrobbleEvent,
+} from '../types';
 
 export interface HeartbeatDeps {
   candidates?: readonly Backend[];
@@ -21,6 +27,7 @@ export interface HeartbeatDeps {
   arbitration?: CaptureArbitration;
   canCapture?: () => Promise<boolean>;
   onDecision?: (decision: { shortPlayback: boolean; thresholdMet: boolean }) => void;
+  onNowPlaying?: (transition: NowPlayingTransition) => Promise<void> | void;
 }
 
 async function finishLocal(event: ScrobbleEvent, resolved?: ResolvedMedia): Promise<void> {
@@ -218,6 +225,7 @@ export async function handleHeartbeat(
     deps.canCapture,
     deps.onDecision,
     deps.arbitration,
+    deps.onNowPlaying,
   );
   if (!event) return [];
   return event.startedOnly ||

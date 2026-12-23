@@ -22,6 +22,7 @@ export function registerDestination(
     connectionAvailability: 'active',
     supportsHighWater: false,
     supportsIdempotencyKey: false,
+    supportsNowPlaying: false,
     maxBatchSize: 1,
     consentFeature: 'tracker',
     needsResolution: backend.needsResolution !== false,

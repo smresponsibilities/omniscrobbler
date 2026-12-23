@@ -581,3 +581,97 @@ describe('Simkl history acknowledgement contract', () => {
     await expect(createSimkl(noop).scrobble(event('movie'))).resolves.toBeUndefined();
   });
 });
+
+describe('Simkl now playing lifecycle', () => {
+  it('posts movie, show and anime now-playing with query params and capped stop', async () => {
+    store.set('backends:simkl', {
+      accessToken: 'at_1',
+      refreshToken: 'rt_1',
+      expiresAt: Date.now() + 86_400_000,
+    });
+    const deps = makeDeps([
+      jsonResponse(201, { id: 0, action: 'start', progress: 40 }),
+      jsonResponse(201, { id: 1, action: 'pause', progress: 79 }),
+      jsonResponse(201, { id: 2, action: 'start', progress: 20 }),
+    ]);
+    const simkl = createSimkl({ ...deps });
+    const movie = event('movie');
+    movie.state.progress = 0.4;
+    await simkl.nowPlaying!(movie, 'start');
+    movie.state.progress = 0.95;
+    await simkl.nowPlaying!(movie, 'stop');
+    const show = event('show');
+    show.state.season = 1;
+    show.state.episode = 2;
+    show.state.progress = 0.2;
+    show.resolved = {
+      ...show.resolved!,
+      ids: { simkl: 42, tvdb: 555, imdb: 'tt0000001', tmdb: 200 },
+    };
+    await simkl.nowPlaying!(show, 'start');
+    const first = callAt(deps.calls, 0);
+    const second = callAt(deps.calls, 1);
+    const third = callAt(deps.calls, 2);
+    expect(first.url).toContain('/scrobble/start');
+    expect(first.url).toContain('client_id=fixture-simkl');
+    expect(first.url).toContain('app-name=omniscrobbler');
+    expect(first.url).toContain('app-version=1.0');
+    expect(second.url).toContain('/scrobble/stop');
+    expect(third.url).toContain('/scrobble/start');
+    expect(JSON.parse(String(first.init.body))).toEqual({
+      progress: 40,
+      movie: { ids: { simkl: 42, imdb: 'tt0000001', tmdb: 200 } },
+    });
+    // A stop at 95% is sent at 79% so Simkl treats it as a pause, not history.
+    expect(JSON.parse(String(second.init.body))).toEqual({
+      progress: 79,
+      movie: { ids: { simkl: 42, imdb: 'tt0000001', tmdb: 200 } },
+    });
+    expect(JSON.parse(String(third.init.body))).toEqual({
+      progress: 20,
+      show: { ids: { simkl: 42, tvdb: 555, imdb: 'tt0000001', tmdb: 200 } },
+      episode: { season: 1, number: 2 },
+    });
+    expect((first.init.headers as Record<string, string>).Authorization).toBe('Bearer at_1');
+    expect((first.init.headers as Record<string, string>)['Content-Type']).toBe('application/json');
+  });
+
+  it('sends anime under the anime key with episode season and number', async () => {
+    store.set('backends:simkl', { accessToken: 'at_1' });
+    const deps = makeDeps([jsonResponse(201, { id: 3, action: 'start', progress: 25 })]);
+    const anime = event('show');
+    anime.state.kind = 'anime';
+    anime.state.season = 2;
+    anime.state.episode = 5;
+    anime.state.progress = 0.25;
+    anime.resolved = {
+      ...anime.resolved!,
+      kind: 'anime',
+      ids: { simkl: 42, mal: '7', anilist: 8, tvdb: 555 },
+    };
+    await createSimkl({ ...deps }).nowPlaying!(anime, 'start');
+    expect(JSON.parse(String(callAt(deps.calls, 0).init.body))).toEqual({
+      progress: 25,
+      anime: { ids: { simkl: 42, mal: '7', anilist: 8, tvdb: 555 } },
+      episode: { season: 2, number: 5 },
+    });
+  });
+
+  it('does not send when episode coordinates or provider identity are missing', async () => {
+    store.set('backends:simkl', { accessToken: 'at_1' });
+    const deps = makeDeps([]);
+    const missing = event('show');
+    missing.resolved = { ...missing.resolved!, ids: { simkl: 42 } };
+    await expect(createSimkl({ ...deps }).nowPlaying!(missing, 'start')).rejects.toMatchObject({
+      status: 400,
+    });
+    const unknown = event('show');
+    unknown.state.kind = 'manga';
+    unknown.state.season = 1;
+    unknown.state.episode = 1;
+    await expect(createSimkl({ ...deps }).nowPlaying!(unknown, 'start')).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(deps.calls).toHaveLength(0);
+  });
+});

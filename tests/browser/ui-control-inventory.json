@@ -3,7 +3,7 @@
   "scope": "static component review; not behavioral certification",
   "components": {
     "src/entrypoints/options/Accounts.svelte": {
-      "source": "9061b7a89fe35d6fa6d7a9e177b49ae0458b82e5",
+      "source": "1eafb8f079df843263157b5e1a85d75fb1a6d2fe",
       "journeys": ["account-form-cancel"],
       "status": "partial"
     },

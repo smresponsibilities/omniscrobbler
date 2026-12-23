@@ -5,6 +5,7 @@ import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import type { DeviceCodeInfo } from '../../types';
 import TraktDeviceCode from './TraktDeviceCode.svelte';
 import { get, onLocalChange } from '../../core/storage';
+import { setNowPlaying } from '../../core/now-playing';
 import { accountRows, type AccountRow } from '../../core/account-state';
 import { registry } from '../../backends';
 import { connectorLabel } from '../../ui/connector-groups';
@@ -42,6 +43,7 @@ let loadError = $state('');
 let busy = $state<string | null>(null);
 let openForm = $state<string | null>(null);
 let consentById = $state<Record<string, boolean>>({});
+let nowPlayingById = $state<Record<string, boolean>>({});
 let connectionError = $state('');
 let deviceCode = $state<DeviceCodeInfo | null>(null);
 let controller: AbortController | undefined;
@@ -59,6 +61,7 @@ async function refresh() {
           )
         ).flat()
       : ((await get('history')) ?? []);
+    const settings = await get('settings');
     const nextRows = await accountRows(registry, history);
     const permissions = await Promise.all(
       registry.map(async (backend) => {
@@ -69,6 +72,8 @@ async function refresh() {
     if (version !== refreshVersion) return;
     rows = nextRows;
     consentById = Object.fromEntries(permissions);
+    nowPlayingById =
+      settings?.nowPlaying && typeof settings.nowPlaying === 'object' ? settings.nowPlaying : {};
     loadError = '';
   } catch {
     if (version === refreshVersion) loadError = 'Unable to load accounts. Try again.';
@@ -152,6 +157,20 @@ async function allowTransmission(id: string) {
   }
 }
 
+async function toggleNowPlaying(id: string, enabled: boolean) {
+  if (busy) return;
+  busy = id;
+  connectionError = '';
+  try {
+    await setNowPlaying(id, enabled);
+  } catch {
+    connectionError = 'Could not update now-playing for this destination.';
+  } finally {
+    await refresh();
+    busy = null;
+  }
+}
+
 onMount(() => {
   void refresh();
   const unsubscribe = onDataConsentChange(() => void refresh());
@@ -224,6 +243,18 @@ onMount(() => {
               {/if}
             </div>
           </div>
+
+          {#if entry.connected && capability(entry.id)?.supportsNowPlaying}
+            <label class="now-playing">
+              <input
+                type="checkbox"
+                checked={nowPlayingById[entry.id] === true}
+                disabled={busy !== null}
+                onchange={(event) => void toggleNowPlaying(entry.id, event.currentTarget.checked)}
+              />
+              Publish now playing
+            </label>
+          {/if}
 
           {#if capability(entry.id)?.uiAuthKind === 'device-code' && busy === entry.id}
             <TraktDeviceCode
@@ -319,6 +350,14 @@ li:first-child {
   flex-wrap: wrap;
   gap: 0.25rem;
   justify-content: flex-end;
+}
+.now-playing {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 @media (max-width: 900px) {
   .head {
