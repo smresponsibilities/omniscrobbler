@@ -349,6 +349,71 @@ describe('bounded podcast feed store', () => {
     expect(nextFeed.episodes.some((row) => row.guid === 'g-198')).toBe(false);
   });
 
+  it('protects local listening history when a feed rolls over at the 200-episode cap', () => {
+    const url = 'https://feeds.example.test/show.xml';
+    const original = {
+      title: 'Show',
+      episodes: ['resume', 'segment', 'finished', 'unplayed'].map((guid) => ({
+        guid,
+        title: guid,
+      })),
+      truncated: false,
+    };
+    let data = addPodcastFeed({ version: 1, feeds: [] }, url, original, 1);
+    const feedId = data.feeds[0]!.id;
+    data = recordPodcastResume(data, { feedId, guid: 'resume', positionSeconds: 50 }, 2);
+    data = recordPodcastSegment(data, { feedId, guid: 'segment', start: 1, end: 9 }, 3);
+    data = finishPodcastEpisode(data, { feedId, guid: 'finished' }, 4);
+    const episode = (i: number) => ({ guid: 'new-' + i, title: 'New ' + i });
+    const rotated = {
+      title: 'Show',
+      episodes: Array.from({ length: PODCAST_EPISODE_LIMIT }, (_, i) => episode(i)),
+      truncated: false,
+    };
+    for (const next of [
+      refreshPodcastFeed(data, feedId, rotated, 5),
+      addPodcastFeed(data, url, rotated, 5),
+    ]) {
+      const rows = next.feeds[0]!.episodes;
+      expect(rows).toHaveLength(PODCAST_EPISODE_LIMIT);
+      expect(rows[0]!.guid).toBe('new-0');
+      expect(rows[196]!.guid).toBe('new-196');
+      expect(rows.slice(-3)).toEqual(data.feeds[0]!.episodes.slice(0, 3));
+      expect(rows.some((row) => row.guid === 'unplayed')).toBe(false);
+      expect(new Set(rows.map((row) => row.guid)).size).toBe(PODCAST_EPISODE_LIMIT);
+    }
+  });
+
+  it('never overwrites a full window of tracked episodes, even when a matching GUID moves last', () => {
+    const url = 'https://feeds.example.test/full.xml';
+    const episodes = Array.from({ length: PODCAST_EPISODE_LIMIT }, (_, i) => ({
+      guid: 'old-' + i,
+      title: 'Old ' + i,
+    }));
+    const initial = addPodcastFeed({ version: 1, feeds: [] }, url, { ...parsed(), episodes }, 1);
+    const feed = initial.feeds[0]!;
+    const state = {
+      ...initial,
+      feeds: [{ ...feed, episodes: feed.episodes.map((row) => ({ ...row, positionSeconds: 9 })) }],
+    };
+    const result = refreshPodcastFeed(
+      state,
+      feed.id,
+      {
+        ...parsed(),
+        episodes: [
+          { guid: 'new', title: 'New' },
+          { guid: 'old-199', title: 'Renamed' },
+        ],
+      },
+      2,
+    );
+    const rows = result.feeds[0]!.episodes;
+    expect(rows).toHaveLength(PODCAST_EPISODE_LIMIT);
+    expect(rows[0]).toMatchObject({ guid: 'old-199', title: 'Renamed', positionSeconds: 9 });
+    expect(rows.every((row) => row.positionSeconds === 9)).toBe(true);
+  });
+
   it('bounds feeds, episodes, segments and deletes feeds locally', () => {
     let data = state();
     const feed = data.feeds[0]!;

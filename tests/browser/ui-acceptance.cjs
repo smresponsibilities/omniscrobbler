@@ -1976,10 +1976,12 @@ async function runUi(app, verifyServedBuild) {
           body:
             version === 1
               ? rss([['refresh-ep-1', 'First episode']])
-              : rss([
-                  ['refresh-ep-1', 'First episode renamed'],
-                  ['refresh-ep-2', 'Second episode'],
-                ]),
+              : version === 2
+                ? rss([
+                    ['refresh-ep-1', 'First episode renamed'],
+                    ['refresh-ep-2', 'Second episode'],
+                  ])
+                : rss(Array.from({ length: 200 }, (_, i) => ['rotation-' + i, 'Rotation ' + i])),
         });
       });
       try {
@@ -2014,6 +2016,31 @@ async function runUi(app, verifyServedBuild) {
         await panel.getByText('Resume 0s · Not finished', { exact: true }).waitFor();
         await panel.getByText('No listened segments', { exact: true }).waitFor();
         await screen('podcast-feed-refresh', true);
+        version = 3;
+        await panel.getByRole('button', { name: 'Refresh podcast feed', exact: true }).click();
+        await panel
+          .getByText(
+            'Podcast feed refreshed. Saved progress kept; some new episodes did not fit.',
+            { exact: true },
+          )
+          .waitFor();
+        await panel.getByText('CI Refresh Feed · 200 episodes', { exact: true }).waitFor();
+        assert.equal(requests, 3);
+        await page.reload();
+        const restored = await disclosure(/^Podcasts, audiobook parts and articles/);
+        await restored.getByText('CI Refresh Feed · 200 episodes', { exact: true }).waitFor();
+        const choices = restored.getByLabel('Podcast episode');
+        const guids = await choices
+          .locator('option')
+          .evaluateAll((rows) => rows.map((row) => JSON.parse(row.value)[1]));
+        assert(guids.includes('rotation-0'), 'new episodes must still appear');
+        assert(!guids.includes('refresh-ep-2'), 'untouched stale episodes should make room');
+        assert.equal(requests, 3, 'reopening the view must not poll the feed');
+        await choices.selectOption({
+          label: 'CI Refresh Feed · First episode renamed · GUID refresh-ep-1',
+        });
+        await panel.getByText('Resume 40s · Finished (explicit)', { exact: true }).waitFor();
+        await panel.getByText('0-20s', { exact: true }).waitFor();
       } finally {
         await page.unroute(feed).catch(() => {});
         await page

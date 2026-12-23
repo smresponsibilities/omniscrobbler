@@ -321,7 +321,23 @@ export function addPodcastFeed(
   if (!existing && state.feeds.length >= PODCAST_FEED_LIMIT)
     throw new Error('At most 25 podcast feeds.');
   const previous = new Map((existing?.episodes ?? []).map((episode) => [episode.guid, episode]));
-  const episodes: PodcastEpisode[] = seeds.map((seed) => {
+  // A rotating RSS window must not silently evict local listening history.
+  // Reserve slots for every tracked GUID, even when it is absent from the feed.
+  const tracked = new Set(
+    [...previous.values()]
+      .filter(
+        (episode) => episode.positionSeconds > 0 || episode.segments.length > 0 || episode.finished,
+      )
+      .map((episode) => episode.guid),
+  );
+  let free = PODCAST_EPISODE_LIMIT - tracked.size;
+  const selected = seeds.filter((seed) => {
+    if (tracked.has(seed.guid)) return true;
+    if (!free) return false;
+    free--;
+    return true;
+  });
+  const episodes: PodcastEpisode[] = selected.map((seed) => {
     const prior = previous.get(seed.guid);
     return prior
       ? { ...prior, title: seed.title, updatedAt: now }
@@ -334,6 +350,9 @@ export function addPodcastFeed(
           updatedAt: now,
         };
   });
+  for (const episode of previous.values()) {
+    if (tracked.has(episode.guid) && !seen.has(episode.guid)) episodes.push(episode);
+  }
   const feed: PodcastFeed = {
     id: existing?.id ?? crypto.randomUUID(),
     url,
