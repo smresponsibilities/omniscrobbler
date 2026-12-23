@@ -55,8 +55,7 @@ async function refresh() {
       const audio = (result.editions ?? []).filter(
         (row) => row.workId === workId && row.format === 'audiobook',
       );
-      if (!audio.some((row) => row.id === audioEditionId))
-        audioEditionId = audio[0]?.id ?? '';
+      if (!audio.some((row) => row.id === audioEditionId)) audioEditionId = audio[0]?.id ?? '';
     }
   } catch {
     if (!disposed) note = 'Unable to load bookmarks.';
