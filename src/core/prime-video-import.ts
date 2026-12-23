@@ -37,8 +37,9 @@ function primeTime(raw: string): string | undefined {
     const year = date.getUTCFullYear();
     return year >= 1990 && year <= 2100 ? date.toISOString() : undefined;
   }
-  const match =
-    /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?Z?$/.exec(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?Z?$/.exec(
+    value,
+  );
   if (!match) return undefined;
   const canonical = `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}.${(match[7] ?? '').padEnd(3, '0')}Z`;
   const date = new Date(canonical);

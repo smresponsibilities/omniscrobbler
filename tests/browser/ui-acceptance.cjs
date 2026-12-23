@@ -1461,9 +1461,7 @@ async function runUi(app, verifyServedBuild) {
         name: 'watch-history-malformed.csv',
         mimeType: 'text/csv',
         buffer: Buffer.from(
-          primeCsv([
-            ['2026-02-30 10:00:00.000', 'Movie', 'Bad Date', '', '', '', '', '', ''],
-          ]),
+          primeCsv([['2026-02-30 10:00:00.000', 'Movie', 'Bad Date', '', '', '', '', '', '']]),
         ),
       });
       await prime.getByText('0 valid rows · 0 new · 1 invalid (skipped)').waitFor();

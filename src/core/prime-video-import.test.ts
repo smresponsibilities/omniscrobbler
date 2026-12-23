@@ -38,30 +38,32 @@ beforeEach(() => store.clear());
 
 describe('Prime Video watch-history CSV', () => {
   it('parses the nine documented columns, escaped quotes, BOM and UTC timestamps', () => {
-    const csv = '\uFEFF' + csvFile([
-      [
-        '2025-09-28 02:00:24.173',
-        'Series',
-        'The Terminal List: Dark Wolf - Season 1',
-        'Episode 1: "INHERENT RESOLVE"',
-        'gti-series',
-        'gti-episode',
-        '/region/na/detail/series',
-        '/region/na/detail/episode',
-        'https://images.invalid/series.jpg',
-      ],
-      [
-        '2025-09-29 03:00:00.000',
-        'Movie',
-        'Film, "Part Two"',
-        '',
-        'gti-movie',
-        '',
-        '/region/na/detail/movie',
-        '',
-        'https://images.invalid/movie.jpg',
-      ],
-    ]).replaceAll('\n', '\r\n');
+    const csv =
+      '\uFEFF' +
+      csvFile([
+        [
+          '2025-09-28 02:00:24.173',
+          'Series',
+          'The Terminal List: Dark Wolf - Season 1',
+          'Episode 1: "INHERENT RESOLVE"',
+          'gti-series',
+          'gti-episode',
+          '/region/na/detail/series',
+          '/region/na/detail/episode',
+          'https://images.invalid/series.jpg',
+        ],
+        [
+          '2025-09-29 03:00:00.000',
+          'Movie',
+          'Film, "Part Two"',
+          '',
+          'gti-movie',
+          '',
+          '/region/na/detail/movie',
+          '',
+          'https://images.invalid/movie.jpg',
+        ],
+      ]).replaceAll('\n', '\r\n');
     expect(parsePrimeVideoActivity(csv)).toEqual({
       rows: [
         {
@@ -125,7 +127,9 @@ describe('Prime Video watch-history CSV', () => {
     expect(mergePrimeVideoActivity([], parsed.rows).added).toBe(3);
     expect(mergePrimeVideoActivity(parsed.rows, parsed.rows).added).toBe(0);
     const later = parsePrimeVideoActivity(
-      csvFile([['2026-01-03 10:00:00.000', 'Movie', 'Repeat Film', '', 'gti-repeat', '', '', '', '']]),
+      csvFile([
+        ['2026-01-03 10:00:00.000', 'Movie', 'Repeat Film', '', 'gti-repeat', '', '', '', ''],
+      ]),
     ).rows;
     expect(mergePrimeVideoActivity(parsed.rows, later).added).toBe(1);
   });
@@ -147,20 +151,7 @@ describe('Prime Video watch-history CSV', () => {
     expect(() =>
       parsePrimeVideoActivity(
         csvFile(
-          [
-            [
-              '2026-01-01 10:00:00.000',
-              'Movie',
-              'Film',
-              '',
-              'gti',
-              '',
-              '',
-              '',
-              '',
-              'Profile',
-            ],
-          ],
+          [['2026-01-01 10:00:00.000', 'Movie', 'Film', '', 'gti', '', '', '', '', 'Profile']],
           line([...columns, 'Profile']),
         ),
       ),
@@ -186,9 +177,7 @@ describe('local Prime Video activity storage', () => {
     expect(store.get('queue')).toEqual([{ id: 'queue-job' }]);
     expect(await importPrimeVideoActivity([row])).toBe(0);
     await expect(
-      importPrimeVideoActivity([
-        { ...row, time: '2026-02-30T10:00:00.000Z' },
-      ]),
+      importPrimeVideoActivity([{ ...row, time: '2026-02-30T10:00:00.000Z' }]),
     ).rejects.toThrow(/Prime Video/);
     expect(await listPrimeVideoActivity()).toEqual([row]);
     await clearPrimeVideoActivity();
