@@ -1740,6 +1740,7 @@ async function runUi(app, verifyServedBuild) {
         await select
           .getByRole('option', { name: /CI catalog audiobook/ })
           .waitFor({ state: 'attached' });
+        await select.selectOption({ label: 'CI catalog audiobook · book' });
         const panel = await disclosure(/^Resume this work$/);
         const audioEdition = panel.getByLabel('Audiobook edition');
         await audioEdition
