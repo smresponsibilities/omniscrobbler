@@ -78,7 +78,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/History.svelte": {
-      "source": "4afa633139e9e701b482e296713731a8c2634ee2",
+      "source": "b15e10943d1705e29ac2934c5961f332d2d9ac0e",
       "journeys": [
         "history-pagination-filters",
         "history-edit-persist-cancel",

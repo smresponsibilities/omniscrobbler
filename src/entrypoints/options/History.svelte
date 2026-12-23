@@ -548,8 +548,8 @@ onMount(() => {
 </section>
 
 <NetflixImport />
-<PrimeVideoImport />
 <YouTubeImport />
+<PrimeVideoImport />
 
 <style>
 .continue {
