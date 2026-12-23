@@ -196,7 +196,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/PrimeVideoImport.svelte": {
-      "source": "33178562a7e9c3598ee3d46c8f53509788b44deb",
+      "source": "2e955742937303987523476b316f97a2802bb70a",
       "journeys": ["viewing-import-lifecycle"],
       "status": "partial"
     },

@@ -116,7 +116,7 @@ async function clear() {
 </script>
 
 <details class="card">
-  <summary>Import Prime Video viewing activity</summary>
+  <summary>Import Prime Video</summary>
   <p class="muted">
     Select a Prime Video watch-history CSV exported by a user-supplied exporter. The file must use
     the nine documented columns. This imports local viewing activity, not verified completions. It

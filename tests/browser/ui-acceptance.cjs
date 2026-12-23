@@ -1411,7 +1411,7 @@ async function runUi(app, verifyServedBuild) {
       });
       await youtube.getByRole('alert').waitFor();
       assert.equal(await youtube.getByRole('button', { name: 'Import locally' }).count(), 0);
-      const prime = await disclosure(/^Import Prime Video viewing activity$/);
+      const prime = await disclosure(/^Import Prime Video$/);
       const primeHeader =
         '"Date Watched","Type","Title","Episode Title","Global Title Identifier","Episode Global Title Identifier","Path","Episode Path","Image URL"';
       const primeLine = (cells) =>
