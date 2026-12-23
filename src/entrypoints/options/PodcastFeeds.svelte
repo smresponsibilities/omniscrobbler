@@ -264,8 +264,7 @@ async function importOpml() {
     }
     await refresh();
     opmlPreview = null;
-    const label =
-      imported === 1 ? '1 podcast feed imported' : imported + ' podcast feeds imported';
+    const label = imported === 1 ? '1 podcast feed imported' : imported + ' podcast feeds imported';
     note = label + (failed ? ' · ' + failed + ' failed.' : '.');
   } finally {
     busy = false;

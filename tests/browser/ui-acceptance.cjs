@@ -1940,7 +1940,9 @@ async function runUi(app, verifyServedBuild) {
         assert.equal(existingRequests, 1);
         await panel
           .getByLabel('Podcast episode')
-          .selectOption({ label: 'OPML Existing Feed · OPML Existing Feed episode · GUID opml-existing-1' });
+          .selectOption({
+            label: 'OPML Existing Feed · OPML Existing Feed episode · GUID opml-existing-1',
+          });
         await panel.getByText('Resume 25s · Not finished', { exact: true }).waitFor();
         await panel.getByText('0-10s', { exact: true }).waitFor();
         await screen('opml-podcast-import', true);
