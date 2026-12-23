@@ -70,8 +70,11 @@ with separate entries when identity is uncertain. Personal ratings, favourites a
 only, including user-defined collection tags; they are not part of history backup or encrypted history sync. Reminder dates are manually
 set and displayed in the Library, not automatic release discovery or push notifications.
 
-Import Netflix viewing activity CSV or Google Takeout YouTube `watch-history.json` in History.
-Imports are local-only activity, not completed scrobbles or provider delivery requests.
+Import Netflix viewing activity CSV, Prime Video watch-history CSV or Google Takeout YouTube
+`watch-history.json` in History. Prime Video accepts the nine documented columns, previews valid rows,
+skips malformed rows, rejects unknown columns, keeps separate repeat views and makes a repeated
+import idempotent. Imports are local-only activity, not completed scrobbles or provider delivery
+requests. They do not use Prime Video credentials or scrape pages.
 History filters combine title, date, media type, source hostname or connector, and capture/delivery
 status across the full ledger, not just the current page.
 Preferences supports explicit episode-range mappings scoped to an exact hostname, raw title and

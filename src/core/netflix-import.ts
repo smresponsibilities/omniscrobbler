@@ -11,9 +11,14 @@ export interface ViewingActivity {
 }
 
 /** Bounded RFC 4180 subset. Quotes, escaped quotes, CRLF and multiline titles are supported. */
-export function csvRows(text: string): string[][] {
-  if (new TextEncoder().encode(text).length > MAX_NETFLIX_BYTES) {
-    throw new Error('CSV exceeds 2 MiB.');
+export function csvRows(
+  text: string,
+  maxColumns = 2,
+  columnError = 'Expected only Title and Date columns.',
+  maxBytes = MAX_NETFLIX_BYTES,
+): string[][] {
+  if (new TextEncoder().encode(text).length > maxBytes) {
+    throw new Error('CSV exceeds ' + maxBytes / (1024 * 1024) + ' MiB.');
   }
   text = text.replace(/^\uFEFF/, '');
   const rows: string[][] = [];
@@ -23,7 +28,7 @@ export function csvRows(text: string): string[][] {
   let closed = false;
   const endField = () => {
     row.push(field);
-    if (row.length > 2) throw new Error('Expected only Title and Date columns.');
+    if (row.length > maxColumns) throw new Error(columnError);
     field = '';
     closed = false;
   };

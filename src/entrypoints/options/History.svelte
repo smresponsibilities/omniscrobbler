@@ -1,6 +1,7 @@
 <script lang="ts">
 import { browser } from 'wxt/browser';
 import NetflixImport from './NetflixImport.svelte';
+import PrimeVideoImport from './PrimeVideoImport.svelte';
 import YouTubeImport from './YouTubeImport.svelte';
 import { onMount } from 'svelte';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
@@ -548,6 +549,7 @@ onMount(() => {
 
 <NetflixImport />
 <YouTubeImport />
+<PrimeVideoImport />
 
 <style>
 .continue {

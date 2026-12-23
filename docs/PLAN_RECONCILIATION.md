@@ -48,7 +48,7 @@ advertising any of those categories. This is a source-level reconciliation, not 
 | R1-E library | Local tags, ratings, notes, favourites, dates | Stable work IDs across changing provider-ID sets, user status/wishlist, manual edges, selective export |
 | R1-F discovery | Explicit AniList schedule lookup | Opt-in bounded polling by confirmed ID, release notifications, chapter-source discovery and stale/rate-limit rules |
 | R1-G connector authoring | Catalog, templates, diagnostics | Guided connector wizard, selector test/preview, safe fixture export, per-site thresholds/routing |
-| R1-H interoperability | Backup, Netflix and YouTube imports | Additional documented export formats (Prime feasibility), tracker import dry-run and rollback, CSV/JSONL |
+| R1-H interoperability | Backup, Netflix, Prime Video and YouTube imports | Additional documented export formats, tracker import dry-run and rollback, CSV/JSONL |
 | R1-I interface | Filters, library, theme, digests, skip link | Native fullscreen/PiP validation, accessibility, localization, 200% zoom, all loading/error/empty states |
 | R1-J account features | Local rating/favourite | Explicit provider-specific rating/favourite operations with independent receipts and no silent upload |
 
@@ -107,6 +107,8 @@ receipts and live account tests. YouTube API data retention requirements must be
 unbounded persistent API metadata or hidden polling.
 
 Custom video and reader wizard now requires an exact origin and a literal path or one trailing `/*` wildcard, tests selectors on one enabled open matching tab, previews the cleaned title with chapter number or explicit season and episode, saves a versioned local connector and exports a safe fixture without page URLs, queries, fragments, HTML or credentials. Patterns that match no open page are refused and no new host permission is requested. Cross-frame players remain unsupported; live browser acceptance is still required.
+
+Prime Video watch-history import accepts a user-supplied CSV with the nine documented exporter columns, previews valid rows, skips malformed rows and rejects unknown columns before mutation. Repeat views remain separate, repeated imports are idempotent, and imported rows stay in a separate local activity store with UTC timestamp retention, without touching verified history or the delivery queue. No Prime Video credentials or page scraping are used; live browser acceptance is still required.
 
 Automatic AniList airing watches added: per-title opt-in, maximum 25, bounded rate and persistent backoff, removable watch list, scheduled-time alerts. Chapter discovery remains unimplemented; no claim of real availability.
 

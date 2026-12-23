@@ -31,9 +31,12 @@ Optional manual encrypted history synchronization sends an AES-GCM encrypted his
 
 Personal library favourites, ratings, notes, collection tags and manually chosen reminder dates are stored only in the local browser profile. They are not transmitted to tracking destinations, included in history exports or encrypted history sync, or used for metadata lookups. They can be deleted individually or cleared from the Library. Clearing History does not automatically clear these separately saved personal entries.
 
-Imported Netflix and YouTube viewing activity is stored separately in the local browser profile.
-These imports are not verified completions, are not sent to providers, and are not included in
-scrobble statistics, backups or encrypted history sync. Each import can be cleared separately.
+Imported Netflix, Prime Video and YouTube viewing activity is stored separately in the local browser
+profile. These imports are not verified completions, are not sent to providers, and are not included
+in scrobble statistics, backups or encrypted history sync. Each import can be cleared separately.
+Prime Video import retains only type, title, optional episode title, viewing timestamp and optional
+Amazon title identifiers; it discards paths, image URLs and unrelated columns. Unknown columns are
+rejected, malformed rows are skipped, and no Prime Video credentials or page scraping are used.
 YouTube import retains only video identity, title and timestamp; it discards unrelated metadata.
 
 ## Contact

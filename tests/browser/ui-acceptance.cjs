@@ -1411,6 +1411,93 @@ async function runUi(app, verifyServedBuild) {
       });
       await youtube.getByRole('alert').waitFor();
       assert.equal(await youtube.getByRole('button', { name: 'Import locally' }).count(), 0);
+      const prime = await disclosure(/^Import Prime Video$/);
+      const primeHeader =
+        '"Date Watched","Type","Title","Episode Title","Global Title Identifier","Episode Global Title Identifier","Path","Episode Path","Image URL"';
+      const primeLine = (cells) =>
+        cells.map((cell) => '"' + cell.replaceAll('"', '""') + '"').join(',');
+      const primeCsv = (rows) => [primeHeader, ...rows.map(primeLine)].join('\n');
+      const primeRows = [
+        [
+          '2026-12-03 10:00:00.000',
+          'Series',
+          'CI Prime Series',
+          'Episode 1: "Start"',
+          'gti-series',
+          'gti-episode-one',
+          '/region/na/detail/series',
+          '/region/na/detail/episode',
+          'https://images.invalid/one.jpg',
+        ],
+        [
+          '2026-12-03 11:00:00.000',
+          'Series',
+          'CI Prime Series',
+          'Episode 1: "Start"',
+          'gti-series',
+          'gti-episode-one',
+          '/region/na/detail/series',
+          '/region/na/detail/episode',
+          'https://images.invalid/one.jpg',
+        ],
+      ];
+      const primeInput = prime.getByLabel('Prime Video watch-history CSV');
+      await primeInput.setInputFiles({
+        name: 'watch-history.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(primeCsv(primeRows)),
+      });
+      await prime.getByText('2 valid rows · 2 new · 0 invalid (skipped)').waitFor();
+      await prime.getByRole('button', { name: 'Import locally' }).click();
+      await prime.getByText('2 imported Prime Video activity rows', { exact: true }).waitFor();
+      await primeInput.setInputFiles({
+        name: 'watch-history-again.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(primeCsv(primeRows)),
+      });
+      await prime.getByText('2 valid rows · 0 new · 0 invalid (skipped)').waitFor();
+      assert(await prime.getByRole('button', { name: 'Import locally' }).isDisabled());
+      await primeInput.setInputFiles({
+        name: 'watch-history-malformed.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(
+          primeCsv([['2026-02-30 10:00:00.000', 'Movie', 'Bad Date', '', '', '', '', '', '']]),
+        ),
+      });
+      await prime.getByText('0 valid rows · 0 new · 1 invalid (skipped)').waitFor();
+      assert(await prime.getByRole('button', { name: 'Import locally' }).isDisabled());
+      await primeInput.setInputFiles({
+        name: 'watch-history-columns.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(
+          [
+            primeHeader + ',"Profile"',
+            primeLine([
+              '2026-12-03 10:00:00.000',
+              'Movie',
+              'Unknown column',
+              '',
+              'gti',
+              '',
+              '',
+              '',
+              '',
+              'Profile',
+            ]),
+          ].join('\n'),
+        ),
+      });
+      await prime.getByRole('alert').waitFor();
+      assert.equal(await prime.getByRole('button', { name: 'Import locally' }).count(), 0);
+      await prime.getByText('2 imported Prime Video activity rows', { exact: true }).waitFor();
+      await prime.getByRole('button', { name: 'Clear imported Prime Video activity…' }).click();
+      await prime.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await prime.getByText('2 imported Prime Video activity rows', { exact: true }).waitFor();
+      await prime.getByRole('button', { name: 'Clear imported Prime Video activity…' }).click();
+      await prime
+        .getByRole('button', { name: 'Clear imported Prime Video activity', exact: true })
+        .click();
+      await prime.getByText('Imported Prime Video activity cleared.').waitFor();
       await screen('viewing-import-cleared', true);
     });
     await check('corrupt-backup-preserves-history', async () => {
