@@ -1,1 +1,736 @@
-PHNjcmlwdCBsYW5nPSJ0cyI+CmltcG9ydCB7IGJyb3dzZXIgfSBmcm9tICd3eHQvYnJvd3Nlcic7CmltcG9ydCBOZXRmbGl4SW1wb3J0IGZyb20gJy4vTmV0ZmxpeEltcG9ydC5zdmVsdGUnOwppbXBvcnQgUHJpbWVWaWRlb0ltcG9ydCBmcm9tICcuL1ByaW1lVmlkZW9JbXBvcnQuc3ZlbHRlJzsKaW1wb3J0IFlvdVR1YmVJbXBvcnQgZnJvbSAnLi9Zb3VUdWJlSW1wb3J0LnN2ZWx0ZSc7CmltcG9ydCB7IG9uTW91bnQgfSBmcm9tICdzdmVsdGUnOwppbXBvcnQgeyBhcHBsaWNhdGlvbkxlZGdlciwgdXNlc0xlZGdlciB9IGZyb20gJy4uLy4uL2NvcmUvbGVkZ2VyL3J1bnRpbWUnOwppbXBvcnQgeyBnZXQsIG9uTG9jYWxDaGFuZ2UgfSBmcm9tICcuLi8uLi9jb3JlL3N0b3JhZ2UnOwppbXBvcnQgewogIG1hdGNoZXNIaXN0b3J5LAogIHR5cGUgSGlzdG9yeUZpbHRlcnMsCiAgdHlwZSBIaXN0b3J5U3RhdHVzLAp9IGZyb20gJy4uLy4uL2NvcmUvaGlzdG9yeS1maWx0ZXJzJzsKaW1wb3J0IHsKICBjYW5FZGl0TG9jYWxNZXRhZGF0YSwKICBjbGVhckhpc3RvcnksCiAgY29udGludWVJdGVtcywKICBjb3JyZWN0SGlzdG9yeUVudHJ5LAogIGNvcnJlY3RMb2NhbE1ldGFkYXRhLAogIGRlbGV0ZUhpc3RvcnlFbnRyeSwKICBuZXdlc3RGaXJzdCwKfSBmcm9tICcuLi8uLi9jb3JlL2hpc3RvcnknOwppbXBvcnQgeyBoYXNVbmNlcnRhaW5EZWxpdmVyeSwgaXNDYW5jZWxsZWRFdmVudCwgcmV0cnlFdmVudCB9IGZyb20gJy4uLy4uL2NvcmUvcXVldWUnOwppbXBvcnQgeyBjb25uZWN0b3JMYWJlbCB9IGZyb20gJy4uLy4uL3VpL2Nvbm5lY3Rvci1ncm91cHMnOwppbXBvcnQgeyB0aHVtYkdyYWRpZW50IH0gZnJvbSAnLi4vLi4vdWkvY292ZXItdGludCc7CmltcG9ydCB7CiAgZGVsaXZlcnlIZWxwLAogIGV2ZW50RGlzcGxheVRpdGxlLAogIGZvcm1hdER1cmF0aW9uLAogIHJlc3VtZVNvdXJjZSwKICBmb3JtYXRSZWxhdGl2ZVRpbWUsCiAga2luZExhYmVsLAogIG1lZGlhTGFiZWwsCiAgbG9jYWxSZWNvcmRTdGF0dXMsCn0gZnJvbSAnLi4vLi4vdWkvZm9ybWF0JzsKaW1wb3J0IHR5cGUgeyBNZWRpYUtpbmQsIFNjcm9iYmxlRXZlbnQgfSBmcm9tICcuLi8uLi90eXBlcyc7Cgpjb25zdCBQQUdFX1NJWkUgPSA1MDsKCmxldCBhbGwgPSAkc3RhdGU8U2Nyb2JibGVFdmVudFtdPihbXSk7CmxldCB1bmZpbmlzaGVkID0gJHN0YXRlPFNjcm9iYmxlRXZlbnRbXT4oW10pOwpsZXQgc2hvd0NvbnRpbnVlID0gJHN0YXRlKGZhbHNlKTsKY29uc3QgaW5kZXhlZCA9IHVzZXNMZWRnZXIoKTsKbGV0IHRvdGFsID0gJHN0YXRlKDApOwpsZXQgbW9yZSA9ICRzdGF0ZShmYWxzZSk7CmxldCBjdXJzb3JzOiBBcnJheTxbbnVtYmVyLCBzdHJpbmddIHwgdW5kZWZpbmVkPiA9IFt1bmRlZmluZWRdOwpsZXQgcXVlcnkgPSAkc3RhdGUoJycpOwpsZXQgc2luY2VEYXRlID0gJHN0YXRlKCcnKTsKbGV0IHVudGlsRGF0ZSA9ICRzdGF0ZSgnJyk7CmxldCBraW5kRmlsdGVyID0gJHN0YXRlPE1lZGlhS2luZCB8ICcnPignJyk7CmxldCBzb3VyY2VGaWx0ZXIgPSAkc3RhdGUoJycpOwpsZXQgc3RhdHVzRmlsdGVyID0gJHN0YXRlPEhpc3RvcnlTdGF0dXMgfCAnJz4oJycpOwpsZXQgcGFnZSA9ICRzdGF0ZSgwKTsKbGV0IGNvbmZpcm1pbmdDbGVhciA9ICRzdGF0ZShmYWxzZSk7CmxldCBhY3Rpb25FcnJvciA9ICRzdGF0ZTxzdHJpbmcgfCBudWxsPihudWxsKTsKbGV0IGxvYWRFcnJvciA9ICRzdGF0ZTxzdHJpbmcgfCBudWxsPihudWxsKTsKbGV0IHJlZnJlc2hWZXJzaW9uID0gMDsKbGV0IGRpc3Bvc2VkID0gZmFsc2U7CgpsZXQgZWRpdGluZ0lkID0gJHN0YXRlPHN0cmluZyB8IG51bGw+KG51bGwpOwpsZXQgZWRpdFNlYXNvbiA9ICRzdGF0ZTxudW1iZXIgfCB1bmRlZmluZWQ+KCk7CmxldCBlZGl0RXBpc29kZSA9ICRzdGF0ZTxudW1iZXIgfCB1bmRlZmluZWQ+KCk7CmxldCBlZGl0Q2hhcHRlciA9ICRzdGF0ZTxudW1iZXIgfCB1bmRlZmluZWQ+KCk7CmxldCBtZXRhZGF0YUlkID0gJHN0YXRlPHN0cmluZyB8IG51bGw+KG51bGwpOwpsZXQgZWRpdFRpdGxlID0gJHN0YXRlKCcnKTsKbGV0IGVkaXRLaW5kID0gJHN0YXRlPE1lZGlhS2luZD4oJ21vdmllJyk7CmNvbnN0IG1lZGlhS2luZHM6IE1lZGlhS2luZFtdID0gWydtb3ZpZScsICdzaG93JywgJ2FuaW1lJywgJ21hbmdhJywgJ25vdmVsJ107CgpmdW5jdGlvbiBzdGFydEVkaXQoZW50cnk6IFNjcm9iYmxlRXZlbnQpIHsKICBtZXRhZGF0YUlkID0gbnVsbDsKICBlZGl0aW5nSWQgPSBlbnRyeS5pZDsKICBlZGl0U2Vhc29uID0gZW50cnkuc3RhdGUuc2Vhc29uOwogIGVkaXRFcGlzb2RlID0gZW50cnkuc3RhdGUuZXBpc29kZTsKICBlZGl0Q2hhcHRlciA9IGVudHJ5LnN0YXRlLmNoYXB0ZXI7Cn0KCmZ1bmN0aW9uIHN0YXJ0TWV0YWRhdGFFZGl0KGVudHJ5OiBTY3JvYmJsZUV2ZW50KSB7CiAgZWRpdGluZ0lkID0gbnVsbDsKICBtZXRhZGF0YUlkID0gZW50cnkuaWQ7CiAgZWRpdFRpdGxlID0gZXZlbnREaXNwbGF5VGl0bGUoZW50cnkpOwogIGVkaXRLaW5kID0gZW50cnkuc3RhdGUua2luZDsKfQoKYXN5bmMgZnVuY3Rpb24gc2F2ZU1ldGFkYXRhKGlkOiBzdHJpbmcpIHsKICBhY3Rpb25FcnJvciA9IG51bGw7CiAgdHJ5IHsKICAgIGlmICghKGF3YWl0IGNvcnJlY3RMb2NhbE1ldGFkYXRhKGlkLCB7IHRpdGxlOiBlZGl0VGl0bGUsIGtpbmQ6IGVkaXRLaW5kIH0pKSkgewogICAgICBhY3Rpb25FcnJvciA9ICdPbmx5IGxvY2FsLCBjb21wbGV0ZWQgcmVjb3JkcyBjYW4gY2hhbmdlIHRpdGxlIG9yIG1lZGlhIHR5cGUuJzsKICAgICAgcmV0dXJuOwogICAgfQogICAgbWV0YWRhdGFJZCA9IG51bGw7CiAgICBhd2FpdCByZWZyZXNoKCk7CiAgfSBjYXRjaCB7CiAgICBhY3Rpb25FcnJvciA9ICdVbmFibGUgdG8gc2F2ZSBtZXRhZGF0YS4nOwogIH0KfQoKZnVuY3Rpb24gY2FuY2VsRWRpdCgpIHsKICBlZGl0aW5nSWQgPSBudWxsOwp9Cgphc3luYyBmdW5jdGlvbiBzYXZlRWRpdChpZDogc3RyaW5nKSB7CiAgYWN0aW9uRXJyb3IgPSBudWxsOwogIHRyeSB7CiAgICBjb25zdCBjb3JyZWN0ZWQgPSBhd2FpdCBjb3JyZWN0SGlzdG9yeUVudHJ5KGlkLCB7CiAgICAgIHNlYXNvbjoKICAgICAgICBlZGl0U2Vhc29uICE9PSB1bmRlZmluZWQgJiYgIU51bWJlci5pc05hTihOdW1iZXIoZWRpdFNlYXNvbikpCiAgICAgICAgICA/IE51bWJlcihlZGl0U2Vhc29uKQogICAgICAgICAgOiB1bmRlZmluZWQsCiAgICAgIGVwaXNvZGU6CiAgICAgICAgZWRpdEVwaXNvZGUgIT09IHVuZGVmaW5lZCAmJiAhTnVtYmVyLmlzTmFOKE51bWJlcihlZGl0RXBpc29kZSkpCiAgICAgICAgICA/IE51bWJlcihlZGl0RXBpc29kZSkKICAgICAgICAgIDogdW5kZWZpbmVkLAogICAgICBjaGFwdGVyOgogICAgICAgIGVkaXRDaGFwdGVyICE9PSB1bmRlZmluZWQgJiYgIU51bWJlci5pc05hTihOdW1iZXIoZWRpdENoYXB0ZXIpKQogICAgICAgICAgPyBOdW1iZXIoZWRpdENoYXB0ZXIpCiAgICAgICAgICA6IHVuZGVmaW5lZCwKICAgIH0pOwogICAgaWYgKCFjb3JyZWN0ZWQpIHsKICAgICAgYWN0aW9uRXJyb3IgPSAnVGhpcyBvY2N1cnJlbmNlIGlzIG5vIGxvbmdlciBlZGl0YWJsZS4gUmVmcmVzaCBhbmQgdHJ5IGFnYWluLic7CiAgICAgIHJldHVybjsKICAgIH0KICAgIGVkaXRpbmdJZCA9IG51bGw7CiAgICBhd2FpdCByZWZyZXNoKCk7CiAgfSBjYXRjaCB7CiAgICBhY3Rpb25FcnJvciA9ICdVbmFibGUgdG8gc2F2ZSB0aGUgY29ycmVjdGlvbi4nOwogIH0KfQoKY29uc3QgZmlsdGVycyA9ICRkZXJpdmVkPEhpc3RvcnlGaWx0ZXJzPih7CiAgcXVlcnksCiAgc2luY2U6IHNpbmNlRGF0ZSA/IG5ldyBEYXRlKHNpbmNlRGF0ZSArICdUMDA6MDA6MDAnKS5nZXRUaW1lKCkgOiB1bmRlZmluZWQsCiAgdW50aWw6IHVudGlsRGF0ZSA/IG5ldyBEYXRlKHVudGlsRGF0ZSArICdUMjM6NTk6NTkuOTk5JykuZ2V0VGltZSgpIDogdW5kZWZpbmVkLAogIGtpbmQ6IGtpbmRGaWx0ZXIsCiAgc291cmNlOiBzb3VyY2VGaWx0ZXIsCiAgc3RhdHVzOiBzdGF0dXNGaWx0ZXIsCn0pOwoKLy8gTmV3ZXN0IGZpcnN0OiB0aGUgdGhpbmcgeW91IGp1c3Qgd2F0Y2hlZCBpcyB0aGUgdGhpbmcgeW91IGFyZSBsb29raW5nIGZvci4KY29uc3QgZmlsdGVyZWQgPSAkZGVyaXZlZCgKICBpbmRleGVkID8gYWxsIDogbmV3ZXN0Rmlyc3QoYWxsLmZpbHRlcigocm93KSA9PiBtYXRjaGVzSGlzdG9yeShyb3csIGZpbHRlcnMpKSksCik7CmNvbnN0IHBhZ2VDb3VudCA9ICRkZXJpdmVkKAogIGluZGV4ZWQKICAgID8gTWF0aC5tYXgoMSwgTWF0aC5jZWlsKHRvdGFsIC8gUEFHRV9TSVpFKSkKICAgIDogTWF0aC5tYXgoMSwgTWF0aC5jZWlsKGZpbHRlcmVkLmxlbmd0aCAvIFBBR0VfU0laRSkpLAopOwovLyBPbmx5IHRoZSB2aXNpYmxlIHNsaWNlIGlzIHJlbmRlcmVkLCBzbyBhIGZldyB0aG91c2FuZCBlbnRyaWVzIG5ldmVyIHN0YWxsIHRoZSBET00uCmNvbnN0IHNob3duID0gJGRlcml2ZWQoaW5kZXhlZCA/IGFsbCA6IGZpbHRlcmVkLnNsaWNlKHBhZ2UgKiBQQUdFX1NJWkUsIChwYWdlICsgMSkgKiBQQUdFX1NJWkUpKTsKCmFzeW5jIGZ1bmN0aW9uIHJlZnJlc2goKSB7CiAgY29uc3QgdmVyc2lvbiA9ICsrcmVmcmVzaFZlcnNpb247CiAgdHJ5IHsKICAgIGlmIChpbmRleGVkKSB7CiAgICAgIGNvbnN0IGxlZGdlciA9IGF3YWl0IGFwcGxpY2F0aW9uTGVkZ2VyKCk7CiAgICAgIGNvbnN0IFtyb3dzLCBjb3VudCwgcmVjZW50XSA9IGF3YWl0IFByb21pc2UuYWxsKFsKICAgICAgICBsZWRnZXIuaGlzdG9yeVBhZ2UoUEFHRV9TSVpFICsgMSwgY3Vyc29yc1twYWdlXSwgZmlsdGVycyksCiAgICAgICAgbGVkZ2VyLmhpc3RvcnlDb3VudCgpLAogICAgICAgIGxlZGdlci5oaXN0b3J5UGFnZSgyMDApLAogICAgICBdKTsKICAgICAgaWYgKGRpc3Bvc2VkIHx8IHZlcnNpb24gIT09IHJlZnJlc2hWZXJzaW9uKSByZXR1cm47CiAgICAgIGxvYWRFcnJvciA9IG51bGw7CiAgICAgIGFsbCA9IHJvd3Muc2xpY2UoMCwgUEFHRV9TSVpFKTsKICAgICAgdW5maW5pc2hlZCA9IGNvbnRpbnVlSXRlbXMocmVjZW50KTsKICAgICAgdG90YWwgPSBjb3VudDsKICAgICAgbW9yZSA9IHJvd3MubGVuZ3RoID4gUEFHRV9TSVpFOwogICAgICBpZiAoIWFsbC5sZW5ndGggJiYgcGFnZSA+IDApIHsKICAgICAgICBwYWdlID0gMDsKICAgICAgICBjdXJzb3JzID0gW3VuZGVmaW5lZF07CiAgICAgICAgYXdhaXQgcmVmcmVzaCgpOwogICAgICB9CiAgICAgIHJldHVybjsKICAgIH0KICAgIGNvbnN0IHJvd3MgPSAoYXdhaXQgZ2V0KCdoaXN0b3J5JykpID8/IFtdOwogICAgaWYgKGRpc3Bvc2VkIHx8IHZlcnNpb24gIT09IHJlZnJlc2hWZXJzaW9uKSByZXR1cm47CiAgICBsb2FkRXJyb3IgPSBudWxsOwogICAgYWxsID0gcm93czsKICAgIHVuZmluaXNoZWQgPSBjb250aW51ZUl0ZW1zKHJvd3MpOwogICAgcGFnZSA9IE1hdGgubWluKHBhZ2UsIHBhZ2VDb3VudCAtIDEpOwogIH0gY2F0Y2ggewogICAgaWYgKCFkaXNwb3NlZCAmJiB2ZXJzaW9uID09PSByZWZyZXNoVmVyc2lvbikgbG9hZEVycm9yID0gJ1VuYWJsZSB0byBsb2FkIGhpc3RvcnkuJzsKICB9Cn0KCmFzeW5jIGZ1bmN0aW9uIHJldHJ5T25lKGlkOiBzdHJpbmcpIHsKICBjb25zdCBldmVudCA9IGFsbC5maW5kKChlbnRyeSkgPT4gZW50cnkuaWQgPT09IGlkKTsKICBjb25zdCB1bmNlcnRhaW4gPSBldmVudCAmJiBoYXNVbmNlcnRhaW5EZWxpdmVyeShldmVudCk7CiAgaWYgKGluZGV4ZWQgJiYgdW5jZXJ0YWluKSB7CiAgICBhY3Rpb25FcnJvciA9ICdVc2UgQWNjb3VudHMg4oaSIFVuY2VydGFpbiBkZWxpdmVyeSB0cmlhZ2UgdG8gc2VsZWN0IHRoZSBleGFjdCByZWNlaXB0Lic7CiAgICByZXR1cm47CiAgfQogIGlmICgKICAgIHVuY2VydGFpbiAmJgogICAgIXdpbmRvdy5jb25maXJtKAogICAgICAnRGVsaXZlcnkgbWF5IGFscmVhZHkgaGF2ZSBzdWNjZWVkZWQuIFJldHJ5aW5nIGNhbiBkdXBsaWNhdGUgaXQuIENoZWNrIHRoZSBkZXN0aW5hdGlvbiBmaXJzdC4gUmV0cnkgYW55d2F5PycsCiAgICApCiAgKQogICAgcmV0dXJuOwogIGlmICghKGF3YWl0IHJldHJ5RXZlbnQoaWQsIHsgYWNrbm93bGVkZ2VVbmNlcnRhaW46IHVuY2VydGFpbiA9PT0gdHJ1ZSB9KSkpIHJldHVybjsKICAvLyBBIG1hbnVhbCByZXRyeSBzaG91bGQgZGVsaXZlciBub3csIG5vdCBvbiB0aGUgbmV4dCBhbGFybS4KICBhd2FpdCBicm93c2VyLnJ1bnRpbWUuc2VuZE1lc3NhZ2UoeyB0eXBlOiAnc3luYy1ub3cnIH0pLmNhdGNoKCgpID0+IHt9KTsKICBhd2FpdCByZWZyZXNoKCk7Cn0KCmFzeW5jIGZ1bmN0aW9uIHJlbW92ZU9uZShpZDogc3RyaW5nKSB7CiAgYWN0aW9uRXJyb3IgPSBudWxsOwogIHRyeSB7CiAgICBhd2FpdCBkZWxldGVIaXN0b3J5RW50cnkoaWQpOwogICAgYXdhaXQgcmVmcmVzaCgpOwogIH0gY2F0Y2ggewogICAgYWN0aW9uRXJyb3IgPSAnVW5hYmxlIHRvIGRlbGV0ZSB0aGlzIG9jY3VycmVuY2UuJzsKICB9Cn0KCmFzeW5jIGZ1bmN0aW9uIHJlbW92ZUFsbCgpIHsKICBhY3Rpb25FcnJvciA9IG51bGw7CiAgdHJ5IHsKICAgIGF3YWl0IGNsZWFySGlzdG9yeSgpOwogICAgY29uZmlybWluZ0NsZWFyID0gZmFsc2U7CiAgICBwYWdlID0gMDsKICAgIGF3YWl0IHJlZnJlc2goKTsKICB9IGNhdGNoIHsKICAgIGFjdGlvbkVycm9yID0gJ1VuYWJsZSB0byBjbGVhciBoaXN0b3J5Lic7CiAgfQp9CgpmdW5jdGlvbiBzdGF0dXNDbGFzcyhlbnRyeTogU2Nyb2JibGVFdmVudCk6IHN0cmluZyB7CiAgaWYgKGVudHJ5LnN0YXR1cyA9PT0gJ3NlbnQnKSByZXR1cm4gJ29rJzsKICBpZiAoZW50cnkuc3RhdHVzID09PSAnZmFpbGVkJykgcmV0dXJuIGlzQ2FuY2VsbGVkRXZlbnQoZW50cnkpID8gJ3ZvaWQnIDogJ2Rhbmdlcic7CiAgaWYgKGVudHJ5LnN0YXR1cyA9PT0gJ3F1ZXVlZCcgfHwgZW50cnkuc3RhdHVzID09PSAnbmVlZHMtY29uZmlybWF0aW9uJykgcmV0dXJuICd3YXJuJzsKICByZXR1cm4gJyc7Cn0KCmZ1bmN0aW9uIHN0YXR1c1RleHQoZW50cnk6IFNjcm9iYmxlRXZlbnQpOiBzdHJpbmcgewogIGlmIChlbnRyeS5zdGF0dXMgPT09ICdmYWlsZWQnICYmIGlzQ2FuY2VsbGVkRXZlbnQoZW50cnkpKSByZXR1cm4gJ1ZvaWQnOwogIGlmIChoYXNVbmNlcnRhaW5EZWxpdmVyeShlbnRyeSkpIHJldHVybiAnVW5jZXJ0YWluJzsKICByZXR1cm4gbG9jYWxSZWNvcmRTdGF0dXMoZW50cnkpOwp9CgpmdW5jdGlvbiBoYXNGaWx0ZXJzKCk6IGJvb2xlYW4gewogIHJldHVybiBCb29sZWFuKAogICAgcXVlcnkudHJpbSgpIHx8IHNpbmNlRGF0ZSB8fCB1bnRpbERhdGUgfHwga2luZEZpbHRlciB8fCBzb3VyY2VGaWx0ZXIudHJpbSgpIHx8IHN0YXR1c0ZpbHRlciwKICApOwp9CgpmdW5jdGlvbiByZXNldFBhZ2UoKSB7CiAgcGFnZSA9IDA7CiAgY3Vyc29ycyA9IFt1bmRlZmluZWRdOwogIGlmIChpbmRleGVkKSB2b2lkIHJlZnJlc2goKTsKfQpmdW5jdGlvbiBuZXh0UGFnZSgpIHsKICBpZiAoaW5kZXhlZCkgewogICAgY29uc3QgbGFzdCA9IGFsbC5hdCgtMSk7CiAgICBpZiAoIWxhc3QgfHwgIW1vcmUpIHJldHVybjsKICAgIGN1cnNvcnNbcGFnZSArIDFdID0gW2xhc3QuY3JlYXRlZEF0LCBsYXN0LmlkXTsKICAgIHBhZ2UrKzsKICAgIHZvaWQgcmVmcmVzaCgpOwogIH0gZWxzZSBwYWdlKys7Cn0KZnVuY3Rpb24gcHJldlBhZ2UoKSB7CiAgaWYgKHBhZ2UgPT09IDApIHJldHVybjsKICBwYWdlLS07CiAgaWYgKGluZGV4ZWQpIHZvaWQgcmVmcmVzaCgpOwp9CmZ1bmN0aW9uIGNsZWFyRmlsdGVycygpIHsKICBxdWVyeSA9ICcnOwogIHNpbmNlRGF0ZSA9ICcnOwogIHVudGlsRGF0ZSA9ICcnOwogIGtpbmRGaWx0ZXIgPSAnJzsKICBzb3VyY2VGaWx0ZXIgPSAnJzsKICBzdGF0dXNGaWx0ZXIgPSAnJzsKICByZXNldFBhZ2UoKTsKfQoKb25Nb3VudCgoKSA9PiB7CiAgdm9pZCByZWZyZXNoKCk7CiAgLy8gU3luY2hyb25vdXMgcmV0dXJuIHNvIFN2ZWx0ZSByZW1vdmVzIHRoZSBsaXN0ZW5lciB3aGVuIHRoZSB0YWIgc3dpdGNoZXIgdW5tb3VudHMgdGhpcy4KICBjb25zdCB1bnN1YnNjcmliZSA9IG9uTG9jYWxDaGFuZ2UoCiAgICAoKSA9PiB2b2lkIHJlZnJlc2goKSwKICAgIChrZXkpID0+IGtleSA9PT0gJ2hpc3RvcnknLAogICk7CiAgcmV0dXJuICgpID0+IHsKICAgIGRpc3Bvc2VkID0gdHJ1ZTsKICAgIHJlZnJlc2hWZXJzaW9uKys7CiAgICB1bnN1YnNjcmliZSgpOwogIH07Cn0pOwo8L3NjcmlwdD4KCjxzZWN0aW9uIGNsYXNzPSJjYXJkIj4KICA8ZGl2IGNsYXNzPSJzcGxpdCI+CiAgICA8aDI+SGlzdG9yeTwvaDI+CiAgICA8c3BhbiBjbGFzcz0ibXV0ZWQiPgogICAgICB7aW5kZXhlZAogICAgICAgID8gYCR7c2hvd24ubGVuZ3RofSBvbiBwYWdlIMK3ICR7dG90YWx9IHRvdGFsYAogICAgICAgIDogYCR7ZmlsdGVyZWQubGVuZ3RofSR7aGFzRmlsdGVycygpID8gYCBvZiAke2FsbC5sZW5ndGh9YCA6ICcnfSBlbnRyaWVzYH0KICAgIDwvc3Bhbj4KICA8L2Rpdj4KCiAgeyNpZiBhY3Rpb25FcnJvciB8fCBsb2FkRXJyb3J9CiAgICA8cCBjbGFzcz0iYWxlcnQiIHJvbGU9ImFsZXJ0Ij57YWN0aW9uRXJyb3IgPz8gbG9hZEVycm9yfTwvcD4KICB7L2lmfQogIDxwIGNsYXNzPSJhbGVydCI+CiAgICBEZWxldGluZyBzdG9wcyBxdWV1ZWQgZGVsaXZlcnksIGJ1dCBjYW5ub3QgdW5kbyBhIHJlcXVlc3QgYWxyZWFkeSBzZW50IG9yIGluIHByb2dyZXNzLiBFZGl0cyB0bwogICAgZGVsaXZlcmVkIHJlY29yZHMgY2hhbmdlIGxvY2FsIGhpc3Rvcnkgb25seS4KICA8L3A+CgogIHsjaWYgdW5maW5pc2hlZC5sZW5ndGh9CiAgICA8ZGV0YWlscyBiaW5kOm9wZW49e3Nob3dDb250aW51ZX0gY2xhc3M9ImNvbnRpbnVlIj4KICAgICAgPHN1bW1hcnk+Q29udGludWUgd2F0Y2hpbmcgYW5kIHJlYWRpbmcgKHt1bmZpbmlzaGVkLmxlbmd0aH0pPC9zdW1tYXJ5PgogICAgICA8cCBjbGFzcz0ibXV0ZWQiPgogICAgICAgIFJlY2VudCB1bmZpbmlzaGVkIGl0ZW1zLiBZb3VUdWJlLCBWaW1lbyBhbmQgVHdpdGNoIFZPRCBsaW5rcyBpbmNsdWRlIGEgc2F2ZWQgdGltZXN0YW1wOwogICAgICAgIG90aGVyIHNvdXJjZXMgcmVvcGVuIHRoZSBwYWdlLgogICAgICA8L3A+CiAgICAgIDxkaXYgY2xhc3M9ImNvbnRpbnVlLWdyaWQiPgogICAgICAgIHsjZWFjaCB1bmZpbmlzaGVkIGFzIHJvdyAocm93LmlkKX0KICAgICAgICAgIHsjaWYgcmVzdW1lU291cmNlKHJvdyl9CiAgICAgICAgICAgIDxhCiAgICAgICAgICAgICAgaHJlZj17cmVzdW1lU291cmNlKHJvdyl9CiAgICAgICAgICAgICAgdGFyZ2V0PSJfYmxhbmsiCiAgICAgICAgICAgICAgcmVsPSJub29wZW5lciBub3JlZmVycmVyIgogICAgICAgICAgICAgIGNsYXNzPSJjb250aW51ZS1pdGVtIgogICAgICAgICAgICA+CiAgICAgICAgICAgICAgPHN0cm9uZz57ZXZlbnREaXNwbGF5VGl0bGUocm93KX08L3N0cm9uZz4KICAgICAgICAgICAgICA8c3BhbiBjbGFzcz0ibXV0ZWQiPgogICAgICAgICAgICAgICAge21lZGlhTGFiZWwocm93LnN0YXRlKSB8fCBraW5kTGFiZWwocm93LnN0YXRlLmtpbmQpfSDCtwogICAgICAgICAgICAgICAge2Nvbm5lY3RvckxhYmVsKHJvdy5zdGF0ZS5jb25uZWN0b3JJZCwgcm93LnN0YXRlLnVybCl9CiAgICAgICAgICAgICAgPC9zcGFuPgogICAgICAgICAgICAgIDxzcGFuIGNsYXNzPSJtdXRlZCI+CiAgICAgICAgICAgICAgICB7cm93LnN0YXRlLmxpdmUKICAgICAgICAgICAgICAgICAgPyAnTGl2ZScKICAgICAgICAgICAgICAgICAgOiByb3cuc3RhdGUucG9zaXRpb24gIT09IHVuZGVmaW5lZAogICAgICAgICAgICAgICAgICAgID8gZm9ybWF0RHVyYXRpb24ocm93LnN0YXRlLnBvc2l0aW9uKQogICAgICAgICAgICAgICAgICAgIDogTWF0aC5yb3VuZChyb3cuc3RhdGUucHJvZ3Jlc3MgKiAxMDApICsgJyUnfQogICAgICAgICAgICAgIDwvc3Bhbj4KICAgICAgICAgICAgPC9hPgogICAgICAgICAgey9pZn0KICAgICAgICB7L2VhY2h9CiAgICAgIDwvZGl2PgogICAgICA8cCBjbGFzcz0ibXV0ZWQiPlVwIHRvIDEyIGl0ZW1zIGZyb20gdGhlIGxhdGVzdCAyMDAgaGlzdG9yeSByZWNvcmRzLjwvcD4KICAgIDwvZGV0YWlscz4KICB7L2lmfQoKICA8ZGl2IGNsYXNzPSJmaWx0ZXJzIj4KICAgIDxpbnB1dAogICAgICB0eXBlPSJzZWFyY2giCiAgICAgIHBsYWNlaG9sZGVyPSJGaWx0ZXIgYnkgdGl0bGXigKYiCiAgICAgIGFyaWEtbGFiZWw9IkZpbHRlciBoaXN0b3J5IGJ5IHRpdGxlIgogICAgICBiaW5kOnZhbHVlPXtxdWVyeX0KICAgICAgb25pbnB1dD17cmVzZXRQYWdlfQogICAgLz4KICAgIDxsYWJlbCBjbGFzcz0iZGF0ZS1maWx0ZXIiPgogICAgICBGcm9tCiAgICAgIDxpbnB1dAogICAgICAgIHR5cGU9ImRhdGUiCiAgICAgICAgYXJpYS1sYWJlbD0iRmlsdGVyIGhpc3RvcnkgZnJvbSBkYXRlIgogICAgICAgIGJpbmQ6dmFsdWU9e3NpbmNlRGF0ZX0KICAgICAgICBvbmlucHV0PXtyZXNldFBhZ2V9CiAgICAgIC8+CiAgICA8L2xhYmVsPgogICAgPGxhYmVsIGNsYXNzPSJkYXRlLWZpbHRlciI+CiAgICAgIFRvCiAgICAgIDxpbnB1dAogICAgICAgIHR5cGU9ImRhdGUiCiAgICAgICAgYXJpYS1sYWJlbD0iRmlsdGVyIGhpc3RvcnkgdG8gZGF0ZSIKICAgICAgICBiaW5kOnZhbHVlPXt1bnRpbERhdGV9CiAgICAgICAgb25pbnB1dD17cmVzZXRQYWdlfQogICAgICAvPgogICAgPC9sYWJlbD4KICA8L2Rpdj4KCiAgPGRpdiBjbGFzcz0iZmlsdGVycyI+CiAgICA8bGFiZWwgY2xhc3M9ImRhdGUtZmlsdGVyIj4KICAgICAgTWVkaWEgdHlwZQogICAgICA8c2VsZWN0IGFyaWEtbGFiZWw9Ik1lZGlhIHR5cGUiIGJpbmQ6dmFsdWU9e2tpbmRGaWx0ZXJ9IG9uY2hhbmdlPXtyZXNldFBhZ2V9PgogICAgICAgIDxvcHRpb24gdmFsdWU9IiI+QWxsIHR5cGVzPC9vcHRpb24+CiAgICAgICAgeyNlYWNoIG1lZGlhS2luZHMgYXMga2luZCAoa2luZCl9CiAgICAgICAgICA8b3B0aW9uIHZhbHVlPXtraW5kfT57a2luZExhYmVsKGtpbmQpfTwvb3B0aW9uPgogICAgICAgIHsvZWFjaH0KICAgICAgPC9zZWxlY3Q+CiAgICA8L2xhYmVsPgogICAgPGxhYmVsIGNsYXNzPSJkYXRlLWZpbHRlciI+CiAgICAgIFN0YXR1cwogICAgICA8c2VsZWN0IGFyaWEtbGFiZWw9IlN0YXR1cyIgYmluZDp2YWx1ZT17c3RhdHVzRmlsdGVyfSBvbmNoYW5nZT17cmVzZXRQYWdlfT4KICAgICAgICA8b3B0aW9uIHZhbHVlPSIiPkFsbCBzdGF0dXNlczwvb3B0aW9uPgogICAgICAgIDxvcHRpb24gdmFsdWU9InN0YXJ0ZWQiPlN0YXJ0ZWQ8L29wdGlvbj4KICAgICAgICA8b3B0aW9uIHZhbHVlPSJjb21wbGV0ZWQiPkNvbXBsZXRlZCBsb2NhbGx5PC9vcHRpb24+CiAgICAgICAgPG9wdGlvbiB2YWx1ZT0icmV2aWV3Ij5OZWVkcyByZXZpZXc8L29wdGlvbj4KICAgICAgICA8b3B0aW9uIHZhbHVlPSJxdWV1ZWQiPlF1ZXVlZDwvb3B0aW9uPgogICAgICAgIDxvcHRpb24gdmFsdWU9InNlbnQiPlNlbnQ8L29wdGlvbj4KICAgICAgICA8b3B0aW9uIHZhbHVlPSJmYWlsZWQiPkZhaWxlZDwvb3B0aW9uPgogICAgICAgIDxvcHRpb24gdmFsdWU9InZvaWQiPkNhbmNlbGxlZDwvb3B0aW9uPgogICAgICA8L3NlbGVjdD4KICAgIDwvbGFiZWw+CiAgICA8aW5wdXQKICAgICAgdHlwZT0ic2VhcmNoIgogICAgICBwbGFjZWhvbGRlcj0iU291cmNlIGhvc3RuYW1lIG9yIGNvbm5lY3RvcuKApiIKICAgICAgYXJpYS1sYWJlbD0iRmlsdGVyIGhpc3RvcnkgYnkgc291cmNlIgogICAgICBiaW5kOnZhbHVlPXtzb3VyY2VGaWx0ZXJ9CiAgICAgIG9uaW5wdXQ9e3Jlc2V0UGFnZX0KICAgIC8+CiAgICB7I2lmIGhhc0ZpbHRlcnMoKSAmJiBmaWx0ZXJlZC5sZW5ndGh9CiAgICAgIDxidXR0b24gY2xhc3M9Imdob3N0IiBvbmNsaWNrPXtjbGVhckZpbHRlcnN9PkNsZWFyIGZpbHRlcnM8L2J1dHRvbj4KICAgIHsvaWZ9CiAgPC9kaXY+CgogIHsjaWYgZmlsdGVyZWQubGVuZ3RoID09PSAwfQogICAgPHAgY2xhc3M9ImVtcHR5Ij57aGFzRmlsdGVycygpID8gJ05vdGhpbmcgbWF0Y2hlcyB0aGF0IGZpbHRlci4nIDogJ05vIHNjcm9iYmxlcyB5ZXQuJ308L3A+CiAgICB7I2lmIGhhc0ZpbHRlcnMoKX0KICAgICAgPGJ1dHRvbiBjbGFzcz0iZ2hvc3QiIG9uY2xpY2s9e2NsZWFyRmlsdGVyc30+Q2xlYXIgZmlsdGVyczwvYnV0dG9uPgogICAgey9pZn0KICB7OmVsc2V9CiAgICA8dWw+CiAgICAgIHsjZWFjaCBzaG93biBhcyBlbnRyeSAoZW50cnkuaWQpfQogICAgICAgIDxsaT4KICAgICAgICAgIDxzcGFuCiAgICAgICAgICAgIGNsYXNzPSJoeS10aHVtYiIKICAgICAgICAgICAgc3R5bGU9ImJhY2tncm91bmQ6IHt0aHVtYkdyYWRpZW50KGVudHJ5LnN0YXRlLmtpbmQsIGVudHJ5LnN0YXRlLnJhd1RpdGxlKX07IgogICAgICAgICAgICBhcmlhLWhpZGRlbj0idHJ1ZSIKICAgICAgICAgID48L3NwYW4+CiAgICAgICAgICA8c3BhbiBjbGFzcz0ibWFpbiI+CiAgICAgICAgICAgIDxzcGFuIGNsYXNzPSJ0aXRsZSIgdGl0bGU9e2VudHJ5LnN0YXRlLnJhd1RpdGxlfT57ZXZlbnREaXNwbGF5VGl0bGUoZW50cnkpfTwvc3Bhbj4KICAgICAgICAgICAgPHNwYW4gY2xhc3M9Im11dGVkIj4KICAgICAgICAgICAgICB7I2lmIGVudHJ5LnN0YXRlLmNyZWF0b3J9e2VudHJ5LnN0YXRlLmNyZWF0b3J9IMK3ey9pZn0KICAgICAgICAgICAgICB7I2lmIG1lZGlhTGFiZWwoZW50cnkuc3RhdGUpfXttZWRpYUxhYmVsKGVudHJ5LnN0YXRlKX0gwrcKICAgICAgICAgICAgICB7L2lmfQogICAgICAgICAgICAgIHtjb25uZWN0b3JMYWJlbChlbnRyeS5zdGF0ZS5jb25uZWN0b3JJZCwgZW50cnkuc3RhdGUudXJsKX0gwrcKICAgICAgICAgICAgICB7Zm9ybWF0UmVsYXRpdmVUaW1lKGVudHJ5LmNyZWF0ZWRBdCl9CiAgICAgICAgICAgIDwvc3Bhbj4KICAgICAgICAgICAgeyNpZiBlbnRyeS5zdGFydGVkT25seSAmJiAhaXNDYW5jZWxsZWRFdmVudChlbnRyeSl9CiAgICAgICAgICAgICAgPHNwYW4gY2xhc3M9Im11dGVkIj4KICAgICAgICAgICAgICAgIExhc3QgcG9zaXRpb246IHtlbnRyeS5zdGF0ZS5wb3NpdGlvbiAhPT0gdW5kZWZpbmVkCiAgICAgICAgICAgICAgICAgID8gZm9ybWF0RHVyYXRpb24oZW50cnkuc3RhdGUucG9zaXRpb24pCiAgICAgICAgICAgICAgICAgIDogTWF0aC5yb3VuZChlbnRyeS5zdGF0ZS5wcm9ncmVzcyAqIDEwMCkgKyAnJSd9CiAgICAgICAgICAgICAgPC9zcGFuPgogICAgICAgICAgICAgIHsjaWYgcmVzdW1lU291cmNlKGVudHJ5KX0KICAgICAgICAgICAgICAgIDxhIGhyZWY9e3Jlc3VtZVNvdXJjZShlbnRyeSl9IHRhcmdldD0iX2JsYW5rIiByZWw9Im5vb3BlbmVyIG5vcmVmZXJyZXIiPgogICAgICAgICAgICAgICAgICBSZXN1bWUgLyBvcGVuIHNvdXJjZQogICAgICAgICAgICAgICAgPC9hPgogICAgICAgICAgICAgIHsvaWZ9CiAgICAgICAgICAgIHsvaWZ9CiAgICAgICAgICAgIHsjaWYgZW50cnkubGFzdEVycm9yICYmICFpc0NhbmNlbGxlZEV2ZW50KGVudHJ5KX0KICAgICAgICAgICAgICA8c3BhbiBjbGFzcz0ibXV0ZWQgZXJyb3IgaW5saW5lIiB0aXRsZT17ZW50cnkubGFzdEVycm9yfT4KICAgICAgICAgICAgICAgIHtkZWxpdmVyeUhlbHAoZW50cnkubGFzdEVycm9yKX0KICAgICAgICAgICAgICA8L3NwYW4+CiAgICAgICAgICAgIHsvaWZ9CiAgICAgICAgICA8L3NwYW4+CiAgICAgICAgICB7I2lmIG1ldGFkYXRhSWQgPT09IGVudHJ5LmlkfQogICAgICAgICAgICA8ZGl2IGNsYXNzPSJlZGl0LWlucHV0cyBtZXRhZGF0YS1lZGl0b3IiPgogICAgICAgICAgICAgIDxpbnB1dCBhcmlhLWxhYmVsPSJDb3JyZWN0ZWQgdGl0bGUiIGJpbmQ6dmFsdWU9e2VkaXRUaXRsZX0gbWF4bGVuZ3RoPSI1MDAiIC8+CiAgICAgICAgICAgICAgPHNlbGVjdCBhcmlhLWxhYmVsPSJDb3JyZWN0ZWQgbWVkaWEgdHlwZSIgYmluZDp2YWx1ZT17ZWRpdEtpbmR9PgogICAgICAgICAgICAgICAgeyNlYWNoIG1lZGlhS2luZHMgYXMga2luZCAoa2luZCl9CiAgICAgICAgICAgICAgICAgIDxvcHRpb24gdmFsdWU9e2tpbmR9PntraW5kTGFiZWwoa2luZCl9PC9vcHRpb24+CiAgICAgICAgICAgICAgICB7L2VhY2h9CiAgICAgICAgICAgICAgPC9zZWxlY3Q+CiAgICAgICAgICAgICAgPGJ1dHRvbiBjbGFzcz0icHJpbWFyeSIgb25jbGljaz17KCkgPT4gc2F2ZU1ldGFkYXRhKGVudHJ5LmlkKX0+U2F2ZSBsb2NhbGx5PC9idXR0b24+CiAgICAgICAgICAgICAgPGJ1dHRvbiBjbGFzcz0iZ2hvc3QiIG9uY2xpY2s9eygpID0+IChtZXRhZGF0YUlkID0gbnVsbCl9PkNhbmNlbDwvYnV0dG9uPgogICAgICAgICAgICA8L2Rpdj4KICAgICAgICAgIHs6ZWxzZSBpZiBlZGl0aW5nSWQgPT09IGVudHJ5LmlkfQogICAgICAgICAgICA8c3BhbiBjbGFzcz0iZWRpdC1pbnB1dHMiPgogICAgICAgICAgICAgIHsjaWYgZW50cnkuc3RhdGUua2luZCA9PT0gJ21hbmdhJyB8fCBlbnRyeS5zdGF0ZS5raW5kID09PSAnbm92ZWwnfQogICAgICAgICAgICAgICAgPGxhYmVsIGNsYXNzPSJlZGl0LWZpZWxkIj4KICAgICAgICAgICAgICAgICAgQ2g6CiAgICAgICAgICAgICAgICAgIDxpbnB1dAogICAgICAgICAgICAgICAgICAgIHR5cGU9Im51bWJlciIKICAgICAgICAgICAgICAgICAgICBzdGVwPSJhbnkiCiAgICAgICAgICAgICAgICAgICAgYmluZDp2YWx1ZT17ZWRpdENoYXB0ZXJ9CiAgICAgICAgICAgICAgICAgICAgYXJpYS1sYWJlbD0iRWRpdCBjaGFwdGVyIgogICAgICAgICAgICAgICAgICAvPgogICAgICAgICAgICAgICAgPC9sYWJlbD4KICAgICAgICAgICAgICB7OmVsc2V9CiAgICAgICAgICAgICAgICA8bGFiZWwgY2xhc3M9ImVkaXQtZmllbGQiPgogICAgICAgICAgICAgICAgICBTOgogICAgICAgICAgICAgICAgICA8aW5wdXQgdHlwZT0ibnVtYmVyIiBtaW49IjAiIGJpbmQ6dmFsdWU9e2VkaXRTZWFzb259IGFyaWEtbGFiZWw9IkVkaXQgc2Vhc29uIiAvPgogICAgICAgICAgICAgICAgPC9sYWJlbD4KICAgICAgICAgICAgICAgIDxsYWJlbCBjbGFzcz0iZWRpdC1maWVsZCI+CiAgICAgICAgICAgICAgICAgIEVwOgogICAgICAgICAgICAgICAgICA8aW5wdXQgdHlwZT0ibnVtYmVyIiBtaW49IjAiIGJpbmQ6dmFsdWU9e2VkaXRFcGlzb2RlfSBhcmlhLWxhYmVsPSJFZGl0IGVwaXNvZGUiIC8+CiAgICAgICAgICAgICAgICA8L2xhYmVsPgogICAgICAgICAgICAgIHsvaWZ9CiAgICAgICAgICAgICAgPGJ1dHRvbiBjbGFzcz0icHJpbWFyeSBzYXZlLWJ0biIgb25jbGljaz17KCkgPT4gc2F2ZUVkaXQoZW50cnkuaWQpfT5TYXZlPC9idXR0b24+CiAgICAgICAgICAgICAgPGJ1dHRvbiBjbGFzcz0iZ2hvc3QgY2FuY2VsLWJ0biIgb25jbGljaz17Y2FuY2VsRWRpdH0+Q2FuY2VsPC9idXR0b24+CiAgICAgICAgICAgIDwvc3Bhbj4KICAgICAgICAgIHs6ZWxzZX0KICAgICAgICAgICAgPHNwYW4gY2xhc3M9ImJhZGdlIHtzdGF0dXNDbGFzcyhlbnRyeSl9Ij57c3RhdHVzVGV4dChlbnRyeSl9PC9zcGFuPgogICAgICAgICAgICB7I2lmIGVudHJ5LmNvcnJlY3RlZH0KICAgICAgICAgICAgICA8c3BhbiBjbGFzcz0ibXV0ZWQiPkVkaXRlZDwvc3Bhbj4KICAgICAgICAgICAgey9pZn0KICAgICAgICAgICAgeyNpZiBlbnRyeS5zdGF0dXMgPT09ICdmYWlsZWQnICYmICFpc0NhbmNlbGxlZEV2ZW50KGVudHJ5KX0KICAgICAgICAgICAgICA8YnV0dG9uCiAgICAgICAgICAgICAgICBjbGFzcz0iZ2hvc3QgcmV0cnktYnRuIgogICAgICAgICAgICAgICAgYXJpYS1sYWJlbD0iUmV0cnkgZGVsaXZlcnkgZm9yIHtlbnRyeS5zdGF0ZS5yYXdUaXRsZX0iCiAgICAgICAgICAgICAgICBvbmNsaWNrPXsoKSA9PiByZXRyeU9uZShlbnRyeS5pZCl9CiAgICAgICAgICAgICAgPgogICAgICAgICAgICAgICAgUmV0cnkKICAgICAgICAgICAgICA8L2J1dHRvbj4KICAgICAgICAgICAgey9pZn0KICAgICAgICAgICAgeyNpZiBjYW5FZGl0TG9jYWxNZXRhZGF0YShlbnRyeSl9CiAgICAgICAgICAgICAgPGJ1dHRvbiBjbGFzcz0iZ2hvc3QiIG9uY2xpY2s9eygpID0+IHN0YXJ0TWV0YWRhdGFFZGl0KGVudHJ5KX0+RWRpdCB0aXRsZS90eXBlPC9idXR0b24KICAgICAgICAgICAgICA+CiAgICAgICAgICAgIHsvaWZ9CiAgICAgICAgICAgIHsjaWYgIWVudHJ5LnN0YXJ0ZWRPbmx5fQogICAgICAgICAgICAgIDxidXR0b24KICAgICAgICAgICAgICAgIGNsYXNzPSJnaG9zdCBlZGl0LWJ0biIKICAgICAgICAgICAgICAgIGFyaWEtbGFiZWw9IkVkaXQgcG9zaXRpb24gZm9yIHtlbnRyeS5zdGF0ZS5yYXdUaXRsZX0iCiAgICAgICAgICAgICAgICBvbmNsaWNrPXsoKSA9PiBzdGFydEVkaXQoZW50cnkpfQogICAgICAgICAgICAgID4KICAgICAgICAgICAgICAgIEVkaXQKICAgICAgICAgICAgICA8L2J1dHRvbj4KICAgICAgICAgICAgey9pZn0KICAgICAgICAgICAgPGJ1dHRvbgogICAgICAgICAgICAgIGNsYXNzPSJnaG9zdCBpY29uLWJ0biIKICAgICAgICAgICAgICBhcmlhLWxhYmVsPSJEZWxldGUge2VudHJ5LnN0YXRlLnJhd1RpdGxlfSIKICAgICAgICAgICAgICBvbmNsaWNrPXsoKSA9PiByZW1vdmVPbmUoZW50cnkuaWQpfQogICAgICAgICAgICA+CiAgICAgICAgICAgICAgPHN2ZyB2aWV3Qm94PSIwIDAgMTQgMTQiIGFyaWEtaGlkZGVuPSJ0cnVlIj4KICAgICAgICAgICAgICAgIDxwYXRoCiAgICAgICAgICAgICAgICAgIGQ9Ik0yIDNoMTBNNSAzVjJhMSAxIDAgMCAxIDEtMWgyYTEgMSAwIDAgMSAxIDF2MW0yIDB2OWExIDEgMCAwIDEtMSAxSDRhMSAxIDAgMCAxLTEtMVYzbTIgMnY1bTMtNXY1IgogICAgICAgICAgICAgICAgICBzdHJva2U9ImN1cnJlbnRDb2xvciIKICAgICAgICAgICAgICAgICAgc3Ryb2tlLXdpZHRoPSIxLjQiCiAgICAgICAgICAgICAgICAgIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIKICAgICAgICAgICAgICAgICAgZmlsbD0ibm9uZSIKICAgICAgICAgICAgICAgIC8+CiAgICAgICAgICAgICAgPC9zdmc+CiAgICAgICAgICAgIDwvYnV0dG9uPgogICAgICAgICAgey9pZn0KICAgICAgICA8L2xpPgogICAgICB7L2VhY2h9CiAgICA8L3VsPgoKICAgIHsjaWYgaW5kZXhlZCA/IHBhZ2UgPiAwIHx8IG1vcmUgOiBwYWdlQ291bnQgPiAxfQogICAgICA8bmF2IGNsYXNzPSJwYWdlciI+CiAgICAgICAgPGJ1dHRvbiBkaXNhYmxlZD17cGFnZSA9PT0gMH0gb25jbGljaz17cHJldlBhZ2V9PlByZXY8L2J1dHRvbj4KICAgICAgICA8c3BhbiBjbGFzcz0ibXV0ZWQiPnBhZ2Uge3BhZ2UgKyAxfXtpbmRleGVkID8gJycgOiBgIG9mICR7cGFnZUNvdW50fWB9PC9zcGFuPgogICAgICAgIDxidXR0b24gZGlzYWJsZWQ9e2luZGV4ZWQgPyAhbW9yZSA6IHBhZ2UgPj0gcGFnZUNvdW50IC0gMX0gb25jbGljaz17bmV4dFBhZ2V9Pk5leHQ8L2J1dHRvbj4KICAgICAgPC9uYXY+CiAgICB7L2lmfQoKICAgIDxkaXYgY2xhc3M9ImRhbmdlci16b25lIj4KICAgICAgeyNpZiBjb25maXJtaW5nQ2xlYXJ9CiAgICAgICAgPHNwYW4gY2xhc3M9Im11dGVkIgogICAgICAgICAgPkRlbGV0ZSBhbGwge2luZGV4ZWQgPyB0b3RhbCA6IGFsbC5sZW5ndGh9IGxvY2FsIGVudHJpZXM/IFRoaXMgY2Fubm90IGJlIHVuZG9uZS48L3NwYW4KICAgICAgICA+CiAgICAgICAgPGJ1dHRvbiBjbGFzcz0iZGFuZ2VyIiBvbmNsaWNrPXtyZW1vdmVBbGx9PlllcywgZGVsZXRlIGFsbDwvYnV0dG9uPgogICAgICAgIDxidXR0b24gY2xhc3M9Imdob3N0IiBvbmNsaWNrPXsoKSA9PiAoY29uZmlybWluZ0NsZWFyID0gZmFsc2UpfT5DYW5jZWw8L2J1dHRvbj4KICAgICAgezplbHNlfQogICAgICAgIDxidXR0b24gY2xhc3M9ImRhbmdlciIgb25jbGljaz17KCkgPT4gKGNvbmZpcm1pbmdDbGVhciA9IHRydWUpfT5EZWxldGUgYWxs4oCmPC9idXR0b24+CiAgICAgIHsvaWZ9CiAgICA8L2Rpdj4KICB7L2lmfQo8L3NlY3Rpb24+Cgo8TmV0ZmxpeEltcG9ydCAvPgo8WW91VHViZUltcG9ydCAvPgo8UHJpbWVWaWRlb0ltcG9ydCAvPgoKPHN0eWxlPgouY29udGludWUgewogIG1hcmdpbi1ib3R0b206IDFyZW07Cn0KLmNvbnRpbnVlLWdyaWQgewogIGRpc3BsYXk6IGdyaWQ7CiAgZ3JpZC10ZW1wbGF0ZS1jb2x1bW5zOiByZXBlYXQoYXV0by1maXQsIG1pbm1heCgxODBweCwgMWZyKSk7CiAgZ2FwOiAwLjVyZW07Cn0KLmNvbnRpbnVlLWl0ZW0gewogIGRpc3BsYXk6IGZsZXg7CiAgZmxleC1kaXJlY3Rpb246IGNvbHVtbjsKICBnYXA6IDAuMjVyZW07CiAgcGFkZGluZzogMC43NXJlbTsKICBib3JkZXI6IDFweCBzb2xpZCB2YXIoLS1ib3JkZXIpOwogIGJvcmRlci1yYWRpdXM6IDhweDsKICBvdmVyZmxvdy13cmFwOiBhbnl3aGVyZTsKfQoKcCB7CiAgbWFyZ2luOiAwLjRyZW0gMDsKfQoKLmZpbHRlcnMgewogIGRpc3BsYXk6IGZsZXg7CiAgZmxleC13cmFwOiB3cmFwOwogIGdhcDogMC41cmVtOwogIGFsaWduLWl0ZW1zOiBjZW50ZXI7CiAgbWFyZ2luOiAwLjJyZW0gMCAwLjVyZW07Cn0KCi5maWx0ZXJzIGlucHV0W3R5cGU9J3NlYXJjaCddIHsKICBmbGV4OiAxOwogIG1pbi13aWR0aDogMTQwcHg7Cn0KCi5kYXRlLWZpbHRlciB7CiAgZGlzcGxheTogZmxleDsKICBhbGlnbi1pdGVtczogY2VudGVyOwogIGdhcDogMC4zcmVtOwogIGZvbnQtc2l6ZTogMC44NXJlbTsKICBjb2xvcjogdmFyKC0tbXV0ZWQpOwp9CgouZGF0ZS1maWx0ZXIgaW5wdXQgewogIGZvbnQtc2l6ZTogMC44cmVtOwogIHBhZGRpbmc6IDAuMnJlbSAwLjRyZW07Cn0KCnVsIHsKICBsaXN0LXN0eWxlOiBub25lOwogIHBhZGRpbmc6IDA7CiAgbWFyZ2luOiAwOwogIGRpc3BsYXk6IGZsZXg7CiAgZmxleC1kaXJlY3Rpb246IGNvbHVtbjsKfQoKbGkgewogIGRpc3BsYXk6IGZsZXg7CiAgYWxpZ24taXRlbXM6IGNlbnRlcjsKICBnYXA6IDAuNXJlbTsKICBmbGV4LXdyYXA6IHdyYXA7CiAgcGFkZGluZzogMC4zNXJlbSAwOwogIGJvcmRlci10b3A6IDFweCBzb2xpZCB2YXIoLS1ib3JkZXIpOwp9CgoubWV0YWRhdGEtZWRpdG9yIHsKICBmbGV4LWJhc2lzOiAxMDAlOwogIGZsZXgtd3JhcDogd3JhcDsKfQoKLm1ldGFkYXRhLWVkaXRvciBpbnB1dCB7CiAgbWluLXdpZHRoOiAwOwogIGZsZXg6IDE7Cn0KCi5tYWluIHsKICBkaXNwbGF5OiBmbGV4OwogIGZsZXgtZGlyZWN0aW9uOiBjb2x1bW47CiAgbWluLXdpZHRoOiAwOwogIGZsZXg6IDE7Cn0KCi5oeS10aHVtYiB7CiAgZmxleDogbm9uZTsKICB3aWR0aDogMzZweDsKICBoZWlnaHQ6IDM2cHg7CiAgYm9yZGVyLXJhZGl1czogOHB4OwogIGJvcmRlcjogMXB4IHNvbGlkIHJnYmEoMjU1LCAyNTUsIDI1NSwgMC4xKTsKICBib3gtc2hhZG93OiBpbnNldCAwIDFweCAwIHJnYmEoMjU1LCAyNTUsIDI1NSwgMC4xMik7Cn0KCi50aXRsZSB7CiAgb3ZlcmZsb3c6IGhpZGRlbjsKICB0ZXh0LW92ZXJmbG93OiBlbGxpcHNpczsKICB3aGl0ZS1zcGFjZTogbm93cmFwOwp9CgouYmFkZ2Uudm9pZCB7CiAgY29sb3I6IHZhcigtLW11dGVkKTsKICBiYWNrZ3JvdW5kOiB2YXIoLS1zdXJmYWNlLTIpOwp9CgouaW5saW5lIHsKICBkaXNwbGF5OiBibG9jazsKICBtYXgtd2lkdGg6IDM2cmVtOwogIG92ZXJmbG93OiBoaWRkZW47CiAgdGV4dC1vdmVyZmxvdzogZWxsaXBzaXM7CiAgd2hpdGUtc3BhY2U6IG5vd3JhcDsKfQoKLmVycm9yIHsKICBjb2xvcjogdmFyKC0tZGFuZ2VyKTsKfQoKLmljb24tYnRuIHsKICBkaXNwbGF5OiBpbmxpbmUtZmxleDsKICBhbGlnbi1pdGVtczogY2VudGVyOwogIGp1c3RpZnktY29udGVudDogY2VudGVyOwogIHdpZHRoOiAyNnB4OwogIGhlaWdodDogMjZweDsKICBwYWRkaW5nOiAwOwp9CgouaWNvbi1idG4gc3ZnIHsKICB3aWR0aDogMTRweDsKICBoZWlnaHQ6IDE0cHg7CiAgZGlzcGxheTogYmxvY2s7Cn0KCi5yZXRyeS1idG4sCi5lZGl0LWJ0biB7CiAgZm9udC1zaXplOiAwLjhyZW07CiAgcGFkZGluZzogMC4ycmVtIDAuNXJlbTsKICBjb2xvcjogdmFyKC0tYWNjZW50KTsKfQoKLmVkaXQtaW5wdXRzIHsKICBkaXNwbGF5OiBmbGV4OwogIGFsaWduLWl0ZW1zOiBjZW50ZXI7CiAgZ2FwOiAwLjM1cmVtOwp9CgouZWRpdC1maWVsZCB7CiAgZGlzcGxheTogZmxleDsKICBhbGlnbi1pdGVtczogY2VudGVyOwogIGdhcDogMC4ycmVtOwogIGZvbnQtc2l6ZTogMC44cmVtOwogIGNvbG9yOiB2YXIoLS1tdXRlZCk7Cn0KCi5lZGl0LWZpZWxkIGlucHV0IHsKICB3aWR0aDogNDVweDsKICBmb250LXNpemU6IDAuOHJlbTsKICBwYWRkaW5nOiAwLjE1cmVtIDAuM3JlbTsKfQoKLnNhdmUtYnRuLAouY2FuY2VsLWJ0biB7CiAgZm9udC1zaXplOiAwLjc1cmVtOwogIHBhZGRpbmc6IDAuMTVyZW0gMC40cmVtOwp9CgoucGFnZXIgewogIGRpc3BsYXk6IGZsZXg7CiAgYWxpZ24taXRlbXM6IGNlbnRlcjsKICBnYXA6IDAuNzVyZW07CiAgbWFyZ2luLXRvcDogMC43NXJlbTsKfQoKLmRhbmdlci16b25lIHsKICBkaXNwbGF5OiBmbGV4OwogIGFsaWduLWl0ZW1zOiBjZW50ZXI7CiAgZ2FwOiAwLjZyZW07CiAgZmxleC13cmFwOiB3cmFwOwogIG1hcmdpbi10b3A6IDFyZW07CiAgcGFkZGluZy10b3A6IDAuNzVyZW07CiAgYm9yZGVyLXRvcDogMXB4IHNvbGlkIHZhcigtLWJvcmRlcik7Cn0KPC9zdHlsZT4K
+<script lang="ts">
+import { browser } from 'wxt/browser';
+import NetflixImport from './NetflixImport.svelte';
+import PrimeVideoImport from './PrimeVideoImport.svelte';
+import YouTubeImport from './YouTubeImport.svelte';
+import { onMount } from 'svelte';
+import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
+import { get, onLocalChange } from '../../core/storage';
+import {
+  matchesHistory,
+  type HistoryFilters,
+  type HistoryStatus,
+} from '../../core/history-filters';
+import {
+  canEditLocalMetadata,
+  clearHistory,
+  continueItems,
+  correctHistoryEntry,
+  correctLocalMetadata,
+  deleteHistoryEntry,
+  newestFirst,
+} from '../../core/history';
+import { hasUncertainDelivery, isCancelledEvent, retryEvent } from '../../core/queue';
+import { connectorLabel } from '../../ui/connector-groups';
+import { thumbGradient } from '../../ui/cover-tint';
+import {
+  deliveryHelp,
+  eventDisplayTitle,
+  formatDuration,
+  resumeSource,
+  formatRelativeTime,
+  kindLabel,
+  mediaLabel,
+  localRecordStatus,
+} from '../../ui/format';
+import type { MediaKind, ScrobbleEvent } from '../../types';
+
+const PAGE_SIZE = 50;
+
+let all = $state<ScrobbleEvent[]>([]);
+let unfinished = $state<ScrobbleEvent[]>([]);
+let showContinue = $state(false);
+const indexed = usesLedger();
+let total = $state(0);
+let more = $state(false);
+let cursors: Array<[number, string] | undefined> = [undefined];
+let query = $state('');
+let sinceDate = $state('');
+let untilDate = $state('');
+let kindFilter = $state<MediaKind | ''>('');
+let sourceFilter = $state('');
+let statusFilter = $state<HistoryStatus | ''>('');
+let page = $state(0);
+let confirmingClear = $state(false);
+let actionError = $state<string | null>(null);
+let loadError = $state<string | null>(null);
+let refreshVersion = 0;
+let disposed = false;
+
+let editingId = $state<string | null>(null);
+let editSeason = $state<number | undefined>();
+let editEpisode = $state<number | undefined>();
+let editChapter = $state<number | undefined>();
+let metadataId = $state<string | null>(null);
+let editTitle = $state('');
+let editKind = $state<MediaKind>('movie');
+const mediaKinds: MediaKind[] = ['movie', 'show', 'anime', 'manga', 'novel'];
+
+function startEdit(entry: ScrobbleEvent) {
+  metadataId = null;
+  editingId = entry.id;
+  editSeason = entry.state.season;
+  editEpisode = entry.state.episode;
+  editChapter = entry.state.chapter;
+}
+
+function startMetadataEdit(entry: ScrobbleEvent) {
+  editingId = null;
+  metadataId = entry.id;
+  editTitle = eventDisplayTitle(entry);
+  editKind = entry.state.kind;
+}
+
+async function saveMetadata(id: string) {
+  actionError = null;
+  try {
+    if (!(await correctLocalMetadata(id, { title: editTitle, kind: editKind }))) {
+      actionError = 'Only local, completed records can change title or media type.';
+      return;
+    }
+    metadataId = null;
+    await refresh();
+  } catch {
+    actionError = 'Unable to save metadata.';
+  }
+}
+
+function cancelEdit() {
+  editingId = null;
+}
+
+async function saveEdit(id: string) {
+  actionError = null;
+  try {
+    const corrected = await correctHistoryEntry(id, {
+      season:
+        editSeason !== undefined && !Number.isNaN(Number(editSeason))
+          ? Number(editSeason)
+          : undefined,
+      episode:
+        editEpisode !== undefined && !Number.isNaN(Number(editEpisode))
+          ? Number(editEpisode)
+          : undefined,
+      chapter:
+        editChapter !== undefined && !Number.isNaN(Number(editChapter))
+          ? Number(editChapter)
+          : undefined,
+    });
+    if (!corrected) {
+      actionError = 'This occurrence is no longer editable. Refresh and try again.';
+      return;
+    }
+    editingId = null;
+    await refresh();
+  } catch {
+    actionError = 'Unable to save the correction.';
+  }
+}
+
+const filters = $derived<HistoryFilters>({
+  query,
+  since: sinceDate ? new Date(sinceDate + 'T00:00:00').getTime() : undefined,
+  until: untilDate ? new Date(untilDate + 'T23:59:59.999').getTime() : undefined,
+  kind: kindFilter,
+  source: sourceFilter,
+  status: statusFilter,
+});
+
+// Newest first: the thing you just watched is the thing you are looking for.
+const filtered = $derived(
+  indexed ? all : newestFirst(all.filter((row) => matchesHistory(row, filters))),
+);
+const pageCount = $derived(
+  indexed
+    ? Math.max(1, Math.ceil(total / PAGE_SIZE))
+    : Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)),
+);
+// Only the visible slice is rendered, so a few thousand entries never stall the DOM.
+const shown = $derived(indexed ? all : filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE));
+
+async function refresh() {
+  const version = ++refreshVersion;
+  try {
+    if (indexed) {
+      const ledger = await applicationLedger();
+      const [rows, count, recent] = await Promise.all([
+        ledger.historyPage(PAGE_SIZE + 1, cursors[page], filters),
+        ledger.historyCount(),
+        ledger.historyPage(200),
+      ]);
+      if (disposed || version !== refreshVersion) return;
+      loadError = null;
+      all = rows.slice(0, PAGE_SIZE);
+      unfinished = continueItems(recent);
+      total = count;
+      more = rows.length > PAGE_SIZE;
+      if (!all.length && page > 0) {
+        page = 0;
+        cursors = [undefined];
+        await refresh();
+      }
+      return;
+    }
+    const rows = (await get('history')) ?? [];
+    if (disposed || version !== refreshVersion) return;
+    loadError = null;
+    all = rows;
+    unfinished = continueItems(rows);
+    page = Math.min(page, pageCount - 1);
+  } catch {
+    if (!disposed && version === refreshVersion) loadError = 'Unable to load history.';
+  }
+}
+
+async function retryOne(id: string) {
+  const event = all.find((entry) => entry.id === id);
+  const uncertain = event && hasUncertainDelivery(event);
+  if (indexed && uncertain) {
+    actionError = 'Use Accounts → Uncertain delivery triage to select the exact receipt.';
+    return;
+  }
+  if (
+    uncertain &&
+    !window.confirm(
+      'Delivery may already have succeeded. Retrying can duplicate it. Check the destination first. Retry anyway?',
+    )
+  )
+    return;
+  if (!(await retryEvent(id, { acknowledgeUncertain: uncertain === true }))) return;
+  // A manual retry should deliver now, not on the next alarm.
+  await browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => {});
+  await refresh();
+}
+
+async function removeOne(id: string) {
+  actionError = null;
+  try {
+    await deleteHistoryEntry(id);
+    await refresh();
+  } catch {
+    actionError = 'Unable to delete this occurrence.';
+  }
+}
+
+async function removeAll() {
+  actionError = null;
+  try {
+    await clearHistory();
+    confirmingClear = false;
+    page = 0;
+    await refresh();
+  } catch {
+    actionError = 'Unable to clear history.';
+  }
+}
+
+function statusClass(entry: ScrobbleEvent): string {
+  if (entry.status === 'sent') return 'ok';
+  if (entry.status === 'failed') return isCancelledEvent(entry) ? 'void' : 'danger';
+  if (entry.status === 'queued' || entry.status === 'needs-confirmation') return 'warn';
+  return '';
+}
+
+function statusText(entry: ScrobbleEvent): string {
+  if (entry.status === 'failed' && isCancelledEvent(entry)) return 'Void';
+  if (hasUncertainDelivery(entry)) return 'Uncertain';
+  return localRecordStatus(entry);
+}
+
+function hasFilters(): boolean {
+  return Boolean(
+    query.trim() || sinceDate || untilDate || kindFilter || sourceFilter.trim() || statusFilter,
+  );
+}
+
+function resetPage() {
+  page = 0;
+  cursors = [undefined];
+  if (indexed) void refresh();
+}
+function nextPage() {
+  if (indexed) {
+    const last = all.at(-1);
+    if (!last || !more) return;
+    cursors[page + 1] = [last.createdAt, last.id];
+    page++;
+    void refresh();
+  } else page++;
+}
+function prevPage() {
+  if (page === 0) return;
+  page--;
+  if (indexed) void refresh();
+}
+function clearFilters() {
+  query = '';
+  sinceDate = '';
+  untilDate = '';
+  kindFilter = '';
+  sourceFilter = '';
+  statusFilter = '';
+  resetPage();
+}
+
+onMount(() => {
+  void refresh();
+  // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
+  const unsubscribe = onLocalChange(
+    () => void refresh(),
+    (key) => key === 'history',
+  );
+  return () => {
+    disposed = true;
+    refreshVersion++;
+    unsubscribe();
+  };
+});
+</script>
+
+<section class="card">
+  <div class="split">
+    <h2>History</h2>
+    <span class="muted">
+      {indexed
+        ? `${shown.length} on page · ${total} total`
+        : `${filtered.length}${hasFilters() ? ` of ${all.length}` : ''} entries`}
+    </span>
+  </div>
+
+  {#if actionError || loadError}
+    <p class="alert" role="alert">{actionError ?? loadError}</p>
+  {/if}
+  <p class="alert">
+    Deleting stops queued delivery, but cannot undo a request already sent or in progress. Edits to
+    delivered records change local history only.
+  </p>
+
+  {#if unfinished.length}
+    <details bind:open={showContinue} class="continue">
+      <summary>Continue watching and reading ({unfinished.length})</summary>
+      <p class="muted">
+        Recent unfinished items. YouTube, Vimeo and Twitch VOD links include a saved timestamp;
+        other sources reopen the page.
+      </p>
+      <div class="continue-grid">
+        {#each unfinished as row (row.id)}
+          {#if resumeSource(row)}
+            <a
+              href={resumeSource(row)}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="continue-item"
+            >
+              <strong>{eventDisplayTitle(row)}</strong>
+              <span class="muted">
+                {mediaLabel(row.state) || kindLabel(row.state.kind)} ·
+                {connectorLabel(row.state.connectorId, row.state.url)}
+              </span>
+              <span class="muted">
+                {row.state.live
+                  ? 'Live'
+                  : row.state.position !== undefined
+                    ? formatDuration(row.state.position)
+                    : Math.round(row.state.progress * 100) + '%'}
+              </span>
+            </a>
+          {/if}
+        {/each}
+      </div>
+      <p class="muted">Up to 12 items from the latest 200 history records.</p>
+    </details>
+  {/if}
+
+  <div class="filters">
+    <input
+      type="search"
+      placeholder="Filter by title…"
+      aria-label="Filter history by title"
+      bind:value={query}
+      oninput={resetPage}
+    />
+    <label class="date-filter">
+      From
+      <input
+        type="date"
+        aria-label="Filter history from date"
+        bind:value={sinceDate}
+        oninput={resetPage}
+      />
+    </label>
+    <label class="date-filter">
+      To
+      <input
+        type="date"
+        aria-label="Filter history to date"
+        bind:value={untilDate}
+        oninput={resetPage}
+      />
+    </label>
+  </div>
+
+  <div class="filters">
+    <label class="date-filter">
+      Media type
+      <select aria-label="Media type" bind:value={kindFilter} onchange={resetPage}>
+        <option value="">All types</option>
+        {#each mediaKinds as kind (kind)}
+          <option value={kind}>{kindLabel(kind)}</option>
+        {/each}
+      </select>
+    </label>
+    <label class="date-filter">
+      Status
+      <select aria-label="Status" bind:value={statusFilter} onchange={resetPage}>
+        <option value="">All statuses</option>
+        <option value="started">Started</option>
+        <option value="completed">Completed locally</option>
+        <option value="review">Needs review</option>
+        <option value="queued">Queued</option>
+        <option value="sent">Sent</option>
+        <option value="failed">Failed</option>
+        <option value="void">Cancelled</option>
+      </select>
+    </label>
+    <input
+      type="search"
+      placeholder="Source hostname or connector…"
+      aria-label="Filter history by source"
+      bind:value={sourceFilter}
+      oninput={resetPage}
+    />
+    {#if hasFilters() && filtered.length}
+      <button class="ghost" onclick={clearFilters}>Clear filters</button>
+    {/if}
+  </div>
+
+  {#if filtered.length === 0}
+    <p class="empty">{hasFilters() ? 'Nothing matches that filter.' : 'No scrobbles yet.'}</p>
+    {#if hasFilters()}
+      <button class="ghost" onclick={clearFilters}>Clear filters</button>
+    {/if}
+  {:else}
+    <ul>
+      {#each shown as entry (entry.id)}
+        <li>
+          <span
+            class="hy-thumb"
+            style="background: {thumbGradient(entry.state.kind, entry.state.rawTitle)};"
+            aria-hidden="true"
+          ></span>
+          <span class="main">
+            <span class="title" title={entry.state.rawTitle}>{eventDisplayTitle(entry)}</span>
+            <span class="muted">
+              {#if entry.state.creator}{entry.state.creator} ·{/if}
+              {#if mediaLabel(entry.state)}{mediaLabel(entry.state)} ·
+              {/if}
+              {connectorLabel(entry.state.connectorId, entry.state.url)} ·
+              {formatRelativeTime(entry.createdAt)}
+            </span>
+            {#if entry.startedOnly && !isCancelledEvent(entry)}
+              <span class="muted">
+                Last position: {entry.state.position !== undefined
+                  ? formatDuration(entry.state.position)
+                  : Math.round(entry.state.progress * 100) + '%'}
+              </span>
+              {#if resumeSource(entry)}
+                <a href={resumeSource(entry)} target="_blank" rel="noopener noreferrer">
+                  Resume / open source
+                </a>
+              {/if}
+            {/if}
+            {#if entry.lastError && !isCancelledEvent(entry)}
+              <span class="muted error inline" title={entry.lastError}>
+                {deliveryHelp(entry.lastError)}
+              </span>
+            {/if}
+          </span>
+          {#if metadataId === entry.id}
+            <div class="edit-inputs metadata-editor">
+              <input aria-label="Corrected title" bind:value={editTitle} maxlength="500" />
+              <select aria-label="Corrected media type" bind:value={editKind}>
+                {#each mediaKinds as kind (kind)}
+                  <option value={kind}>{kindLabel(kind)}</option>
+                {/each}
+              </select>
+              <button class="primary" onclick={() => saveMetadata(entry.id)}>Save locally</button>
+              <button class="ghost" onclick={() => (metadataId = null)}>Cancel</button>
+            </div>
+          {:else if editingId === entry.id}
+            <span class="edit-inputs">
+              {#if entry.state.kind === 'manga' || entry.state.kind === 'novel'}
+                <label class="edit-field">
+                  Ch:
+                  <input
+                    type="number"
+                    step="any"
+                    bind:value={editChapter}
+                    aria-label="Edit chapter"
+                  />
+                </label>
+              {:else}
+                <label class="edit-field">
+                  S:
+                  <input type="number" min="0" bind:value={editSeason} aria-label="Edit season" />
+                </label>
+                <label class="edit-field">
+                  Ep:
+                  <input type="number" min="0" bind:value={editEpisode} aria-label="Edit episode" />
+                </label>
+              {/if}
+              <button class="primary save-btn" onclick={() => saveEdit(entry.id)}>Save</button>
+              <button class="ghost cancel-btn" onclick={cancelEdit}>Cancel</button>
+            </span>
+          {:else}
+            <span class="badge {statusClass(entry)}">{statusText(entry)}</span>
+            {#if entry.corrected}
+              <span class="muted">Edited</span>
+            {/if}
+            {#if entry.status === 'failed' && !isCancelledEvent(entry)}
+              <button
+                class="ghost retry-btn"
+                aria-label="Retry delivery for {entry.state.rawTitle}"
+                onclick={() => retryOne(entry.id)}
+              >
+                Retry
+              </button>
+            {/if}
+            {#if canEditLocalMetadata(entry)}
+              <button class="ghost" onclick={() => startMetadataEdit(entry)}>Edit title/type</button
+              >
+            {/if}
+            {#if !entry.startedOnly}
+              <button
+                class="ghost edit-btn"
+                aria-label="Edit position for {entry.state.rawTitle}"
+                onclick={() => startEdit(entry)}
+              >
+                Edit
+              </button>
+            {/if}
+            <button
+              class="ghost icon-btn"
+              aria-label="Delete {entry.state.rawTitle}"
+              onclick={() => removeOne(entry.id)}
+            >
+              <svg viewBox="0 0 14 14" aria-hidden="true">
+                <path
+                  d="M2 3h10M5 3V2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1m2 0v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3m2 2v5m3-5v5"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                  stroke-linecap="round"
+                  fill="none"
+                />
+              </svg>
+            </button>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+
+    {#if indexed ? page > 0 || more : pageCount > 1}
+      <nav class="pager">
+        <button disabled={page === 0} onclick={prevPage}>Prev</button>
+        <span class="muted">page {page + 1}{indexed ? '' : ` of ${pageCount}`}</span>
+        <button disabled={indexed ? !more : page >= pageCount - 1} onclick={nextPage}>Next</button>
+      </nav>
+    {/if}
+
+    <div class="danger-zone">
+      {#if confirmingClear}
+        <span class="muted"
+          >Delete all {indexed ? total : all.length} local entries? This cannot be undone.</span
+        >
+        <button class="danger" onclick={removeAll}>Yes, delete all</button>
+        <button class="ghost" onclick={() => (confirmingClear = false)}>Cancel</button>
+      {:else}
+        <button class="danger" onclick={() => (confirmingClear = true)}>Delete all…</button>
+      {/if}
+    </div>
+  {/if}
+</section>
+
+<NetflixImport />
+<YouTubeImport />
+<PrimeVideoImport />
+
+<style>
+.continue {
+  margin-bottom: 1rem;
+}
+.continue-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.5rem;
+}
+.continue-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+p {
+  margin: 0.4rem 0;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.2rem 0 0.5rem;
+}
+
+.filters input[type='search'] {
+  flex: 1;
+  min-width: 140px;
+}
+
+.date-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.date-filter input {
+  font-size: 0.8rem;
+  padding: 0.2rem 0.4rem;
+}
+
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.metadata-editor {
+  flex-basis: 100%;
+  flex-wrap: wrap;
+}
+
+.metadata-editor input {
+  min-width: 0;
+  flex: 1;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.hy-thumb {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge.void {
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
+.inline {
+  display: block;
+  max-width: 36rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.error {
+  color: var(--danger);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+
+.icon-btn svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.retry-btn,
+.edit-btn {
+  font-size: 0.8rem;
+  padding: 0.2rem 0.5rem;
+  color: var(--accent);
+}
+
+.edit-inputs {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.edit-field {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.edit-field input {
+  width: 45px;
+  font-size: 0.8rem;
+  padding: 0.15rem 0.3rem;
+}
+
+.save-btn,
+.cancel-btn {
+  font-size: 0.75rem;
+  padding: 0.15rem 0.4rem;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.danger-zone {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+</style>
