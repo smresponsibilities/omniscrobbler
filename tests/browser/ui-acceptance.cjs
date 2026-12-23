@@ -2041,6 +2041,53 @@ async function runUi(app, verifyServedBuild) {
         });
         await panel.getByText('Resume 40s · Finished (explicit)', { exact: true }).waitFor();
         await panel.getByText('0-20s', { exact: true }).waitFor();
+        // Real extension controls, synthetic stalled transport: headers and one partial chunk
+        // arrive, but its body only rejects when the extension aborts the pending request.
+        const savedFetch = await page.evaluateHandle(() => window.fetch);
+        try {
+          await page.evaluate((url) => {
+            const original = window.fetch;
+            window.fetch = function (input, init) {
+              if (String(input) !== url) return original.call(this, input, init);
+              return Promise.resolve(
+                new Response(
+                  new ReadableStream({
+                    start(controller) {
+                      controller.enqueue(new TextEncoder().encode('<rss>'));
+                      init.signal.addEventListener(
+                        'abort',
+                        () => controller.error(init.signal.reason),
+                        { once: true },
+                      );
+                    },
+                  }),
+                ),
+              );
+            };
+          }, feed);
+          await panel.getByRole('button', { name: 'Refresh podcast feed', exact: true }).click();
+          await panel
+            .getByText('Endpoint request timed out.', { exact: true })
+            .waitFor({ timeout: 25_000 });
+          await panel.getByText('Resume 40s · Finished (explicit)', { exact: true }).waitFor();
+        } finally {
+          await page.evaluate((original) => {
+            window.fetch = original;
+          }, savedFetch);
+          await savedFetch.dispose();
+        }
+        await panel.getByRole('button', { name: 'Refresh podcast feed', exact: true }).click();
+        await panel
+          .getByText(
+            'Podcast feed refreshed. Saved progress kept; some new episodes did not fit.',
+            { exact: true },
+          )
+          .waitFor();
+        assert.equal(
+          requests,
+          4,
+          'the next manual click retries exactly once after a body timeout',
+        );
       } finally {
         await page.unroute(feed).catch(() => {});
         await page

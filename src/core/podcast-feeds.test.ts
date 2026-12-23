@@ -76,6 +76,47 @@ describe('podcast feed parsing', () => {
     expect(result.truncated).toBe(true);
   });
 
+  it('releases a stalled refresh after response headers and permits a new fetch', async () => {
+    vi.useFakeTimers();
+    let stalled: ReadableStreamDefaultController<Uint8Array> | undefined;
+    let signal: AbortSignal | undefined;
+    const url = 'https://feeds.example.test/slow.xml';
+    try {
+      const wait = fetchPodcastFeed(url, {
+        fetchImpl: async (_url, init) => {
+          signal = init!.signal!;
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                stalled = controller;
+                controller.enqueue(new TextEncoder().encode('<rss>'));
+                signal!.addEventListener('abort', () => controller.error(signal!.reason), {
+                  once: true,
+                });
+              },
+            }),
+          );
+        },
+      });
+      const settled = wait.then(
+        () => 'unexpected success',
+        (error: Error) => error.message,
+      );
+      await vi.advanceTimersByTimeAsync(15_001);
+      expect(signal?.aborted).toBe(true);
+      expect(await settled).toBe('Endpoint request timed out.');
+      const next = await fetchPodcastFeed(url, {
+        fetchImpl: async () =>
+          new Response(feedXml('Recovered', [{ guid: 'ok', title: 'Recovered episode' }])),
+      });
+      expect(next.episodes[0]?.guid).toBe('ok');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      if (stalled && !signal?.aborted) stalled.close();
+      vi.useRealTimers();
+    }
+  });
+
   it('fetches only a bounded HTTP(S) feed URL', async () => {
     const fetchImpl = vi.fn(
       async (_url: string | URL, _init?: RequestInit) =>

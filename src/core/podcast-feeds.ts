@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from './net';
+import { fetchAndConsumeWithTimeout } from './net';
 import { get, update } from './storage';
 
 export const PODCAST_FEEDS_KEY = 'podcast-feeds:v1';
@@ -128,17 +128,22 @@ export async function fetchPodcastFeed(
   deps: PodcastFetchDeps = {},
 ): Promise<ParsedPodcastFeed> {
   const url = podcastFeedUrl(rawUrl);
-  const response = await fetchWithTimeout(deps.fetchImpl ?? fetch, url, {
-    headers: { Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1' },
-  });
-  if (!response.ok) throw new Error('Podcast feed request failed.');
-  const length = Number(response.headers.get('Content-Length'));
-  if (Number.isFinite(length) && length > PODCAST_FEED_BYTES)
-    throw new Error('Podcast feed is too large.');
-  const xml = await response.text();
-  if (new TextEncoder().encode(xml).length > PODCAST_FEED_BYTES)
-    throw new Error('Podcast feed is too large.');
-  return parsePodcastFeed(xml);
+  return fetchAndConsumeWithTimeout(
+    deps.fetchImpl ?? fetch,
+    url,
+    {
+      headers: { Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1' },
+    },
+    15_000,
+    async (response) => {
+      if (!response.ok) throw new Error('Podcast feed request failed.');
+      const length = Number(response.headers.get('Content-Length'));
+      if (Number.isFinite(length) && length > PODCAST_FEED_BYTES)
+        throw new Error('Podcast feed is too large.');
+      const xml = await response.text();
+      return parsePodcastFeed(xml);
+    },
+  );
 }
 
 export interface OpmlPreview {

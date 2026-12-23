@@ -83,14 +83,14 @@ export function endpointBase(raw: string, options: EndpointOptions = {}): string
 
 type Transport = (url: string | URL, init?: RequestInit) => Promise<Response>;
 
-/** Abort requests and body consumers on deadline; never follow redirects or send ambient cookies. */
+/** Bound the wait for response headers. Use fetchAndConsumeWithTimeout for a body deadline. */
 export async function fetchWithTimeout(
   transport: Transport,
   url: string | URL,
   init: RequestInit = {},
   timeoutMs = 15_000,
 ): Promise<Response> {
-  return withTimeout(transport, url, init, timeoutMs, async (response) => response);
+  return fetchAndConsumeWithTimeout(transport, url, init, timeoutMs, async (response) => response);
 }
 
 /** The same deadline also covers JSON body consumption, not only response headers. */
@@ -101,7 +101,7 @@ export async function fetchJsonWithTimeout(
   timeoutMs = 15_000,
   errorBodyStatuses: readonly number[] = [],
 ): Promise<{ response: Response; body: unknown }> {
-  return withTimeout(transport, url, init, timeoutMs, async (response) => ({
+  return fetchAndConsumeWithTimeout(transport, url, init, timeoutMs, async (response) => ({
     response,
     body: response.ok
       ? await response.json()
@@ -111,7 +111,8 @@ export async function fetchJsonWithTimeout(
   }));
 }
 
-async function withTimeout<T>(
+/** Keep the deadline active until the caller has consumed the response body. */
+export async function fetchAndConsumeWithTimeout<T>(
   transport: Transport,
   url: string | URL,
   init: RequestInit,
