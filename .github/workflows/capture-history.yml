@@ -41,7 +41,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Reject stale, paused and wrong-origin evidence
-        run: node --test tests/browser/capture-history-proof.test.cjs
+        run: node --test tests/browser/capture-history-*.test.cjs
       - name: Build exact, unmodified extension
         env:
           TARGET: ${{ matrix.engine == 'chromium' && 'chrome' || 'firefox' }}
@@ -108,16 +108,25 @@ jobs:
           failed=0
           for lane in "${lanes[@]}"; do
             receipt=".output/omni-test/evidence/capture-$lane/capture-history.json"
-            if [[ -f "$receipt" ]]; then
-              jq -r '"- **" + .engine + " / " + .scope + "**: " + .status + (" (" + (.reason // .phase) + ")")' "$receipt" >> "$GITHUB_STEP_SUMMARY"
-              if ! jq -e --arg engine "$ENGINE" --arg sha "$sha" --arg lane "$lane" '
+            if [[ ! -f "$receipt" ]]; then
+              printf -- '- **%s / %s**: FAIL (missing receipt)\n' "$ENGINE" "$lane" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+              continue
+            fi
+            if ! jq -es 'length == 1 and (.[0] | type == "object")' "$receipt" >/dev/null; then
+              printf -- '- **%s / %s**: FAIL (expected one JSON receipt)\n' "$ENGINE" "$lane" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+              continue
+            fi
+            if ! jq -e --arg engine "$ENGINE" --arg sha "$sha" --arg lane "$lane" '
                 def tested:
-                  .status == "PASS" and .retainedLocalEntries == 1 and .queueRows == 0 and
+                  .status == "PASS" and .phase == "revocation" and .retainedLocalEntries == 1 and .queueRows == 0 and
                   .deliveryReceipts == 0 and
                   ([.visuals[].colorScheme] == ["light","dark"]) and
                   all(.visuals[]; .fits == true and .serious == []);
                 def public_unavailable:
                   .status == "UNAVAILABLE" and .phase == "source-playback" and
+                  (has("playback") | not) and
                   (.reason == "navigation-unavailable" or
                    .reason == "unexpected-document-status-or-redirect" or
                    .reason == "public-demo-contract-changed" or
@@ -129,11 +138,14 @@ jobs:
                    .scope == "public-w3c-unmodified-demo" and .minimumDurationSeconds == 30 and
                    (tested or public_unavailable)
                  end)
-              ' "$receipt" >/dev/null; then failed=1; fi
-              if ! node tests/browser/capture-history-proof.cjs "$receipt"; then failed=1; fi
-            else
-              printf -- '- **%s / %s**: no receipt\n' "$ENGINE" "$lane" >> "$GITHUB_STEP_SUMMARY"
+            ' "$receipt" >/dev/null || ! node tests/browser/capture-history-proof.cjs "$receipt"; then
+              phase="$(jq -r 'if (.phase | type) == "string"
+                then if (.phase | test("^[a-z-]{1,40}$")) then .phase else "unknown phase" end
+                else "unknown phase" end' "$receipt")"
+              printf -- '- **%s / %s**: FAIL (%s; receipt rejected)\n' "$ENGINE" "$lane" "$phase" >> "$GITHUB_STEP_SUMMARY"
               failed=1
+            else
+              jq -r '"- **" + .engine + " / " + .scope + "**: " + .status + (" (" + (if .status == "UNAVAILABLE" then .reason else .phase end) + ")")' "$receipt" >> "$GITHUB_STEP_SUMMARY"
             fi
           done
           echo 'Disposable pregranted profiles; no native permission prompt or provider-account coverage.' >> "$GITHUB_STEP_SUMMARY"
