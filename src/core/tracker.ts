@@ -6,7 +6,7 @@ import { generateOccurrenceId } from './id';
 import { loadSitePolicies, policyFor, restrictThresholds } from './site-policy';
 import { appendHistory } from './history';
 import { cancelEvent, withQueueState } from './queue';
-import type { MediaState, ScrobbleEvent, TrackerSession } from '../types';
+import type { MediaState, NowPlayingTransition, ScrobbleEvent, TrackerSession } from '../types';
 
 export interface ScrobbleThresholds {
   videoThreshold: number;
@@ -166,12 +166,62 @@ export interface CaptureArbitration {
   explicitReplay?: boolean;
 }
 
+function priorState(session: TrackerSession): MediaState {
+  return {
+    connectorId: session.connectorId,
+    kind: session.kind,
+    url: session.url,
+    rawTitle: session.rawTitle,
+    ...(session.season !== undefined ? { season: session.season } : {}),
+    ...(session.episode !== undefined ? { episode: session.episode } : {}),
+    ...(session.chapter !== undefined ? { chapter: session.chapter } : {}),
+    progress: session.lastProgress ?? session.bestProgress,
+    paused: session.lastPaused === true,
+    capturedAt: session.lastSeenAt,
+    ...(session.lastDuration !== undefined ? { duration: session.lastDuration } : {}),
+  };
+}
+
+/**
+ * Explicit now-playing transitions for one tracker step. A completion is a stop
+ * for now playing; the provider stop stays below the history threshold so the
+ * completion delivery remains the only history write for the occurrence.
+ */
+export function nowPlayingTransitions(
+  previous: TrackerSession | undefined,
+  next: { session: TrackerSession | null; event: ScrobbleEvent | null },
+  state: MediaState,
+  occurrenceId: string,
+  continuing: boolean,
+): NowPlayingTransition[] {
+  const transitions: NowPlayingTransition[] = [];
+  const stop = (id: string | undefined, stopped: MediaState) => {
+    if (id && !transitions.some((row) => row.phase === 'stop' && row.occurrenceId === id)) {
+      transitions.push({ occurrenceId: id, phase: 'stop', state: stopped });
+    }
+  };
+  if (next.session && next.session === previous) return transitions;
+  if (previous && !continuing) stop(previous.occurrenceId, priorState(previous));
+  if (!next.session || next.session.cancelled) {
+    stop(previous?.occurrenceId ?? (next.session ? occurrenceId : undefined), state);
+  } else if (!continuing) {
+    transitions.push({ occurrenceId, phase: 'start', state });
+    if (next.event) stop(occurrenceId, state);
+  } else if (next.event) {
+    stop(occurrenceId, state);
+  } else if (previous!.lastPaused !== state.paused) {
+    transitions.push({ occurrenceId, phase: state.paused ? 'pause' : 'start', state });
+  }
+  return transitions;
+}
+
 export async function trackHeartbeat(
   state: MediaState,
   tabId?: number,
   canCapture?: () => Promise<boolean>,
   onDecision?: (decision: { shortPlayback: boolean; thresholdMet: boolean }) => void,
   arbitration?: CaptureArbitration,
+  onNowPlaying?: (transition: NowPlayingTransition) => Promise<void> | void,
 ): Promise<ScrobbleEvent | null> {
   await migrateSessions();
   const thresholds = restrictThresholds(
@@ -180,6 +230,8 @@ export async function trackHeartbeat(
   );
   const key = sessionKey(state, tabId);
   let result: ScrobbleEvent | null = null;
+  let transitions: NowPlayingTransition[] = [];
+  let applied = false;
   await withStorageLock('sessions', async () => {
     if (canCapture && !(await canCapture())) return;
     const originalSessions = (await get('sessions')) ?? {};
@@ -198,12 +250,14 @@ export async function trackHeartbeat(
       }
     }
     if (previous && state.capturedAt < previous.lastSeenAt) return;
+    const ended: TrackerSession[] = [];
     let replayedOccurrence: string | undefined;
     let localReread = false;
     if (previous?.rereadRequestedAt !== undefined && sameIdentity(previous, state)) {
       if (state.capturedAt <= previous.rereadRequestedAt || state.paused) return;
       localReread = true;
       replayedOccurrence = previous.occurrenceId;
+      if (previous.occurrenceId) ended.push(previous);
       previous = undefined;
     }
     // Only an explicit replay of completed video can reset its observed coverage.
@@ -218,6 +272,7 @@ export async function trackHeartbeat(
       state.progress <= 0.1
     ) {
       replayedOccurrence = previous.occurrenceId;
+      if (previous.occurrenceId) ended.push(previous);
       previous = undefined;
     }
     if (!previous && state.paused) {
@@ -247,6 +302,18 @@ export async function trackHeartbeat(
       next.session.tabId = tabId;
       if (localReread) next.session.localReread = true;
     }
+    const endedStops: NowPlayingTransition[] = ended.flatMap((session) =>
+      session.occurrenceId
+        ? [{ occurrenceId: session.occurrenceId, phase: 'stop' as const, state: priorState(session) }]
+        : [],
+    );
+    const stopped = new Set(endedStops.map((row) => row.occurrenceId));
+    transitions = [
+      ...endedStops,
+      ...nowPlayingTransitions(previous, next, state, occurrenceId, continuing).filter(
+        (row) => !(row.phase === 'stop' && stopped.has(row.occurrenceId)),
+      ),
+    ];
     if (usesLedger()) {
       const started =
         next.session && !continuing && !next.session.cancelled && !next.session.scrobbled
@@ -277,6 +344,7 @@ export async function trackHeartbeat(
         if (JSON.stringify(current) !== JSON.stringify(originalSessions)) return null;
         return { sessions, event, checkpoint };
       });
+      if (committed) applied = true;
       if (committed && event) result = (await ledger.getEvent(event.id)) ?? null;
       return;
     }
@@ -298,7 +366,17 @@ export async function trackHeartbeat(
     if (next.session) sessions[key] = next.session;
     else delete sessions[key];
     await set('sessions', sessions);
+    applied = true;
   });
+  if (applied && onNowPlaying) {
+    for (const transition of transitions) {
+      try {
+        await onNowPlaying(transition);
+      } catch {
+        // Provider now-playing is ephemeral and never breaks local tracking.
+      }
+    }
+  }
   return result;
 }
 
@@ -348,10 +426,15 @@ export async function requestLocalReread(
  * Persist a tracking cancellation before the capture exists. A simultaneous completed
  * capture is cancelled through the existing receipt-aware queue path, never erased blindly.
  */
-export async function cancelTracking(state: MediaState, tabId: number): Promise<boolean> {
+export async function cancelTracking(
+  state: MediaState,
+  tabId: number,
+  onNowPlaying?: (transition: NowPlayingTransition) => Promise<void> | void,
+): Promise<boolean> {
   let accepted = false;
   let completed: string | undefined;
   let started: string | undefined;
+  let cancelledOccurrence: string | undefined;
   await migrateSessions();
   await withStorageLock('sessions', async () => {
     const key = sessionKey(state, tabId);
@@ -360,21 +443,25 @@ export async function cancelTracking(state: MediaState, tabId: number): Promise<
       if (previous && !sameIdentity(previous, state)) return null;
       if (previous?.scrobbled) {
         completed = previous.occurrenceId;
+        cancelledOccurrence = previous.occurrenceId;
         return null;
       }
       if (previous?.cancelled) {
         accepted = true;
+        cancelledOccurrence = previous.occurrenceId;
         return null;
       }
       const session = previous ?? freshSession(state);
       started = previous?.occurrenceId;
+      const occurrenceId = session.occurrenceId ?? generateOccurrenceId(session.startedAt);
+      cancelledOccurrence = previous?.occurrenceId ?? occurrenceId;
       return {
         sessions: {
           ...current,
           [key]: {
             ...session,
             tabId,
-            occurrenceId: session.occurrenceId ?? generateOccurrenceId(session.startedAt),
+            occurrenceId,
             cancelled: true,
           },
         },
@@ -392,6 +479,13 @@ export async function cancelTracking(state: MediaState, tabId: number): Promise<
       }
     }
   });
+  if ((completed || accepted) && cancelledOccurrence && onNowPlaying) {
+    try {
+      await onNowPlaying({ occurrenceId: cancelledOccurrence, phase: 'stop', state });
+    } catch {
+      // Provider now-playing is ephemeral and never blocks cancellation.
+    }
+  }
   if (completed) return cancelEvent(completed);
   if (accepted && started && usesLedger()) {
     const row = await (await applicationLedger()).getEvent(started);

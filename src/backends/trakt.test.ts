@@ -708,3 +708,78 @@ describe('Trakt production PKCE authorization', () => {
     });
   });
 });
+
+describe('Trakt now playing lifecycle', () => {
+  it('posts start, pause and capped stop for one movie occurrence', async () => {
+    store.set('backends:trakt', {
+      accessToken: 'at_1',
+      refreshToken: 'rt_1',
+      expiresAt: Date.now() + 86_400_000,
+    });
+    const deps = makeDeps([
+      jsonResponse(201, { id: 1, action: 'start', progress: 40 }),
+      jsonResponse(201, { id: 1, action: 'pause', progress: 40 }),
+      jsonResponse(201, { id: 1, action: 'pause', progress: 79 }),
+    ]);
+    const trakt = createTrakt({ ...deps });
+    const e = event('movie');
+    e.state.progress = 0.4;
+    await trakt.nowPlaying!(e, 'start');
+    await trakt.nowPlaying!(e, 'pause');
+    e.state.progress = 0.95;
+    await trakt.nowPlaying!(e, 'stop');
+    expect(deps.calls.map((call) => call.url)).toEqual([
+      'https://api.trakt.tv/scrobble/start',
+      'https://api.trakt.tv/scrobble/pause',
+      'https://api.trakt.tv/scrobble/stop',
+    ]);
+    for (const call of deps.calls) {
+      expect(call.init.method).toBe('POST');
+      const headers = call.init.headers as Record<string, string>;
+      expect(headers.Authorization).toBe('Bearer at_1');
+      expect(headers['trakt-api-version']).toBe('2');
+      expect(headers['Content-Type']).toBe('application/json');
+    }
+    expect(JSON.parse(String(callAt(deps.calls, 0).init.body))).toEqual({
+      progress: 40,
+      movie: { ids: { imdb: 'tt0000001', tmdb: 200, trakt: 100 } },
+    });
+    // A stop at 95% is sent at 79% so Trakt treats it as a pause, not history.
+    expect(JSON.parse(String(callAt(deps.calls, 2).init.body))).toEqual({
+      progress: 79,
+      movie: { ids: { imdb: 'tt0000001', tmdb: 200, trakt: 100 } },
+    });
+  });
+
+  it('posts episode coordinates and caps stop progress', async () => {
+    store.set('backends:trakt', { accessToken: 'at_1' });
+    const deps = makeDeps([jsonResponse(201, { id: 2, action: 'pause', progress: 79 })]);
+    const e = event('show');
+    e.state.season = 1;
+    e.state.episode = 2;
+    e.state.progress = 0.95;
+    e.resolved = { ...e.resolved!, ids: { tvdb: 555, trakt: 300 } };
+    await createTrakt({ ...deps }).nowPlaying!(e, 'stop');
+    expect(callAt(deps.calls, 0).url).toBe('https://api.trakt.tv/scrobble/stop');
+    expect(JSON.parse(String(callAt(deps.calls, 0).init.body))).toEqual({
+      progress: 79,
+      episode: { season: 1, number: 2, ids: { tvdb: 555, trakt: 300 } },
+    });
+  });
+
+  it('does not send when episode coordinates or provider identity are missing', async () => {
+    store.set('backends:trakt', { accessToken: 'at_1' });
+    const deps = makeDeps([]);
+    const missing = event('show');
+    missing.resolved = { ...missing.resolved!, ids: { tvdb: 555, trakt: 300 } };
+    await expect(createTrakt({ ...deps }).nowPlaying!(missing, 'start')).rejects.toMatchObject({
+      status: 400,
+    });
+    const noIds = event('movie');
+    noIds.resolved = { ...noIds.resolved!, ids: {} };
+    await expect(createTrakt({ ...deps }).nowPlaying!(noIds, 'start')).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(deps.calls).toHaveLength(0);
+  });
+});

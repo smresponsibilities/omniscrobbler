@@ -6,7 +6,14 @@ import { HttpError, parseRetryAfter } from '../core/queue';
 import { accountIdentityFor } from '../core/account-identity';
 import { connected, tokenLifecycle, tokenResponse } from './token-lifecycle';
 import { verifyHistoryReceipt } from './history-receipt';
-import type { Backend, MediaKind, ResolvedMedia, ScrobbleEvent, DeviceCodeInfo } from '../types';
+import type {
+  Backend,
+  DeviceCodeInfo,
+  MediaKind,
+  NowPlayingPhase,
+  ResolvedMedia,
+  ScrobbleEvent,
+} from '../types';
 
 const BASE = 'https://api.trakt.tv';
 export const TRAKT_DELIVERY_ENDPOINT = BASE;
@@ -247,6 +254,46 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     },
     async disconnect() {
       await tokens.clear();
+    },
+    async nowPlaying(event: ScrobbleEvent, phase: NowPlayingPhase) {
+      if (!['start', 'pause', 'stop'].includes(phase))
+        throw new HttpError(400, 'Unsupported Trakt now playing phase');
+      const { kind, season, episode } = event.state;
+      const ids = event.resolved?.ids ?? {};
+      const measured = Math.min(100, Math.max(0, Math.round(event.state.progress * 100)));
+      // Trakt treats a stop at 80% or more as a history write. Keep the ephemeral
+      // stop below that threshold so completion delivery is the only history write.
+      const progress = phase === 'stop' ? Math.min(measured, 79) : measured;
+      const pick = (keys: (keyof typeof ids)[]) => {
+        const selected = Object.fromEntries(
+          keys.flatMap((key) => {
+            const value = ids[key];
+            return (typeof value === 'number' && Number.isFinite(value) && value > 0) ||
+              (typeof value === 'string' && value.trim().length > 0)
+              ? [[key, value]]
+              : [];
+          }),
+        );
+        if (!Object.keys(selected).length) throw new HttpError(400, 'Missing provider identity');
+        return selected;
+      };
+      let payload: unknown;
+      if (kind === 'movie') {
+        payload = { progress, movie: { ids: pick(['imdb', 'tmdb', 'trakt']) } };
+      } else if (kind === 'show') {
+        if (
+          !Number.isInteger(season) ||
+          (season ?? -1) < 0 ||
+          !Number.isInteger(episode) ||
+          (episode ?? 0) <= 0
+        )
+          throw new HttpError(400, 'Missing season or episode');
+        payload = {
+          progress,
+          episode: { season, number: episode, ids: pick(['tvdb', 'trakt']) },
+        };
+      } else throw new HttpError(400, 'Unsupported Trakt media');
+      await authorized('/scrobble/' + phase, 'POST', payload);
     },
     async search(query: string, kind: MediaKind): Promise<ResolvedMedia[]> {
       if (kind !== 'movie' && kind !== 'show') return [];

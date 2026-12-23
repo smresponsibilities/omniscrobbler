@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MediaState } from '../types';
+import type { MediaState, NowPlayingTransition } from '../types';
 
 const { store } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
@@ -494,5 +494,150 @@ describe('DEF-026 active reading dwell', () => {
     expect(await trackHeartbeat({ ...a, capturedAt: a.capturedAt + 370000 })).toBeNull();
     expect(await trackHeartbeat({ ...a, capturedAt: a.capturedAt + 380000 })).toBeNull();
     expect(await trackHeartbeat({ ...a, capturedAt: a.capturedAt + 390000 })).not.toBeNull();
+  });
+});
+
+describe('provider now-playing transitions', () => {
+  it('emits start, pause, resume and one stop for one occurrence', async () => {
+    const transitions: NowPlayingTransition[] = [];
+    const onNowPlaying = (transition: NowPlayingTransition) => void transitions.push(transition);
+    await trackHeartbeat(beat({ progress: 0.1 }), 11, undefined, undefined, undefined, onNowPlaying);
+    await trackHeartbeat(beat({ progress: 0.2 }), 11, undefined, undefined, undefined, onNowPlaying);
+    await trackHeartbeat(
+      beat({ progress: 0.25, paused: true }),
+      11,
+      undefined,
+      undefined,
+      undefined,
+      onNowPlaying,
+    );
+    await trackHeartbeat(
+      beat({ progress: 0.3, paused: true }),
+      11,
+      undefined,
+      undefined,
+      undefined,
+      onNowPlaying,
+    );
+    await trackHeartbeat(beat({ progress: 0.4 }), 11, undefined, undefined, undefined, onNowPlaying);
+    const event = await trackHeartbeat(
+      beat({ progress: 0.85 }),
+      11,
+      undefined,
+      undefined,
+      undefined,
+      onNowPlaying,
+    );
+    expect(event).not.toBeNull();
+    expect(
+      transitions.map((transition) => [
+        transition.phase,
+        transition.state.progress,
+        transition.state.paused,
+      ]),
+    ).toEqual([
+      ['start', 0.1, false],
+      ['pause', 0.25, true],
+      ['start', 0.4, false],
+      ['stop', 0.85, false],
+    ]);
+    expect(new Set(transitions.map((transition) => transition.occurrenceId)).size).toBe(1);
+  });
+
+  it('stops the previous occurrence before starting a new title', async () => {
+    await trackHeartbeat(beat({ rawTitle: 'Film A', progress: 0.1 }), 11);
+    const transitions: NowPlayingTransition[] = [];
+    await trackHeartbeat(
+      beat({ rawTitle: 'Film B', progress: 0.1 }),
+      11,
+      undefined,
+      undefined,
+      undefined,
+      (transition) => void transitions.push(transition),
+    );
+    expect(transitions.map((transition) => transition.phase)).toEqual(['stop', 'start']);
+    expect(transitions[0]?.state.rawTitle).toBe('Film A');
+    expect(transitions[1]?.state.rawTitle).toBe('Film B');
+    expect(transitions[0]?.occurrenceId).not.toBe(transitions[1]?.occurrenceId);
+  });
+
+  it('stops the previous occurrence when a different title arrives paused', async () => {
+    await trackHeartbeat(beat({ rawTitle: 'Film A', progress: 0.1 }), 11);
+    const transitions: NowPlayingTransition[] = [];
+    await trackHeartbeat(
+      beat({ rawTitle: 'Film B', progress: 0, paused: true }),
+      11,
+      undefined,
+      undefined,
+      undefined,
+      (transition) => void transitions.push(transition),
+    );
+    expect(transitions).toHaveLength(1);
+    expect(transitions[0]).toMatchObject({ phase: 'stop' });
+    expect(transitions[0]?.state.rawTitle).toBe('Film A');
+  });
+
+  it('stops the occurrence when the user cancels tracking', async () => {
+    const started: NowPlayingTransition[] = [];
+    await trackHeartbeat(
+      beat({ progress: 0.1 }),
+      11,
+      undefined,
+      undefined,
+      undefined,
+      (transition) => void started.push(transition),
+    );
+    const cancelled: NowPlayingTransition[] = [];
+    expect(
+      await cancelTracking(beat({ progress: 0.2, paused: true }), 11, (transition) => {
+        void cancelled.push(transition);
+      }),
+    ).toBe(true);
+    expect(cancelled).toHaveLength(1);
+    expect(cancelled[0]).toMatchObject({ phase: 'stop' });
+    expect(cancelled[0]?.occurrenceId).toBe(started[0]?.occurrenceId);
+  });
+
+  it('stops a completed occurrence and starts a new one on explicit replay', async () => {
+    const first: NowPlayingTransition[] = [];
+    const onFirst = (transition: NowPlayingTransition) => void first.push(transition);
+    await trackHeartbeat(beat({ progress: 0.1 }), 11, undefined, undefined, undefined, onFirst);
+    for (const progress of [0.3, 0.5, 0.7, 0.85]) {
+      await trackHeartbeat(beat({ progress }), 11, undefined, undefined, undefined, onFirst);
+    }
+    expect(first.map((transition) => transition.phase)).toEqual(['start', 'stop']);
+    const replay: NowPlayingTransition[] = [];
+    await trackHeartbeat(
+      beat({ progress: 0.05 }),
+      11,
+      undefined,
+      undefined,
+      { explicitReplay: true },
+      (transition) => void replay.push(transition),
+    );
+    expect(replay.map((transition) => transition.phase)).toEqual(['stop', 'start']);
+    expect(replay[0]?.occurrenceId).toBe(first[0]?.occurrenceId);
+    expect(replay[1]?.occurrenceId).not.toBe(first[0]?.occurrenceId);
+  });
+
+  it('does not emit a transition for a rejected short sample', async () => {
+    await trackHeartbeat(beat({ progress: 0.1 }), 11);
+    const transitions: NowPlayingTransition[] = [];
+    await trackHeartbeat(
+      beat({ progress: 0.5, duration: 30 }),
+      11,
+      undefined,
+      undefined,
+      undefined,
+      (transition) => void transitions.push(transition),
+    );
+    expect(transitions).toEqual([]);
+  });
+
+  it('never lets a provider now-playing failure break local tracking', async () => {
+    await trackHeartbeat(beat({ progress: 0.1 }), 11, undefined, undefined, undefined, () => {
+      throw new Error('Provider now playing failed');
+    });
+    expect(Object.keys((store.get('sessions') ?? {}) as Record<string, unknown>)).toHaveLength(1);
   });
 });

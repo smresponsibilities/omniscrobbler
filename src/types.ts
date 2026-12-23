@@ -1,5 +1,15 @@
 export type MediaKind = 'movie' | 'show' | 'anime' | 'manga' | 'novel';
 
+/** An explicit provider now-playing call, separate from completion history. */
+export type NowPlayingPhase = 'start' | 'pause' | 'stop';
+
+/** One occurrence-owned now-playing transition emitted by the tracker. */
+export interface NowPlayingTransition {
+  occurrenceId: string;
+  phase: NowPlayingPhase;
+  state: MediaState;
+}
+
 /** What the page currently shows. Emitted by a connector, ~every 10 s. */
 export interface MediaState {
   connectorId: string; // 'generic-video', 'netflix', 'mangadex', ...
@@ -167,4 +177,9 @@ export interface Backend {
   disconnect(): Promise<void>;
   search(query: string, kind: MediaKind): Promise<ResolvedMedia[]>;
   scrobble(event: ScrobbleEvent): Promise<void>; // throws on failure; remote idempotency is not assumed
+  /**
+   * Opt-in ephemeral provider now-playing call for one occurrence. Never a
+   * completion history write; the tracker already owns completion delivery.
+   */
+  nowPlaying?(event: ScrobbleEvent, phase: NowPlayingPhase): Promise<void>;
 }

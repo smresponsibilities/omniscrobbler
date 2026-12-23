@@ -22,6 +22,8 @@ export function activeChainsCount(): number {
  */
 export interface SettingsStorage {
   notificationMode?: 'all' | 'completion-only';
+  /** Per-destination opt-in for explicit provider now-playing calls; absent is off. */
+  nowPlaying?: Record<string, boolean>;
   thresholds?: {
     videoThreshold?: number;
     minDurationSeconds?: number;

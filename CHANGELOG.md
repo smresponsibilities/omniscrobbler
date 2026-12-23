@@ -8,6 +8,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Opt-in provider now playing lifecycle.** A connected destination publishes explicit
+  start, pause and stop calls owned by one occurrence only when the user enables "Publish
+  now playing" on its Accounts row. Trakt and Simkl implement the calls; completion-only
+  sync history stays the default and sends nothing for a destination that has not opted in.
+  The core resolves the occurrence once, records a durable pending receipt before every
+  dispatch, and never resends a repeated phase or replays an uncertain start. A stop is sent
+  at no more than 79% so the provider treats it as a pause; the completion delivery remains
+  the only history write. Account changes, disconnects and cancellation never redirect an
+  occurrence. See `docs/ARCHITECTURE.md` section 3 and the `now-playing` storage row.
 - **Active-tab popup browser journeys and automatic UI/E2E PR runs.** The installed-Chromium
   UI suite now exercises the popup against a real fixture tab. A browser-native action
   popup is not a Playwright page, so the popup document is opened in a tab and only the

@@ -147,6 +147,16 @@ a streaming start/pause/stop session. The tracker already made the "this was con
 before the event reaches a backend, so every adapter's job is to translate one finished event into
 whatever call(s) its service needs to record that, in one round trip.
 
+Provider now playing is a separate, opt-in lifecycle owned by one occurrence. A destination's
+`settings.nowPlaying[id]` must be `true` and its capabilities must declare `supportsNowPlaying`;
+otherwise no now-playing call is sent and completion-only history remains the default. The tracker
+emits explicit start, pause and stop transitions for the occurrence, and the core records a durable
+pending receipt before dispatch. A repeated phase is never resent; an interrupted or uncertain
+attempt is never replayed as a stale start. A stop is sent at no more than 79% progress so a
+provider's 80% history threshold treats it as a pause: the completion delivery remains the only
+history write for the occurrence. Account changes, disconnects and cancellation never redirect or
+replay an existing occurrence.
+
 ## 3a. Backend API specifics (historical baseline; revalidate before changes)
 
 Legacy authentication flows below require review against RFC 9700 and provider documentation;
@@ -366,6 +376,8 @@ returned by step 4, never a source of IDs on its own, and the model's answer is 
   "sync now" button.
 - Each drain sends every `queued` event to every connected backend that `supports` its `kind`,
   recording per-backend results in `delivered`, so a Trakt outage never re-sends to AniList.
+- Provider now playing is separate from the queue: start, pause and stop calls are opt-in per
+  destination, never a completion history write, and never retried after an uncertain attempt.
 - Retry with exponential backoff — 1, 2, 4, 8, 16, 32 minutes — capped at 6 attempts, after which
   the event goes to `status: 'failed'` and stays visible in the history UI with a manual retry.
   Never silently drop.
@@ -385,6 +397,7 @@ returned by step 4, never a source of IDs on its own, and the model's answer is 
 | `connectors` | per-connector enable/disable state |
 | `backends:<id>` | tokens, account name, connection status |
 | `session` | current tracker session state, if any (section 5) |
+| `now-playing` | occurrence-owned provider now-playing receipts, bounded to 100 occurrences |
 | `queue` | `ScrobbleEvent[]` awaiting delivery |
 | `history` | delivered events, newest first, capped at 5000 |
 | `resolve:<key>` | resolver cache entries |
