@@ -43,8 +43,13 @@ const DRAIN_ALARM = 'queue-drain';
 const UNDO_ALARM = 'queue-undo-drain';
 
 /** Explicit opt-in provider now playing never blocks local tracking. */
-const publishNowPlaying = (transition: NowPlayingTransition) =>
-  observeNowPlaying(transition).catch(() => {});
+const publishNowPlaying = async (transition: NowPlayingTransition): Promise<void> => {
+  try {
+    await observeNowPlaying(transition);
+  } catch {
+    // Provider now-playing is ephemeral and never blocks local tracking.
+  }
+};
 
 /** A timer for responsiveness, an alarm for suspended worker recovery. */
 let timer: ReturnType<typeof setTimeout> | undefined;

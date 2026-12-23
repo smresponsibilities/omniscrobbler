@@ -63,7 +63,7 @@ export async function setNowPlaying(id: string, enabled: boolean): Promise<void>
   if (!/^[a-z][a-z0-9-]{0,63}$/.test(id)) throw new Error('Invalid destination');
   await update('settings', (current) => ({
     ...current,
-    nowPlaying: { ...(current?.nowPlaying ?? {}), [id]: enabled },
+    nowPlaying: { ...current?.nowPlaying, [id]: enabled },
   }));
 }
 
