@@ -106,7 +106,7 @@ polling; provider-specific durable episode projections; custom connector authori
 receipts and live account tests. YouTube API data retention requirements must be respected; no
 unbounded persistent API metadata or hidden polling.
 
-Custom video wizard now has exact-origin/path selectors, explicit live-tab preview and local-only video capture. Reader selectors and cross-frame players remain unsupported; live preview and browser acceptance are required.
+Custom video and reader wizard now requires an exact origin and a literal path or one trailing `/*` wildcard, tests selectors on one enabled open matching tab, previews the cleaned title with chapter number or explicit season and episode, saves a versioned local connector and exports a safe fixture without page URLs, queries, fragments, HTML or credentials. Patterns that match no open page are refused and no new host permission is requested. Cross-frame players remain unsupported; live browser acceptance is still required.
 
 Automatic AniList airing watches added: per-title opt-in, maximum 25, bounded rate and persistent backoff, removable watch list, scheduled-time alerts. Chapter discovery remains unimplemented; no claim of real availability.
 

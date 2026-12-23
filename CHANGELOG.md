@@ -8,6 +8,14 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Guided connector wizard for video and reading sites.** The Sites options wizard now accepts
+  one exact origin with a literal path or single trailing `/*` pattern, tests CSS selectors on
+  one enabled open tab, previews the cleaned title with chapter number or explicit season and
+  episode, and saves a versioned local-only connector. A safe fixture export contains only the
+  bounded connector fields, titles and numeric chapter or season and episode values, never the
+  page URL, query, fragment, HTML, credentials or page source. Patterns that match no open page
+  are refused, and the wizard requests no broad host permission. See `README.md` and
+  `PRIVACY.md`.
 - **Opt-in provider now playing lifecycle.** A connected destination publishes explicit
   start, pause and stop calls owned by one occurrence only when the user enables "Publish
   now playing" on its Accounts row. Trakt and Simkl implement the calls; completion-only

@@ -59,7 +59,7 @@ Optional Library date reminders reuse the existing notifications grant and displ
 
 Optional YouTube Music capture is off by default, requires explicit site access and stores track title, artist, video ID and local playback evidence only. Music data is not sent unless a separate provider delivery action or temporary automatic session is authorized. Ordinary film/anime delivery does not apply to YouTube Music.
 
-Custom video selector rules are stored locally. Preview checks only title presence and video element counts on a user-selected, already enabled matching tab. Custom captures are local-only by default and do not automatically resolve or deliver to providers.
+Custom video selector rules are stored locally. Preview checks title and chapter-label presence and video or reading-surface evidence on a user-selected, already enabled matching tab, without requesting a new host permission. A saved connector keeps its origin, path pattern, selectors, kind and version; a fixture export contains only those bounded fields, the cleaned title and numeric chapter or season and episode, with no page URL, query, fragment, HTML, credentials or page source. Custom captures are local-only by default and do not automatically resolve or deliver to providers.
 
 Airing watches are disabled until explicitly enabled for a confirmed AniList anime ID. Polling sends only that ID to AniList, with existing host/data consent, at most once every 12 hours per title and once per 15 minutes overall. Remove watches to stop. Separately enabled due notifications display counts only, not titles; availability is not verified.
 
