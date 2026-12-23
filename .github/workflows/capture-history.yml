@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/capture-history.yml'
-      - 'tests/browser/capture-history.cjs'
+      - 'tests/browser/capture-history*.cjs'
       - 'tests/browser/e2-chromium.cjs'
       - 'tests/browser/e2-fixture.cjs'
       - 'tests/browser/ui-firefox.py'
@@ -40,6 +40,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Reject stale, paused and wrong-origin evidence
+        run: node --test tests/browser/capture-history-proof.test.cjs
       - name: Build exact, unmodified extension
         env:
           TARGET: ${{ matrix.engine == 'chromium' && 'chrome' || 'firefox' }}
@@ -128,6 +130,7 @@ jobs:
                    (tested or public_unavailable)
                  end)
               ' "$receipt" >/dev/null; then failed=1; fi
+              if ! node tests/browser/capture-history-proof.cjs "$receipt"; then failed=1; fi
             else
               printf -- '- **%s / %s**: no receipt\n' "$ENGINE" "$lane" >> "$GITHUB_STEP_SUMMARY"
               failed=1

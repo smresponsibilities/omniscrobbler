@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { verifyPlayback } = require('./capture-history-proof.cjs');
 
 const demo = 'https://www.w3.org/2010/05/video/mediaevents.html';
 const publicHosts = ['www.w3.org', 'media.w3.org'];
@@ -80,6 +81,12 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
         pattern,
       ),
     );
+    const registration = await page.evaluate(async (pattern) => {
+      const { id, matches, js } = (await chrome.scripting.getRegisteredContentScripts()).find(
+        (s) => s.id === pattern,
+      );
+      return { id, matches, js };
+    }, pattern);
     receipt.phase = 'source-playback';
     const video = await app.ctx.newPage();
     let response;
@@ -104,6 +111,7 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
       return unavailable('public-demo-contract-changed');
     await video.bringToFront();
     assert.equal((await snapshot(page)).events.length, 0, 'No playback means no capture');
+    const requestedAt = await video.evaluate(() => Date.now());
     await play.press('Enter');
     // Qualify the player independently; an unavailable external decoder or stream is not a verdict on capture.
     try {
@@ -135,6 +143,17 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
       },
       10000,
     );
+    receipt.playback = {
+      document: video.url(),
+      eventSource: started.state.url,
+      registration,
+      requestedAt,
+      observedAt: await page.evaluate(() => Date.now()),
+      createdAt: started.createdAt,
+      capturedAt: started.state.capturedAt,
+      paused: started.state.paused,
+    };
+    verifyPlayback(receipt);
     await video.close();
     await page.bringToFront();
     await page.goto(historyUrl);

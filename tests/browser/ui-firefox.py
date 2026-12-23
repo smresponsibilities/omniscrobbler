@@ -356,16 +356,24 @@ def firefox_capture_history():
             By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")
             if e.is_displayed() and e.is_enabled()), False)).send_keys(pattern, Keys.ENTER)
         wait.until(lambda _: registered())
+        registration = api("""
+            const {id,matches,js} = (await browser.scripting.getRegisteredContentScripts())
+                .find(s=>s.id===args[0]);
+            return {id,matches,js};
+        """, pattern)
         old_tab = driver.current_window_handle
         receipt["phase"] = "source-playback"
         driver.switch_to.new_window("tab")
         driver.get(receipt["source"])
-        wait.until(lambda d: d.find_element(By.ID, "play")).send_keys(Keys.ENTER)
+        play = wait.until(lambda d: d.find_element(By.ID, "play"))
+        requested_at = driver.execute_script("return Date.now();")
+        play.send_keys(Keys.ENTER)
         wait.until(lambda d: d.execute_script("""
             const v = document.querySelector('video');
             return v && !v.paused && !v.ended && v.duration >= 60 &&
                 v.readyState >= 3 && v.currentTime >= 11;
         """))
+        played_document = driver.current_url
         driver.close()
         driver.switch_to.window(old_tab)
         receipt["phase"] = "local-history"
@@ -378,6 +386,13 @@ def firefox_capture_history():
         assert event["state"]["url"] == receipt["source"]
         assert event["state"]["rawTitle"] == title
         assert event["state"]["connectorId"] == "generic-video"
+        receipt["playback"] = {
+            "document": played_document, "eventSource": event["state"]["url"],
+            "registration": registration, "requestedAt": requested_at,
+            "observedAt": driver.execute_script("return Date.now();"),
+            "createdAt": event["createdAt"], "capturedAt": event["state"]["capturedAt"],
+            "paused": event["state"]["paused"],
+        }
         status = Select(driver.find_element(By.CSS_SELECTOR, 'select[aria-label="Status"]'))
         status.select_by_value("completed")
         contains_text("Nothing matches that filter.")
