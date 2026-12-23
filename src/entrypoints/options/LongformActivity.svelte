@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import PodcastFeeds from './PodcastFeeds.svelte';
 import {
   listLongform,
   removeLongform,
@@ -91,6 +92,7 @@ function exportRows() {
   {/each}
   {#if rows.length > limit}<button onclick={() => (limit += 20)}>Show more</button>{/if}
   {#if rows.length}<button onclick={exportRows}>Export observations JSON</button>{/if}
+  <PodcastFeeds />
 </details>
 
 <style>

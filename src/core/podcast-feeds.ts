@@ -1,0 +1,399 @@
+import { fetchWithTimeout } from './net';
+import { get, update } from './storage';
+
+export const PODCAST_FEEDS_KEY = 'podcast-feeds:v1';
+export const PODCAST_FEED_LIMIT = 25;
+export const PODCAST_EPISODE_LIMIT = 200;
+export const PODCAST_SEGMENT_LIMIT = 100;
+export const PODCAST_MAX_SECONDS = 31536000;
+export const PODCAST_FEED_BYTES = 1024 * 1024;
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export interface PodcastSegment {
+  start: number;
+  end: number;
+}
+export interface PodcastEpisode {
+  guid: string;
+  title: string;
+  positionSeconds: number;
+  segments: PodcastSegment[];
+  finished: boolean;
+  finishedAt?: number;
+  updatedAt: number;
+}
+export interface PodcastFeed {
+  id: string;
+  url: string;
+  title: string;
+  episodes: PodcastEpisode[];
+  updatedAt: number;
+}
+export interface PodcastFeedState {
+  version: 1;
+  feeds: PodcastFeed[];
+}
+export interface PodcastEpisodeSeed {
+  guid: string;
+  title: string;
+}
+export interface ParsedPodcastFeed {
+  title: string;
+  episodes: PodcastEpisodeSeed[];
+  truncated: boolean;
+}
+
+export function podcastFeedUrl(raw: string): URL {
+  if (typeof raw !== 'string') throw new Error('Enter a valid podcast feed URL.');
+  const value = raw.trim();
+  if (!value || value.length > 2000) throw new Error('Enter a valid podcast feed URL.');
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error('Enter a valid podcast feed URL.');
+  }
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.hash ||
+    url.href.length > 2000
+  )
+    throw new Error('Enter a valid podcast feed URL.');
+  return url;
+}
+
+function elementName(element: Element): string {
+  return (element.localName || element.tagName || '').toLowerCase();
+}
+
+function child(element: Element, name: string): Element | undefined {
+  for (const item of Array.from(element.children)) {
+    if (elementName(item) === name) return item;
+  }
+  return undefined;
+}
+
+function text(element: Element | undefined, name: string): string {
+  return (element ? (child(element, name)?.textContent ?? '') : '').trim();
+}
+
+export function parsePodcastFeed(xml: string): ParsedPodcastFeed {
+  if (typeof xml !== 'string' || !xml.trim()) throw new Error('Podcast feed is empty.');
+  if (new TextEncoder().encode(xml).length > PODCAST_FEED_BYTES)
+    throw new Error('Podcast feed is too large.');
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('Invalid podcast feed XML.');
+  const root = doc.documentElement;
+  if (!root || elementName(root) !== 'rss') throw new Error('Unsupported podcast feed.');
+  const channel = child(root, 'channel');
+  if (!channel) throw new Error('Podcast feed channel missing.');
+  const title = text(channel, 'title');
+  if (!title || title.length > 200) throw new Error('Podcast feed title missing.');
+  const items = Array.from(channel.children).filter((item) => elementName(item) === 'item');
+  const episodes: PodcastEpisodeSeed[] = [];
+  const seen = new Set<string>();
+  for (const item of items.slice(0, PODCAST_EPISODE_LIMIT)) {
+    const guid = text(item, 'guid');
+    const episodeTitle = text(item, 'title');
+    if (!guid || guid.length > 1000 || !episodeTitle || episodeTitle.length > 500 || seen.has(guid))
+      continue;
+    seen.add(guid);
+    episodes.push({ guid, title: episodeTitle });
+  }
+  if (!episodes.length) throw new Error('Podcast feed has no episode GUIDs.');
+  return { title, episodes, truncated: items.length > PODCAST_EPISODE_LIMIT };
+}
+
+export interface PodcastFetchDeps {
+  fetchImpl?: (url: string | URL, init?: RequestInit) => Promise<Response>;
+}
+
+export async function fetchPodcastFeed(
+  rawUrl: string,
+  deps: PodcastFetchDeps = {},
+): Promise<ParsedPodcastFeed> {
+  const url = podcastFeedUrl(rawUrl);
+  const response = await fetchWithTimeout(deps.fetchImpl ?? fetch, url, {
+    headers: { Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1' },
+  });
+  if (!response.ok) throw new Error('Podcast feed request failed.');
+  const length = Number(response.headers.get('Content-Length'));
+  if (Number.isFinite(length) && length > PODCAST_FEED_BYTES)
+    throw new Error('Podcast feed is too large.');
+  const xml = await response.text();
+  if (new TextEncoder().encode(xml).length > PODCAST_FEED_BYTES)
+    throw new Error('Podcast feed is too large.');
+  return parsePodcastFeed(xml);
+}
+
+function storedText(value: unknown, max: number): value is string {
+  return (
+    typeof value === 'string' && !!value.trim() && value === value.trim() && value.length <= max
+  );
+}
+
+function secondsValue(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    value <= PODCAST_MAX_SECONDS
+  );
+}
+
+export function podcastFeedState(raw: unknown): PodcastFeedState {
+  if (raw === undefined || raw === null) return { version: 1, feeds: [] };
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid podcast feed data.');
+  const value = raw as Partial<PodcastFeedState>;
+  if (value.version !== 1 || !Array.isArray(value.feeds) || value.feeds.length > PODCAST_FEED_LIMIT)
+    throw new Error('Invalid podcast feed data.');
+  const feedIds = new Set<string>();
+  const feedUrls = new Set<string>();
+  for (const feed of value.feeds) {
+    if (
+      !feed ||
+      typeof feed !== 'object' ||
+      typeof feed.id !== 'string' ||
+      !UUID.test(feed.id) ||
+      feedIds.has(feed.id)
+    )
+      throw new Error('Invalid podcast feed data.');
+    let url: URL;
+    try {
+      url = podcastFeedUrl(feed.url);
+    } catch {
+      throw new Error('Invalid podcast feed data.');
+    }
+    if (
+      url.href !== feed.url ||
+      feedUrls.has(feed.url) ||
+      !storedText(feed.title, 200) ||
+      !Array.isArray(feed.episodes) ||
+      feed.episodes.length > PODCAST_EPISODE_LIMIT ||
+      !Number.isSafeInteger(feed.updatedAt) ||
+      feed.updatedAt < 0
+    )
+      throw new Error('Invalid podcast feed data.');
+    const guids = new Set<string>();
+    for (const episode of feed.episodes) {
+      if (
+        !episode ||
+        typeof episode !== 'object' ||
+        !storedText(episode.guid, 1000) ||
+        guids.has(episode.guid) ||
+        !storedText(episode.title, 500) ||
+        !secondsValue(episode.positionSeconds) ||
+        !Array.isArray(episode.segments) ||
+        episode.segments.length > PODCAST_SEGMENT_LIMIT ||
+        typeof episode.finished !== 'boolean' ||
+        !Number.isSafeInteger(episode.updatedAt) ||
+        episode.updatedAt < 0
+      )
+        throw new Error('Invalid podcast feed data.');
+      if (episode.finished) {
+        if (!Number.isSafeInteger(episode.finishedAt) || episode.finishedAt! < 0)
+          throw new Error('Invalid podcast feed data.');
+      } else if (episode.finishedAt !== undefined) {
+        throw new Error('Invalid podcast feed data.');
+      }
+      let previousEnd = -1;
+      for (const segment of episode.segments) {
+        if (
+          !segment ||
+          typeof segment !== 'object' ||
+          !secondsValue(segment.start) ||
+          !secondsValue(segment.end) ||
+          segment.end <= segment.start ||
+          segment.start <= previousEnd
+        )
+          throw new Error('Invalid podcast feed data.');
+        previousEnd = segment.end;
+      }
+      guids.add(episode.guid);
+    }
+    feedIds.add(feed.id);
+    feedUrls.add(feed.url);
+  }
+  const state = value as PodcastFeedState;
+  if (new TextEncoder().encode(JSON.stringify(state)).length > PODCAST_FEED_BYTES)
+    throw new Error('Podcast feed storage limit reached.');
+  return state;
+}
+
+export function addPodcastFeed(
+  data: PodcastFeedState,
+  feedUrl: string,
+  parsed: ParsedPodcastFeed,
+  now = Date.now(),
+): PodcastFeedState {
+  const state = podcastFeedState(data);
+  const url = podcastFeedUrl(feedUrl).href;
+  if (!parsed || !storedText(parsed.title, 200)) throw new Error('Podcast feed title missing.');
+  if (!Array.isArray(parsed.episodes) || parsed.episodes.length > PODCAST_EPISODE_LIMIT)
+    throw new Error('Podcast feed episode limit reached.');
+  const seeds: PodcastEpisodeSeed[] = [];
+  const seen = new Set<string>();
+  for (const seed of parsed.episodes) {
+    if (
+      !seed ||
+      !storedText(seed.guid, 1000) ||
+      !storedText(seed.title, 500) ||
+      seen.has(seed.guid)
+    )
+      throw new Error('Invalid podcast episode.');
+    seen.add(seed.guid);
+    seeds.push(seed);
+  }
+  if (!seeds.length) throw new Error('Podcast feed has no episode GUIDs.');
+  const existing = state.feeds.find((feed) => feed.url === url);
+  if (!existing && state.feeds.length >= PODCAST_FEED_LIMIT)
+    throw new Error('At most 25 podcast feeds.');
+  const previous = new Map((existing?.episodes ?? []).map((episode) => [episode.guid, episode]));
+  const episodes: PodcastEpisode[] = seeds.map((seed) => {
+    const prior = previous.get(seed.guid);
+    return prior
+      ? { ...prior, title: seed.title, updatedAt: now }
+      : {
+          guid: seed.guid,
+          title: seed.title,
+          positionSeconds: 0,
+          segments: [],
+          finished: false,
+          updatedAt: now,
+        };
+  });
+  const feed: PodcastFeed = {
+    id: existing?.id ?? crypto.randomUUID(),
+    url,
+    title: parsed.title,
+    episodes,
+    updatedAt: now,
+  };
+  const next: PodcastFeedState = {
+    version: 1,
+    feeds: existing
+      ? state.feeds.map((row) => (row.id === feed.id ? feed : row))
+      : [...state.feeds, feed],
+  };
+  return podcastFeedState(next);
+}
+
+function updateEpisode(
+  data: PodcastFeedState,
+  feedId: string,
+  guid: string,
+  edit: (episode: PodcastEpisode) => PodcastEpisode,
+): PodcastFeedState {
+  const state = podcastFeedState(data);
+  const feed = state.feeds.find((row) => row.id === feedId);
+  const episode = feed?.episodes.find((row) => row.guid === guid);
+  if (!feed || !episode) throw new Error('Podcast episode not found.');
+  const nextEpisode = edit(episode);
+  return podcastFeedState({
+    version: 1,
+    feeds: state.feeds.map((row) =>
+      row.id === feed.id
+        ? {
+            ...row,
+            episodes: row.episodes.map((item) => (item.guid === guid ? nextEpisode : item)),
+          }
+        : row,
+    ),
+  });
+}
+
+export interface PodcastProgressInput {
+  feedId: string;
+  guid: string;
+  positionSeconds: number;
+}
+
+export function recordPodcastResume(
+  data: PodcastFeedState,
+  input: PodcastProgressInput,
+  now = Date.now(),
+): PodcastFeedState {
+  if (!secondsValue(input.positionSeconds)) throw new Error('Enter a valid resume position.');
+  return updateEpisode(data, input.feedId, input.guid, (episode) => ({
+    ...episode,
+    positionSeconds: input.positionSeconds,
+    updatedAt: now,
+  }));
+}
+
+export interface PodcastSegmentInput {
+  feedId: string;
+  guid: string;
+  start: number;
+  end: number;
+}
+
+export function recordPodcastSegment(
+  data: PodcastFeedState,
+  input: PodcastSegmentInput,
+  now = Date.now(),
+): PodcastFeedState {
+  if (!secondsValue(input.start) || !secondsValue(input.end) || input.end <= input.start)
+    throw new Error('Enter a valid listened segment.');
+  return updateEpisode(data, input.feedId, input.guid, (episode) => {
+    const segments = [
+      ...episode.segments.map((segment) => ({ ...segment })),
+      {
+        start: input.start,
+        end: input.end,
+      },
+    ].sort((a, b) => a.start - b.start || a.end - b.end);
+    const merged: PodcastSegment[] = [];
+    for (const segment of segments) {
+      const last = merged.at(-1);
+      if (last && segment.start <= last.end) last.end = Math.max(last.end, segment.end);
+      else merged.push({ ...segment });
+    }
+    if (merged.length > PODCAST_SEGMENT_LIMIT)
+      throw new Error('At most 100 listened segments per episode.');
+    return { ...episode, segments: merged, updatedAt: now };
+  });
+}
+
+export function finishPodcastEpisode(
+  data: PodcastFeedState,
+  input: Pick<PodcastProgressInput, 'feedId' | 'guid'>,
+  now = Date.now(),
+): PodcastFeedState {
+  const state = podcastFeedState(data);
+  const feed = state.feeds.find((row) => row.id === input.feedId);
+  const episode = feed?.episodes.find((row) => row.guid === input.guid);
+  if (!feed || !episode) throw new Error('Podcast episode not found.');
+  if (episode.finished) return data;
+  return updateEpisode(data, input.feedId, input.guid, (row) => ({
+    ...row,
+    finished: true,
+    finishedAt: now,
+    updatedAt: now,
+  }));
+}
+
+export function deletePodcastFeed(data: PodcastFeedState, id: string): PodcastFeedState {
+  const state = podcastFeedState(data);
+  return podcastFeedState({
+    version: 1,
+    feeds: state.feeds.filter((feed) => feed.id !== id),
+  });
+}
+
+export async function listPodcastFeeds(): Promise<PodcastFeedState> {
+  return podcastFeedState(await get(PODCAST_FEEDS_KEY));
+}
+
+export async function changePodcastFeeds(
+  edit: (state: PodcastFeedState) => PodcastFeedState,
+): Promise<void> {
+  await update(PODCAST_FEEDS_KEY, (raw) => {
+    const next = edit(podcastFeedState(raw));
+    podcastFeedState(next);
+    return next;
+  });
+}

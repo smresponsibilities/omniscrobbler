@@ -197,6 +197,8 @@ Journal work resume lists retained source links for explicitly linked Library id
 
 Audiobook progress can be added manually or selected from a connected catalog that supports book search, after tracker consent. Audiobook editions keep chapter bookmarks and an optional listening resume position in seconds. Listened chapters record user-confirmed or observed coverage locally; observed listening marks a chapter only when supplied listening time covers its length, and recorded progress never changes work status or creates a session. Listened chapters are included only in activity exports and local Journal restore.
 
+Podcast feed tracking accepts an RSS feed URL in Journal. Episodes are identified only by feed item GUID; the extension keeps a resume position and self-reported listened segments in bounded local storage. An episode is marked finished only by explicit action; partial progress never completes it. Feeds are fetched only when added; no provider delivery or automatic refresh.
+
 Journal JSON restore is local-only, strictly validates own-export schema and dependent identities, previews counts, and requires an empty journal at commit time with cross-context locking. No existing captured history or provider receipts are imported or overwritten. Work metadata can be corrected without changing category, IDs or dependent references. Selective exports cannot restore omitted data.
 
 Explicit AniList account rating/favourite actions read the connected account and exact media ID, require confirmation, and send only the requested rating or favourite mutation. Ratings update existing entries only; no progress/status change or automatic local rating upload. Durable uncertain receipts prevent replay. Actual account certification remains required.

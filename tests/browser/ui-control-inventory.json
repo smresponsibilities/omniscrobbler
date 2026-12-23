@@ -141,8 +141,8 @@
       "status": "partial"
     },
     "src/entrypoints/options/LongformActivity.svelte": {
-      "source": "4bd4686da0528f47796ebd1b35f0bea94df09652",
-      "journeys": ["observation-empty-keyboard"],
+      "source": "672935e37d6e7e62682417194e7d196b0ca1550d",
+      "journeys": ["observation-empty-keyboard", "podcast-feed-tracking"],
       "status": "partial"
     },
     "src/entrypoints/options/MusicAutoSession.svelte": {
@@ -188,6 +188,11 @@
     "src/entrypoints/options/PlaylistPreview.svelte": {
       "source": "6522ceba185c8c91c877df8f1a746b818570bc70",
       "journeys": ["playlist-clear-secret"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/PodcastFeeds.svelte": {
+      "source": "d66395976329d12de9231d85c8b674addf652ce1",
+      "journeys": ["podcast-feed-tracking"],
       "status": "partial"
     },
     "src/entrypoints/options/Preferences.svelte": {
