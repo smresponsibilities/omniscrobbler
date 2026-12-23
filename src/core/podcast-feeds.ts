@@ -147,7 +147,7 @@ export async function fetchPodcastFeed(
     );
   } catch (error) {
     // This request has no caller cancellation; only its deadline can abort it.
-    // DOMException does not consistently inherit Error across browser runtimes.
+    // Present a feed-specific message rather than a transport or browser error.
     if (error instanceof DOMException && error.name === 'AbortError') {
       throw new Error('Podcast feed timed out. Try again.', { cause: error });
     }

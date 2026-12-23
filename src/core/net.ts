@@ -131,6 +131,12 @@ export async function fetchAndConsumeWithTimeout<T>(
     return await consume(
       await transport(url, { ...init, redirect: 'error', credentials: 'omit', signal }),
     );
+  } catch (error) {
+    // Browser body readers may report a generic TypeError instead of the abort cause.
+    // Only replace it if this deadline, not a caller signal, cancelled the request.
+    if (controller.signal.aborted && signal.reason === controller.signal.reason)
+      throw controller.signal.reason;
+    throw error;
   } finally {
     clearTimeout(timer);
   }

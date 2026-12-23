@@ -90,9 +90,13 @@ describe('podcast feed parsing', () => {
               start(controller) {
                 stalled = controller;
                 controller.enqueue(new TextEncoder().encode('<rss>'));
-                signal!.addEventListener('abort', () => controller.error(signal!.reason), {
-                  once: true,
-                });
+                signal!.addEventListener(
+                  'abort',
+                  () => controller.error(new TypeError('Failed to fetch')),
+                  {
+                    once: true,
+                  },
+                );
               },
             }),
           );
