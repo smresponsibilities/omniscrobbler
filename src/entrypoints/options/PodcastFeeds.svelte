@@ -16,6 +16,7 @@ import {
   previewOpmlImport,
   recordPodcastResume,
   recordPodcastSegment,
+  refreshPodcastFeed,
   type OpmlPreview,
   type PodcastFeedState,
 } from '../../core/podcast-feeds';
@@ -245,6 +246,24 @@ function clearOpml() {
   note = '';
 }
 
+async function refreshFeed(feedId: string) {
+  if (busy) return;
+  const feed = data.feeds.find((row) => row.id === feedId);
+  if (!feed) return;
+  busy = true;
+  note = '';
+  try {
+    const parsed = await fetchPodcastFeed(feed.url);
+    await changePodcastFeeds((state) => refreshPodcastFeed(state, feedId, parsed));
+    await refresh();
+    note = 'Podcast feed refreshed.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to refresh podcast feed.';
+  } finally {
+    busy = false;
+  }
+}
+
 async function importOpml() {
   if (busy || !opmlPreview || !opmlPreview.urls.length) return;
   const urls = [...opmlPreview.urls];
@@ -331,6 +350,9 @@ async function importOpml() {
     <div class="stack">
       <strong>{feed.title} · {feed.episodes.length} episodes</strong>
       <p class="muted">{feed.url}</p>
+      <button disabled={busy} onclick={() => void refreshFeed(feed.id)}
+        >Refresh podcast feed</button
+      >
       <button class="danger" disabled={busy} onclick={() => remove(feed.id)}
         >Remove podcast feed</button
       >

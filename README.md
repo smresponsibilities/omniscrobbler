@@ -201,6 +201,8 @@ Podcast feed tracking accepts an RSS feed URL in Journal. Episodes are identifie
 
 Journal podcast feed controls also accept a local OPML subscription file. The preview lists valid new feed URLs and skips duplicate or malformed entries before any network request; confirming imports fetch only the listed feeds and preserve existing feeds and GUID progress within the same bounded store.
 
+Each stored podcast feed also has a manual refresh action. Refresh fetches only that stored feed URL, adds new episodes by GUID, keeps existing resume positions, listened segments and explicit finished state, and preserves the bounded episode window. There is no background polling and no automatic completion.
+
 Journal JSON restore is local-only, strictly validates own-export schema and dependent identities, previews counts, and requires an empty journal at commit time with cross-context locking. No existing captured history or provider receipts are imported or overwritten. Work metadata can be corrected without changing category, IDs or dependent references. Selective exports cannot restore omitted data.
 
 Explicit AniList account rating/favourite actions read the connected account and exact media ID, require confirmation, and send only the requested rating or favourite mutation. Ratings update existing entries only; no progress/status change or automatic local rating upload. Durable uncertain receipts prevent replay. Actual account certification remains required.

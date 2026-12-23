@@ -350,6 +350,29 @@ export function addPodcastFeed(
   return podcastFeedState(next);
 }
 
+export function refreshPodcastFeed(
+  data: PodcastFeedState,
+  feedId: string,
+  parsed: ParsedPodcastFeed,
+  now = Date.now(),
+): PodcastFeedState {
+  const state = podcastFeedState(data);
+  const current = state.feeds.find((feed) => feed.id === feedId);
+  if (!current) throw new Error('Podcast feed not found.');
+  const refreshed = addPodcastFeed(state, current.url, parsed, now);
+  const feed = refreshed.feeds.find((row) => row.id === feedId)!;
+  const seen = new Set(feed.episodes.map((episode) => episode.guid));
+  const room = Math.max(0, PODCAST_EPISODE_LIMIT - feed.episodes.length);
+  const episodes = [
+    ...feed.episodes,
+    ...current.episodes.filter((episode) => !seen.has(episode.guid)).slice(0, room),
+  ];
+  return podcastFeedState({
+    version: 1,
+    feeds: refreshed.feeds.map((row) => (row.id === feedId ? { ...row, episodes } : row)),
+  });
+}
+
 function updateEpisode(
   data: PodcastFeedState,
   feedId: string,
