@@ -430,102 +430,6 @@ async function runUi(app, verifyServedBuild) {
       assert.equal(await panel.getByRole('button', { name: 'Edit bookmark' }).count(), 0);
       await screen('work-resume-bookmark-lifecycle', true);
     });
-    await check('audiobook-chapter-progress', async () => {
-      await go(...tabs[4]);
-      const graphql = 'https://api.hardcover.app/v1/graphql';
-      await page.route(graphql, (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              search: {
-                results: {
-                  hits: [
-                    {
-                      document: {
-                        id: 777,
-                        title: 'CI catalog audiobook',
-                        release_year: 2026,
-                      },
-                    },
-                  ],
-                },
-              },
-            },
-          }),
-        }),
-      );
-      try {
-        await page.evaluate(async () => {
-          await chrome.storage.local.set({ 'backends:hardcover': { token: 'fixture-token' } });
-        });
-        await page
-          .locator('label')
-          .filter({ hasText: /^Category/ })
-          .locator('select')
-          .selectOption('book');
-        await page.getByLabel('Search connected book catalogs').fill('CI catalog');
-        await page.getByRole('button', { name: 'Search books', exact: true }).click();
-        await page.getByText('CI catalog audiobook · 2026', { exact: true }).waitFor();
-        await page.getByRole('button', { name: 'Add as audiobook', exact: true }).click();
-        await page.getByText('Audiobook added from catalog.', { exact: true }).waitFor();
-        const select = page.getByRole('combobox', { name: 'Select work' });
-        await select
-          .getByRole('option', { name: /CI catalog audiobook/ })
-          .waitFor({ state: 'attached' });
-        const panel = await disclosure(/^Resume this work$/);
-        const audioEdition = panel.getByLabel('Audiobook edition', { exact: true });
-        await audioEdition
-          .getByRole('option', { name: 'Audiobook', exact: true })
-          .waitFor({ state: 'attached' });
-        await audioEdition.selectOption({ label: 'Audiobook' });
-        await panel.getByLabel('Chapter number', { exact: true }).fill('2');
-        await panel.getByLabel('Resume position (seconds, optional)').fill('120');
-        await panel.getByRole('button', { name: 'Save audiobook bookmark', exact: true }).click();
-        await panel.getByText('Audiobook bookmark saved.', { exact: true }).waitFor();
-        await panel.getByText('Audiobook · chapter 2', { exact: true }).waitFor();
-        await panel.getByText('Audiobook · seconds 120', { exact: true }).waitFor();
-        await panel.getByLabel('Chapter number', { exact: true }).fill('3');
-        await panel.getByRole('button', { name: 'Mark chapter listened', exact: true }).click();
-        await panel.getByText('Chapter marked listened.', { exact: true }).waitFor();
-        await panel.getByText('Audiobook · chapter 3 · user-confirmed', { exact: true }).waitFor();
-        await panel.getByLabel('Observed chapter', { exact: true }).fill('4');
-        await panel.getByLabel('Observed listening seconds', { exact: true }).fill('30');
-        await panel.getByLabel('Chapter length seconds', { exact: true }).fill('100');
-        await panel.getByRole('button', { name: 'Record observed chapter', exact: true }).click();
-        await panel
-          .getByText('Observed listening did not cover the chapter.', { exact: true })
-          .waitFor();
-        assert.equal(
-          await panel.getByText('Audiobook · chapter 4 · observed', { exact: true }).count(),
-          0,
-        );
-        await panel.getByLabel('Observed listening seconds', { exact: true }).fill('100');
-        await panel.getByRole('button', { name: 'Record observed chapter', exact: true }).click();
-        await panel.getByText('Observed chapter recorded.', { exact: true }).waitFor();
-        await panel.getByText('Audiobook · chapter 4 · observed', { exact: true }).waitFor();
-        page.once('dialog', (dialog) => void dialog.accept());
-        await panel
-          .getByText('Audiobook · chapter 4 · observed', { exact: true })
-          .locator('..')
-          .getByRole('button', { name: 'Remove listened chapter', exact: true })
-          .click();
-        await panel.getByText('Listened chapter removed.', { exact: true }).waitFor();
-        assert.equal(
-          await panel.getByText('Audiobook · chapter 4 · observed', { exact: true }).count(),
-          0,
-        );
-        await screen('audiobook-chapter-progress', true);
-      } finally {
-        await page.unroute(graphql).catch(() => {});
-        await page
-          .evaluate(async () => {
-            await chrome.storage.local.remove('backends:hardcover');
-          })
-          .catch(() => {});
-      }
-    });
     await check('preferences-save-reload', async () => {
       await go(...tabs[7]);
       const theme = page.getByLabel('Extension theme');
@@ -1790,6 +1694,102 @@ async function runUi(app, verifyServedBuild) {
         await popup?.close().catch(() => {});
         await tab.close().catch(() => {});
         await fixture.close();
+      }
+    });
+    await check('audiobook-chapter-progress', async () => {
+      await go(...tabs[4]);
+      const graphql = 'https://api.hardcover.app/v1/graphql';
+      await page.route(graphql, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            data: {
+              search: {
+                results: {
+                  hits: [
+                    {
+                      document: {
+                        id: 777,
+                        title: 'CI catalog audiobook',
+                        release_year: 2026,
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+        }),
+      );
+      try {
+        await page.evaluate(async () => {
+          await chrome.storage.local.set({ 'backends:hardcover': { token: 'fixture-token' } });
+        });
+        await page
+          .locator('label')
+          .filter({ hasText: /^Category/ })
+          .locator('select')
+          .selectOption('book');
+        await page.getByLabel('Search connected book catalogs').fill('CI catalog');
+        await page.getByRole('button', { name: 'Search books', exact: true }).click();
+        await page.getByText('CI catalog audiobook · 2026', { exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Add as audiobook', exact: true }).click();
+        await page.getByText('Audiobook added from catalog.', { exact: true }).waitFor();
+        const select = page.getByRole('combobox', { name: 'Select work' });
+        await select
+          .getByRole('option', { name: /CI catalog audiobook/ })
+          .waitFor({ state: 'attached' });
+        const panel = await disclosure(/^Resume this work$/);
+        const audioEdition = panel.getByLabel('Audiobook edition', { exact: true });
+        await audioEdition
+          .getByRole('option', { name: 'Audiobook', exact: true })
+          .waitFor({ state: 'attached' });
+        await audioEdition.selectOption({ label: 'Audiobook' });
+        await panel.getByLabel('Chapter number', { exact: true }).fill('2');
+        await panel.getByLabel('Resume position (seconds, optional)').fill('120');
+        await panel.getByRole('button', { name: 'Save audiobook bookmark', exact: true }).click();
+        await panel.getByText('Audiobook bookmark saved.', { exact: true }).waitFor();
+        await panel.getByText('Audiobook · chapter 2', { exact: true }).waitFor();
+        await panel.getByText('Audiobook · seconds 120', { exact: true }).waitFor();
+        await panel.getByLabel('Chapter number', { exact: true }).fill('3');
+        await panel.getByRole('button', { name: 'Mark chapter listened', exact: true }).click();
+        await panel.getByText('Chapter marked listened.', { exact: true }).waitFor();
+        await panel.getByText('Audiobook · chapter 3 · user-confirmed', { exact: true }).waitFor();
+        await panel.getByLabel('Observed chapter', { exact: true }).fill('4');
+        await panel.getByLabel('Observed listening seconds', { exact: true }).fill('30');
+        await panel.getByLabel('Chapter length seconds', { exact: true }).fill('100');
+        await panel.getByRole('button', { name: 'Record observed chapter', exact: true }).click();
+        await panel
+          .getByText('Observed listening did not cover the chapter.', { exact: true })
+          .waitFor();
+        assert.equal(
+          await panel.getByText('Audiobook · chapter 4 · observed', { exact: true }).count(),
+          0,
+        );
+        await panel.getByLabel('Observed listening seconds', { exact: true }).fill('100');
+        await panel.getByRole('button', { name: 'Record observed chapter', exact: true }).click();
+        await panel.getByText('Observed chapter recorded.', { exact: true }).waitFor();
+        await panel.getByText('Audiobook · chapter 4 · observed', { exact: true }).waitFor();
+        page.once('dialog', (dialog) => void dialog.accept());
+        await panel
+          .getByText('Audiobook · chapter 4 · observed', { exact: true })
+          .locator('..')
+          .getByRole('button', { name: 'Remove listened chapter', exact: true })
+          .click();
+        await panel.getByText('Listened chapter removed.', { exact: true }).waitFor();
+        assert.equal(
+          await panel.getByText('Audiobook · chapter 4 · observed', { exact: true }).count(),
+          0,
+        );
+        await screen('audiobook-chapter-progress', true);
+      } finally {
+        await page.unroute(graphql).catch(() => {});
+        await page
+          .evaluate(async () => {
+            await chrome.storage.local.remove('backends:hardcover');
+          })
+          .catch(() => {});
       }
     });
   } finally {
