@@ -55,6 +55,17 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
     page.setDefaultTimeout(10000);
     const siteUrl = app.url + '/options.html#sites';
     const historyUrl = app.url + '/options.html#history';
+    if (live) {
+      // The public source is a trailer, shorter than the normal 60-second minimum.
+      await page.goto(app.url + '/options.html#preferences');
+      await page.locator('summary').filter({ hasText: 'Scrobble thresholds' }).press('Enter');
+      await page.getByRole('spinbutton', { name: 'Minimum video duration (seconds)' }).fill('30');
+      await page.getByRole('button', { name: 'Save thresholds', exact: true }).press('Enter');
+      await page
+        .getByText('Saved. Thresholds apply to your next heartbeat without reload.')
+        .waitFor();
+    }
+    receipt.minimumDurationSeconds = live ? 30 : 60;
     await page.goto(siteUrl);
     assert.equal(await permitted(page), true);
     const input = page.getByRole('textbox', { name: 'Custom site URL or pattern' });
@@ -95,11 +106,18 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
     // Qualify the player independently; an unavailable external decoder or stream is not a verdict on capture.
     try {
       await video.waitForFunction(
-        () => {
+        (minimum) => {
           const v = document.querySelector('video');
-          return v && !v.paused && !v.ended && v.readyState >= 3 && v.currentTime >= 11;
+          return (
+            v &&
+            v.duration >= minimum &&
+            !v.paused &&
+            !v.ended &&
+            v.readyState >= 3 &&
+            v.currentTime >= 11
+          );
         },
-        undefined,
+        receipt.minimumDurationSeconds,
         { timeout: 30000 },
       );
     } catch (error) {

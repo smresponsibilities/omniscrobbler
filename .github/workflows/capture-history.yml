@@ -41,7 +41,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/omni-capture" --no-audit --no-fund playwright@1.59.0 axe-core@4.10.3
           "$RUNNER_TEMP/omni-capture/node_modules/.bin/playwright" install --with-deps chromium
           sudo apt-get install -y --no-install-recommends ffmpeg
-          ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=480x270:r=15 -t 32 -c:v libvpx-vp9 "$RUNNER_TEMP/omni-capture/fixture.webm"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=480x270:r=15 -t 80 -c:v libvpx-vp9 "$RUNNER_TEMP/omni-capture/fixture.webm"
       - name: Required offline capture and History UX journey
         run: |
           export NODE_PATH="$RUNNER_TEMP/omni-capture/node_modules"
