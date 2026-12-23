@@ -8,6 +8,14 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Audiobook chapter progress.** Journal books now track listening by audiobook edition and
+  chapter with a chapter bookmark and optional resume position in seconds. A book can be added
+  from a connected catalog search or entered manually. Listened chapters record user-confirmed
+  or observed coverage; observed listening marks a chapter only when supplied listening time
+  covers its length, partial coverage changes nothing, and existing user confirmation is never
+  downgraded. Progress never changes work status or logs a session. Listened chapters are
+  local, exported only with activity, validated on strict restore and removed with their work.
+  See `README.md` and `PRIVACY.md`.
 - **Prime Video watch-history import.** History now accepts a user-supplied Prime Video watch-history
   CSV with its nine documented columns. Preview shows valid rows, new rows and skipped malformed
   rows; unknown columns are rejected before any change. Repeated imports are idempotent while

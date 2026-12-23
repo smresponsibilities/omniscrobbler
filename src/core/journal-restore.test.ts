@@ -8,6 +8,7 @@ import {
   linkWorks,
   saveEdition,
 } from './journal';
+import { markAudiobookChapterListened } from './audiobook-progress';
 import { parseJournalRestore, journalIsEmpty } from './journal-restore';
 const fields = {
   title: 'Book',
@@ -34,12 +35,19 @@ describe('strict local journal restore', () => {
       minutes: 10,
       completed: false,
     });
+    data = saveEdition(data, { workId: a!.id, label: 'Audio', format: 'audiobook' });
+    data = markAudiobookChapterListened(data, {
+      workId: a!.id,
+      editionId: data.editions![1]!.id,
+      chapter: 2,
+    });
     data = linkWorks(data, a!.id, b!.id, 'related-to');
     const restored = parseJournalRestore(JSON.stringify(journalExport(data, true, true)));
     expect(restored.works).toEqual(data.works);
     expect(restored.editions).toEqual(data.editions);
     expect(restored.occurrences).toEqual(data.occurrences);
     expect(restored.edges).toEqual(data.edges);
+    expect(restored.listenedChapters).toEqual(data.listenedChapters);
     expect(journalIsEmpty(restored)).toBe(false);
     expect(parseJournalRestore(JSON.stringify(journalExport(data))).works[0]!.note).toBe('');
     const corrected = editWork(restored, a!.id, {

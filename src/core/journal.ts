@@ -72,6 +72,14 @@ export interface ReadingBookmark {
   total?: number;
   updatedAt: number;
 }
+export interface ListenedChapter {
+  id: string;
+  workId: string;
+  editionId: string;
+  chapter: number;
+  evidence: 'user-confirmed' | 'observed';
+  updatedAt: number;
+}
 export interface Journal {
   version: 1;
   works: Work[];
@@ -81,6 +89,7 @@ export interface Journal {
   editions?: WorkEdition[];
   libraryLinks?: LibraryWorkLink[];
   readingBookmarks?: ReadingBookmark[];
+  listenedChapters?: ListenedChapter[];
 }
 
 export function journal(raw: unknown): Journal {
@@ -98,6 +107,7 @@ export function journal(raw: unknown): Journal {
   validateEditions(value);
   validateLibraryLinks(value);
   validateReadingBookmarks(value);
+  validateListenedChapters(value);
   return value;
 }
 
@@ -174,6 +184,9 @@ export function deleteWork(data: Journal, id: string): Journal {
     ...(data.readingBookmarks
       ? { readingBookmarks: data.readingBookmarks.filter((row) => row.workId !== id) }
       : {}),
+    ...(data.listenedChapters
+      ? { listenedChapters: data.listenedChapters.filter((row) => row.workId !== id) }
+      : {}),
     occurrences: data.occurrences.filter((row) => row.workId !== id),
     edges: data.edges.filter((edge) => edge.from !== id && edge.to !== id),
   };
@@ -191,6 +204,7 @@ export function journalExport(data: Journal, includeActivity = false, includeNot
           occurrences: data.occurrences,
           ...(data.libraryLinks ? { libraryLinks: data.libraryLinks } : {}),
           ...(data.readingBookmarks ? { readingBookmarks: data.readingBookmarks } : {}),
+          ...(data.listenedChapters ? { listenedChapters: data.listenedChapters } : {}),
         }
       : {}),
   };
@@ -211,6 +225,9 @@ export function journalJsonl(data: Journal, includeActivity = false, includeNote
       ),
       ...(exported.readingBookmarks ?? []).map((row) =>
         JSON.stringify({ type: 'reading-bookmark', ...row }),
+      ),
+      ...(exported.listenedChapters ?? []).map((row) =>
+        JSON.stringify({ type: 'listened-chapter', ...row }),
       ),
       ...(exported.occurrences ?? []).map((row) => JSON.stringify({ type: 'occurrence', ...row })),
     ].join('\n') + '\n'
@@ -294,11 +311,12 @@ export function saveEdition(
     previous &&
     (data.occurrences.some((item) => item.editionId === previous.id) ||
       data.libraryLinks?.some((item) => item.editionId === previous.id) ||
-      data.readingBookmarks?.some((item) => item.editionId === previous.id)) &&
+      data.readingBookmarks?.some((item) => item.editionId === previous.id) ||
+      data.listenedChapters?.some((item) => item.editionId === previous.id)) &&
     (previous.isbn !== row.isbn || previous.format !== row.format)
   )
     throw new Error(
-      'Existing sessions, bookmarks or Library links reference this edition. Create a separate edition instead.',
+      'Existing sessions, bookmarks, listened chapters or Library links reference this edition. Create a separate edition instead.',
     );
   const next = { ...data, editions: [...rows.filter((item) => item.id !== row.id), row] };
   validateEditions(next);
@@ -309,10 +327,11 @@ export function removeEdition(data: Journal, id: string): Journal {
   if (
     data.occurrences.some((row) => row.editionId === id) ||
     data.libraryLinks?.some((link) => link.editionId === id) ||
-    data.readingBookmarks?.some((row) => row.editionId === id)
+    data.readingBookmarks?.some((row) => row.editionId === id) ||
+    data.listenedChapters?.some((row) => row.editionId === id)
   )
     throw new Error(
-      'Unlink associated Library identities and remove associated sessions and bookmarks before deleting this edition.',
+      'Unlink associated Library identities and remove associated sessions, bookmarks and listened chapters before deleting this edition.',
     );
   return { ...data, editions: (data.editions ?? []).filter((row) => row.id !== id) };
 }
@@ -430,6 +449,48 @@ export function deleteReadingBookmark(data: Journal, id: string): Journal {
   return {
     ...data,
     readingBookmarks: (data.readingBookmarks ?? []).filter((row) => row.id !== id),
+  };
+}
+
+export const LISTENED_CHAPTER_EVIDENCE = ['user-confirmed', 'observed'] as const;
+
+function validateListenedChapters(data: Journal): void {
+  const rows = data.listenedChapters;
+  if (rows === undefined) return;
+  if (!Array.isArray(rows) || rows.length > 5000) throw new Error('Invalid listened chapters.');
+  const ids = new Set<string>();
+  const chapters = new Set<string>();
+  for (const row of rows) {
+    const edition = (data.editions ?? []).find(
+      (item) => item.id === row?.editionId && item.workId === row?.workId,
+    );
+    if (
+      !row ||
+      !edition ||
+      edition.format !== 'audiobook' ||
+      typeof row.id !== 'string' ||
+      !row.id ||
+      ids.has(row.id) ||
+      typeof row.chapter !== 'number' ||
+      !Number.isFinite(row.chapter) ||
+      row.chapter <= 0 ||
+      row.chapter > 100000 ||
+      !LISTENED_CHAPTER_EVIDENCE.includes(row.evidence) ||
+      !Number.isSafeInteger(row.updatedAt) ||
+      row.updatedAt < 0
+    )
+      throw new Error('Invalid listened chapter.');
+    const identity = JSON.stringify([row.editionId, row.chapter]);
+    if (chapters.has(identity)) throw new Error('Conflicting listened chapters.');
+    ids.add(row.id);
+    chapters.add(identity);
+  }
+}
+
+export function deleteListenedChapter(data: Journal, id: string): Journal {
+  return {
+    ...data,
+    listenedChapters: (data.listenedChapters ?? []).filter((row) => row.id !== id),
   };
 }
 

@@ -31,6 +31,8 @@ import {
   type Relation,
   type WorkStatus,
 } from '../../core/journal';
+import { addCatalogAudiobook, searchConnectedBooks } from '../../core/audiobook-progress';
+import type { ResolvedMedia } from '../../types';
 let data = $state<Journal>({ version: 1, works: [], occurrences: [], edges: [] });
 let selected = $state('');
 let title = $state('');
@@ -53,6 +55,9 @@ let relation = $state<Relation>('related-to');
 let includeNotes = $state(false);
 let includeActivity = $state(false);
 let query = $state('');
+let catalogQuery = $state('');
+let catalogResults = $state<ResolvedMedia[]>([]);
+let catalogSearching = $state(false);
 let error = $state('');
 let notice = $state('');
 let busy = $state(true);
@@ -147,6 +152,44 @@ function addSession(event: SubmitEvent) {
     'Self-reported session added.',
   );
 }
+async function searchCatalog() {
+  if (busy || catalogSearching) return;
+  catalogSearching = true;
+  error = '';
+  notice = '';
+  catalogResults = [];
+  try {
+    const rows = await searchConnectedBooks(catalogQuery);
+    catalogResults = rows;
+    notice = rows.length
+      ? rows.length + ' book(s) found in connected catalogs.'
+      : 'No connected catalog books found.';
+  } catch {
+    error = 'Unable to search connected book catalogs.';
+  } finally {
+    catalogSearching = false;
+  }
+}
+async function addCatalog(row: ResolvedMedia) {
+  if (busy) return;
+  const before = new Set(data.works.map((item) => item.id));
+  busy = true;
+  error = '';
+  notice = '';
+  try {
+    await changeJournal((value) => addCatalogAudiobook(value, row));
+    await refresh();
+    const added = data.works.find((item) => !before.has(item.id));
+    if (added) selected = added.id;
+    catalogQuery = '';
+    catalogResults = [];
+    notice = 'Audiobook added from catalog.';
+  } catch (cause) {
+    error = cause instanceof Error ? cause.message : 'Unable to add catalog audiobook.';
+  } finally {
+    busy = false;
+  }
+}
 function download(format: 'json' | 'jsonl') {
   const text =
     format === 'json'
@@ -197,6 +240,34 @@ function download(format: 'json' | 'jsonl') {
     <label class="field"
       >Private note <textarea maxlength="2000" bind:value={note}></textarea></label
     >
+    {#if category === 'book' && !editing}
+      <div class="stack">
+        <label class="field"
+          >Search connected book catalogs <input
+            type="search"
+            maxlength="200"
+            bind:value={catalogQuery}
+            disabled={busy || catalogSearching}
+          /></label
+        >
+        <button
+          type="button"
+          disabled={busy || catalogSearching || !catalogQuery.trim()}
+          onclick={() => void searchCatalog()}
+          >Search books</button
+        >
+        {#each catalogResults as row, index (index)}
+          <div class="split">
+            <span>{row.title}{row.year ? ' · ' + row.year : ''}</span>
+            <button
+              type="button"
+              disabled={busy}
+              onclick={() => void addCatalog(row)}>Add as audiobook</button
+            >
+          </div>
+        {/each}
+      </div>
+    {/if}
     <button class="primary" disabled={busy} type="submit"
       >{editing ? 'Save metadata' : 'Add work'}</button
     >
@@ -405,7 +476,7 @@ function download(format: 'json' | 'jsonl') {
         onclick={() => {
           if (
             window.confirm(
-              'Delete this work, its editions, bookmarks, identity links, sessions and all its relationships? Ordinary capture history stays unchanged.',
+              'Delete this work, its editions, bookmarks, listened chapters, identity links, sessions and all its relationships? Ordinary capture history stays unchanged.',
             )
           )
             void run((value) => deleteWork(value, selected), 'Work deleted.');
@@ -421,8 +492,8 @@ function download(format: 'json' | 'jsonl') {
     </p>
     <label><input type="checkbox" bind:checked={includeNotes} /> Include private notes</label>
     <label
-      ><input type="checkbox" bind:checked={includeActivity} /> Include dated sessions, identity links
-      and reading bookmarks</label
+      ><input type="checkbox" bind:checked={includeActivity} /> Include dated sessions, identity links,
+      reading bookmarks and listened chapters</label
     >
     <div class="split">
       <button onclick={() => download('json')}>Export JSON</button><button

@@ -42,6 +42,7 @@ export function parseJournalRestore(raw: string): Journal {
     'editions',
     'libraryLinks',
     'readingBookmarks',
+    'listenedChapters',
   ]);
   if (root.version !== 1 || root.provenance !== 'manual-local-journal')
     throw new Error('Unsupported journal export.');
@@ -123,6 +124,19 @@ export function parseJournalRestore(raw: string): Journal {
       throw new Error('Invalid bookmark identity.');
     return r;
   });
+  const listenedChapters = rows(root.listenedChapters ?? [], 5000).map((value) => {
+    const r = object(value, [
+      'id',
+      'workId',
+      'editionId',
+      'chapter',
+      'evidence',
+      'updatedAt',
+    ]);
+    if (!id(r.id) || !id(r.workId) || !id(r.editionId))
+      throw new Error('Invalid listened chapter identity.');
+    return r;
+  });
   const libraryLinks = rows(root.libraryLinks ?? [], 2000).map((value) => {
     const r = object(value, ['key', 'kind', 'workId', 'editionId']);
     if (!id(r.workId) || (r.editionId !== undefined && !id(r.editionId)))
@@ -136,6 +150,7 @@ export function parseJournalRestore(raw: string): Journal {
     edges,
     editions,
     readingBookmarks,
+    listenedChapters,
     libraryLinks,
   });
   if (new TextEncoder().encode(JSON.stringify(result)).length > JOURNAL_RESTORE_LIMIT)
@@ -149,7 +164,8 @@ export function journalIsEmpty(data: Journal): boolean {
     !data.edges.length &&
     !data.editions?.length &&
     !data.libraryLinks?.length &&
-    !data.readingBookmarks?.length
+    !data.readingBookmarks?.length &&
+    !data.listenedChapters?.length
   );
 }
 export async function previewJournalRestore(raw: string) {

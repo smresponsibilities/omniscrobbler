@@ -5,12 +5,18 @@ import {
   BOOKMARK_UNITS,
   JOURNAL_KEY,
   changeJournal,
+  deleteListenedChapter,
   deleteReadingBookmark,
   readJournal,
   saveReadingBookmark,
   type Journal,
   type ReadingBookmark,
 } from '../../core/journal';
+import {
+  markAudiobookChapterListened,
+  recordObservedAudiobookChapter,
+  saveAudiobookBookmark,
+} from '../../core/audiobook-progress';
 import { onLocalChange } from '../../core/storage';
 import { collectResumeSource, type WorkResumeSource } from '../../core/work-resume';
 import { mediaLabel } from '../../ui/format';
@@ -22,6 +28,12 @@ let editionId = $state('');
 let unit = $state<ReadingBookmark['unit']>('page');
 let position = $state<number | undefined>(1);
 let total = $state<number | undefined>();
+let audioEditionId = $state('');
+let audioChapter = $state<number | undefined>();
+let audioSeconds = $state<number | undefined>();
+let observedChapter = $state<number | undefined>();
+let observedSeconds = $state<number | undefined>();
+let chapterSeconds = $state<number | undefined>();
 let busy = $state(false);
 let loading = $state(false);
 let note = $state('');
@@ -29,7 +41,9 @@ let sourceNote = $state('');
 let disposed = false;
 let version = 0;
 const editions = $derived((data.editions ?? []).filter((row) => row.workId === workId));
+const audioEditions = $derived(editions.filter((row) => row.format === 'audiobook'));
 const bookmarks = $derived((data.readingBookmarks ?? []).filter((row) => row.workId === workId));
+const listened = $derived((data.listenedChapters ?? []).filter((row) => row.workId === workId));
 const linkCount = $derived((data.libraryLinks ?? []).filter((row) => row.workId === workId).length);
 
 async function refresh() {
@@ -38,6 +52,11 @@ async function refresh() {
     if (!disposed) {
       data = result;
       if (!editions.some((row) => row.id === editionId)) editionId = editions[0]?.id ?? '';
+      const audio = (result.editions ?? []).filter(
+        (row) => row.workId === workId && row.format === 'audiobook',
+      );
+      if (!audio.some((row) => row.id === audioEditionId))
+        audioEditionId = audio[0]?.id ?? '';
     }
   } catch {
     if (!disposed) note = 'Unable to load bookmarks.';
@@ -137,6 +156,107 @@ async function remove(id: string) {
     busy = false;
   }
 }
+
+async function saveAudio(event: SubmitEvent) {
+  event.preventDefault();
+  if (!audioEditionId || audioChapter === undefined || busy) return;
+  const chapter = audioChapter;
+  const seconds = audioSeconds;
+  busy = true;
+  note = '';
+  try {
+    await changeJournal((value) =>
+      saveAudiobookBookmark(value, {
+        workId,
+        editionId: audioEditionId,
+        chapter,
+        ...(seconds !== undefined ? { seconds } : {}),
+      }),
+    );
+    await refresh();
+    note = 'Audiobook bookmark saved.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to save audiobook bookmark.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function markListened() {
+  if (!audioEditionId || audioChapter === undefined || busy) return;
+  const chapter = audioChapter;
+  busy = true;
+  note = '';
+  try {
+    await changeJournal((value) =>
+      markAudiobookChapterListened(value, {
+        workId,
+        editionId: audioEditionId,
+        chapter,
+      }),
+    );
+    await refresh();
+    note = 'Chapter marked listened.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to mark chapter listened.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function recordObserved(event: SubmitEvent) {
+  event.preventDefault();
+  if (
+    !audioEditionId ||
+    observedChapter === undefined ||
+    observedSeconds === undefined ||
+    chapterSeconds === undefined ||
+    busy
+  )
+    return;
+  const chapter = observedChapter;
+  const heard = observedSeconds;
+  const length = chapterSeconds;
+  busy = true;
+  note = '';
+  try {
+    const before = (data.listenedChapters ?? []).find(
+      (row) => row.editionId === audioEditionId && row.chapter === chapter,
+    );
+    await changeJournal((value) =>
+      recordObservedAudiobookChapter(value, {
+        workId,
+        editionId: audioEditionId,
+        chapter,
+        observedSeconds: heard,
+        chapterSeconds: length,
+      }),
+    );
+    await refresh();
+    if (before?.evidence === 'user-confirmed') note = 'Chapter already marked listened.';
+    else if (heard >= length) note = 'Observed chapter recorded.';
+    else note = 'Observed listening did not cover the chapter.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to record observed chapter.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function removeListened(id: string) {
+  if (!window.confirm('Remove this listened chapter?')) return;
+  busy = true;
+  note = '';
+  try {
+    await changeJournal((value) => deleteListenedChapter(value, id));
+    await refresh();
+    note = 'Listened chapter removed.';
+  } catch {
+    note = 'Unable to remove listened chapter.';
+  } finally {
+    busy = false;
+  }
+}
 </script>
 
 <details class="card">
@@ -216,6 +336,91 @@ async function remove(id: string) {
         >
       </div>
     {/each}
+    {#if audioEditions.length}
+      <h3>Audiobook chapters</h3>
+      <p class="muted">
+        Choose an audiobook edition, then save a chapter bookmark and optional listening resume
+        position in seconds. Mark chapters listened yourself; observed listening marks a chapter
+        only when its supplied listening time covers the chapter length. These actions do not
+        change the work status or log a session.
+      </p>
+      <label class="field"
+        >Audiobook edition <select bind:value={audioEditionId} disabled={busy}
+          >{#each audioEditions as item (item.id)}<option value={item.id}>{item.label}</option
+            >{/each}</select
+        ></label
+      >
+      <form class="stack" onsubmit={saveAudio}>
+        <label class="field"
+          >Chapter number <input
+            type="number"
+            min="0"
+            step="any"
+            required
+            bind:value={audioChapter}
+            disabled={busy}
+          /></label
+        >
+        <label class="field"
+          >Resume position (seconds, optional) <input
+            type="number"
+            min="0"
+            step="1"
+            bind:value={audioSeconds}
+            disabled={busy}
+          /></label
+        >
+        <div class="split">
+          <button class="primary" type="submit" disabled={busy}>Save audiobook bookmark</button
+          ><button type="button" disabled={busy} onclick={markListened}
+            >Mark chapter listened</button
+          >
+        </div>
+      </form>
+      <form class="stack" onsubmit={recordObserved}>
+        <label class="field"
+          >Observed chapter <input
+            type="number"
+            min="0"
+            step="any"
+            required
+            bind:value={observedChapter}
+            disabled={busy}
+          /></label
+        >
+        <label class="field"
+          >Observed listening seconds <input
+            type="number"
+            min="0"
+            step="1"
+            required
+            bind:value={observedSeconds}
+            disabled={busy}
+          /></label
+        >
+        <label class="field"
+          >Chapter length seconds <input
+            type="number"
+            min="0"
+            step="1"
+            required
+            bind:value={chapterSeconds}
+            disabled={busy}
+          /></label
+        >
+        <button class="primary" type="submit" disabled={busy}>Record observed chapter</button>
+      </form>
+      {#each listened as row (row.id)}
+        <div class="split">
+          <span
+            >{editions.find((item) => item.id === row.editionId)?.label ?? 'Edition'} · chapter {row
+              .chapter} · {row.evidence}</span
+          ><button disabled={busy} onclick={() => removeListened(row.id)}
+            >Remove listened chapter</button
+          >
+        </div>
+      {/each}
+    {/if}
   {/if}
   {#if note}<p role="status">{note}</p>{/if}
 </details>
