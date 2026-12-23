@@ -1,0 +1,324 @@
+<script lang="ts">
+import { onMount } from 'svelte';
+import { browser } from 'wxt/browser';
+import { onLocalChange } from '../../core/storage';
+import {
+  PODCAST_FEEDS_KEY,
+  PODCAST_MAX_SECONDS,
+  addPodcastFeed,
+  changePodcastFeeds,
+  deletePodcastFeed,
+  fetchPodcastFeed,
+  finishPodcastEpisode,
+  listPodcastFeeds,
+  podcastFeedUrl,
+  recordPodcastResume,
+  recordPodcastSegment,
+  type PodcastFeedState,
+} from '../../core/podcast-feeds';
+
+let data = $state<PodcastFeedState>({ version: 1, feeds: [] });
+let feedUrl = $state('');
+let selectedFeedId = $state('');
+let selectedGuid = $state('');
+let position = $state<number | undefined>();
+let segmentStart = $state<number | undefined>();
+let segmentEnd = $state<number | undefined>();
+let busy = $state(true);
+let note = $state('');
+let disposed = false;
+const feeds = $derived(data.feeds);
+const options = $derived(
+  data.feeds.flatMap((feed) =>
+    feed.episodes.map((episode) => ({
+      key: JSON.stringify([feed.id, episode.guid]),
+      label: feed.title + ' · ' + episode.title + ' · GUID ' + episode.guid,
+    })),
+  ),
+);
+const selectedKey = $derived(JSON.stringify([selectedFeedId, selectedGuid]));
+const selectedFeed = $derived(data.feeds.find((feed) => feed.id === selectedFeedId));
+const selectedEpisode = $derived(
+  selectedFeed?.episodes.find((episode) => episode.guid === selectedGuid),
+);
+
+async function refresh() {
+  try {
+    const next = await listPodcastFeeds();
+    if (disposed) return;
+    data = next;
+    const valid = next.feeds.some(
+      (feed) =>
+        feed.id === selectedFeedId && feed.episodes.some((episode) => episode.guid === selectedGuid),
+    );
+    if (!valid) {
+      const first = next.feeds[0];
+      selectedFeedId = first?.id ?? '';
+      selectedGuid = first?.episodes[0]?.guid ?? '';
+    }
+  } catch {
+    if (!disposed) note = 'Unable to load podcast feeds.';
+  }
+}
+
+onMount(() => {
+  void refresh().finally(() => {
+    if (!disposed) busy = false;
+  });
+  const off = onLocalChange(
+    () => void refresh(),
+    (key) => key === PODCAST_FEEDS_KEY,
+  );
+  return () => {
+    disposed = true;
+    off();
+  };
+});
+
+async function allowHost() {
+  if (busy || !feedUrl.trim()) return;
+  note = '';
+  try {
+    const url = podcastFeedUrl(feedUrl);
+    note = (await browser.permissions.request({ origins: [url.origin + '/*'] }))
+      ? 'Podcast feed host access granted.'
+      : 'Podcast feed host access not granted.';
+  } catch {
+    note = 'Unable to request feed host access.';
+  }
+}
+
+async function add(event: SubmitEvent) {
+  event.preventDefault();
+  if (busy || !feedUrl.trim()) return;
+  busy = true;
+  note = '';
+  try {
+    const parsed = await fetchPodcastFeed(feedUrl);
+    const canonical = podcastFeedUrl(feedUrl).href;
+    let feedId = '';
+    let guid = '';
+    await changePodcastFeeds((state) => {
+      const next = addPodcastFeed(state, canonical, parsed);
+      const feed = next.feeds.find((row) => row.url === canonical);
+      feedId = feed?.id ?? '';
+      guid = feed?.episodes[0]?.guid ?? '';
+      return next;
+    });
+    await refresh();
+    if (feedId && guid) {
+      selectedFeedId = feedId;
+      selectedGuid = guid;
+    }
+    feedUrl = '';
+    note = parsed.truncated
+      ? 'Podcast feed saved. First 200 episodes kept.'
+      : 'Podcast feed saved.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to add podcast feed.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function savePosition(event: SubmitEvent) {
+  event.preventDefault();
+  if (busy || !selectedFeedId || !selectedGuid || position === undefined) return;
+  const value = position;
+  busy = true;
+  note = '';
+  try {
+    await changePodcastFeeds((state) =>
+      recordPodcastResume(state, {
+        feedId: selectedFeedId,
+        guid: selectedGuid,
+        positionSeconds: value,
+      }),
+    );
+    await refresh();
+    note = 'Resume position saved.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to save resume position.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function addSegment(event: SubmitEvent) {
+  event.preventDefault();
+  if (
+    busy ||
+    !selectedFeedId ||
+    !selectedGuid ||
+    segmentStart === undefined ||
+    segmentEnd === undefined
+  )
+    return;
+  const start = segmentStart;
+  const end = segmentEnd;
+  busy = true;
+  note = '';
+  try {
+    await changePodcastFeeds((state) =>
+      recordPodcastSegment(state, { feedId: selectedFeedId, guid: selectedGuid, start, end }),
+    );
+    await refresh();
+    note = 'Listened segment recorded.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to record listened segment.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function finish() {
+  if (busy || !selectedFeedId || !selectedGuid) return;
+  busy = true;
+  note = '';
+  try {
+    await changePodcastFeeds((state) =>
+      finishPodcastEpisode(state, { feedId: selectedFeedId, guid: selectedGuid }),
+    );
+    await refresh();
+    note = 'Episode marked finished.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to mark episode finished.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function remove(id: string) {
+  if (!window.confirm('Remove this podcast feed and its local progress?')) return;
+  busy = true;
+  note = '';
+  try {
+    await changePodcastFeeds((state) => deletePodcastFeed(state, id));
+    await refresh();
+    note = 'Podcast feed removed.';
+  } catch {
+    note = 'Unable to remove podcast feed.';
+  } finally {
+    busy = false;
+  }
+}
+</script>
+
+<div class="stack">
+  <h3>Podcast feed tracking</h3>
+  <p class="muted">
+    Add an RSS podcast feed URL. Episodes are identified by each item's GUID. Resume position and
+    listened segments are self-reported; an episode stays unfinished until you mark it finished.
+    Feed data stays in bounded local storage and feeds are fetched only when you add them.
+  </p>
+  <form class="stack" onsubmit={add}>
+    <label class="field"
+      >Podcast feed URL <input
+        type="url"
+        required
+        maxlength="2000"
+        bind:value={feedUrl}
+        disabled={busy}
+      /></label
+    >
+    <button type="button" disabled={busy || !feedUrl.trim()} onclick={() => void allowHost()}
+      >Allow feed host access</button
+    >
+    <button class="primary" type="submit" disabled={busy || !feedUrl.trim()}
+      >Add podcast feed</button
+    >
+  </form>
+  {#if note}<p role="status">{note}</p>{/if}
+  {#each feeds as feed (feed.id)}
+    <div class="stack">
+      <strong>{feed.title} · {feed.episodes.length} episodes</strong>
+      <p class="muted">{feed.url}</p>
+      <button class="danger" disabled={busy} onclick={() => remove(feed.id)}
+        >Remove podcast feed</button
+      >
+    </div>
+  {/each}
+  {#if options.length}
+    <label class="field"
+      >Podcast episode <select
+        value={selectedKey}
+        disabled={busy}
+        onchange={(event) => {
+          const [feedId, guid] = JSON.parse(event.currentTarget.value) as [string, string];
+          selectedFeedId = feedId;
+          selectedGuid = guid;
+        }}
+      >
+        {#each options as option (option.key)}<option value={option.key}>{option.label}</option
+          >{/each}
+      </select></label
+    >
+  {/if}
+  {#if selectedEpisode}
+    <div class="stack">
+      <strong>{selectedEpisode.title}</strong>
+      <p class="muted">GUID {selectedEpisode.guid}</p>
+      <p>
+        Resume {selectedEpisode.positionSeconds}s · {selectedEpisode.finished
+          ? 'Finished (explicit)'
+          : 'Not finished'}
+      </p>
+      <p>
+        {selectedEpisode.segments.length
+          ? selectedEpisode.segments
+              .map((segment) => segment.start + '-' + segment.end + 's')
+              .join(', ')
+          : 'No listened segments'}
+      </p>
+      <form class="stack" onsubmit={savePosition}>
+        <label class="field"
+          >Resume position (seconds) <input
+            type="number"
+            min="0"
+            max={PODCAST_MAX_SECONDS}
+            step="1"
+            required
+            bind:value={position}
+            disabled={busy}
+          /></label
+        >
+        <button class="primary" type="submit" disabled={busy}>Save resume position</button>
+      </form>
+      <form class="stack" onsubmit={addSegment}>
+        <label class="field"
+          >Segment start (seconds) <input
+            type="number"
+            min="0"
+            max={PODCAST_MAX_SECONDS}
+            step="1"
+            required
+            bind:value={segmentStart}
+            disabled={busy}
+          /></label
+        >
+        <label class="field"
+          >Segment end (seconds) <input
+            type="number"
+            min="0"
+            max={PODCAST_MAX_SECONDS}
+            step="1"
+            required
+            bind:value={segmentEnd}
+            disabled={busy}
+          /></label
+        >
+        <button class="primary" type="submit" disabled={busy}>Add listened segment</button>
+      </form>
+      <button disabled={busy || selectedEpisode.finished} onclick={() => void finish()}
+        >Mark episode finished</button
+      >
+    </div>
+  {/if}
+</div>
+
+<style>
+p,
+strong {
+  overflow-wrap: anywhere;
+}
+</style>

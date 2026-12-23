@@ -96,6 +96,8 @@ Journal work resume lists retained source links for explicitly linked Library id
 
 Audiobook chapter progress is stored locally in the Journal. Connected catalog search sends the entered title query to connected book catalogs after tracker data consent; returned book titles, years and catalog identifiers are used to create a local work and audiobook edition and are not sent to tracking providers. User-confirmed listened chapters and explicitly supplied observed listening coverage stay local, are excluded from selective exports unless activity is included, and never change work status or history.
 
+Podcast feed tracking stores the user-entered feed URL, feed title, episode GUIDs and titles, resume positions, listened segments and explicit finished state locally in a bounded store. Adding a feed sends one direct request to that URL with credentials omitted and redirects rejected; no tracker delivery, background polling or feed content beyond bounded episodes is retained.
+
 Journal JSON restore is local-only, strictly validates own-export schema and dependent identities, previews counts, and requires an empty journal at commit time with cross-context locking. No existing captured history or provider receipts are imported or overwritten. Work metadata can be corrected without changing category, IDs or dependent references. Selective exports cannot restore omitted data.
 
 Explicit AniList account rating/favourite actions read the connected account and exact media ID, require confirmation, and send only the requested rating or favourite mutation. Ratings update existing entries only; no progress/status change or automatic local rating upload. Durable uncertain receipts prevent replay. Actual account certification remains required.

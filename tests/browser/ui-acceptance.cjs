@@ -1270,9 +1270,9 @@ async function runUi(app, verifyServedBuild) {
     });
     await check('observation-empty-keyboard', async () => {
       await go(...tabs[4]);
-      for (const [title, message] of [
-        [/^Podcasts, audiobook parts and articles/, '0 observed items'],
-        [/^Observed web PDF pages/, 'No local page observations.'],
+      for (const [title, message, withFeedControls] of [
+        [/^Podcasts, audiobook parts and articles/, '0 observed items', true],
+        [/^Observed web PDF pages/, 'No local page observations.', false],
       ]) {
         const panel = await disclosure(title);
         await panel.getByText(message, { exact: true }).waitFor();
@@ -1282,7 +1282,15 @@ async function runUi(app, verifyServedBuild) {
         assert.equal(await panel.evaluate((element) => element.open), false);
         await page.keyboard.press('Space');
         assert.equal(await panel.evaluate((element) => element.open), true);
-        assert.equal(await panel.getByRole('button').count(), 0);
+        if (withFeedControls) {
+          await panel.getByRole('button', { name: 'Add podcast feed', exact: true }).waitFor();
+          assert.equal(
+            await panel.getByRole('button', { name: 'Remove observation', exact: true }).count(),
+            0,
+          );
+        } else {
+          assert.equal(await panel.getByRole('button').count(), 0);
+        }
       }
       await page.getByRole('button', { name: 'Enable music capture', exact: true }).waitFor();
       assert.equal(
@@ -1791,6 +1799,68 @@ async function runUi(app, verifyServedBuild) {
             await chrome.storage.local.remove('backends:hardcover');
           })
           .catch(() => {});
+      }
+    });
+    await check('podcast-feed-tracking', async () => {
+      await go(...tabs[4]);
+      const feed = 'https://feeds.invalid/ci-podcast.xml';
+      const xml =
+        '<?xml version="1.0"?><rss version="2.0"><channel><title>CI Podcast Feed</title>' +
+        '<item><guid>ci-episode-1</guid><title>CI Episode One</title></item>' +
+        '<item><guid>ci-episode-2</guid><title>CI Episode Two</title></item>' +
+        '</channel></rss>';
+      await page.route(feed, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/rss+xml',
+          headers: { 'access-control-allow-origin': '*' },
+          body: xml,
+        }),
+      );
+      try {
+        const panel = await disclosure(/^Podcasts, audiobook parts and articles/);
+        await panel.getByLabel('Podcast feed URL').fill(feed);
+        await panel.getByRole('button', { name: 'Add podcast feed', exact: true }).click();
+        await panel.getByText('Podcast feed saved.', { exact: true }).waitFor();
+        await panel.getByText('CI Podcast Feed · 2 episodes', { exact: true }).waitFor();
+        await panel.getByText('GUID ci-episode-1', { exact: true }).waitFor();
+        const episodeSelect = panel.getByLabel('Podcast episode');
+        await episodeSelect.selectOption({
+          label: 'CI Podcast Feed · CI Episode Two · GUID ci-episode-2',
+        });
+        await panel.getByText('GUID ci-episode-2', { exact: true }).waitFor();
+        await panel.getByLabel('Resume position (seconds)').fill('45');
+        await panel.getByRole('button', { name: 'Save resume position', exact: true }).click();
+        await panel.getByText('Resume position saved.', { exact: true }).waitFor();
+        await panel.getByText('Resume 45s · Not finished', { exact: true }).waitFor();
+        await panel.getByLabel('Segment start (seconds)').fill('0');
+        await panel.getByLabel('Segment end (seconds)').fill('30');
+        await panel.getByRole('button', { name: 'Add listened segment', exact: true }).click();
+        await panel.getByText('Listened segment recorded.', { exact: true }).waitFor();
+        await panel.getByText('0-30s', { exact: true }).waitFor();
+        await panel.getByText('Resume 45s · Not finished', { exact: true }).waitFor();
+        await panel.getByRole('button', { name: 'Mark episode finished', exact: true }).click();
+        await panel.getByText('Episode marked finished.', { exact: true }).waitFor();
+        await panel.getByText('Resume 45s · Finished (explicit)', { exact: true }).waitFor();
+        await page.reload();
+        const reopened = await disclosure(/^Podcasts, audiobook parts and articles/);
+        await reopened.getByText('CI Podcast Feed · 2 episodes', { exact: true }).waitFor();
+        await reopened.getByText('GUID ci-episode-1', { exact: true }).waitFor();
+        await reopened
+          .getByLabel('Podcast episode')
+          .selectOption({ label: 'CI Podcast Feed · CI Episode Two · GUID ci-episode-2' });
+        await reopened.getByText('Resume 45s · Finished (explicit)', { exact: true }).waitFor();
+        await reopened.getByText('0-30s', { exact: true }).waitFor();
+        await screen('podcast-feed-tracking', true);
+        page.once('dialog', (dialog) => void dialog.accept());
+        await reopened.getByRole('button', { name: 'Remove podcast feed', exact: true }).click();
+        await reopened.getByText('Podcast feed removed.', { exact: true }).waitFor();
+        assert.equal(
+          await reopened.getByText('CI Podcast Feed · 2 episodes', { exact: true }).count(),
+          0,
+        );
+      } finally {
+        await page.unroute(feed).catch(() => {});
       }
     });
   } finally {

@@ -8,6 +8,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Podcast feed tracking.** Journal accepts an RSS feed URL and identifies each episode by
+  GUID. Each episode keeps a resume position and self-reported listened segments in a bounded
+  local store. Episodes remain unfinished until an explicit finished action; partial progress
+  never auto-completes. Feed data is fetched only when the user adds the feed, stays local,
+  and can be removed. See `README.md` and `PRIVACY.md`.
 - **Audiobook chapter progress.** Journal books now track listening by audiobook edition and
   chapter with a chapter bookmark and optional resume position in seconds. A book can be added
   from a connected catalog search or entered manually. Listened chapters record user-confirmed

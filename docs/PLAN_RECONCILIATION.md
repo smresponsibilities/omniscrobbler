@@ -132,6 +132,8 @@ R3 pilot: exact-page custom podcast/audiobook-part HTML audio and article surfac
 
 Audiobook chapter progress is implemented as an explicit local extension of Journal books: separate audiobook editions carry chapter bookmarks, optional seconds resume positions and listened chapters with user-confirmed or observed coverage. Books can be selected from a connected catalog search or entered manually; partial observed listening changes nothing and user confirmation is never downgraded. This is manual or explicitly supplied coverage, not automatic long-form chapter linkage or whole-book completion; no provider delivery occurs.
 
+Podcast feed tracking is implemented as an explicit local Journal extension: a user-added RSS feed URL is fetched once, episodes are keyed by feed GUID, and each episode keeps a resume position, merged listened segments and an explicit finished flag in a bounded local store. Partial segments or positions never mark an episode finished. This is not background feed polling, automatic podcast discovery or provider delivery.
+
 Manual PDF page bookmarks implemented as separate self-reported local records with stable IDs, edition and page bounds. Automatic native PDF viewer evidence remains unimplemented; no file access or page-content extraction is claimed.
 
 R1 identity slice: Journal books now have explicit work-to-edition identities, ISBN checksum normalization, duplicate ISBN conflict rejection, stable session references and edition-aware JSON/JSONL export. Legacy records are unchanged. Canonical reconciliation of captured Library projections and provider edition lookup remain separate.
