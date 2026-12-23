@@ -78,7 +78,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/History.svelte": {
-      "source": "ec3daca51e677b8dfdef54484c3504c827b99a71",
+      "source": "4afa633139e9e701b482e296713731a8c2634ee2",
       "journeys": [
         "history-pagination-filters",
         "history-edit-persist-cancel",
@@ -193,6 +193,11 @@
     "src/entrypoints/options/Preferences.svelte": {
       "source": "413fe4524d2b18a2aa2f7fc29ae837e83a4e2661",
       "journeys": ["preferences-save-reload", "preferences-disclosure-keyboard"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/PrimeVideoImport.svelte": {
+      "source": "33178562a7e9c3598ee3d46c8f53509788b44deb",
+      "journeys": ["viewing-import-lifecycle"],
       "status": "partial"
     },
     "src/entrypoints/options/Rules.svelte": {
