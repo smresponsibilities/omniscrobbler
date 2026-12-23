@@ -350,8 +350,7 @@ async function importOpml() {
     <div class="stack">
       <strong>{feed.title} · {feed.episodes.length} episodes</strong>
       <p class="muted">{feed.url}</p>
-      <button disabled={busy} onclick={() => void refreshFeed(feed.id)}
-        >Refresh podcast feed</button
+      <button disabled={busy} onclick={() => void refreshFeed(feed.id)}>Refresh podcast feed</button
       >
       <button class="danger" disabled={busy} onclick={() => remove(feed.id)}
         >Remove podcast feed</button
