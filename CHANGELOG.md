@@ -8,6 +8,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Prime Video watch-history import.** History now accepts a user-supplied Prime Video watch-history
+  CSV with its nine documented columns. Preview shows valid rows, new rows and skipped malformed
+  rows; unknown columns are rejected before any change. Repeated imports are idempotent while
+  distinct repeat views stay separate. Imported rows remain local viewing activity in their own
+  store, never in verified history, statistics or the delivery queue, and no Prime Video credentials
+  or page scraping are used. See `README.md` and `PRIVACY.md`.
 - **Guided connector wizard for video and reading sites.** The Sites options wizard now accepts
   one exact origin with a literal path or single trailing `/*` pattern, tests CSS selectors on
   one enabled open tab, previews the cleaned title with chapter number or explicit season and

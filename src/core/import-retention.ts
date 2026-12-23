@@ -3,6 +3,7 @@ import { get, update } from './storage';
 export const IMPORT_SOURCES = [
   { key: 'imports:netflix', label: 'Netflix viewing activity', field: 'date' },
   { key: 'imports:youtube', label: 'YouTube viewing activity', field: 'time' },
+  { key: 'imports:prime-video', label: 'Prime Video viewing activity', field: 'time' },
   { key: 'imports:listenbrainz:v1', label: 'ListenBrainz imported listens', field: 'listenedAt' },
   { key: 'imports:playnite-sessions:v1', label: 'Playnite imported sessions', field: 'stoppedAt' },
 ] as const;
