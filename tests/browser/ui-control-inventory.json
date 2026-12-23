@@ -251,7 +251,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/WorkResume.svelte": {
-      "source": "1fbe74ecca0b1278dec926d3609628d3e98605be",
+      "source": "a504eaed79087c9b8e77c936b370e0451329ed03",
       "journeys": ["work-resume-bookmark-lifecycle", "audiobook-chapter-progress"],
       "status": "partial"
     },
