@@ -77,7 +77,7 @@ describe('podcast feed parsing', () => {
 
   it('fetches only a bounded HTTP(S) feed URL', async () => {
     const fetchImpl = vi.fn(
-      async () =>
+      async (_url: string | URL, _init?: RequestInit) =>
         new Response(feedXml('Fetched Show', [{ guid: 'fetched', title: 'Fetched episode' }])),
     );
     const result = await fetchPodcastFeed('https://feeds.example.test/show.xml?token=abc', {
