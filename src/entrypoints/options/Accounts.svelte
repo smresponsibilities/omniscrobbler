@@ -250,8 +250,7 @@ onMount(() => {
                 type="checkbox"
                 checked={nowPlayingById[entry.id] === true}
                 disabled={busy !== null}
-                onchange={(event) =>
-                  void toggleNowPlaying(entry.id, event.currentTarget.checked)}
+                onchange={(event) => void toggleNowPlaying(entry.id, event.currentTarget.checked)}
               />
               Publish now playing
             </label>

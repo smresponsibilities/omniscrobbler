@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaState, NowPlayingPhase, ResolvedMedia, ScrobbleEvent } from '../types';
-import type { CapabilityDestination, DestinationCapabilities } from '../backends/destination-contract';
+import type {
+  CapabilityDestination,
+  DestinationCapabilities,
+} from '../backends/destination-contract';
 
 const { store } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
@@ -155,10 +158,7 @@ describe('provider now-playing lifecycle', () => {
     const resolve = vi.fn(async () => ({ resolved: resolved() }));
     const deps = { candidates: [backend], resolve, now: () => 100 };
     const send = (phase: NowPlayingPhase, progress: number, paused = false) =>
-      observeNowPlaying(
-        { occurrenceId: 'occ-1', phase, state: state({ progress, paused }) },
-        deps,
-      );
+      observeNowPlaying({ occurrenceId: 'occ-1', phase, state: state({ progress, paused }) }, deps);
 
     expect(await send('start', 0.1)).toEqual([
       { phase: 'start', outcome: 'accepted', accountId: 'account-a', progress: 10, at: 100 },
@@ -176,9 +176,7 @@ describe('provider now-playing lifecycle', () => {
     ]);
     expect(await send('stop', 0.99)).toEqual([]);
     expect(resolve).toHaveBeenCalledTimes(1);
-    expect(
-      nowPlaying.mock.calls.map(([event, phase]) => [phase, event.state.progress]),
-    ).toEqual([
+    expect(nowPlaying.mock.calls.map(([event, phase]) => [phase, event.state.progress])).toEqual([
       ['start', 0.1],
       ['pause', 0.3],
       ['start', 0.4],
@@ -250,10 +248,12 @@ describe('provider now-playing lifecycle', () => {
     ).toEqual([]);
     expect(nowPlaying).not.toHaveBeenCalled();
     expect(resolve).not.toHaveBeenCalled();
-    expect(await observeNowPlaying(
-      { occurrenceId: 'occ-1', phase: 'pause', state: state({ progress: 0.2, paused: true }) },
-      deps,
-    )).toHaveLength(1);
+    expect(
+      await observeNowPlaying(
+        { occurrenceId: 'occ-1', phase: 'pause', state: state({ progress: 0.2, paused: true }) },
+        deps,
+      ),
+    ).toHaveLength(1);
     expect(nowPlaying).toHaveBeenCalledTimes(1);
     expect(nowPlaying.mock.calls[0]?.[1]).toBe('pause');
   });
@@ -268,22 +268,19 @@ describe('provider now-playing lifecycle', () => {
     nowPlaying.mockResolvedValueOnce(undefined).mockRejectedValueOnce(failure);
     const resolve = vi.fn(async () => ({ resolved: resolved() }));
     const deps = { candidates: [backend], resolve, now: () => 100 };
-    await observeNowPlaying(
-      { occurrenceId: 'occ-1', phase: 'start', state: state() },
-      deps,
-    );
+    await observeNowPlaying({ occurrenceId: 'occ-1', phase: 'start', state: state() }, deps);
     expect(
       await observeNowPlaying(
         { occurrenceId: 'occ-1', phase: 'stop', state: state({ progress: 0.95 }) },
         deps,
       ),
-    ).toEqual([
-      { phase: 'stop', outcome, accountId: 'account-a', progress: 79, at: 100 },
-    ]);
-    expect(await observeNowPlaying(
-      { occurrenceId: 'occ-1', phase: 'stop', state: state({ progress: 0.95 }) },
-      deps,
-    )).toEqual([]);
+    ).toEqual([{ phase: 'stop', outcome, accountId: 'account-a', progress: 79, at: 100 }]);
+    expect(
+      await observeNowPlaying(
+        { occurrenceId: 'occ-1', phase: 'stop', state: state({ progress: 0.95 }) },
+        deps,
+      ),
+    ).toEqual([]);
     expect(nowPlaying).toHaveBeenCalledTimes(2);
     expect(book()['occ-1']?.destinations.trakt?.outcome).toBe(outcome);
   });
@@ -292,38 +289,40 @@ describe('provider now-playing lifecycle', () => {
     const { backend, nowPlaying } = destination();
     const resolve = vi.fn(async () => ({ resolved: resolved() }));
     const deps = { candidates: [backend], resolve, now: () => 100 };
-    await observeNowPlaying(
-      { occurrenceId: 'occ-1', phase: 'start', state: state() },
-      deps,
-    );
+    await observeNowPlaying({ occurrenceId: 'occ-1', phase: 'start', state: state() }, deps);
     store.set('backends:trakt', { accessToken: 'new', accountId: 'account-b' });
-    expect(await observeNowPlaying(
-      { occurrenceId: 'occ-1', phase: 'pause', state: state({ paused: true }) },
-      deps,
-    )).toEqual([]);
-    expect(await observeNowPlaying(
-      { occurrenceId: 'occ-1', phase: 'stop', state: state() },
-      deps,
-    )).toEqual([]);
+    expect(
+      await observeNowPlaying(
+        { occurrenceId: 'occ-1', phase: 'pause', state: state({ paused: true }) },
+        deps,
+      ),
+    ).toEqual([]);
+    expect(
+      await observeNowPlaying({ occurrenceId: 'occ-1', phase: 'stop', state: state() }, deps),
+    ).toEqual([]);
     expect(nowPlaying).toHaveBeenCalledTimes(1);
   });
 
   it('sends nothing while the destination is disconnected', async () => {
     const { backend, nowPlaying } = destination();
     vi.mocked(backend.isConnected).mockResolvedValue(false);
-    expect(await observeNowPlaying(
-      { occurrenceId: 'occ-1', phase: 'start', state: state() },
-      { candidates: [backend], resolve: vi.fn(async () => ({ resolved: resolved() })) },
-    )).toEqual([]);
+    expect(
+      await observeNowPlaying(
+        { occurrenceId: 'occ-1', phase: 'start', state: state() },
+        { candidates: [backend], resolve: vi.fn(async () => ({ resolved: resolved() })) },
+      ),
+    ).toEqual([]);
     expect(nowPlaying).not.toHaveBeenCalled();
   });
 
   it('requires a resolved identity before any provider call', async () => {
     const { backend, nowPlaying } = destination();
-    expect(await observeNowPlaying(
-      { occurrenceId: 'occ-1', phase: 'start', state: state() },
-      { candidates: [backend], resolve: vi.fn(async () => ({})) },
-    )).toEqual([]);
+    expect(
+      await observeNowPlaying(
+        { occurrenceId: 'occ-1', phase: 'start', state: state() },
+        { candidates: [backend], resolve: vi.fn(async () => ({})) },
+      ),
+    ).toEqual([]);
     expect(nowPlaying).not.toHaveBeenCalled();
     expect(store.has(NOW_PLAYING_KEY)).toBe(false);
   });

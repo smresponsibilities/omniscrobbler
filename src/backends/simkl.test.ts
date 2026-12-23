@@ -633,9 +633,7 @@ describe('Simkl now playing lifecycle', () => {
       episode: { season: 1, number: 2 },
     });
     expect((first.init.headers as Record<string, string>).Authorization).toBe('Bearer at_1');
-    expect((first.init.headers as Record<string, string>)['Content-Type']).toBe(
-      'application/json',
-    );
+    expect((first.init.headers as Record<string, string>)['Content-Type']).toBe('application/json');
   });
 
   it('sends anime under the anime key with episode season and number', async () => {

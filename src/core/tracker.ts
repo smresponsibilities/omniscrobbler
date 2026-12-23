@@ -304,7 +304,13 @@ export async function trackHeartbeat(
     }
     const endedStops: NowPlayingTransition[] = ended.flatMap((session) =>
       session.occurrenceId
-        ? [{ occurrenceId: session.occurrenceId, phase: 'stop' as const, state: priorState(session) }]
+        ? [
+            {
+              occurrenceId: session.occurrenceId,
+              phase: 'stop' as const,
+              state: priorState(session),
+            },
+          ]
         : [],
     );
     const stopped = new Set(endedStops.map((row) => row.occurrenceId));

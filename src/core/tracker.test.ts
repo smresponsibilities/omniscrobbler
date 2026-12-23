@@ -501,8 +501,22 @@ describe('provider now-playing transitions', () => {
   it('emits start, pause, resume and one stop for one occurrence', async () => {
     const transitions: NowPlayingTransition[] = [];
     const onNowPlaying = (transition: NowPlayingTransition) => void transitions.push(transition);
-    await trackHeartbeat(beat({ progress: 0.1 }), 11, undefined, undefined, undefined, onNowPlaying);
-    await trackHeartbeat(beat({ progress: 0.2 }), 11, undefined, undefined, undefined, onNowPlaying);
+    await trackHeartbeat(
+      beat({ progress: 0.1 }),
+      11,
+      undefined,
+      undefined,
+      undefined,
+      onNowPlaying,
+    );
+    await trackHeartbeat(
+      beat({ progress: 0.2 }),
+      11,
+      undefined,
+      undefined,
+      undefined,
+      onNowPlaying,
+    );
     await trackHeartbeat(
       beat({ progress: 0.25, paused: true }),
       11,
@@ -519,7 +533,14 @@ describe('provider now-playing transitions', () => {
       undefined,
       onNowPlaying,
     );
-    await trackHeartbeat(beat({ progress: 0.4 }), 11, undefined, undefined, undefined, onNowPlaying);
+    await trackHeartbeat(
+      beat({ progress: 0.4 }),
+      11,
+      undefined,
+      undefined,
+      undefined,
+      onNowPlaying,
+    );
     const event = await trackHeartbeat(
       beat({ progress: 0.85 }),
       11,

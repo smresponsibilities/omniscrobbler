@@ -80,14 +80,24 @@ export const registry: readonly CapabilityDestination[] = [
   registerDestination(
     trakt,
     (fetchImpl) => createTrakt({ fetchImpl }),
-    { authMode: 'oauth-device', uiAuthKind: 'device-code', endpointKind: 'fixed', supportsNowPlaying: true },
+    {
+      authMode: 'oauth-device',
+      uiAuthKind: 'device-code',
+      endpointKind: 'fixed',
+      supportsNowPlaying: true,
+    },
     traktPolicy,
     TRAKT_DELIVERY_ENDPOINT,
   ),
   registerDestination(
     simkl,
     (fetchImpl) => createSimkl({ fetchImpl }),
-    { authMode: 'oauth-redirect', uiAuthKind: 'oauth-redirect', endpointKind: 'fixed', supportsNowPlaying: true },
+    {
+      authMode: 'oauth-redirect',
+      uiAuthKind: 'oauth-redirect',
+      endpointKind: 'fixed',
+      supportsNowPlaying: true,
+    },
     simklPolicy,
     'https://api.simkl.com/',
   ),

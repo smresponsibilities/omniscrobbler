@@ -69,7 +69,9 @@ export async function setNowPlaying(id: string, enabled: boolean): Promise<void>
 
 /** A stop must stay below the provider history threshold; completion owns history. */
 export function nowPlayingProgress(phase: NowPlayingPhase, progress: number): number {
-  const measured = Math.round(Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0)) * 100);
+  const measured = Math.round(
+    Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0)) * 100,
+  );
   return phase === 'stop' ? Math.min(measured, 79) : measured;
 }
 
@@ -123,7 +125,8 @@ function bookFrom(raw: unknown): NowPlayingBook {
         destinations[backendId] = {
           phase: receipt.phase as NowPlayingPhase,
           // A pending claim left by a stopped worker is uncertain, never retried.
-          outcome: receipt.outcome === 'pending' ? 'uncertain' : (receipt.outcome as NowPlayingOutcome),
+          outcome:
+            receipt.outcome === 'pending' ? 'uncertain' : (receipt.outcome as NowPlayingOutcome),
           accountId: receipt.accountId,
           progress: receipt.progress,
           at: receipt.at!,
@@ -224,9 +227,7 @@ export async function observeNowPlaying(
         // One call per phase per occurrence; a stop is terminal for that destination.
         if (current && (current.phase === phase || current.phase === 'stop')) continue;
         if (phase !== 'start' && !current) continue;
-        const config = (await get(`backends:${backend.id}`)) as
-          | Record<string, unknown>
-          | undefined;
+        const config = (await get(`backends:${backend.id}`)) as Record<string, unknown> | undefined;
         const accountId = await accountIdentityFor(config);
         // Account switches never redirect an existing occurrence to another account.
         if (!accountId || (current && current.accountId !== accountId)) continue;
