@@ -128,22 +128,31 @@ export async function fetchPodcastFeed(
   deps: PodcastFetchDeps = {},
 ): Promise<ParsedPodcastFeed> {
   const url = podcastFeedUrl(rawUrl);
-  return fetchAndConsumeWithTimeout(
-    deps.fetchImpl ?? fetch,
-    url,
-    {
-      headers: { Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1' },
-    },
-    15_000,
-    async (response) => {
-      if (!response.ok) throw new Error('Podcast feed request failed.');
-      const length = Number(response.headers.get('Content-Length'));
-      if (Number.isFinite(length) && length > PODCAST_FEED_BYTES)
-        throw new Error('Podcast feed is too large.');
-      const xml = await response.text();
-      return parsePodcastFeed(xml);
-    },
-  );
+  try {
+    return await fetchAndConsumeWithTimeout(
+      deps.fetchImpl ?? fetch,
+      url,
+      {
+        headers: { Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1' },
+      },
+      15_000,
+      async (response) => {
+        if (!response.ok) throw new Error('Podcast feed request failed.');
+        const length = Number(response.headers.get('Content-Length'));
+        if (Number.isFinite(length) && length > PODCAST_FEED_BYTES)
+          throw new Error('Podcast feed is too large.');
+        const xml = await response.text();
+        return parsePodcastFeed(xml);
+      },
+    );
+  } catch (error) {
+    // This request has no caller cancellation; only its deadline can abort it.
+    // DOMException does not consistently inherit Error across browser runtimes.
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new Error('Podcast feed timed out. Try again.', { cause: error });
+    }
+    throw error;
+  }
 }
 
 export interface OpmlPreview {

@@ -104,7 +104,7 @@ describe('podcast feed parsing', () => {
       );
       await vi.advanceTimersByTimeAsync(15_001);
       expect(signal?.aborted).toBe(true);
-      expect(await settled).toBe('Endpoint request timed out.');
+      expect(await settled).toBe('Podcast feed timed out. Try again.');
       const next = await fetchPodcastFeed(url, {
         fetchImpl: async () =>
           new Response(feedXml('Recovered', [{ guid: 'ok', title: 'Recovered episode' }])),

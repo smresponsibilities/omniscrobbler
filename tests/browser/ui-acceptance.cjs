@@ -2044,36 +2044,54 @@ async function runUi(app, verifyServedBuild) {
         // Real extension controls, synthetic stalled transport: headers and one partial chunk
         // arrive, but its body only rejects when the extension aborts the pending request.
         const savedFetch = await page.evaluateHandle(() => window.fetch);
+        const stalled = await page.evaluateHandle(() => ({ requests: 0, aborts: 0 }));
         try {
-          await page.evaluate((url) => {
-            const original = window.fetch;
-            window.fetch = function (input, init) {
-              if (String(input) !== url) return original.call(this, input, init);
-              return Promise.resolve(
-                new Response(
-                  new ReadableStream({
-                    start(controller) {
-                      controller.enqueue(new TextEncoder().encode('<rss>'));
-                      init.signal.addEventListener(
-                        'abort',
-                        () => controller.error(init.signal.reason),
-                        { once: true },
-                      );
-                    },
-                  }),
-                ),
-              );
-            };
-          }, feed);
+          await page.evaluate(
+            ({ url, counts }) => {
+              const original = window.fetch;
+              window.fetch = function (input, init) {
+                if (String(input) !== url) return original.call(this, input, init);
+                counts.requests++;
+                return Promise.resolve(
+                  new Response(
+                    new ReadableStream({
+                      start(controller) {
+                        controller.enqueue(new TextEncoder().encode('<rss>'));
+                        init.signal.addEventListener(
+                          'abort',
+                          () => {
+                            counts.aborts++;
+                            controller.error(init.signal.reason);
+                          },
+                          { once: true },
+                        );
+                      },
+                    }),
+                  ),
+                );
+              };
+            },
+            { url: feed, counts: stalled },
+          );
           await panel.getByRole('button', { name: 'Refresh podcast feed', exact: true }).click();
-          await panel
-            .getByText('Endpoint request timed out.', { exact: true })
-            .waitFor({ timeout: 25_000 });
+          try {
+            await panel
+              .getByText('Podcast feed timed out. Try again.', { exact: true })
+              .waitFor({ timeout: 25_000 });
+          } catch (error) {
+            const counts = await stalled.jsonValue();
+            const notes = await panel.getByRole('status').allTextContents();
+            throw new Error('Stalled podcast refresh: ' + JSON.stringify({ counts, notes }), {
+              cause: error,
+            });
+          }
+          assert.deepEqual(await stalled.jsonValue(), { requests: 1, aborts: 1 });
           await panel.getByText('Resume 40s · Finished (explicit)', { exact: true }).waitFor();
         } finally {
           await page.evaluate((original) => {
             window.fetch = original;
           }, savedFetch);
+          await stalled.dispose();
           await savedFetch.dispose();
         }
         await panel.getByRole('button', { name: 'Refresh podcast feed', exact: true }).click();
