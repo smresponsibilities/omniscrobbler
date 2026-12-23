@@ -97,8 +97,14 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
         return unavailable('navigation-unavailable');
       throw error;
     }
-    if (live && (!response?.ok() || video.url() !== demo))
-      return unavailable('unexpected-document-status-or-redirect');
+    if (live) {
+      receipt.publicNavigation = {
+        httpStatus: response?.status() ?? null,
+        redirected: video.url() !== demo,
+      };
+      if (!response?.ok() || receipt.publicNavigation.redirected)
+        return unavailable('unexpected-document-status-or-redirect');
+    }
     assert(response?.ok());
     const player = video.locator('video');
     const play = video.getByRole('button', { name: live ? 'play()' : 'Play fixture', exact: true });
@@ -162,7 +168,10 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
     assert.equal(queue.length + receipts.length, 0);
     assert.equal(started.state.connectorId, 'generic-video');
     assert.equal(started.state.rawTitle, live ? 'HTML5 Video' : 'Fixture Delivery Film');
-    const title = page.getByText(started.state.rawTitle, { exact: true }).first();
+    // A collapsed Continue section can contain the same text before the visible History row.
+    const title = page
+      .locator('.title[title]')
+      .and(page.getByText(started.state.rawTitle, { exact: true }));
     await title.waitFor();
     const filter = page.getByRole('combobox', { name: 'Status', exact: true });
     await filter.selectOption('completed');
