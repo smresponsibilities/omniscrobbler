@@ -1741,7 +1741,7 @@ async function runUi(app, verifyServedBuild) {
           .getByRole('option', { name: /CI catalog audiobook/ })
           .waitFor({ state: 'attached' });
         const panel = await disclosure(/^Resume this work$/);
-        const audioEdition = panel.getByLabel('Audiobook edition', { exact: true });
+        const audioEdition = panel.getByLabel('Audiobook edition');
         await audioEdition
           .getByRole('option', { name: 'Audiobook', exact: true })
           .waitFor({ state: 'attached' });
