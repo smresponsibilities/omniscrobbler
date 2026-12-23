@@ -7,6 +7,7 @@ export const PODCAST_EPISODE_LIMIT = 200;
 export const PODCAST_SEGMENT_LIMIT = 100;
 export const PODCAST_MAX_SECONDS = 31536000;
 export const PODCAST_FEED_BYTES = 1024 * 1024;
+export const OPML_IMPORT_BYTES = 1024 * 1024;
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -76,6 +77,18 @@ function child(element: Element, name: string): Element | undefined {
   return undefined;
 }
 
+function descendants(root: Element): Element[] {
+  const found: Element[] = [];
+  const stack = Array.from(root.children).reverse();
+  while (stack.length) {
+    const element = stack.pop()!;
+    found.push(element);
+    const children = Array.from(element.children);
+    for (let index = children.length - 1; index >= 0; index--) stack.push(children[index]!);
+  }
+  return found;
+}
+
 function text(element: Element | undefined, name: string): string {
   return (element ? (child(element, name)?.textContent ?? '') : '').trim();
 }
@@ -110,7 +123,6 @@ export function parsePodcastFeed(xml: string): ParsedPodcastFeed {
 export interface PodcastFetchDeps {
   fetchImpl?: (url: string | URL, init?: RequestInit) => Promise<Response>;
 }
-
 export async function fetchPodcastFeed(
   rawUrl: string,
   deps: PodcastFetchDeps = {},
@@ -127,6 +139,63 @@ export async function fetchPodcastFeed(
   if (new TextEncoder().encode(xml).length > PODCAST_FEED_BYTES)
     throw new Error('Podcast feed is too large.');
   return parsePodcastFeed(xml);
+}
+
+export interface OpmlPreview {
+  urls: string[];
+  duplicates: number;
+  malformed: number;
+  limitSkipped: number;
+}
+
+export function previewOpmlImport(data: PodcastFeedState, xml: string): OpmlPreview {
+  const state = podcastFeedState(data);
+  if (typeof xml !== 'string' || !xml.trim()) throw new Error('OPML file is empty.');
+  if (new TextEncoder().encode(xml).length > OPML_IMPORT_BYTES)
+    throw new Error('OPML file is too large.');
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('Invalid OPML file.');
+  const root = doc.documentElement;
+  if (!root || elementName(root) !== 'opml' || !child(root, 'body'))
+    throw new Error('Unsupported OPML file.');
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  let duplicates = 0;
+  let malformed = 0;
+  for (const element of descendants(root)) {
+    if (elementName(element) !== 'outline') continue;
+    const raw = element.getAttribute('xmlUrl') ?? element.getAttribute('xmlurl');
+    if (raw === null) continue;
+    let url: URL;
+    try {
+      url = podcastFeedUrl(raw);
+    } catch {
+      malformed++;
+      continue;
+    }
+    if (seen.has(url.href)) {
+      duplicates++;
+      continue;
+    }
+    seen.add(url.href);
+    urls.push(url.href);
+  }
+  const existing = new Set(state.feeds.map((feed) => feed.url));
+  const capacity = Math.max(0, PODCAST_FEED_LIMIT - state.feeds.length);
+  const selected: string[] = [];
+  let limitSkipped = 0;
+  for (const url of urls) {
+    if (existing.has(url)) {
+      duplicates++;
+      continue;
+    }
+    if (selected.length >= capacity) {
+      limitSkipped++;
+      continue;
+    }
+    selected.push(url);
+  }
+  return { urls: selected, duplicates, malformed, limitSkipped };
 }
 
 function storedText(value: unknown, max: number): value is string {
