@@ -92,8 +92,8 @@
       "status": "partial"
     },
     "src/entrypoints/options/Journal.svelte": {
-      "source": "bfa7eeb244b9873fc6d35cae6c01fa8623d810d2",
-      "journeys": ["journal-create-reload"],
+      "source": "1dea3b6a871c48c03fef84cd69787a04bc28191a",
+      "journeys": ["journal-create-reload", "audiobook-chapter-progress"],
       "status": "partial"
     },
     "src/entrypoints/options/JournalRestore.svelte": {
@@ -251,8 +251,8 @@
       "status": "partial"
     },
     "src/entrypoints/options/WorkResume.svelte": {
-      "source": "5c4830e5dbf69bd0c5088c918095c08253050116",
-      "journeys": ["work-resume-bookmark-lifecycle"],
+      "source": "a504eaed79087c9b8e77c936b370e0451329ed03",
+      "journeys": ["work-resume-bookmark-lifecycle", "audiobook-chapter-progress"],
       "status": "partial"
     },
     "src/entrypoints/options/YouTubeImport.svelte": {
