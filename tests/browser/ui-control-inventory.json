@@ -92,7 +92,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Journal.svelte": {
-      "source": "bfa7eeb244b9873fc6d35cae6c01fa8623d810d2",
+      "source": "1dea3b6a871c48c03fef84cd69787a04bc28191a",
       "journeys": ["journal-create-reload", "audiobook-chapter-progress"],
       "status": "partial"
     },
@@ -251,7 +251,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/WorkResume.svelte": {
-      "source": "5c4830e5dbf69bd0c5088c918095c08253050116",
+      "source": "3d11181907c4242d7c632abf462fd3daf3f0f8d1",
       "journeys": ["work-resume-bookmark-lifecycle", "audiobook-chapter-progress"],
       "status": "partial"
     },
