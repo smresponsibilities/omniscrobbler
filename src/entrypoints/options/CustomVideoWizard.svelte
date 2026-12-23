@@ -11,6 +11,12 @@ import {
   validCustomRule,
   type CustomVideoRule,
 } from '../../core/custom-video';
+import {
+  connectorFixture,
+  previewConnector,
+  type ConnectorPreview,
+} from '../../core/connector-wizard';
+import { effectiveRuleSnapshot } from '../../core/rules-editor';
 import { loadCustomRules, removeCustomRule, saveCustomRule } from '../../core/custom-video-store';
 let rows = $state<CustomVideoRule[]>([]);
 let url = $state('');
@@ -19,17 +25,20 @@ let title = $state('h1');
 let player = $state('video');
 let kind = $state<NonNullable<CustomVideoRule['kind']>>('movie');
 let chapter = $state('.chapter-number');
+let version = $state(1);
 let busy = $state(true);
 let ready = $state(false);
 let note = $state('');
 let error = $state('');
 let previewKey = $state('');
+let previewSample = $state<ConnectorPreview | null>(null);
 const rule = $derived({
   origin: customOrigin(url.trim()) ?? '',
   path: prefix.trim(),
   titleSelector: title.trim(),
   playerSelector: player.trim(),
   kind,
+  version,
   ...(kind === 'manga' || kind === 'novel' ? { chapterSelector: chapter.trim() } : {}),
 });
 const fingerprint = $derived(JSON.stringify(rule));
@@ -52,7 +61,9 @@ function edit(item: CustomVideoRule) {
   player = item.playerSelector;
   kind = item.kind ?? 'movie';
   chapter = item.chapterSelector ?? '.chapter-number';
+  version = item.version ?? 1;
   previewKey = '';
+  previewSample = null;
   note = '';
 }
 async function preview() {
@@ -60,18 +71,24 @@ async function preview() {
   const current = { ...rule };
   const key = JSON.stringify(current);
   previewKey = '';
+  previewSample = null;
   error = '';
   note = '';
   if (!validCustomRule(current) || !customSelectorsValid(document, current)) {
     error =
-      'Enter an exact HTTP(S) origin, path and valid CSS selectors. YouTube uses its dedicated connector.';
+      'Enter an exact HTTP(S) origin, a literal path or one trailing /* pattern, and valid CSS selectors. YouTube uses its dedicated connector.';
     return;
   }
   busy = true;
   try {
-    const tabs = (await browser.tabs.query({ url: originPattern(current.origin) })).filter(
-      (tab) => tab.id !== undefined && !!tab.url && !!matchingCustomRule(tab.url, [current]),
+    const originTabs = (await browser.tabs.query({ url: originPattern(current.origin) })).filter(
+      (tab) => tab.id !== undefined && !!tab.url,
     );
+    const tabs = originTabs.filter((tab) => !!tab.url && !!matchingCustomRule(tab.url, [current]));
+    if (!tabs.length && originTabs.length) {
+      error = 'Path pattern matched no open page on this origin. Check the pattern or open one.';
+      return;
+    }
     if (
       tabs.length !== 1 ||
       tabs[0]?.id === undefined ||
@@ -86,15 +103,14 @@ async function preview() {
       args: [current],
       func: (config: CustomVideoRule) => {
         const path = location.pathname;
-        if (
-          location.origin !== config.origin ||
-          !(
-            config.path === '/' ||
-            path === config.path ||
-            path.startsWith(config.path.endsWith('/') ? config.path : config.path + '/')
-          )
-        )
-          return null;
+        const base = config.path.endsWith('/*') ? config.path.slice(0, -2) : config.path;
+        const pathAllowed =
+          config.path === '/' ||
+          (config.path.endsWith('/*')
+            ? path === base || path.startsWith(base + '/')
+            : path === config.path ||
+              path.startsWith(config.path.endsWith('/') ? config.path : config.path + '/'));
+        if (location.origin !== config.origin || !pathAllowed) return null;
         if (
           ['podcast', 'audiobook', 'article', 'pdf'].includes(config.kind ?? '') &&
           (path !== config.path || location.search || location.hash)
@@ -124,6 +140,8 @@ async function preview() {
           titles: titles.length,
           players: players.length,
           titlePresent: !!titles[0]?.textContent?.trim(),
+          titleText: titles[0]?.textContent?.trim() ?? '',
+          chapterText: chapters[0]?.textContent?.trim() ?? '',
           video: found?.tagName === 'VIDEO',
           audio: found?.tagName === 'AUDIO',
           pdf:
@@ -169,7 +187,19 @@ async function preview() {
         'Preview failed: require one title and one visible video or chapter surface with explicit chapter number.';
       return;
     }
+    const cleanup = await effectiveRuleSnapshot();
+    if (key !== fingerprint) return;
+    const sample = previewConnector(
+      current,
+      { rawTitle: found.titleText, chapterText: found.chapterText, url: tabs[0].url },
+      cleanup.rules,
+    );
+    if (!sample) {
+      error = 'Preview failed: the cleaned title or chapter could not be extracted.';
+      return;
+    }
     previewKey = key;
+    previewSample = sample;
     note = 'Preview passed. Actual playback or reading evidence is checked separately.';
   } catch {
     error = 'Preview unavailable. Check the tab and permission, then retry.';
@@ -178,24 +208,44 @@ async function preview() {
   }
 }
 async function save() {
-  if (busy || !ready || previewKey !== fingerprint || !validCustomRule(rule)) return;
+  if (busy || !ready || previewKey !== fingerprint || !previewSample || !validCustomRule(rule))
+    return;
   busy = true;
   error = '';
   try {
     if (!(await isTrackingAllowed(rule.origin))) {
       previewKey = '';
+      previewSample = null;
       note = '';
       error = 'Site access changed. Enable the site and preview again.';
       return;
     }
-    await saveCustomRule({ ...rule });
+    const saved = await saveCustomRule({ ...rule });
+    version = saved.version ?? version;
     rows = await loadCustomRules();
-    note = 'Local-only connector saved.';
+    note = 'Local-only connector saved (version ' + (saved.version ?? 1) + ').';
     previewKey = '';
+    previewSample = null;
   } catch {
     error = 'Unable to save connector.';
   } finally {
     busy = false;
+  }
+}
+function downloadFixture() {
+  if (!ready || previewKey !== fingerprint || !previewSample) return;
+  try {
+    const text = connectorFixture(rule, previewSample);
+    const fixtureUrl = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = fixtureUrl;
+    link.download =
+      'connector-fixture-' + new URL(rule.origin).hostname + '-v' + (rule.version ?? 1) + '.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(fixtureUrl), 60_000);
+    note = 'Safe connector fixture exported.';
+  } catch {
+    error = 'Unable to export connector fixture.';
   }
 }
 async function remove(origin: string) {
@@ -204,6 +254,7 @@ async function remove(origin: string) {
   error = '';
   note = '';
   previewKey = '';
+  previewSample = null;
   try {
     await removeCustomRule(origin);
     rows = await loadCustomRules();
@@ -219,10 +270,12 @@ async function remove(origin: string) {
 <details class="card">
   <summary>Custom video / reader connector wizard</summary>
   <p class="muted">
-    For an already enabled website, define the page path, title selector and video or
-    chapter-content selector. Test on an open tab before saving. One rule per exact origin. Custom
-    captures remain local; no downloaded scripts, remote metadata requests or automatic provider
-    deliveries. A matching rule replaces ordinary detection even when the selectors fail.
+    For an already enabled website, define a page path pattern, title selector and video or
+    chapter-content selector. Test on one open matching tab, review the cleaned title and chapter or
+    episode, then save a versioned local connector and export a safe fixture. One rule per exact
+    origin. Patterns that match no open page are refused. Custom captures remain local; no
+    downloaded scripts, remote metadata requests or automatic provider deliveries. A matching rule
+    replaces ordinary detection even when the selectors fail.
   </p>
   <label class="field"
     >Site origin <input
@@ -233,13 +286,17 @@ async function remove(origin: string) {
     /></label
   >
   <label class="field"
-    >Page path prefix <input
+    >Page path pattern <input
       bind:value={prefix}
-      placeholder="/watch"
+      placeholder="/watch or /watch/*"
       disabled={busy || !ready}
       maxlength="500"
     /></label
   >
+  <p class="muted">
+    Use a literal path or prefix such as /watch, or one trailing wildcard such as /watch/*. Longform
+    kinds use the exact item path.
+  </p>
   <label class="field"
     >Title CSS selector <input
       bind:value={title}
@@ -283,14 +340,33 @@ async function remove(origin: string) {
   <div class="split">
     <button disabled={busy || !ready} onclick={preview}>Preview on open tab</button><button
       class="primary"
-      disabled={busy || !ready || previewKey !== fingerprint}
+      disabled={busy || !ready || previewKey !== fingerprint || !previewSample}
       onclick={save}>Save custom connector</button
+    ><button
+      disabled={busy || !ready || previewKey !== fingerprint || !previewSample}
+      onclick={downloadFixture}>Export safe fixture</button
     >
   </div>
+  {#if previewSample}
+    <p>
+      Cleaned title: <strong>{previewSample.cleanedTitle}</strong>
+      {#if previewSample.chapter !== undefined}
+        · Chapter {previewSample.chapter}
+      {/if}
+      {#if previewSample.season !== undefined}
+        · Season {previewSample.season}
+      {/if}
+      {#if previewSample.episode !== undefined}
+        · Episode {previewSample.episode}
+      {/if}
+    </p>
+  {/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if note}<p role="status">{note}</p>{/if}
   {#each rows as item (item.origin)}
-    <p>{item.origin}{item.path} · {item.titleSelector} · {item.playerSelector}</p>
+    <p>
+      {item.origin}{item.path} · {item.titleSelector} · {item.playerSelector} · v{item.version ?? 1}
+    </p>
     <div class="split">
       <button disabled={busy || !ready} onclick={() => edit(item)}>Edit connector</button><button
         disabled={busy || !ready}

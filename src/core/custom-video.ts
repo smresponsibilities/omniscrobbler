@@ -10,6 +10,8 @@ export interface CustomVideoRule {
   playerSelector: string;
   kind?: 'movie' | 'manga' | 'novel' | 'podcast' | 'audiobook' | 'article' | 'pdf';
   chapterSelector?: string;
+  /** Saved connector revision; every save of the same origin increments it. */
+  version?: number;
 }
 
 export function customOrigin(raw: string): string | undefined {
@@ -39,6 +41,12 @@ export function validCustomRule(raw: unknown): raw is CustomVideoRule {
     value.path.length <= 500 &&
     /^\/[^?#\s]*$/.test(value.path) &&
     !value.path.includes('\\') &&
+    !value.path.includes('**') &&
+    (value.path.endsWith('/*')
+      ? !value.path.slice(0, -2).includes('*')
+      : !value.path.includes('*')) &&
+    (value.version === undefined ||
+      (Number.isSafeInteger(value.version) && value.version >= 1 && value.version <= 1_000_000)) &&
     (value.kind === undefined ||
       value.kind === 'movie' ||
       value.kind === 'manga' ||
@@ -48,6 +56,7 @@ export function validCustomRule(raw: unknown): raw is CustomVideoRule {
       value.kind === 'article' ||
       value.kind === 'pdf') &&
     (!isLongformKind(value.kind) || value.path !== '/') &&
+    (!isLongformKind(value.kind) || !value.path.endsWith('/*')) &&
     (value.kind === 'manga' || value.kind === 'novel'
       ? typeof value.chapterSelector === 'string' &&
         value.chapterSelector.trim().length > 0 &&
@@ -70,6 +79,16 @@ export function customRules(raw: unknown): CustomVideoRule[] {
     throw new Error('Invalid custom connector configuration.');
   return raw;
 }
+function pathMatches(pattern: string, pathname: string): boolean {
+  if (pattern === '/') return true;
+  if (pattern.endsWith('/*')) {
+    const base = pattern.slice(0, -2);
+    return pathname === base || pathname.startsWith(base + '/');
+  }
+  return (
+    pathname === pattern || pathname.startsWith(pattern.endsWith('/') ? pattern : pattern + '/')
+  );
+}
 export function matchingCustomRule(
   url: string,
   rules: readonly CustomVideoRule[],
@@ -82,9 +101,7 @@ export function matchingCustomRule(
         rule.origin === origin &&
         (isLongformKind(rule.kind)
           ? !parsed.search && !parsed.hash && parsed.pathname === rule.path
-          : rule.path === '/' ||
-            parsed.pathname === rule.path ||
-            parsed.pathname.startsWith(rule.path.endsWith('/') ? rule.path : rule.path + '/')),
+          : pathMatches(rule.path, parsed.pathname)),
     );
   } catch {
     return undefined;
