@@ -65,21 +65,13 @@ describe('OPML podcast subscription preview', () => {
       ]),
     );
     expect(preview).toEqual({
-      urls: [
-        'https://feeds.example.test/new-a.xml',
-        'https://feeds.example.test/new-b.xml',
-      ],
+      urls: ['https://feeds.example.test/new-a.xml', 'https://feeds.example.test/new-b.xml'],
       duplicates: 2,
       malformed: 2,
       limitSkipped: 0,
     });
     expect(JSON.stringify(data)).toBe(before);
-    const next = addPodcastFeed(
-      data,
-      preview.urls[0]!,
-      { ...parsedFeed, title: 'New A' },
-      400,
-    );
+    const next = addPodcastFeed(data, preview.urls[0]!, { ...parsedFeed, title: 'New A' }, 400);
     expect(next.feeds[0]).toEqual(data.feeds[0]);
     expect(next.feeds).toHaveLength(2);
   });
@@ -113,9 +105,7 @@ describe('OPML podcast subscription preview', () => {
     expect(() => previewOpmlImport(data, '')).toThrow();
     expect(() => previewOpmlImport(data, '<rss></rss>')).toThrow();
     expect(() => previewOpmlImport(data, '<opml></opml>')).toThrow();
-    expect(() =>
-      previewOpmlImport(data, ' '.repeat(OPML_IMPORT_BYTES + 1)),
-    ).toThrow();
+    expect(() => previewOpmlImport(data, opml([' '.repeat(OPML_IMPORT_BYTES)]))).toThrow();
     expect(previewOpmlImport(data, opml([]))).toEqual({
       urls: [],
       duplicates: 0,

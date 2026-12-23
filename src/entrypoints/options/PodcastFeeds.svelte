@@ -41,6 +41,17 @@ const options = $derived(
   ),
 );
 const selectedKey = $derived(JSON.stringify([selectedFeedId, selectedGuid]));
+const opmlSummary = $derived(
+  opmlPreview
+    ? opmlPreview.urls.length +
+        ' new · ' +
+        opmlPreview.duplicates +
+        ' duplicate(s) skipped · ' +
+        opmlPreview.malformed +
+        ' malformed skipped' +
+        (opmlPreview.limitSkipped ? ' · ' + opmlPreview.limitSkipped + ' skipped at feed cap' : '')
+    : '',
+);
 const selectedFeed = $derived(data.feeds.find((feed) => feed.id === selectedFeedId));
 const selectedEpisode = $derived(
   selectedFeed?.episodes.find((episode) => episode.guid === selectedGuid),
@@ -302,11 +313,7 @@ async function importOpml() {
     >
     {#if opmlPreview}
       <div class="stack">
-        <p class="muted">
-          {opmlPreview.urls.length} new · {opmlPreview.duplicates} duplicate(s) skipped · {opmlPreview
-            .malformed} malformed skipped{#if opmlPreview.limitSkipped} · {opmlPreview.limitSkipped} skipped
-            at feed cap{/if}
-        </p>
+        <p class="muted">{opmlSummary}</p>
         {#each opmlPreview.urls as url (url)}
           <p class="muted">{url}</p>
         {/each}
