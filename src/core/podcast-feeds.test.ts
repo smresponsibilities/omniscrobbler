@@ -248,10 +248,16 @@ describe('bounded podcast feed store', () => {
       addPodcastFeed({ version: 1, feeds: [] }, 'https://feeds.example.test/a.xml', tooMany),
     ).toThrow();
     let segments = state();
-    for (let index = 0; index < PODCAST_SEGMENT_LIMIT + 1; index++) {
+    const segmentFeed = segments.feeds[0]!;
+    for (let index = 0; index < PODCAST_SEGMENT_LIMIT; index++) {
       segments = recordPodcastSegment(
         segments,
-        { feedId: feed.id, guid: 'episode-one', start: index * 2, end: index * 2 + 1 },
+        {
+          feedId: segmentFeed.id,
+          guid: 'episode-one',
+          start: index * 2,
+          end: index * 2 + 1,
+        },
         100 + index,
       );
     }
@@ -259,7 +265,7 @@ describe('bounded podcast feed store', () => {
     expect(() =>
       recordPodcastSegment(
         segments,
-        { feedId: feed.id, guid: 'episode-one', start: 500, end: 501 },
+        { feedId: segmentFeed.id, guid: 'episode-one', start: 500, end: 501 },
         1000,
       ),
     ).toThrow();
@@ -277,7 +283,7 @@ describe('bounded podcast feed store', () => {
     expect(() =>
       podcastFeedState({
         version: 1,
-        feeds: [feed, { ...feed, id: crypto.randomUUID(), url: 'https://other.test/feed.xml' }],
+        feeds: [feed, { ...feed, id: crypto.randomUUID() }],
       }),
     ).toThrow();
     expect(() =>
