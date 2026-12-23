@@ -20,8 +20,8 @@ async function until(label, fn, ms = timeout) {
   }
   throw new Error('Timed out: ' + label);
 }
-async function start(dir, publicMedia = false) {
-  const { publicHosts, allowPublicRequest } = require('./capture-history.cjs');
+async function start(dir, publicDemo = null) {
+  const { allowPublicRequest } = require('./capture-history-public.cjs');
   const ctx = await chromium.launchPersistentContext(dir, {
     channel: 'chromium',
     executablePath: process.env.E2_CHROMIUM_EXECUTABLE,
@@ -32,13 +32,13 @@ async function start(dir, publicMedia = false) {
       '--load-extension=' + extension,
       '--no-proxy-server',
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1' +
-        (publicMedia ? publicHosts.map((host) => ', EXCLUDE ' + host).join('') : ''),
+        (publicDemo ? publicDemo.hosts.map((host) => ', EXCLUDE ' + host).join('') : ''),
     ],
   });
   await ctx.route(/^https?:\/\//, (route) =>
     (
-      publicMedia
-        ? allowPublicRequest(route.request())
+      publicDemo
+        ? allowPublicRequest(publicDemo, route.request())
         : new URL(route.request().url()).hostname === '127.0.0.1'
     )
       ? route.continue()
@@ -1715,21 +1715,22 @@ async function uiJourney() {
   }
 }
 
-async function captureHistoryJourney(publicMedia) {
+async function captureHistoryJourney(publicDemo) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'omni-capture-history-'));
   let app;
   let fixture;
   try {
-    if (!publicMedia) fixture = await startFixture(18765, process.env.E2_MEDIA);
+    if (!publicDemo) fixture = await startFixture(18765, process.env.E2_MEDIA);
     assert(process.env.E2_BUILD_STAMP, 'Require exact production build evidence');
     await require('./capture-history.cjs').runCaptureHistory({
-      open: async () => (app = await start(dir, publicMedia)),
+      open: async () => (app = await start(dir, publicDemo)),
       stop: () => app.ctx.close(),
       provision: (id, grants) => provision(dir, id, grants),
       snapshot,
       verify: verifyServedBuild,
       until,
       fixture,
+      publicDemo,
     });
   } finally {
     await app?.ctx.close().catch(() => {});
@@ -1745,9 +1746,11 @@ async function run() {
   if (journey === 'manga-spa') await readerSpaJourney();
   else if (journey === 'native-import') await nativeImportJourney();
   else if (journey === 'ui') await uiJourney();
-  else if (journey === 'capture-history' || journey === 'public-video')
-    return captureHistoryJourney(journey === 'public-video');
-  else throw new Error('Unknown Chromium journey: ' + journey);
+  else if (journey === 'capture-history') return captureHistoryJourney(null);
+  else if (journey === 'public-video' || journey === 'public-mdn-video') {
+    const { publicDemos } = require('./capture-history-public.cjs');
+    return captureHistoryJourney(publicDemos[journey === 'public-video' ? 'w3c' : 'mozilla']);
+  } else throw new Error('Unknown Chromium journey: ' + journey);
   console.log('PASS focused Chromium journey: ' + journey);
 }
 

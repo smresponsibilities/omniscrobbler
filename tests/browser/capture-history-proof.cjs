@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
+const { publicDemos, verifyMozillaPlayback } = require('./capture-history-public.cjs');
 
 function verifyPlayback(receipt) {
   const capture = receipt.playback;
@@ -26,6 +27,12 @@ function verifyPlayback(receipt) {
 
 if (require.main === module) {
   const receipt = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+  if (receipt.scope === publicDemos.mozilla.scope) {
+    assert.equal(receipt.source, publicDemos.mozilla.source);
+    if (receipt.status === 'PASS') assert(verifyMozillaPlayback(receipt.publicMedia));
+    else if (receipt.status === 'UNAVAILABLE')
+      assert(!Object.hasOwn(receipt, 'publicMedia'), 'Media evidence cannot be unavailable');
+  }
   if (receipt.status === 'PASS') verifyPlayback(receipt);
 }
 

@@ -96,6 +96,14 @@ jobs:
           export E2_BUILD_STAMP="$PWD/.output/omni-test/chrome.json"
           export E2_EVIDENCE_DIR="$PWD/.output/omni-test/evidence/capture-public"
           E2_JOURNEY=public-video node tests/browser/e2-chromium.cjs
+      - name: Read-only public Mozilla HTML5 player canary
+        if: ${{ !cancelled() && matrix.engine == 'chromium' && steps.chrome-tools.outcome == 'success' }}
+        timeout-minutes: 2
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/omni-capture/node_modules"
+          export E2_BUILD_STAMP="$PWD/.output/omni-test/chrome.json"
+          export E2_EVIDENCE_DIR="$PWD/.output/omni-test/evidence/capture-mdn"
+          E2_JOURNEY=public-mdn-video node tests/browser/e2-chromium.cjs
       - name: Summarize statuses and scope
         if: ${{ !cancelled() }}
         env:
@@ -104,7 +112,7 @@ jobs:
           set -euo pipefail
           sha="$(git rev-parse HEAD)"
           lanes=(fixture)
-          if [[ "$ENGINE" == chromium ]]; then lanes+=(public); fi
+          if [[ "$ENGINE" == chromium ]]; then lanes+=(public mdn); fi
           failed=0
           for lane in "${lanes[@]}"; do
             receipt=".output/omni-test/evidence/capture-$lane/capture-history.json"
@@ -134,6 +142,9 @@ jobs:
                 .schema == 1 and .engine == $engine and .buildSha == $sha and
                 (if $lane == "fixture" then
                    .scope == "deterministic-loopback" and .minimumDurationSeconds == 60 and tested
+                 elif $lane == "mdn" then
+                   .scope == "public-mdn-unmodified-demo" and .minimumDurationSeconds == 60 and
+                   (tested or public_unavailable)
                  else
                    .scope == "public-w3c-unmodified-demo" and .minimumDurationSeconds == 30 and
                    (tested or public_unavailable)

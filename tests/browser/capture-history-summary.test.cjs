@@ -55,6 +55,35 @@ const fixture = {
     paused: false,
   },
 };
+const mdnSource = 'https://mdn.github.io/learning-area/javascript/apis/video-audio/finished/';
+const mdnPattern = 'https://mdn.github.io/*';
+const mdnUnavailable = {
+  schema: 1,
+  engine: 'chromium',
+  buildSha: sha,
+  status: 'UNAVAILABLE',
+  scope: 'public-mdn-unmodified-demo',
+  phase: 'source-playback',
+  source: mdnSource,
+  reason: 'navigation-unavailable',
+  minimumDurationSeconds: 60,
+};
+const mdnPass = {
+  ...fixture,
+  scope: 'public-mdn-unmodified-demo',
+  source: mdnSource,
+  publicMedia: {
+    url: mdnSource + 'video/sintel-short.webm',
+    durationSeconds: 120,
+    advancedSeconds: 11,
+  },
+  playback: {
+    ...fixture.playback,
+    document: mdnSource,
+    eventSource: mdnSource,
+    registration: { id: mdnPattern, matches: [mdnPattern], js: ['content-scripts/scrobbler.js'] },
+  },
+};
 const publicUnavailable = {
   schema: 1,
   engine: 'chromium',
@@ -75,7 +104,12 @@ function summarize(t, receipts, engine = 'chromium') {
     join(__dirname, 'capture-history-proof.cjs'),
     join(scripts, 'capture-history-proof.cjs'),
   );
-  for (const [lane, receipt] of Object.entries(receipts)) {
+  const lanes = engine === 'chromium' ? { mdn: mdnUnavailable, ...receipts } : receipts;
+  copyFileSync(
+    join(__dirname, 'capture-history-public.cjs'),
+    join(scripts, 'capture-history-public.cjs'),
+  );
+  for (const [lane, receipt] of Object.entries(lanes)) {
     const directory = join(cwd, '.output/omni-test/evidence', 'capture-' + lane);
     mkdirSync(directory, { recursive: true });
     writeFileSync(
@@ -104,7 +138,7 @@ test('Firefox reports only its required fixture lane', (t) => {
   const result = summarize(t, { fixture: { ...fixture, engine: 'firefox' } }, 'firefox');
   assert.equal(result.status, 0);
   assert.match(result.text, /firefox \/ deterministic-loopback\*\*: PASS/);
-  assert.doesNotMatch(result.text, /public-w3c/);
+  assert.doesNotMatch(result.text, /public-(?:w3c|mdn)/);
 });
 
 for (const [name, value] of [
@@ -138,7 +172,45 @@ for (const bad of [
       assert.equal(result.status, 1);
       assert.match(result.text, /deterministic-loopback\*\*: PASS/);
       assert.match(result.text, /public\*\*: FAIL/);
-      assert.doesNotMatch(result.text, /UNAVAILABLE/);
+      assert.doesNotMatch(result.text, /public-w3c-unmodified-demo\*\*: UNAVAILABLE/);
     },
   );
+}
+
+test('Mozilla pass is independent of the W3C pre-playback outage', (t) => {
+  const result = summarize(t, { fixture, public: publicUnavailable, mdn: mdnPass });
+  assert.equal(result.status, 0);
+  assert.match(result.text, /public-w3c-unmodified-demo\*\*: UNAVAILABLE/);
+  assert.match(result.text, /public-mdn-unmodified-demo\*\*: PASS/);
+});
+
+test('Mozilla never runs in place of W3C and reports its own pre-playback outage', (t) => {
+  const result = summarize(t, { fixture, public: publicUnavailable });
+  assert.equal(result.status, 0);
+  assert.match(result.text, /public-w3c-unmodified-demo\*\*: UNAVAILABLE/);
+  assert.match(result.text, /public-mdn-unmodified-demo\*\*: UNAVAILABLE/);
+});
+
+for (const [name, mdn] of [
+  ['spoofed page', { ...mdnUnavailable, source: mdnSource + 'other' }],
+  [
+    'cross-origin media',
+    {
+      ...mdnPass,
+      publicMedia: { ...mdnPass.publicMedia, url: 'https://example.org/sintel-short.webm' },
+    },
+  ],
+  [
+    'below default threshold',
+    { ...mdnPass, publicMedia: { ...mdnPass.publicMedia, durationSeconds: 52 } },
+  ],
+  ['late unavailability', { ...mdnUnavailable, publicMedia: mdnPass.publicMedia }],
+  ['product failure', { ...mdnUnavailable, status: 'FAIL', phase: 'local-history' }],
+]) {
+  test('Mozilla ' + name + ' stays red without hiding W3C', (t) => {
+    const result = summarize(t, { fixture, public: publicUnavailable, mdn });
+    assert.equal(result.status, 1);
+    assert.match(result.text, /mdn\*\*: FAIL/);
+    assert.match(result.text, /public-w3c-unmodified-demo\*\*: UNAVAILABLE/);
+  });
 }

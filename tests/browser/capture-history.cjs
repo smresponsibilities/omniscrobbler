@@ -3,31 +3,34 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { verifyPlayback } = require('./capture-history-proof.cjs');
 
-const demo = 'https://www.w3.org/2010/05/video/mediaevents.html';
-const publicHosts = ['www.w3.org', 'media.w3.org'];
+const {
+  publicDemos,
+  verifyMozillaPlayback,
+  classifyMozillaMediaTimeout,
+} = require('./capture-history-public.cjs');
 
-function allowPublicRequest(request) {
-  const url = new URL(request.url());
-  return (
-    ['GET', 'HEAD'].includes(request.method()) &&
-    url.protocol === 'https:' &&
-    publicHosts.includes(url.hostname) &&
-    /^\/2010\/05\/(?:video|sintel)\//.test(url.pathname)
-  );
-}
-
-async function runCaptureHistory({ open, provision, stop, snapshot, verify, until, fixture }) {
-  const live = !fixture;
+async function runCaptureHistory({
+  open,
+  provision,
+  stop,
+  snapshot,
+  verify,
+  until,
+  fixture,
+  publicDemo,
+}) {
+  assert(Boolean(fixture) !== Boolean(publicDemo), 'Choose one capture source');
+  const mozilla = publicDemo === publicDemos.mozilla;
   const root = process.env.E2_EVIDENCE_DIR;
   assert(root, 'Provide an evidence directory');
   await fs.mkdir(root, { recursive: true });
-  const source = fixture ? fixture.origin + '/deliver' : demo;
+  const source = fixture ? fixture.origin + '/deliver' : publicDemo.source;
   const origin = new URL(source);
   const pattern = origin.protocol + '//' + origin.hostname + '/*';
   const receipt = {
     schema: 1,
     engine: 'chromium',
-    scope: live ? 'public-w3c-unmodified-demo' : 'deterministic-loopback',
+    scope: publicDemo?.scope ?? 'deterministic-loopback',
     source,
     permissionDialog: 'not-tested-pregranted-disposable-profile',
     phase: 'installed',
@@ -58,17 +61,26 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
     page.setDefaultTimeout(10000);
     const siteUrl = app.url + '/options.html#sites';
     const historyUrl = app.url + '/options.html#history';
-    if (live) {
-      // The public source is a trailer, shorter than the normal 60-second minimum.
+    if (publicDemo) {
+      // Only the W3C trailer needs an override. Mozilla uses the actual fresh-profile default.
       await page.goto(app.url + '/options.html#preferences');
       await page.locator('summary').filter({ hasText: 'Scrobble thresholds' }).press('Enter');
-      await page.getByRole('spinbutton', { name: 'Minimum video duration (seconds)' }).fill('30');
-      await page.getByRole('button', { name: 'Save thresholds', exact: true }).press('Enter');
-      await page
-        .getByText('Saved. Thresholds apply to your next heartbeat without reload.')
-        .waitFor();
+      const minimum = page.getByRole('spinbutton', { name: 'Minimum video duration (seconds)' });
+      if (mozilla) {
+        assert.equal(
+          await minimum.inputValue(),
+          '60',
+          'Mozilla must use the fresh default threshold',
+        );
+      } else {
+        await minimum.fill(String(publicDemo.minimumDurationSeconds));
+        await page.getByRole('button', { name: 'Save thresholds', exact: true }).press('Enter');
+        await page
+          .getByText('Saved. Thresholds apply to your next heartbeat without reload.')
+          .waitFor();
+      }
     }
-    receipt.minimumDurationSeconds = live ? 30 : 60;
+    receipt.minimumDurationSeconds = publicDemo?.minimumDurationSeconds ?? 60;
     await page.goto(siteUrl);
     assert.equal(await permitted(page), true);
     const input = page.getByRole('textbox', { name: 'Custom site URL or pattern' });
@@ -93,32 +105,41 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
     try {
       response = await video.goto(source, { waitUntil: 'domcontentloaded', timeout: 15000 });
     } catch (error) {
-      if (live && (error.name === 'TimeoutError' || /net::ERR_/.test(error.message)))
+      if (publicDemo && (error.name === 'TimeoutError' || /net::ERR_/.test(error.message)))
         return unavailable('navigation-unavailable');
       throw error;
     }
-    if (live) {
+    if (publicDemo) {
       receipt.publicNavigation = {
         httpStatus: response?.status() ?? null,
-        redirected: video.url() !== demo,
+        redirected:
+          video.url() !== source || (mozilla && Boolean(response?.request().redirectedFrom())),
       };
       if (!response?.ok() || receipt.publicNavigation.redirected)
         return unavailable('unexpected-document-status-or-redirect');
     }
     assert(response?.ok());
     const player = video.locator('video');
-    const play = video.getByRole('button', { name: live ? 'play()' : 'Play fixture', exact: true });
+    const play = video.getByRole('button', {
+      name: publicDemo?.playButton ?? 'Play fixture',
+      exact: true,
+    });
     if (
-      live &&
+      publicDemo &&
       ((await player.count()) !== 1 ||
         (await play.count()) !== 1 ||
-        (await video.title()) !== 'HTML5 Video')
+        (await video.title()) !== publicDemo.title)
     )
       return unavailable('public-demo-contract-changed');
     await video.bringToFront();
+    if (mozilla)
+      assert(
+        await player.evaluate((v) => v.paused && v.currentTime === 0 && v.played.length === 0),
+        'The Mozilla player must not autoplay before the keyboard action',
+      );
     assert.equal((await snapshot(page)).events.length, 0, 'No playback means no capture');
     const requestedAt = await video.evaluate(() => Date.now());
-    await play.press('Enter');
+    await play.press('Enter', mozilla ? { timeout: 4000 } : undefined);
     // Qualify the player independently; an unavailable external decoder or stream is not a verdict on capture.
     try {
       await video.waitForFunction(
@@ -134,20 +155,38 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
           );
         },
         receipt.minimumDurationSeconds,
-        { timeout: 30000 },
+        { timeout: mozilla ? 23000 : 30000 },
       );
     } catch (error) {
-      if (live && error.name === 'TimeoutError') return unavailable('media-did-not-advance');
+      if (publicDemo && error.name === 'TimeoutError') {
+        const reason = mozilla
+          ? classifyMozillaMediaTimeout(
+              await video.evaluate(() => {
+                const v = document.querySelector('video');
+                return v ? { time: v.currentTime, played: v.played.length > 0 } : null;
+              }),
+            )
+          : 'media-did-not-advance';
+        if (reason) return unavailable(reason);
+      }
       throw error;
     }
     receipt.phase = 'local-history';
+    if (mozilla) {
+      receipt.publicMedia = await player.evaluate((v) => ({
+        url: v.currentSrc,
+        durationSeconds: v.duration,
+        advancedSeconds: v.currentTime,
+      }));
+      assert(verifyMozillaPlayback(receipt.publicMedia), 'Wrong or unqualified Mozilla media');
+    }
     const started = await until(
       'one Started event from the real player',
       async () => {
         const { events } = await snapshot(page);
         return events.find((row) => row.state.url === source && row.startedOnly);
       },
-      10000,
+      mozilla ? 5000 : 10000,
     );
     receipt.playback = {
       document: video.url(),
@@ -167,7 +206,7 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
     assert.equal(events.length, 1);
     assert.equal(queue.length + receipts.length, 0);
     assert.equal(started.state.connectorId, 'generic-video');
-    assert.equal(started.state.rawTitle, live ? 'HTML5 Video' : 'Fixture Delivery Film');
+    assert.equal(started.state.rawTitle, publicDemo?.title ?? 'Fixture Delivery Film');
     // A collapsed Continue section can contain the same text before the visible History row.
     const title = page
       .locator('.title[title]')
@@ -246,4 +285,4 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
   }
 }
 
-module.exports = { publicHosts, allowPublicRequest, runCaptureHistory };
+module.exports = { runCaptureHistory };
