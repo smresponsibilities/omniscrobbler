@@ -1963,8 +1963,7 @@ async function runUi(app, verifyServedBuild) {
         '<?xml version="1.0"?><rss version="2.0"><channel><title>CI Refresh Feed</title>' +
         items
           .map(
-            ([guid, title]) =>
-              '<item><guid>' + guid + '</guid><title>' + title + '</title></item>',
+            ([guid, title]) => '<item><guid>' + guid + '</guid><title>' + title + '</title></item>',
           )
           .join('') +
         '</channel></rss>';

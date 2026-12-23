@@ -319,11 +319,7 @@ describe('bounded podcast feed store', () => {
       100,
     );
     const feed = data.feeds[0]!;
-    data = recordPodcastResume(
-      data,
-      { feedId: feed.id, guid: 'g-199', positionSeconds: 50 },
-      200,
-    );
+    data = recordPodcastResume(data, { feedId: feed.id, guid: 'g-199', positionSeconds: 50 }, 200);
     const refreshed = refreshPodcastFeed(
       data,
       feed.id,
