@@ -1,0 +1,79 @@
+name: Installed capture and public playback
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/capture-history.yml'
+      - 'tests/browser/capture-history.cjs'
+      - 'tests/browser/e2-chromium.cjs'
+      - 'tests/browser/e2-fixture.cjs'
+      - 'src/**'
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: capture-history-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture-history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build exact unmodified Chromium package
+        run: pnpm lab build chrome --expected "$(git rev-parse HEAD)"
+      - name: Install browser and accessibility tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/omni-capture" --no-audit --no-fund playwright@1.59.0 axe-core@4.10.3
+          "$RUNNER_TEMP/omni-capture/node_modules/.bin/playwright" install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=480x270:r=15 -t 32 -c:v libvpx-vp9 "$RUNNER_TEMP/omni-capture/fixture.webm"
+      - name: Required offline capture and History UX journey
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/omni-capture/node_modules"
+          export E2_BUILD_STAMP="$PWD/.output/omni-test/chrome.json"
+          export E2_EVIDENCE_DIR="$PWD/.output/omni-test/evidence/capture-fixture"
+          E2_JOURNEY=capture-history E2_MEDIA="$RUNNER_TEMP/omni-capture/fixture.webm" node tests/browser/e2-chromium.cjs
+      - name: Read-only public W3C video canary
+        if: ${{ !cancelled() && hashFiles('.output/omni-test/chrome.json') != '' }}
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/omni-capture/node_modules"
+          export E2_BUILD_STAMP="$PWD/.output/omni-test/chrome.json"
+          export E2_EVIDENCE_DIR="$PWD/.output/omni-test/evidence/capture-public"
+          E2_JOURNEY=public-video node tests/browser/e2-chromium.cjs
+      - name: Summarize statuses and scope
+        if: ${{ !cancelled() }}
+        run: |
+          for lane in fixture public; do
+            receipt=".output/omni-test/evidence/capture-$lane/capture-history.json"
+            if [[ -f "$receipt" ]]; then
+              jq -r '"- **" + .scope + "**: " + .status + (" (" + (.reason // .phase) + ")")' "$receipt" >> "$GITHUB_STEP_SUMMARY"
+            else
+              printf -- '- **%s**: no receipt\n' "$lane" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          echo 'Disposable pregranted profiles; no native permission prompt or provider-account coverage.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: installed-capture-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          path: |
+            .output/omni-test/chrome.json
+            .output/omni-test/evidence/capture-*/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
