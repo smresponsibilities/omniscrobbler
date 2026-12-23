@@ -84,9 +84,7 @@ async function preview() {
     const originTabs = (await browser.tabs.query({ url: originPattern(current.origin) })).filter(
       (tab) => tab.id !== undefined && !!tab.url,
     );
-    const tabs = originTabs.filter(
-      (tab) => !!tab.url && !!matchingCustomRule(tab.url, [current]),
-    );
+    const tabs = originTabs.filter((tab) => !!tab.url && !!matchingCustomRule(tab.url, [current]));
     if (!tabs.length && originTabs.length) {
       error = 'Path pattern matched no open page on this origin. Check the pattern or open one.';
       return;

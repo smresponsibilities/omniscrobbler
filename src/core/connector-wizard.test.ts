@@ -224,9 +224,7 @@ describe('versioned local connector', () => {
 
   it('rejects an invalid connector without touching stored versions', async () => {
     const saved = await saveCustomRule(movieRule);
-    await expect(
-      saveCustomRule({ ...movieRule, path: '/watch/**' }),
-    ).rejects.toThrow(/connector/i);
+    await expect(saveCustomRule({ ...movieRule, path: '/watch/**' })).rejects.toThrow(/connector/i);
     expect(await loadCustomRules()).toEqual([saved]);
     expect(() => customRules([{ ...movieRule, path: '/wa*tch' }])).toThrow();
   });
