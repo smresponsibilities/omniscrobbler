@@ -253,16 +253,13 @@ function download(format: 'json' | 'jsonl') {
         <button
           type="button"
           disabled={busy || catalogSearching || !catalogQuery.trim()}
-          onclick={() => void searchCatalog()}
-          >Search books</button
+          onclick={() => void searchCatalog()}>Search books</button
         >
         {#each catalogResults as row, index (index)}
           <div class="split">
             <span>{row.title}{row.year ? ' · ' + row.year : ''}</span>
-            <button
-              type="button"
-              disabled={busy}
-              onclick={() => void addCatalog(row)}>Add as audiobook</button
+            <button type="button" disabled={busy} onclick={() => void addCatalog(row)}
+              >Add as audiobook</button
             >
           </div>
         {/each}

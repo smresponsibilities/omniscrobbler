@@ -125,14 +125,7 @@ export function parseJournalRestore(raw: string): Journal {
     return r;
   });
   const listenedChapters = rows(root.listenedChapters ?? [], 5000).map((value) => {
-    const r = object(value, [
-      'id',
-      'workId',
-      'editionId',
-      'chapter',
-      'evidence',
-      'updatedAt',
-    ]);
+    const r = object(value, ['id', 'workId', 'editionId', 'chapter', 'evidence', 'updatedAt']);
     if (!id(r.id) || !id(r.workId) || !id(r.editionId))
       throw new Error('Invalid listened chapter identity.');
     return r;

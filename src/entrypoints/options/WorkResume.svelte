@@ -341,8 +341,8 @@ async function removeListened(id: string) {
       <p class="muted">
         Choose an audiobook edition, then save a chapter bookmark and optional listening resume
         position in seconds. Mark chapters listened yourself; observed listening marks a chapter
-        only when its supplied listening time covers the chapter length. These actions do not
-        change the work status or log a session.
+        only when its supplied listening time covers the chapter length. These actions do not change
+        the work status or log a session.
       </p>
       <label class="field"
         >Audiobook edition <select bind:value={audioEditionId} disabled={busy}
@@ -414,7 +414,8 @@ async function removeListened(id: string) {
         <div class="split">
           <span
             >{editions.find((item) => item.id === row.editionId)?.label ?? 'Edition'} · chapter {row
-              .chapter} · {row.evidence}</span
+              .chapter}
+            · {row.evidence}</span
           ><button disabled={busy} onclick={() => removeListened(row.id)}
             >Remove listened chapter</button
           >

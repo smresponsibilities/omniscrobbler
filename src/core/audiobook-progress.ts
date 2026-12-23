@@ -102,8 +102,7 @@ function requireAudiobookEdition(data: Journal, workId: string, editionId: strin
   const edition = (data.editions ?? []).find(
     (row) => row.id === editionId && row.workId === workId,
   );
-  if (!edition || edition.format !== 'audiobook')
-    throw new Error('Choose an audiobook edition.');
+  if (!edition || edition.format !== 'audiobook') throw new Error('Choose an audiobook edition.');
 }
 
 function validChapter(value: unknown): value is number {

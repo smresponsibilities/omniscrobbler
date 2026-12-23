@@ -203,12 +203,8 @@ describe('audiobook chapter progress', () => {
     expect(next.readingBookmarks?.find((row) => row.unit === 'seconds')).toMatchObject({
       position: 120,
     });
-    expect(() =>
-      saveAudiobookBookmark(next, { workId, editionId: printId, chapter: 1 }),
-    ).toThrow();
-    expect(() =>
-      saveAudiobookBookmark(next, { workId, editionId: audioId, chapter: 0 }),
-    ).toThrow();
+    expect(() => saveAudiobookBookmark(next, { workId, editionId: printId, chapter: 1 })).toThrow();
+    expect(() => saveAudiobookBookmark(next, { workId, editionId: audioId, chapter: 0 })).toThrow();
     expect(() =>
       saveAudiobookBookmark(next, { workId: 'missing', editionId: audioId, chapter: 1 }),
     ).toThrow();
@@ -271,8 +267,11 @@ describe('audiobook chapter progress', () => {
       saveEdition(added, { workId, label: 'Audio', format: 'ebook' }, audioId),
     ).toThrow();
     expect(
-      saveEdition(added, { workId, label: 'Audio corrected', format: 'audiobook' }, audioId)
-        .editions?.find((row) => row.id === audioId)?.label,
+      saveEdition(
+        added,
+        { workId, label: 'Audio corrected', format: 'audiobook' },
+        audioId,
+      ).editions?.find((row) => row.id === audioId)?.label,
     ).toBe('Audio corrected');
     expect(
       deleteListenedChapter(added, added.listenedChapters![0]!.id).listenedChapters,
@@ -369,7 +368,9 @@ describe('listened chapter journal integrity', () => {
     const valid = markAudiobookChapterListened(data, { workId, editionId: audioId, chapter: 1 });
     const row = valid.listenedChapters![0]!;
     expect(journal(valid)).toEqual(valid);
-    expect(() => journal({ ...valid, listenedChapters: [{ ...row, editionId: printId }] })).toThrow();
+    expect(() =>
+      journal({ ...valid, listenedChapters: [{ ...row, editionId: printId }] }),
+    ).toThrow();
     expect(() =>
       journal({ ...valid, listenedChapters: [{ ...row, editionId: crypto.randomUUID() }] }),
     ).toThrow();
