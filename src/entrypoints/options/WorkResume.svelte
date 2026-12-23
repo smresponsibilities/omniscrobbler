@@ -413,8 +413,7 @@ async function removeListened(id: string) {
       {#each listened as row (row.id)}
         <div class="split">
           <span
-            >{editions.find((item) => item.id === row.editionId)?.label ?? 'Edition'} · chapter {row
-              .chapter}
+            >{editions.find((item) => item.id === row.editionId)?.label ?? 'Edition'} · chapter {row.chapter}
             · {row.evidence}</span
           ><button disabled={busy} onclick={() => removeListened(row.id)}
             >Remove listened chapter</button
