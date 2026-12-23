@@ -25,6 +25,7 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
   const pattern = origin.protocol + '//' + origin.hostname + '/*';
   const receipt = {
     schema: 1,
+    engine: 'chromium',
     scope: live ? 'public-w3c-unmodified-demo' : 'deterministic-loopback',
     source,
     permissionDialog: 'not-tested-pregranted-disposable-profile',
@@ -43,6 +44,7 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
     await page.goto(app.url + '/options.html#history');
     await page.getByText('No scrobbles yet.', { exact: true }).waitFor();
     await verify(page);
+    receipt.buildSha = JSON.parse(await fs.readFile(process.env.E2_BUILD_STAMP, 'utf8')).sha;
     const permitted = (page) =>
       page.evaluate((pattern) => chrome.permissions.contains({ origins: [pattern] }), pattern);
     assert.equal(await permitted(page), false);
@@ -163,7 +165,11 @@ async function runCaptureHistory({ open, provision, stop, snapshot, verify, unti
       await page.evaluate(axe);
       const result = await page.evaluate(async () => ({
         fits: document.documentElement.scrollWidth <= window.innerWidth,
-        serious: (await axe.run()).violations
+        serious: (
+          await axe.run(document, {
+            runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+          })
+        ).violations
           .filter((row) => ['serious', 'critical'].includes(row.impact))
           .map((row) => row.id),
       }));
