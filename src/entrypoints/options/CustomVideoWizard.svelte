@@ -84,7 +84,9 @@ async function preview() {
     const originTabs = (await browser.tabs.query({ url: originPattern(current.origin) })).filter(
       (tab) => tab.id !== undefined && !!tab.url,
     );
-    const tabs = originTabs.filter((tab) => !!tab.url && !!matchingCustomRule(tab.url, [current]));
+    const tabs = originTabs.filter(
+      (tab) => !!tab.url && !!matchingCustomRule(tab.url, [current]),
+    );
     if (!tabs.length && originTabs.length) {
       error = 'Path pattern matched no open page on this origin. Check the pattern or open one.';
       return;
@@ -273,9 +275,9 @@ async function remove(origin: string) {
     For an already enabled website, define a page path pattern, title selector and video or
     chapter-content selector. Test on one open matching tab, review the cleaned title and chapter or
     episode, then save a versioned local connector and export a safe fixture. One rule per exact
-    origin. Patterns that match no open page are refused. Custom captures remain local; no downloaded
-    scripts, remote metadata requests or automatic provider deliveries. A matching rule replaces
-    ordinary detection even when the selectors fail.
+    origin. Patterns that match no open page are refused. Custom captures remain local; no
+    downloaded scripts, remote metadata requests or automatic provider deliveries. A matching rule
+    replaces ordinary detection even when the selectors fail.
   </p>
   <label class="field"
     >Site origin <input

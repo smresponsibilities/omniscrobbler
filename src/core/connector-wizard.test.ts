@@ -17,7 +17,12 @@ import {
   explicitCustomEpisode,
   previewConnector,
 } from './connector-wizard';
-import { customRules, matchingCustomRule, validCustomRule, type CustomVideoRule } from './custom-video';
+import {
+  customRules,
+  matchingCustomRule,
+  validCustomRule,
+  type CustomVideoRule,
+} from './custom-video';
 import { loadCustomRules, removeCustomRule, saveCustomRule } from './custom-video-store';
 import { defaultRules, type CleanRule } from './resolver/clean';
 
@@ -103,9 +108,10 @@ describe('connector preview', () => {
         defaultRules,
       ),
     ).toEqual({ rawTitle: 'Fixture Series', cleanedTitle: 'Fixture Series', episode: 7 });
-    expect(
-      previewConnector(movieRule, { rawTitle: 'Fixture Series 2026' }, defaultRules),
-    ).toEqual({ rawTitle: 'Fixture Series 2026', cleanedTitle: 'Fixture Series 2026' });
+    expect(previewConnector(movieRule, { rawTitle: 'Fixture Series 2026' }, defaultRules)).toEqual({
+      rawTitle: 'Fixture Series 2026',
+      cleanedTitle: 'Fixture Series 2026',
+    });
     expect(explicitCustomEpisode('Season 2026')).toBeUndefined();
     expect(explicitCustomEpisode('S01E0')).toBeUndefined();
   });
@@ -129,11 +135,13 @@ describe('connector preview', () => {
   it('returns null when the rule, title or required chapter is unusable', () => {
     expect(previewConnector(readerRule, { rawTitle: '' }, defaultRules)).toBeNull();
     expect(
-      previewConnector(readerRule, { rawTitle: 'Fixture Series', chapterText: 'Book 2026' }, defaultRules),
+      previewConnector(
+        readerRule,
+        { rawTitle: 'Fixture Series', chapterText: 'Book 2026' },
+        defaultRules,
+      ),
     ).toBeNull();
-    expect(
-      previewConnector(readerRule, { rawTitle: 'Fixture Series' }, defaultRules),
-    ).toBeNull();
+    expect(previewConnector(readerRule, { rawTitle: 'Fixture Series' }, defaultRules)).toBeNull();
     expect(
       previewConnector({ ...movieRule, path: '/watch/**' }, { rawTitle: 'Fixture' }, defaultRules),
     ).toBeNull();
@@ -143,9 +151,7 @@ describe('connector preview', () => {
       replacement: 'x'.repeat(501),
       enabled: true,
     };
-    expect(
-      previewConnector(movieRule, { rawTitle: 'Fixture' }, [tooLong]),
-    ).toBeNull();
+    expect(previewConnector(movieRule, { rawTitle: 'Fixture' }, [tooLong])).toBeNull();
   });
 });
 
@@ -187,9 +193,7 @@ describe('safe connector fixture export', () => {
 
   it('refuses an invalid preview or a fixture with an unbounded title', () => {
     const preview = { rawTitle: 'Film', cleanedTitle: 'Film' };
-    expect(() =>
-      connectorFixture({ ...movieRule, path: '/wa*tch' }, preview),
-    ).toThrow(/fixture/i);
+    expect(() => connectorFixture({ ...movieRule, path: '/wa*tch' }, preview)).toThrow(/fixture/i);
     expect(() =>
       connectorFixture(movieRule, { rawTitle: 'Film', cleanedTitle: 'x'.repeat(501) }),
     ).toThrow(/fixture/i);
@@ -203,7 +207,9 @@ describe('versioned local connector', () => {
     expect(first.version).toBe(1);
     const second = await saveCustomRule({ ...movieRule, titleSelector: 'h2' });
     expect(second.version).toBe(2);
-    expect((await loadCustomRules()).find((rule) => rule.origin === movieRule.origin)).toEqual(second);
+    expect((await loadCustomRules()).find((rule) => rule.origin === movieRule.origin)).toEqual(
+      second,
+    );
     const other = await saveCustomRule({
       ...movieRule,
       origin: 'https://other.example',

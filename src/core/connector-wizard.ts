@@ -70,7 +70,9 @@ export function explicitCustomEpisode(
   const only = /\b(?:Episode|Ep\.?)[\s._-]*(\d{1,4})\b/i.exec(value);
   if (!only) return undefined;
   const episode = Number(only[1]);
-  return Number.isSafeInteger(episode) && episode >= 1 && episode <= 10_000 ? { episode } : undefined;
+  return Number.isSafeInteger(episode) && episode >= 1 && episode <= 10_000
+    ? { episode }
+    : undefined;
 }
 
 /**
@@ -113,19 +115,11 @@ export function connectorFixture(rule: CustomVideoRule, preview: ConnectorPrevie
     !preview.cleanedTitle.trim() ||
     preview.cleanedTitle.length > 500 ||
     (preview.chapter !== undefined &&
-      !(
-        Number.isFinite(preview.chapter) &&
-        preview.chapter > 0 &&
-        preview.chapter <= 100_000
-      )) ||
+      !(Number.isFinite(preview.chapter) && preview.chapter > 0 && preview.chapter <= 100_000)) ||
     (preview.season !== undefined &&
       !(Number.isSafeInteger(preview.season) && preview.season >= 0 && preview.season <= 100)) ||
     (preview.episode !== undefined &&
-      !(
-        Number.isSafeInteger(preview.episode) &&
-        preview.episode >= 1 &&
-        preview.episode <= 10_000
-      ))
+      !(Number.isSafeInteger(preview.episode) && preview.episode >= 1 && preview.episode <= 10_000))
   ) {
     throw new Error('Invalid connector fixture.');
   }

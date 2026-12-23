@@ -85,7 +85,9 @@ function pathMatches(pattern: string, pathname: string): boolean {
     const base = pattern.slice(0, -2);
     return pathname === base || pathname.startsWith(base + '/');
   }
-  return pathname === pattern || pathname.startsWith(pattern.endsWith('/') ? pattern : pattern + '/');
+  return (
+    pathname === pattern || pathname.startsWith(pattern.endsWith('/') ? pattern : pattern + '/')
+  );
 }
 export function matchingCustomRule(
   url: string,
