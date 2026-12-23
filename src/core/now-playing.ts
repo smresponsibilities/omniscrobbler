@@ -298,7 +298,7 @@ export async function observeNowPlaying(
           !record ||
           !current ||
           current.phase !== phase ||
-          current.outcome !== 'pending' ||
+          (current.outcome !== 'pending' && current.outcome !== 'uncertain') ||
           current.accountId !== item.accountId
         ) {
           return;
