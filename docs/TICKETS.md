@@ -1685,6 +1685,15 @@ permanent CI, independent verification, and an authorized merge.
 - **Acceptance:** Mark then undo returns the exact prior journal. Already confirmed marks have
   no change. Undo of a missing upgraded row fails.
 
+### R1-B — Undo audiobook bookmark save
+
+- [x] **Contract:** Saving an audiobook chapter bookmark and optional seconds bookmark returns
+  the prior chapter and seconds rows with their positions. Undo restores edited rows at their
+  positions or removes newly added rows. Undo rejects a missing edited row and ignores unknown
+  new rows. Invalid input still fails. Nothing is sent to a destination.
+- **Acceptance:** Save then undo returns the exact prior journal. New chapter and seconds rows
+  are removed on undo. Undo of a missing edited row fails.
+
 ### R1-B — Undo reading bookmark removal
 
 - [x] **Contract:** Removing a reading bookmark returns the bookmark and its position. Restore

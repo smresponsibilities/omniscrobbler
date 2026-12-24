@@ -8,6 +8,7 @@ import {
   type Journal,
   type ListenedChapter,
   type RemovedListenedChapter,
+  type RemovedReadingBookmark,
 } from './journal';
 import type { Backend, ResolvedMedia } from '../types';
 
@@ -150,6 +151,68 @@ export function saveAudiobookBookmark(
     );
   }
   return next;
+}
+
+export type AudiobookBookmarkUnit = 'chapter' | 'seconds';
+
+export interface AudiobookBookmarkEntryChange {
+  unit: AudiobookBookmarkUnit;
+  previous?: RemovedReadingBookmark;
+}
+
+export interface AudiobookBookmarkChange {
+  workId: string;
+  editionId: string;
+  entries: AudiobookBookmarkEntryChange[];
+}
+
+export function saveAudiobookBookmarkReversible(
+  data: Journal,
+  input: AudiobookBookmarkInput,
+  now = Date.now(),
+): { data: Journal; change: AudiobookBookmarkChange } {
+  journal(data);
+  requireAudiobookEdition(data, input.workId, input.editionId);
+  if (!validChapter(input.chapter)) throw new Error('Enter an audiobook chapter.');
+  const rows = data.readingBookmarks ?? [];
+  const entry = (unit: AudiobookBookmarkUnit): AudiobookBookmarkEntryChange => {
+    const index = rows.findIndex((row) => row.editionId === input.editionId && row.unit === unit);
+    return { unit, ...(index >= 0 ? { previous: { bookmark: rows[index]!, index } } : {}) };
+  };
+  const entries = [entry('chapter')];
+  if (input.seconds !== undefined) entries.push(entry('seconds'));
+  return {
+    data: saveAudiobookBookmark(data, input, now),
+    change: { workId: input.workId, editionId: input.editionId, entries },
+  };
+}
+
+export function undoAudiobookBookmark(
+  data: Journal,
+  change: AudiobookBookmarkChange | undefined,
+): Journal {
+  journal(data);
+  if (!change) return data;
+  let rows = [...(data.readingBookmarks ?? [])];
+  for (const entry of change.entries) {
+    const index = rows.findIndex(
+      (row) => row.editionId === change.editionId && row.unit === entry.unit,
+    );
+    if (!entry.previous) {
+      if (index >= 0) rows = rows.filter((_, position) => position !== index);
+      continue;
+    }
+    if (index < 0) throw new Error('Bookmark no longer exists.');
+    rows.splice(index, 1);
+    rows.splice(
+      Math.min(Math.max(entry.previous.index, 0), rows.length),
+      0,
+      entry.previous.bookmark,
+    );
+  }
+  const candidate = { ...data, readingBookmarks: rows };
+  journal(candidate);
+  return candidate;
 }
 
 export interface AudiobookChapterInput {

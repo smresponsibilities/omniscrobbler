@@ -20,8 +20,10 @@ import {
 import {
   markAudiobookChapterListenedReversible,
   recordObservedAudiobookChapter,
-  saveAudiobookBookmark,
+  saveAudiobookBookmarkReversible,
+  undoAudiobookBookmark,
   undoAudiobookListened,
+  type AudiobookBookmarkChange,
   type ListenedChapterChange,
 } from '../../core/audiobook-progress';
 import { onLocalChange } from '../../core/storage';
@@ -49,6 +51,7 @@ let lastRemovedBookmark = $state<RemovedReadingBookmark | null>(null);
 let lastRemovedListened = $state<RemovedListenedChapter | null>(null);
 let lastEditedBookmark = $state<RemovedReadingBookmark | null>(null);
 let lastListenedChange = $state<ListenedChapterChange | null>(null);
+let lastBookmarkChange = $state<AudiobookBookmarkChange | null>(null);
 let listenedChanged = $state(false);
 let disposed = false;
 let version = 0;
@@ -220,18 +223,37 @@ async function saveAudio(event: SubmitEvent) {
   busy = true;
   note = '';
   try {
-    await changeJournal((value) =>
-      saveAudiobookBookmark(value, {
+    await changeJournal((value) => {
+      const result = saveAudiobookBookmarkReversible(value, {
         workId,
         editionId: audioEditionId,
         chapter,
         ...(seconds !== undefined ? { seconds } : {}),
-      }),
-    );
+      });
+      lastBookmarkChange = result.change;
+      return result.data;
+    });
     await refresh();
     note = 'Audiobook bookmark saved.';
   } catch (error) {
     note = error instanceof Error ? error.message : 'Unable to save audiobook bookmark.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function undoBookmarkSave() {
+  const change = lastBookmarkChange;
+  if (!change || busy) return;
+  busy = true;
+  note = '';
+  try {
+    await changeJournal((value) => undoAudiobookBookmark(value, change));
+    lastBookmarkChange = null;
+    await refresh();
+    note = 'Audiobook bookmark restored.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to restore audiobook bookmark.';
   } finally {
     busy = false;
   }
@@ -491,6 +513,14 @@ async function undoRemoveListened() {
           >
         </div>
       </form>
+      {#if lastBookmarkChange}
+        <div class="split">
+          <span>Audiobook bookmark changed.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoBookmarkSave()}
+            >Undo bookmark change</button
+          >
+        </div>
+      {/if}
       <form class="stack" onsubmit={recordObserved}>
         <label class="field"
           >Observed chapter <input
