@@ -1819,3 +1819,18 @@ permanent CI, independent verification, and an authorized merge.
 - **Verification note (2026-12-24):** Focused tests passed in `src/core/work-identity.test.ts`
   and `src/core/work-resume.test.ts`. Full local suite passed (182 files, 2,694 tests), with
   `pnpm lint`, `pnpm check`, both builds and the UI control gate clean.
+
+### R1-C — Explicit alternate-source resume mappings
+
+- [x] **Contract:** A work may store explicit alternate-source URLs with a label, media kind and
+  resume-time unit. Stored URLs use the same safe resume sanitizer: credentials, unknown query or
+  fragment parameters and unsupported protocols are rejected. Resume time is added only when the
+  user saves explicit seconds equivalence and the URL supports a timestamp. Mappings are bounded
+  and isolated by work. Nothing is sent to a destination.
+- **Acceptance:** Saving keeps only sanitized URLs and bounded metadata; malformed stored records
+  fail validation. Matching kinds map seconds onto YouTube, Vimeo or Twitch URLs, while `none`
+  returns the clean URL and non-matching kinds return no link. Removing a mapping leaves other
+  works untouched. WorkResume shows saved alternate sources with safe links.
+- **Verification note (2026-12-24):** Focused tests passed in `src/core/alternate-resume.test.ts`.
+  WorkResume component hash refreshed in the UI control inventory. Full local suite passed (182
+  files, 2,694 tests), with lint, type check, both builds and the UI control gate clean.

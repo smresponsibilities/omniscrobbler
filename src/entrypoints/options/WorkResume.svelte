@@ -27,8 +27,19 @@ import {
   type ListenedChapterChange,
 } from '../../core/audiobook-progress';
 import { onLocalChange } from '../../core/storage';
+import {
+  ALTERNATE_RESUME_KEY,
+  ALTERNATE_UNITS,
+  alternateResumeUrl,
+  readAlternateResumes,
+  removeAlternateResume,
+  saveAlternateResume,
+  type AlternateResumeMap,
+  type AlternateUnit,
+} from '../../core/alternate-resume';
 import { collectResumeSource, type WorkResumeSource } from '../../core/work-resume';
 import { mediaLabel } from '../../ui/format';
+import type { MediaKind } from '../../types';
 
 let { workId }: { workId: string } = $props();
 let data = $state<Journal>({ version: 1, works: [], occurrences: [], edges: [] });
@@ -53,6 +64,12 @@ let lastEditedBookmark = $state<RemovedReadingBookmark | null>(null);
 let lastListenedChange = $state<ListenedChapterChange | null>(null);
 let lastBookmarkChange = $state<AudiobookBookmarkChange | null>(null);
 let listenedChanged = $state(false);
+let alternates = $state<AlternateResumeMap[]>([]);
+let alternateLabel = $state('');
+let alternateKind = $state<MediaKind>('movie');
+let alternateUrl = $state('');
+let alternateUnit = $state<AlternateUnit>('none');
+let alternateNote = $state('');
 let disposed = false;
 let version = 0;
 const editions = $derived((data.editions ?? []).filter((row) => row.workId === workId));
@@ -86,8 +103,20 @@ async function refresh() {
   }
 }
 
+const MEDIA_KINDS: readonly MediaKind[] = ['movie', 'show', 'anime', 'manga', 'novel'];
+
+async function loadAlternates() {
+  try {
+    const rows = await readAlternateResumes(workId);
+    if (!disposed) alternates = rows;
+  } catch {
+    if (!disposed) alternateNote = 'Unable to read alternate sources.';
+  }
+}
+
 onMount(() => {
   void refresh();
+  void loadAlternates();
   const off = onLocalChange(
     () => {
       version++;
@@ -98,12 +127,61 @@ onMount(() => {
     },
     (key) => key === JOURNAL_KEY,
   );
+  const offAlternates = onLocalChange(
+    () => void loadAlternates(),
+    (key) => key === ALTERNATE_RESUME_KEY,
+  );
   return () => {
     disposed = true;
     version++;
     off();
+    offAlternates();
   };
 });
+
+async function saveAlternate(event: SubmitEvent) {
+  event.preventDefault();
+  if (busy) return;
+  busy = true;
+  alternateNote = '';
+  try {
+    await saveAlternateResume({
+      workId,
+      kind: alternateKind,
+      label: alternateLabel,
+      url: alternateUrl,
+      unit: alternateUnit,
+    });
+    alternateLabel = '';
+    alternateUrl = '';
+    await loadAlternates();
+    alternateNote = 'Alternate source saved.';
+  } catch (error) {
+    alternateNote = error instanceof Error ? error.message : 'Unable to save alternate source.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function removeAlternate(id: string) {
+  if (busy || !window.confirm('Remove this alternate source?')) return;
+  busy = true;
+  alternateNote = '';
+  try {
+    await removeAlternateResume(id);
+    await loadAlternates();
+    alternateNote = 'Alternate source removed.';
+  } catch (error) {
+    alternateNote = error instanceof Error ? error.message : 'Unable to remove alternate source.';
+  } finally {
+    busy = false;
+  }
+}
+
+function alternateHref(row: AlternateResumeMap): string {
+  const latest = sources[0]?.event;
+  return (latest ? alternateResumeUrl(row, latest) : undefined) ?? row.url;
+}
 
 async function loadSources() {
   const current = ++version;
@@ -423,6 +501,58 @@ async function undoRemoveListened() {
       ).hostname}
     </p>
     <a href={row.url} target="_blank" rel="noopener noreferrer">Reopen original source</a>
+  {/each}
+  <h3>Alternate sources</h3>
+  <p class="muted">
+    Save an explicit alternate URL for this work. Resume time is added only when you choose an
+    explicit seconds equivalence and the URL supports a timestamp. Links with unknown query
+    parameters or fragments are rejected.
+  </p>
+  <form class="stack" onsubmit={saveAlternate}>
+    <label class="field"
+      >Alternate source label <input
+        type="text"
+        maxlength="100"
+        required
+        bind:value={alternateLabel}
+        disabled={busy}
+      /></label
+    >
+    <label class="field"
+      >Alternate source kind <select bind:value={alternateKind} disabled={busy}
+        >{#each MEDIA_KINDS as item (item)}<option value={item}>{item}</option>{/each}</select
+      ></label
+    >
+    <label class="field"
+      >Alternate source URL <input
+        type="url"
+        maxlength="2048"
+        required
+        bind:value={alternateUrl}
+        disabled={busy}
+      /></label
+    >
+    <label class="field"
+      >Resume time equivalence <select bind:value={alternateUnit} disabled={busy}
+        >{#each ALTERNATE_UNITS as item (item)}<option value={item}>{item}</option>{/each}</select
+      ></label
+    >
+    <button class="primary" type="submit" disabled={busy}>Save alternate source</button>
+  </form>
+  {#if alternateNote}<p role="status">{alternateNote}</p>{/if}
+  {#each alternates as row (row.id)}
+    <p>
+      {row.label} · {row.kind} · {row.unit === 'seconds'
+        ? 'Explicit seconds equivalence'
+        : 'No position conversion'}
+    </p>
+    <div class="split">
+      <a href={alternateHref(row)} target="_blank" rel="noopener noreferrer"
+        >Open alternate source</a
+      ><button type="button" disabled={busy} onclick={() => void removeAlternate(row.id)}
+        >Remove alternate source</button
+      >
+    </div>
   {/each}
   {#if editions.length}
     <h3>Edition-specific bookmarks</h3>
