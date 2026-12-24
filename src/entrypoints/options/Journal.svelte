@@ -14,6 +14,8 @@ import {
   addWork,
   editWork,
   addOccurrence,
+  previewBulkOccurrences,
+  addOccurrencesBulk,
   saveEdition,
   removeEdition,
   EDITION_FORMATS,
@@ -46,6 +48,8 @@ let date = $state(new Date().toISOString().slice(0, 10));
 let minutes = $state<number | undefined>(0);
 let completed = $state(false);
 let sessionEdition = $state('');
+let bulkText = $state('');
+let bulkPreview = $state<ReturnType<typeof previewBulkOccurrences> | null>(null);
 let editionLabel = $state('');
 let editionIsbn = $state('');
 let editionFormat = $state<WorkEdition['format']>('print');
@@ -152,6 +156,34 @@ function addSession(event: SubmitEvent) {
     'Self-reported session added.',
   );
 }
+function parseBulkLines(text: string) {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [date, minutes, completed] = line.split(',').map((part) => part.trim());
+      return {
+        date: date ?? '',
+        minutes: Number(minutes),
+        completed: completed === 'true' || completed === '1',
+      };
+    });
+}
+function previewBulk() {
+  if (!selected) return;
+  bulkPreview = previewBulkOccurrences(data, selected, parseBulkLines(bulkText));
+}
+async function commitBulk() {
+  if (!selected || !bulkPreview || bulkPreview.invalid.length) return;
+  await run(
+    (value) => addOccurrencesBulk(value, selected, bulkPreview!.valid),
+    bulkPreview.valid.length + ' session(s) added.',
+  );
+  bulkText = '';
+  bulkPreview = null;
+}
+
 async function searchCatalog() {
   if (busy || catalogSearching) return;
   catalogSearching = true;
@@ -430,6 +462,29 @@ function download(format: 'json' | 'jsonl') {
           >
         </div>
       {/each}
+      <h2>Bulk sessions (preview before commit)</h2>
+      <p class="muted">One line per session: date,minutes,completed (true or false).</p>
+      <textarea bind:value={bulkText} rows="6" disabled={busy}></textarea>
+      <div class="split">
+        <button type="button" disabled={busy || !bulkText.trim()} onclick={previewBulk}
+          >Preview</button
+        >
+        <button
+          type="button"
+          disabled={busy ||
+            !bulkPreview ||
+            bulkPreview.invalid.length > 0 ||
+            bulkPreview.valid.length === 0}
+          onclick={() => void commitBulk()}>Commit valid sessions</button
+        >
+      </div>
+      {#if bulkPreview}
+        <p role="status">{bulkPreview.valid.length} valid, {bulkPreview.invalid.length} invalid.</p>
+        {#each bulkPreview.invalid as problem (problem.index)}
+          <p role="alert">Line {problem.index + 1}: {problem.reason}</p>
+        {/each}
+      {/if}
+
       <h2>Relationships</h2>
       <label class="field"
         >Related work <select bind:value={target}

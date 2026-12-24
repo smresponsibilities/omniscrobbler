@@ -495,6 +495,85 @@ export function deleteListenedChapter(data: Journal, id: string): Journal {
 }
 
 /** Preserve identity/category and all dependent references when correcting metadata. */
+export interface BulkOccurrenceInput {
+  date: string;
+  minutes: number;
+  completed: boolean;
+  editionId?: string;
+}
+
+export interface BulkOccurrencePreview {
+  valid: BulkOccurrenceInput[];
+  invalid: { index: number; reason: string }[];
+}
+
+export function previewBulkOccurrences(
+  data: Journal,
+  workId: string,
+  inputs: BulkOccurrenceInput[],
+): BulkOccurrencePreview {
+  const valid: BulkOccurrenceInput[] = [];
+  const invalid: { index: number; reason: string }[] = [];
+  if (!data.works.some((work) => work.id === workId)) {
+    inputs.forEach((_, index) => invalid.push({ index, reason: 'Unknown work.' }));
+    return { valid, invalid };
+  }
+  inputs.forEach((input, index) => {
+    const date = new Date(input.date + 'T00:00:00Z');
+    if (
+      input.editionId !== undefined &&
+      !(data.editions ?? []).some(
+        (edition) => edition.id === input.editionId && edition.workId === workId,
+      )
+    ) {
+      invalid.push({ index, reason: 'Unknown edition.' });
+      return;
+    }
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(input.date) ||
+      !Number.isFinite(date.getTime()) ||
+      date.toISOString().slice(0, 10) !== input.date
+    ) {
+      invalid.push({ index, reason: 'Invalid date.' });
+      return;
+    }
+    if (!Number.isInteger(input.minutes) || input.minutes < 0 || input.minutes > 1440) {
+      invalid.push({ index, reason: 'Invalid minutes.' });
+      return;
+    }
+    if (typeof input.completed !== 'boolean') {
+      invalid.push({ index, reason: 'Invalid completion flag.' });
+      return;
+    }
+    if (data.occurrences.length + valid.length >= 5000) {
+      invalid.push({ index, reason: 'At most 5,000 manually reported sessions.' });
+      return;
+    }
+    valid.push(input);
+  });
+  return { valid, invalid };
+}
+
+export function addOccurrencesBulk(
+  data: Journal,
+  workId: string,
+  inputs: BulkOccurrenceInput[],
+): Journal {
+  const preview = previewBulkOccurrences(data, workId, inputs);
+  if (preview.invalid.length) throw new Error(preview.invalid[0]!.reason);
+  let next = data;
+  for (const input of preview.valid) {
+    next = addOccurrence(next, {
+      workId,
+      date: input.date,
+      minutes: input.minutes,
+      completed: input.completed,
+      ...(input.editionId ? { editionId: input.editionId } : {}),
+    });
+  }
+  return next;
+}
+
 export function editWork(
   data: Journal,
   id: string,
