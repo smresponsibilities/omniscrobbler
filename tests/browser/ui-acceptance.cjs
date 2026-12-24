@@ -1954,6 +1954,167 @@ async function runUi(app, verifyServedBuild) {
           .catch(() => {});
       }
     });
+    await check('podcast-feed-refresh', async () => {
+      await go(...tabs[4]);
+      const feed = 'https://feeds.invalid/ci-refresh.xml';
+      let version = 1;
+      let requests = 0;
+      const rss = (items) =>
+        '<?xml version="1.0"?><rss version="2.0"><channel><title>CI Refresh Feed</title>' +
+        items
+          .map(
+            ([guid, title]) => '<item><guid>' + guid + '</guid><title>' + title + '</title></item>',
+          )
+          .join('') +
+        '</channel></rss>';
+      await page.route(feed, (route) => {
+        requests++;
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/rss+xml',
+          headers: { 'access-control-allow-origin': '*' },
+          body:
+            version === 1
+              ? rss([['refresh-ep-1', 'First episode']])
+              : version === 2
+                ? rss([
+                    ['refresh-ep-1', 'First episode renamed'],
+                    ['refresh-ep-2', 'Second episode'],
+                  ])
+                : rss(Array.from({ length: 200 }, (_, i) => ['rotation-' + i, 'Rotation ' + i])),
+        });
+      });
+      try {
+        const panel = await disclosure(/^Podcasts, audiobook parts and articles/);
+        await panel.getByLabel('Podcast feed URL').fill(feed);
+        await panel.getByRole('button', { name: 'Add podcast feed', exact: true }).click();
+        await panel.getByText('Podcast feed saved.', { exact: true }).waitFor();
+        await panel.getByText('CI Refresh Feed · 1 episodes', { exact: true }).waitFor();
+        await panel.getByLabel('Resume position (seconds)').fill('40');
+        await panel.getByRole('button', { name: 'Save resume position', exact: true }).click();
+        await panel.getByText('Resume position saved.', { exact: true }).waitFor();
+        await panel.getByLabel('Segment start (seconds)').fill('0');
+        await panel.getByLabel('Segment end (seconds)').fill('20');
+        await panel.getByRole('button', { name: 'Add listened segment', exact: true }).click();
+        await panel.getByText('Listened segment recorded.', { exact: true }).waitFor();
+        await panel.getByRole('button', { name: 'Mark episode finished', exact: true }).click();
+        await panel.getByText('Episode marked finished.', { exact: true }).waitFor();
+        assert.equal(requests, 1);
+        version = 2;
+        await panel.getByRole('button', { name: 'Refresh podcast feed', exact: true }).click();
+        await panel.getByText('Podcast feed refreshed.', { exact: true }).waitFor();
+        await panel.getByText('CI Refresh Feed · 2 episodes', { exact: true }).waitFor();
+        assert.equal(requests, 2);
+        await panel.getByLabel('Podcast episode').selectOption({
+          label: 'CI Refresh Feed · First episode renamed · GUID refresh-ep-1',
+        });
+        await panel.getByText('Resume 40s · Finished (explicit)', { exact: true }).waitFor();
+        await panel.getByText('0-20s', { exact: true }).waitFor();
+        await panel.getByLabel('Podcast episode').selectOption({
+          label: 'CI Refresh Feed · Second episode · GUID refresh-ep-2',
+        });
+        await panel.getByText('Resume 0s · Not finished', { exact: true }).waitFor();
+        await panel.getByText('No listened segments', { exact: true }).waitFor();
+        await screen('podcast-feed-refresh', true);
+        version = 3;
+        await panel.getByRole('button', { name: 'Refresh podcast feed', exact: true }).click();
+        await panel
+          .getByText(
+            'Podcast feed refreshed. Saved progress kept; some new episodes did not fit.',
+            { exact: true },
+          )
+          .waitFor();
+        await panel.getByText('CI Refresh Feed · 200 episodes', { exact: true }).waitFor();
+        assert.equal(requests, 3);
+        await page.reload();
+        const restored = await disclosure(/^Podcasts, audiobook parts and articles/);
+        await restored.getByText('CI Refresh Feed · 200 episodes', { exact: true }).waitFor();
+        const choices = restored.getByLabel('Podcast episode');
+        const guids = await choices
+          .locator('option')
+          .evaluateAll((rows) => rows.map((row) => JSON.parse(row.value)[1]));
+        assert(guids.includes('rotation-0'), 'new episodes must still appear');
+        assert(!guids.includes('refresh-ep-2'), 'untouched stale episodes should make room');
+        assert.equal(requests, 3, 'reopening the view must not poll the feed');
+        await choices.selectOption({
+          label: 'CI Refresh Feed · First episode renamed · GUID refresh-ep-1',
+        });
+        await panel.getByText('Resume 40s · Finished (explicit)', { exact: true }).waitFor();
+        await panel.getByText('0-20s', { exact: true }).waitFor();
+        // Real extension controls, synthetic stalled transport: headers and one partial chunk
+        // arrive, but its body only rejects when the extension aborts the pending request.
+        const savedFetch = await page.evaluateHandle(() => window.fetch);
+        const stalled = await page.evaluateHandle(() => ({ requests: 0, aborts: 0 }));
+        try {
+          await page.evaluate(
+            ({ url, counts }) => {
+              const original = window.fetch;
+              window.fetch = function (input, init) {
+                if (String(input) !== url) return original.call(this, input, init);
+                counts.requests++;
+                return Promise.resolve(
+                  new Response(
+                    new ReadableStream({
+                      start(controller) {
+                        controller.enqueue(new TextEncoder().encode('<rss>'));
+                        init.signal.addEventListener(
+                          'abort',
+                          () => {
+                            counts.aborts++;
+                            controller.error(init.signal.reason);
+                          },
+                          { once: true },
+                        );
+                      },
+                    }),
+                  ),
+                );
+              };
+            },
+            { url: feed, counts: stalled },
+          );
+          await panel.getByRole('button', { name: 'Refresh podcast feed', exact: true }).click();
+          try {
+            await panel
+              .getByText('Podcast feed timed out. Try again.', { exact: true })
+              .waitFor({ timeout: 25_000 });
+          } catch (error) {
+            const counts = await stalled.jsonValue();
+            const notes = await panel.getByRole('status').allTextContents();
+            throw new Error('Stalled podcast refresh: ' + JSON.stringify({ counts, notes }), {
+              cause: error,
+            });
+          }
+          assert.deepEqual(await stalled.jsonValue(), { requests: 1, aborts: 1 });
+          await panel.getByText('Resume 40s · Finished (explicit)', { exact: true }).waitFor();
+        } finally {
+          await page.evaluate((original) => {
+            window.fetch = original;
+          }, savedFetch);
+          await stalled.dispose();
+          await savedFetch.dispose();
+        }
+        await panel.getByRole('button', { name: 'Refresh podcast feed', exact: true }).click();
+        await panel
+          .getByText(
+            'Podcast feed refreshed. Saved progress kept; some new episodes did not fit.',
+            { exact: true },
+          )
+          .waitFor();
+        assert.equal(
+          requests,
+          4,
+          'the next manual click retries exactly once after a body timeout',
+        );
+      } finally {
+        await page.unroute(feed).catch(() => {});
+        await page
+          .evaluate(async () => {
+            await chrome.storage.local.remove('podcast-feeds:v1');
+          })
+          .catch(() => {});
+      }
+    });
   } finally {
     results.push({ name: 'uncaught-page-errors', status: errors.length ? 'FAIL' : 'PASS', errors });
     await fs.writeFile(path.join(evidence, 'ui-results.json'), JSON.stringify(results, null, 2));

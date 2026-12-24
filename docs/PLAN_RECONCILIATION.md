@@ -136,6 +136,8 @@ Podcast feed tracking is implemented as an explicit local Journal extension: a u
 
 OPML subscription import extends podcast feed controls with local file preview, duplicate and malformed skipping, and explicit confirmation before fetching valid new feed URLs into the bounded store; existing feed state and GUID progress remain untouched.
 
+Manual podcast feed refresh re-fetches one stored feed on explicit action, adds new episodes by GUID, preserves existing progress and explicit finished state, and keeps the bounded episode window; no background polling or automatic completion.
+
 Manual PDF page bookmarks implemented as separate self-reported local records with stable IDs, edition and page bounds. Automatic native PDF viewer evidence remains unimplemented; no file access or page-content extraction is claimed.
 
 R1 identity slice: Journal books now have explicit work-to-edition identities, ISBN checksum normalization, duplicate ISBN conflict rejection, stable session references and edition-aware JSON/JSONL export. Legacy records are unchanged. Canonical reconciliation of captured Library projections and provider edition lookup remain separate.

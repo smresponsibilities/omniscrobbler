@@ -94,6 +94,38 @@ describe('request and base URL boundaries', () => {
     expect(() => endpointBase('https://example.com/api#fragment')).toThrow();
   });
 
+  it('preserves the transport error when the caller cancels before the deadline', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    try {
+      const transport = async (_url: string | URL, init?: RequestInit) =>
+        ({
+          ok: true,
+          json: () =>
+            new Promise((_resolve, reject) => {
+              init?.signal?.addEventListener(
+                'abort',
+                () => reject(new TypeError('Caller cancelled')),
+                { once: true },
+              );
+            }),
+        }) as Response;
+      const request = fetchJsonWithTimeout(
+        transport,
+        'https://example.com',
+        { signal: controller.signal },
+        50,
+      );
+      const rejected = expect(request).rejects.toThrow('Caller cancelled');
+      await vi.advanceTimersByTimeAsync(10);
+      controller.abort();
+      await rejected;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the deadline active while consuming a JSON response body', async () => {
     vi.useFakeTimers();
     try {

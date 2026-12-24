@@ -8,6 +8,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Manual podcast feed refresh.** Each stored podcast feed now has a manual refresh action.
+  Refresh fetches the stored URL again, adds new episodes by GUID, preserves resume position,
+  listened segments and explicit finished state for existing GUIDs, and keeps the bounded
+  episode window. No background polling or automatic completion. See `README.md` and
+  `PRIVACY.md`.
 - **OPML podcast import.** Journal podcast feed controls accept a local OPML subscription
   file with preview. Valid new feed URLs are listed before confirmation; duplicate URLs
   and malformed entries are skipped without changing existing feeds or GUID progress. Only
