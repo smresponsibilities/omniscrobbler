@@ -971,3 +971,22 @@ export function editWorkReversible(
 export function undoWorkEdit(data: Journal, id: string, previous: WorkDetails): Journal {
   return editWork(data, id, previous);
 }
+
+export function setWorkStatus(data: Journal, id: string, status: WorkStatus): Journal {
+  if (!WORK_STATUSES.includes(status)) throw new Error('Invalid work status.');
+  if (!data.works.some((row) => row.id === id)) throw new Error('Work no longer exists.');
+  return {
+    ...data,
+    works: data.works.map((row) => (row.id === id ? { ...row, status } : row)),
+  };
+}
+
+export function setWorkStatusReversible(
+  data: Journal,
+  id: string,
+  status: WorkStatus,
+): { data: Journal; previous?: WorkStatus } {
+  const work = data.works.find((row) => row.id === id);
+  if (!work) throw new Error('Work no longer exists.');
+  return { data: setWorkStatus(data, id, status), previous: work.status };
+}

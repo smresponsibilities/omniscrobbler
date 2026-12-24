@@ -15,6 +15,8 @@ import {
   addWork,
   editWorkReversible,
   undoWorkEdit,
+  setWorkStatus,
+  setWorkStatusReversible,
   type WorkDetails,
   addOccurrence,
   previewBulkOccurrences,
@@ -72,6 +74,7 @@ let lastRemovedEdition = $state<RemovedEdition | null>(null);
 let lastBulkAdded = $state<string[]>([]);
 let lastWorkEdit = $state<{ id: string; previous: WorkDetails } | null>(null);
 let lastEditedEdition = $state<RemovedEdition | null>(null);
+let lastStatusChange = $state<{ id: string; previous: WorkStatus } | null>(null);
 let editionLabel = $state('');
 let editionIsbn = $state('');
 let editionFormat = $state<WorkEdition['format']>('print');
@@ -179,6 +182,21 @@ async function create(event: SubmitEvent) {
     (value) => addWork(value, { title, category, creator, edition, status, note }),
     'Work saved locally.',
   );
+}
+async function changeStatus(id: string, status: WorkStatus) {
+  let previous: WorkStatus | undefined;
+  await run((value) => {
+    const result = setWorkStatusReversible(value, id, status);
+    previous = result.previous;
+    return result.data;
+  }, 'Status saved.');
+  lastStatusChange = previous ? { id, previous } : null;
+}
+async function undoStatus() {
+  const change = lastStatusChange;
+  if (!change) return;
+  await run((value) => setWorkStatus(value, change.id, change.previous), 'Status restored.');
+  lastStatusChange = null;
 }
 async function undoEdit() {
   const edit = lastWorkEdit;
@@ -458,21 +476,18 @@ function download(format: 'json' | 'jsonl') {
           disabled={busy}
           onchange={(event) => {
             const next = event.currentTarget.value as WorkStatus;
-            void run(
-              (value) => ({
-                ...value,
-                works: value.works.map((item) =>
-                  item.id === selected ? { ...item, status: next } : item,
-                ),
-              }),
-              'Status saved.',
-            );
+            void changeStatus(selected, next);
           }}
           ><option value="planned">Planned</option><option value="wishlist">Wishlist</option><option
             value="active">In progress</option
           ><option value="finished">Finished (self-reported)</option></select
         ></label
       >
+      {#if lastStatusChange}
+        <button class="ghost" disabled={busy} onclick={() => void undoStatus()}
+          >Undo status change</button
+        >
+      {/if}
       <p>{work.note}</p>
       <button
         disabled={busy}

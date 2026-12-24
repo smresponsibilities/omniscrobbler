@@ -1590,6 +1590,13 @@ permanent CI, independent verification, and an authorized merge.
   rejects duplicate IDs, duplicate edges and orphaned work references. Edition removal still
   refuses referenced editions, and restore validates conflicts and the work reference.
 
+### R1-B — Undo work status change
+
+- [x] **Contract:** Changing work status validates the status and work, and returns the prior
+  status. Undo restores it. Nothing is sent to a destination.
+- **Acceptance:** Status change then restore returns the exact prior journal. Invalid statuses
+  and missing works fail.
+
 ### R1-B — Undo edition edit
 
 - [x] **Contract:** Updating an edition returns the prior edition and its index. Undo restores
