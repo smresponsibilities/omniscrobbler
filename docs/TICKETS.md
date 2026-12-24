@@ -1590,6 +1590,14 @@ permanent CI, independent verification, and an authorized merge.
   rejects duplicate IDs, duplicate edges and orphaned work references. Edition removal still
   refuses referenced editions, and restore validates conflicts and the work reference.
 
+### R1-C — Source-specific Vimeo and Twitch resume links
+
+- [x] **Contract:** Safe resume URLs keep only the Vimeo video ID or Twitch VOD ID and a valid
+  timestamp. Unrelated query and fragment parameters, other paths and invalid timestamps are
+  rejected. No position is translated across sources.
+- **Acceptance:** Vimeo and Twitch URLs with extra secrets reduce to the canonical URL with `t`.
+  Non-video paths and bad timestamps return no URL.
+
 ### R1-E — Library wishlist status
 
 - [x] **Contract:** Work status supports planned, wishlist, active and finished. Export and

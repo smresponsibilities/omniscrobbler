@@ -28,6 +28,21 @@ describe('linked work resume', () => {
     ).toBeUndefined();
   });
 
+  it('keeps only Vimeo and Twitch IDs and supported timestamps', () => {
+    const at = (url: string, startedOnly = false) =>
+      safeResumeUrl({ ...event, startedOnly, state: { ...event.state, url, position: 3723 } });
+    expect(at('https://vimeo.com/123?share=copy&token=secret#t=2s', true)).toBe(
+      'https://vimeo.com/123#t=1h2m3s',
+    );
+    expect(at('https://vimeo.com/123?token=secret#t=bad')).toBeUndefined();
+    expect(at('https://vimeo.com/channels/staffpicks')).toBeUndefined();
+    expect(at('https://www.twitch.tv/videos/123?t=2s&token=secret', true)).toBe(
+      'https://www.twitch.tv/videos/123?t=1h2m3s',
+    );
+    expect(at('https://www.twitch.tv/videos/123?t=bad')).toBeUndefined();
+    expect(at('https://www.twitch.tv/channel?token=secret')).toBeUndefined();
+  });
+
   it('collects only exact linked identities and keeps their latest source evidence', () => {
     const sources = new Map<string, WorkResumeSource>();
     const key = libraryKey(event);

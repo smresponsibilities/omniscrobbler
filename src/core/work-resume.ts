@@ -30,6 +30,27 @@ export function safeResumeUrl(event: ScrobbleEvent): string | undefined {
     if (t && /^\d{1,8}$/.test(t)) result.searchParams.set('t', t);
     return result.href;
   }
+  const time = /^(?=.*\d)(?:\d{1,2}h)?(?:\d{1,2}m)?(?:\d{1,3}s)?$/;
+  if (url.protocol === 'https:' && ['vimeo.com', 'www.vimeo.com'].includes(host)) {
+    const path = url.pathname.replace(/\/$/, '');
+    if (!/^\/\d+$/.test(path)) return undefined;
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    if ([...fragment.keys()].some((key) => key !== 't')) return undefined;
+    const t = fragment.get('t');
+    if (t !== null && !time.test(t)) return undefined;
+    return `https://${host}${path}${t ? `#t=${t}` : ''}`;
+  }
+  if (
+    url.protocol === 'https:' &&
+    ['www.twitch.tv', 'twitch.tv', 'm.twitch.tv'].includes(host) &&
+    /^\/videos\/\d+\/?$/.test(url.pathname)
+  ) {
+    const t = url.searchParams.get('t');
+    if (t !== null && !time.test(t)) return undefined;
+    const result = new URL(`https://${host}${url.pathname}`);
+    if (t) result.searchParams.set('t', t);
+    return result.href;
+  }
   if (url.search || url.hash) return undefined;
   return url.href;
 }
