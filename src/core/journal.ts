@@ -24,7 +24,8 @@ export const RELATIONS = [
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
 export type Relation = (typeof RELATIONS)[number];
-export type WorkStatus = 'planned' | 'active' | 'finished';
+export const WORK_STATUSES = ['planned', 'wishlist', 'active', 'finished'] as const;
+export type WorkStatus = (typeof WORK_STATUSES)[number];
 
 export interface Work {
   id: string;
@@ -121,7 +122,7 @@ export function addWork(data: Journal, fields: Omit<Work, 'id'>): Journal {
     fields.edition.length > 200 ||
     fields.note.length > 2000 ||
     !CATEGORIES.includes(fields.category) ||
-    !['planned', 'active', 'finished'].includes(fields.status)
+    !WORK_STATUSES.includes(fields.status)
   )
     throw new Error('Invalid work details.');
   return { ...data, works: [...data.works, { ...fields, title, id: crypto.randomUUID() }] };

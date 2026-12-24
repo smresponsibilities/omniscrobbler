@@ -335,9 +335,9 @@ function download(format: 'json' | 'jsonl') {
     >
     <label class="field"
       >Status <select bind:value={status} disabled={!!editing}
-        ><option value="planned">Planned</option><option value="active">In progress</option><option
-          value="finished">Finished (self-reported)</option
-        ></select
+        ><option value="planned">Planned</option><option value="wishlist">Wishlist</option><option
+          value="active">In progress</option
+        ><option value="finished">Finished (self-reported)</option></select
       ></label
     >
     <label class="field"
@@ -423,7 +423,8 @@ function download(format: 'json' | 'jsonl') {
               'Status saved.',
             );
           }}
-          ><option value="planned">Planned</option><option value="active">In progress</option
+          ><option value="planned">Planned</option><option value="wishlist">Wishlist</option><option
+            value="active">In progress</option
           ><option value="finished">Finished (self-reported)</option></select
         ></label
       >
