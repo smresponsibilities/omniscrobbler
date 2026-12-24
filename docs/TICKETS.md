@@ -1801,6 +1801,7 @@ permanent CI, independent verification, and an authorized merge.
   jobs. Master push hosted acceptance still includes the macOS job and its native steps.
 - **Verification note (2026-12-24):** Pull request run `51660643661` passed Ubuntu Chromium,
   Windows Chromium and Firefox UI. Its macOS job was cancelled after 15 minutes without starting
-  any step. The workflow now skips macOS on pull requests only. Certification script tests, UI
-  control gate, `pnpm lint`, `pnpm check`, `pnpm build`, `pnpm build:firefox` and `pnpm test`
-  (177 files, 2,675 tests) passed locally.
+  any step. The workflow now skips macOS on pull requests only through the matrix expression,
+  because job-level `if` cannot read the matrix context. Certification script tests, UI control
+  gate, `pnpm lint`, `pnpm check`, `pnpm build`, `pnpm build:firefox` and `pnpm test` (177 files,
+  2,675 tests) passed locally.
