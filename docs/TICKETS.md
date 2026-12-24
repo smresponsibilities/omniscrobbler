@@ -1590,6 +1590,14 @@ permanent CI, independent verification, and an authorized merge.
   rejects duplicate IDs, duplicate edges and orphaned work references. Edition removal still
   refuses referenced editions, and restore validates conflicts and the work reference.
 
+### R1-E — Undo Library identity unlink
+
+- [x] **Contract:** Unlinking a Library identity returns the link and its position. Restore
+  reinserts it at that position and rejects duplicate keys or links whose work or edition no
+  longer exists. Nothing is sent to a destination.
+- **Acceptance:** Unlink then restore returns the exact prior journal. Unknown keys return no
+  removed link. Conflicting or orphaned restores fail.
+
 ### R1-B — Undo reading bookmark removal
 
 - [x] **Contract:** Removing a reading bookmark returns the bookmark and its position. Restore

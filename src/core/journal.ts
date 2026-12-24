@@ -420,6 +420,40 @@ export function unlinkLibraryWork(data: Journal, key: string): Journal {
   return { ...data, libraryLinks: (data.libraryLinks ?? []).filter((row) => row.key !== key) };
 }
 
+export interface RemovedLibraryLink {
+  link: LibraryWorkLink;
+  index: number;
+}
+
+export function removeLibraryLink(
+  data: Journal,
+  key: string,
+): { data: Journal; removed?: RemovedLibraryLink } {
+  validateLibraryLinks(data);
+  const rows = data.libraryLinks ?? [];
+  const index = rows.findIndex((row) => row.key === key);
+  if (index < 0) return { data };
+  const link = rows[index]!;
+  return {
+    data: { ...data, libraryLinks: rows.filter((row) => row.key !== key) },
+    removed: { link, index },
+  };
+}
+
+export function restoreLibraryLink(data: Journal, removed: RemovedLibraryLink): Journal {
+  validateLibraryLinks(data);
+  if ((data.libraryLinks ?? []).some((row) => row.key === removed.link.key))
+    throw new Error('Library link already exists.');
+  const next = {
+    ...data,
+    libraryLinks: reinsertRows(data.libraryLinks ?? [], [
+      { row: removed.link, index: removed.index },
+    ]),
+  };
+  validateLibraryLinks(next);
+  return next;
+}
+
 export const BOOKMARK_UNITS = ['page', 'chapter', 'percent', 'seconds'] as const;
 
 function validateReadingBookmarks(data: Journal): void {
