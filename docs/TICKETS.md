@@ -1834,3 +1834,20 @@ permanent CI, independent verification, and an authorized merge.
 - **Verification note (2026-12-24):** Focused tests passed in `src/core/alternate-resume.test.ts`.
   WorkResume component hash refreshed in the UI control inventory. Full local suite passed (182
   files, 2,694 tests), with lint, type check, both builds and the UI control gate clean.
+
+### R1-D/J — Provider-specific Trakt rating and favourite operations
+
+- [x] **Contract:** Trakt rating and favourite actions read the connected account values for one
+  exact media target, require confirmation and send only the requested mutation. Ratings accept
+  integers from 0 to 10; 0 removes a rating. Favourites use the add or remove endpoint. No
+  progress, status or history field is sent, and no local rating is uploaded automatically.
+  Durable uncertain receipts block replay until the provider is inspected.
+- **Acceptance:** Preview matches a target by shared provider IDs, rejects conflicting IDs and
+  duplicate rows and validates account and target bounds. Planning returns no mutation for an
+  unchanged value and rejects out-of-range ratings. Apply confirms only after readback, keeps a
+  transport failure uncertain and blocks a second mutation. Stale previews and changed accounts
+  fail before mutation; a missing or expired connection sends nothing.
+- **Verification note (2026-12-24):** Focused tests passed in
+  `src/core/trakt-account-actions.test.ts` with a mocked Trakt transport and storage. Full local
+  suite passed (182 files, 2,694 tests), with lint, type check, both builds and the UI control
+  gate clean. No live Trakt account write was made.
