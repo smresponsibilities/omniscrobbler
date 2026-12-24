@@ -241,3 +241,27 @@ export async function restorePersonalEntry(removed: RemovedPersonalEntry): Promi
 export async function clearPersonalEntries(): Promise<void> {
   await update(LIBRARY_KEY, () => null);
 }
+
+export async function clearPersonalEntriesReversible(): Promise<PersonalEntry[]> {
+  let cleared: PersonalEntry[] = [];
+  await update(LIBRARY_KEY, (raw) => {
+    cleared = personalEntries(raw);
+    return null;
+  });
+  return cleared;
+}
+
+export async function undoClearPersonalEntries(cleared: PersonalEntry[]): Promise<void> {
+  if (
+    !Array.isArray(cleared) ||
+    cleared.some((entry) => !entry || !validatePersonalEntry(entry)) ||
+    new Set(cleared.map((entry) => entry.key)).size !== cleared.length
+  ) {
+    throw new Error('Invalid personal library change.');
+  }
+  assertPersonalLimit(cleared);
+  await update(LIBRARY_KEY, (raw) => {
+    if (personalEntries(raw).length) throw new Error('Personal library is not empty.');
+    return cleared.length ? cleared : null;
+  });
+}

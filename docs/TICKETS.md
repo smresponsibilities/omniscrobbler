@@ -1735,6 +1735,15 @@ permanent CI, independent verification, and an authorized merge.
 - **Acceptance:** Remove then restore returns the exact prior personal entries. Unknown keys return
   no removed entry and leave storage unchanged. Conflicting or invalid restores fail.
 
+### R1-E — Undo Library personal detail clear
+
+- [x] **Contract:** Clearing personal Library details returns the cleared entries in order and
+  stores nothing. Undo restores them only when the personal Library is empty, so entries added
+  after the clear are not overwritten. Invalid or duplicate snapshots are rejected. Nothing is
+  sent to a destination.
+- **Acceptance:** Clear then undo returns the exact prior entries. A second undo and an undo after
+  a new entry are rejected. An empty clear is a no-op.
+
 ### R1-E — Undo Library personal detail edit
 
 - [x] **Contract:** Saving personal Library details returns the prior entry and its position when

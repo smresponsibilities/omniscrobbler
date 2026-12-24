@@ -8,7 +8,7 @@ import AnilistAccountActions from './AnilistAccountActions.svelte';
 import { nextAiringEpisode, type AiringEpisode } from '../../core/airing-schedule';
 import { applicationLedger } from '../../core/ledger/runtime';
 import {
-  clearPersonalEntries,
+  clearPersonalEntriesReversible,
   collectLibraryTitle,
   libraryKey,
   loadPersonalEntries,
@@ -16,6 +16,7 @@ import {
   removePersonalEntryReversible,
   restorePersonalEntry,
   savePersonalEntryReversible,
+  undoClearPersonalEntries,
   undoPersonalEntrySave,
   type LibraryTitle,
   type PersonalEntry,
@@ -50,6 +51,7 @@ let page = $state(0);
 let selected = $state<PersonalEntry | null>(null);
 let lastRemovedPersonal = $state<RemovedPersonalEntry | null>(null);
 let lastSavedPersonal = $state<PersonalEntrySaveChange | null>(null);
+let lastClearedPersonal = $state<PersonalEntry[] | null>(null);
 let occurrences = $state<ScrobbleEvent[]>([]);
 let detailLoading = $state(false);
 let schedule = $state<AiringEpisode | null>(null);
@@ -141,6 +143,7 @@ async function refresh() {
 function openTitle(key: string, title: string, saved?: PersonalEntry) {
   selected = saved ? { ...saved } : { key, title, favourite: false, note: '', reminder: '' };
   lastSavedPersonal = null;
+  lastClearedPersonal = null;
   tagDraft = saved?.tags?.join(', ') ?? '';
   scheduleVersion++;
   scheduleBusy = false;
@@ -209,6 +212,7 @@ async function save() {
       ...selected,
       tags: parseLibraryTags(tagDraft),
     });
+    lastClearedPersonal = null;
     personal = await loadPersonalEntries();
     notice = 'Saved on this device.';
   } catch {
@@ -248,6 +252,7 @@ async function remove() {
     const removed = await removePersonalEntryReversible(selected.key);
     lastRemovedPersonal = removed ?? null;
     lastSavedPersonal = null;
+    lastClearedPersonal = null;
     personal = await loadPersonalEntries();
     tagFilter = '';
     closeTitle();
@@ -285,14 +290,33 @@ async function clear() {
     return;
   saving = true;
   try {
-    await clearPersonalEntries();
+    const cleared = await clearPersonalEntriesReversible();
     personal = [];
     lastRemovedPersonal = null;
     lastSavedPersonal = null;
     tagFilter = '';
     closeTitle();
+    lastClearedPersonal = cleared.length ? cleared : null;
+    if (lastClearedPersonal) notice = 'Personal details cleared. Undo is available.';
   } catch {
     error = 'Unable to clear personal details.';
+  } finally {
+    saving = false;
+  }
+}
+
+async function undoClear() {
+  const cleared = lastClearedPersonal;
+  if (!cleared || saving) return;
+  saving = true;
+  error = '';
+  try {
+    await undoClearPersonalEntries(cleared);
+    lastClearedPersonal = null;
+    personal = await loadPersonalEntries();
+    notice = 'Personal details restored.';
+  } catch (e) {
+    error = e instanceof Error ? e.message : 'Unable to restore personal details.';
   } finally {
     saving = false;
   }
@@ -432,6 +456,12 @@ onMount(() => {
         <button class="ghost" disabled={saving} onclick={() => void undoRemove()}
           >Undo delete</button
         >
+      </div>
+    {/if}
+    {#if lastClearedPersonal}
+      <div class="actions">
+        <span>Personal details cleared.</span>
+        <button class="ghost" disabled={saving} onclick={() => void undoClear()}>Undo clear</button>
       </div>
     {/if}
     {#if notice}<p role="status">{notice}</p>{/if}
