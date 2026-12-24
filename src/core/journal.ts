@@ -597,6 +597,37 @@ export function deleteListenedChapter(data: Journal, id: string): Journal {
   };
 }
 
+export interface RemovedListenedChapter {
+  chapter: ListenedChapter;
+  index: number;
+}
+
+export function removeListenedChapter(
+  data: Journal,
+  id: string,
+): { data: Journal; removed?: RemovedListenedChapter } {
+  const rows = data.listenedChapters ?? [];
+  const index = rows.findIndex((row) => row.id === id);
+  if (index < 0) return { data };
+  const chapter = rows[index]!;
+  return {
+    data: { ...data, listenedChapters: rows.filter((row) => row.id !== id) },
+    removed: { chapter, index },
+  };
+}
+
+export function restoreListenedChapter(data: Journal, removed: RemovedListenedChapter): Journal {
+  const { chapter, index } = removed;
+  if ((data.listenedChapters ?? []).some((row) => row.id === chapter.id))
+    throw new Error('Listened chapter already exists.');
+  const next = {
+    ...data,
+    listenedChapters: reinsertRows(data.listenedChapters ?? [], [{ row: chapter, index }]),
+  };
+  validateListenedChapters(next);
+  return next;
+}
+
 export interface BulkOccurrenceInput {
   date: string;
   minutes: number;

@@ -5,7 +5,8 @@ import {
   BOOKMARK_UNITS,
   JOURNAL_KEY,
   changeJournal,
-  deleteListenedChapter,
+  removeListenedChapter,
+  restoreListenedChapter,
   removeReadingBookmark,
   restoreReadingBookmark,
   readJournal,
@@ -13,6 +14,7 @@ import {
   type Journal,
   type ReadingBookmark,
   type RemovedReadingBookmark,
+  type RemovedListenedChapter,
 } from '../../core/journal';
 import {
   markAudiobookChapterListened,
@@ -41,6 +43,7 @@ let loading = $state(false);
 let note = $state('');
 let sourceNote = $state('');
 let lastRemovedBookmark = $state<RemovedReadingBookmark | null>(null);
+let lastRemovedListened = $state<RemovedListenedChapter | null>(null);
 let disposed = false;
 let version = 0;
 const editions = $derived((data.editions ?? []).filter((row) => row.workId === workId));
@@ -272,11 +275,34 @@ async function removeListened(id: string) {
   busy = true;
   note = '';
   try {
-    await changeJournal((value) => deleteListenedChapter(value, id));
+    let removed: RemovedListenedChapter | undefined;
+    await changeJournal((value) => {
+      const result = removeListenedChapter(value, id);
+      removed = result.removed;
+      return result.data;
+    });
+    lastRemovedListened = removed ?? null;
     await refresh();
-    note = 'Listened chapter removed.';
+    note = 'Listened chapter removed. Undo is available.';
   } catch {
     note = 'Unable to remove listened chapter.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function undoRemoveListened() {
+  const removed = lastRemovedListened;
+  if (!removed || busy) return;
+  busy = true;
+  note = '';
+  try {
+    await changeJournal((value) => restoreListenedChapter(value, removed));
+    lastRemovedListened = null;
+    await refresh();
+    note = 'Listened chapter restored.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to restore listened chapter.';
   } finally {
     busy = false;
   }
@@ -451,6 +477,14 @@ async function removeListened(id: string) {
           >
         </div>
       {/each}
+      {#if lastRemovedListened}
+        <div class="split">
+          <span>Listened chapter removed.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoRemoveListened()}
+            >Undo</button
+          >
+        </div>
+      {/if}
     {/if}
   {/if}
   {#if note}<p role="status">{note}</p>{/if}

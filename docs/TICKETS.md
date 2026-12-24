@@ -1590,6 +1590,14 @@ permanent CI, independent verification, and an authorized merge.
   rejects duplicate IDs, duplicate edges and orphaned work references. Edition removal still
   refuses referenced editions, and restore validates conflicts and the work reference.
 
+### R1-B — Undo listened chapter removal
+
+- [x] **Contract:** Removing a listened chapter returns the chapter and its position. Restore
+  reinserts it at that position and rejects duplicate IDs or conflicting edition and chapter
+  rows. Nothing is sent to a destination.
+- **Acceptance:** Remove then restore returns the exact prior journal. Unknown IDs return no
+  removed row. Conflicting restores fail.
+
 ### R1-E — Undo Library identity unlink
 
 - [x] **Contract:** Unlinking a Library identity returns the link and its position. Restore
