@@ -19,12 +19,17 @@ import {
   removeOccurrence,
   restoreOccurrence,
   type RemovedOccurrence,
+  removeWork,
+  restoreWork,
+  type RemovedWork,
+  unlinkEdge,
+  restoreEdge,
+  type RemovedEdge,
   saveEdition,
   removeEdition,
   EDITION_FORMATS,
   type WorkEdition,
   linkWorks,
-  deleteWork,
   journalExport,
   journalJsonl,
   readJournal,
@@ -54,6 +59,8 @@ let sessionEdition = $state('');
 let bulkText = $state('');
 let bulkPreview = $state<ReturnType<typeof previewBulkOccurrences> | null>(null);
 let lastRemoved = $state<RemovedOccurrence | null>(null);
+let lastRemovedWork = $state<RemovedWork | null>(null);
+let lastRemovedEdge = $state<RemovedEdge | null>(null);
 let editionLabel = $state('');
 let editionIsbn = $state('');
 let editionFormat = $state<WorkEdition['format']>('print');
@@ -200,6 +207,35 @@ async function undoRemoveSession() {
   const removed = lastRemoved;
   await run((value) => restoreOccurrence(value, removed), 'Session restored.');
   lastRemoved = null;
+}
+
+function removeWorkAction() {
+  if (!selected) return;
+  void run((value) => {
+    const result = removeWork(value, selected);
+    lastRemovedWork = result.removed ?? null;
+    return result.data;
+  }, 'Work deleted. Undo is available.');
+}
+async function undoRemoveWork() {
+  if (!lastRemovedWork) return;
+  const removed = lastRemovedWork;
+  await run((value) => restoreWork(value, removed), 'Work restored.');
+  selected = removed.work.id;
+  lastRemovedWork = null;
+}
+function unlinkRelationship(id: string) {
+  void run((value) => {
+    const result = unlinkEdge(value, id);
+    lastRemovedEdge = result.removed ?? null;
+    return result.data;
+  }, 'Relationship removed. Undo is available.');
+}
+async function undoUnlinkRelationship() {
+  if (!lastRemovedEdge) return;
+  const removed = lastRemovedEdge;
+  await run((value) => restoreEdge(value, removed), 'Relationship restored.');
+  lastRemovedEdge = null;
 }
 
 async function searchCatalog() {
@@ -522,20 +558,22 @@ function download(format: 'json' | 'jsonl') {
           run((value) => linkWorks(value, selected, target, relation), 'Relationship saved.')}
         >Link works</button
       >
+      {#if lastRemovedEdge}
+        <div class="split">
+          <span>Relationship removed.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoUnlinkRelationship()}
+            >Undo</button
+          >
+        </div>
+      {/if}
       {#each data.edges.filter((edge) => edge.from === selected || edge.to === selected) as edge (edge.id)}
         <div class="split">
           <span
             >{data.works.find((item) => item.id === edge.from)?.title} → {edge.relation} → {data.works.find(
               (item) => item.id === edge.to,
             )?.title}</span
-          ><button
-            class="ghost"
-            disabled={busy}
-            onclick={() =>
-              run(
-                (value) => ({ ...value, edges: value.edges.filter((item) => item.id !== edge.id) }),
-                'Relationship removed.',
-              )}>Unlink</button
+          ><button class="ghost" disabled={busy} onclick={() => unlinkRelationship(edge.id)}
+            >Unlink</button
           >
         </div>
       {/each}
@@ -548,9 +586,15 @@ function download(format: 'json' | 'jsonl') {
               'Delete this work, its editions, bookmarks, listened chapters, identity links, sessions and all its relationships? Ordinary capture history stays unchanged.',
             )
           )
-            void run((value) => deleteWork(value, selected), 'Work deleted.');
+            removeWorkAction();
         }}>Delete work</button
       >
+      {#if lastRemovedWork}
+        <div class="split">
+          <span>Work deleted.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoRemoveWork()}>Undo</button>
+        </div>
+      {/if}
     {/if}
   </section>
   <section class="card stack">

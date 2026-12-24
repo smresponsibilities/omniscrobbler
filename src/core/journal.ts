@@ -619,6 +619,193 @@ export function restoreOccurrence(data: Journal, removed: RemovedOccurrence): Jo
   return { ...data, occurrences: next };
 }
 
+interface IndexedRow<T> {
+  row: T;
+  index: number;
+}
+
+export interface RemovedWork {
+  work: Work;
+  workIndex: number;
+  editions: IndexedRow<WorkEdition>[];
+  libraryLinks: IndexedRow<LibraryWorkLink>[];
+  readingBookmarks: IndexedRow<ReadingBookmark>[];
+  listenedChapters: IndexedRow<ListenedChapter>[];
+  occurrences: IndexedRow<ManualOccurrence>[];
+  edges: IndexedRow<Edge>[];
+}
+
+export interface RemovedEdge {
+  edge: Edge;
+  index: number;
+}
+
+function splitRows<T>(rows: T[] | undefined, keep: (row: T) => boolean) {
+  const kept: T[] = [];
+  const removed: IndexedRow<T>[] = [];
+  (rows ?? []).forEach((row, index) => {
+    if (keep(row)) kept.push(row);
+    else removed.push({ row, index });
+  });
+  return { kept, removed };
+}
+
+function reinsertRows<T>(rows: T[], items: IndexedRow<T>[]): T[] {
+  const next = [...rows];
+  for (const item of [...items].sort((left, right) => left.index - right.index))
+    next.splice(Math.min(Math.max(item.index, 0), next.length), 0, item.row);
+  return next;
+}
+
+export function removeWork(data: Journal, id: string): { data: Journal; removed?: RemovedWork } {
+  const workIndex = data.works.findIndex((work) => work.id === id);
+  if (workIndex < 0) return { data };
+  const work = data.works[workIndex]!;
+  const editions = splitRows(data.editions, (row) => row.workId !== id);
+  const libraryLinks = splitRows(data.libraryLinks, (row) => row.workId !== id);
+  const readingBookmarks = splitRows(data.readingBookmarks, (row) => row.workId !== id);
+  const listenedChapters = splitRows(data.listenedChapters, (row) => row.workId !== id);
+  const occurrences = splitRows(data.occurrences, (row) => row.workId !== id);
+  const edges = splitRows(data.edges, (row) => row.from !== id && row.to !== id);
+  const next: Journal = {
+    ...data,
+    works: data.works.filter((row) => row.id !== id),
+    occurrences: occurrences.kept,
+    edges: edges.kept,
+    ...(data.editions ? { editions: editions.kept } : {}),
+    ...(data.libraryLinks ? { libraryLinks: libraryLinks.kept } : {}),
+    ...(data.readingBookmarks ? { readingBookmarks: readingBookmarks.kept } : {}),
+    ...(data.listenedChapters ? { listenedChapters: listenedChapters.kept } : {}),
+  };
+  return {
+    data: next,
+    removed: {
+      work,
+      workIndex,
+      editions: editions.removed,
+      libraryLinks: libraryLinks.removed,
+      readingBookmarks: readingBookmarks.removed,
+      listenedChapters: listenedChapters.removed,
+      occurrences: occurrences.removed,
+      edges: edges.removed,
+    },
+  };
+}
+
+export function restoreWork(data: Journal, removed: RemovedWork): Journal {
+  const { work } = removed;
+  if (data.works.some((row) => row.id === work.id)) throw new Error('Work already exists.');
+  const removedEditions = removed.editions.map((item) => item.row);
+  const removedLinks = removed.libraryLinks.map((item) => item.row);
+  const removedBookmarks = removed.readingBookmarks.map((item) => item.row);
+  const removedChapters = removed.listenedChapters.map((item) => item.row);
+  const removedOccurrences = removed.occurrences.map((item) => item.row);
+  const removedEdges = removed.edges.map((item) => item.row);
+  if (
+    removedEditions.some((row) => (data.editions ?? []).some((item) => item.id === row.id)) ||
+    removedLinks.some((row) => (data.libraryLinks ?? []).some((item) => item.key === row.key)) ||
+    removedBookmarks.some((row) =>
+      (data.readingBookmarks ?? []).some((item) => item.id === row.id),
+    ) ||
+    removedChapters.some((row) =>
+      (data.listenedChapters ?? []).some((item) => item.id === row.id),
+    ) ||
+    removedOccurrences.some((row) => data.occurrences.some((item) => item.id === row.id)) ||
+    removedEdges.some((row) => data.edges.some((item) => item.id === row.id))
+  )
+    throw new Error('Removed records conflict with current journal data.');
+  const works = [...data.works];
+  works.splice(Math.min(Math.max(removed.workIndex, 0), works.length), 0, work);
+  if (works.length > 500) throw new Error('Journal has reached 500 works.');
+  const candidate: Journal = {
+    ...data,
+    works,
+    occurrences: reinsertRows(data.occurrences, removed.occurrences),
+    edges: reinsertRows(data.edges, removed.edges),
+    ...(removedEditions.length || data.editions
+      ? { editions: reinsertRows(data.editions ?? [], removed.editions) }
+      : {}),
+    ...(removedLinks.length || data.libraryLinks
+      ? { libraryLinks: reinsertRows(data.libraryLinks ?? [], removed.libraryLinks) }
+      : {}),
+    ...(removedBookmarks.length || data.readingBookmarks
+      ? { readingBookmarks: reinsertRows(data.readingBookmarks ?? [], removed.readingBookmarks) }
+      : {}),
+    ...(removedChapters.length || data.listenedChapters
+      ? { listenedChapters: reinsertRows(data.listenedChapters ?? [], removed.listenedChapters) }
+      : {}),
+  };
+  const worksById = new Map(candidate.works.map((row) => [row.id, row]));
+  for (const row of removedOccurrences) {
+    const date = new Date(row.date + 'T00:00:00Z');
+    if (
+      row.provenance !== 'self-reported' ||
+      !worksById.has(row.workId) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(row.date) ||
+      !Number.isFinite(date.getTime()) ||
+      date.toISOString().slice(0, 10) !== row.date ||
+      !Number.isInteger(row.minutes) ||
+      row.minutes < 0 ||
+      row.minutes > 1440 ||
+      typeof row.completed !== 'boolean'
+    )
+      throw new Error('Invalid session.');
+  }
+  for (const edge of removedEdges) {
+    if (
+      edge.from === edge.to ||
+      !RELATIONS.includes(edge.relation) ||
+      !worksById.has(edge.from) ||
+      !worksById.has(edge.to) ||
+      candidate.edges.some(
+        (row) =>
+          row.id !== edge.id &&
+          row.from === edge.from &&
+          row.to === edge.to &&
+          row.relation === edge.relation,
+      )
+    )
+      throw new Error('Choose two different existing works.');
+  }
+  if (candidate.occurrences.length > 5000)
+    throw new Error('At most 5,000 manually reported sessions.');
+  if (candidate.edges.length > 2000) throw new Error('At most 2,000 relationships.');
+  journal(candidate);
+  return candidate;
+}
+
+export function unlinkEdge(data: Journal, id: string): { data: Journal; removed?: RemovedEdge } {
+  const index = data.edges.findIndex((edge) => edge.id === id);
+  if (index < 0) return { data };
+  const edge = data.edges[index]!;
+  return {
+    data: { ...data, edges: data.edges.filter((row) => row.id !== id) },
+    removed: { edge, index },
+  };
+}
+
+export function restoreEdge(data: Journal, removed: RemovedEdge): Journal {
+  const { edge, index } = removed;
+  if (data.edges.some((row) => row.id === edge.id)) throw new Error('Relationship already exists.');
+  if (
+    edge.from === edge.to ||
+    !RELATIONS.includes(edge.relation) ||
+    !data.works.some((work) => work.id === edge.from) ||
+    !data.works.some((work) => work.id === edge.to)
+  )
+    throw new Error('Choose two different existing works.');
+  if (
+    data.edges.some(
+      (row) => row.from === edge.from && row.to === edge.to && row.relation === edge.relation,
+    )
+  )
+    throw new Error('Relationship already exists.');
+  if (data.edges.length >= 2000) throw new Error('At most 2,000 relationships.');
+  const edges = [...data.edges];
+  edges.splice(Math.min(Math.max(index, 0), edges.length), 0, edge);
+  return { ...data, edges };
+}
+
 export function editWork(
   data: Journal,
   id: string,
