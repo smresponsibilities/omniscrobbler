@@ -393,6 +393,36 @@ async function runUi(app, verifyServedBuild) {
       assert(choices.some((value) => value.includes('CI fixture book')));
       await screen('journal-populated', true);
     });
+    await check('mal-import-preview-rollback', async () => {
+      await go(...tabs[4]);
+      await disclosure(/^Import or restore journal data$/);
+      const tracker = await disclosure(/^Import MyAnimeList XML export$/);
+      const xml =
+        '<?xml version="1.0"?><myanimelist><anime><entry>' +
+        '<series_animedb_id>9001</series_animedb_id><series_title>CI MAL import anime</series_title>' +
+        '<series_episodes>12</series_episodes><my_watched_episodes>3</my_watched_episodes>' +
+        '<my_status>Watching</my_status></entry></anime></myanimelist>';
+      const input = tracker.getByLabel('MyAnimeList export XML');
+      await input.setInputFiles({
+        name: 'mal.xml',
+        mimeType: 'application/xml',
+        buffer: Buffer.from(xml),
+      });
+      await tracker.getByText('1 new work(s) · 0 skipped', { exact: true }).waitFor();
+      page.once('dialog', (dialog) => void dialog.accept());
+      await tracker.getByRole('button', { name: 'Import previewed works', exact: true }).click();
+      await tracker
+        .getByText('1 work(s) imported locally. No provider delivery.', { exact: true })
+        .waitFor();
+      const select = page.getByRole('combobox', { name: 'Select work' });
+      await select
+        .getByRole('option', { name: /CI MAL import anime/ })
+        .waitFor({ state: 'attached' });
+      page.once('dialog', (dialog) => void dialog.accept());
+      await tracker.getByRole('button', { name: 'Roll back import', exact: true }).click();
+      await tracker.getByText('Import rolled back.', { exact: true }).waitFor();
+      assert.equal(await select.getByRole('option', { name: /CI MAL import anime/ }).count(), 0);
+    });
     await check('work-resume-bookmark-lifecycle', async () => {
       await go(...tabs[4]);
       await page.getByLabel('Title', { exact: true }).fill('CI resume edition work');
@@ -1373,7 +1403,7 @@ async function runUi(app, verifyServedBuild) {
     });
     await check('journal-and-game-invalid-imports', async () => {
       await go(...tabs[4]);
-      const journal = await disclosure(/^Restore journal JSON$/);
+      const journal = await disclosure(/^Import or restore journal data$/);
       await journal.getByLabel('Journal JSON file').setInputFiles({
         name: 'invalid.json',
         mimeType: 'application/json',

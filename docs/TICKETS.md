@@ -1776,3 +1776,18 @@ permanent CI, independent verification, and an authorized merge.
   seeded entries on the options page, not a loaded extension. Desktop at 1024 px and narrow at
   360 px showed no duplicate notices and no horizontal overflow. `pnpm lint`, `pnpm check`,
   `pnpm test` (177 files, 2,675 tests) and both builds passed at `bebfd16`.
+
+### R1-CI — UI inventory, label and visual acceptance fixes
+
+- [x] **Contract:** The reviewed UI control inventory lists every Svelte component with its current
+  source hash, and every listed journey exists in the browser acceptance harness. The Journal bulk
+  session textarea has an accessible name. The MAL import card is nested in the existing Journal
+  import disclosure so the collapsed Journal screen keeps its reviewed dimensions. Nothing is sent
+  to a destination.
+- **Acceptance:** `node scripts/ui-control-gate.mjs` passes with TrackerImport listed. UI acceptance
+  journeys pass including MAL import preview and rollback. Visual comparison against base
+  `7a5111a` passes all 34 screens.
+- **Verification note (2026-12-24):** Local Chromium UI acceptance passed 98 of 98 checks including
+  `mal-import-preview-rollback`. Local visual comparison against `7a5111a` passed all 34 screens
+  with the Journal pixel ratio at most 0.00074. `pnpm lint`, `pnpm check`, `pnpm test` (177 files,
+  2,675 tests) and both builds passed. Exact-head GitHub CI is reported separately.

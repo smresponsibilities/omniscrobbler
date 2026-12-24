@@ -663,7 +663,8 @@ function download(format: 'json' | 'jsonl') {
       {/if}
       <h2>Bulk sessions (preview before commit)</h2>
       <p class="muted">One line per session: date,minutes,completed (true or false).</p>
-      <textarea bind:value={bulkText} rows="6" disabled={busy}></textarea>
+      <textarea aria-label="Bulk session lines" bind:value={bulkText} rows="6" disabled={busy}
+      ></textarea>
       <div class="split">
         <button type="button" disabled={busy || !bulkText.trim()} onclick={previewBulk}
           >Preview</button
@@ -776,8 +777,9 @@ function download(format: 'json' | 'jsonl') {
     </div>
   </section>
 {/if}
-<JournalRestore onrestored={refresh} />
-<TrackerImport onrestored={refresh} />
+<JournalRestore onrestored={refresh}>
+  <TrackerImport onrestored={refresh} />
+</JournalRestore>
 <LongformActivity />
 <PdfBookmarks />
 <PdfObservations />

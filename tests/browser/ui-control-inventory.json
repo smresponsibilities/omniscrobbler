@@ -92,12 +92,16 @@
       "status": "partial"
     },
     "src/entrypoints/options/Journal.svelte": {
-      "source": "1dea3b6a871c48c03fef84cd69787a04bc28191a",
-      "journeys": ["journal-create-reload", "audiobook-chapter-progress"],
+      "source": "75dc35ce2b67318260a512c58b4247f731451393",
+      "journeys": [
+        "journal-create-reload",
+        "audiobook-chapter-progress",
+        "mal-import-preview-rollback"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/JournalRestore.svelte": {
-      "source": "cf6366b6fd9faf0cace98ed5c483472185caf8c5",
+      "source": "be97d15339de6da2746afeed55304dbba18a194b",
       "journeys": ["journal-and-game-invalid-imports"],
       "status": "partial"
     },
@@ -126,12 +130,12 @@
       "status": "partial"
     },
     "src/entrypoints/options/Library.svelte": {
-      "source": "fcf92c712ad6b1acb31fa3a47c8e649547ddb1cc",
+      "source": "8bddd7c21563a78ce9b0878dd75783fedd5d4ed4",
       "journeys": ["library-private-details"],
       "status": "partial"
     },
     "src/entrypoints/options/LibraryWorkLink.svelte": {
-      "source": "340fb4546603acdf4e633e50ae597c76de35dc90",
+      "source": "20776e18e02ad41599b1148183614118bbba689d",
       "journeys": ["library-private-details"],
       "status": "partial"
     },
@@ -245,6 +249,11 @@
       "journeys": ["stats-populated"],
       "status": "partial"
     },
+    "src/entrypoints/options/TrackerImport.svelte": {
+      "source": "038a93357cc4ead1316a1e0b7bc3a1b829479b4c",
+      "journeys": ["mal-import-preview-rollback"],
+      "status": "partial"
+    },
     "src/entrypoints/options/TraktDeviceCode.svelte": {
       "source": "c2d775652ad2ed08aa16d352a7ead05ffc70057a",
       "journeys": ["trakt-device-transport-fixture"],
@@ -256,7 +265,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/WorkResume.svelte": {
-      "source": "a504eaed79087c9b8e77c936b370e0451329ed03",
+      "source": "faa77a04a32738e682a582967b0e19ca5d3db09e",
       "journeys": ["work-resume-bookmark-lifecycle", "audiobook-chapter-progress"],
       "status": "partial"
     },
