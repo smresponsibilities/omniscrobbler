@@ -12,7 +12,8 @@ import WorkResume from './WorkResume.svelte';
 import JournalRestore from './JournalRestore.svelte';
 import TrackerImport from './TrackerImport.svelte';
 import {
-  addWork,
+  addWorkReversible,
+  undoWorkAdd,
   editWorkReversible,
   undoWorkEdit,
   setWorkStatus,
@@ -72,6 +73,7 @@ let bulkPreview = $state<ReturnType<typeof previewBulkOccurrences> | null>(null)
 let lastRemoved = $state<RemovedOccurrence | null>(null);
 let lastAddedSession = $state<string | null>(null);
 let lastRemovedWork = $state<RemovedWork | null>(null);
+let lastAddedWork = $state<string | null>(null);
 let lastRemovedEdge = $state<RemovedEdge | null>(null);
 let lastAddedEdge = $state<string | null>(null);
 let lastRemovedEdition = $state<RemovedEdition | null>(null);
@@ -182,10 +184,26 @@ async function create(event: SubmitEvent) {
     note = '';
     return;
   }
-  void run(
-    (value) => addWork(value, { title, category, creator, edition, status, note }),
-    'Work saved locally.',
-  );
+  let added: string | undefined;
+  await run((value) => {
+    const result = addWorkReversible(value, {
+      title,
+      category,
+      creator,
+      edition,
+      status,
+      note,
+    });
+    added = result.added;
+    return result.data;
+  }, 'Work saved locally.');
+  lastAddedWork = added ?? null;
+}
+async function undoAddWork() {
+  if (!lastAddedWork) return;
+  const id = lastAddedWork;
+  await run((value) => undoWorkAdd(value, id), 'Work add undone.');
+  lastAddedWork = null;
 }
 async function changeStatus(id: string, status: WorkStatus) {
   let previous: WorkStatus | undefined;
@@ -726,6 +744,12 @@ function download(format: 'json' | 'jsonl') {
             removeWorkAction();
         }}>Delete work</button
       >
+      {#if lastAddedWork}
+        <div class="split">
+          <span>Work saved.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoAddWork()}>Undo</button>
+        </div>
+      {/if}
       {#if lastRemovedWork}
         <div class="split">
           <span>Work deleted.</span>

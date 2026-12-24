@@ -128,6 +128,28 @@ export function addWork(data: Journal, fields: Omit<Work, 'id'>): Journal {
   return { ...data, works: [...data.works, { ...fields, title, id: crypto.randomUUID() }] };
 }
 
+export function addWorkReversible(
+  data: Journal,
+  fields: Omit<Work, 'id'>,
+): { data: Journal; added: string } {
+  const next = addWork(data, fields);
+  return { data: next, added: next.works.at(-1)!.id };
+}
+
+export function undoWorkAdd(data: Journal, id: string): Journal {
+  if (!data.works.some((work) => work.id === id)) return data;
+  if (
+    data.edges.some((edge) => edge.from === id || edge.to === id) ||
+    data.occurrences.some((row) => row.workId === id) ||
+    (data.editions ?? []).some((row) => row.workId === id) ||
+    (data.libraryLinks ?? []).some((row) => row.workId === id) ||
+    (data.readingBookmarks ?? []).some((row) => row.workId === id) ||
+    (data.listenedChapters ?? []).some((row) => row.workId === id)
+  )
+    throw new Error('Work has dependent records.');
+  return { ...data, works: data.works.filter((work) => work.id !== id) };
+}
+
 export function addOccurrence(
   data: Journal,
   input: Omit<ManualOccurrence, 'id' | 'provenance'>,

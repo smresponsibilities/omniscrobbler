@@ -1667,6 +1667,14 @@ permanent CI, independent verification, and an authorized merge.
 - **Acceptance:** Add then undo returns the exact prior journal. Undo keeps all other sessions.
   Invalid sessions still fail.
 
+### R1-B — Undo work add
+
+- [x] **Contract:** Adding a work returns its ID. Undo removes only that work and ignores unknown
+  IDs. Undo refuses when a dependent record references the work. Invalid work details still fail.
+  Nothing is sent to a destination.
+- **Acceptance:** Add then undo returns the exact prior journal. Undo keeps all other works.
+  Undo of a referenced work fails.
+
 ### R1-B — Undo reading bookmark removal
 
 - [x] **Contract:** Removing a reading bookmark returns the bookmark and its position. Restore
