@@ -1659,6 +1659,14 @@ permanent CI, independent verification, and an authorized merge.
 - **Acceptance:** Link then undo returns the exact prior journal. Duplicate links add no row.
   Undo keeps all other relationships. Invalid relationships still fail.
 
+### R1-B — Undo manual session add
+
+- [x] **Contract:** Adding one manual session returns its ID. Undo removes only that session and
+  ignores unknown IDs. Invalid sessions and the 5,000-row cap still fail. Nothing is sent to a
+  destination.
+- **Acceptance:** Add then undo returns the exact prior journal. Undo keeps all other sessions.
+  Invalid sessions still fail.
+
 ### R1-B — Undo reading bookmark removal
 
 - [x] **Contract:** Removing a reading bookmark returns the bookmark and its position. Restore

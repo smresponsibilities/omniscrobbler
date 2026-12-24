@@ -819,6 +819,19 @@ export function undoBulkOccurrences(data: Journal, ids: string[]): Journal {
   return { ...data, occurrences: data.occurrences.filter((row) => !set.has(row.id)) };
 }
 
+export function addOccurrenceReversible(
+  data: Journal,
+  input: Omit<ManualOccurrence, 'id' | 'provenance'>,
+): { data: Journal; added: string } {
+  const next = addOccurrence(data, input);
+  return { data: next, added: next.occurrences.at(-1)!.id };
+}
+
+export function undoOccurrenceAdd(data: Journal, id: string): Journal {
+  if (!data.occurrences.some((row) => row.id === id)) return data;
+  return { ...data, occurrences: data.occurrences.filter((row) => row.id !== id) };
+}
+
 export interface RemovedOccurrence {
   occurrence: ManualOccurrence;
   index: number;

@@ -18,7 +18,8 @@ import {
   setWorkStatus,
   setWorkStatusReversible,
   type WorkDetails,
-  addOccurrence,
+  addOccurrenceReversible,
+  undoOccurrenceAdd,
   previewBulkOccurrences,
   addOccurrencesBulkReversible,
   undoBulkOccurrences,
@@ -69,6 +70,7 @@ let sessionEdition = $state('');
 let bulkText = $state('');
 let bulkPreview = $state<ReturnType<typeof previewBulkOccurrences> | null>(null);
 let lastRemoved = $state<RemovedOccurrence | null>(null);
+let lastAddedSession = $state<string | null>(null);
 let lastRemovedWork = $state<RemovedWork | null>(null);
 let lastRemovedEdge = $state<RemovedEdge | null>(null);
 let lastAddedEdge = $state<string | null>(null);
@@ -206,21 +208,29 @@ async function undoEdit() {
   await run((value) => undoWorkEdit(value, edit.id, edit.previous), 'Work metadata restored.');
   lastWorkEdit = null;
 }
-function addSession(event: SubmitEvent) {
+async function addSession(event: SubmitEvent) {
   event.preventDefault();
   if (minutes === undefined) return;
   const duration = minutes;
-  void run(
-    (value) =>
-      addOccurrence(value, {
-        workId: selected,
-        date,
-        minutes: duration,
-        completed,
-        ...(sessionEdition ? { editionId: sessionEdition } : {}),
-      }),
-    'Self-reported session added.',
-  );
+  let added: string | undefined;
+  await run((value) => {
+    const result = addOccurrenceReversible(value, {
+      workId: selected,
+      date,
+      minutes: duration,
+      completed,
+      ...(sessionEdition ? { editionId: sessionEdition } : {}),
+    });
+    added = result.added;
+    return result.data;
+  }, 'Self-reported session added.');
+  lastAddedSession = added ?? null;
+}
+async function undoAddSession() {
+  if (!lastAddedSession) return;
+  const id = lastAddedSession;
+  await run((value) => undoOccurrenceAdd(value, id), 'Session add undone.');
+  lastAddedSession = null;
 }
 function parseBulkLines(text: string) {
   return text
@@ -619,6 +629,12 @@ function download(format: 'json' | 'jsonl') {
           >
         </div>
       {/each}
+      {#if lastAddedSession}
+        <div class="split">
+          <span>Session added.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoAddSession()}>Undo</button>
+        </div>
+      {/if}
       {#if lastRemoved}
         <div class="split">
           <span>Session removed.</span>
