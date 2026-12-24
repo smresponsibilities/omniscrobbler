@@ -29,7 +29,8 @@ import {
   unlinkEdge,
   restoreEdge,
   type RemovedEdge,
-  saveEdition,
+  saveEditionReversible,
+  undoEditionSave,
   removeEditionReversible,
   restoreEdition,
   type RemovedEdition,
@@ -70,6 +71,7 @@ let lastRemovedEdge = $state<RemovedEdge | null>(null);
 let lastRemovedEdition = $state<RemovedEdition | null>(null);
 let lastBulkAdded = $state<string[]>([]);
 let lastWorkEdit = $state<{ id: string; previous: WorkDetails } | null>(null);
+let lastEditedEdition = $state<RemovedEdition | null>(null);
 let editionLabel = $state('');
 let editionIsbn = $state('');
 let editionFormat = $state<WorkEdition['format']>('print');
@@ -99,7 +101,7 @@ function editEdition(row: WorkEdition) {
   editionIsbn = row.isbn ?? '';
   editionFormat = row.format;
 }
-function submitEdition(event: SubmitEvent) {
+async function submitEdition(event: SubmitEvent) {
   event.preventDefault();
   const fields = {
     workId: selected,
@@ -108,7 +110,19 @@ function submitEdition(event: SubmitEvent) {
     format: editionFormat,
   };
   const id = editEditionId || undefined;
-  void run((value) => saveEdition(value, fields, id), 'Edition saved locally.');
+  let previous: RemovedEdition | undefined;
+  await run((value) => {
+    const result = saveEditionReversible(value, fields, id);
+    previous = result.previous;
+    return result.data;
+  }, 'Edition saved locally.');
+  lastEditedEdition = previous ?? null;
+}
+async function undoEditionEdit() {
+  const removed = lastEditedEdition;
+  if (!removed) return;
+  await run((value) => undoEditionSave(value, removed), 'Edition restored.');
+  lastEditedEdition = null;
 }
 const visible = $derived(
   data.works.filter((item) => item.title.toLowerCase().includes(query.trim().toLowerCase())),
@@ -521,6 +535,14 @@ function download(format: 'json' | 'jsonl') {
             <span>Edition removed.</span>
             <button class="ghost" disabled={busy} onclick={() => void undoRemoveEdition()}
               >Undo</button
+            >
+          </div>
+        {/if}
+        {#if lastEditedEdition}
+          <div class="split">
+            <span>Edition updated.</span>
+            <button class="ghost" disabled={busy} onclick={() => void undoEditionEdit()}
+              >Undo edition edit</button
             >
           </div>
         {/if}

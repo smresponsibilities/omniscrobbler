@@ -1590,6 +1590,14 @@ permanent CI, independent verification, and an authorized merge.
   rejects duplicate IDs, duplicate edges and orphaned work references. Edition removal still
   refuses referenced editions, and restore validates conflicts and the work reference.
 
+### R1-B — Undo edition edit
+
+- [x] **Contract:** Updating an edition returns the prior edition and its index. Undo restores
+  it at that index and rejects a missing edition or invalid data. Nothing is sent to a
+  destination.
+- **Acceptance:** Edit then undo returns the exact prior journal. New editions have no prior
+  row. Undo of a missing edition fails.
+
 ### R1-B — Undo work metadata edit
 
 - [x] **Contract:** Editing work metadata returns the prior title, creator, edition and note.

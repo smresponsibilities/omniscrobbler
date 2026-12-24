@@ -324,6 +324,31 @@ export function saveEdition(
   return next;
 }
 
+export function saveEditionReversible(
+  data: Journal,
+  fields: Omit<WorkEdition, 'id'>,
+  id?: string,
+): { data: Journal; previous?: RemovedEdition } {
+  validateEditions(data);
+  const rows = data.editions ?? [];
+  const index = id ? rows.findIndex((row) => row.id === id) : -1;
+  const previous = index >= 0 ? { edition: rows[index]!, index } : undefined;
+  return { data: saveEdition(data, fields, id), previous };
+}
+
+export function undoEditionSave(data: Journal, removed: RemovedEdition): Journal {
+  validateEditions(data);
+  if (!(data.editions ?? []).some((row) => row.id === removed.edition.id))
+    throw new Error('Edition no longer exists.');
+  const rows = (data.editions ?? []).filter((row) => row.id !== removed.edition.id);
+  const next = {
+    ...data,
+    editions: reinsertRows(rows, [{ row: removed.edition, index: removed.index }]),
+  };
+  validateEditions(next);
+  return next;
+}
+
 function assertEditionUnreferenced(data: Journal, id: string): void {
   if (
     data.occurrences.some((row) => row.editionId === id) ||
