@@ -23,7 +23,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/App.svelte": {
-      "source": "517692a59ee69309dd415108ec28db79729215ad",
+      "source": "333dbacecc0ce34e801e416819b14e6813676c53",
       "journeys": ["navigation-keyboard-reload-back"],
       "status": "partial"
     },

@@ -1865,3 +1865,17 @@ permanent CI, independent verification, and an authorized merge.
 - **Verification note (2026-12-24):** Focused tests passed in `src/core/journal-csv.test.ts`. Full
   local suite passed (182 files, 2,694 tests), with lint, type check, both builds and the UI control
   gate clean.
+
+### R1-I — Interface locale and document accessibility
+
+- [x] **Contract:** The options interface maps supported browser language tags to an English or
+  Spanish catalog and falls back to English for unsupported languages. Navigation labels and the
+  skip link use the catalog, while every catalog key exists in both locales. Document language and
+  direction follow the active locale. English output stays unchanged. Nothing is sent to a
+  destination.
+- **Acceptance:** Supported Spanish tags select Spanish and other tags fall back to English.
+  Translation keeps interpolation, unknown keys return the key and missing locales fall back to
+  English. Applying a locale updates `lang` and `dir` without changing English navigation text.
+- **Verification note (2026-12-24):** Focused tests passed in `src/ui/i18n.test.ts`. The App
+  component hash is refreshed in the UI control inventory. Full local suite passed (182 files,
+  2,694 tests), with lint, type check, both builds and the UI control gate clean.
