@@ -172,6 +172,24 @@ export function linkWorks(data: Journal, from: string, to: string, relation: Rel
   return { ...data, edges: [...data.edges, { id: crypto.randomUUID(), from, to, relation }] };
 }
 
+export function linkWorksReversible(
+  data: Journal,
+  from: string,
+  to: string,
+  relation: Relation,
+): { data: Journal; added?: string } {
+  const duplicate = data.edges.some(
+    (edge) => edge.from === from && edge.to === to && edge.relation === relation,
+  );
+  const next = linkWorks(data, from, to, relation);
+  return { data: next, ...(duplicate ? {} : { added: next.edges.at(-1)!.id }) };
+}
+
+export function undoLinkWorks(data: Journal, id: string): Journal {
+  if (!data.edges.some((edge) => edge.id === id)) return data;
+  return { ...data, edges: data.edges.filter((edge) => edge.id !== id) };
+}
+
 export function deleteWork(data: Journal, id: string): Journal {
   return {
     ...data,

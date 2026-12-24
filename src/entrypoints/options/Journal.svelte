@@ -38,7 +38,8 @@ import {
   type RemovedEdition,
   EDITION_FORMATS,
   type WorkEdition,
-  linkWorks,
+  linkWorksReversible,
+  undoLinkWorks,
   journalExport,
   journalJsonl,
   readJournal,
@@ -70,6 +71,7 @@ let bulkPreview = $state<ReturnType<typeof previewBulkOccurrences> | null>(null)
 let lastRemoved = $state<RemovedOccurrence | null>(null);
 let lastRemovedWork = $state<RemovedWork | null>(null);
 let lastRemovedEdge = $state<RemovedEdge | null>(null);
+let lastAddedEdge = $state<string | null>(null);
 let lastRemovedEdition = $state<RemovedEdition | null>(null);
 let lastBulkAdded = $state<string[]>([]);
 let lastWorkEdit = $state<{ id: string; previous: WorkDetails } | null>(null);
@@ -286,10 +288,27 @@ async function undoRemoveWork() {
   selected = removed.work.id;
   lastRemovedWork = null;
 }
+async function linkRelationship() {
+  if (!selected || !target) return;
+  let added: string | undefined;
+  await run((value) => {
+    const result = linkWorksReversible(value, selected, target, relation);
+    added = result.added;
+    return result.data;
+  }, 'Relationship saved.');
+  lastAddedEdge = added ?? null;
+}
+async function undoLinkRelationship() {
+  if (!lastAddedEdge) return;
+  const id = lastAddedEdge;
+  await run((value) => undoLinkWorks(value, id), 'Relationship add undone.');
+  lastAddedEdge = null;
+}
 function unlinkRelationship(id: string) {
   void run((value) => {
     const result = unlinkEdge(value, id);
     lastRemovedEdge = result.removed ?? null;
+    lastAddedEdge = null;
     return result.data;
   }, 'Relationship removed. Undo is available.');
 }
@@ -651,12 +670,15 @@ function download(format: 'json' | 'jsonl') {
           >{#each RELATIONS as item (item)}<option value={item}>{item}</option>{/each}</select
         ></label
       >
-      <button
-        disabled={busy || !target}
-        onclick={() =>
-          run((value) => linkWorks(value, selected, target, relation), 'Relationship saved.')}
-        >Link works</button
-      >
+      <button disabled={busy || !target} onclick={() => void linkRelationship()}>Link works</button>
+      {#if lastAddedEdge}
+        <div class="split">
+          <span>Relationship saved.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoLinkRelationship()}
+            >Undo</button
+          >
+        </div>
+      {/if}
       {#if lastRemovedEdge}
         <div class="split">
           <span>Relationship removed.</span>

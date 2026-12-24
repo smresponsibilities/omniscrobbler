@@ -1651,6 +1651,14 @@ permanent CI, independent verification, and an authorized merge.
 - **Acceptance:** Edit then undo returns the exact prior journal. New links have no prior row.
   Undo of a missing link or orphaned prior work fails.
 
+### R1-B — Undo relationship add
+
+- [x] **Contract:** Linking two works returns the added relationship ID. A duplicate relationship
+  returns no ID and leaves the journal unchanged. Undo removes only that relationship, and
+  unknown IDs are ignored. Nothing is sent to a destination.
+- **Acceptance:** Link then undo returns the exact prior journal. Duplicate links add no row.
+  Undo keeps all other relationships. Invalid relationships still fail.
+
 ### R1-B — Undo reading bookmark removal
 
 - [x] **Contract:** Removing a reading bookmark returns the bookmark and its position. Restore
