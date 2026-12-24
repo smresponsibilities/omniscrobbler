@@ -490,6 +490,37 @@ export function deleteReadingBookmark(data: Journal, id: string): Journal {
   };
 }
 
+export interface RemovedReadingBookmark {
+  bookmark: ReadingBookmark;
+  index: number;
+}
+
+export function removeReadingBookmark(
+  data: Journal,
+  id: string,
+): { data: Journal; removed?: RemovedReadingBookmark } {
+  const rows = data.readingBookmarks ?? [];
+  const index = rows.findIndex((row) => row.id === id);
+  if (index < 0) return { data };
+  const bookmark = rows[index]!;
+  return {
+    data: { ...data, readingBookmarks: rows.filter((row) => row.id !== id) },
+    removed: { bookmark, index },
+  };
+}
+
+export function restoreReadingBookmark(data: Journal, removed: RemovedReadingBookmark): Journal {
+  const { bookmark, index } = removed;
+  if ((data.readingBookmarks ?? []).some((row) => row.id === bookmark.id))
+    throw new Error('Bookmark already exists.');
+  const next = {
+    ...data,
+    readingBookmarks: reinsertRows(data.readingBookmarks ?? [], [{ row: bookmark, index }]),
+  };
+  validateReadingBookmarks(next);
+  return next;
+}
+
 export const LISTENED_CHAPTER_EVIDENCE = ['user-confirmed', 'observed'] as const;
 
 function validateListenedChapters(data: Journal): void {

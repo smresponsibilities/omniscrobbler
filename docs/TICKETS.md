@@ -1590,6 +1590,14 @@ permanent CI, independent verification, and an authorized merge.
   rejects duplicate IDs, duplicate edges and orphaned work references. Edition removal still
   refuses referenced editions, and restore validates conflicts and the work reference.
 
+### R1-B — Undo reading bookmark removal
+
+- [x] **Contract:** Removing a reading bookmark returns the bookmark and its position. Restore
+  reinserts it at that position and rejects duplicate IDs or conflicting edition and unit
+  bookmarks. Nothing is sent to a destination.
+- **Acceptance:** Remove then restore returns the exact prior journal. Unknown IDs return no
+  removed row. Conflicting restores fail.
+
 ### R1-H — MyAnimeList export dry run and rollback
 
 - [x] **Contract:** Parse a bounded MyAnimeList XML export into anime and manga entries. A dry

@@ -6,11 +6,13 @@ import {
   JOURNAL_KEY,
   changeJournal,
   deleteListenedChapter,
-  deleteReadingBookmark,
+  removeReadingBookmark,
+  restoreReadingBookmark,
   readJournal,
   saveReadingBookmark,
   type Journal,
   type ReadingBookmark,
+  type RemovedReadingBookmark,
 } from '../../core/journal';
 import {
   markAudiobookChapterListened,
@@ -38,6 +40,7 @@ let busy = $state(false);
 let loading = $state(false);
 let note = $state('');
 let sourceNote = $state('');
+let lastRemovedBookmark = $state<RemovedReadingBookmark | null>(null);
 let disposed = false;
 let version = 0;
 const editions = $derived((data.editions ?? []).filter((row) => row.workId === workId));
@@ -146,11 +149,33 @@ async function remove(id: string) {
   if (!window.confirm('Remove this manual bookmark?')) return;
   busy = true;
   try {
-    await changeJournal((value) => deleteReadingBookmark(value, id));
+    let removed: RemovedReadingBookmark | undefined;
+    await changeJournal((value) => {
+      const result = removeReadingBookmark(value, id);
+      removed = result.removed;
+      return result.data;
+    });
+    lastRemovedBookmark = removed ?? null;
     await refresh();
-    note = 'Bookmark removed.';
+    note = 'Bookmark removed. Undo is available.';
   } catch {
     note = 'Unable to remove bookmark.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function undoRemoveBookmark() {
+  const removed = lastRemovedBookmark;
+  if (!removed || busy) return;
+  busy = true;
+  try {
+    await changeJournal((value) => restoreReadingBookmark(value, removed));
+    lastRemovedBookmark = null;
+    await refresh();
+    note = 'Bookmark restored.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to restore bookmark.';
   } finally {
     busy = false;
   }
@@ -335,6 +360,13 @@ async function removeListened(id: string) {
         >
       </div>
     {/each}
+    {#if lastRemovedBookmark}
+      <div class="split">
+        <span>Bookmark removed.</span>
+        <button class="ghost" disabled={busy} onclick={() => void undoRemoveBookmark()}>Undo</button
+        >
+      </div>
+    {/if}
     {#if audioEditions.length}
       <h3>Audiobook chapters</h3>
       <p class="muted">
