@@ -10,6 +10,7 @@ import PdfBookmarks from './PdfBookmarks.svelte';
 import PdfObservations from './PdfObservations.svelte';
 import WorkResume from './WorkResume.svelte';
 import JournalRestore from './JournalRestore.svelte';
+import TrackerImport from './TrackerImport.svelte';
 import {
   addWork,
   editWork,
@@ -641,6 +642,7 @@ function download(format: 'json' | 'jsonl') {
   </section>
 {/if}
 <JournalRestore onrestored={refresh} />
+<TrackerImport onrestored={refresh} />
 <LongformActivity />
 <PdfBookmarks />
 <PdfObservations />

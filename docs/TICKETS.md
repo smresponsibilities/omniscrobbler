@@ -1590,6 +1590,15 @@ permanent CI, independent verification, and an authorized merge.
   rejects duplicate IDs, duplicate edges and orphaned work references. Edition removal still
   refuses referenced editions, and restore validates conflicts and the work reference.
 
+### R1-H — MyAnimeList export dry run and rollback
+
+- [x] **Contract:** Parse a bounded MyAnimeList XML export into anime and manga entries. A dry
+  run reports new and skipped works without writing. Apply adds only previewed works with mapped
+  local statuses and no sessions. Rollback removes only works from that import and refuses when
+  later records reference them. Nothing is sent to a provider.
+- **Acceptance:** Valid XML maps statuses and progress. Invalid exports fail closed. Duplicate
+  titles in the same category are skipped. Apply then rollback restores the prior journal.
+
 ### R1-A — Destination episode mapping conflict preview
 
 - [x] **Contract:** Preview destination episode mappings without writing or throwing. Report one
