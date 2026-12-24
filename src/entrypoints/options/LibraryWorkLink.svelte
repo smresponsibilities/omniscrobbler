@@ -4,10 +4,11 @@ import {
   changeJournal,
   compatibleWork,
   JOURNAL_KEY,
-  linkLibraryWork,
   readJournal,
   removeLibraryLink,
   restoreLibraryLink,
+  saveLibraryLinkReversible,
+  undoLibraryLinkSave,
   type Journal,
   type RemovedLibraryLink,
 } from '../../core/journal';
@@ -21,6 +22,7 @@ let editionId = $state('');
 let busy = $state(true);
 let note = $state('');
 let lastRemoved = $state<RemovedLibraryLink | null>(null);
+let lastEdited = $state<RemovedLibraryLink | null>(null);
 let disposed = false;
 let revision = 0;
 const compatible = $derived(data.works.filter((work) => compatibleWork(kind, work.category)));
@@ -58,16 +60,26 @@ async function save(remove = false) {
   busy = true;
   try {
     let removed: RemovedLibraryLink | undefined;
+    let previous: RemovedLibraryLink | undefined;
     await changeJournal((value) => {
-      if (!remove) return linkLibraryWork(value, link);
+      if (!remove) {
+        const result = saveLibraryLinkReversible(value, link);
+        previous = result.previous;
+        return result.data;
+      }
       const result = removeLibraryLink(value, key);
       removed = result.removed;
       return result.data;
     });
     lastRemoved = removed ?? null;
+    lastEdited = previous ?? null;
     await refresh();
     if (!disposed)
-      note = remove ? 'Library link removed. Undo is available.' : 'Linked to Journal locally.';
+      note = remove
+        ? 'Library link removed. Undo is available.'
+        : previous
+          ? 'Linked to Journal locally. Undo is available.'
+          : 'Linked to Journal locally.';
   } catch {
     if (!disposed) note = 'Unable to change identity link. Check the work and edition.';
   } finally {
@@ -85,6 +97,21 @@ async function undoRemove() {
     if (!disposed) note = 'Library link restored.';
   } catch {
     if (!disposed) note = 'Unable to restore identity link.';
+  } finally {
+    busy = false;
+  }
+}
+async function undoEdit() {
+  const previous = lastEdited;
+  if (!previous || busy) return;
+  busy = true;
+  try {
+    await changeJournal((value) => undoLibraryLinkSave(value, previous));
+    lastEdited = null;
+    await refresh();
+    if (!disposed) note = 'Library link edit undone.';
+  } catch {
+    if (!disposed) note = 'Unable to undo identity link edit.';
   } finally {
     busy = false;
   }
@@ -124,6 +151,9 @@ async function undoRemove() {
   {#if linked}<button disabled={busy} onclick={() => save(true)}>Unlink from Journal</button>{/if}
   {#if lastRemoved}
     <button class="ghost" disabled={busy} onclick={() => void undoRemove()}>Undo unlink</button>
+  {/if}
+  {#if lastEdited}
+    <button class="ghost" disabled={busy} onclick={() => void undoEdit()}>Undo link change</button>
   {/if}
   {#if note}<p role="status">{note}</p>{/if}
 </details>

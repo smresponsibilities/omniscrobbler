@@ -1642,6 +1642,15 @@ permanent CI, independent verification, and an authorized merge.
 - **Acceptance:** Unlink then restore returns the exact prior journal. Unknown keys return no
   removed link. Conflicting or orphaned restores fail.
 
+### R1-E — Undo Library identity link edit
+
+- [x] **Contract:** Saving an existing Library identity link returns the prior link and its
+  position. Undo removes the saved link and reinserts the prior link at that position. New links
+  have no prior link. Undo rejects a missing link or a prior link whose work or edition no longer
+  exists. Nothing is sent to a destination.
+- **Acceptance:** Edit then undo returns the exact prior journal. New links have no prior row.
+  Undo of a missing link or orphaned prior work fails.
+
 ### R1-B — Undo reading bookmark removal
 
 - [x] **Contract:** Removing a reading bookmark returns the bookmark and its position. Restore

@@ -479,6 +479,32 @@ export function restoreLibraryLink(data: Journal, removed: RemovedLibraryLink): 
   return next;
 }
 
+export function saveLibraryLinkReversible(
+  data: Journal,
+  link: LibraryWorkLink,
+): { data: Journal; previous?: RemovedLibraryLink } {
+  validateLibraryLinks(data);
+  const rows = data.libraryLinks ?? [];
+  const index = rows.findIndex((row) => row.key === link.key);
+  const previous = index >= 0 ? { link: rows[index]!, index } : undefined;
+  return { data: linkLibraryWork(data, link), previous };
+}
+
+export function undoLibraryLinkSave(data: Journal, removed: RemovedLibraryLink): Journal {
+  validateLibraryLinks(data);
+  if (!(data.libraryLinks ?? []).some((row) => row.key === removed.link.key))
+    throw new Error('Library link no longer exists.');
+  const next = {
+    ...data,
+    libraryLinks: reinsertRows(
+      (data.libraryLinks ?? []).filter((row) => row.key !== removed.link.key),
+      [{ row: removed.link, index: removed.index }],
+    ),
+  };
+  validateLibraryLinks(next);
+  return next;
+}
+
 export const BOOKMARK_UNITS = ['page', 'chapter', 'percent', 'seconds'] as const;
 
 function validateReadingBookmarks(data: Journal): void {
