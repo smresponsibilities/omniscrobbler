@@ -61,6 +61,15 @@ const bookmarks = $derived((data.readingBookmarks ?? []).filter((row) => row.wor
 const listened = $derived((data.listenedChapters ?? []).filter((row) => row.workId === workId));
 const linkCount = $derived((data.libraryLinks ?? []).filter((row) => row.workId === workId).length);
 
+function clearUndo() {
+  lastRemovedBookmark = null;
+  lastEditedBookmark = null;
+  lastRemovedListened = null;
+  lastListenedChange = null;
+  lastBookmarkChange = null;
+  listenedChanged = false;
+}
+
 async function refresh() {
   try {
     const result = await readJournal();
@@ -153,6 +162,7 @@ async function save(event: SubmitEvent) {
       previous = result.previous;
       return result.data;
     });
+    clearUndo();
     lastEditedBookmark = previous ?? null;
     await refresh();
     note = 'Manual bookmark saved.';
@@ -189,9 +199,10 @@ async function remove(id: string) {
       removed = result.removed;
       return result.data;
     });
+    clearUndo();
     lastRemovedBookmark = removed ?? null;
     await refresh();
-    note = 'Bookmark removed. Undo is available.';
+    note = '';
   } catch {
     note = 'Unable to remove bookmark.';
   } finally {
@@ -223,6 +234,7 @@ async function saveAudio(event: SubmitEvent) {
   busy = true;
   note = '';
   try {
+    let change: AudiobookBookmarkChange | undefined;
     await changeJournal((value) => {
       const result = saveAudiobookBookmarkReversible(value, {
         workId,
@@ -230,9 +242,11 @@ async function saveAudio(event: SubmitEvent) {
         chapter,
         ...(seconds !== undefined ? { seconds } : {}),
       });
-      lastBookmarkChange = result.change;
+      change = result.change;
       return result.data;
     });
+    clearUndo();
+    lastBookmarkChange = change ?? null;
     await refresh();
     note = 'Audiobook bookmark saved.';
   } catch (error) {
@@ -265,16 +279,19 @@ async function markListened() {
   busy = true;
   note = '';
   try {
+    let change: ListenedChapterChange | undefined;
     await changeJournal((value) => {
       const result = markAudiobookChapterListenedReversible(value, {
         workId,
         editionId: audioEditionId,
         chapter,
       });
-      lastListenedChange = result.change ?? null;
-      listenedChanged = Boolean(result.change);
+      change = result.change;
       return result.data;
     });
+    clearUndo();
+    lastListenedChange = change ?? null;
+    listenedChanged = Boolean(change);
     await refresh();
     note = 'Chapter marked listened.';
   } catch (error) {
@@ -312,6 +329,7 @@ async function recordObserved(event: SubmitEvent) {
         chapterSeconds: length,
       }),
     );
+    clearUndo();
     await refresh();
     if (before?.evidence === 'user-confirmed') note = 'Chapter already marked listened.';
     else if (heard >= length) note = 'Observed chapter recorded.';
@@ -352,9 +370,10 @@ async function removeListened(id: string) {
       removed = result.removed;
       return result.data;
     });
+    clearUndo();
     lastRemovedListened = removed ?? null;
     await refresh();
-    note = 'Listened chapter removed. Undo is available.';
+    note = '';
   } catch {
     note = 'Unable to remove listened chapter.';
   } finally {
@@ -446,7 +465,7 @@ async function undoRemoveListened() {
       <button class="primary" type="submit" disabled={busy}>Save reading bookmark</button>
     </form>
     {#if lastEditedBookmark}
-      <div class="split">
+      <div class="split undo">
         <span>Bookmark updated.</span>
         <button class="ghost" disabled={busy} onclick={() => void undoBookmarkEdit()}
           >Undo bookmark edit</button
@@ -466,7 +485,7 @@ async function undoRemoveListened() {
       </div>
     {/each}
     {#if lastRemovedBookmark}
-      <div class="split">
+      <div class="split undo">
         <span>Bookmark removed.</span>
         <button class="ghost" disabled={busy} onclick={() => void undoRemoveBookmark()}>Undo</button
         >
@@ -514,7 +533,7 @@ async function undoRemoveListened() {
         </div>
       </form>
       {#if lastBookmarkChange}
-        <div class="split">
+        <div class="split undo">
           <span>Audiobook bookmark changed.</span>
           <button class="ghost" disabled={busy} onclick={() => void undoBookmarkSave()}
             >Undo bookmark change</button
@@ -555,7 +574,7 @@ async function undoRemoveListened() {
         <button class="primary" type="submit" disabled={busy}>Record observed chapter</button>
       </form>
       {#if listenedChanged}
-        <div class="split">
+        <div class="split undo">
           <span>Listened chapter changed.</span>
           <button class="ghost" disabled={busy} onclick={() => void undoListened()}
             >Undo listened change</button
@@ -573,7 +592,7 @@ async function undoRemoveListened() {
         </div>
       {/each}
       {#if lastRemovedListened}
-        <div class="split">
+        <div class="split undo">
           <span>Listened chapter removed.</span>
           <button class="ghost" disabled={busy} onclick={() => void undoRemoveListened()}
             >Undo</button
@@ -588,5 +607,17 @@ async function undoRemoveListened() {
 <style>
 p {
   overflow-wrap: anywhere;
+}
+
+.split {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 480px) {
+  .undo {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+  }
 }
 </style>

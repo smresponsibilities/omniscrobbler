@@ -143,6 +143,7 @@ async function refresh() {
 function openTitle(key: string, title: string, saved?: PersonalEntry) {
   selected = saved ? { ...saved } : { key, title, favourite: false, note: '', reminder: '' };
   lastSavedPersonal = null;
+  lastRemovedPersonal = null;
   lastClearedPersonal = null;
   tagDraft = saved?.tags?.join(', ') ?? '';
   scheduleVersion++;
@@ -212,6 +213,7 @@ async function save() {
       ...selected,
       tags: parseLibraryTags(tagDraft),
     });
+    lastRemovedPersonal = null;
     lastClearedPersonal = null;
     personal = await loadPersonalEntries();
     notice = 'Saved on this device.';
@@ -256,7 +258,6 @@ async function remove() {
     personal = await loadPersonalEntries();
     tagFilter = '';
     closeTitle();
-    if (removed) notice = 'Personal details deleted. Undo is available.';
   } catch {
     error = 'Unable to delete personal details.';
   } finally {
@@ -297,7 +298,6 @@ async function clear() {
     tagFilter = '';
     closeTitle();
     lastClearedPersonal = cleared.length ? cleared : null;
-    if (lastClearedPersonal) notice = 'Personal details cleared. Undo is available.';
   } catch {
     error = 'Unable to clear personal details.';
   } finally {
