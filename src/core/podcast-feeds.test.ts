@@ -13,6 +13,7 @@ import {
   podcastFeedUrl,
   recordPodcastResume,
   recordPodcastSegment,
+  refreshPodcastFeed,
 } from './podcast-feeds';
 
 const feedXml = (title: string, items: Array<{ guid?: string; title?: string }>) =>
@@ -73,6 +74,51 @@ describe('podcast feed parsing', () => {
     const result = parsePodcastFeed(feedXml('Large Show', items));
     expect(result.episodes).toHaveLength(PODCAST_EPISODE_LIMIT);
     expect(result.truncated).toBe(true);
+  });
+
+  it('releases a stalled refresh after response headers and permits a new fetch', async () => {
+    vi.useFakeTimers();
+    let stalled: ReadableStreamDefaultController<Uint8Array> | undefined;
+    let signal: AbortSignal | undefined;
+    const url = 'https://feeds.example.test/slow.xml';
+    try {
+      const wait = fetchPodcastFeed(url, {
+        fetchImpl: async (_url, init) => {
+          signal = init!.signal!;
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                stalled = controller;
+                controller.enqueue(new TextEncoder().encode('<rss>'));
+                signal!.addEventListener(
+                  'abort',
+                  () => controller.error(new TypeError('Failed to fetch')),
+                  {
+                    once: true,
+                  },
+                );
+              },
+            }),
+          );
+        },
+      });
+      const settled = wait.then(
+        () => 'unexpected success',
+        (error: Error) => error.message,
+      );
+      await vi.advanceTimersByTimeAsync(15_001);
+      expect(signal?.aborted).toBe(true);
+      expect(await settled).toBe('Podcast feed timed out. Try again.');
+      const next = await fetchPodcastFeed(url, {
+        fetchImpl: async () =>
+          new Response(feedXml('Recovered', [{ guid: 'ok', title: 'Recovered episode' }])),
+      });
+      expect(next.episodes[0]?.guid).toBe('ok');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      if (stalled && !signal?.aborted) stalled.close();
+      vi.useRealTimers();
+    }
   });
 
   it('fetches only a bounded HTTP(S) feed URL', async () => {
@@ -219,6 +265,198 @@ describe('bounded podcast feed store', () => {
     data = recordPodcastResume(data, { ...input, positionSeconds: 20 }, 500);
     expect(data.feeds[0]!.episodes[0]).toMatchObject({ finished: true, finishedAt: 300 });
     expect(() => finishPodcastEpisode(data, { feedId: feed.id, guid: 'missing' })).toThrow();
+  });
+
+  it('refreshes feeds by GUID, keeping progress and explicit completion', () => {
+    let data = state();
+    const feed = data.feeds[0]!;
+    const base = { feedId: feed.id, guid: 'episode-one' };
+    data = recordPodcastResume(data, { ...base, positionSeconds: 80 }, 200);
+    data = recordPodcastSegment(data, { ...base, start: 0, end: 70 }, 300);
+    data = finishPodcastEpisode(data, base, 400);
+    data = recordPodcastResume(
+      data,
+      { feedId: feed.id, guid: 'episode-two', positionSeconds: 15 },
+      250,
+    );
+    const before = JSON.stringify(data);
+    const refreshed = refreshPodcastFeed(
+      data,
+      feed.id,
+      {
+        title: 'Show refreshed',
+        episodes: [
+          { guid: 'episode-one', title: 'First episode renamed' },
+          { guid: 'episode-three', title: 'Third episode' },
+        ],
+        truncated: false,
+      },
+      500,
+    );
+    expect(refreshed.feeds).toHaveLength(1);
+    const nextFeed = refreshed.feeds[0]!;
+    expect(nextFeed).toMatchObject({
+      id: feed.id,
+      url: feed.url,
+      title: 'Show refreshed',
+      updatedAt: 500,
+    });
+    expect(nextFeed.episodes).toHaveLength(3);
+    expect(nextFeed.episodes[0]).toMatchObject({
+      guid: 'episode-one',
+      title: 'First episode renamed',
+      positionSeconds: 80,
+      segments: [{ start: 0, end: 70 }],
+      finished: true,
+      finishedAt: 400,
+      updatedAt: 500,
+    });
+    expect(nextFeed.episodes[1]).toMatchObject({
+      guid: 'episode-three',
+      title: 'Third episode',
+      positionSeconds: 0,
+      segments: [],
+      finished: false,
+      updatedAt: 500,
+    });
+    expect(nextFeed.episodes[2]).toMatchObject({
+      guid: 'episode-two',
+      title: 'Second episode',
+      positionSeconds: 15,
+      finished: false,
+    });
+    expect(() =>
+      refreshPodcastFeed(data, 'missing', {
+        title: 'Show',
+        episodes: [{ guid: 'x', title: 'X' }],
+        truncated: false,
+      }),
+    ).toThrow();
+    expect(() =>
+      refreshPodcastFeed(data, feed.id, {
+        title: '',
+        episodes: [{ guid: 'x', title: 'X' }],
+        truncated: false,
+      }),
+    ).toThrow();
+    expect(() =>
+      refreshPodcastFeed(data, feed.id, {
+        title: 'Show',
+        episodes: [
+          { guid: 'x', title: 'X' },
+          { guid: 'x', title: 'Y' },
+        ],
+        truncated: false,
+      }),
+    ).toThrow();
+    expect(JSON.stringify(data)).toBe(before);
+  });
+
+  it('keeps refreshed episode window bounded while retaining matching progress', () => {
+    const episodes = Array.from({ length: PODCAST_EPISODE_LIMIT }, (_, index) => ({
+      guid: 'g-' + index,
+      title: 'Episode ' + index,
+    }));
+    let data = addPodcastFeed(
+      { version: 1, feeds: [] },
+      'https://feeds.example.test/large.xml',
+      { title: 'Large', episodes, truncated: false },
+      100,
+    );
+    const feed = data.feeds[0]!;
+    data = recordPodcastResume(data, { feedId: feed.id, guid: 'g-199', positionSeconds: 50 }, 200);
+    const refreshed = refreshPodcastFeed(
+      data,
+      feed.id,
+      {
+        title: 'Large',
+        episodes: [
+          { guid: 'new', title: 'New latest' },
+          { guid: 'g-199', title: 'Episode 199' },
+        ],
+        truncated: true,
+      },
+      300,
+    );
+    const nextFeed = refreshed.feeds[0]!;
+    expect(nextFeed.episodes).toHaveLength(PODCAST_EPISODE_LIMIT);
+    expect(nextFeed.episodes[0]).toMatchObject({
+      guid: 'new',
+      positionSeconds: 0,
+      segments: [],
+      finished: false,
+    });
+    expect(nextFeed.episodes[1]).toMatchObject({
+      guid: 'g-199',
+      positionSeconds: 50,
+      updatedAt: 300,
+    });
+    expect(nextFeed.episodes.some((row) => row.guid === 'g-198')).toBe(false);
+  });
+
+  it('protects local listening history when a feed rolls over at the 200-episode cap', () => {
+    const url = 'https://feeds.example.test/show.xml';
+    const original = {
+      title: 'Show',
+      episodes: ['resume', 'segment', 'finished', 'unplayed'].map((guid) => ({
+        guid,
+        title: guid,
+      })),
+      truncated: false,
+    };
+    let data = addPodcastFeed({ version: 1, feeds: [] }, url, original, 1);
+    const feedId = data.feeds[0]!.id;
+    data = recordPodcastResume(data, { feedId, guid: 'resume', positionSeconds: 50 }, 2);
+    data = recordPodcastSegment(data, { feedId, guid: 'segment', start: 1, end: 9 }, 3);
+    data = finishPodcastEpisode(data, { feedId, guid: 'finished' }, 4);
+    const episode = (i: number) => ({ guid: 'new-' + i, title: 'New ' + i });
+    const rotated = {
+      title: 'Show',
+      episodes: Array.from({ length: PODCAST_EPISODE_LIMIT }, (_, i) => episode(i)),
+      truncated: false,
+    };
+    for (const next of [
+      refreshPodcastFeed(data, feedId, rotated, 5),
+      addPodcastFeed(data, url, rotated, 5),
+    ]) {
+      const rows = next.feeds[0]!.episodes;
+      expect(rows).toHaveLength(PODCAST_EPISODE_LIMIT);
+      expect(rows[0]!.guid).toBe('new-0');
+      expect(rows[196]!.guid).toBe('new-196');
+      expect(rows.slice(-3)).toEqual(data.feeds[0]!.episodes.slice(0, 3));
+      expect(rows.some((row) => row.guid === 'unplayed')).toBe(false);
+      expect(new Set(rows.map((row) => row.guid)).size).toBe(PODCAST_EPISODE_LIMIT);
+    }
+  });
+
+  it('never overwrites a full window of tracked episodes, even when a matching GUID moves last', () => {
+    const url = 'https://feeds.example.test/full.xml';
+    const episodes = Array.from({ length: PODCAST_EPISODE_LIMIT }, (_, i) => ({
+      guid: 'old-' + i,
+      title: 'Old ' + i,
+    }));
+    const initial = addPodcastFeed({ version: 1, feeds: [] }, url, { ...parsed(), episodes }, 1);
+    const feed = initial.feeds[0]!;
+    const state = {
+      ...initial,
+      feeds: [{ ...feed, episodes: feed.episodes.map((row) => ({ ...row, positionSeconds: 9 })) }],
+    };
+    const result = refreshPodcastFeed(
+      state,
+      feed.id,
+      {
+        ...parsed(),
+        episodes: [
+          { guid: 'new', title: 'New' },
+          { guid: 'old-199', title: 'Renamed' },
+        ],
+      },
+      2,
+    );
+    const rows = result.feeds[0]!.episodes;
+    expect(rows).toHaveLength(PODCAST_EPISODE_LIMIT);
+    expect(rows[0]).toMatchObject({ guid: 'old-199', title: 'Renamed', positionSeconds: 9 });
+    expect(rows.every((row) => row.positionSeconds === 9)).toBe(true);
   });
 
   it('bounds feeds, episodes, segments and deletes feeds locally', () => {

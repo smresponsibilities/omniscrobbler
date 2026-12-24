@@ -16,6 +16,7 @@ import {
   previewOpmlImport,
   recordPodcastResume,
   recordPodcastSegment,
+  refreshPodcastFeed,
   type OpmlPreview,
   type PodcastFeedState,
 } from '../../core/podcast-feeds';
@@ -104,6 +105,11 @@ async function allowHost() {
   }
 }
 
+function omittedFetched(kept: readonly { guid: string }[], fetched: readonly { guid: string }[]) {
+  const guids = new Set(kept.map((episode) => episode.guid));
+  return fetched.some((episode) => !guids.has(episode.guid));
+}
+
 async function add(event: SubmitEvent) {
   event.preventDefault();
   if (busy || !feedUrl.trim()) return;
@@ -114,11 +120,13 @@ async function add(event: SubmitEvent) {
     const canonical = podcastFeedUrl(feedUrl).href;
     let feedId = '';
     let guid = '';
+    let omitted = false;
     await changePodcastFeeds((state) => {
       const next = addPodcastFeed(state, canonical, parsed);
       const feed = next.feeds.find((row) => row.url === canonical);
       feedId = feed?.id ?? '';
       guid = feed?.episodes[0]?.guid ?? '';
+      omitted = omittedFetched(feed?.episodes ?? [], parsed.episodes);
       return next;
     });
     await refresh();
@@ -127,9 +135,10 @@ async function add(event: SubmitEvent) {
       selectedGuid = guid;
     }
     feedUrl = '';
-    note = parsed.truncated
-      ? 'Podcast feed saved. First 200 episodes kept.'
-      : 'Podcast feed saved.';
+    note =
+      omitted || parsed.truncated
+        ? 'Podcast feed saved. 200-episode window applied; existing progress kept.'
+        : 'Podcast feed saved.';
   } catch (error) {
     note = error instanceof Error ? error.message : 'Unable to add podcast feed.';
   } finally {
@@ -245,6 +254,32 @@ function clearOpml() {
   note = '';
 }
 
+async function refreshFeed(feedId: string) {
+  if (busy) return;
+  const feed = data.feeds.find((row) => row.id === feedId);
+  if (!feed) return;
+  busy = true;
+  note = '';
+  try {
+    const parsed = await fetchPodcastFeed(feed.url);
+    let omitted = false;
+    await changePodcastFeeds((state) => {
+      const next = refreshPodcastFeed(state, feedId, parsed);
+      const saved = next.feeds.find((row) => row.id === feedId);
+      omitted = omittedFetched(saved?.episodes ?? [], parsed.episodes);
+      return next;
+    });
+    await refresh();
+    note = omitted
+      ? 'Podcast feed refreshed. Saved progress kept; some new episodes did not fit.'
+      : 'Podcast feed refreshed.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to refresh podcast feed.';
+  } finally {
+    busy = false;
+  }
+}
+
 async function importOpml() {
   if (busy || !opmlPreview || !opmlPreview.urls.length) return;
   const urls = [...opmlPreview.urls];
@@ -277,7 +312,8 @@ async function importOpml() {
   <p class="muted">
     Add an RSS podcast feed URL. Episodes are identified by each item's GUID. Resume position and
     listened segments are self-reported; an episode stays unfinished until you mark it finished.
-    Feed data stays in bounded local storage and feeds are fetched only when you add them.
+    Feeds are fetched only when you add, import or refresh them. Each feed keeps up to 200 episodes;
+    saved progress takes priority over new, unplayed episodes.
   </p>
   <form class="stack" onsubmit={add}>
     <label class="field"
@@ -331,6 +367,8 @@ async function importOpml() {
     <div class="stack">
       <strong>{feed.title} · {feed.episodes.length} episodes</strong>
       <p class="muted">{feed.url}</p>
+      <button disabled={busy} onclick={() => void refreshFeed(feed.id)}>Refresh podcast feed</button
+      >
       <button class="danger" disabled={busy} onclick={() => remove(feed.id)}
         >Remove podcast feed</button
       >

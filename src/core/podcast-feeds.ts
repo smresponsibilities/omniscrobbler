@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from './net';
+import { fetchAndConsumeWithTimeout } from './net';
 import { get, update } from './storage';
 
 export const PODCAST_FEEDS_KEY = 'podcast-feeds:v1';
@@ -128,17 +128,31 @@ export async function fetchPodcastFeed(
   deps: PodcastFetchDeps = {},
 ): Promise<ParsedPodcastFeed> {
   const url = podcastFeedUrl(rawUrl);
-  const response = await fetchWithTimeout(deps.fetchImpl ?? fetch, url, {
-    headers: { Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1' },
-  });
-  if (!response.ok) throw new Error('Podcast feed request failed.');
-  const length = Number(response.headers.get('Content-Length'));
-  if (Number.isFinite(length) && length > PODCAST_FEED_BYTES)
-    throw new Error('Podcast feed is too large.');
-  const xml = await response.text();
-  if (new TextEncoder().encode(xml).length > PODCAST_FEED_BYTES)
-    throw new Error('Podcast feed is too large.');
-  return parsePodcastFeed(xml);
+  try {
+    return await fetchAndConsumeWithTimeout(
+      deps.fetchImpl ?? fetch,
+      url,
+      {
+        headers: { Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1' },
+      },
+      15_000,
+      async (response) => {
+        if (!response.ok) throw new Error('Podcast feed request failed.');
+        const length = Number(response.headers.get('Content-Length'));
+        if (Number.isFinite(length) && length > PODCAST_FEED_BYTES)
+          throw new Error('Podcast feed is too large.');
+        const xml = await response.text();
+        return parsePodcastFeed(xml);
+      },
+    );
+  } catch (error) {
+    // This request has no caller cancellation; only its deadline can abort it.
+    // Present a feed-specific message rather than a transport or browser error.
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new Error('Podcast feed timed out. Try again.', { cause: error });
+    }
+    throw error;
+  }
 }
 
 export interface OpmlPreview {
@@ -321,7 +335,23 @@ export function addPodcastFeed(
   if (!existing && state.feeds.length >= PODCAST_FEED_LIMIT)
     throw new Error('At most 25 podcast feeds.');
   const previous = new Map((existing?.episodes ?? []).map((episode) => [episode.guid, episode]));
-  const episodes: PodcastEpisode[] = seeds.map((seed) => {
+  // A rotating RSS window must not silently evict local listening history.
+  // Reserve slots for every tracked GUID, even when it is absent from the feed.
+  const tracked = new Set(
+    [...previous.values()]
+      .filter(
+        (episode) => episode.positionSeconds > 0 || episode.segments.length > 0 || episode.finished,
+      )
+      .map((episode) => episode.guid),
+  );
+  let free = PODCAST_EPISODE_LIMIT - tracked.size;
+  const selected = seeds.filter((seed) => {
+    if (tracked.has(seed.guid)) return true;
+    if (!free) return false;
+    free--;
+    return true;
+  });
+  const episodes: PodcastEpisode[] = selected.map((seed) => {
     const prior = previous.get(seed.guid);
     return prior
       ? { ...prior, title: seed.title, updatedAt: now }
@@ -334,6 +364,9 @@ export function addPodcastFeed(
           updatedAt: now,
         };
   });
+  for (const episode of previous.values()) {
+    if (tracked.has(episode.guid) && !seen.has(episode.guid)) episodes.push(episode);
+  }
   const feed: PodcastFeed = {
     id: existing?.id ?? crypto.randomUUID(),
     url,
@@ -348,6 +381,29 @@ export function addPodcastFeed(
       : [...state.feeds, feed],
   };
   return podcastFeedState(next);
+}
+
+export function refreshPodcastFeed(
+  data: PodcastFeedState,
+  feedId: string,
+  parsed: ParsedPodcastFeed,
+  now = Date.now(),
+): PodcastFeedState {
+  const state = podcastFeedState(data);
+  const current = state.feeds.find((feed) => feed.id === feedId);
+  if (!current) throw new Error('Podcast feed not found.');
+  const refreshed = addPodcastFeed(state, current.url, parsed, now);
+  const feed = refreshed.feeds.find((row) => row.id === feedId)!;
+  const seen = new Set(feed.episodes.map((episode) => episode.guid));
+  const room = Math.max(0, PODCAST_EPISODE_LIMIT - feed.episodes.length);
+  const episodes = [
+    ...feed.episodes,
+    ...current.episodes.filter((episode) => !seen.has(episode.guid)).slice(0, room),
+  ];
+  return podcastFeedState({
+    version: 1,
+    feeds: refreshed.feeds.map((row) => (row.id === feedId ? { ...row, episodes } : row)),
+  });
 }
 
 function updateEpisode(
