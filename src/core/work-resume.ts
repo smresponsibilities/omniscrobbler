@@ -1,6 +1,7 @@
 import type { ScrobbleEvent } from '../types';
 import type { LibraryWorkLink } from './journal';
 import { libraryKey } from './library';
+import { canonicalLibraryLink } from './work-identity';
 import { resumeSource } from '../ui/format';
 
 export interface WorkResumeSource {
@@ -62,11 +63,11 @@ export function collectResumeSource(
 ): void {
   if (event.lastError === 'Cancelled by user') return;
   const key = libraryKey(event);
-  const link = links.get(key);
+  const link = links.get(key) ?? canonicalLibraryLink([...links.values()], key);
   if (!link || link.kind !== event.state.kind) return;
-  const prior = sources.get(key);
+  const prior = sources.get(link.key);
   if (prior && prior.event.createdAt >= event.createdAt) return;
   const url = safeResumeUrl(event);
   if (!url) return;
-  sources.set(key, { key, editionId: link.editionId, event, url });
+  sources.set(link.key, { key: link.key, editionId: link.editionId, event, url });
 }

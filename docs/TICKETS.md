@@ -1805,3 +1805,17 @@ permanent CI, independent verification, and an authorized merge.
   because job-level `if` cannot read the matrix context. Certification script tests, UI control
   gate, `pnpm lint`, `pnpm check`, `pnpm build`, `pnpm build:firefox` and `pnpm test` (177 files,
   2,675 tests) passed locally.
+
+### R1-E — Canonical Library work identity across changing provider-ID sets
+
+- [x] **Contract:** A manually linked Library identity resolves provider-ID keys that differ only
+  by an added or removed provider ID to the same work and edition. Exact keys win. Conflicting
+  IDs, unrelated media kinds, disjoint ID sets and matches to multiple works stay unresolved.
+  Source keys are not treated as provider identities. Nothing is sent to a destination.
+- **Acceptance:** Parsing rejects malformed, duplicate and unknown-provider keys. A subset or
+  superset key resolves to the linked work, while a conflicting or disjoint key returns no link.
+  Ambiguous links across two works return no link, and same-work matches resolve consistently.
+  Work resume uses the canonical link for retained history rows.
+- **Verification note (2026-12-24):** Focused tests passed in `src/core/work-identity.test.ts`
+  and `src/core/work-resume.test.ts`. Full local suite passed (182 files, 2,694 tests), with
+  `pnpm lint`, `pnpm check`, both builds and the UI control gate clean.
