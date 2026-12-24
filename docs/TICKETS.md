@@ -1726,6 +1726,16 @@ permanent CI, independent verification, and an authorized merge.
 - **Acceptance:** Remove then restore returns the exact prior personal entries. Unknown keys return
   no removed entry and leave storage unchanged. Conflicting or invalid restores fail.
 
+### R1-E — Undo Library personal detail edit
+
+- [x] **Contract:** Saving personal Library details returns the prior entry and its position when
+  an entry existed, or no prior entry when it is new. Undo restores the prior entry at that
+  position or removes the new entry. Undo rejects a missing edited entry and invalid saves. Nothing
+  is sent to a destination.
+- **Acceptance:** Edit then undo returns the exact prior personal entries. New entries have no
+  prior row, so undo removes them. Repeated undo of a new entry leaves storage unchanged. Undo of a
+  missing edited entry fails.
+
 ### R1-E — Library wishlist status
 
 - [x] **Contract:** Work status supports planned, wishlist, active and finished. Export and

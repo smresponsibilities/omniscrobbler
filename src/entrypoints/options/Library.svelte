@@ -15,9 +15,11 @@ import {
   parseLibraryTags,
   removePersonalEntryReversible,
   restorePersonalEntry,
-  savePersonalEntry,
+  savePersonalEntryReversible,
+  undoPersonalEntrySave,
   type LibraryTitle,
   type PersonalEntry,
+  type PersonalEntrySaveChange,
   type RemovedPersonalEntry,
 } from '../../core/library';
 import {
@@ -47,6 +49,7 @@ const tags = $derived(
 let page = $state(0);
 let selected = $state<PersonalEntry | null>(null);
 let lastRemovedPersonal = $state<RemovedPersonalEntry | null>(null);
+let lastSavedPersonal = $state<PersonalEntrySaveChange | null>(null);
 let occurrences = $state<ScrobbleEvent[]>([]);
 let detailLoading = $state(false);
 let schedule = $state<AiringEpisode | null>(null);
@@ -137,6 +140,7 @@ async function refresh() {
 
 function openTitle(key: string, title: string, saved?: PersonalEntry) {
   selected = saved ? { ...saved } : { key, title, favourite: false, note: '', reminder: '' };
+  lastSavedPersonal = null;
   tagDraft = saved?.tags?.join(', ') ?? '';
   scheduleVersion++;
   scheduleBusy = false;
@@ -190,6 +194,7 @@ function closeTitle() {
   scheduleVersion++;
   detailGeneration++;
   selected = null;
+  lastSavedPersonal = null;
   detailLoading = false;
   notice = '';
 }
@@ -200,11 +205,37 @@ async function save() {
   error = '';
   notice = '';
   try {
-    await savePersonalEntry({ ...selected, tags: parseLibraryTags(tagDraft) });
+    lastSavedPersonal = await savePersonalEntryReversible({
+      ...selected,
+      tags: parseLibraryTags(tagDraft),
+    });
     personal = await loadPersonalEntries();
     notice = 'Saved on this device.';
   } catch {
     error = 'Could not save. Check the rating, date, tags and storage limit.';
+  } finally {
+    saving = false;
+  }
+}
+
+async function undoPersonalSave() {
+  const change = lastSavedPersonal;
+  if (!change || saving) return;
+  saving = true;
+  error = '';
+  try {
+    await undoPersonalEntrySave(change);
+    lastSavedPersonal = null;
+    personal = await loadPersonalEntries();
+    if (change.previous) {
+      selected = { ...change.previous.entry };
+      tagDraft = change.previous.entry.tags?.join(', ') ?? '';
+      notice = 'Personal details restored.';
+    } else {
+      notice = 'Personal details change undone.';
+    }
+  } catch (e) {
+    error = e instanceof Error ? e.message : 'Unable to restore personal details.';
   } finally {
     saving = false;
   }
@@ -216,6 +247,7 @@ async function remove() {
   try {
     const removed = await removePersonalEntryReversible(selected.key);
     lastRemovedPersonal = removed ?? null;
+    lastSavedPersonal = null;
     personal = await loadPersonalEntries();
     tagFilter = '';
     closeTitle();
@@ -256,6 +288,7 @@ async function clear() {
     await clearPersonalEntries();
     personal = [];
     lastRemovedPersonal = null;
+    lastSavedPersonal = null;
     tagFilter = '';
     closeTitle();
   } catch {
@@ -339,6 +372,11 @@ onMount(() => {
       <button class="ghost" disabled={saving} onclick={remove}>Delete personal details</button>
     </div>
     {#if notice}<p role="status">{notice}</p>{/if}
+    {#if lastSavedPersonal}
+      <button class="ghost" disabled={saving} onclick={() => void undoPersonalSave()}
+        >Undo personal detail change</button
+      >
+    {/if}
     {#if typeof animeId === 'number' && titles.find((item) => item.key === selected?.key)?.latest.state.kind === 'anime'}
       <h3>Next episode</h3>
       <p class="muted">
