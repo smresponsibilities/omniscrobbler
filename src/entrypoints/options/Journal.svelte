@@ -13,7 +13,9 @@ import JournalRestore from './JournalRestore.svelte';
 import TrackerImport from './TrackerImport.svelte';
 import {
   addWork,
-  editWork,
+  editWorkReversible,
+  undoWorkEdit,
+  type WorkDetails,
   addOccurrence,
   previewBulkOccurrences,
   addOccurrencesBulkReversible,
@@ -67,6 +69,7 @@ let lastRemovedWork = $state<RemovedWork | null>(null);
 let lastRemovedEdge = $state<RemovedEdge | null>(null);
 let lastRemovedEdition = $state<RemovedEdition | null>(null);
 let lastBulkAdded = $state<string[]>([]);
+let lastWorkEdit = $state<{ id: string; previous: WorkDetails } | null>(null);
 let editionLabel = $state('');
 let editionIsbn = $state('');
 let editionFormat = $state<WorkEdition['format']>('print');
@@ -138,13 +141,19 @@ async function run(edit: (value: Journal) => Journal, message: string) {
     busy = false;
   }
 }
-function create(event: SubmitEvent) {
+async function create(event: SubmitEvent) {
   event.preventDefault();
   if (busy) return;
   if (editing) {
     const id = editing;
     const fields = { title, creator, edition, note };
-    void run((value) => editWork(value, id, fields), 'Work metadata updated.');
+    let previous: WorkDetails | undefined;
+    await run((value) => {
+      const result = editWorkReversible(value, id, fields);
+      previous = result.previous;
+      return result.data;
+    }, 'Work metadata updated.');
+    if (previous) lastWorkEdit = { id, previous };
     editing = '';
     title = '';
     creator = '';
@@ -156,6 +165,12 @@ function create(event: SubmitEvent) {
     (value) => addWork(value, { title, category, creator, edition, status, note }),
     'Work saved locally.',
   );
+}
+async function undoEdit() {
+  const edit = lastWorkEdit;
+  if (!edit) return;
+  await run((value) => undoWorkEdit(value, edit.id, edit.previous), 'Work metadata restored.');
+  lastWorkEdit = null;
 }
 function addSession(event: SubmitEvent) {
   event.preventDefault();
@@ -396,6 +411,10 @@ function download(format: 'json' | 'jsonl') {
   </form>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
+  {#if lastWorkEdit}
+    <button class="ghost" disabled={busy} onclick={() => void undoEdit()}>Undo metadata edit</button
+    >
+  {/if}
 </section>
 
 {#if data.works.length}

@@ -924,3 +924,25 @@ export function editWork(
     ),
   };
 }
+
+export type WorkDetails = Pick<Work, 'title' | 'creator' | 'edition' | 'note'>;
+
+export function editWorkReversible(
+  data: Journal,
+  id: string,
+  fields: WorkDetails,
+): { data: Journal; previous?: WorkDetails } {
+  const work = data.works.find((row) => row.id === id);
+  if (!work) throw new Error('Work no longer exists.');
+  const previous = {
+    title: work.title,
+    creator: work.creator,
+    edition: work.edition,
+    note: work.note,
+  };
+  return { data: editWork(data, id, fields), previous };
+}
+
+export function undoWorkEdit(data: Journal, id: string, previous: WorkDetails): Journal {
+  return editWork(data, id, previous);
+}
