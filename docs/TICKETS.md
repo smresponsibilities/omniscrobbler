@@ -1791,3 +1791,16 @@ permanent CI, independent verification, and an authorized merge.
   `mal-import-preview-rollback`. Local visual comparison against `7a5111a` passed all 34 screens
   with the Journal pixel ratio at most 0.00074. `pnpm lint`, `pnpm check`, `pnpm test` (177 files,
   2,675 tests) and both builds passed. Exact-head GitHub CI is reported separately.
+
+### R1-CI-2 — Hosted acceptance macOS PR queue fix
+
+- [x] **Contract:** Hosted extension acceptance does not fail pull requests when the macOS runner
+  is unavailable. The macOS job still runs on master pushes and manual dispatch, where master
+  certification requires it. Ubuntu, Windows and Firefox UI jobs still run on pull requests.
+- **Acceptance:** Pull request hosted acceptance skips the macOS job and passes on the remaining
+  jobs. Master push hosted acceptance still includes the macOS job and its native steps.
+- **Verification note (2026-12-24):** Pull request run `51660643661` passed Ubuntu Chromium,
+  Windows Chromium and Firefox UI. Its macOS job was cancelled after 15 minutes without starting
+  any step. The workflow now skips macOS on pull requests only. Certification script tests, UI
+  control gate, `pnpm lint`, `pnpm check`, `pnpm build`, `pnpm build:firefox` and `pnpm test`
+  (177 files, 2,675 tests) passed locally.
