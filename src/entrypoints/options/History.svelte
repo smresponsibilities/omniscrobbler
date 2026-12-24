@@ -53,6 +53,7 @@ let statusFilter = $state<HistoryStatus | ''>('');
 let page = $state(0);
 let confirmingClear = $state(false);
 let actionError = $state<string | null>(null);
+let loadError = $state<string | null>(null);
 let refreshVersion = 0;
 let disposed = false;
 
@@ -158,6 +159,7 @@ async function refresh() {
         ledger.historyPage(200),
       ]);
       if (disposed || version !== refreshVersion) return;
+      loadError = null;
       all = rows.slice(0, PAGE_SIZE);
       unfinished = continueItems(recent);
       total = count;
@@ -171,11 +173,12 @@ async function refresh() {
     }
     const rows = (await get('history')) ?? [];
     if (disposed || version !== refreshVersion) return;
+    loadError = null;
     all = rows;
     unfinished = continueItems(rows);
     page = Math.min(page, pageCount - 1);
   } catch {
-    if (!disposed && version === refreshVersion) actionError ??= 'Unable to load history.';
+    if (!disposed && version === refreshVersion) loadError = 'Unable to load history.';
   }
 }
 
@@ -294,8 +297,8 @@ onMount(() => {
     </span>
   </div>
 
-  {#if actionError}
-    <p class="alert" role="alert">{actionError}</p>
+  {#if actionError || loadError}
+    <p class="alert" role="alert">{actionError ?? loadError}</p>
   {/if}
   <p class="alert">
     Deleting stops queued delivery, but cannot undo a request already sent or in progress. Edits to
