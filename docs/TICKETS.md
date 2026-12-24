@@ -1718,6 +1718,14 @@ permanent CI, independent verification, and an authorized merge.
 - **Acceptance:** Vimeo and Twitch URLs with extra secrets reduce to the canonical URL with `t`.
   Non-video paths and bad timestamps return no URL.
 
+### R1-E — Undo Library personal detail removal
+
+- [x] **Contract:** Removing personal Library details returns the removed entry and its position.
+  Restore reinserts it at that position and rejects duplicate keys, invalid entries or storage
+  limits. Unknown keys remove nothing. Nothing is sent to a destination.
+- **Acceptance:** Remove then restore returns the exact prior personal entries. Unknown keys return
+  no removed entry and leave storage unchanged. Conflicting or invalid restores fail.
+
 ### R1-E — Library wishlist status
 
 - [x] **Contract:** Work status supports planned, wishlist, active and finished. Export and

@@ -13,6 +13,11 @@ export interface PersonalEntry {
   tags?: string[];
 }
 
+export interface RemovedPersonalEntry {
+  entry: PersonalEntry;
+  index: number;
+}
+
 export interface LibraryTitle {
   key: string;
   latest: ScrobbleEvent;
@@ -130,6 +135,15 @@ export async function loadPersonalEntries(): Promise<PersonalEntry[]> {
   return personalEntries(await get(LIBRARY_KEY));
 }
 
+function assertPersonalLimit(entries: PersonalEntry[]): void {
+  if (
+    entries.length > 1000 ||
+    new TextEncoder().encode(JSON.stringify(entries)).length > 1024 * 1024
+  ) {
+    throw new Error('Personal library storage limit reached.');
+  }
+}
+
 export async function savePersonalEntry(entry: PersonalEntry): Promise<void> {
   if (!validatePersonalEntry(entry)) throw new Error('Invalid personal library entry.');
   await update(LIBRARY_KEY, (raw) => {
@@ -143,18 +157,41 @@ export async function savePersonalEntry(entry: PersonalEntry): Promise<void> {
     ) {
       entries.push(entry);
     }
-    if (
-      entries.length > 1000 ||
-      new TextEncoder().encode(JSON.stringify(entries)).length > 1024 * 1024
-    ) {
-      throw new Error('Personal library storage limit reached.');
-    }
+    assertPersonalLimit(entries);
     return entries;
   });
 }
 
 export async function removePersonalEntry(key: string): Promise<void> {
   await update(LIBRARY_KEY, (raw) => personalEntries(raw).filter((item) => item.key !== key));
+}
+
+export async function removePersonalEntryReversible(
+  key: string,
+): Promise<RemovedPersonalEntry | undefined> {
+  let removed: RemovedPersonalEntry | undefined;
+  await update(LIBRARY_KEY, (raw) => {
+    const entries = personalEntries(raw);
+    const index = entries.findIndex((item) => item.key === key);
+    if (index < 0) return raw;
+    removed = { entry: entries[index]!, index };
+    return entries.filter((item) => item.key !== key);
+  });
+  return removed;
+}
+
+export async function restorePersonalEntry(removed: RemovedPersonalEntry): Promise<void> {
+  if (!removed || !validatePersonalEntry(removed.entry))
+    throw new Error('Invalid personal library entry.');
+  await update(LIBRARY_KEY, (raw) => {
+    const entries = personalEntries(raw);
+    if (entries.some((item) => item.key === removed.entry.key))
+      throw new Error('Personal library entry already exists.');
+    const next = [...entries];
+    next.splice(Math.min(Math.max(removed.index, 0), next.length), 0, removed.entry);
+    assertPersonalLimit(next);
+    return next;
+  });
 }
 
 export async function clearPersonalEntries(): Promise<void> {

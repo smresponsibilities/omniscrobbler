@@ -13,10 +13,12 @@ import {
   libraryKey,
   loadPersonalEntries,
   parseLibraryTags,
-  removePersonalEntry,
+  removePersonalEntryReversible,
+  restorePersonalEntry,
   savePersonalEntry,
   type LibraryTitle,
   type PersonalEntry,
+  type RemovedPersonalEntry,
 } from '../../core/library';
 import {
   eventDisplayTitle,
@@ -44,6 +46,7 @@ const tags = $derived(
 );
 let page = $state(0);
 let selected = $state<PersonalEntry | null>(null);
+let lastRemovedPersonal = $state<RemovedPersonalEntry | null>(null);
 let occurrences = $state<ScrobbleEvent[]>([]);
 let detailLoading = $state(false);
 let schedule = $state<AiringEpisode | null>(null);
@@ -211,12 +214,31 @@ async function remove() {
   if (!selected || !window.confirm('Delete the private details for this title?')) return;
   saving = true;
   try {
-    await removePersonalEntry(selected.key);
+    const removed = await removePersonalEntryReversible(selected.key);
+    lastRemovedPersonal = removed ?? null;
     personal = await loadPersonalEntries();
     tagFilter = '';
     closeTitle();
+    if (removed) notice = 'Personal details deleted. Undo is available.';
   } catch {
     error = 'Unable to delete personal details.';
+  } finally {
+    saving = false;
+  }
+}
+
+async function undoRemove() {
+  const removed = lastRemovedPersonal;
+  if (!removed || saving) return;
+  saving = true;
+  error = '';
+  try {
+    await restorePersonalEntry(removed);
+    lastRemovedPersonal = null;
+    personal = await loadPersonalEntries();
+    notice = 'Personal details restored.';
+  } catch (e) {
+    error = e instanceof Error ? e.message : 'Unable to restore personal details.';
   } finally {
     saving = false;
   }
@@ -233,6 +255,7 @@ async function clear() {
   try {
     await clearPersonalEntries();
     personal = [];
+    lastRemovedPersonal = null;
     tagFilter = '';
     closeTitle();
   } catch {
@@ -365,6 +388,15 @@ onMount(() => {
     {#if detailMore}<button disabled={detailLoading} onclick={loadOccurrences}>Load more</button
       >{/if}
   {:else}
+    {#if lastRemovedPersonal}
+      <div class="actions">
+        <span>Personal details deleted.</span>
+        <button class="ghost" disabled={saving} onclick={() => void undoRemove()}
+          >Undo delete</button
+        >
+      </div>
+    {/if}
+    {#if notice}<p role="status">{notice}</p>{/if}
     <div class="actions">
       <input
         type="search"
