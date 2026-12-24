@@ -323,7 +323,7 @@ export function saveEdition(
   return next;
 }
 
-export function removeEdition(data: Journal, id: string): Journal {
+function assertEditionUnreferenced(data: Journal, id: string): void {
   if (
     data.occurrences.some((row) => row.editionId === id) ||
     data.libraryLinks?.some((link) => link.editionId === id) ||
@@ -333,7 +333,44 @@ export function removeEdition(data: Journal, id: string): Journal {
     throw new Error(
       'Unlink associated Library identities and remove associated sessions, bookmarks and listened chapters before deleting this edition.',
     );
+}
+
+export function removeEdition(data: Journal, id: string): Journal {
+  assertEditionUnreferenced(data, id);
   return { ...data, editions: (data.editions ?? []).filter((row) => row.id !== id) };
+}
+
+export interface RemovedEdition {
+  edition: WorkEdition;
+  index: number;
+}
+
+export function removeEditionReversible(
+  data: Journal,
+  id: string,
+): { data: Journal; removed?: RemovedEdition } {
+  const index = (data.editions ?? []).findIndex((row) => row.id === id);
+  if (index < 0) return { data };
+  assertEditionUnreferenced(data, id);
+  const edition = data.editions![index]!;
+  return {
+    data: { ...data, editions: (data.editions ?? []).filter((row) => row.id !== id) },
+    removed: { edition, index },
+  };
+}
+
+export function restoreEdition(data: Journal, removed: RemovedEdition): Journal {
+  const { edition, index } = removed;
+  if ((data.editions ?? []).some((row) => row.id === edition.id))
+    throw new Error('Edition already exists.');
+  if (!data.works.some((work) => work.id === edition.workId && work.category === 'book'))
+    throw new Error('Edition work no longer exists.');
+  const next = {
+    ...data,
+    editions: reinsertRows(data.editions ?? [], [{ row: edition, index }]),
+  };
+  validateEditions(next);
+  return next;
 }
 
 export function compatibleWork(kind: MediaKind, category: Category): boolean {

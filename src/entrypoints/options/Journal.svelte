@@ -26,7 +26,9 @@ import {
   restoreEdge,
   type RemovedEdge,
   saveEdition,
-  removeEdition,
+  removeEditionReversible,
+  restoreEdition,
+  type RemovedEdition,
   EDITION_FORMATS,
   type WorkEdition,
   linkWorks,
@@ -61,6 +63,7 @@ let bulkPreview = $state<ReturnType<typeof previewBulkOccurrences> | null>(null)
 let lastRemoved = $state<RemovedOccurrence | null>(null);
 let lastRemovedWork = $state<RemovedWork | null>(null);
 let lastRemovedEdge = $state<RemovedEdge | null>(null);
+let lastRemovedEdition = $state<RemovedEdition | null>(null);
 let editionLabel = $state('');
 let editionIsbn = $state('');
 let editionFormat = $state<WorkEdition['format']>('print');
@@ -236,6 +239,20 @@ async function undoUnlinkRelationship() {
   const removed = lastRemovedEdge;
   await run((value) => restoreEdge(value, removed), 'Relationship restored.');
   lastRemovedEdge = null;
+}
+
+function removeEditionAction(id: string) {
+  void run((value) => {
+    const result = removeEditionReversible(value, id);
+    lastRemovedEdition = result.removed ?? null;
+    return result.data;
+  }, 'Edition removed. Undo is available.');
+}
+async function undoRemoveEdition() {
+  if (!lastRemovedEdition) return;
+  const removed = lastRemovedEdition;
+  await run((value) => restoreEdition(value, removed), 'Edition restored.');
+  lastRemovedEdition = null;
 }
 
 async function searchCatalog() {
@@ -463,11 +480,18 @@ function download(format: 'json' | 'jsonl') {
           <div class="split">
             <button disabled={busy} onclick={() => editEdition(item)}>Edit edition</button><button
               disabled={busy || data.occurrences.some((row) => row.editionId === item.id)}
-              onclick={() => run((value) => removeEdition(value, item.id), 'Edition removed.')}
-              >Remove edition</button
+              onclick={() => removeEditionAction(item.id)}>Remove edition</button
             >
           </div>
         {/each}
+        {#if lastRemovedEdition}
+          <div class="split">
+            <span>Edition removed.</span>
+            <button class="ghost" disabled={busy} onclick={() => void undoRemoveEdition()}
+              >Undo</button
+            >
+          </div>
+        {/if}
       {/if}
       {#key selected}
         <WorkResume workId={selected} />
