@@ -3,6 +3,7 @@ import type { ScrobbleEvent } from '../types';
 import {
   applyUnitRule,
   freezeDestinationUnits,
+  previewDestinationUnits,
   projectDestinationUnit,
   validUnitRule,
   type UnitRule,
@@ -93,6 +94,22 @@ describe('destination-specific frozen episode mapping', () => {
     expect(projectDestinationUnit(frozen, 'webhook').destinationUnits).toBeUndefined();
     expect(frozen.state.episode).toBe(42);
     expect(applyUnitRule(resolved, [trakt])).toBe(resolved);
+  });
+  it('previews valid mappings and conflicts before queueing', () => {
+    const preview = previewDestinationUnits(resolved, [trakt, simkl]);
+    expect(preview.conflicts).toEqual([]);
+    expect(preview.units).toEqual(freezeDestinationUnits(resolved, [trakt, simkl]));
+    const bad = previewDestinationUnits(resolved, [
+      { ...simkl, providerId: '999' },
+      { ...trakt, targetFirst: 2 },
+    ]);
+    expect(bad.units?.simkl).toBeUndefined();
+    expect(bad.conflicts.map((item) => item.destination)).toEqual(['simkl']);
+    const mismatch = previewDestinationUnits({ ...resolved, destinationIds: ['simkl'] }, [
+      { ...simkl, providerId: '999' },
+    ]);
+    expect(mismatch.units).toBeUndefined();
+    expect(mismatch.conflicts).toHaveLength(1);
   });
   it('rejects a conflicting identity or overlapping destination rules', () => {
     expect(() => freezeDestinationUnits(resolved, [{ ...trakt, providerId: '999' }])).toThrow();

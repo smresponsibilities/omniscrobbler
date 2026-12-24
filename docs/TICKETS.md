@@ -1590,6 +1590,14 @@ permanent CI, independent verification, and an authorized merge.
   rejects duplicate IDs, duplicate edges and orphaned work references. Edition removal still
   refuses referenced editions, and restore validates conflicts and the work reference.
 
+### R1-A — Destination episode mapping conflict preview
+
+- [x] **Contract:** Preview destination episode mappings without writing or throwing. Report one
+  conflict per destination when rules overlap or the rule provider ID differs from the resolved
+  identity. Freezing still fails closed on any conflict.
+- **Acceptance:** A clean preview equals the frozen units. Conflicting previews return no units
+  and list each affected destination once.
+
 ### R1-C — Source-specific Vimeo and Twitch resume links
 
 - [x] **Contract:** Safe resume URLs keep only the Vimeo video ID or Twitch VOD ID and a valid

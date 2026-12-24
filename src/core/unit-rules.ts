@@ -145,27 +145,39 @@ export function applyUnitRule(event: ScrobbleEvent, rules: readonly UnitRule[]):
   };
 }
 
-/** Freeze on ordinary enqueue, not at delivery time. Explicit corrections take precedence. */
-export function freezeDestinationUnits(
+export interface DestinationUnitConflict {
+  destination: UnitDestination;
+  reason: string;
+}
+
+export interface DestinationUnitPreview {
+  units: ScrobbleEvent['destinationUnits'];
+  conflicts: DestinationUnitConflict[];
+}
+
+/** Preview mappings without throwing so conflicts can be reviewed before queueing. */
+export function previewDestinationUnits(
   event: ScrobbleEvent,
   rules: readonly UnitRule[],
-): ScrobbleEvent['destinationUnits'] {
+): DestinationUnitPreview {
+  const conflicts: DestinationUnitConflict[] = [];
+  const units: NonNullable<ScrobbleEvent['destinationUnits']> = {};
+  const source = event.state;
   if (
     event.startedOnly ||
     event.corrected ||
     event.capturedUnit ||
     !event.resolved ||
-    event.resolved.kind !== event.state.kind
+    event.resolved.kind !== source.kind ||
+    source.episode === undefined ||
+    !Number.isSafeInteger(source.episode)
   )
-    return undefined;
-  const units: NonNullable<ScrobbleEvent['destinationUnits']> = {};
-  const source = event.state;
-  if (source.episode === undefined || !Number.isSafeInteger(source.episode)) return undefined;
+    return { units: undefined, conflicts };
   let host: string;
   try {
     host = new URL(source.url).hostname;
   } catch {
-    return undefined;
+    return { units: undefined, conflicts };
   }
   const episode = source.episode;
   for (const destination of UNIT_DESTINATIONS) {
@@ -183,14 +195,17 @@ export function freezeDestinationUnits(
         episode <= rule.last,
     );
     if (!matching.length) continue;
+    if (matching.length !== 1) {
+      conflicts.push({ destination, reason: 'Overlapping destination episode rules.' });
+      continue;
+    }
     const rule = matching[0]!;
-    if (
-      matching.length !== 1 ||
-      String(event.resolved.ids[destination] ?? '') !== rule.providerId
-    ) {
-      throw new Error(
-        'Destination episode mapping conflicts with resolved identity; review the rule before queueing.',
-      );
+    if (String(event.resolved.ids[destination] ?? '') !== rule.providerId) {
+      conflicts.push({
+        destination,
+        reason: 'Mapping provider identity does not match the resolved identity.',
+      });
+      continue;
     }
     units[destination] = {
       episode: rule.targetFirst + episode - rule.first,
@@ -198,7 +213,20 @@ export function freezeDestinationUnits(
       providerId: rule.providerId!,
     };
   }
-  return Object.keys(units).length ? units : undefined;
+  return { units: Object.keys(units).length ? units : undefined, conflicts };
+}
+
+/** Freeze on ordinary enqueue, not at delivery time. Explicit corrections take precedence. */
+export function freezeDestinationUnits(
+  event: ScrobbleEvent,
+  rules: readonly UnitRule[],
+): ScrobbleEvent['destinationUnits'] {
+  const preview = previewDestinationUnits(event, rules);
+  if (preview.conflicts.length)
+    throw new Error(
+      'Destination episode mapping conflicts with resolved identity; review the rule before queueing.',
+    );
+  return preview.units;
 }
 
 /** Validated, bounded local projection. Unknown data cannot become a provider mutation. */
