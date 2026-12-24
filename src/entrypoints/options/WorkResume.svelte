@@ -18,9 +18,11 @@ import {
   type RemovedListenedChapter,
 } from '../../core/journal';
 import {
-  markAudiobookChapterListened,
+  markAudiobookChapterListenedReversible,
   recordObservedAudiobookChapter,
   saveAudiobookBookmark,
+  undoAudiobookListened,
+  type ListenedChapterChange,
 } from '../../core/audiobook-progress';
 import { onLocalChange } from '../../core/storage';
 import { collectResumeSource, type WorkResumeSource } from '../../core/work-resume';
@@ -46,6 +48,8 @@ let sourceNote = $state('');
 let lastRemovedBookmark = $state<RemovedReadingBookmark | null>(null);
 let lastRemovedListened = $state<RemovedListenedChapter | null>(null);
 let lastEditedBookmark = $state<RemovedReadingBookmark | null>(null);
+let lastListenedChange = $state<ListenedChapterChange | null>(null);
+let listenedChanged = $state(false);
 let disposed = false;
 let version = 0;
 const editions = $derived((data.editions ?? []).filter((row) => row.workId === workId));
@@ -239,13 +243,16 @@ async function markListened() {
   busy = true;
   note = '';
   try {
-    await changeJournal((value) =>
-      markAudiobookChapterListened(value, {
+    await changeJournal((value) => {
+      const result = markAudiobookChapterListenedReversible(value, {
         workId,
         editionId: audioEditionId,
         chapter,
-      }),
-    );
+      });
+      lastListenedChange = result.change ?? null;
+      listenedChanged = Boolean(result.change);
+      return result.data;
+    });
     await refresh();
     note = 'Chapter marked listened.';
   } catch (error) {
@@ -289,6 +296,24 @@ async function recordObserved(event: SubmitEvent) {
     else note = 'Observed listening did not cover the chapter.';
   } catch (error) {
     note = error instanceof Error ? error.message : 'Unable to record observed chapter.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function undoListened() {
+  if (!listenedChanged || busy) return;
+  const change = lastListenedChange;
+  busy = true;
+  note = '';
+  try {
+    await changeJournal((value) => undoAudiobookListened(value, change ?? undefined));
+    lastListenedChange = null;
+    listenedChanged = false;
+    await refresh();
+    note = 'Listened chapter restored.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to restore listened chapter.';
   } finally {
     busy = false;
   }
@@ -499,6 +524,14 @@ async function undoRemoveListened() {
         >
         <button class="primary" type="submit" disabled={busy}>Record observed chapter</button>
       </form>
+      {#if listenedChanged}
+        <div class="split">
+          <span>Listened chapter changed.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoListened()}
+            >Undo listened change</button
+          >
+        </div>
+      {/if}
       {#each listened as row (row.id)}
         <div class="split">
           <span

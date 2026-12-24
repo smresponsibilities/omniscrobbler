@@ -7,6 +7,7 @@ import {
   saveReadingBookmark,
   type Journal,
   type ListenedChapter,
+  type RemovedListenedChapter,
 } from './journal';
 import type { Backend, ResolvedMedia } from '../types';
 
@@ -184,6 +185,62 @@ export function markAudiobookChapterListened(
   };
   journal(next);
   return next;
+}
+
+export interface ListenedChapterChange {
+  workId: string;
+  editionId: string;
+  chapter: number;
+  previous?: RemovedListenedChapter;
+}
+
+export function markAudiobookChapterListenedReversible(
+  data: Journal,
+  input: AudiobookChapterInput,
+  now = Date.now(),
+): { data: Journal; change?: ListenedChapterChange } {
+  journal(data);
+  requireAudiobookEdition(data, input.workId, input.editionId);
+  if (!validChapter(input.chapter)) throw new Error('Enter an audiobook chapter.');
+  const rows = data.listenedChapters ?? [];
+  const index = rows.findIndex(
+    (row) => row.editionId === input.editionId && row.chapter === input.chapter,
+  );
+  const previous = index >= 0 ? rows[index]! : undefined;
+  if (previous?.evidence === 'user-confirmed') return { data };
+  const key = { workId: input.workId, editionId: input.editionId, chapter: input.chapter };
+  const change: ListenedChapterChange = {
+    ...key,
+    ...(previous ? { previous: { chapter: previous, index } } : {}),
+  };
+  return { data: markAudiobookChapterListened(data, input, now), change };
+}
+
+export function undoAudiobookListened(
+  data: Journal,
+  change: ListenedChapterChange | undefined,
+): Journal {
+  journal(data);
+  if (!change) return data;
+  const rows = data.listenedChapters ?? [];
+  const index = rows.findIndex(
+    (row) => row.editionId === change.editionId && row.chapter === change.chapter,
+  );
+  if (!change.previous) {
+    if (index < 0) return data;
+    return { ...data, listenedChapters: rows.filter((_, position) => position !== index) };
+  }
+  if (index < 0) throw new Error('Listened chapter no longer exists.');
+  const next = [...rows];
+  next.splice(index, 1);
+  next.splice(
+    Math.min(Math.max(change.previous.index, 0), next.length),
+    0,
+    change.previous.chapter,
+  );
+  const candidate = { ...data, listenedChapters: next };
+  journal(candidate);
+  return candidate;
 }
 
 export interface ObservedAudiobookChapterInput extends AudiobookChapterInput {
