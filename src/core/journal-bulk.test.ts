@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { addWork, journal, previewBulkOccurrences, addOccurrencesBulk } from './journal';
+import {
+  addWork,
+  journal,
+  previewBulkOccurrences,
+  addOccurrencesBulk,
+  addOccurrencesBulkReversible,
+  undoBulkOccurrences,
+} from './journal';
 
 describe('bulk manual sessions', () => {
   const fields = {
@@ -33,5 +40,21 @@ describe('bulk manual sessions', () => {
     expect(() =>
       addOccurrencesBulk(data, workId, [{ date: 'bad', minutes: 5, completed: false }]),
     ).toThrow();
+  });
+  it('undoes a bulk commit back to the exact prior journal', () => {
+    const data = addWork(journal(undefined), fields);
+    const workId = data.works[0]!.id;
+    const result = addOccurrencesBulkReversible(data, workId, [
+      { date: '2026-12-09', minutes: 15, completed: false },
+      { date: '2026-12-10', minutes: 20, completed: true },
+    ]);
+    expect(result.added).toHaveLength(2);
+    expect(result.data.occurrences).toHaveLength(2);
+    expect(undoBulkOccurrences(result.data, result.added)).toEqual(data);
+    expect(undoBulkOccurrences(result.data, ['missing'])).toEqual(result.data);
+    expect(() =>
+      addOccurrencesBulkReversible(data, workId, [{ date: 'bad', minutes: 5, completed: false }]),
+    ).toThrow();
+    expect(data.occurrences).toHaveLength(0);
   });
 });

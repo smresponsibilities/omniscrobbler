@@ -687,14 +687,15 @@ export function previewBulkOccurrences(
   return { valid, invalid };
 }
 
-export function addOccurrencesBulk(
+export function addOccurrencesBulkReversible(
   data: Journal,
   workId: string,
   inputs: BulkOccurrenceInput[],
-): Journal {
+): { data: Journal; added: string[] } {
   const preview = previewBulkOccurrences(data, workId, inputs);
   if (preview.invalid.length) throw new Error(preview.invalid[0]!.reason);
   let next = data;
+  const added: string[] = [];
   for (const input of preview.valid) {
     next = addOccurrence(next, {
       workId,
@@ -703,8 +704,23 @@ export function addOccurrencesBulk(
       completed: input.completed,
       ...(input.editionId ? { editionId: input.editionId } : {}),
     });
+    added.push(next.occurrences.at(-1)!.id);
   }
-  return next;
+  return { data: next, added };
+}
+
+export function addOccurrencesBulk(
+  data: Journal,
+  workId: string,
+  inputs: BulkOccurrenceInput[],
+): Journal {
+  return addOccurrencesBulkReversible(data, workId, inputs).data;
+}
+
+export function undoBulkOccurrences(data: Journal, ids: string[]): Journal {
+  const set = new Set(ids);
+  if (!set.size) return data;
+  return { ...data, occurrences: data.occurrences.filter((row) => !set.has(row.id)) };
 }
 
 export interface RemovedOccurrence {

@@ -1590,6 +1590,13 @@ permanent CI, independent verification, and an authorized merge.
   rejects duplicate IDs, duplicate edges and orphaned work references. Edition removal still
   refuses referenced editions, and restore validates conflicts and the work reference.
 
+### R1-B — Undo bulk session commit
+
+- [x] **Contract:** A bulk commit returns the added session IDs. Undo removes only those
+  sessions and leaves all other rows intact. Invalid input still commits nothing. Nothing is sent
+  to a destination.
+- **Acceptance:** Bulk commit then undo returns the exact prior journal. Unknown IDs are ignored.
+
 ### R1-B — Undo listened chapter removal
 
 - [x] **Contract:** Removing a listened chapter returns the chapter and its position. Restore

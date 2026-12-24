@@ -16,7 +16,8 @@ import {
   editWork,
   addOccurrence,
   previewBulkOccurrences,
-  addOccurrencesBulk,
+  addOccurrencesBulkReversible,
+  undoBulkOccurrences,
   removeOccurrence,
   restoreOccurrence,
   type RemovedOccurrence,
@@ -65,6 +66,7 @@ let lastRemoved = $state<RemovedOccurrence | null>(null);
 let lastRemovedWork = $state<RemovedWork | null>(null);
 let lastRemovedEdge = $state<RemovedEdge | null>(null);
 let lastRemovedEdition = $state<RemovedEdition | null>(null);
+let lastBulkAdded = $state<string[]>([]);
 let editionLabel = $state('');
 let editionIsbn = $state('');
 let editionFormat = $state<WorkEdition['format']>('print');
@@ -191,12 +193,21 @@ function previewBulk() {
 }
 async function commitBulk() {
   if (!selected || !bulkPreview || bulkPreview.invalid.length) return;
-  await run(
-    (value) => addOccurrencesBulk(value, selected, bulkPreview!.valid),
-    bulkPreview.valid.length + ' session(s) added.',
-  );
+  let added: string[] = [];
+  await run((value) => {
+    const result = addOccurrencesBulkReversible(value, selected, bulkPreview!.valid);
+    added = result.added;
+    return result.data;
+  }, bulkPreview.valid.length + ' session(s) added.');
+  lastBulkAdded = added;
   bulkText = '';
   bulkPreview = null;
+}
+async function undoBulk() {
+  if (!lastBulkAdded.length) return;
+  const ids = lastBulkAdded;
+  await run((value) => undoBulkOccurrences(value, ids), 'Bulk sessions removed.');
+  lastBulkAdded = [];
 }
 
 function removeSession(id: string) {
@@ -562,6 +573,12 @@ function download(format: 'json' | 'jsonl') {
         {#each bulkPreview.invalid as problem (problem.index)}
           <p role="alert">Line {problem.index + 1}: {problem.reason}</p>
         {/each}
+      {/if}
+      {#if lastBulkAdded.length}
+        <div class="split">
+          <span>{lastBulkAdded.length} bulk session(s) added.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoBulk()}>Undo bulk</button>
+        </div>
       {/if}
 
       <h2>Relationships</h2>
