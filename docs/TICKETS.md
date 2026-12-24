@@ -1590,6 +1590,14 @@ permanent CI, independent verification, and an authorized merge.
   rejects duplicate IDs, duplicate edges and orphaned work references. Edition removal still
   refuses referenced editions, and restore validates conflicts and the work reference.
 
+### R1-B — Undo reading bookmark edit
+
+- [x] **Contract:** Updating an existing reading bookmark returns the prior bookmark and index.
+  Undo restores it at that index and rejects a missing row or invalid data. Nothing is sent to a
+  destination.
+- **Acceptance:** Edit then undo returns the exact prior journal. New bookmarks have no prior
+  row. Undo of a missing bookmark fails.
+
 ### R1-B — Undo work status change
 
 - [x] **Contract:** Changing work status validates the status and work, and returns the prior

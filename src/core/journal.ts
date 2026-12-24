@@ -580,6 +580,33 @@ export function restoreReadingBookmark(data: Journal, removed: RemovedReadingBoo
   return next;
 }
 
+export function saveReadingBookmarkReversible(
+  data: Journal,
+  fields: Omit<ReadingBookmark, 'id' | 'updatedAt'>,
+  now = Date.now(),
+): { data: Journal; previous?: RemovedReadingBookmark } {
+  validateReadingBookmarks(data);
+  const rows = data.readingBookmarks ?? [];
+  const index = rows.findIndex(
+    (row) => row.editionId === fields.editionId && row.unit === fields.unit,
+  );
+  const previous = index >= 0 ? { bookmark: rows[index]!, index } : undefined;
+  return { data: saveReadingBookmark(data, fields, now), previous };
+}
+
+export function undoReadingBookmarkSave(data: Journal, removed: RemovedReadingBookmark): Journal {
+  validateReadingBookmarks(data);
+  if (!(data.readingBookmarks ?? []).some((row) => row.id === removed.bookmark.id))
+    throw new Error('Bookmark no longer exists.');
+  const rows = (data.readingBookmarks ?? []).filter((row) => row.id !== removed.bookmark.id);
+  const next = {
+    ...data,
+    readingBookmarks: reinsertRows(rows, [{ row: removed.bookmark, index: removed.index }]),
+  };
+  validateReadingBookmarks(next);
+  return next;
+}
+
 export const LISTENED_CHAPTER_EVIDENCE = ['user-confirmed', 'observed'] as const;
 
 function validateListenedChapters(data: Journal): void {

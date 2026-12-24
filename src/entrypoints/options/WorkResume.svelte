@@ -10,7 +10,8 @@ import {
   removeReadingBookmark,
   restoreReadingBookmark,
   readJournal,
-  saveReadingBookmark,
+  saveReadingBookmarkReversible,
+  undoReadingBookmarkSave,
   type Journal,
   type ReadingBookmark,
   type RemovedReadingBookmark,
@@ -44,6 +45,7 @@ let note = $state('');
 let sourceNote = $state('');
 let lastRemovedBookmark = $state<RemovedReadingBookmark | null>(null);
 let lastRemovedListened = $state<RemovedListenedChapter | null>(null);
+let lastEditedBookmark = $state<RemovedReadingBookmark | null>(null);
 let disposed = false;
 let version = 0;
 const editions = $derived((data.editions ?? []).filter((row) => row.workId === workId));
@@ -138,11 +140,33 @@ async function save(event: SubmitEvent) {
   const fields = { workId, editionId, unit, position, total };
   busy = true;
   try {
-    await changeJournal((value) => saveReadingBookmark(value, fields));
+    let previous: RemovedReadingBookmark | undefined;
+    await changeJournal((value) => {
+      const result = saveReadingBookmarkReversible(value, fields);
+      previous = result.previous;
+      return result.data;
+    });
+    lastEditedBookmark = previous ?? null;
     await refresh();
     note = 'Manual bookmark saved.';
   } catch (error) {
     note = error instanceof Error ? error.message : 'Unable to save bookmark.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function undoBookmarkEdit() {
+  const removed = lastEditedBookmark;
+  if (!removed || busy) return;
+  busy = true;
+  try {
+    await changeJournal((value) => undoReadingBookmarkSave(value, removed));
+    lastEditedBookmark = null;
+    await refresh();
+    note = 'Bookmark restored.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to restore bookmark.';
   } finally {
     busy = false;
   }
@@ -374,6 +398,14 @@ async function undoRemoveListened() {
       >
       <button class="primary" type="submit" disabled={busy}>Save reading bookmark</button>
     </form>
+    {#if lastEditedBookmark}
+      <div class="split">
+        <span>Bookmark updated.</span>
+        <button class="ghost" disabled={busy} onclick={() => void undoBookmarkEdit()}
+          >Undo bookmark edit</button
+        >
+      </div>
+    {/if}
     {#each bookmarks as row (row.id)}
       <p>
         {editions.find((item) => item.id === row.editionId)?.label} · {row.unit}
