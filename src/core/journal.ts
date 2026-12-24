@@ -574,6 +574,51 @@ export function addOccurrencesBulk(
   return next;
 }
 
+export interface RemovedOccurrence {
+  occurrence: ManualOccurrence;
+  index: number;
+}
+
+export function removeOccurrence(
+  data: Journal,
+  id: string,
+): { data: Journal; removed?: RemovedOccurrence } {
+  const index = data.occurrences.findIndex((row) => row.id === id);
+  if (index < 0) return { data };
+  const occurrence = data.occurrences[index]!;
+  return {
+    data: { ...data, occurrences: data.occurrences.filter((row) => row.id !== id) },
+    removed: { occurrence, index },
+  };
+}
+
+export function restoreOccurrence(data: Journal, removed: RemovedOccurrence): Journal {
+  const { occurrence, index } = removed;
+  if (data.occurrences.some((row) => row.id === occurrence.id))
+    throw new Error('Session already exists.');
+  const date = new Date(occurrence.date + 'T00:00:00Z');
+  if (
+    occurrence.provenance !== 'self-reported' ||
+    !data.works.some((work) => work.id === occurrence.workId) ||
+    (occurrence.editionId !== undefined &&
+      !(data.editions ?? []).some(
+        (edition) => edition.id === occurrence.editionId && edition.workId === occurrence.workId,
+      )) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(occurrence.date) ||
+    !Number.isFinite(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== occurrence.date ||
+    !Number.isInteger(occurrence.minutes) ||
+    occurrence.minutes < 0 ||
+    occurrence.minutes > 1440 ||
+    typeof occurrence.completed !== 'boolean'
+  )
+    throw new Error('Invalid session.');
+  if (data.occurrences.length >= 5000) throw new Error('At most 5,000 manually reported sessions.');
+  const next = [...data.occurrences];
+  next.splice(Math.min(Math.max(index, 0), next.length), 0, occurrence);
+  return { ...data, occurrences: next };
+}
+
 export function editWork(
   data: Journal,
   id: string,

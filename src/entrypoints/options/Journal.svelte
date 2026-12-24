@@ -16,6 +16,9 @@ import {
   addOccurrence,
   previewBulkOccurrences,
   addOccurrencesBulk,
+  removeOccurrence,
+  restoreOccurrence,
+  type RemovedOccurrence,
   saveEdition,
   removeEdition,
   EDITION_FORMATS,
@@ -50,6 +53,7 @@ let completed = $state(false);
 let sessionEdition = $state('');
 let bulkText = $state('');
 let bulkPreview = $state<ReturnType<typeof previewBulkOccurrences> | null>(null);
+let lastRemoved = $state<RemovedOccurrence | null>(null);
 let editionLabel = $state('');
 let editionIsbn = $state('');
 let editionFormat = $state<WorkEdition['format']>('print');
@@ -182,6 +186,20 @@ async function commitBulk() {
   );
   bulkText = '';
   bulkPreview = null;
+}
+
+function removeSession(id: string) {
+  void run((value) => {
+    const result = removeOccurrence(value, id);
+    lastRemoved = result.removed ?? null;
+    return result.data;
+  }, 'Session removed. Undo is available.');
+}
+async function undoRemoveSession() {
+  if (!lastRemoved) return;
+  const removed = lastRemoved;
+  await run((value) => restoreOccurrence(value, removed), 'Session restored.');
+  lastRemoved = null;
 }
 
 async function searchCatalog() {
@@ -448,20 +466,19 @@ function download(format: 'json' | 'jsonl') {
             >{row.date} · {row.minutes} min{row.completed ? ' · completed' : ''} · self-reported{row.editionId
               ? ' · ' + (workEditions.find((item) => item.id === row.editionId)?.label ?? 'edition')
               : ''}</span
-          ><button
-            class="ghost"
-            disabled={busy}
-            onclick={() =>
-              run(
-                (value) => ({
-                  ...value,
-                  occurrences: value.occurrences.filter((item) => item.id !== row.id),
-                }),
-                'Session removed.',
-              )}>Remove</button
+          ><button class="ghost" disabled={busy} onclick={() => removeSession(row.id)}
+            >Remove</button
           >
         </div>
       {/each}
+      {#if lastRemoved}
+        <div class="split">
+          <span>Session removed.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoRemoveSession()}
+            >Undo</button
+          >
+        </div>
+      {/if}
       <h2>Bulk sessions (preview before commit)</h2>
       <p class="muted">One line per session: date,minutes,completed (true or false).</p>
       <textarea bind:value={bulkText} rows="6" disabled={busy}></textarea>
