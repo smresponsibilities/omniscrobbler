@@ -275,6 +275,141 @@ export function journalJsonl(data: Journal, includeActivity = false, includeNote
   );
 }
 
+const JOURNAL_CSV_COLUMNS = [
+  'record_type',
+  'id',
+  'work_id',
+  'title',
+  'category',
+  'creator',
+  'status',
+  'note',
+  'edition_id',
+  'label',
+  'format',
+  'isbn',
+  'relation',
+  'from',
+  'to',
+  'date',
+  'minutes',
+  'completed',
+  'provenance',
+  'unit',
+  'position',
+  'total',
+  'chapter',
+  'evidence',
+  'key',
+  'kind',
+] as const;
+
+function journalCsvCell(value: string | number | boolean | undefined): string {
+  if (value === undefined) return '';
+  let text = String(value);
+  if (typeof value === 'string' && /^\s*[=+\-@]|^[\t\r\n]/.test(text)) text = "'" + text;
+  return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+}
+
+function journalCsvRow(values: Record<string, string | number | boolean | undefined>): string {
+  return JOURNAL_CSV_COLUMNS.map((column) => journalCsvCell(values[column])).join(',') + '\r\n';
+}
+
+/** Selective local CSV export with formula-injection guards and optional private activity. */
+export function journalCsv(data: Journal, includeActivity = false, includeNotes = false): string {
+  const exported = journalExport(data, includeActivity, includeNotes);
+  const rows: string[] = [JOURNAL_CSV_COLUMNS.join(',') + '\r\n'];
+  for (const work of exported.works) {
+    rows.push(
+      journalCsvRow({
+        record_type: 'work',
+        id: work.id,
+        title: work.title,
+        category: work.category,
+        creator: work.creator,
+        status: work.status,
+        note: includeNotes ? ((work as { note?: string }).note ?? '') : '',
+      }),
+    );
+  }
+  for (const edition of exported.editions ?? []) {
+    rows.push(
+      journalCsvRow({
+        record_type: 'edition',
+        id: edition.id,
+        work_id: edition.workId,
+        label: edition.label,
+        format: edition.format,
+        isbn: edition.isbn,
+      }),
+    );
+  }
+  for (const edge of exported.edges) {
+    rows.push(
+      journalCsvRow({
+        record_type: 'relationship',
+        id: edge.id,
+        relation: edge.relation,
+        from: edge.from,
+        to: edge.to,
+      }),
+    );
+  }
+  if (includeActivity) {
+    for (const link of exported.libraryLinks ?? []) {
+      rows.push(
+        journalCsvRow({
+          record_type: 'library-link',
+          work_id: link.workId,
+          edition_id: link.editionId,
+          key: link.key,
+          kind: link.kind,
+        }),
+      );
+    }
+    for (const bookmark of exported.readingBookmarks ?? []) {
+      rows.push(
+        journalCsvRow({
+          record_type: 'reading-bookmark',
+          id: bookmark.id,
+          work_id: bookmark.workId,
+          edition_id: bookmark.editionId,
+          unit: bookmark.unit,
+          position: bookmark.position,
+          total: bookmark.total,
+        }),
+      );
+    }
+    for (const chapter of exported.listenedChapters ?? []) {
+      rows.push(
+        journalCsvRow({
+          record_type: 'listened-chapter',
+          id: chapter.id,
+          work_id: chapter.workId,
+          edition_id: chapter.editionId,
+          chapter: chapter.chapter,
+          evidence: chapter.evidence,
+        }),
+      );
+    }
+    for (const occurrence of exported.occurrences ?? []) {
+      rows.push(
+        journalCsvRow({
+          record_type: 'occurrence',
+          id: occurrence.id,
+          work_id: occurrence.workId,
+          edition_id: occurrence.editionId,
+          date: occurrence.date,
+          minutes: occurrence.minutes,
+          completed: occurrence.completed ? 1 : 0,
+          provenance: occurrence.provenance,
+        }),
+      );
+    }
+  }
+  return rows.join('');
+}
+
 export async function readJournal(): Promise<Journal> {
   return journal(await get(JOURNAL_KEY));
 }

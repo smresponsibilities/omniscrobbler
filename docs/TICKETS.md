@@ -1851,3 +1851,17 @@ permanent CI, independent verification, and an authorized merge.
   `src/core/trakt-account-actions.test.ts` with a mocked Trakt transport and storage. Full local
   suite passed (182 files, 2,694 tests), with lint, type check, both builds and the UI control
   gate clean. No live Trakt account write was made.
+
+### R1-H — Selective journal CSV export
+
+- [x] **Contract:** The private journal can export a selective local CSV. Work identity, editions
+  and relationships are included by default; dated sessions, identity links, reading bookmarks and
+  listened chapters require the activity option, and private notes require the notes option.
+  Formula-looking cells are prefixed to prevent spreadsheet injection. Nothing is sent to a
+  destination.
+- **Acceptance:** The header and identity rows are always present; activity rows appear only when
+  requested. Titles, creators and other text fields escape commas, quotes and formula prefixes.
+  Notes stay absent until requested, and empty activity still writes a valid header.
+- **Verification note (2026-12-24):** Focused tests passed in `src/core/journal-csv.test.ts`. Full
+  local suite passed (182 files, 2,694 tests), with lint, type check, both builds and the UI control
+  gate clean.
