@@ -1761,3 +1761,18 @@ permanent CI, independent verification, and an authorized merge.
 - **Acceptance:** A wishlist work keeps its stable ID through JSON export and restore. Invalid
   status values fail validation.
 - **Automated combined implementation certification (2026-12-05):** Exact combined implementation HEAD `9a5c5b66657637c6e5829aabb6e7c2fc11abf859`: [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291477), [independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291556), [release audit](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291483), [real-browser journeys](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291580), [Trakt Accounts](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291506). All five workflows passed. Prettier passed; Oxlint 0 errors / 3 existing warnings; Svelte check 0/0; 1,513/1,513 unit tests (1,497 baseline + 16 CS-110 acceptance); Chrome and Firefox production builds passed; web-ext lint 0 errors / 1 existing warning. Chromium 13/13, Firefox 10/10, Trakt 3/3. Chrome double-build SHA-256 `5feab49c3d0a5f2557ca50069c29739c9b5b0d61323e9c8ad5557825c164ac92`; Firefox double-build and AMO reviewer rebuild SHA-256 `0bf5eee5d11d2329c6a0b0b576fbff998ae7d4b194b3fe752b945a00570cd235`; AMO source archive SHA-256 `544c4fa17724aff534dfb1499f1ba3252b8fb4faa0cf26eeab7ae14619d3010d`. Release bundle audits reported zero issues. SBOM inventory generation ran in the offline release audit; deterministic SBOM, dependency policy, store dry-run and provenance contract acceptance passed in unit tests. The PR audit does not set `RELEASE_POLICY_EVIDENCE`: actual owner-bound store preflight and policy enforcement, production SBOM double-build digest certification, tag-triggered attestation and Manual E4 remain unverified release gates. No owner approval, waiver, release tag or publishing is claimed.
+
+### R1-B — Library and WorkResume undo UI fixes
+
+- [x] **Contract:** Library and WorkResume show at most one undo row at a time. A new mutating
+  action, a reopen or a clear replaces any older undo row, so a stale snapshot cannot be applied.
+  Each action shows one notice instead of a duplicate notice and undo link. The undo row wraps
+  and stacks at narrow widths without horizontal overflow. Nothing is sent to a destination.
+- **Acceptance:** Library opens with no stale delete or clear undo; a new save, delete or clear
+  replaces the prior undo row. WorkResume captures bookmark and listened changes before any
+  clear and keeps one undo row per action. A 360 px viewport shows the undo row without
+  horizontal overflow.
+- **Verification note (2026-12-24):** Browser check used injected mock `chrome.storage` data and
+  seeded entries on the options page, not a loaded extension. Desktop at 1024 px and narrow at
+  360 px showed no duplicate notices and no horizontal overflow. `pnpm lint`, `pnpm check`,
+  `pnpm test` (177 files, 2,675 tests) and both builds passed at `bebfd16`.
