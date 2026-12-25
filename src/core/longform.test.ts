@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { longformStep, routeLongform } from './longform';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { listLongform, longformStep, routeLongform } from './longform';
+import { listPdfObservations } from './pdf-page-evidence';
 import {
   customRules,
   matchingCustomRule,
@@ -7,6 +8,15 @@ import {
   customCaptureMatches,
 } from './custom-video';
 import type { MediaState } from '../types';
+
+const stored = vi.hoisted(() => new Map<string, unknown>());
+vi.mock('wxt/browser', async () => ({
+  browser: { storage: (await import('../test/fake-storage')).fakeStorage(stored) },
+}));
+afterEach(() => {
+  stored.clear();
+  vi.unstubAllGlobals();
+});
 
 const base: MediaState = {
   connectorId: 'custom-podcast',
@@ -46,6 +56,53 @@ describe('local long-form evidence', () => {
     expect(row.qualified).toBe(true);
     expect(row.dwellMs).toBe(60000);
   });
+  it('records a pause without adopting an unfocused article position or crediting its time', () => {
+    const article: MediaState = {
+      ...base,
+      connectorId: 'custom-article',
+      duration: undefined,
+      position: undefined,
+      progress: 0.25,
+    };
+    const original = longformStep(undefined, article, 'one')!;
+    const paused = longformStep(
+      original,
+      { ...article, progress: 0.98, capturedAt: 3000, paused: true },
+      'one',
+    )!;
+    expect(paused).toMatchObject({ progress: 0.25, dwellMs: 0, paused: true });
+    const resumed = longformStep(paused, { ...article, capturedAt: 12000 }, 'one')!;
+    expect(resumed).toMatchObject({ progress: 0.25, dwellMs: 0, paused: false });
+  });
+
+  it.each([
+    [base, listLongform],
+    [
+      {
+        ...base,
+        connectorId: 'custom-pdf',
+        url: 'https://example.com/viewer',
+        duration: 3,
+        position: 2,
+        progress: 2 / 3,
+      },
+      listPdfObservations,
+    ],
+  ] as const)(
+    'checks consent again when a local write waited for its cross-tab lock',
+    async (sample, list) => {
+      let permitted = true;
+      const run = vi.fn(async (_name: string, write: () => Promise<unknown>) => {
+        permitted = false;
+        await write();
+      });
+      vi.stubGlobal('navigator', { locks: { request: run } });
+      expect(await routeLongform(sample, 'one', async () => permitted)).toBe(true);
+      expect(run).toHaveBeenCalledOnce();
+      expect(await list()).toEqual([]);
+    },
+  );
+
   it('requires exact query-free source pages and consumes reserved IDs without permission', async () => {
     const rule = {
       origin: 'https://example.com',

@@ -244,6 +244,53 @@ describe('DEF-016 background message and permission boundary', () => {
     expect(heartbeat).toHaveBeenCalledTimes(1);
   });
 
+  it('does not credit an article in an unfocused window or commit it after its route changes', async () => {
+    ledgerFixture.enabled = true;
+    const article = {
+      ...state,
+      connectorId: 'custom-article',
+      duration: undefined,
+      position: undefined,
+    };
+    const tab = { ...sender.tab, windowId: 2, active: true, audible: false };
+    ledgerFixture.tab.mockResolvedValue(tab);
+    ledgerFixture.window.mockResolvedValue({ id: 2, focused: false, tabs: [tab] });
+    get.mockImplementation(async (key) =>
+      key === 'custom-video:v1'
+        ? [
+            {
+              origin: 'https://example.com',
+              path: '/watch',
+              titleSelector: 'h1',
+              playerSelector: 'article',
+              kind: 'article',
+            },
+          ]
+        : undefined,
+    );
+    heartbeat.mockImplementationOnce(async (sample, deps) => {
+      expect((sample as MediaState).paused).toBe(true);
+      expect(await (deps as { canCapture: () => Promise<boolean> }).canCapture()).toBe(true);
+      return [];
+    });
+    expect(await receive({ type: 'heartbeat', state: { ...article } }, sender)).toEqual([]);
+
+    ledgerFixture.window.mockResolvedValue({ id: 2, focused: true, tabs: [tab] });
+    heartbeat.mockImplementationOnce(async (sample, deps) => {
+      expect((sample as MediaState).paused).toBe(false);
+      const { canCapture } = deps as { canCapture: () => Promise<boolean> };
+      expect(await canCapture()).toBe(true);
+      ledgerFixture.window.mockResolvedValue({ id: 2, focused: false, tabs: [tab] });
+      expect(await canCapture()).toBe(false);
+      ledgerFixture.window.mockResolvedValue({ id: 2, focused: true, tabs: [tab] });
+      ledgerFixture.tab.mockResolvedValue({ ...tab, url: state.url + '#other' });
+      expect(await canCapture()).toBe(false);
+      return [];
+    });
+    expect(await receive({ type: 'heartbeat', state: { ...article } }, sender)).toEqual([]);
+    expect(heartbeat).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects a stale native document rather than capturing without arbitration', async () => {
     ledgerFixture.enabled = true;
     ledgerFixture.tab.mockResolvedValue(sender.tab);

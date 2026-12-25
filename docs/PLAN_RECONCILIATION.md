@@ -236,6 +236,16 @@ Temporary automatic ListenBrainz/Last.fm delivery sessions implemented with futu
 
 R3 pilot: exact-page custom podcast/audiobook-part HTML audio and article surface observations, foreground evidence, isolated store, no whole-book or reading-completion claim, independent export/deletion. Native podcast GUID/ISBN mapping, PDF page evidence, broader sites and live certification remain open.
 
+The exact-page Journal path checks the selected tab's actual browser-window focus, not just the
+tab's selected state. A pause ends the current owner's interval without adopting a background
+scroll or audio position. Article, audio and PDF writes recheck the live URL, permission and
+registered site after waiting for their cross-tab storage lock. Installed Firefox
+`E2_JOURNEY=article-fence` previews a custom article through Sites, revokes its permission
+while a real Journal write waits behind another extension tab's Web Lock, and verifies that
+releasing the lock cannot save the observation. A fresh explicit grant and foreground read then
+save one Journal observation, not ordinary History or a delivery. Media and site are synthetic.
+
+
 Audiobook chapter progress is implemented as an explicit local extension of Journal books: separate audiobook editions carry chapter bookmarks, optional seconds resume positions and listened chapters with user-confirmed or observed coverage. Books can be selected from a connected catalog search or entered manually; partial observed listening changes nothing and user confirmation is never downgraded. This is manual or explicitly supplied coverage, not automatic long-form chapter linkage or whole-book completion; no provider delivery occurs.
 
 Podcast feed tracking is implemented as an explicit local Journal extension: a user-added RSS feed URL is fetched once, episodes are keyed by feed GUID, and each episode keeps a resume position, merged listened segments and an explicit finished flag in a bounded local store. Partial segments or positions never mark an episode finished. This is not background feed polling, automatic podcast discovery or provider delivery.

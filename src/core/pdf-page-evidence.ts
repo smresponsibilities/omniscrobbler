@@ -1,5 +1,5 @@
 import type { MediaState } from '../types';
-import { get, update } from './storage';
+import { get, set, update, withStorageLock } from './storage';
 
 export const PDF_OBSERVATIONS_KEY = 'pdf-observations:v1';
 export interface PdfPageEvidence {
@@ -176,20 +176,24 @@ export async function listPdfObservations() {
 export async function removePdfObservation(id: string) {
   await update(PDF_OBSERVATIONS_KEY, (raw) => read(raw).filter((r) => r.id !== id));
 }
-export async function recordPdfObservation(state: MediaState, owner: string) {
-  await update(PDF_OBSERVATIONS_KEY, (raw) => {
-    const rows = read(raw);
+export async function recordPdfObservation(
+  state: MediaState,
+  owner: string,
+  canCapture: () => Promise<boolean>,
+) {
+  await withStorageLock(PDF_OBSERVATIONS_KEY, async () => {
+    const rows = read(await get(PDF_OBSERVATIONS_KEY));
     const prior = rows.find(
       (r) => r.url === state.url && r.title === state.rawTitle && r.pages === state.duration,
     );
     const next = pdfObservation(prior, state, owner);
-    if (!next || next === prior) return rows;
+    if (!next || next === prior) return;
     const result = [next, ...rows.filter((r) => r.id !== next.id)];
     if (
       result.length > 500 ||
       new TextEncoder().encode(JSON.stringify(result)).length > 1024 * 1024
     )
       throw new Error('PDF observation limit reached.');
-    return result;
+    if (await canCapture()) await set(PDF_OBSERVATIONS_KEY, result);
   });
 }

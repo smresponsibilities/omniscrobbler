@@ -229,21 +229,37 @@ export default defineBackground(() => {
         if (!customCaptureMatches(state, custom)) return [];
         if (isLongformConnector(state.connectorId)) {
           if (tabId === undefined || documentId === undefined) return [];
-          const tab = await browser.tabs.get(tabId).catch(() => undefined);
-          if (!tab || documents.get(tabId) !== documentId || tab.url !== state.url) return [];
-          if (
-            tab.active !== true ||
-            (!['custom-article', 'custom-pdf'].includes(state.connectorId) && tab.audible !== true)
-          )
-            state.paused = true;
-          return handleHeartbeat(state, {
+          const currentSourceTab = async () => {
+            const tab = await browser.tabs.get(tabId).catch(() => undefined);
+            return tab?.url === state.url && documents.get(tabId) === documentId ? tab : undefined;
+          };
+          const requiresAudio = !['custom-article', 'custom-pdf'].includes(state.connectorId);
+          const inForeground = async (tab: Parameters<typeof tabHasBrowserFocus>[0]) =>
+            (!requiresAudio || tabIsAudible(tab)) && (await browserFocus(tab));
+          const tab = await currentSourceTab();
+          if (!tab) return [];
+          const sample =
+            state.paused || !(await inForeground(tab)) ? { ...state, paused: true } : state;
+          return handleHeartbeat(sample, {
             longformOwner: documentId + ':' + tabId,
             onNowPlaying: publishNowPlaying,
-            canCapture: async () =>
-              documents.get(tabId) === documentId &&
-              (await isTrackingAllowed(state.url)) &&
-              customCaptureMatches(state, matchingCustomRule(state.url, await loadCustomRules())) &&
-              documents.get(tabId) === documentId,
+            canCapture: async () => {
+              if (
+                documents.get(tabId) !== documentId ||
+                !(await isTrackingAllowed(sample.url)) ||
+                !customCaptureMatches(
+                  sample,
+                  matchingCustomRule(sample.url, await loadCustomRules()),
+                )
+              )
+                return false;
+              const current = await currentSourceTab();
+              return Boolean(
+                current &&
+                (sample.paused || (await inForeground(current))) &&
+                documents.get(tabId) === documentId,
+              );
+            },
           });
         }
         if (

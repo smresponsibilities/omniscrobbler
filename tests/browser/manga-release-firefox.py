@@ -29,7 +29,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration") else "")
+                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -139,6 +139,150 @@ with webdriver.Firefox(
         """, pattern) == want)
         if not allow:
             wait.until(lambda d: "Permission denied for that site." in d.find_element(By.TAG_NAME, "body").text)
+
+    if os.environ.get("E2_JOURNEY") == "article-fence":
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from threading import Thread
+        import time
+
+        path = "/article-for-journal"
+        title = "Permission-bound article"
+
+        class FixtureArticle(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path != path:
+                    self.send_error(404)
+                    return
+                body = ("<!doctype html><meta charset=utf-8><title>" + title +
+                        "</title><main><h1>" + title + "</h1>" +
+                        ("<p>Local reading fixture with enough text for a visible reading surface.</p>" * 70) +
+                        "</main>").encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), FixtureArticle) as server:
+            Thread(target=server.serve_forever, daemon=True).start()
+            origin = f"http://127.0.0.1:{server.server_port}"
+            href = origin + path
+            pattern = "http://127.0.0.1/*"
+            try:
+                decide_native_host_prompt(pattern, allow=True)
+                settings = driver.current_window_handle
+                driver.switch_to.new_window("tab")
+                article = driver.current_window_handle
+                driver.get(href)
+                driver.switch_to.window(settings)
+
+                # This real extension tab holds the same Web Lock as the background
+                # Journal writer. Revoke only once a real read is queued behind it.
+                assert driver.execute_async_script("""
+                    const done=arguments[arguments.length-1];
+                    const name='omni:storage:longform:v1';
+                    navigator.locks.request(name, ()=>new Promise(release=>{
+                      window.releaseJournalFixture=release;
+                      done(true);
+                    }));
+                """)
+                summary = wait.until(lambda d: d.find_element(By.XPATH,
+                    "//summary[normalize-space()='Custom video / reader connector wizard']"))
+                summary.send_keys(Keys.ENTER)
+                section = summary.find_element(By.XPATH, "..")
+
+                def set_field(caption, value):
+                    field = section.find_element(By.XPATH,
+                        ".//label[contains(normalize-space(.),'" + caption + "')]//input")
+                    field.clear()
+                    field.send_keys(value)
+
+                set_field("Site origin", origin)
+                set_field("Page path pattern", path)
+                set_field("Title CSS selector", "main h1")
+                set_field("Video, audio or reading-content CSS selector", "main")
+                Select(section.find_element(By.TAG_NAME, "select")).select_by_value("article")
+                section.find_element(By.XPATH,
+                    ".//button[normalize-space()='Preview on open tab']").send_keys(Keys.ENTER)
+                save = wait.until(lambda d: next((button for button in section.find_elements(By.XPATH,
+                    ".//button[normalize-space()='Save custom connector']") if button.is_enabled()), False))
+                save.send_keys(Keys.ENTER)
+                wait.until(lambda d: "Local-only connector saved" in section.text)
+
+                def read_journal(d):
+                    return d.execute_async_script("""
+                        const done=arguments[arguments.length-1];
+                        browser.storage.local.get('longform:v1').then(v=>done(v['longform:v1']??[]));
+                    """)
+
+                driver.switch_to.window(article)
+                assert driver.current_url == href and driver.execute_script("return document.hasFocus()")
+                driver.find_element(By.TAG_NAME, "body").send_keys(Keys.PAGE_DOWN)
+                driver.execute_script("window.dispatchEvent(new Event('scroll'));")
+                time.sleep(1.25)
+                driver.switch_to.window(settings)
+                wait.until(lambda d: d.execute_async_script("""
+                    const done=arguments[arguments.length-1];
+                    navigator.locks.query().then(({pending})=>done(
+                      pending.some(lock=>lock.name==='omni:storage:longform:v1')));
+                """))
+                assert read_journal(driver) == []
+                assert driver.execute_async_script("""
+                    const origin=arguments[0], done=arguments[arguments.length-1];
+                    browser.permissions.remove({origins:[origin]}).then(done);
+                """, pattern)
+                wait.until(lambda d: d.execute_async_script("""
+                    const origin=arguments[0], done=arguments[arguments.length-1];
+                    Promise.all([
+                      browser.permissions.contains({origins:[origin]}),
+                      browser.scripting.getRegisteredContentScripts(),
+                    ]).then(([grant,scripts])=>done(!grant && !scripts.some(s=>s.id===origin)));
+                """, pattern))
+                driver.execute_script("window.releaseJournalFixture();")
+                wait.until(lambda d: d.execute_async_script("""
+                    const done=arguments[arguments.length-1];
+                    navigator.locks.request('omni:storage:longform:v1',()=>done(true));
+                """))
+                assert read_journal(driver) == [], "revoked Journal receipt was written after its lock opened"
+
+                decide_native_host_prompt(pattern, allow=True)
+                settings = driver.current_window_handle
+                driver.switch_to.window(article)
+                driver.find_element(By.TAG_NAME, "body").send_keys(Keys.PAGE_DOWN)
+                driver.execute_script("window.dispatchEvent(new Event('scroll'));")
+                time.sleep(1.2)
+                driver.switch_to.window(settings)
+                rows = wait.until(read_journal)
+                assert len(rows) == 1 and rows[0]["url"] == href and rows[0]["title"] == title
+                assert rows[0]["category"] == "article" and rows[0]["qualified"] is False
+                assert driver.execute_async_script("""
+                    const done=arguments[arguments.length-1];
+                    (async()=>{
+                      if(!(await indexedDB.databases()).some(d=>d.name==='omniscrobbler-ledger'))
+                        return true;
+                      return await new Promise((resolve,reject)=>{
+                        const open=indexedDB.open('omniscrobbler-ledger');
+                        open.onerror=()=>reject(open.error);
+                        open.onsuccess=()=>{
+                          const db=open.result;
+                          const keys=['events','queue','receipts'];
+                          const tx=db.transaction(keys);
+                          const counts=keys.map(key=>tx.objectStore(key).count());
+                          tx.onabort=()=>{db.close();reject(tx.error);};
+                          tx.oncomplete=()=>{db.close();resolve(counts.every(n=>n.result===0));};
+                        };
+                      });
+                    })().then(done,e=>done(String(e)));
+                """) is True
+                print(f"PASS installed Firefox {driver.capabilities['browserVersion']} article-fence: "
+                      "custom article wizard, native consent and revocation with a queued browser lock; "
+                      "no late write; explicit re-enable created one local Journal observation only")
+                raise SystemExit(0)
+            finally:
+                server.shutdown()
 
     if os.environ.get("E2_JOURNEY") == "first-use":
         pattern = "https://onboarding-fixture.invalid/*"
