@@ -32,6 +32,14 @@ function pageRoute(url: URL): string {
   return url.pathname + url.search + (/^#(?:\/|!)/.test(url.hash) ? url.hash : '');
 }
 
+/** A different player in the same document cannot lend its PiP priority to this sample. */
+export function selectedPlayerIsPictureInPicture(
+  state: MediaState,
+  element: object | null | undefined,
+): boolean {
+  return isVideoObservation(state) && Boolean(element) && players.get(state) === element;
+}
+
 /** Equal same-origin explicit source IDs allow timestamp/tracking URL noise. */
 export function matchesPlaybackRoute(state: MediaState, observedUrl: string | undefined): boolean {
   if (!observedUrl) return false;

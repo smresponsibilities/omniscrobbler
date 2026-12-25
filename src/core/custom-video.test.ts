@@ -15,7 +15,7 @@ const rule: CustomVideoRule = {
   titleSelector: 'h1',
   playerSelector: 'video',
 };
-function documentFixture(count = 1, duration = 100, seeking = false): Document {
+function documentFixture(count = 1, duration = 100, seeking = false, rendered?: boolean): Document {
   const player = {
     tagName: 'VIDEO',
     duration,
@@ -25,6 +25,7 @@ function documentFixture(count = 1, duration = 100, seeking = false): Document {
     ended: false,
     readyState: 4,
     getBoundingClientRect: () => ({ width: 500, height: 250 }),
+    checkVisibility: rendered === undefined ? undefined : () => rendered,
   };
   return {
     querySelectorAll: (selector: string) =>
@@ -51,6 +52,13 @@ describe('custom video connector', () => {
     expect(readCustomVideo(documentFixture(2), url, rule, 1000)).toBeNull();
     expect(readCustomVideo(documentFixture(1, Infinity), url, rule, 1000)).toBeNull();
     expect(readCustomVideo(documentFixture(1, 100, true), url, rule, 1000)?.paused).toBe(true);
+  });
+  it('does not track an explicit selector while the selected player is not rendered', () => {
+    const url = rule.origin + '/watch/1';
+    expect(readCustomVideo(documentFixture(1, 100, false, false), url, rule, 1000)).toBeNull();
+    expect(readCustomVideo(documentFixture(1, 100, false, true), url, rule, 1000)?.paused).toBe(
+      false,
+    );
   });
 });
 

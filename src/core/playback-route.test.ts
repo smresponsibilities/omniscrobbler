@@ -6,6 +6,7 @@ import {
   markPlaybackLoad,
   matchesPlaybackRoute,
   playbackOn,
+  selectedPlayerIsPictureInPicture,
 } from './playback-route';
 
 const source: MediaState = {
@@ -88,6 +89,22 @@ describe('media route handoff', () => {
     });
     expect(guard.accept(first)).toBe(true);
     expect(guard.accept(second)).toBe(false);
+  });
+
+  it('grants Picture-in-Picture priority only to the selected video', () => {
+    const selected = { currentSrc: 'local' };
+    const another = { currentSrc: 'local' };
+    const sample = playbackOn({ ...source }, selected);
+    expect(selectedPlayerIsPictureInPicture(sample, selected)).toBe(true);
+    expect(selectedPlayerIsPictureInPicture(sample, another)).toBe(false);
+    expect(selectedPlayerIsPictureInPicture(sample, null)).toBe(false);
+    expect(selectedPlayerIsPictureInPicture({ ...sample }, selected)).toBe(false);
+    expect(
+      selectedPlayerIsPictureInPicture(
+        playbackOn({ ...sample, kind: 'manga' }, selected),
+        selected,
+      ),
+    ).toBe(false);
   });
 
   it('never manufactures video evidence for a different connector contract', () => {

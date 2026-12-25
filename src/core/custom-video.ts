@@ -1,4 +1,5 @@
 import { playbackOn } from './playback-route';
+import { renderedPlayerArea } from './player-visual-evidence';
 import type { MediaState } from '../types';
 import { visiblePdfPage } from './pdf-page-evidence';
 import { readerViewportProgress } from '../connectors/generic-reading';
@@ -151,15 +152,17 @@ export function readCustomVideo(
       player.currentTime < 0
     )
       return null;
-    const rect = player.getBoundingClientRect();
-    const style = doc.defaultView?.getComputedStyle(player);
-    if (
-      rect.width <= 0 ||
-      rect.height <= 0 ||
-      style?.visibility === 'hidden' ||
-      style?.display === 'none'
-    )
-      return null;
+    if (renderedPlayerArea(player) <= 0) return null;
+    // Keep the older browser fallback. Current browsers also include ancestor state.
+    if (typeof player.checkVisibility !== 'function') {
+      const style = doc.defaultView?.getComputedStyle(player);
+      if (
+        style?.visibility === 'hidden' ||
+        style?.visibility === 'collapse' ||
+        style?.display === 'none'
+      )
+        return null;
+    }
     const position = Math.min(player.duration, player.currentTime);
     return playbackOn(
       {

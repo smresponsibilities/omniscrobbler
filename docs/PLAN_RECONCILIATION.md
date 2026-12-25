@@ -63,6 +63,23 @@ promising the already-open page can always be injected. Installed Firefox
 site, and the already-open popup updating without reload. A pre-granted disposable permission
 is the setup seam; native permission consent and the toolbar chrome are not measured here.
 
+Video intake now rejects layout-preserving previews hidden by CSS visibility, opacity or skipped
+rendering. The generic connector and connector discovery share the rendered-player check with
+explicit custom selectors. It uses [browser rendering evidence](https://developer.mozilla.org/en-US/docs/Web/API/Element/checkVisibility),
+not pixel/viewport or compositor-occlusion inference. Where supported, Picture-in-Picture priority
+comes only from the [same selected media element](https://developer.mozilla.org/en-US/docs/Web/API/Document/pictureInPictureElement),
+not an unrelated player in the same document. No new host permissions or video network requests
+are required.
+
+Installed Firefox `E2_JOURNEY=video-rendered` exercises the browser's own host permission prompt
+with WebDriver keyboard input before playing generated loopback media. Deny must leave no
+permission, script or intent. Allow followed by real decoding must ignore three CSS-hidden
+previews and record only the displayed feature. A real Firefox add-on disable/enable plus page
+reload must resume active progress on the same occurrence. No provider jobs or receipts are
+written. This is headless Firefox browser-UI evidence, not OS/desktop-specific, Chromium worker
+termination, live streaming or
+native Picture-in-Picture certification.
+
 ## R1: daily-use engineering remaining
 
 | Slice | Current baseline | Next concrete implementation |

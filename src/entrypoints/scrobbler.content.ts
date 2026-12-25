@@ -1,5 +1,9 @@
 import { sourceMediaKey } from '../core/media-identity';
-import { createPlaybackRouteGuard, markPlaybackLoad } from '../core/playback-route';
+import {
+  createPlaybackRouteGuard,
+  markPlaybackLoad,
+  selectedPlayerIsPictureInPicture,
+} from '../core/playback-route';
 import { browser } from 'wxt/browser';
 import { pickConnector, type DocumentLike } from '../connectors';
 import { pageGlobals } from '../connectors/cms-globals';
@@ -410,7 +414,9 @@ export default defineContentScript({
             type: 'heartbeat',
             state,
             ...(extraction ? { extraction } : {}),
-            ...(document.pictureInPictureElement ? { pip: true } : {}),
+            ...(selectedPlayerIsPictureInPicture(state, document.pictureInPictureElement)
+              ? { pip: true }
+              : {}),
             ...(explicitReplay ? { explicitReplay: true } : {}),
           })
           .then((res) => {
@@ -508,6 +514,8 @@ export default defineContentScript({
         document.addEventListener('playing', handler, true);
         document.addEventListener('pause', handler, true);
         document.addEventListener('ended', handler, true);
+        document.addEventListener('enterpictureinpicture', handler, true);
+        document.addEventListener('leavepictureinpicture', handler, true);
         document.addEventListener('seeking', handler, true);
         document.addEventListener('seeked', handler, true);
         document.addEventListener('waiting', handler, true);
@@ -527,6 +535,8 @@ export default defineContentScript({
           document.removeEventListener('playing', handler, true);
           document.removeEventListener('pause', handler, true);
           document.removeEventListener('ended', handler, true);
+          document.removeEventListener('enterpictureinpicture', handler, true);
+          document.removeEventListener('leavepictureinpicture', handler, true);
           document.removeEventListener('seeking', handler, true);
           document.removeEventListener('seeked', handler, true);
           document.removeEventListener('waiting', handler, true);

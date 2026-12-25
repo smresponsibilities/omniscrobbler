@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 from selenium import webdriver
 from selenium.common.exceptions import TimeoutException
@@ -28,7 +29,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission") else "")
+                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -88,6 +89,56 @@ with webdriver.Firefox(
             assert result.get("ok"), result
         finally:
             driver.set_context("content")
+
+    def decide_native_host_prompt(pattern, allow):
+        """Drive the real Firefox doorhanger with WebDriver key input, not a profile pregrant."""
+        navigate("/options.html?grant=" + quote(pattern, safe="") + "#sites")
+        caption = "Allow " + pattern
+        trigger = wait.until(lambda d: next((e for e in d.find_elements(By.TAG_NAME, "button")
+            if e.get_attribute("textContent").strip() == caption and e.is_enabled()), False))
+        trigger.send_keys(Keys.ENTER)
+        driver.set_context("chrome")
+        try:
+            def prompt_matches_scope(d):
+                return d.execute_script("""
+                    const expectedBase=arguments[0], host=arguments[1];
+                    const selected=gBrowser.selectedBrowser;
+                    const id='addon-webext-permissions';
+                    const prompt=PopupNotifications.getNotification(id, selected);
+                    const panel=PopupNotifications.panel;
+                    const shown=[...panel.children].filter(node=>
+                      node.getAttribute('popupid')===id && !node.hidden);
+                    const entry=shown[0];
+                    return Boolean(prompt && prompt.browser===selected && panel.state==='open' &&
+                      shown.length===1 && entry.button?.label==='Allow' &&
+                      entry.secondaryButton?.label==='Deny' &&
+                      selected.currentURI.spec.startsWith(expectedBase+'/options.html?grant=') &&
+                      entry.getAttribute('name')==='OmniScrobbler' &&
+                      entry.getAttribute('icon')===expectedBase+'/icon/32.png' &&
+                      entry.querySelector('#addon-webext-perm-list-required')?.textContent.includes(host));
+                """, base, urlsplit(pattern).hostname)
+            wait.until(prompt_matches_scope)
+            target = wait.until(lambda d: next((e for e in d.find_elements(By.CSS_SELECTOR,
+                "#addon-webext-permissions-notification " + (
+                  ".popup-notification-primary-button" if allow else ".popup-notification-secondary-button"))
+                if e.is_displayed() and e.is_enabled()), False))
+            target.send_keys(Keys.SPACE)
+            wait.until(lambda d: d.execute_script("return PopupNotifications.panel.state==='closed';"))
+        finally:
+            driver.set_context("content")
+        want = [allow, allow, allow]
+        wait.until(lambda d: d.execute_async_script("""
+            const p=arguments[0], done=arguments[arguments.length-1];
+            Promise.all([
+              browser.permissions.contains({origins:[p]}),
+              browser.scripting.getRegisteredContentScripts(),
+              browser.storage.local.get('trackedSiteIntent'),
+            ]).then(([grant,scripts,stores])=>done([
+              grant,scripts.some(s=>s.id===p),(stores.trackedSiteIntent??[]).includes(p),
+            ]));
+        """, pattern) == want)
+        if not allow:
+            wait.until(lambda d: "Permission denied for that site." in d.find_element(By.TAG_NAME, "body").text)
 
     if os.environ.get("E2_JOURNEY") == "first-use":
         pattern = "https://onboarding-fixture.invalid/*"
@@ -161,7 +212,7 @@ with webdriver.Firefox(
               f"keyboard Popup → Sites → add/revoke; setup state updates without reload; viewport {width}px")
         raise SystemExit(0)
 
-    if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission"):
+    if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered"):
         import subprocess
         import tempfile
         import time
@@ -179,6 +230,16 @@ with webdriver.Firefox(
                 def do_GET(self):
                     if self.path in ("/old.webm", "/new.webm"):
                         payload, content_type = media, "video/webm"
+                    elif self.path == "/rendered":
+                        payload = b"""<!doctype html><title>Visible feature</title>
+                          <meta property="og:title" content="Visible feature">
+                          <button id="teasers" onclick="Promise.all([...document.querySelectorAll('.teaser')].map(v=>v.play()))">Play previews</button>
+                          <button id="play" onclick="document.querySelector('#feature').play()">Play feature</button>
+                          <video id="feature" muted controls width="480" height="270" src="/old.webm"></video>
+                          <div style="opacity:0"><video class="teaser" muted width="960" height="540" src="/new.webm"></video></div>
+                          <div style="visibility:hidden"><video class="teaser" muted width="960" height="540" src="/new.webm"></video></div>
+                          <div style="content-visibility:hidden"><video class="teaser" muted width="960" height="540" src="/new.webm"></video></div>"""
+                        content_type = "text/html; charset=utf-8"
                     elif self.path == "/old":
                         payload = b"""<!doctype html><title>Original episode</title>
                             <meta property="og:title" content="Original episode">
@@ -204,49 +265,53 @@ with webdriver.Firefox(
                 try:
                     origin = f"http://127.0.0.1:{server.server_port}"
                     pattern = "http://127.0.0.1/*"
-                    navigate("/options.html#sites")
-                    grant_fixture_permission(pattern)
-                    assert driver.execute_async_script("""
-                        const done=arguments[arguments.length-1];
-                        browser.permissions.contains({origins:[arguments[0]]}).then(done);
-                    """, pattern)
-                    field = wait.until(lambda d: next((el for el in d.find_elements(
-                        By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")
-                        if el.is_displayed() and el.is_enabled()), False))
-                    field.send_keys(pattern)
-                    driver.find_element(By.XPATH, "//button[normalize-space()='Add site']").send_keys(Keys.ENTER)
-                    wait.until(lambda d: d.execute_async_script("""
-                        const done=arguments[arguments.length-1];
-                        browser.scripting.getRegisteredContentScripts().then(v=>done(v.some(r=>r.id===arguments[0])));
-                    """, pattern))
+                    if os.environ.get("E2_JOURNEY") == "video-rendered":
+                        decide_native_host_prompt(pattern, allow=False)
+                        decide_native_host_prompt(pattern, allow=True)
+                    else:
+                        navigate("/options.html#sites")
+                        grant_fixture_permission(pattern)
+                        assert driver.execute_async_script("""
+                            const done=arguments[arguments.length-1];
+                            browser.permissions.contains({origins:[arguments[0]]}).then(done);
+                        """, pattern)
+                        field = wait.until(lambda d: next((el for el in d.find_elements(
+                            By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")
+                            if el.is_displayed() and el.is_enabled()), False))
+                        field.send_keys(pattern)
+                        driver.find_element(By.XPATH, "//button[normalize-space()='Add site']").send_keys(Keys.ENTER)
+                        wait.until(lambda d: d.execute_async_script("""
+                            const done=arguments[arguments.length-1];
+                            browser.scripting.getRegisteredContentScripts().then(v=>done(v.some(r=>r.id===arguments[0])));
+                        """, pattern))
                     history_tab = driver.current_window_handle
                     driver.switch_to.new_window("tab")
                     player_tab = driver.current_window_handle
-                    driver.get(origin + "/old")
-                    wait.until(lambda d: d.find_element(By.ID, "play")).send_keys(Keys.ENTER)
-                    wait.until(lambda d: d.execute_script("return document.querySelector('video').readyState >= 3;"))
+                    rendered_journey = os.environ.get("E2_JOURNEY") == "video-rendered"
+                    driver.get(origin + ("/rendered" if rendered_journey else "/old"))
 
-                    def ledger():
+                    def ledger(full=False):
                         driver.switch_to.window(history_tab)
                         try:
                             result = driver.execute_async_script("""
                               const done=arguments[arguments.length-1];
                               (async()=>{
                                 if(!(await indexedDB.databases()).some(v=>v.name==='omniscrobbler-ledger'))
-                                  return {events:[],jobs:0,receipts:0};
+                                  return {events:[],sessions:[],jobs:0,receipts:0};
                                 return await new Promise((resolve,reject)=>{
                                   const open=indexedDB.open('omniscrobbler-ledger');
                                   open.onerror=()=>reject(open.error);
                                   open.onsuccess=()=>{
                                     const db=open.result;
-                                    const tx=db.transaction(['events','queue','receipts']);
+                                    const tx=db.transaction(['events','sessions','queue','receipts']);
                                     const events=tx.objectStore('events').getAll();
+                                    const sessions=tx.objectStore('sessions').getAll();
                                     const jobs=tx.objectStore('queue').count();
                                     const receipts=tx.objectStore('receipts').count();
                                     tx.onabort=()=>{db.close();reject(tx.error);};
                                     tx.oncomplete=()=>{
                                       db.close();
-                                      resolve({events:events.result,jobs:jobs.result,receipts:receipts.result});
+                                      resolve({events:events.result,sessions:sessions.result,jobs:jobs.result,receipts:receipts.result});
                                     };
                                   };
                                 });
@@ -254,13 +319,90 @@ with webdriver.Firefox(
                             """)
                             assert "error" not in result, result
                             assert result["jobs"] == result["receipts"] == 0, result
-                            return result["events"]
+                            return result if full else result["events"]
                         finally:
                             driver.switch_to.window(player_tab)
 
                     def wake():
                         driver.execute_script("window.dispatchEvent(new Event('scroll'));")
 
+                    if rendered_journey:
+                        wait.until(lambda d: d.execute_script("""
+                            return [...document.querySelectorAll('.teaser')].every(v=>v.readyState>=2);
+                        """))
+                        driver.execute_script("""
+                            for (const v of document.querySelectorAll('.teaser')) v.currentTime=40;
+                        """)
+                        wait.until(lambda d: d.find_element(By.ID, "teasers")).send_keys(Keys.ENTER)
+                        witness = wait.until(lambda d: d.execute_script("""
+                            const videos=[...document.querySelectorAll('.teaser')];
+                            return videos.length===3 && videos.every(v=>v.currentTime>40.15 && !v.paused) &&
+                              videos.map(v=>({hasBox:v.getBoundingClientRect().width>0,
+                                rendered:v.checkVisibility({opacityProperty:true,visibilityProperty:true,contentVisibilityAuto:true})}));
+                        """))
+                        assert witness[:2] == [{"hasBox": True, "rendered": False}] * 2, witness
+                        assert witness[2]["rendered"] is False, witness
+                        wake()
+                        time.sleep(1.1)
+                        assert not ledger(), "decoded CSS-hidden previews created a History row"
+                        wait.until(lambda d: d.find_element(By.ID, "play")).send_keys(Keys.ENTER)
+                        wait.until(lambda d: d.execute_script("return document.querySelector('#feature').currentTime>0.1;"))
+                        wake()
+                        rows = wait.until(lambda d: (rows if len(rows := ledger()) == 1 else False))
+                        assert rows[0]["startedOnly"] is True
+                        assert rows[0]["state"]["url"] == origin + "/rendered"
+                        assert rows[0]["state"]["position"] < 8, rows
+                        original_id = rows[0]["id"]
+                        first_session = next(session for session in ledger(full=True)["sessions"]
+                                             if session.get("occurrenceId") == original_id)
+                        driver.set_context("chrome")
+                        try:
+                            restarted = driver.execute_async_script("""
+                                const id=arguments[0], done=arguments[arguments.length-1];
+                                (async()=>{
+                                  const {AddonManager}=ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
+                                  const addon=await AddonManager.getAddonByID(id);
+                                  if (!addon?.isActive) throw new Error('installed addon inactive');
+                                  await addon.disable();
+                                  const disabled=!addon.isActive;
+                                  await addon.enable();
+                                  return {disabled,enabled:addon.isActive};
+                                })().then(done,error=>done({error:String(error)}));
+                            """, ADDON)
+                            assert restarted == {"disabled": True, "enabled": True}, restarted
+                        finally:
+                            driver.set_context("content")
+                        navigate("/options.html#sites")
+                        history_tab = driver.current_window_handle
+                        wait.until(lambda d: d.execute_async_script("""
+                            const done=arguments[arguments.length-1];
+                            browser.scripting.getRegisteredContentScripts().then(v=>done(v.some(r=>r.id===arguments[0])));
+                        """, pattern))
+                        driver.switch_to.window(player_tab)
+                        driver.get(origin + "/rendered")
+                        wait.until(lambda d: d.execute_script("return document.querySelector('#feature').readyState>=2;"))
+                        driver.execute_script("document.querySelector('#feature').currentTime=12;")
+                        wait.until(lambda d: d.find_element(By.ID, "play")).send_keys(Keys.ENTER)
+                        wait.until(lambda d: d.execute_script("return document.querySelector('#feature').currentTime>12.1;"))
+                        wake()
+
+                        def resumed_capture(_driver):
+                            evidence = ledger(full=True)
+                            assert [r["id"] for r in evidence["events"]] == [original_id]
+                            return any(session.get("occurrenceId") == original_id and
+                                       session["lastSeenAt"] > first_session["lastSeenAt"] and
+                                       session["bestProgress"] >= 0.15 and session["lastPaused"] is False
+                                       for session in evidence["sessions"])
+
+                        wait.until(resumed_capture)
+                        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} video-rendered: "
+                              "native browser Deny then Allow; three decoded CSS-hidden previews ignored; "
+                              "visible feature produced one Started row; active progress resumed on that row after addon restart; "
+                              "no jobs or receipts")
+                        raise SystemExit(0)
+
+                    wait.until(lambda d: d.find_element(By.ID, "play")).send_keys(Keys.ENTER)
+                    wait.until(lambda d: d.execute_script("return document.querySelector('video').readyState >= 3;"))
                     wake()
                     before = wait.until(lambda d: (rows if len(rows := ledger()) == 1 else False))
                     original = before[0]
