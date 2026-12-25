@@ -3,9 +3,10 @@
 // onto parsed elements the way a browser would report it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseHTML } from 'linkedom';
 import {
+  currentReaderProgress,
   hasReaderContent,
   parseChapter,
   readerViewportProgress,
@@ -282,6 +283,47 @@ describe('reader viewport progress', () => {
       visible: true,
       progress: 1,
     });
+  });
+
+  it('does not credit a non-empty reader box that the browser says is not rendered', () => {
+    const reportedVisible = vi.fn().mockReturnValue(false);
+    let left = 0;
+    const getComputedStyle = vi.fn(() => ({
+      display: 'block',
+      opacity: '1',
+      visibility: 'visible',
+      overflowY: 'visible',
+    }));
+    vi.stubGlobal('document', {
+      querySelector: () => ({
+        getBoundingClientRect: () => ({
+          height: 200,
+          width: 200,
+          top: 0,
+          bottom: 200,
+          left,
+          right: left + 200,
+        }),
+        checkVisibility: reportedVisible,
+        closest: () => null,
+      }),
+    });
+    vi.stubGlobal('window', { innerHeight: 400, innerWidth: 400, getComputedStyle });
+    vi.stubGlobal('getComputedStyle', getComputedStyle);
+    try {
+      expect(currentReaderProgress()).toEqual({ visible: false, progress: 0 });
+      expect(reportedVisible).toHaveBeenCalledWith({
+        opacityProperty: true,
+        visibilityProperty: true,
+        contentVisibilityAuto: true,
+      });
+      reportedVisible.mockReturnValue(true);
+      expect(currentReaderProgress()).toEqual({ visible: true, progress: 1 });
+      left = 401;
+      expect(currentReaderProgress()).toEqual({ visible: false, progress: 0 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('uses the scrollable reader container rather than treating its viewport as complete', () => {

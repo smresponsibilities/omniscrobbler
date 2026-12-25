@@ -148,6 +148,40 @@ describe('explicit R3 page extraction', () => {
           : Array.from({ length: count }, () => audio),
     } as unknown as Document;
   }
+  it('does not treat an article under a transparent or skipped ancestor as active reading', () => {
+    const article = { ...rule, kind: 'article' as const, playerSelector: 'article' };
+    const content = {
+      textContent: 'Visible when shown. '.repeat(25),
+      getBoundingClientRect: () => ({ width: 400, height: 600, top: 0, bottom: 600 }),
+      checkVisibility: vi.fn().mockReturnValue(false),
+      closest: () => null,
+    };
+    const doc = {
+      hidden: false,
+      hasFocus: () => true,
+      defaultView: {
+        innerHeight: 480,
+        getComputedStyle: () => ({
+          visibility: 'visible',
+          display: 'block',
+          opacity: '1',
+          overflowY: 'visible',
+        }),
+      },
+      querySelectorAll: (selector: string) =>
+        selector === 'h1' ? [{ textContent: 'Article' }] : [content],
+    } as unknown as Document;
+    expect(readCustomLongform(doc, base.url, article, 1000)).toMatchObject({
+      paused: true,
+      progress: 0,
+    });
+    content.checkVisibility.mockReturnValue(true);
+    expect(readCustomLongform(doc, base.url, article, 1001)).toMatchObject({
+      paused: false,
+      progress: 0.8,
+    });
+  });
+
   it('extracts only the selected finite audio and treats mute/hidden as paused', () => {
     const state = readCustomLongform(fixture(), base.url, rule, 1000);
     expect(state).toMatchObject({ connectorId: 'custom-audiobook', progress: 0.5, paused: false });

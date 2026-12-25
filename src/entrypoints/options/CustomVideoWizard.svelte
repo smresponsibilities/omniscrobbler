@@ -135,7 +135,20 @@ async function preview() {
             ? !!found?.querySelector('img[src]')
             : (found?.textContent?.trim().length ?? 0) >= 80);
         const rect = found?.getBoundingClientRect();
-        const visible = !!rect && rect.width > 0 && rect.height > 0;
+        const style = found && getComputedStyle(found);
+        const visible =
+          !!rect &&
+          rect.width > 0 &&
+          rect.height > 0 &&
+          style?.visibility === 'visible' &&
+          style?.opacity !== '0' &&
+          style?.contentVisibility !== 'hidden' &&
+          !found?.closest('[hidden], [aria-hidden="true"]') &&
+          found?.checkVisibility?.({
+            opacityProperty: true,
+            visibilityProperty: true,
+            contentVisibilityAuto: true,
+          }) !== false;
         return {
           titles: titles.length,
           players: players.length,

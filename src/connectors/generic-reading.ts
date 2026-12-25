@@ -1,3 +1,4 @@
+import { renderedPlayerArea } from '../core/player-visual-evidence';
 import type { Connector, MediaState } from '../types';
 
 /**
@@ -225,20 +226,44 @@ export function readerViewportProgress(
   };
 }
 
+/** Apply the native rendered-box check before using chapter layout as reading evidence. */
+export function renderedReaderProgress(
+  reader: HTMLElement,
+  view: Pick<Window, 'getComputedStyle' | 'innerHeight' | 'innerWidth'>,
+): { progress: number; visible: boolean } {
+  if (!renderedPlayerArea(reader) || reader.closest('[hidden], [aria-hidden="true"]'))
+    return { progress: 0, visible: false };
+  const style = view.getComputedStyle(reader);
+  if (
+    style.display === 'none' ||
+    style.visibility !== 'visible' ||
+    style.opacity === '0' ||
+    style.contentVisibility === 'hidden'
+  )
+    return { progress: 0, visible: false };
+  const box = reader.getBoundingClientRect();
+  if (box.right <= 0 || box.left >= view.innerWidth) return { progress: 0, visible: false };
+  const scroll = /^(auto|scroll)$/.test(style.overflowY) ? reader : undefined;
+  return readerViewportProgress(box, view.innerHeight, scroll);
+}
+
 export function currentReaderProgress(
   selector = '#reader, #chapter-content, .reading-content, .reader-content, .chapter-content, #chapter[data-chapter], [data-reader-content], #comic, #_imageList',
 ): { progress: number; visible: boolean } {
   const reader = document.querySelector<HTMLElement>(selector);
-  if (!reader) return { progress: 0, visible: false };
-  const style = getComputedStyle(reader);
-  const scroll = /^(auto|scroll)$/.test(style.overflowY) ? reader : undefined;
-  return readerViewportProgress(reader.getBoundingClientRect(), window.innerHeight, scroll);
+  return reader ? renderedReaderProgress(reader, window) : { progress: 0, visible: false };
 }
 
 /** Require a decoded, visible panel; lazy URLs and broken images are not reading evidence. */
 export function hasVisibleLoadedPanel(selector: string): boolean {
   for (const image of document.querySelectorAll<HTMLImageElement>(selector)) {
-    if (!image.complete || image.naturalWidth <= 0 || image.naturalHeight <= 0) continue;
+    if (
+      !image.complete ||
+      image.naturalWidth <= 0 ||
+      image.naturalHeight <= 0 ||
+      !renderedPlayerArea(image)
+    )
+      continue;
     const rect = image.getBoundingClientRect();
     if (
       rect.width > 0 &&

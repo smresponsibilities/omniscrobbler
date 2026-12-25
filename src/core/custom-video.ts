@@ -2,7 +2,7 @@ import { playbackOn } from './playback-route';
 import { renderedPlayerArea } from './player-visual-evidence';
 import type { MediaState } from '../types';
 import { visiblePdfPage } from './pdf-page-evidence';
-import { readerViewportProgress } from '../connectors/generic-reading';
+import { renderedReaderProgress } from '../connectors/generic-reading';
 
 export const CUSTOM_VIDEO_KEY = 'custom-video:v1';
 export interface CustomVideoRule {
@@ -252,29 +252,15 @@ export function readCustomReader(
       reader === doc.documentElement
     )
       return null;
-    const style = view.getComputedStyle(reader);
-    const rect = reader.getBoundingClientRect();
-    if (
-      rect.width <= 0 ||
-      style.display === 'none' ||
-      style.visibility !== 'visible' ||
-      style.opacity === '0' ||
-      reader.closest('[hidden], [aria-hidden="true"]')
-    )
-      return null;
     if (
       rule.kind === 'manga'
         ? !Array.from(reader.querySelectorAll('img')).some(
-            (img) => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().height > 0,
+            (img) => img.complete && img.naturalWidth > 0 && renderedPlayerArea(img) > 0,
           )
         : (reader.textContent?.trim().length ?? 0) < 80
     )
       return null;
-    const { progress, visible } = readerViewportProgress(
-      rect,
-      view.innerHeight,
-      /^(auto|scroll)$/.test(style.overflowY) ? reader : undefined,
-    );
+    const { progress, visible } = renderedReaderProgress(reader, view);
     return {
       connectorId: 'custom-reader',
       kind: rule.kind,
@@ -336,21 +322,7 @@ export function readCustomLongform(
         (surface.textContent?.trim().length ?? 0) < 200
       )
         return null;
-      const style = view.getComputedStyle(surface);
-      const rect = surface.getBoundingClientRect();
-      if (
-        rect.width <= 0 ||
-        style.display === 'none' ||
-        style.visibility !== 'visible' ||
-        style.opacity === '0' ||
-        surface.closest('[hidden], [aria-hidden="true"]')
-      )
-        return null;
-      const { progress, visible } = readerViewportProgress(
-        rect,
-        view.innerHeight,
-        /^(auto|scroll)$/.test(style.overflowY) ? surface : undefined,
-      );
+      const { progress, visible } = renderedReaderProgress(surface, view);
       return { ...base, progress, paused: inactive || !visible };
     }
     if (surface.tagName !== 'AUDIO') return null;

@@ -29,7 +29,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus") else "")
+                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -140,7 +140,7 @@ with webdriver.Firefox(
         if not allow:
             wait.until(lambda d: "Permission denied for that site." in d.find_element(By.TAG_NAME, "body").text)
 
-    if os.environ.get("E2_JOURNEY") == "reader-focus":
+    if os.environ.get("E2_JOURNEY") in ("reader-focus", "reader-rendered"):
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
         import time
@@ -153,14 +153,24 @@ with webdriver.Firefox(
                 address = urlsplit(self.path)
                 if address.path == path:
                     payload = b"""<!doctype html><meta charset=utf-8><title>Focus Chapter 1</title>
-                      <h1>Focus Chapter 1</h1><main id="chapter-content" hidden>
+                      <h1>Focus Chapter 1</h1><section id="chapter-frame"><main id="chapter-content" hidden>
                       <div data-page-current="1" data-page-total="3"></div>
                       <p>Unique local reader text that provides a real visible chapter surface, not a title or a generic landing page. Multiple synthetic pages test reading progress.</p>
                       <p>A second paragraph belongs to the chapter's text, not to navigation.</p>
                       <p>A third paragraph establishes the generic text reader shape in this fixture.</p>
-                      </main>
+                      </main></section>
                       <script>
                         const chapter=document.querySelector('main'), counter=chapter.querySelector('div');
+                        window.readerRendering=(mode)=>{
+                          readerPage(1);
+                          document.querySelector('#chapter-frame').style.opacity=mode==='opacity'?'0':'';
+                          chapter.style.visibility=mode==='visibility'?'hidden':'';
+                          chapter.style.transform=mode==='offscreen'?'translateX(200vw)':'';
+                          dispatchEvent(new Event('scroll'));
+                          const rect=chapter.getBoundingClientRect();
+                          return {box:rect.width>0 && rect.height>0,focused:document.hasFocus(),
+                            rendered:chapter.checkVisibility({opacityProperty:true,visibilityProperty:true,contentVisibilityAuto:true})};
+                        };
                         window.readerPage=(page)=>{ chapter.hidden=false; counter.dataset.pageCurrent=page; };
                         window.readerTicks=(stage,page)=>setTimeout(()=>{
                           readerPage(page);
@@ -203,7 +213,22 @@ with webdriver.Firefox(
                 driver.switch_to.new_window("tab")
                 reader = driver.current_window_handle
                 driver.get(href)
-                driver.execute_script("window.readerTicks('before', 1);")
+                rendered_journey = os.environ.get("E2_JOURNEY") == "reader-rendered"
+                if rendered_journey:
+                    # Same active, focused document with real geometry in both CSS cases.
+                    driver.execute_script("""
+                      window.readerPulse=setInterval(()=>dispatchEvent(new Event('scroll')),650);
+                    """)
+                    for mode in ("opacity", "visibility", "offscreen"):
+                        evidence = driver.execute_script("return window.readerRendering(arguments[0]);", mode)
+                        assert evidence == {"box": True, "rendered": mode == "offscreen", "focused": True}, evidence
+                        time.sleep(3.7)
+                        assert not driver.execute_script("""
+                            return !!document.querySelector('#omniscrobbler-toast-root[data-visible=true]');
+                        """), "CSS-hidden reader showed Tracking"
+                    driver.execute_script("clearInterval(window.readerPulse);")
+                else:
+                    driver.execute_script("window.readerTicks('before', 1);")
                 driver.switch_to.new_window("window")
                 navigate("/options.html#history")
                 observer = driver.current_window_handle
@@ -242,6 +267,30 @@ with webdriver.Firefox(
                     """, pattern)
                     assert "error" not in result and result["jobs"] == result["receipts"] == 0, result
                     return result
+
+                if rendered_journey:
+                    empty = snapshot()
+                    assert empty["rows"] == empty["sessions"] == [] and empty["activity"] is None, (
+                        "CSS-hidden reader created History/session/activity", empty)
+                    driver.switch_to.window(reader)
+                    assert driver.execute_script("return window.readerRendering('visible');") == {
+                        "box": True, "rendered": True, "focused": True,
+                    }
+                    driver.execute_script("""
+                        window.readerPulse=setInterval(()=>dispatchEvent(new Event('scroll')),650);
+                    """)
+                    time.sleep(4.15)
+                    driver.execute_script("clearInterval(window.readerPulse);")
+                    driver.switch_to.window(observer)
+                    active = snapshot()
+                    assert len(active["rows"]) == len(active["sessions"]) == 1, active
+                    assert active["rows"][0]["startedOnly"] is True
+                    assert active["rows"][0]["state"]["url"] == href
+                    assert active["sessions"][0]["observedPages"] == [1]
+                    print(f"PASS installed Firefox {driver.capabilities['browserVersion']} reader-rendered: "
+                          "focused reader ignored CSS-transparent, visibility-hidden and horizontally offscreen layouts; "
+                          "rendering the chapter started one local row; zero jobs/receipts")
+                    raise SystemExit(0)
 
                 wait.until(background_reader)
                 wait.until(lambda _: witness.get("before", {}).get("visible") == "true")

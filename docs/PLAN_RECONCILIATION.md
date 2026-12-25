@@ -124,6 +124,13 @@ tracking feedback. A page turn while unfocused cannot update the existing row, p
 last activity. Refocusing restores the same occurrence without crediting the gap or the hidden
 page. This is not a live reader/provider acceptance receipt.
 
+A nonempty reader layout is not proof of rendered chapter content. Generic and custom
+chapter readers use the browser's [rendered visibility check](https://developer.mozilla.org/en-US/docs/Web/API/Element/checkVisibility)
+before accepting page geometry. Explicit article Journal capture and the connector preview
+use the same visibility condition. The installed Firefox `E2_JOURNEY=reader-rendered` keeps
+one focused synthetic reader tab open and confirms that transparent, visibility-hidden and horizontally offscreen
+surfaces do not create History or activity; rendering that same chapter starts one local row.
+
 On completion, the page identifies what the worker committed: **Saved on this device**,
 **Needs review in History** or **Queued to send**. A pending resolver is not a local-save or
 delivery receipt. Only a queued item with a persisted undo deadline displays a delivery countdown;

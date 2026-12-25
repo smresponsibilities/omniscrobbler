@@ -17,7 +17,11 @@ const attr = (values: Record<string, string>) => ({
 });
 function page(href: string, images: unknown[], selectors: Record<string, unknown>) {
   vi.stubGlobal('location', { href });
-  vi.stubGlobal('window', { innerHeight: 800, innerWidth: 1000 });
+  vi.stubGlobal('window', {
+    innerHeight: 800,
+    innerWidth: 1000,
+    getComputedStyle: (element: Element) => getComputedStyle(element),
+  });
   vi.stubGlobal('document', {
     title: 'Example series',
     querySelector: (selector: string) => selectors[selector] ?? null,
@@ -58,6 +62,11 @@ describe('manga reader runtime evidence', () => {
       overflowX: 'visible',
       overflowY: 'visible',
     }));
+    expect(hasVisibleLoadedPanel('img')).toBe(false);
+  });
+
+  it('rejects decoded panels whose visible-looking layout has skipped rendering', () => {
+    page('https://mangadex.org', [panel({ checkVisibility: () => false })], {});
     expect(hasVisibleLoadedPanel('img')).toBe(false);
   });
 
@@ -106,7 +115,9 @@ describe('manga reader runtime evidence', () => {
   it('uses Webtoons reader geometry and pauses on unloaded panels', () => {
     const selectors = {
       '#_imageList': {
-        getBoundingClientRect: () => ({ top: -100, bottom: 1900, height: 2000 }),
+        getBoundingClientRect: () => ({ ...rect, top: -100, bottom: 1900, height: 2000 }),
+        checkVisibility: () => true,
+        closest: () => null,
       },
       '#_imageList img[data-url]:not([data-url=""]), #_imageList img[src]:not([src=""])': attr({
         'data-url': 'panel.png',

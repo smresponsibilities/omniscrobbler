@@ -64,9 +64,10 @@ describe('custom video connector', () => {
 
 describe('custom reader boundaries', () => {
   const readerRule: CustomVideoRule = { ...rule, kind: 'novel', chapterSelector: '.chapter' };
-  function readerFixture(hidden = false, count = 1): Document {
+  function readerFixture(hidden = false, count = 1, rendered = true): Document {
     const reader = {
       textContent: 'Chapter body '.repeat(20),
+      checkVisibility: () => rendered,
       getBoundingClientRect: () => ({ top: -100, bottom: 900, height: 1000, width: 400 }),
       closest: () => null,
     };
@@ -109,6 +110,10 @@ describe('custom reader boundaries', () => {
       false,
     );
     expect(readCustomReader(readerFixture(true), url, readerRule, 1000)?.paused).toBe(true);
+    expect(readCustomReader(readerFixture(false, 1, false), url, readerRule, 1000)).toMatchObject({
+      paused: true,
+      progress: 0,
+    });
     expect(readCustomReader(readerFixture(false, 2), url, readerRule, 1000)).toBeNull();
   });
 });
