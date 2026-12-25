@@ -258,7 +258,7 @@ describe('tracker: reading scrobble decisions', () => {
       paused: false,
       position: undefined,
       duration: undefined,
-      chapter: 1, // ← ADD CHAPTER
+      chapter: 1,
       capturedAt: clock,
       ...overrides,
     };

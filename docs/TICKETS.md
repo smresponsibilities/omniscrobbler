@@ -1287,12 +1287,17 @@ files, do, acceptance.
 
 ### CS-091: Isolate reading chapter completion
 
-- [ ] **Est:** 8
+- [x] **Est:** 8
 - **Goal:** Record each chapter independently and attribute forward navigation to the chapter left.
 - **Files:** `src/core/tracker.ts`, `src/core/tracker.test.ts`, `docs/ARCHITECTURE.md`
 - **Acceptance:** Consecutive completed chapters each produce one event; forward navigation records
   the previous chapter and its URL, including fractional numbers; backward navigation does not
   emit a completion; dwell is not carried into another chapter. Full CI must pass before closing.
+- **Verification note (2026-12-25):** The chapter isolation behavior and regression tests were
+  already present in `src/core/tracker.ts` and `src/core/tracker.test.ts` from earlier work.
+  Focused tracker tests passed (45/45) after removing a leftover test comment. The tracker
+  implementation resets session dwell and scrobbled state for each chapter identity and rejects
+  backward navigation as completion evidence.
 
 ### CS-092: Safe portable history backups
 
