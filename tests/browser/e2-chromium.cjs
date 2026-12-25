@@ -148,7 +148,7 @@ async function diagnose(app, fixture) {
           granted: await chrome.permissions.contains({ origins: [p] }),
           registered: await chrome.scripting.getRegisteredContentScripts(),
           settings: (await chrome.storage.local.get('settings')).settings,
-          lastRead: (await chrome.storage.local.get('lastRead:' + p))['lastRead:' + p],
+          lastActivity: (await chrome.storage.local.get('lastActivity:' + p))['lastActivity:' + p],
         }),
         pattern,
       );

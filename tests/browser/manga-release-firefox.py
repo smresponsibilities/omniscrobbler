@@ -236,7 +236,7 @@ with webdriver.Firefox(
                             self.send_error(400)
                             return
                         focus_receipts[stage] = {key: query.get(key, [""])[0]
-                            for key in ("playing", "focused", "woke")}
+                            for key in ("playing", "focused", "woke", "notice")}
                         payload, content_type = b"ok", "text/plain"
                     elif self.path in ("/old.webm", "/new.webm"):
                         payload, content_type = media, "video/webm"
@@ -251,7 +251,9 @@ with webdriver.Firefox(
                                 if(start) await fixtureVideo.play();
                                 window.dispatchEvent(new Event('scroll'));
                                 setTimeout(()=>{
-                                  const report=new URLSearchParams({stage,playing:String(!fixtureVideo.paused && fixtureVideo.readyState>=3 && fixtureVideo.currentTime>0.1),focused:String(document.hasFocus()),woke:'true'});
+                                  const host=document.querySelector('#omniscrobbler-toast-root[data-visible=true]');
+                                  const notice=host?.shadowRoot?.querySelector('.card')?.getAttribute('data-state')||'none';
+                                  const report=new URLSearchParams({stage,playing:String(!fixtureVideo.paused && fixtureVideo.readyState>=3 && fixtureVideo.currentTime>0.1),focused:String(document.hasFocus()),woke:'true',notice});
                                   void fetch('/focus-witness?'+report);
                                 },800);
                               },2500);
@@ -360,6 +362,22 @@ with webdriver.Firefox(
                     def wake():
                         driver.execute_script("window.dispatchEvent(new Event('scroll'));")
 
+                    def activity():
+                        previous_tab = driver.current_window_handle
+                        if previous_tab != history_tab:
+                            driver.switch_to.window(history_tab)
+                        try:
+                            return driver.execute_async_script("""
+                              const origin=arguments[0], done=arguments[arguments.length-1];
+                              const accepted='lastActivity:'+origin, legacy='lastRead:'+origin;
+                              browser.storage.local.get([accepted,legacy]).then(v=>done({
+                                accepted:v[accepted]??null,legacy:v[legacy]??null,
+                              }));
+                            """, pattern)
+                        finally:
+                            if previous_tab != history_tab:
+                                driver.switch_to.window(previous_tab)
+
                     if focus_journey:
                         wait.until(lambda d: d.execute_script("return document.querySelector('video').readyState>=2;"))
                         driver.execute_script("window.queueBackgroundFixture('first-background', true);")
@@ -378,9 +396,12 @@ with webdriver.Firefox(
 
                         wait.until(is_real_unfocused_silent_player)
                         receipt = {"playing": "true", "focused": "false", "woke": "true"}
-                        wait.until(lambda _: focus_receipts.get("first-background") == receipt)
+                        wait.until(lambda _: all(focus_receipts.get("first-background", {}).get(k) == v for k, v in receipt.items()))
                         time.sleep(0.4)
                         assert ledger() == [], "unfocused silent playback created a Started row"
+                        before_proof = (focus_receipts["first-background"]["notice"], activity())
+                        assert before_proof == ("none", {"accepted": None, "legacy": None}), (
+                            "unadmitted playback showed Tracking or wrote last activity", before_proof)
 
                         driver.switch_to.window(player_tab)
                         wait.until(lambda d: d.execute_script("return document.hasFocus()"))
@@ -389,15 +410,22 @@ with webdriver.Firefox(
                         first = wait.until(lambda _: (value if len((value := ledger(full=True))["events"]) == 1 else False))
                         original_id = first["events"][0]["id"]
                         assert first["events"][0]["startedOnly"] is True
+                        wait.until(lambda d: d.execute_script("""
+                          return document.querySelector('#omniscrobbler-toast-root[data-visible=true]')
+                              ?.shadowRoot?.querySelector('.card')?.getAttribute('data-state')==='started';
+                        """))
+                        initial_activity = activity()
+                        assert isinstance(initial_activity["accepted"], int) and initial_activity["legacy"] is None, initial_activity
 
                         driver.execute_script("window.queueBackgroundFixture('established-background', false);")
                         driver.switch_to.window(history_tab)
                         wait.until(is_real_unfocused_silent_player)
-                        wait.until(lambda _: focus_receipts.get("established-background") == receipt)
+                        wait.until(lambda _: all(focus_receipts.get("established-background", {}).get(k) == v for k, v in receipt.items()))
                         time.sleep(0.4)
                         during = ledger(full=True)
                         assert during["events"] == first["events"], "unfocused playback advanced existing local History"
                         assert during["sessions"] == first["sessions"], "unfocused playback wrote the active session"
+                        assert activity() == initial_activity, "unfocused playback advanced the activity stamp"
                         before_session = next(row for row in first["sessions"] if row.get("occurrenceId") == original_id)
 
                         driver.switch_to.window(player_tab)
@@ -414,10 +442,11 @@ with webdriver.Firefox(
                         resumed = wait.until(reattested)
                         assert resumed.get("watchedSeconds", 0) == before_session.get("watchedSeconds", 0), (
                             "brief unfocused playback was credited on return", before_session, resumed)
+                        assert activity()["accepted"] > initial_activity["accepted"], "admitted resume did not advance activity"
                         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} video-focus: "
-                              "two real windows; silent selected/unfocused tab produced no Started; "
-                              "focus recorded once; second blur left existing row unchanged and gave no coverage; "
-                              "refocus resumed same occurrence; zero jobs/receipts")
+                              "two real windows; unadmitted playback produced no toast, activity stamp or row; "
+                              "focus recorded once with Started and activity; second blur preserved History and activity; "
+                              "refocus resumed without crediting the gap; zero jobs/receipts")
                         raise SystemExit(0)
 
                     if rendered_journey:
@@ -531,6 +560,8 @@ with webdriver.Firefox(
                     assert by_route[origin + "/next"]["id"] != original["id"]
                     if os.environ.get("E2_JOURNEY") == "video-permission":
                         original_ids = sorted(row["id"] for row in after)
+                        before_revoke_activity = activity()
+                        assert isinstance(before_revoke_activity["accepted"], int), before_revoke_activity
 
                         def tracking_access():
                             return driver.execute_async_script("""
@@ -566,6 +597,10 @@ with webdriver.Firefox(
                         wake()
                         time.sleep(1.1)
                         assert sorted(row["id"] for row in ledger()) == original_ids
+                        assert activity() == before_revoke_activity, "revoked playback renewed recorded activity"
+                        assert driver.execute_script("""
+                          return !document.querySelector('#omniscrobbler-toast-root[data-visible=true]');
+                        """), "a revoked page exposed a late capture notice"
 
                         driver.switch_to.window(history_tab)
                         grant_fixture_permission(pattern)
@@ -576,7 +611,7 @@ with webdriver.Firefox(
                         assert sorted(row["id"] for row in ledger()) == original_ids
                         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} video-permission: "
                               "real revoke cleared intent and script; fixture regrant did not rearm capture; "
-                              "two original occurrences kept; no jobs or receipts")
+                              "two original occurrences and last activity kept; revoked notice hidden; no jobs or receipts")
 
                     print(f"PASS installed Firefox {driver.capabilities['browserVersion']} video-route: "
                           "decoded silent media; stale title/player suppressed separately; new occurrence; no jobs or receipts")

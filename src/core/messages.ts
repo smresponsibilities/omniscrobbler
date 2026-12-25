@@ -24,6 +24,7 @@ export interface HeartbeatDeps {
   tabId?: number;
   longformOwner?: string;
   onAmbiguous?: () => void;
+  onAdmitted?: (occurrenceId: string) => void;
   arbitration?: CaptureArbitration;
   canCapture?: () => Promise<boolean>;
   onDecision?: (decision: { shortPlayback: boolean; thresholdMet: boolean }) => void;
@@ -226,6 +227,7 @@ export async function handleHeartbeat(
     deps.onDecision,
     deps.arbitration,
     deps.onNowPlaying,
+    deps.onAdmitted,
   );
   if (!event) return [];
   return event.startedOnly ||

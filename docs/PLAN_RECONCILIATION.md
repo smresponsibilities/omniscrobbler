@@ -93,6 +93,13 @@ only the foreground action starts History, a second blur preserves the row and a
 and refocusing resumes the same occurrence. Background audio, mute, PiP and the final commit race
 also have targeted logic tests; these are not native PiP or live-site proof.
 
+The page now presents ordinary tracking only after a [versioned background acknowledgement](https://developer.chrome.com/docs/extensions/develop/concepts/messaging)
+for a committed, still-authorized occurrence. In-flight requests, rejected acknowledgements and
+old-route or out-of-order replies cannot present unconfirmed activity, and a delayed reply from before a site revocation cannot start a new notice. Sites
+shows **last recorded activity** from the worker's accepted-capture stamp, not a content-script
+extractor read. Historical `lastRead` values are not reclassified as captures. Explicit learning,
+music and long-form pilots keep their own presentation surfaces, not generic History notices.
+
 ## R1: daily-use engineering remaining
 
 | Slice | Current baseline | Next concrete implementation |

@@ -225,6 +225,7 @@ export async function trackHeartbeat(
   onDecision?: (decision: { shortPlayback: boolean; thresholdMet: boolean }) => void,
   arbitration?: CaptureArbitration,
   onNowPlaying?: (transition: NowPlayingTransition) => Promise<void> | void,
+  onAdmitted?: (occurrenceId: string) => void,
 ): Promise<ScrobbleEvent | null> {
   await migrateSessions();
   const thresholds = restrictThresholds(
@@ -235,6 +236,7 @@ export async function trackHeartbeat(
   let result: ScrobbleEvent | null = null;
   let transitions: NowPlayingTransition[] = [];
   let applied = false;
+  let admittedOccurrence: string | undefined;
   await withStorageLock('sessions', async () => {
     if (canCapture && !(await canCapture())) return;
     const originalSessions = (await get('sessions')) ?? {};
@@ -311,6 +313,14 @@ export async function trackHeartbeat(
         : arbitration?.occurrenceId && arbitration.occurrenceId !== replayedOccurrence
           ? arbitration.occurrenceId
           : generateOccurrenceId(state.capturedAt);
+    if (
+      !state.paused &&
+      next.session &&
+      !next.session.cancelled &&
+      (!next.session.scrobbled || next.event)
+    ) {
+      admittedOccurrence = occurrenceId;
+    }
     if (next.session) {
       next.session.occurrenceId = occurrenceId;
       next.session.tabId = tabId;
@@ -389,6 +399,7 @@ export async function trackHeartbeat(
     await set('sessions', sessions);
     applied = true;
   });
+  if (applied && admittedOccurrence) onAdmitted?.(admittedOccurrence);
   if (applied && onNowPlaying) {
     for (const transition of transitions) {
       try {

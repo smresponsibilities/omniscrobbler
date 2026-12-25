@@ -340,9 +340,9 @@ onMount(() => {
           <li>
             <span class="pattern" title={site.pattern}>{displayHost(site.pattern)}</span>
             <span class="muted">
-              {site.lastRead
-                ? `last activity ${formatRelativeTime(site.lastRead)}`
-                : 'No activity yet'}
+              {site.lastActivity
+                ? `last recorded activity ${formatRelativeTime(site.lastActivity)}`
+                : 'No recorded activity yet'}
             </span>
             <button
               class="danger"

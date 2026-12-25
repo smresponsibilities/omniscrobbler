@@ -235,7 +235,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Sites.svelte": {
-      "source": "bbd955d635051f808b6046da68ce21381332ed51",
+      "source": "527a0c33cb90828dc0c63e1a602faa45fe2fd717",
       "journeys": [
         "sites-search",
         "invalid-site-and-empty-search",

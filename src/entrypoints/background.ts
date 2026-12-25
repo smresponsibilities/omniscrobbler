@@ -40,6 +40,9 @@ import { get, withStorageLock } from '../core/storage';
 import { trustedContent, trustedUi, validMediaState } from '../core/message-boundary';
 import { isVideoObservation, matchesPlaybackRoute } from '../core/playback-route';
 import { tabHasBrowserFocus, tabIsAudible } from '../core/browser-attention';
+import { HEARTBEAT_RECEIPT_VERSION, type HeartbeatReceipt } from '../core/heartbeat-receipt';
+import { originPattern } from '../core/site-pattern';
+import { recordSiteActivity } from '../core/site-activity';
 
 const DRAIN_ALARM = 'queue-drain';
 const UNDO_ALARM = 'queue-undo-drain';
@@ -213,6 +216,9 @@ export default defineBackground(() => {
           ? undefined
           : (documents.get(tabId) ?? crypto.randomUUID());
       const observedAt = Date.now();
+      const wantsReceipt =
+        (message as { receiptVersion?: unknown }).receiptVersion === HEARTBEAT_RECEIPT_VERSION;
+      let activeOccurrence: string | null = null;
       const extraction = projectExtraction((message as { extraction?: unknown }).extraction);
       if (tabId !== undefined && documentId !== undefined && !documents.has(tabId))
         documents.set(tabId, documentId);
@@ -347,20 +353,25 @@ export default defineBackground(() => {
         };
         let decision: { shortPlayback: boolean; thresholdMet: boolean } | undefined;
         let ambiguousIdentity = false;
+        let admittedOccurrence: string | undefined;
+        const canCapture = async () =>
+          (tabId === undefined || documents.get(tabId) === documentId) &&
+          (await isTrackingAllowed(state.url)) &&
+          customCaptureMatches(state, matchingCustomRule(state.url, await loadCustomRules())) &&
+          (!musicOrigin(state.url) || (await get('settings'))?.musicCapture === true) &&
+          (await playbackStillAuthorized()) &&
+          (tabId === undefined || documents.get(tabId) === documentId);
         const events = await handleHeartbeat(state, {
           tabId,
           onNowPlaying: publishNowPlaying,
           onAmbiguous: () => {
             ambiguousIdentity = true;
           },
+          onAdmitted: (id) => {
+            admittedOccurrence = id;
+          },
           arbitration: captureArbitration,
-          canCapture: async () =>
-            (tabId === undefined || documents.get(tabId) === documentId) &&
-            (await isTrackingAllowed(state.url)) &&
-            customCaptureMatches(state, matchingCustomRule(state.url, await loadCustomRules())) &&
-            (!musicOrigin(state.url) || (await get('settings'))?.musicCapture === true) &&
-            (await playbackStillAuthorized()) &&
-            (tabId === undefined || documents.get(tabId) === documentId),
+          canCapture,
           onDecision: (value) => {
             decision = value;
           },
@@ -394,6 +405,21 @@ export default defineBackground(() => {
             });
           }).catch(() => {});
         }
+        if (
+          admittedOccurrence &&
+          (await recordSiteActivity(originPattern(state.url), observedAt, canCapture).catch(
+            () => false,
+          ))
+        ) {
+          activeOccurrence = admittedOccurrence;
+        } else if (
+          !admittedOccurrence &&
+          events.length > 0 &&
+          (await canCapture().catch(() => false))
+        ) {
+          // A valid completed/paused event may still need its undo UI without renewing activity.
+          activeOccurrence = events[0]!.id;
+        }
         return events;
       })().then(async (events) => {
         // A freshly queued event is delayed by an undo window (CS-078) before drain.
@@ -401,7 +427,12 @@ export default defineBackground(() => {
           await scheduleUndoDrain().catch(() => {});
           void drainQueue();
         }
-        return events;
+        if (!wantsReceipt) return events; // Older tabs may remain loaded during an update.
+        return {
+          version: HEARTBEAT_RECEIPT_VERSION,
+          occurrenceId: activeOccurrence,
+          events: activeOccurrence ? events.filter((event) => event.id === activeOccurrence) : [],
+        } satisfies HeartbeatReceipt;
       });
     }
     if (type === 'cancel-tracking') {

@@ -8,7 +8,7 @@ import {
 } from './site-registration';
 import { permissionPattern, normalizeCustomSitePattern, matchesSite } from './site-pattern';
 export { originPattern, permissionPattern, normalizeCustomSitePattern } from './site-pattern';
-import { lastReads } from './last-read';
+import { lastSiteActivities } from './site-activity';
 import { withStorageLock } from './storage';
 
 const USER_SITE_LOCK = 'site-user-operations';
@@ -92,24 +92,24 @@ export async function enableSites(patterns: readonly string[]): Promise<boolean>
 
 export interface GrantedSite {
   pattern: string;
-  lastRead?: number;
+  lastActivity?: number;
 }
 
 /**
  * Only explicit, host-permitted and actually registered sites are tracked here.
  */
 export async function listGrantedSites(): Promise<GrantedSite[]> {
-  const [sites, stamps] = await Promise.all([trackedSites(), lastReads()]);
+  const [sites, stamps] = await Promise.all([trackedSites(), lastSiteActivities()]);
   const patterns = sites.sort();
   return patterns.map((pattern) => {
-    let lastRead = stamps[pattern];
+    let lastActivity = stamps[pattern];
     for (const [observed, at] of Object.entries(stamps)) {
-      // Content scripts stamp concrete origins; catalog grants can be wildcard origins.
+      // The worker stamps concrete origins; catalog grants can be wildcard origins.
       if (matchesSite(pattern, observed.replace(/\*$/, ''))) {
-        lastRead = lastRead === undefined ? at : Math.max(lastRead, at);
+        lastActivity = lastActivity === undefined ? at : Math.max(lastActivity, at);
       }
     }
-    return { pattern, lastRead };
+    return { pattern, lastActivity };
   });
 }
 

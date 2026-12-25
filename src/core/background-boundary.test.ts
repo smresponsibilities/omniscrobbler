@@ -7,6 +7,7 @@ const ledgerFixture = vi.hoisted(() => ({
   enabled: false,
   tab: vi.fn(),
   window: vi.fn(),
+  recordActivity: vi.fn(),
   observe: vi.fn(),
   event: vi.fn(),
   block: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock('./ledger/runtime', async (importOriginal) => ({
 vi.mock('./session/arbitration-engine', () => ({
   createArbitration: () => ({ observe: ledgerFixture.observe }),
 }));
+vi.mock('./site-activity', () => ({ recordSiteActivity: ledgerFixture.recordActivity }));
 vi.mock('./blocklist', () => ({ blockTitle: ledgerFixture.block }));
 
 const { heartbeat, drain, reconcile, removed, listener, cancel, get, allowed } = vi.hoisted(() => ({
@@ -82,6 +84,9 @@ beforeEach(async () => {
   ledgerFixture.enabled = false;
   ledgerFixture.tab.mockReset().mockResolvedValue(sender.tab);
   ledgerFixture.window.mockReset();
+  ledgerFixture.recordActivity
+    .mockReset()
+    .mockImplementation(async (_origin, _at, guard: () => Promise<boolean>) => guard());
   ledgerFixture.observe.mockReset().mockResolvedValue({ occurrenceId: 'observed-event' });
   ledgerFixture.event.mockReset();
   ledgerFixture.block.mockReset();
@@ -136,6 +141,40 @@ describe('DEF-016 background message and permission boundary', () => {
     expect(rawReceive({ type: 'heartbeat', state }, sender, respond)).toBe(true);
     expect(respond).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith(result));
+  });
+
+  it('publishes no window activity when a heartbeat is not admitted', async () => {
+    const reply = await receive({ type: 'heartbeat', receiptVersion: 1, state }, sender);
+    expect(reply).toEqual({ version: 1, occurrenceId: null, events: [] });
+    expect(ledgerFixture.recordActivity).not.toHaveBeenCalled();
+  });
+
+  it('uses the admitted record id and worker-owned stamp, never the page clock', async () => {
+    heartbeat.mockImplementationOnce(async (_value, deps) => {
+      (deps as { onAdmitted: (id: string) => void }).onAdmitted('persisted-event');
+      return [];
+    });
+    const reply = await receive({ type: 'heartbeat', receiptVersion: 1, state }, sender);
+    expect(reply).toEqual({ version: 1, occurrenceId: 'persisted-event', events: [] });
+    expect(ledgerFixture.recordActivity).toHaveBeenCalledWith(
+      'https://example.com/*',
+      expect.any(Number),
+      expect.any(Function),
+    );
+    expect(ledgerFixture.recordActivity.mock.calls[0]?.[1]).not.toBe(state.capturedAt);
+  });
+
+  it('does not publish an admitted sample after host permission is lost', async () => {
+    heartbeat.mockImplementationOnce(async (_value, deps) => {
+      (deps as { onAdmitted: (id: string) => void }).onAdmitted('persisted-event');
+      allowed.mockResolvedValue(false);
+      return [{ id: 'persisted-event', status: 'pending' }] as never[];
+    });
+    expect(await receive({ type: 'heartbeat', receiptVersion: 1, state }, sender)).toEqual({
+      version: 1,
+      occurrenceId: null,
+      events: [],
+    });
   });
 
   it('does not accept a malformed title review or a storage-only review', async () => {

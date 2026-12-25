@@ -226,21 +226,21 @@ describe('listGrantedSites', () => {
   it('shows the latest matching concrete origin activity for wildcard grants', async () => {
     await enableSite('*://*.example.com/*');
     await enableSite('https://other.com/*');
-    store.set('lastRead:https://www.example.com/*', 42_000);
-    store.set('lastRead:http://example.com/*', 43_000);
-    store.set('lastRead:https://example.com.evil.com/*', 99_000);
+    store.set('lastActivity:https://www.example.com/*', 42_000);
+    store.set('lastActivity:http://example.com/*', 43_000);
+    store.set('lastActivity:https://example.com.evil.com/*', 99_000);
     expect(await listGrantedSites()).toEqual([
-      { pattern: '*://*.example.com/*', lastRead: 43_000 },
-      { pattern: 'https://other.com/*', lastRead: undefined },
+      { pattern: '*://*.example.com/*', lastActivity: 43_000 },
+      { pattern: 'https://other.com/*', lastActivity: undefined },
     ]);
   });
 
   it('attaches the connector-written last-read timestamp when one exists', async () => {
     const pattern = 'https://example.com/*';
     await enableSite(pattern);
-    store.set(`lastRead:${pattern}`, 42_000);
+    store.set(`lastActivity:${pattern}`, 42_000);
     const [site] = await listGrantedSites();
-    expect(site?.lastRead).toBe(42_000);
+    expect(site?.lastActivity).toBe(42_000);
   });
 });
 
@@ -340,8 +340,8 @@ describe('DEF-016 permission and session boundaries', () => {
     }
     await reconcileSiteRegistrations();
     expect(await listGrantedSites()).toEqual([
-      { pattern: a, lastRead: undefined },
-      { pattern: b, lastRead: undefined },
+      { pattern: a, lastActivity: undefined },
+      { pattern: b, lastActivity: undefined },
     ]);
   });
 
