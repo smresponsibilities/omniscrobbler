@@ -350,6 +350,50 @@ describe('tracker: reading scrobble decisions', () => {
   });
 });
 
+describe('tracker: manga distinct page evidence', () => {
+  const url = 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc';
+  function pageBeat(page: number, pages: number, overrides: Partial<MediaState> = {}): MediaState {
+    clock += 10_000;
+    return {
+      connectorId: 'mangadex',
+      kind: 'manga',
+      url,
+      rawTitle: 'Some Manga - Chapter 2',
+      chapter: 2,
+      progress: page / pages,
+      page,
+      pages,
+      paused: false,
+      capturedAt: clock,
+      ...overrides,
+    };
+  }
+
+  it('does not complete a multi-page chapter opened directly at the last page', async () => {
+    const states = await run([
+      pageBeat(10, 10),
+      pageBeat(10, 10),
+      pageBeat(10, 10),
+      pageBeat(10, 10),
+      pageBeat(10, 10),
+    ]);
+    expect(states).toHaveLength(0);
+  });
+
+  it('completes once a second distinct page is observed in the same session', async () => {
+    const early = await run([pageBeat(10, 10), pageBeat(10, 10), pageBeat(10, 10)]);
+    expect(early).toHaveLength(0);
+    const done = await trackHeartbeat(pageBeat(9, 10));
+    expect(done?.state.page).toBe(9);
+  });
+
+  it('keeps a legitimate one-page chapter completable after dwell', async () => {
+    const states = await run([pageBeat(1, 1), pageBeat(1, 1), pageBeat(1, 1), pageBeat(1, 1)]);
+    expect(states).toHaveLength(1);
+    expect(states[0]).toMatchObject({ page: 1, pages: 1, progress: 1 });
+  });
+});
+
 describe('tracker: configurable scrobble thresholds (CS-075)', () => {
   it('validates thresholds within allowed ranges and rejects out-of-range values', () => {
     expect(validateThresholds({ videoThreshold: 0.5 }).valid).toBe(true);

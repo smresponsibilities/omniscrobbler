@@ -1885,6 +1885,21 @@ permanent CI, independent verification, and an authorized merge.
   component hash is refreshed in the UI control inventory. Full local suite passed (182 files,
   2,694 tests), with lint, type check, both builds and the UI control gate clean.
 
+### DEV-02 — Manga distinct page evidence and direct-last-page rejection
+
+- [x] **Contract:** A paged reader reports its explicit page position and total in
+  `MediaState.page` and `MediaState.pages`. The tracker keeps a bounded set of distinct pages
+  observed in the reading session. A multi-page chapter completes only after at least two
+  distinct pages are observed, so opening directly at the last page never completes a chapter.
+  A one-page chapter keeps the normal dwell rule, and reading without page evidence keeps the
+  existing dwell and progress rule. Nothing is sent to a destination.
+- **Acceptance:** MangaDex states keep `page` and `pages` from a valid reader counter. A
+  multi-page chapter opened at its last page emits no event after dwell, and emits once a second
+  distinct page is observed in the same session. A one-page chapter still completes after dwell.
+- **Verification note (2026-12-25):** Focused tests passed in `src/core/tracker.test.ts` and
+  `src/connectors/site-connectors.test.ts`. Full local suite, lint, type check, both builds and
+  the UI control gate passed.
+
 ### R1-CI-3 — Visual regression manual baseline default
 
 - [x] **Contract:** A manual run of PR visual regression no longer needs a pasted baseline SHA.

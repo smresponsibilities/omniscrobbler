@@ -30,6 +30,10 @@ export interface MediaState {
   duration?: number;
   /** A recognized live player; no finite duration or completion fraction exists. */
   live?: boolean;
+  /** Explicit paged-reader position; never inferred from scroll depth. */
+  page?: number;
+  /** Total pages in the current chapter when the reader shows a counter. */
+  pages?: number;
   /** 0..1. video: position/duration. reading: scroll depth or page/pages. */
   progress: number;
   paused: boolean;
@@ -154,6 +158,8 @@ export interface TrackerSession {
   localReread?: boolean;
   /** Observed active reading time, excluding hidden/paused or missing heartbeats. */
   readingDwellMs?: number;
+  /** Distinct paged-reader pages seen in this reading session, bounded. */
+  observedPages?: number[];
   observedIntervals?: Array<[number, number]>;
 }
 

@@ -589,6 +589,12 @@ export function step(
   }
 
   const prior: TrackerSession = previous && continuing ? previous : freshSession(state);
+  const pageEvidence = isReading ? validPageEvidence(state) : undefined;
+  // ponytail: bounded page set (512) covers the two-distinct-page gate; count pages only
+  // if a stricter coverage rule is added later.
+  const observedPages = pageEvidence
+    ? addObservedPage(prior.observedPages, pageEvidence.page)
+    : prior.observedPages;
 
   const session: TrackerSession = {
     ...prior,
@@ -604,6 +610,7 @@ export function step(
       ? {
           readingDwellMs:
             (prior.readingDwellMs ?? 0) + (continuing ? activeReadingInterval(prior, state) : 0),
+          ...(observedPages?.length ? { observedPages } : {}),
         }
       : {}),
     lastProgress: state.progress,
@@ -642,6 +649,24 @@ function activeReadingInterval(previous: TrackerSession, state: MediaState): num
 }
 
 /** Reading: scrobble on sufficient observed active dwell and progress. */
+function validPageEvidence(
+  state: Pick<MediaState, 'page' | 'pages'>,
+): { page: number; pages: number } | undefined {
+  const { page, pages } = state;
+  if (page === undefined || pages === undefined) return undefined;
+  if (!Number.isSafeInteger(page) || !Number.isSafeInteger(pages)) return undefined;
+  if (page < 1 || pages < page) return undefined;
+  return { page, pages };
+}
+
+const MAX_OBSERVED_PAGES = 512;
+
+function addObservedPage(existing: number[] | undefined, page: number): number[] {
+  const pages = existing ?? [];
+  if (pages.includes(page) || pages.length >= MAX_OBSERVED_PAGES) return pages;
+  return [...pages, page].sort((a, b) => a - b);
+}
+
 function shouldScrobbleForReading(
   session: TrackerSession,
   state: MediaState,
@@ -652,6 +677,12 @@ function shouldScrobbleForReading(
 
   const dwell = session.readingDwellMs ?? 0;
   if (state.paused) return { session, event: null };
+  // Opening a multi-page chapter directly at its last page is not chapter coverage.
+  // A one-page chapter has no second page to observe and keeps the normal dwell rule.
+  const pageEvidence = validPageEvidence(state);
+  if (pageEvidence && pageEvidence.pages > 1 && (session.observedPages?.length ?? 0) < 2) {
+    return { session, event: null };
+  }
   if (
     dwell >= thresholds.readingDwellSeconds * 1000 &&
     state.progress >= thresholds.readingThreshold
