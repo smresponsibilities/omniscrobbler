@@ -1,3 +1,4 @@
+import { isLocalMangaOccurrence } from './media-identity';
 import { applicationLedger, queueProjection, usesLedger } from './ledger/runtime';
 import type { Ledger, LedgerJob } from './ledger/ledger';
 import { BeforeMediaMutationError, ConsentRequiredError, hasDataConsent } from './data-consent';
@@ -126,7 +127,7 @@ export async function enqueue(
   requireConfirmation = false,
   requirePending = false,
 ): Promise<ScrobbleEvent | undefined> {
-  if (event.startedOnly || event.releaseReview) return undefined;
+  if (event.startedOnly || isLocalMangaOccurrence(event)) return undefined;
   const windowMs = delayMs ?? (await getUndoWindowMs());
   const undoUntil =
     event.undoUntil ?? event.nextAttemptAt ?? (windowMs > 0 ? Date.now() + windowMs : undefined);
@@ -137,7 +138,7 @@ export async function enqueue(
     if (!event.destinationIds?.length) return undefined;
     const existing = await ledger.getEvent(event.id);
     if (
-      existing?.releaseReview ||
+      (existing && isLocalMangaOccurrence(existing)) ||
       (requireHistory && !existing) ||
       (requireConfirmation && existing?.status !== 'needs-confirmation') ||
       (requirePending && (existing?.status !== 'pending' || !existing.resolutionPending))
@@ -155,7 +156,7 @@ export async function enqueue(
   await withQueueState(async () => {
     const history = ((await get('history')) ?? []).find((entry) => entry.id === event.id);
     if (
-      history?.releaseReview ||
+      (history && isLocalMangaOccurrence(history)) ||
       (requireHistory && !history) ||
       (history && isCancelledEvent(history))
     )
@@ -1004,7 +1005,7 @@ export async function retryEvent(
       if (
         !row ||
         row.startedOnly ||
-        row.releaseReview ||
+        isLocalMangaOccurrence(row) ||
         isCancelledEvent(row) ||
         row.status === 'needs-confirmation' ||
         prior.jobs.length ||
@@ -1051,7 +1052,7 @@ export async function retryEvent(
     const target = queue.find((e) => e.id === id) ?? history;
     if (
       !target ||
-      target.releaseReview ||
+      isLocalMangaOccurrence(target) ||
       target.status === 'needs-confirmation' ||
       isCancelledEvent(target)
     )

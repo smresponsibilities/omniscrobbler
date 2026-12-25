@@ -1,6 +1,11 @@
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 import { matchesHistory, type HistoryFilters } from '../history-filters';
-import { canonicalMangaChapterKey, mangaChapterNumberKey, sourceMediaKey } from '../media-identity';
+import {
+  canonicalMangaChapterKey,
+  isLocalMangaOccurrence,
+  mangaChapterNumberKey,
+  sourceMediaKey,
+} from '../media-identity';
 import { LedgerDatabase, readRequest, scan } from './database';
 import { triageAuditRange, triageMetadataRange } from '../triage/records';
 import {
@@ -80,7 +85,7 @@ function validEvent(row: ScrobbleEvent): boolean {
 
 /** Completed, non-reread MangaDex occurrences eligible as canonical witnesses. */
 function mangaCanonicalMarkers(event: ScrobbleEvent): Array<{ key: string; eventId: string }> {
-  if (event.startedOnly || event.localReread || event.alternateRelease || cancelled(event))
+  if (event.startedOnly || isLocalMangaOccurrence(event) || event.releaseReview || cancelled(event))
     return [];
   const broad = mangaChapterNumberKey(event.state);
   if (!broad) return [];
@@ -368,7 +373,8 @@ export class Ledger {
       if (
         !row ||
         row.status !== 'needs-confirmation' ||
-        row.releaseReview !== 'unreviewed' ||
+        (row.releaseReview !== 'unreviewed' &&
+          !(row.releaseReview === 'review-match' && decision === 'keep-local')) ||
         !mangaChapterNumberKey(row.state) ||
         row.startedOnly ||
         row.localReread ||
@@ -380,11 +386,9 @@ export class Ledger {
       )
         return null;
       const event = { ...row, resolutionPending: false };
-      delete event.releaseReview;
-      if (decision === 'keep-local') {
-        event.status = 'pending';
-        event.releaseReview = 'kept-local';
-      }
+      // A title match allows explicit confirmation, not use as chapter identity evidence.
+      event.releaseReview = decision === 'keep-local' ? 'kept-local' : 'review-match';
+      if (decision === 'keep-local') event.status = 'pending';
       return { ...prior, event };
     });
   }
@@ -415,7 +419,7 @@ export class Ledger {
       if (
         !prior.event ||
         prior.event.startedOnly ||
-        prior.event.releaseReview ||
+        isLocalMangaOccurrence(prior.event) ||
         cancelled(prior.event) ||
         prior.event.status === 'sent' ||
         prior.jobs.length ||
@@ -729,7 +733,7 @@ export class Ledger {
 
   /**
    * Build missing canonical MangaDex markers from existing completed history.
-   * Idempotent; keeps existing markers, event records, queue jobs and completion rules unchanged.
+   * Idempotent; preserves valid markers and repairs stale pointers without editing rows or jobs.
    */
   async backfillMangaMarkers(): Promise<number> {
     let added = 0;
@@ -743,7 +747,8 @@ export class Ledger {
           if (marker?.value !== 1) throw new Error('Ledger migration not committed');
           scan<ScrobbleEvent>(tx, events.index('byCreatedAt'), null, 'next', Infinity, (rows) => {
             const written = new Set<string>();
-            const candidates = rows.flatMap(mangaCanonicalMarkers);
+            const eligible = new Map(rows.map((event) => [event.id, mangaCanonicalMarkers(event)]));
+            const candidates = [...eligible.values()].flat();
             let index = 0;
             const next = () => {
               const marker = candidates[index++];
@@ -759,14 +764,23 @@ export class Ledger {
                 });
                 return;
               }
-              readRequest(tx, meta.get(marker.key), (existing) => {
-                if (!existing || written.has(marker.key)) {
-                  meta.put(marker);
-                  written.add(marker.key);
-                  added++;
-                }
-                next();
-              });
+              readRequest(
+                tx,
+                meta.get(marker.key),
+                (existing: { eventId?: string } | undefined) => {
+                  const valid =
+                    existing?.eventId &&
+                    eligible
+                      .get(existing.eventId)
+                      ?.some((candidate) => candidate.key === marker.key);
+                  if (!valid || written.has(marker.key)) {
+                    meta.put(marker);
+                    written.add(marker.key);
+                    added++;
+                  }
+                  next();
+                },
+              );
             };
             next();
           });
@@ -1018,11 +1032,7 @@ export class Ledger {
               const broadKey = CANONICAL_PREFIX + 'number:' + broad;
               const exactKey = canonical ? CANONICAL_PREFIX + canonical : undefined;
               const differentRelease = (prior: ScrobbleEvent | undefined) =>
-                !!prior &&
-                !prior.startedOnly &&
-                !cancelled(prior) &&
-                mangaChapterNumberKey(prior.state) === broad &&
-                sourceMediaKey(prior.state) !== sourceMediaKey(event.state);
+                !!prior && sourceMediaKey(prior.state) !== sourceMediaKey(event.state);
               const remember = (row: ScrobbleEvent) => {
                 // Keep an unknown-volume witness independently of the latest known-volume row.
                 meta.put({
@@ -1034,12 +1044,22 @@ export class Ledger {
               };
               const compare = (key: string, callback: (prior?: ScrobbleEvent) => void) => {
                 readRequest(tx, meta.get(key), (record: { eventId?: string } | undefined) => {
-                  if (record?.eventId) readRequest(tx, events.get(record.eventId), callback);
+                  if (record?.eventId)
+                    readRequest(
+                      tx,
+                      events.get(record.eventId),
+                      (prior: ScrobbleEvent | undefined) =>
+                        callback(
+                          prior && mangaCanonicalMarkers(prior).some((marker) => marker.key === key)
+                            ? prior
+                            : undefined,
+                        ),
+                    );
                   else callback();
                 });
               };
               const review = () =>
-                remember({
+                save({
                   ...event,
                   status: 'needs-confirmation',
                   resolutionPending: false,

@@ -76,7 +76,7 @@ export interface ScrobbleEvent {
   /** Completed alternate release of a known canonical chapter, kept locally. */
   alternateRelease?: boolean;
   /** Missing-volume MangaDex match: ask about this occurrence before any title lookup. */
-  releaseReview?: 'unreviewed' | 'kept-local';
+  releaseReview?: 'unreviewed' | 'kept-local' | 'review-match';
   /** Local playback/reading start, not a completed item or delivery request. */
   startedOnly?: boolean;
   /** User-entered title for explicit pre-delivery review; never treated as a provider ID. */

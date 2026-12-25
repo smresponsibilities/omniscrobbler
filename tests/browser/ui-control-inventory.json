@@ -284,7 +284,7 @@
       "status": "partial"
     },
     "src/entrypoints/popup/Confirm.svelte": {
-      "source": "c6cd238e0812d5a99c549c6b09c3d2518b696dea",
+      "source": "6192dff397f9aaec30ec52db3a5019e487868993",
       "journeys": ["popup-diagnostic-navigation", "popup-manga-release-review"],
       "status": "partial"
     },

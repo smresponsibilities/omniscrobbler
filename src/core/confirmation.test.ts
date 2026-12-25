@@ -1,3 +1,4 @@
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { store } = vi.hoisted(() => ({
@@ -20,6 +21,7 @@ import {
 import { resolveEvent } from './resolver/index';
 import { decisionKey, readCache, writeCache } from './resolver/cache';
 import { deleteHistoryEntry } from './history';
+import { applicationLedger } from './ledger/runtime';
 import type { Backend, ResolvedMedia, ScrobbleEvent } from '../types';
 
 function event(id: string, rawTitle = id): ScrobbleEvent {
@@ -225,5 +227,42 @@ describe('DEF-028 confirmation and deleted occurrence boundaries', () => {
       ids: { anilist: 2 },
       source: 'user',
     });
+  });
+});
+
+describe('occurrence-only MangaDex title confirmation', () => {
+  it('does not suppress the title or remember a global match even from a stale view', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const ordinary = event('one-release');
+      ordinary.state = {
+        ...ordinary.state,
+        connectorId: 'mangadex',
+        kind: 'manga',
+        url: 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc',
+        chapter: 12,
+      };
+      store.set('history', [{ ...ordinary, releaseReview: 'review-match' }]);
+      const ledger = await applicationLedger();
+      await discardAsNotMedia(ordinary);
+      expect(store.get(decisionKey('not-media', ordinary.state))).toBeUndefined();
+      expect(await ledger.getEvent(ordinary.id)).toMatchObject({ status: 'needs-confirmation' });
+
+      await confirmChoice(
+        ordinary,
+        { kind: 'manga', title: 'One match', ids: { anilist: 1 }, confidence: 1, source: 'search' },
+        true,
+      );
+      expect(await ledger.getEvent(ordinary.id)).toMatchObject({
+        status: 'pending',
+        releaseReview: 'review-match',
+        resolved: { title: 'One match' },
+      });
+      expect(store.get(decisionKey('alias', ordinary.state))).toBeUndefined();
+      expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

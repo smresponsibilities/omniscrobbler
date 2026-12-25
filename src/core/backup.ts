@@ -216,7 +216,11 @@ export function portableEvent(value: unknown): ScrobbleEvent | undefined {
   if (value.localReread === true) event.localReread = true;
   if (value.alternateRelease === true) event.alternateRelease = true;
   // Imported history is inert. Never recreate a pending review or lookup from a backup.
-  if (value.releaseReview === 'kept-local' || value.releaseReview === 'unreviewed')
+  if (
+    value.releaseReview === 'unreviewed' ||
+    value.releaseReview === 'kept-local' ||
+    value.releaseReview === 'review-match'
+  )
     event.releaseReview = 'kept-local';
   if (isRecord(value.capturedUnit)) {
     const unit: NonNullable<ScrobbleEvent['capturedUnit']> = {};

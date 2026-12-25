@@ -1,3 +1,4 @@
+import { isLocalMangaOccurrence } from './media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from './ledger/runtime';
 import { connectedBackends, registry } from '../backends';
 import { siteCandidates } from './site-policy';
@@ -58,6 +59,12 @@ export async function confirmChoice(
   remember = true,
 ): Promise<void> {
   if (choice.kind !== event.state.kind) throw new Error('Media type does not match this record');
+  if (usesLedger()) {
+    const current = await (await applicationLedger()).getEvent(event.id);
+    if (!current || isLocalMangaOccurrence(current)) return;
+    // The decision applies to this occurrence only, not to future chapters of the title.
+    if (current.releaseReview === 'review-match') remember = false;
+  }
   const alias: ResolvedMedia = { ...choice, confidence: 1, source: 'user' };
   const destinations = usesLedger()
     ? (await connectedBackends(await siteCandidates(event, registry)))
@@ -79,7 +86,7 @@ export async function confirmChoice(
       await applicationLedger()
     ).mutate(event.id, (prior) =>
       prior.event?.status === 'needs-confirmation' &&
-      !prior.event.releaseReview &&
+      !isLocalMangaOccurrence(prior.event) &&
       !prior.jobs.length
         ? {
             ...prior,
@@ -111,6 +118,7 @@ export async function discardAsNotMedia(event: ScrobbleEvent): Promise<void> {
     const deleted = await ledger.mutate(event.id, (prior) =>
       prior.event?.status === 'needs-confirmation' &&
       !prior.event.releaseReview &&
+      !isLocalMangaOccurrence(prior.event) &&
       !prior.jobs.length
         ? {
             ...prior,
@@ -187,7 +195,7 @@ export async function mapPendingUnit(id: string, correction: PositionCorrection)
     if (
       !row ||
       row.startedOnly ||
-      row.releaseReview ||
+      isLocalMangaOccurrence(row) ||
       row.status !== 'needs-confirmation' ||
       prior.jobs.length ||
       prior.receipts.length ||

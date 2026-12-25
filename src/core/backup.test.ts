@@ -64,7 +64,7 @@ describe('exportStore', () => {
 });
 
 describe('portable release decisions', () => {
-  it.each(['unreviewed', 'kept-local'] as const)(
+  it.each(['unreviewed', 'kept-local', 'review-match'] as const)(
     'keeps %s releases inert after import',
     (releaseReview) => {
       const local = portableEvent(event({ status: 'needs-confirmation', releaseReview }));

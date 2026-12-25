@@ -298,6 +298,8 @@ export function classifyCandidate(
   if (
     (event.status === 'failed' && event.lastError === 'Cancelled by user') ||
     event.status === 'needs-confirmation' ||
+    event.localReread ||
+    event.alternateRelease ||
     event.releaseReview ||
     event.resolutionPending ||
     eventBlocked(event, blocks) ||

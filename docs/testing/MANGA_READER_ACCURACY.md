@@ -83,3 +83,32 @@ regressions; lint, Svelte diagnostics, both production builds and the 55-compone
 passed. Installed popup execution remains **not verified**: the runner had no Chromium binary
 and the official Playwright browser download returned HTTP 403. No live-reader or provider
 verification is inferred from the local test suite.
+
+### Canonical chapter isolation
+
+A missing-volume prompt never serves as proof of a chapter identity. Deciding to keep it
+local, reviewing its title separately, restarting the extension, or importing a backup
+cannot turn it into a canonical witness. When there is a valid replacement for a stale
+pointer, startup repairs that pointer from completed history; it does not reclassify
+unmarked historical rows. Previously accepted, still-valid witnesses are retained.
+
+Reviewing a title separately can still confirm that one record, but cannot remember a
+title-wide match or mark that title as not media. Before confirming, the reader can
+change their mind and keep the occurrence locally. Rereads, exact alternates and
+occurrences under release review are excluded from bulk backfill.
+
+To exercise the same keyboard and reload checks in a disposable installed extension,
+run `E2_JOURNEY=manga-release-review node tests/browser/e2-chromium.cjs` (set
+`E2_CHROMIUM_BINARY` for an installed Chromium or Chrome for Testing executable), or
+`python tests/browser/manga-release-firefox.py` with local Selenium and geckodriver (set
+`FIREFOX_BINARY` or `GECKODRIVER` if needed). The Firefox harness supplies the local
+driver directly and never invokes Selenium Manager. Build the matching package first. Both use synthetic
+occurrence records but real extension pages and browser IDB; neither uses a provider
+account, a native toolbar popup or live MangaDex markup.
+
+
+Local wave verification: 2,727 tests in 182 files (145 in the focused suite),
+type checking, Chromium and Firefox builds, and the 55-component UI inventory passed.
+The pinned Chrome for Testing executable 147.0.7727.15 was present, but this runner
+denied a socket syscall before the browser could install the extension. This is not
+an installed-browser, live-reader or provider acceptance receipt.

@@ -71,7 +71,7 @@ async function searchCandidates(
   event: ScrobbleEvent,
   manualTitle?: string,
 ): Promise<ResolvedMedia[]> {
-  if (event.releaseReview) return [];
+  if (event.releaseReview === 'unreviewed' || event.releaseReview === 'kept-local') return [];
   if (manualTitle === undefined && event.lastError === 'ambiguous-id') {
     return localAmbiguousChoices(event);
   }
@@ -333,14 +333,16 @@ onMount(() => {
 
           {#if selected?.id === event.id}
             <p class="muted">Send as {selected.choice.title}?</p>
-            <label>
-              <input
-                type="checkbox"
-                checked={remember[event.id] ?? true}
-                onchange={(e) => (remember[event.id] = e.currentTarget.checked)}
-              />
-              Remember this match
-            </label>
+            {#if event.releaseReview !== 'review-match'}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={remember[event.id] ?? true}
+                  onchange={(e) => (remember[event.id] = e.currentTarget.checked)}
+                />
+                Remember this match
+              </label>
+            {/if}
             <button
               class="primary"
               disabled={busy !== null}
@@ -351,13 +353,23 @@ onMount(() => {
             <button class="ghost" onclick={() => (selected = null)}>Cancel</button>
           {/if}
 
-          <button
-            class="ghost danger-text"
-            disabled={busy === event.id}
-            onclick={() => discard(event)}
-          >
-            Not media; never ask again
-          </button>
+          {#if event.releaseReview === 'review-match'}
+            <button
+              class="ghost"
+              disabled={busy !== null}
+              onclick={() => decideRelease(event, 'keep-local')}
+            >
+              Keep this occurrence local instead
+            </button>
+          {:else}
+            <button
+              class="ghost danger-text"
+              disabled={busy === event.id}
+              onclick={() => discard(event)}
+            >
+              Not media; never ask again
+            </button>
+          {/if}
         {/if}
       </article>
     {/each}

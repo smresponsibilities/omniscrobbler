@@ -153,10 +153,40 @@ describe('occurrence-only missing-volume review', () => {
       status: 'needs-confirmation',
       resolutionPending: false,
     });
-    expect((await ledger.getEvent(unknown.id))?.releaseReview).toBeUndefined();
-    expect(await ledger.reviewMangaRelease(unknown.id, 'keep-local')).toBe(false);
+    expect((await ledger.getEvent(unknown.id))?.releaseReview).toBe('review-match');
+    expect(await ledger.reviewMangaRelease(unknown.id, 'review-match')).toBe(false);
+    expect(await ledger.reviewMangaRelease(unknown.id, 'keep-local')).toBe(true);
+    expect((await ledger.getEvent(unknown.id))?.releaseReview).toBe('kept-local');
     expect(await ledger.dueJobs(999)).toEqual([]);
   });
+  it.each(['keep-local', 'review-match'] as const)(
+    'does not treat the independently reviewed release as canonical after %s and restart',
+    async (decision) => {
+      const { original, unknown } = await prepare();
+      expect(await ledger.reviewMangaRelease(unknown.id, decision)).toBe(true);
+      db.close();
+      expect(await ledger.backfillMangaMarkers()).toBe(0);
+      const knownNext = release('known-next', 2);
+      knownNext.state.url = knownNext.state.url.replace('/b', '/c');
+      expect(await ledger.changeSessions((sessions) => ({ sessions, event: knownNext }))).toBe(
+        true,
+      );
+      expect(await ledger.getEvent(knownNext.id)).toEqual(knownNext);
+      const alternate = release('canonical-alternate', 1);
+      alternate.state.url = alternate.state.url.replace('/b', '/d');
+      expect(await ledger.changeSessions((sessions) => ({ sessions, event: alternate }))).toBe(
+        true,
+      );
+      expect(await ledger.getEvent(alternate.id)).toMatchObject({
+        alternateRelease: true,
+        resolutionPending: false,
+      });
+      expect(await ledger.enqueue({ ...alternate, destinationIds: ['anilist'] }, 112)).toBe(false);
+      expect(await ledger.getEvent(original.id)).toEqual(original);
+      expect(await ledger.dueJobs(999)).toEqual([]);
+    },
+  );
+
   it('refuses a non-manga, ordinary review, stale or already handled record', async () => {
     const { original, unknown } = await prepare();
     expect(await ledger.reviewMangaRelease(original.id, 'keep-local')).toBe(false);

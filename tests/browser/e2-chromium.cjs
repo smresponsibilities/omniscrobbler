@@ -23,6 +23,7 @@ async function until(label, fn, ms = timeout) {
 async function start(dir) {
   const ctx = await chromium.launchPersistentContext(dir, {
     channel: 'chromium',
+    ...(process.env.E2_CHROMIUM_BINARY ? { executablePath: process.env.E2_CHROMIUM_BINARY } : {}),
     headless: true,
     ignoreDefaultArgs: ['--mute-audio'],
     args: [
