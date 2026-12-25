@@ -75,3 +75,23 @@ S07: opt-in desktop native media capture, platform-specific evidence; mobile fea
 - [SQLite backup API](https://sqlite.org/backup.html), [SQLite pragmas](https://www.sqlite.org/pragma.html), [corruption hazards](https://sqlite.org/howtocorrupt.html)
 - [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging), [Firefox native messaging](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Native_messaging)
 - [Tauri architecture](https://v2.tauri.app/concept/architecture/), [Tauri security](https://v2.tauri.app/security/), [Wails](https://wails.io/)
+
+
+## Firefox Stats overflow process-death check
+
+Stats keeps small title counts in memory. When that tally spills to IndexedDB, it now uses the
+same scoped scratch lease as local export staging. The scratch lease is registered before opening
+the database, refreshed during writes, and reclaimed when abandoned. Old unregistered scratch
+names are not blindly swept: another running build could still own them.
+
+On Linux, install the pinned candidate Firefox output in an isolated test profile and run
+`tests/browser/analytics-crash-firefox.py <path-to-unpacked-firefox>` with Selenium, Firefox
+and geckodriver. The harness starts with 1,200 fixture History rows, deliberately holds a second
+native IndexedDB connection to block the real Stats scratch deletion, and verifies a five-count
+title already persisted. It then validates the browser executable, PID and disposable profile
+before a real SIGKILL. The same profile is reopened with the exact package to verify that startup
+reclaims the abandoned scratch and leaves the independent database, all History, and queue/receipt
+state untouched. Stats can then compute the same top title from the durable History.
+
+This checks a real browser main-process crash, not device power loss, a real account/provider
+delivery, multi-part backup interruption, or actual storage exhaustion.

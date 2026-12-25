@@ -540,6 +540,30 @@ describe('CS-101 single-pass exact analytics', () => {
     ]);
   });
 
+  it('registers overflow scratch for crash recovery without weakening deterministic counts', async () => {
+    await seed(
+      Array.from({ length: 540 }, (_, i) =>
+        occurrence(String(i), 'movie', NOW, i < 8 ? 'Overflow favourite' : 'Other title ' + i),
+      ),
+    );
+    const deleteDatabase = vi.spyOn(indexedDB, 'deleteDatabase');
+    const schemaWrites = vi.spyOn(IDBObjectStore.prototype, 'put');
+    const result = await analytics({ pageSize: 100 });
+    expect(result.topTitles[0]).toEqual({ title: 'Overflow favourite', count: 8 });
+    const deletions = deleteDatabase.mock.calls.map(([name]) => name);
+    expect(deletions).toHaveLength(1);
+    expect(deletions[0]).toMatch(/^omniscrobbler-cs104-scratch-[a-f0-9-]{36}$/);
+    const lease = 'cs-104:scratch:' + deletions[0];
+    expect(schemaWrites.mock.calls.some(([row]) => row.key === lease && row.deleting)).toBe(true);
+    expect((await indexedDB.databases()).some(({ name }) => name === deletions[0])).toBe(false);
+    await database
+      .transact(['meta'], 'readonly', (tx, finish) => {
+        const req = tx.objectStore('meta').get(lease);
+        req.onsuccess = () => finish(req.result);
+      })
+      .then((row) => expect(row).toBeUndefined());
+  });
+
   it('counts beyond 25,000 without calling the legacy statistics sample', async () => {
     await seedLarge();
     const sample = vi.spyOn(Ledger.prototype, 'statisticsSample');
