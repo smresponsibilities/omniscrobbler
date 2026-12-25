@@ -239,10 +239,45 @@ describe('explicit local manga reread', () => {
     expect(await trackHeartbeat(reading(1), 7)).toBeNull();
     expect(await trackHeartbeat(reading(1), 7)).toBeNull();
     expect(await trackHeartbeat(reading(1), 7)).toBeNull();
-    const second = await trackHeartbeat(reading(1), 7);
+    // A sample away from the chapter start must not consume the request.
+    const pending = store.get('sessions') as Record<string, { rereadRequestedAt?: number }>;
+    expect(Object.values(pending)[0]?.rereadRequestedAt).toBeDefined();
+    expect(await trackHeartbeat(reading(0.1), 7)).toBeNull();
+    let second = null;
+    for (const progress of [0.4, 0.7, 1, 1]) {
+      second = (await trackHeartbeat(reading(progress), 7)) ?? second;
+    }
     expect(second).toMatchObject({ localReread: true, resolutionPending: false, delivered: {} });
     expect(second?.id).not.toBe(id);
     expect(store.get('history')).toEqual(expect.arrayContaining([first, second]));
+  });
+
+  it('requires a near-start sample to consume a reread request', async () => {
+    clock = Date.now() - 40_000;
+    const url = 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc';
+    const reading = (progress: number, page?: number, pages?: number) =>
+      beat({
+        connectorId: 'mangadex',
+        kind: 'manga',
+        url,
+        chapter: 2,
+        progress,
+        ...(page !== undefined ? { page } : {}),
+        ...(pages !== undefined ? { pages } : {}),
+      });
+    let first = null;
+    for (const page of [2, 6, 10, 10]) {
+      first = (await trackHeartbeat(reading(page / 10, page, 10), 9)) ?? first;
+    }
+    expect(first?.id).toBeTruthy();
+    const id = first!.id;
+    expect(await requestLocalReread(9, url, id, async () => true)).toBe(true);
+    // Last page or a mid-chapter page does not start the reread.
+    expect(await trackHeartbeat(reading(1, 10, 10), 9)).toBeNull();
+    expect(await trackHeartbeat(reading(0.5, 5, 10), 9)).toBeNull();
+    expect(await trackHeartbeat(reading(0.1, 1, 10), 9)).toBeNull();
+    const sessions = store.get('sessions') as Record<string, { occurrenceId?: string }>;
+    expect(Object.values(sessions)[0]?.occurrenceId).not.toBe(id);
   });
 });
 

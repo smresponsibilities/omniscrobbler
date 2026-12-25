@@ -109,6 +109,8 @@ export async function getThresholds(): Promise<ScrobbleThresholds> {
 }
 
 const SESSION_TTL = 24 * 60 * 60 * 1000;
+/** An explicit reading reread starts only near the beginning of the chapter. */
+const REREAD_START_PROGRESS = 0.1;
 
 export function sessionKey(state: Pick<MediaState, 'url' | 'connectorId'>, tabId?: number): string {
   let origin = state.url;
@@ -254,7 +256,14 @@ export async function trackHeartbeat(
     let replayedOccurrence: string | undefined;
     let localReread = false;
     if (previous?.rereadRequestedAt !== undefined && sameIdentity(previous, state)) {
-      if (state.capturedAt <= previous.rereadRequestedAt || state.paused) return;
+      // Consume the request only from an active near-start sample; reopening at the end
+      // of a chapter must not start a reread.
+      if (
+        state.capturedAt <= previous.rereadRequestedAt ||
+        state.paused ||
+        !(state.progress <= REREAD_START_PROGRESS)
+      )
+        return;
       localReread = true;
       replayedOccurrence = previous.occurrenceId;
       if (previous.occurrenceId) ended.push(previous);

@@ -1919,6 +1919,21 @@ permanent CI, independent verification, and an authorized merge.
   `src/connectors/royal-road.test.ts`. Full local suite, lint, type check, both builds and the UI
   control gate passed.
 
+### DEV-02 — Explicit reread near-start gate
+
+- [x] **Contract:** A trusted popup reread request for a completed stable-source manga chapter is
+  consumed only by a fresh active sample near the start of the chapter, with progress at most
+  `0.1`. A sample at the last page or in the middle of the chapter keeps the request pending and
+  does not start a new occurrence. The consumed reread still needs normal active dwell and
+  progress, keeps the prior record and stays local. Nothing is sent to a destination.
+- **Acceptance:** After a reread request, last-page and mid-chapter samples leave the pending
+  request in place. A near-start sample consumes it and starts a distinct local occurrence that
+  completes only after fresh dwell and progress. Both scroll progress and paged page counters
+  obey the gate.
+- **Verification note (2026-12-25):** Focused tests passed in `src/core/tracker.test.ts` and
+  `src/core/ledger/ledger.test.ts`. Full local suite, lint, type check, both builds and the UI
+  control gate passed.
+
 ### R1-CI-3 — Visual regression manual baseline default
 
 - [x] **Contract:** A manual run of PR visual regression no longer needs a pasted baseline SHA.
