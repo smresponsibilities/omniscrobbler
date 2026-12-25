@@ -27,9 +27,20 @@ describe('matchesHistory', () => {
     expect(matchesHistory(event(), { query: 'umebi' })).toBe(true);
     expect(matchesHistory(event(), { query: '  HARU NO  ' })).toBe(true);
     expect(
-      matchesHistory(event({ resolved: { kind: 'movie', title: 'Spring Days', ids: {} } }), {
-        query: 'spring days',
-      }),
+      matchesHistory(
+        event({
+          resolved: {
+            kind: 'movie',
+            title: 'Spring Days',
+            ids: {},
+            confidence: 1,
+            source: 'search',
+          },
+        }),
+        {
+          query: 'spring days',
+        },
+      ),
     ).toBe(true);
     expect(matchesHistory(event({ reviewTitle: 'User typed title' }), { query: 'typed' })).toBe(
       true,
