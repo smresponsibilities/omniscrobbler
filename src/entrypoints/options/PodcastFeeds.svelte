@@ -6,6 +6,7 @@ import {
   OPML_IMPORT_BYTES,
   PODCAST_FEEDS_KEY,
   PODCAST_MAX_SECONDS,
+  PODCAST_RESTORE_BYTES,
   addPodcastFeed,
   changePodcastFeeds,
   deletePodcastFeed,
@@ -13,10 +14,13 @@ import {
   finishPodcastEpisode,
   listPodcastFeeds,
   podcastFeedUrl,
+  podcastProgressExport,
   previewOpmlImport,
+  previewPodcastRestore,
   recordPodcastResume,
   recordPodcastSegment,
   refreshPodcastFeed,
+  restorePodcastProgress,
   type OpmlPreview,
   type PodcastFeedState,
 } from '../../core/podcast-feeds';
@@ -31,6 +35,8 @@ let segmentEnd = $state<number | undefined>();
 let busy = $state(true);
 let note = $state('');
 let opmlPreview = $state<OpmlPreview | null>(null);
+let restorePreview = $state<PodcastFeedState | null>(null);
+let restoreRaw = '';
 let disposed = false;
 const feeds = $derived(data.feeds);
 const options = $derived(
@@ -53,6 +59,30 @@ const opmlSummary = $derived(
         (opmlPreview.limitSkipped ? ' · ' + opmlPreview.limitSkipped + ' skipped at feed cap' : '')
     : '',
 );
+const restoreSummary = $derived(restorePreview ? restoreSummaryFor(restorePreview) : '');
+
+function restoreSummaryFor(state: PodcastFeedState): string {
+  let episodes = 0;
+  let finished = 0;
+  let segments = 0;
+  for (const feed of state.feeds) {
+    for (const episode of feed.episodes) {
+      episodes++;
+      if (episode.finished) finished++;
+      segments += episode.segments.length;
+    }
+  }
+  return (
+    state.feeds.length +
+    ' feeds · ' +
+    episodes +
+    ' episodes · ' +
+    finished +
+    ' finished · ' +
+    segments +
+    ' listened segments'
+  );
+}
 const selectedFeed = $derived(data.feeds.find((feed) => feed.id === selectedFeedId));
 const selectedEpisode = $derived(
   selectedFeed?.episodes.find((episode) => episode.guid === selectedGuid),
@@ -305,6 +335,75 @@ async function importOpml() {
     busy = false;
   }
 }
+
+function exportProgress() {
+  if (busy) return;
+  try {
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(podcastProgressExport(data), null, 2)], {
+        type: 'application/json',
+      }),
+    );
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'omniscrobbler-podcast-progress.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    note = 'Podcast progress exported locally.';
+  } catch {
+    note = 'Unable to export podcast progress.';
+  }
+}
+
+async function loadRestore(file: File | undefined) {
+  restorePreview = null;
+  restoreRaw = '';
+  note = '';
+  if (!file || busy) return;
+  busy = true;
+  try {
+    if (file.size > PODCAST_RESTORE_BYTES)
+      throw new Error('Podcast progress export exceeds 1 MiB.');
+    const text = await file.text();
+    restorePreview = await previewPodcastRestore(text);
+    restoreRaw = text;
+    note = 'Podcast progress ready to restore.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to preview podcast restore.';
+  } finally {
+    busy = false;
+  }
+}
+
+function clearRestore() {
+  restorePreview = null;
+  restoreRaw = '';
+  note = '';
+}
+
+async function restoreProgress() {
+  if (
+    !restorePreview ||
+    busy ||
+    !window.confirm('Restore these podcast feeds and progress into the empty podcast store?')
+  )
+    return;
+  busy = true;
+  note = '';
+  try {
+    await restorePodcastProgress(restoreRaw);
+    restorePreview = null;
+    restoreRaw = '';
+    await refresh();
+    note = 'Podcast progress restored locally. No provider delivery.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to restore podcast progress.';
+    restorePreview = null;
+    restoreRaw = '';
+  } finally {
+    busy = false;
+  }
+}
 </script>
 
 <div class="stack">
@@ -360,6 +459,29 @@ async function importOpml() {
         >
         <button type="button" disabled={busy} onclick={clearOpml}>Clear OPML preview</button>
       </div>
+    {/if}
+  </div>
+  <div class="stack">
+    <strong>Export and restore podcast progress</strong>
+    <button type="button" disabled={busy} onclick={exportProgress}>Export podcast JSON</button>
+    <label class="field"
+      >Podcast progress JSON file <input
+        type="file"
+        accept=".json,application/json"
+        disabled={busy}
+        onchange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          void loadRestore(file);
+        }}
+      /></label
+    >
+    {#if restorePreview}
+      <p class="muted">{restoreSummary}</p>
+      <button class="primary" type="button" disabled={busy} onclick={() => void restoreProgress()}
+        >Restore previewed podcast progress</button
+      >
+      <button type="button" disabled={busy} onclick={clearRestore}>Clear restore preview</button>
     {/if}
   </div>
   {#if note}<p role="status">{note}</p>{/if}

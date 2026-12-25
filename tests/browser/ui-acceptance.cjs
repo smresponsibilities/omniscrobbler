@@ -2115,6 +2115,130 @@ async function runUi(app, verifyServedBuild) {
           .catch(() => {});
       }
     });
+    await check('podcast-progress-export', async () => {
+      await go(...tabs[4]);
+      const feed = 'https://feeds.invalid/ci-podcast-export.xml';
+      let requests = 0;
+      const xml =
+        '<?xml version="1.0"?><rss version="2.0"><channel><title>CI Export Feed</title>' +
+        '<item><guid>export-ep-1</guid><title>First export episode</title></item>' +
+        '<item><guid>export-ep-2</guid><title>Second export episode</title></item>' +
+        '</channel></rss>';
+      await page.route(feed, (route) => {
+        requests++;
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/rss+xml',
+          headers: { 'access-control-allow-origin': '*' },
+          body: xml,
+        });
+      });
+      try {
+        const panel = await disclosure(/^Podcasts, audiobook parts and articles/);
+        await panel.getByLabel('Podcast feed URL').fill(feed);
+        await panel.getByRole('button', { name: 'Add podcast feed', exact: true }).click();
+        await panel.getByText('Podcast feed saved.', { exact: true }).waitFor();
+        await panel.getByText('CI Export Feed · 2 episodes', { exact: true }).waitFor();
+        await panel.getByLabel('Resume position (seconds)').fill('40');
+        await panel.getByRole('button', { name: 'Save resume position', exact: true }).click();
+        await panel.getByText('Resume position saved.', { exact: true }).waitFor();
+        await panel.getByLabel('Segment start (seconds)').fill('0');
+        await panel.getByLabel('Segment end (seconds)').fill('20');
+        await panel.getByRole('button', { name: 'Add listened segment', exact: true }).click();
+        await panel.getByText('Listened segment recorded.', { exact: true }).waitFor();
+        await panel.getByRole('button', { name: 'Mark episode finished', exact: true }).click();
+        await panel.getByText('Episode marked finished.', { exact: true }).waitFor();
+        const downloading = page.waitForEvent('download');
+        await panel.getByRole('button', { name: 'Export podcast JSON', exact: true }).click();
+        const download = await downloading;
+        assert.equal(download.suggestedFilename(), 'omniscrobbler-podcast-progress.json');
+        await panel.getByText('Podcast progress exported locally.', { exact: true }).waitFor();
+        const text = await fs.readFile(await download.path(), 'utf8');
+        const exported = JSON.parse(text);
+        assert.deepEqual(exported, {
+          version: 1,
+          provenance: 'local-podcast-progress',
+          feeds: [
+            {
+              url: feed,
+              title: 'CI Export Feed',
+              episodes: [
+                {
+                  guid: 'export-ep-1',
+                  title: 'First export episode',
+                  positionSeconds: 40,
+                  segments: [{ start: 0, end: 20 }],
+                  finished: true,
+                },
+                {
+                  guid: 'export-ep-2',
+                  title: 'Second export episode',
+                  positionSeconds: 0,
+                  segments: [],
+                  finished: false,
+                },
+              ],
+            },
+          ],
+        });
+        assert(!text.includes('permission') && !text.includes('credential'));
+        assert.equal(requests, 1);
+        page.once('dialog', (dialog) => void dialog.accept());
+        await panel.getByRole('button', { name: 'Remove podcast feed', exact: true }).click();
+        await panel.getByText('Podcast feed removed.', { exact: true }).waitFor();
+        const input = panel.getByLabel('Podcast progress JSON file');
+        await input.setInputFiles({
+          name: 'podcast-progress.json',
+          mimeType: 'application/json',
+          buffer: Buffer.from(text),
+        });
+        await panel.getByText('Podcast progress ready to restore.', { exact: true }).waitFor();
+        await panel
+          .getByText('1 feeds · 2 episodes · 1 finished · 1 listened segments', { exact: true })
+          .waitFor();
+        page.once('dialog', (dialog) => void dialog.accept());
+        await panel
+          .getByRole('button', { name: 'Restore previewed podcast progress', exact: true })
+          .click();
+        await panel
+          .getByText('Podcast progress restored locally. No provider delivery.', { exact: true })
+          .waitFor();
+        await panel.getByText('CI Export Feed · 2 episodes', { exact: true }).waitFor();
+        await panel
+          .getByLabel('Podcast episode')
+          .selectOption({ label: 'CI Export Feed · First export episode · GUID export-ep-1' });
+        await panel.getByText('Resume 40s · Finished (explicit)', { exact: true }).waitFor();
+        await panel.getByText('0-20s', { exact: true }).waitFor();
+        await panel
+          .getByLabel('Podcast episode')
+          .selectOption({ label: 'CI Export Feed · Second export episode · GUID export-ep-2' });
+        await panel.getByText('Resume 0s · Not finished', { exact: true }).waitFor();
+        await panel.getByText('No listened segments', { exact: true }).waitFor();
+        assert.equal(requests, 1);
+        await screen('podcast-progress-export', true);
+        await input.setInputFiles({
+          name: 'podcast-progress.json',
+          mimeType: 'application/json',
+          buffer: Buffer.from(text),
+        });
+        await panel
+          .getByText('Restore requires an empty podcast store.', { exact: true })
+          .waitFor();
+        assert.equal(
+          await panel
+            .getByRole('button', { name: 'Restore previewed podcast progress', exact: true })
+            .count(),
+          0,
+        );
+      } finally {
+        await page.unroute(feed).catch(() => {});
+        await page
+          .evaluate(async () => {
+            await chrome.storage.local.remove('podcast-feeds:v1');
+          })
+          .catch(() => {});
+      }
+    });
   } finally {
     results.push({ name: 'uncaught-page-errors', status: errors.length ? 'FAIL' : 'PASS', errors });
     await fs.writeFile(path.join(evidence, 'ui-results.json'), JSON.stringify(results, null, 2));

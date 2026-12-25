@@ -8,6 +8,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Podcast progress export and strict restore.** Journal podcast controls export a local JSON
+  file with feed URLs, feed titles, episode GUIDs and titles, resume positions, listened
+  segments and explicit finished state. Browser permissions and credentials are excluded.
+  Restore previews counts and accepts only the strict export into an empty podcast store
+  without provider delivery. See `README.md` and `PRIVACY.md`.
 - **Manual podcast feed refresh.** Each stored podcast feed now has a manual refresh action.
   Refresh fetches the stored URL again, adds new episodes by GUID, preserves resume position,
   listened segments and explicit finished state for existing GUIDs, and keeps the bounded

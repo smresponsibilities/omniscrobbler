@@ -203,6 +203,8 @@ Journal podcast feed controls also accept a local OPML subscription file. The pr
 
 Each stored podcast feed also has a manual refresh action. Refresh fetches only that stored feed URL, adds new episodes by GUID, keeps existing resume positions, listened segments and explicit finished state, and preserves the bounded episode window. Within the 200-episode limit, episodes with saved resume positions, segments or completion take priority even if they rotate out of the feed. The remaining slots follow the publisher's order. There is no background polling and no automatic completion.
 
+Podcast progress export writes a local JSON file with stored feed URLs, feed titles, episode GUIDs and titles, resume positions, listened segments and explicit finished state. Browser permissions, tracker credentials and delivery receipts are excluded. Restore previews counts and accepts only this strict export into an empty podcast store, with no provider delivery.
+
 Journal JSON restore is local-only, strictly validates own-export schema and dependent identities, previews counts, and requires an empty journal at commit time with cross-context locking. No existing captured history or provider receipts are imported or overwritten. Work metadata can be corrected without changing category, IDs or dependent references. Selective exports cannot restore omitted data.
 
 Explicit AniList account rating/favourite actions read the connected account and exact media ID, require confirmation, and send only the requested rating or favourite mutation. Ratings update existing entries only; no progress/status change or automatic local rating upload. Durable uncertain receipts prevent replay. Actual account certification remains required.
