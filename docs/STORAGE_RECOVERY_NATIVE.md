@@ -121,3 +121,28 @@ Each new export names its manifest and numbered parts with one unique dated bund
 exports into the same download directory no longer make Firefox add collision suffixes to numbered
 files that must match the manifest. The archive format and restore checks are unchanged. Existing
 archives remain supported under the exact filenames in their manifests.
+
+
+Run the same Firefox harness with `CHECK_FINAL_RESTORE_CRASH=1` to exercise interruption inside the
+final write, not just while reviewing a preview. The harness uses the
+[WebDriver BiDi active-document realm](https://www.w3.org/TR/webdriver-bidi/#command-script-evaluate)
+to observe a real successful IndexedDB add and a read in the same strict read/write transaction.
+Test-only native reads keep that transaction open without replacing any persistence. Before the
+browser can acknowledge the restore, the verified disposable process receives SIGKILL. A fresh
+browser sees none of that transaction's new History rows and the original fixture queue, receipts
+and account remain unchanged. The harness then ages only the abandoned lease, verifies cleanup on
+a second restart, and proves that a normal acknowledged retry survives another process kill. This
+is not a physical power-loss or native quota test.
+
+History streams fence precisely on changes their readers can observe. A session-only heartbeat or
+a throttled resume checkpoint must not invalidate a prepared backup, while a visible checkpoint,
+a delivery claim/receipt, or another real History mutation still aborts the snapshot. Older
+writers and unrelated ledger operations invalidate a session-only hint whenever they advance the
+global revision. This does not change capture, persisted playback progress or advisory event
+notifications.
+
+The installed Firefox `E2_JOURNEY=video-export-heartbeat` supplies a native-approved silent
+loopback player, pauses the real backup once just before hashing its first part, and observes a
+durable playback-only checkpoint without a History change. The previous build rejected the
+backup; the updated build completes the 1,003-entry manifest. Unit controls still reject changes
+to a visible History checkpoint or to a pending delivery's claim.

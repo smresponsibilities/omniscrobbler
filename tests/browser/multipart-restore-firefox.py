@@ -17,11 +17,14 @@ from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.support.ui import WebDriverWait
 
+from firefox_bidi import MainRealm
+
 ADDON = "omniscrobbler@shivammahajan.com"
 APP = Path(sys.argv[1] if len(sys.argv) > 1 else ".output/firefox-mv3").resolve()
 DRIVER = os.environ.get("GECKODRIVER") or shutil.which("geckodriver")
 OLD_ORDER_ONLY = os.environ.get("EXPECT_OLD_MULTIPART_ORDER_FAILURE") == "1"
 REPEATED_DOWNLOAD = os.environ.get("CHECK_REPEATED_BACKUP_DOWNLOAD") == "1"
+KILL_FINAL_TRANSACTION = os.environ.get("CHECK_FINAL_RESTORE_CRASH") == "1"
 SECTION = "//section[h2[normalize-space()='Backup']]"
 AT = 1740787200000
 assert DRIVER and sys.platform.startswith("linux")
@@ -94,6 +97,8 @@ def browser_open(profile, downloads=None):
     opts.add_argument("-headless")
     opts.add_argument("-profile")
     opts.add_argument(str(profile))
+    if KILL_FINAL_TRANSACTION:
+        opts.set_capability("webSocketUrl", True)
     if os.environ.get("FIREFOX_BINARY"):
         opts.binary_location = os.environ["FIREFOX_BINARY"]
     opts.set_preference("extensions.webextensions.uuids", json.dumps({
@@ -154,16 +159,17 @@ def ledger(browser, mode="inspect"):
               t.objectStore('events').add(record('fixture-archive-0001','Concurrent correction'));
               t.oncomplete=ok;t.onabort=()=>bad(t.error);
             });
-          } else if(m==='age-lease') {
+          } else if(m==='age-lease'||m==='age-detached-lease') {
             const locks=(await navigator.locks.query()).held.filter(l=>l.name.startsWith('omni:scratch:'));
-            if(locks.length!==1) throw new Error('Missing unique native scratch ownership');
-            const name=locks[0].name.slice('omni:scratch:'.length);
+            const owned=m==='age-lease';
+            if(locks.length!==(owned?1:0)) throw new Error('Unexpected native scratch ownership');
             await new Promise((ok,bad)=>{
               const t=db.transaction('meta','readwrite',{durability:'strict'}), meta=t.objectStore('meta');
-              const r=meta.get('cs-104:scratch:'+name);
+              const r=meta.getAll(IDBKeyRange.bound('cs-104:scratch:','cs-104:scratch;',true,true));
               r.onsuccess=()=>{
-                if(!r.result||r.result.deleting){t.abort();return;}
-                meta.put({...r.result,expiresAt:Date.now()-10000});
+                if(r.result.length!==1||r.result[0].deleting||
+                   (owned && locks[0].name!=='omni:scratch:'+r.result[0].name)){t.abort();return;}
+                meta.put({...r.result[0],expiresAt:Date.now()-10000});
               };
               t.oncomplete=ok;t.onabort=()=>bad(t.error);
             });
@@ -245,6 +251,123 @@ def kill_disposable(browser, profile):
             return
         time.sleep(0.05)
     raise RuntimeError("Disposable Firefox did not stop")
+
+
+def stop_inside_final_transaction(browser, profile):
+    realm = MainRealm(browser)
+    try:
+        # Observe a real application add() and a read in that same native transaction.
+        # Bounded native get() requests prevent auto-commit before the OS interrupt.
+        assert realm.evaluate(r'''
+          (() => {
+            const native = IDBObjectStore.prototype.add;
+            const witness = window.restoreCrashWitness = {
+              requested: false, added: false, readableInsideTransaction: false,
+              completed: false, aborted: false, keepaliveReads: 0,
+            };
+            IDBObjectStore.prototype.add = function (row, ...rest) {
+              const req = native.call(this, row, ...rest);
+              const tx = this.transaction;
+              if (witness.requested || this.name !== 'events' || tx.mode !== 'readwrite' ||
+                  tx.db.name !== 'omniscrobbler-ledger' || !/^fixture-archive-\d{4}$/.test(row?.id))
+                return req;
+              witness.requested = true;
+              witness.id = row.id;
+              witness.durability = tx.durability;
+              tx.addEventListener('complete', () => witness.completed = true);
+              tx.addEventListener('abort', () => witness.aborted = true);
+              req.addEventListener('success', () => {
+                witness.added = true;
+                const start = performance.now();
+                const retain = () => {
+                  const read = this.get(row.id);
+                  read.onsuccess = () => {
+                    witness.readableInsideTransaction ||= read.result?.id === row.id;
+                    witness.keepaliveReads++;
+                    if (performance.now() - start < 25_000) retain();
+                  };
+                };
+                retain();
+              });
+              return req;
+            };
+            return true;
+          })()
+        ''') is True
+        click(browser, "Restore verified backup")
+        def active_write(_):
+            witness = json.loads(realm.evaluate("JSON.stringify(window.restoreCrashWitness)"))
+            return witness if witness["added"] and witness["readableInsideTransaction"] else False
+        proof = WebDriverWait(browser, 12).until(active_write)
+        assert proof["durability"] == "strict", proof
+        assert proof["keepaliveReads"] > 0 and not proof["completed"] and not proof["aborted"], proof
+        assert not realm.evaluate("document.body.textContent.includes('No delivery was queued.')")
+        kill_disposable(browser, profile)
+        print("Real final restore transaction: strict, IndexedDB add succeeded, row visible inside "
+              "that transaction, no commit or success notice before PID-attested SIGKILL")
+    finally:
+        realm.close()
+
+
+if KILL_FINAL_TRANSACTION:
+    with tempfile.TemporaryDirectory(prefix="omni-final-restore-crash-") as temp:
+        root = Path(temp).resolve()
+        profile = root / "firefox"
+        profile.mkdir()
+        manifest, parts = archive(root)
+        browser = browser_open(profile)
+        try:
+            version = browser.capabilities["browserVersion"]
+            initial = ledger(browser, "seed")
+            navigate(browser, "#preferences")
+            select_archive(browser, manifest, parts)
+            click(browser, "Verify backup and preview")
+            contains(browser, "1001 new entries; 1 already present. Nothing has been restored.")
+            stop_inside_final_transaction(browser, profile)
+        finally:
+            close(browser)
+
+        browser = browser_open(profile)
+        try:
+            restarted = ledger(browser)
+            assert restarted["ids"] == initial["ids"]
+            preserve(restarted, initial)
+            assert restarted["staged"] == 1002 and len(restarted["leases"]) == len(restarted["scratch"]) == 1
+            ledger(browser, "age-detached-lease")
+        finally:
+            close(browser)
+
+        browser = browser_open(profile)
+        try:
+            def reclaimed(d):
+                s = ledger(d)
+                return s if not s["leases"] and not s["scratch"] and not s["staged"] else False
+            clean = WebDriverWait(browser, 12).until(reclaimed)
+            assert clean["ids"] == initial["ids"]
+            preserve(clean, initial)
+            navigate(browser, "#preferences")
+            select_archive(browser, manifest, parts)
+            click(browser, "Verify backup and preview")
+            contains(browser, "1001 new entries; 1 already present. Nothing has been restored.")
+            click(browser, "Restore verified backup")
+            contains(browser, "Restored 1001 entries; 1 already present. No delivery was queued.")
+            done = ledger(browser)
+            assert set(done["ids"]) == {"account-local-start", *(f"fixture-archive-{i:04}" for i in range(1002))}
+            preserve(done, initial)
+            assert not done["staged"] and not done["leases"] and not done["scratch"]
+            kill_disposable(browser, profile)
+        finally:
+            close(browser)
+
+        browser = browser_open(profile)
+        try:
+            assert ledger(browser) == done
+            print(f"PASS Firefox {version}: kill during a real restore write left no partial History; "
+                  "expired staging reclaimed separately; acknowledged retry survived a second SIGKILL "
+                  "with the fixture queue/receipts/account unchanged")
+        finally:
+            close(browser)
+    raise SystemExit(0)
 
 
 if REPEATED_DOWNLOAD:

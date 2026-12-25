@@ -9,6 +9,7 @@ import {
   sourceMediaKey,
 } from '../media-identity';
 import { LedgerDatabase, readRequest, scan } from './database';
+import { advanceSessionOnlyRevision } from './projection-revision';
 import { triageAuditRange, triageMetadataRange } from '../triage/records';
 import {
   archivedReceiptRange,
@@ -1041,7 +1042,7 @@ export class Ledger {
               finish(null);
               return;
             }
-            const commit = () => {
+            const commit = (historyChanged: boolean) => {
               for (const row of rows)
                 if (!Object.hasOwn(next.sessions, row.key)) sessions.delete(row.key);
               for (const [key, row] of Object.entries(next.sessions)) {
@@ -1049,7 +1050,12 @@ export class Ledger {
                   sessions.put({ ...row, key });
               }
               readRequest(tx, meta.get('revision'), (prior: Revision | undefined) => {
-                const revision = (prior?.value ?? 0) + 1;
+                const previous = prior?.value ?? 0;
+                if (!historyChanged) {
+                  advanceSessionOnlyRevision(tx, previous, finish);
+                  return;
+                }
+                const revision = previous + 1;
                 meta.put({ key: 'revision', value: revision });
                 finish(revision);
               });
@@ -1057,7 +1063,7 @@ export class Ledger {
             if (!next.event) {
               const checkpoint = next.checkpoint;
               if (!checkpoint) {
-                commit();
+                commit(false);
                 return;
               }
               readRequest(tx, events.get(checkpoint.id), (existing: ScrobbleEvent | undefined) => {
@@ -1070,8 +1076,8 @@ export class Ledger {
                     checkpoint.state.capturedAt - existing.state.capturedAt >= 15_000)
                 ) {
                   events.put({ ...existing, state: checkpoint.state });
-                }
-                commit();
+                  commit(true);
+                } else commit(false);
               });
               return;
             }
@@ -1106,7 +1112,7 @@ export class Ledger {
                     ...(existing.reviewTitle ? { reviewTitle: existing.reviewTitle } : {}),
                   });
                 } else events.add(row);
-                commit();
+                commit(true);
               };
               const broad =
                 event.startedOnly || event.localReread

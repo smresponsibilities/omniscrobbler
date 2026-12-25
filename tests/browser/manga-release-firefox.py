@@ -13,6 +13,8 @@ from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
+from firefox_bidi import MainRealm
+
 ADDON = "omniscrobbler@shivammahajan.com"
 SOURCE = Path(__file__).with_name("manga-release-state.cjs").read_text().strip()
 assert SOURCE.startswith("module.exports = ")
@@ -22,6 +24,9 @@ if not driver_binary:
     raise RuntimeError("Supply an installed geckodriver; Selenium Manager is intentionally not used.")
 options = Options()
 options.add_argument("-headless")
+export_heartbeat = os.environ.get("E2_JOURNEY") == "video-export-heartbeat"
+if export_heartbeat:
+    options.set_capability("webSocketUrl", True)
 if os.environ.get("FIREFOX_BINARY"):
     options.binary_location = os.environ["FIREFOX_BINARY"]
 options.set_preference("network.proxy.type", 1)
@@ -29,7 +34,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered") else "")
+                       "127.0.0.1,localhost" if export_heartbeat or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -553,7 +558,7 @@ with webdriver.Firefox(
               f"keyboard Popup → Sites → add/revoke; setup state updates without reload; viewport {width}px")
         raise SystemExit(0)
 
-    if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration"):
+    if export_heartbeat or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration"):
         import subprocess
         import tempfile
         import time
@@ -637,7 +642,7 @@ with webdriver.Firefox(
                 try:
                     origin = f"http://127.0.0.1:{server.server_port}"
                     pattern = "http://127.0.0.1/*"
-                    if os.environ.get("E2_JOURNEY") in ("video-rendered", "video-focus", "video-local-completion", "video-registration"):
+                    if export_heartbeat or os.environ.get("E2_JOURNEY") in ("video-rendered", "video-focus", "video-local-completion", "video-registration"):
                         if os.environ.get("E2_JOURNEY") == "video-rendered":
                             decide_native_host_prompt(pattern, allow=False)
                         decide_native_host_prompt(pattern, allow=True)
@@ -665,6 +670,27 @@ with webdriver.Firefox(
                               thresholds:{videoThreshold:0.2,minDurationSeconds:5}}}
                             )).then(()=>done(true),()=>done(false));
                         """)
+                    if export_heartbeat:
+                        navigate("/options.html#history")
+                        wait.until(lambda d: state("ready"))
+                        navigate("/options.html#preferences")
+                        assert driver.execute_async_script("""
+                          const done=arguments[arguments.length-1], req=indexedDB.open('omniscrobbler-ledger');
+                          req.onerror=()=>done(false);
+                          req.onsuccess=()=>{
+                            const db=req.result, t=db.transaction(['events','meta'],'readwrite'), events=t.objectStore('events');
+                            const now=Date.now()-60_000, marker=t.objectStore('meta').get('migrationVersion');
+                            marker.onsuccess=()=>{
+                              if(marker.result?.value!==1){t.abort();return;}
+                              for(let i=0;i<1002;i++) events.add({
+                                id:'fixture-export-'+String(i).padStart(4,'0'),createdAt:now,status:'pending',attempts:0,
+                                delivered:{},resolutionPending:false,state:{connectorId:'fixture',kind:'movie',
+                                rawTitle:'Export fixture '+i,url:'https://example.test/watch',progress:1,paused:false,capturedAt:now},
+                              });
+                            };
+                            t.oncomplete=()=>{db.close();done(true);};t.onabort=()=>{db.close();done(false);};
+                          };
+                        """) is True
                     history_tab = driver.current_window_handle
                     driver.switch_to.new_window("tab")
                     player_tab = driver.current_window_handle
@@ -727,6 +753,85 @@ with webdriver.Firefox(
                         finally:
                             if previous_tab != history_tab:
                                 driver.switch_to.window(previous_tab)
+
+                    if export_heartbeat:
+                        driver.find_element(By.ID, "play").send_keys(Keys.ENTER)
+                        wake()
+                        wait.until(lambda d: d.execute_script("""
+                            const video=document.querySelector('video');
+                            return !video.paused && video.readyState>=3 && video.currentTime>0.3
+                              && !!document.querySelector('#omniscrobbler-toast-root[data-visible=true]');
+                        """))
+                        driver.switch_to.window(history_tab)
+                        realm = MainRealm(driver)
+                        try:
+                            assert realm.evaluate("""
+                              (() => {
+                                const read=Blob.prototype.arrayBuffer;
+                                Blob.prototype.arrayBuffer=async function(...args) {
+                                  if (!window.releaseFixtureArchive && this.type==='application/json' && this.size>100000) {
+                                    await new Promise(resolve=>window.releaseFixtureArchive=resolve);
+                                  }
+                                  return read.call(this,...args);
+                                };
+                                return true;
+                              })()
+                            """) is True
+                            driver.find_element(By.XPATH, "//button[normalize-space()='Export restorable backup']").send_keys(Keys.ENTER)
+                            wait.until(lambda d: realm.evaluate("typeof window.releaseFixtureArchive==='function'"))
+
+                            def fixture_snapshot():
+                                return json.loads(realm.evaluate("""
+                                  (async()=>{
+                                    const db=await new Promise((ok,bad)=>{
+                                      const r=indexedDB.open('omniscrobbler-ledger');
+                                      r.onsuccess=()=>ok(r.result);r.onerror=()=>bad(r.error);
+                                    });
+                                    return new Promise((ok,bad)=>{
+                                      const tx=db.transaction(['events','sessions','meta','queue','receipts']);
+                                      const ev=tx.objectStore('events').getAll(), ss=tx.objectStore('sessions').getAll(),
+                                        global=tx.objectStore('meta').get('revision'), hint=tx.objectStore('meta').get('revision:session-only'),
+                                        queue=tx.objectStore('queue').count(), receipts=tx.objectStore('receipts').count();
+                                      tx.onabort=()=>{db.close();bad(tx.error);};
+                                      tx.oncomplete=()=>{
+                                        db.close();ok(JSON.stringify({
+                                          rows:ev.result.length, started:ev.result.find(row=>row.state.rawTitle==='Original episode'),
+                                          session:ss.result.find(row=>row.rawTitle==='Original episode'),
+                                          revision:global.result?.value,hint:hint.result??null,jobs:queue.result,receipts:receipts.result,
+                                        }));
+                                      };
+                                    });
+                                  })()
+                                """))
+
+                            before = fixture_snapshot()
+                            assert before["rows"] == 1003 and before["started"]["startedOnly"], before
+                            driver.switch_to.window(player_tab)
+                            driver.execute_script("document.dispatchEvent(new Event('visibilitychange'));")
+                            def wrote_session(_):
+                                after = fixture_snapshot()
+                                return after if (after["revision"] > before["revision"]
+                                    and after.get("session", {}).get("lastSeenAt", 0) > before["session"]["lastSeenAt"]) else False
+                            during = WebDriverWait(driver, 7).until(wrote_session)
+                            assert during["started"] == before["started"] and during["rows"] == before["rows"], (before,during)
+                            assert during["jobs"] == during["receipts"] == 0
+                            driver.switch_to.window(history_tab)
+                            realm.evaluate("window.releaseFixtureArchive(); true")
+                            if os.environ.get("EXPECT_OLD_EXPORT_REVISION_ABORT") == "1":
+                                wait.until(lambda d: "History changed" in d.find_element(By.TAG_NAME, "body").text)
+                                assert not driver.find_elements(By.XPATH, "//button[normalize-space()='Download manifest']")
+                                print(f"RED Firefox {driver.capabilities['browserVersion']}: real playback-only session revision cancelled backup of unchanged History")
+                            else:
+                                assert during["hint"]["ledgerRevision"] == during["revision"], during
+                                assert wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Download manifest']")).is_enabled()
+                                assert "Exported 1003 entries" in driver.find_element(By.TAG_NAME, "body").text
+                                final = fixture_snapshot()
+                                assert final["rows"] == 1003 and final["jobs"] == final["receipts"] == 0
+                                print(f"PASS Firefox {driver.capabilities['browserVersion']}: native-approved silent loopback player "
+                                      "committed a session-only update across an actual paused backup; complete 1,003-entry manifest published")
+                        finally:
+                            realm.close()
+                        raise SystemExit(0)
 
                     if os.environ.get("E2_JOURNEY") == "video-registration":
                         # Start on the installed dynamic script, then remove its future
