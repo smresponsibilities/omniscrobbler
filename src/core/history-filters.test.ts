@@ -27,10 +27,9 @@ describe('matchesHistory', () => {
     expect(matchesHistory(event(), { query: 'umebi' })).toBe(true);
     expect(matchesHistory(event(), { query: '  HARU NO  ' })).toBe(true);
     expect(
-      matchesHistory(
-        event({ resolved: { kind: 'movie', title: 'Spring Days', ids: {} } }),
-        { query: 'spring days' },
-      ),
+      matchesHistory(event({ resolved: { kind: 'movie', title: 'Spring Days', ids: {} } }), {
+        query: 'spring days',
+      }),
     ).toBe(true);
     expect(matchesHistory(event({ reviewTitle: 'User typed title' }), { query: 'typed' })).toBe(
       true,
@@ -84,12 +83,8 @@ describe('matchesHistory', () => {
   it('filters by media kind and capture date window', () => {
     expect(matchesHistory(event(), { kind: 'manga' })).toBe(false);
     expect(matchesHistory(event(), { kind: 'movie' })).toBe(true);
-    expect(
-      matchesHistory(event(), { since: Date.UTC(2026, 11, 2) }),
-    ).toBe(false);
-    expect(
-      matchesHistory(event(), { since: Date.UTC(2026, 11, 1, 11, 0, 0) }),
-    ).toBe(true);
+    expect(matchesHistory(event(), { since: Date.UTC(2026, 11, 2) })).toBe(false);
+    expect(matchesHistory(event(), { since: Date.UTC(2026, 11, 1, 11, 0, 0) })).toBe(true);
     expect(matchesHistory(event(), { until: Date.UTC(2026, 11, 1, 13, 0, 0) })).toBe(true);
     expect(matchesHistory(event(), { until: Date.UTC(2026, 11, 1, 11, 0, 0) })).toBe(false);
   });

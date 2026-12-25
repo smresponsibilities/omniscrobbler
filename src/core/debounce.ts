@@ -11,7 +11,10 @@ export interface DebouncedFunction<A extends unknown[]> {
  * the last call, with the latest arguments. Used for search inputs whose every
  * keystroke would otherwise trigger a full ledger query.
  */
-export function debounce<A extends unknown[]>(fn: (...args: A) => void, waitMs: number): DebouncedFunction<A> {
+export function debounce<A extends unknown[]>(
+  fn: (...args: A) => void,
+  waitMs: number,
+): DebouncedFunction<A> {
   if (!Number.isFinite(waitMs) || waitMs < 0) throw new Error('Enter a valid debounce delay.');
   let timer: ReturnType<typeof setTimeout> | undefined;
 
