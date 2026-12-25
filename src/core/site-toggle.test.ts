@@ -320,6 +320,67 @@ describe('DEF-016 permission and session boundaries', () => {
     expect(store.has('session')).toBe(false);
   });
 
+  it('stops already injected tracking when its registration is gone, and resumes on repair', async () => {
+    const pattern = 'https://video.example/*';
+    const page = 'https://video.example/watch';
+    await enableSite(pattern);
+    expect(await isTrackingAllowed(page)).toBe(true);
+
+    registered.delete(pattern);
+    expect(granted.has(pattern)).toBe(true);
+    expect(store.get('trackedSiteIntent')).toEqual([pattern]);
+    expect(await listGrantedSites()).toEqual([]);
+    expect(await isTrackingAllowed(page)).toBe(false);
+
+    await reconcileSiteRegistrations();
+    expect(await isTrackingAllowed(page)).toBe(true);
+  });
+
+  it('does not substitute an incidental narrower grant for the registered tracking scope', async () => {
+    const pattern = '*://*.video.example/*';
+    const separate = 'https://channel.video.example/*';
+    const page = 'https://channel.video.example/watch';
+    await enableSite(pattern);
+    granted.delete(pattern);
+    granted.add(separate);
+    expect(await listGrantedSites()).toEqual([]);
+    expect(await isTrackingAllowed(page)).toBe(false);
+
+    await enableSite(separate);
+    expect(await isTrackingAllowed(page)).toBe(true);
+  });
+
+  it('cannot admit a sample when another page removed tracking intent during the native lookup', async () => {
+    const pattern = 'https://video.example/*';
+    await enableSite(pattern);
+    const native = vi
+      .spyOn(browser.scripting, 'getRegisteredContentScripts')
+      .mockImplementationOnce(async () => {
+        store.set('trackedSiteIntent', []);
+        return [{ id: pattern }];
+      });
+    try {
+      expect(await isTrackingAllowed('https://video.example/watch')).toBe(false);
+    } finally {
+      native.mockRestore();
+    }
+  });
+
+  it('fails closed when the browser cannot read its registrations', async () => {
+    const pattern = 'https://video.example/*';
+    await enableSite(pattern);
+    const native = vi
+      .spyOn(browser.scripting, 'getRegisteredContentScripts')
+      .mockRejectedValueOnce(new Error('Registration service unavailable'));
+    try {
+      expect(await isTrackingAllowed('https://video.example/watch')).toBe(false);
+      expect(granted.has(pattern)).toBe(true);
+      expect(store.get('trackedSiteIntent')).toEqual([pattern]);
+    } finally {
+      native.mockRestore();
+    }
+  });
+
   it('preserves intent and registrations when a permission lookup rejects', async () => {
     const a = 'https://a.example.com/*';
     const b = 'https://b.example.com/*';

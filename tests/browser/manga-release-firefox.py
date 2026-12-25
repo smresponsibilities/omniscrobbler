@@ -29,7 +29,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion") else "")
+                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -212,7 +212,7 @@ with webdriver.Firefox(
               f"keyboard Popup → Sites → add/revoke; setup state updates without reload; viewport {width}px")
         raise SystemExit(0)
 
-    if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion"):
+    if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration"):
         import subprocess
         import tempfile
         import time
@@ -296,7 +296,7 @@ with webdriver.Firefox(
                 try:
                     origin = f"http://127.0.0.1:{server.server_port}"
                     pattern = "http://127.0.0.1/*"
-                    if os.environ.get("E2_JOURNEY") in ("video-rendered", "video-focus", "video-local-completion"):
+                    if os.environ.get("E2_JOURNEY") in ("video-rendered", "video-focus", "video-local-completion", "video-registration"):
                         if os.environ.get("E2_JOURNEY") == "video-rendered":
                             decide_native_host_prompt(pattern, allow=False)
                         decide_native_host_prompt(pattern, allow=True)
@@ -386,6 +386,89 @@ with webdriver.Firefox(
                         finally:
                             if previous_tab != history_tab:
                                 driver.switch_to.window(previous_tab)
+
+                    if os.environ.get("E2_JOURNEY") == "video-registration":
+                        # Start on the installed dynamic script, then remove its future
+                        # registration without changing the current document, grant or intent.
+                        wait.until(lambda d: d.find_element(By.ID, "play")).send_keys(Keys.ENTER)
+                        driver.execute_script("""
+                            window.registrationWake=setInterval(()=>window.dispatchEvent(new Event('scroll')),650);
+                        """)
+                        wait.until(lambda d: d.execute_script("""
+                            return !!document.querySelector('#omniscrobbler-toast-root[data-visible=true]');
+                        """))
+                        original = wait.until(lambda _d: (rows[0] if len(rows := ledger()) == 1 else False))
+                        original_activity = wait.until(lambda _d: activity()["accepted"])
+                        driver.switch_to.window(history_tab)
+                        access = driver.execute_async_script("""
+                            const pattern=arguments[0], done=arguments[arguments.length-1];
+                            (async()=>{
+                              await browser.scripting.unregisterContentScripts({ids:[pattern]});
+                              const [grant,scripts,storage]=await Promise.all([
+                                browser.permissions.contains({origins:[pattern]}),
+                                browser.scripting.getRegisteredContentScripts(),
+                                browser.storage.local.get('trackedSiteIntent'),
+                              ]);
+                              return {grant,registered:scripts.some(script=>script.id===pattern),
+                                intent:storage.trackedSiteIntent.includes(pattern)};
+                            })().then(done,e=>done({error:String(e)}));
+                        """, pattern)
+                        assert access == {"grant": True, "registered": False, "intent": True}, access
+                        driver.switch_to.window(player_tab)
+                        driver.execute_script("""
+                            history.pushState(null, '', '/new-after-loss');
+                            document.title='Unregistered feature';
+                            document.querySelector('meta').content='Unregistered feature';
+                            document.querySelector('video').src='/new.webm';
+                        """)
+                        wait.until(lambda d: d.find_element(By.ID, "play")).send_keys(Keys.ENTER)
+                        wait.until(lambda d: d.execute_script("""
+                            const v=document.querySelector('video');
+                            return document.hasFocus() && !v.paused && v.readyState>=3 && v.currentTime>3;
+                        """))
+                        evidence = ledger(full=True)
+                        assert [row["id"] for row in evidence["events"]] == [original["id"]], (
+                            "unregistered playback created a History row with only grant and intent", evidence)
+                        assert activity()["accepted"] == original_activity, "unregistered playback updated site activity"
+                        assert not driver.execute_script("""
+                            return !!document.querySelector('#omniscrobbler-toast-root[data-visible=true]');
+                        """), "unregistered playback showed Tracking"
+                        driver.switch_to.window(history_tab)
+                        repair = wait.until(lambda d: next((button for button in d.find_elements(
+                            By.XPATH, "//button[normalize-space()='Repair tracking']")
+                            if button.is_displayed() and button.is_enabled()), False))
+                        assert "missing a browser registration" in driver.find_element(By.TAG_NAME, "body").text
+                        repair.send_keys(Keys.ENTER)
+                        wait.until(lambda d: d.execute_async_script("""
+                            const pattern=arguments[0], done=arguments[arguments.length-1];
+                            Promise.all([
+                              browser.permissions.contains({origins:[pattern]}),
+                              browser.scripting.getRegisteredContentScripts()
+                            ]).then(([grant,scripts])=>done(grant && scripts.some(r=>r.id===pattern)));
+                        """, pattern))
+                        wait.until(lambda d: "Manage tracked sites (1)" in d.find_element(By.TAG_NAME, "body").text)
+                        driver.set_context("chrome")
+                        try:
+                            assert driver.execute_script("""
+                                return !PopupNotifications.getNotification(
+                                  'addon-webext-permissions', gBrowser.selectedBrowser);
+                            """), "repair must not open a permission prompt"
+                        finally:
+                            driver.set_context("content")
+                        driver.switch_to.window(player_tab)
+                        wake()
+                        rows = wait.until(lambda d: (rows if len(rows := ledger()) == 2 else False))
+                        assert rows[0]["id"] == original["id"] or rows[1]["id"] == original["id"]
+                        recovered = next(row for row in rows if row["id"] != original["id"])
+                        assert recovered["state"]["url"] == origin + "/new-after-loss"
+                        assert recovered["startedOnly"] is True
+                        assert activity()["accepted"] > original_activity
+                        assert driver.execute_script("return window.registrationWake>0"), (
+                            "repair proof must use the originally injected document, not reload")
+                        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} video-registration: "
+                              "native host Allow; already-injected player denied with browser registration absent; "
+                              "repair restored one local Started without player reload; zero jobs/receipts")
+                        raise SystemExit(0)
 
                     if local_completion:
                         wait.until(lambda d: d.find_element(By.ID, "play")).send_keys(Keys.ENTER)

@@ -9,7 +9,7 @@ import {
   buildGrantBannerPattern,
   disableSite,
   enableSites,
-  listGrantedSites,
+  inspectSiteAccess,
   normalizeCustomSitePattern,
   permissionPattern,
   type GrantedSite,
@@ -26,6 +26,7 @@ const allGroups = groupSiteCatalog();
 
 let sites = $state<GrantedSite[]>([]);
 let registered = $state<string[]>([]);
+let needsRepair = $state<string[]>([]);
 let recovery = $state<string[]>([]);
 let recoveryOpen = $state(false);
 let loading = $state(true);
@@ -74,11 +75,12 @@ function displayHost(pattern: string): string {
 async function refresh() {
   const version = ++accessVersion;
   try {
-    const [current, missing] = await Promise.all([listGrantedSites(), sitesNeedingAccess()]);
+    const [current, missing] = await Promise.all([inspectSiteAccess(), sitesNeedingAccess()]);
     if (version !== accessVersion) return;
-    sites = current;
+    sites = current.sites;
+    needsRepair = current.needsRepair;
     recovery = missing;
-    registered = current.map((site) => site.pattern);
+    registered = current.sites.map((site) => site.pattern);
     accessReady = true;
     accessError = '';
   } catch {
@@ -135,6 +137,22 @@ async function revoke(pattern: string) {
     actionError = 'Could not revoke site access. Try again.';
   } finally {
     await refresh();
+    busy = null;
+  }
+}
+
+async function repairTracking() {
+  if (!accessReady || busy || grantWorking || needsRepair.length === 0) return;
+  busy = 'site-registration-repair';
+  actionError = '';
+  try {
+    await reconcileSiteRegistrations();
+    await refresh();
+    if (accessReady && needsRepair.length > 0)
+      actionError = 'Some sites are still missing a browser registration. Try again.';
+  } catch {
+    actionError = 'Could not repair tracking. Existing History has not changed.';
+  } finally {
     busy = null;
   }
 }
@@ -232,8 +250,13 @@ onMount(() => {
         accessReady = false;
         accessError = 'Unable to reconcile site access. Reload before changing permissions.';
       });
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') void refresh();
+  };
+  document.addEventListener('visibilitychange', onVisible);
   browser.permissions.onRemoved.addListener(onRemoved);
   return () => {
+    document.removeEventListener('visibilitychange', onVisible);
     unsubscribe();
     browser.permissions.onRemoved.removeListener(onRemoved);
   };
@@ -266,6 +289,16 @@ onMount(() => {
     <h2>Tracked sites</h2>
     <span class="muted">{loading ? '…' : sites.length}</span>
   </div>
+
+  {#if accessReady && needsRepair.length > 0}
+    <p class="alert" role="status">
+      {needsRepair.length === 1 ? 'One enabled site is' : `${needsRepair.length} enabled sites are`}
+      missing a browser registration. Repair tracking without granting new access.
+    </p>
+    <button class="ghost" disabled={busy !== null || grantWorking} onclick={repairTracking}
+      >Repair tracking</button
+    >
+  {/if}
 
   {#if recovery.length > 0}
     <p class="alert" role="status">
@@ -311,7 +344,7 @@ onMount(() => {
   {:else if !accessReady}
     <p role="alert">{accessError}</p>
     <button class="ghost" onclick={refresh}>Retry loading site access</button>
-  {:else if sites.length === 0}
+  {:else if sites.length === 0 && needsRepair.length === 0}
     <div class="empty">
       <p>No sites tracked yet.</p>
       <ol>
@@ -323,7 +356,7 @@ onMount(() => {
       </ol>
       <p>Keeping a local history does not require connecting an account.</p>
     </div>
-  {:else}
+  {:else if sites.length > 0}
     <button
       class="ghost"
       aria-expanded={trackedOpen}

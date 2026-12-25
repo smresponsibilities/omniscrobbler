@@ -4,6 +4,7 @@ import {
   CONTENT_SCRIPT_PATH,
   isTrackingAllowed,
   registerSites,
+  siteRegistrationStatus,
   unregisterSite,
 } from './site-registration';
 import { permissionPattern, normalizeCustomSitePattern, matchesSite } from './site-pattern';
@@ -99,9 +100,18 @@ export interface GrantedSite {
  * Only explicit, host-permitted and actually registered sites are tracked here.
  */
 export async function listGrantedSites(): Promise<GrantedSite[]> {
-  const [sites, stamps] = await Promise.all([trackedSites(), lastSiteActivities()]);
-  const patterns = sites.sort();
-  return patterns.map((pattern) => {
+  return (await inspectSiteAccess()).sites;
+}
+
+export async function inspectSiteAccess(): Promise<{
+  sites: GrantedSite[];
+  needsRepair: string[];
+}> {
+  const [{ active, needsRepair }, stamps] = await Promise.all([
+    siteRegistrationStatus(),
+    lastSiteActivities(),
+  ]);
+  const sites = active.sort().map((pattern) => {
     let lastActivity = stamps[pattern];
     for (const [observed, at] of Object.entries(stamps)) {
       // The worker stamps concrete origins; catalog grants can be wildcard origins.
@@ -111,6 +121,7 @@ export async function listGrantedSites(): Promise<GrantedSite[]> {
     }
     return { pattern, lastActivity };
   });
+  return { sites, needsRepair };
 }
 
 /** Stop injecting on this origin, then drop the host permission. */

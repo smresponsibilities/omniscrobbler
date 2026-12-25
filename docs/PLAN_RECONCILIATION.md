@@ -55,6 +55,16 @@ media and a fixture-only grant, then exercises the actual browser permission-rem
 checks that regrant alone does not capture or send. This does not certify the native permission
 prompt, a live streaming service, or a connected provider account.
 
+The capture worker rechecks the browser's installed registration alongside current site intent
+and permission, including at History admission. A narrower incidental host grant cannot stand in
+for an enabled wildcard registration. Sites shows **Repair tracking** when consent still exists
+but the browser lost the registration; this button never requests permission. It is separate
+from **Restore access** after an actual browser permission removal. Installed Firefox
+`E2_JOURNEY=video-registration` removes a native registration while a granted loopback video
+tab remains open. The obsolete script must not add a History row, update activity or show a
+new Tracking notice. A keyboard repair restores tracking on that same document without a
+new prompt. The journey uses synthetic media, not a live site or connected provider.
+
 First-use popup and Sites UI distinguish pending/failed reads, a genuinely empty setup, an
 already configured profile on a different tab, and an enabled tab waiting for activity. The
 Sites instructions explain the browser prompt, recovery, and no-account local history without

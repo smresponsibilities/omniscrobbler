@@ -81,16 +81,30 @@ async function unregister(pattern: string): Promise<void> {
   }
 }
 
-/** Report effective tracking, not a permission or a registration on its own. */
-export async function authorizedRegisteredSites(): Promise<string[]> {
+/** Distinguish a missing browser registration from a grant that needs user consent. */
+export async function siteRegistrationStatus(): Promise<{
+  active: string[];
+  needsRepair: string[];
+}> {
   const [desired, registrations] = await Promise.all([
     intent(),
     browser.scripting.getRegisteredContentScripts(),
   ]);
   const registered = new Set(registrations.map((script) => script.id));
-  const eligible = desired.filter((site) => registered.has(site));
-  const allowed = await Promise.all(eligible.map((site) => granted(site)));
-  return eligible.filter((site, i) => allowed[i] && !pendingRevocations.has(site));
+  const permitted = await Promise.all(desired.map((site) => granted(site)));
+  const current = new Set(await intent());
+  const enabled = desired.filter(
+    (site, i) => permitted[i] && current.has(site) && !pendingRevocations.has(site),
+  );
+  return {
+    active: enabled.filter((site) => registered.has(site)),
+    needsRepair: enabled.filter((site) => !registered.has(site)),
+  };
+}
+
+/** Report effective tracking, not a permission or a registration on its own. */
+export async function authorizedRegisteredSites(): Promise<string[]> {
+  return (await siteRegistrationStatus()).active;
 }
 
 /** Called only after a user grant; intent is independent of incidental API permissions. */
@@ -177,9 +191,31 @@ async function pruneSessions(patterns: string[], stillAllowed: string[]): Promis
 export async function isTrackingAllowed(href: string): Promise<boolean> {
   try {
     const pattern = originPattern(href);
-    const matching = (await intent()).filter((site) => matchesSite(site, href));
-    const eligible = () => matching.some((site) => !pendingRevocations.has(site));
-    return eligible() && (await granted(pattern)) && eligible();
+    const matching = (await intent()).filter(
+      (site) => !pendingRevocations.has(site) && matchesSite(site, href),
+    );
+    if (!matching.length) return false;
+
+    // Native unregistration does not remove a script already running in a
+    // document. Require the same effective scope that the Sites view reports.
+    const [scripts, originAllowed] = await Promise.all([
+      browser.scripting.getRegisteredContentScripts({ ids: matching }),
+      granted(pattern),
+    ]);
+    if (!originAllowed) return false;
+    const registered = new Set(scripts.map((script) => script.id));
+    const verified = await Promise.all(
+      matching.map(
+        async (site) => registered.has(site) && (site === pattern || (await granted(site))),
+      ),
+    );
+    if (!verified.some(Boolean)) return false;
+
+    // A different extension page can turn tracking off during either native lookup.
+    const latest = new Set(await intent());
+    return matching.some(
+      (site, index) => verified[index] && latest.has(site) && !pendingRevocations.has(site),
+    );
   } catch {
     return false;
   }

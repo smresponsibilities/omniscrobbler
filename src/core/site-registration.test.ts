@@ -46,6 +46,7 @@ import {
   registerSite,
   registerSites,
   authorizedRegisteredSites,
+  siteRegistrationStatus,
   isTrackingAllowed,
   unregisterSite,
   recoverMangaDexReader,
@@ -66,8 +67,12 @@ beforeEach(() => {
 describe('authorized MangaDex route recovery', () => {
   const href = 'https://mangadex.org/chapter/88c830d7-2892-45a5-9e8c-b26ce590d605';
   it('injects only after checking exact tab, current permission and explicit intent', async () => {
-    store.set('trackedSiteIntent', ['*://mangadex.org/*']);
-    store.set('grants', ['https://mangadex.org/*']);
+    const scope = '*://mangadex.org/*';
+    store.set('trackedSiteIntent', [scope]);
+    store.set('grants', [scope, 'https://mangadex.org/*']);
+    getRegisteredContentScripts
+      .mockResolvedValueOnce([{ id: scope }])
+      .mockResolvedValueOnce([{ id: scope }]);
     getTab.mockResolvedValue({ url: href });
     await recoverMangaDexReader(12, href);
     expect(executeScript).toHaveBeenCalledExactlyOnceWith({
@@ -133,6 +138,16 @@ describe('registerSite', () => {
     await expect(registerSite('*://b.example/*')).rejects.toThrow('Site permission not granted');
     expect(store.get('trackedSiteIntent')).toEqual(['*://a.example/*']);
     expect(unregisterContentScripts).toHaveBeenCalledWith({ ids: ['*://b.example/*'] });
+  });
+
+  it('separates repairable registrations from permission loss and incidental grants', async () => {
+    store.set('trackedSiteIntent', ['*://a.example/*', '*://b.example/*', '*://lost.example/*']);
+    store.set('grants', ['*://a.example/*', '*://b.example/*', '*://background.example/*']);
+    getRegisteredContentScripts.mockResolvedValueOnce([{ id: '*://a.example/*' }]);
+    expect(await siteRegistrationStatus()).toEqual({
+      active: ['*://a.example/*'],
+      needsRepair: ['*://b.example/*'],
+    });
   });
 
   it('does not display permission plus an orphan registration as explicit tracking', async () => {
@@ -236,6 +251,7 @@ describe('reconcileSiteRegistrations', () => {
     expect(store.get('sessions')).toEqual({ b: { url: 'https://b.example/current' } });
     await reconcileSiteRegistrations();
     expect(await isTrackingAllowed('https://a.example/current')).toBe(false);
+    getRegisteredContentScripts.mockResolvedValueOnce([{ id: unrelated }]);
     expect(await isTrackingAllowed('https://b.example/current')).toBe(true);
     expect(await sitesNeedingAccess()).toEqual([revoked]);
   });
