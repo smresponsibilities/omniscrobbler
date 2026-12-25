@@ -16,7 +16,7 @@ vi.mock('wxt/browser', async () => ({
   },
 }));
 
-import { exportStore, importStore, toCsv } from './backup';
+import { exportStore, importStore, portableEvent, toCsv } from './backup';
 import { generateOccurrenceId } from './id';
 import type { ScrobbleEvent } from '../types';
 
@@ -61,6 +61,18 @@ describe('exportStore', () => {
     expect((backup.store['history'] as Array<{ id: string }>).map((e) => e.id)).toEqual(['a', 'b']);
     expect(backup.store['settings']).toBeUndefined();
   });
+});
+
+describe('portable release decisions', () => {
+  it.each(['unreviewed', 'kept-local'] as const)(
+    'keeps %s releases inert after import',
+    (releaseReview) => {
+      const local = portableEvent(event({ status: 'needs-confirmation', releaseReview }));
+      expect(local).toMatchObject({ status: 'pending', releaseReview: 'kept-local' });
+      expect(local?.resolutionPending).toBeUndefined();
+      expect(local?.destinationIds).toBeUndefined();
+    },
+  );
 });
 
 describe('toCsv', () => {

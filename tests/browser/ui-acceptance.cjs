@@ -1565,6 +1565,14 @@ async function runUi(app, verifyServedBuild) {
       await page.reload();
       await page.getByText('No scrobbles yet.').waitFor();
     });
+    await check('popup-manga-release-review', async () => {
+      const reviewPage = await app.ctx.newPage();
+      try {
+        await require('./manga-release-review.cjs').reviewMangaReleases(reviewPage, app.url);
+      } finally {
+        await reviewPage.close();
+      }
+    });
     await check('popup-active-tab-handoff', async () => {
       const fixture = await fixtureServer();
       const tab = await app.ctx.newPage();

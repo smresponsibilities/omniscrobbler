@@ -78,7 +78,9 @@ export async function confirmChoice(
     const saved = await (
       await applicationLedger()
     ).mutate(event.id, (prior) =>
-      prior.event?.status === 'needs-confirmation' && !prior.jobs.length
+      prior.event?.status === 'needs-confirmation' &&
+      !prior.event.releaseReview &&
+      !prior.jobs.length
         ? {
             ...prior,
             event: { ...prior.event, resolved: alias, status: 'pending', resolutionPending: false },
@@ -107,7 +109,9 @@ export async function discardAsNotMedia(event: ScrobbleEvent): Promise<void> {
   if (usesLedger()) {
     const ledger = await applicationLedger();
     const deleted = await ledger.mutate(event.id, (prior) =>
-      prior.event?.status === 'needs-confirmation' && !prior.jobs.length
+      prior.event?.status === 'needs-confirmation' &&
+      !prior.event.releaseReview &&
+      !prior.jobs.length
         ? {
             ...prior,
             event: undefined,
@@ -183,6 +187,7 @@ export async function mapPendingUnit(id: string, correction: PositionCorrection)
     if (
       !row ||
       row.startedOnly ||
+      row.releaseReview ||
       row.status !== 'needs-confirmation' ||
       prior.jobs.length ||
       prior.receipts.length ||

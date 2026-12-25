@@ -126,7 +126,7 @@ export async function enqueue(
   requireConfirmation = false,
   requirePending = false,
 ): Promise<ScrobbleEvent | undefined> {
-  if (event.startedOnly) return undefined;
+  if (event.startedOnly || event.releaseReview) return undefined;
   const windowMs = delayMs ?? (await getUndoWindowMs());
   const undoUntil =
     event.undoUntil ?? event.nextAttemptAt ?? (windowMs > 0 ? Date.now() + windowMs : undefined);
@@ -137,6 +137,7 @@ export async function enqueue(
     if (!event.destinationIds?.length) return undefined;
     const existing = await ledger.getEvent(event.id);
     if (
+      existing?.releaseReview ||
       (requireHistory && !existing) ||
       (requireConfirmation && existing?.status !== 'needs-confirmation') ||
       (requirePending && (existing?.status !== 'pending' || !existing.resolutionPending))
@@ -153,7 +154,12 @@ export async function enqueue(
   }
   await withQueueState(async () => {
     const history = ((await get('history')) ?? []).find((entry) => entry.id === event.id);
-    if ((requireHistory && !history) || (history && isCancelledEvent(history))) return;
+    if (
+      history?.releaseReview ||
+      (requireHistory && !history) ||
+      (history && isCancelledEvent(history))
+    )
+      return;
     if (eventBlocked(event, await blocklist())) return;
     if (requireConfirmation && history?.status !== 'needs-confirmation') return;
     if (requirePending && (history?.status !== 'pending' || !history.resolutionPending)) return;
@@ -998,6 +1004,7 @@ export async function retryEvent(
       if (
         !row ||
         row.startedOnly ||
+        row.releaseReview ||
         isCancelledEvent(row) ||
         row.status === 'needs-confirmation' ||
         prior.jobs.length ||
@@ -1042,7 +1049,13 @@ export async function retryEvent(
     const history = ((await get('history')) ?? []).find((e) => e.id === id);
     if (history && isCancelledEvent(history)) return;
     const target = queue.find((e) => e.id === id) ?? history;
-    if (!target || target.status === 'needs-confirmation' || isCancelledEvent(target)) return;
+    if (
+      !target ||
+      target.releaseReview ||
+      target.status === 'needs-confirmation' ||
+      isCancelledEvent(target)
+    )
+      return;
     if (Object.values(target.delivered).includes('inflight')) return;
     if (hasUncertainDelivery(target) && !options?.acknowledgeUncertain) return;
     // A double-click on an already active row cannot reset an in-progress retry schedule.

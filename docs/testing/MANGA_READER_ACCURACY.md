@@ -62,3 +62,24 @@ The missing-volume confirmation implementation and all four PR #55 workflows pas
 ## Local DEV-02 completion status (2026-12-25)
 
 Branch `freebuff/3a2891db6aaaafecbb9ff093` now has paged reader counters for book and generic readers, the explicit reread near-start gate and the historical canonical MangaDex marker backfill. The backfill runs once per ledger boot after migration and legacy cleanup, before the ready fence resolves; portable imports index newly added MangaDex rows in the same transaction. Started checkpoints, explicit local rereads, cancelled occurrences and alternate releases do not become witnesses, and existing markers stay unchanged. Completion rules for readers without a page counter are unchanged. Local verification at `7e4070e`: focused ledger tests, full suite (182 files, 2,717 tests), lint, type check, both builds and the UI control gate passed. Exact-head CI was not checked and no live browser acceptance was run. Remaining DEV-02 scope: alternate-release review in the installed popup, live reader DOM acceptance and combined certification.
+
+### Ambiguous release review in the popup
+
+For newly observed MangaDex chapters, the ledger distinguishes a missing-volume comparison from
+a low-confidence title match. The popup shows both choices before looking up any title. **Keep
+this occurrence local** retains History and skips normal delivery, retry and bulk backfill. It does
+not delete the release or block the title. **Review title match** opens ordinary confirmation
+for that occurrence only; it does not enqueue a send. Neither choice changes the original release.
+Backup restore never reopens an unresolved decision or makes it eligible for a later backfill.
+Existing historical prompts without a recorded reason are not reclassified by guesswork.
+
+The installed Chromium popup-document test uses seeded IDB rows and keyboard input. It checks both
+choices after reload, and reads the real queue and receipts; it does not certify the toolbar popup,
+live MangaDex markup or provider accounts. Unit tests separately exercise the real ledger path
+producing the ambiguity, stale decisions, durable guards and the backfill preview.
+
+Local verification for this batch: 2,723 tests across 182 files passed, including 169 focused
+regressions; lint, Svelte diagnostics, both production builds and the 55-component UI inventory
+passed. Installed popup execution remains **not verified**: the runner had no Chromium binary
+and the official Playwright browser download returned HTTP 403. No live-reader or provider
+verification is inferred from the local test suite.

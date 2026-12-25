@@ -215,6 +215,9 @@ export function portableEvent(value: unknown): ScrobbleEvent | undefined {
   if (value.startedOnly === true) event.startedOnly = true;
   if (value.localReread === true) event.localReread = true;
   if (value.alternateRelease === true) event.alternateRelease = true;
+  // Imported history is inert. Never recreate a pending review or lookup from a backup.
+  if (value.releaseReview === 'kept-local' || value.releaseReview === 'unreviewed')
+    event.releaseReview = 'kept-local';
   if (isRecord(value.capturedUnit)) {
     const unit: NonNullable<ScrobbleEvent['capturedUnit']> = {};
     for (const field of ['season', 'episode', 'chapter'] as const) {

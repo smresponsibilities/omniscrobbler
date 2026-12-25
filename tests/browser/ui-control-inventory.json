@@ -284,8 +284,8 @@
       "status": "partial"
     },
     "src/entrypoints/popup/Confirm.svelte": {
-      "source": "b02958aa697a87f42c5c8acc4a0c31b603f11091",
-      "journeys": ["popup-diagnostic-navigation"],
+      "source": "c6cd238e0812d5a99c549c6b09c3d2518b696dea",
+      "journeys": ["popup-diagnostic-navigation", "popup-manga-release-review"],
       "status": "partial"
     },
     "src/entrypoints/popup/PopupView.svelte": {

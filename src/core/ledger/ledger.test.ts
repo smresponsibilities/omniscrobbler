@@ -99,6 +99,77 @@ describe('canonical manga release completion', () => {
   });
 });
 
+describe('occurrence-only missing-volume review', () => {
+  const release = (id: string, volume?: number) => {
+    const base = row(id, { resolutionPending: true });
+    base.state = {
+      ...base.state,
+      kind: 'manga',
+      connectorId: 'mangadex',
+      chapter: 3,
+      volume,
+      url:
+        'https://mangadex.org/chapter/' +
+        (id === 'original' ? 'a' : 'b') +
+        '2222222-1234-1234-1234-123456789abc',
+      mangaSeriesId: '7f9915f2-3c98-4eb6-ac6f-f0bb489c8cb7',
+    };
+    return base;
+  };
+  async function prepare() {
+    const original = release('original', 1),
+      unknown = release('other');
+    await ledger.migrate(async () => ({}));
+    for (const event of [original, unknown])
+      await ledger.changeSessions((sessions) => ({ sessions, event }));
+    expect(await ledger.getEvent(unknown.id)).toMatchObject({
+      releaseReview: 'unreviewed',
+      status: 'needs-confirmation',
+    });
+    return { original, unknown };
+  }
+  it('keeps one release across reload and rejects stale approval and enqueue', async () => {
+    const { original, unknown } = await prepare();
+    const stale = { ...unknown, destinationIds: ['anilist'] };
+    expect(await ledger.enqueue(stale, 101, { requireConfirmation: true })).toBe(false);
+    expect(await ledger.reviewMangaRelease(unknown.id, 'keep-local')).toBe(true);
+    db.close();
+    expect(await ledger.getEvent(unknown.id)).toMatchObject({
+      state: unknown.state,
+      releaseReview: 'kept-local',
+      status: 'pending',
+      resolutionPending: false,
+    });
+    expect(await ledger.reviewMangaRelease(unknown.id, 'review-match')).toBe(false);
+    expect(await ledger.enqueue(stale, 102)).toBe(false);
+    expect(await ledger.getEvent(original.id)).toEqual(original);
+    expect(await ledger.historyCount()).toBe(2);
+    expect(await ledger.dueJobs(999)).toEqual([]);
+  });
+  it('separate-review choice leaves title confirmation pending without authorizing a send', async () => {
+    const { unknown } = await prepare();
+    expect(await ledger.reviewMangaRelease(unknown.id, 'review-match')).toBe(true);
+    expect(await ledger.getEvent(unknown.id)).toMatchObject({
+      status: 'needs-confirmation',
+      resolutionPending: false,
+    });
+    expect((await ledger.getEvent(unknown.id))?.releaseReview).toBeUndefined();
+    expect(await ledger.reviewMangaRelease(unknown.id, 'keep-local')).toBe(false);
+    expect(await ledger.dueJobs(999)).toEqual([]);
+  });
+  it('refuses a non-manga, ordinary review, stale or already handled record', async () => {
+    const { original, unknown } = await prepare();
+    expect(await ledger.reviewMangaRelease(original.id, 'keep-local')).toBe(false);
+    expect(await ledger.reviewMangaRelease('absent', 'review-match')).toBe(false);
+    await ledger.mutate(unknown.id, (prior) => ({
+      ...prior,
+      event: { ...prior.event!, delivered: { anilist: 'uncertain' } },
+    }));
+    expect(await ledger.reviewMangaRelease(unknown.id, 'keep-local')).toBe(false);
+    expect((await ledger.getEvent(unknown.id))?.releaseReview).toBe('unreviewed');
+  });
+});
+
 describe('historical canonical manga marker backfill', () => {
   const manga = (
     id: string,

@@ -298,6 +298,7 @@ export function classifyCandidate(
   if (
     (event.status === 'failed' && event.lastError === 'Cancelled by user') ||
     event.status === 'needs-confirmation' ||
+    event.releaseReview ||
     event.resolutionPending ||
     eventBlocked(event, blocks) ||
     candidate.jobs.some((job) => job.backendId === target.destinationId) ||

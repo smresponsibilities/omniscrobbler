@@ -360,6 +360,35 @@ export class Ledger {
     return true;
   }
 
+  /** Resolve only the local release ambiguity. Neither choice schedules a delivery or a resolver. */
+  reviewMangaRelease(id: string, decision: 'keep-local' | 'review-match'): Promise<boolean> {
+    if (decision !== 'keep-local' && decision !== 'review-match') return Promise.resolve(false);
+    return this.mutate(id, (prior) => {
+      const row = prior.event;
+      if (
+        !row ||
+        row.status !== 'needs-confirmation' ||
+        row.releaseReview !== 'unreviewed' ||
+        !mangaChapterNumberKey(row.state) ||
+        row.startedOnly ||
+        row.localReread ||
+        row.alternateRelease ||
+        prior.jobs.length ||
+        prior.receipts.length ||
+        prior.archiveReceipts?.length ||
+        Object.values(row.delivered).some(Boolean)
+      )
+        return null;
+      const event = { ...row, resolutionPending: false };
+      delete event.releaseReview;
+      if (decision === 'keep-local') {
+        event.status = 'pending';
+        event.releaseReview = 'kept-local';
+      }
+      return { ...prior, event };
+    });
+  }
+
   /** Never enqueue an absent, cancelled or already-delivered occurrence. */
   enqueue(
     event: ScrobbleEvent,
@@ -386,6 +415,7 @@ export class Ledger {
       if (
         !prior.event ||
         prior.event.startedOnly ||
+        prior.event.releaseReview ||
         cancelled(prior.event) ||
         prior.event.status === 'sent' ||
         prior.jobs.length ||
@@ -1009,7 +1039,12 @@ export class Ledger {
                 });
               };
               const review = () =>
-                remember({ ...event, status: 'needs-confirmation', resolutionPending: false });
+                remember({
+                  ...event,
+                  status: 'needs-confirmation',
+                  resolutionPending: false,
+                  releaseReview: 'unreviewed',
+                });
               const checkBroad = () => {
                 compare(broadKey + ':unknown', (prior) => {
                   if (differentRelease(prior)) {

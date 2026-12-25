@@ -1694,12 +1694,17 @@ async function nativeImportJourney() {
   }
 }
 
-async function uiJourney() {
+async function uiJourney(releaseReviewOnly = false) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'omni-ui-'));
   let app;
   try {
     app = await start(dir);
-    await require('./ui-acceptance.cjs').runUi(app, verifyServedBuild);
+    if (releaseReviewOnly) {
+      const page = await app.ctx.newPage();
+      await page.goto(app.url + '/popup.html');
+      await verifyServedBuild(page);
+      await require('./manga-release-review.cjs').reviewMangaReleases(page, app.url);
+    } else await require('./ui-acceptance.cjs').runUi(app, verifyServedBuild);
   } finally {
     if (app) await app.ctx.close().catch(() => {});
     await fs.rm(dir, { recursive: true, force: true });
@@ -1712,6 +1717,7 @@ async function run() {
   if (profile) throw new Error('Focused journeys require a fresh disposable profile.');
   if (journey === 'manga-spa') await readerSpaJourney();
   else if (journey === 'native-import') await nativeImportJourney();
+  else if (journey === 'manga-release-review') await uiJourney(true);
   else if (journey === 'ui') await uiJourney();
   else throw new Error('Unknown Chromium journey: ' + journey);
   console.log('PASS focused Chromium journey: ' + journey);
