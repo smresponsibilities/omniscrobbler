@@ -1879,3 +1879,15 @@ permanent CI, independent verification, and an authorized merge.
 - **Verification note (2026-12-24):** Focused tests passed in `src/ui/i18n.test.ts`. The App
   component hash is refreshed in the UI control inventory. Full local suite passed (182 files,
   2,694 tests), with lint, type check, both builds and the UI control gate clean.
+
+### R1-CI-3 — Visual regression manual baseline default
+
+- [x] **Contract:** A manual run of PR visual regression no longer needs a pasted baseline SHA.
+  The optional `base_sha` input still sets an exact baseline when supplied. When it is empty,
+  the workflow resolves the default branch HEAD to a 40-character SHA before checkout. Pull
+  request and push baselines stay unchanged. Nothing is sent to a destination.
+- **Acceptance:** Pull request and push runs keep their event baseline SHA. A manual run with
+  no input resolves the default branch HEAD and rejects a value that is not a 40-character SHA.
+- **Verification note (2026-12-25):** Workflow YAML parsed locally; the baseline resolution
+  step ran against the repository and resolved a 40-character `master` SHA. No manual GitHub
+  run was started from this session.
