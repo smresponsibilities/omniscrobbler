@@ -266,3 +266,31 @@ Run the offline installed Firefox acceptance with
 `E2_JOURNEY=fractional-episode` in the same disposable test runner. It uses a
 synthetic ledger occurrence and a real extension options form; this is not
 live streaming-site or provider delivery acceptance.
+
+## DEV-04: bind video evidence to the current page
+
+For player-backed connectors, same-document navigation can leave one of two
+things stale: the old video is still playing after a new title appears, or an
+updated player is using the old title. Do not start a new occurrence until
+independent playback and title/unit evidence agree. The selected media element,
+browser media-load epoch and current transport URL are transient content-process
+evidence. They do not enter the heartbeat, export, logger or ledger. Merely
+seeking, changing the URL, or changing a title is not a handoff. A paused initial
+player does not pin a placeholder title. Same-route quality changes remain
+compatible. Leaving a route clears pending replay gestures.
+
+The worker verifies the currently permitted tab URL before arbitration and again
+before the durable video capture. Ordinary in-page anchors and exact known
+same-source IDs remain compatible; a distinct generic route, hash router, or
+video ID does not. No permissions were added. Media-source and load semantics
+follow the [HTML standard](https://html.spec.whatwg.org/multipage/media.html);
+tab URL inspection uses only existing
+[extension host access](https://developer.chrome.com/docs/extensions/reference/api/tabs).
+
+The focused installed Firefox journey is `E2_JOURNEY=video-route` in
+`tests/browser/manga-release-firefox.py`, with the production Firefox build,
+local geckodriver and ffmpeg. It decodes silent generated loopback video, drives a
+same-document route, and checks raw local starts and zero queue/receipts.
+Setup grants only loopback in a disposable profile; it is not a test of the
+native permission prompt, a genuine streaming site's DOM, completed provider
+delivery, or a universal claim for connectors without player evidence.

@@ -1,4 +1,5 @@
 import { sourceMediaKey } from '../core/media-identity';
+import { createPlaybackRouteGuard, markPlaybackLoad } from '../core/playback-route';
 import { browser } from 'wxt/browser';
 import { pickConnector, type DocumentLike } from '../connectors';
 import { pageGlobals } from '../connectors/cms-globals';
@@ -299,10 +300,12 @@ export default defineContentScript({
     let disposed = false;
     let route = location.href;
     let generation = 0;
+    const playbackRoute = createPlaybackRouteGuard();
     const connector = createDynamicConnector(() => {
       if (location.href !== route) {
         route = location.href;
         generation++;
+        replayRequested = false;
         toast.hide();
       }
       if (!access.allowed) return null;
@@ -332,6 +335,7 @@ export default defineContentScript({
       connector,
       immediate: true,
       send: (state) => {
+        if (!playbackRoute.accept(state)) return;
         const explicitReplay = replayRequested && !state.paused && state.progress <= 0.1;
         if (explicitReplay) {
           replayGeneration++;
@@ -508,7 +512,13 @@ export default defineContentScript({
         document.addEventListener('seeked', handler, true);
         document.addEventListener('waiting', handler, true);
         document.addEventListener('stalled', handler, true);
-        document.addEventListener('loadedmetadata', handler, true);
+        const onMetadata = (event: Event) => {
+          if (event.isTrusted && event.target instanceof HTMLVideoElement) {
+            markPlaybackLoad(event.target);
+          }
+          handler();
+        };
+        document.addEventListener('loadedmetadata', onMetadata, true);
         return () => {
           document.removeEventListener('visibilitychange', handler);
           window.removeEventListener('popstate', handler);
@@ -521,7 +531,7 @@ export default defineContentScript({
           document.removeEventListener('seeked', handler, true);
           document.removeEventListener('waiting', handler, true);
           document.removeEventListener('stalled', handler, true);
-          document.removeEventListener('loadedmetadata', handler, true);
+          document.removeEventListener('loadedmetadata', onMetadata, true);
         };
       },
     });

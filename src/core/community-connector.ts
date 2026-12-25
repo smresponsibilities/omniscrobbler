@@ -2,6 +2,7 @@ import type { Connector, MediaState } from '../types';
 import type { CommunityConnectorDefinition } from './community-connector-repository';
 import { readVideoState, type DocumentLike } from '../connectors/generic-video';
 import { scrollDepth, parseChapter } from '../connectors/generic-reading';
+import { inheritPlayback } from './playback-route';
 
 /**
  * Converts a community connector definition to a Connector instance.
@@ -30,12 +31,12 @@ export function createCommunityConnector(definition: CommunityConnectorDefinitio
           Date.now(),
         );
         if (videoState) {
-          return {
+          return inheritPlayback(videoState, {
             ...videoState,
             connectorId: definition.id,
             kind: definition.kind as Connector['kind'],
             rawTitle: customTitle || videoState.rawTitle,
-          };
+          });
         }
       } else {
         const depth = scrollDepth(document as unknown as Parameters<typeof scrollDepth>[0]);

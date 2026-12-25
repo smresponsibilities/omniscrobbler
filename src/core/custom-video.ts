@@ -1,3 +1,4 @@
+import { playbackOn } from './playback-route';
 import type { MediaState } from '../types';
 import { visiblePdfPage } from './pdf-page-evidence';
 import { readerViewportProgress } from '../connectors/generic-reading';
@@ -160,17 +161,20 @@ export function readCustomVideo(
     )
       return null;
     const position = Math.min(player.duration, player.currentTime);
-    return {
-      connectorId: 'custom-video',
-      kind: 'movie',
-      url,
-      rawTitle: title,
-      position,
-      duration: player.duration,
-      progress: position / player.duration,
-      paused: player.paused || player.seeking || player.ended || player.readyState < 3,
-      capturedAt: now,
-    };
+    return playbackOn(
+      {
+        connectorId: 'custom-video',
+        kind: 'movie',
+        url,
+        rawTitle: title,
+        position,
+        duration: player.duration,
+        progress: position / player.duration,
+        paused: player.paused || player.seeking || player.ended || player.readyState < 3,
+        capturedAt: now,
+      },
+      player,
+    );
   } catch {
     return null;
   }

@@ -1,6 +1,7 @@
 import { matchConnectorPattern } from '../core/site-pattern';
 import type { MediaState, Connector } from '../types';
 import { readVideoState, type DocumentLike } from './generic-video';
+import { inheritPlayback } from '../core/playback-route';
 
 // Top 100 video streaming sites with dynamic domain patterns
 // ponytail: domain list is a static config; swap in a CDN-hosted list later. Deduped on load
@@ -451,7 +452,7 @@ export function readDynamicPage(
 ): MediaState | null {
   if (!matchesDynamicDomain(url)) return null;
   const playing = readVideoState(doc, url, now);
-  if (playing) return { ...playing, connectorId: 'dynamic' };
+  if (playing) return inheritPlayback(playing, { ...playing, connectorId: 'dynamic' });
   return readDynamicState({ url, html, now });
 }
 
@@ -474,7 +475,7 @@ export const dynamic: Connector = {
     if (!matchesDynamicDomain(url)) return null;
     const now = Date.now();
     const playing = readVideoState(doc, url, now);
-    if (playing) return { ...playing, connectorId: 'dynamic' };
+    if (playing) return inheritPlayback(playing, { ...playing, connectorId: 'dynamic' });
     // Read only metadata fields. Do not serialize the document or private page content.
     let metadata: ReturnType<typeof metadataFromJson> = null;
     for (const script of Array.from(doc.querySelectorAll('script[type="application/ld+json"]'))) {

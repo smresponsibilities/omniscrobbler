@@ -38,6 +38,7 @@ import { rateLimitScheduler } from '../core/sync/runtime-backoff';
 import { aniListConflictRows, reconcileAniList } from '../core/sync/anilist-runtime';
 import { get, withStorageLock } from '../core/storage';
 import { trustedContent, trustedUi, validMediaState } from '../core/message-boundary';
+import { isVideoObservation, matchesPlaybackRoute } from '../core/playback-route';
 
 const DRAIN_ALARM = 'queue-drain';
 const UNDO_ALARM = 'queue-undo-drain';
@@ -193,6 +194,12 @@ export default defineBackground(() => {
       if (!validMediaState(state) || !trustedContent(sender, browser.runtime.id, state.url))
         return undefined;
       const tabId = sender.tab?.id;
+      const routeBound = isVideoObservation(state);
+      if (routeBound && !matchesPlaybackRoute(state, sender.tab?.url)) return undefined;
+      const currentPlaybackRoute = async () =>
+        !routeBound ||
+        (tabId !== undefined &&
+          matchesPlaybackRoute(state, (await browser.tabs.get(tabId).catch(() => undefined))?.url));
       const nativeDocument = (sender as { documentId?: unknown }).documentId;
       const documentId = validId(nativeDocument)
         ? nativeDocument
@@ -205,7 +212,7 @@ export default defineBackground(() => {
         documents.set(tabId, documentId);
       return (async () => {
         if (usesLedger()) await applicationLedger();
-        if (!(await isTrackingAllowed(state.url))) return [];
+        if (!(await isTrackingAllowed(state.url)) || !(await currentPlaybackRoute())) return [];
         const custom = matchingCustomRule(state.url, await loadCustomRules());
         if (!customCaptureMatches(state, custom)) return [];
         if (isLongformConnector(state.connectorId)) {
@@ -333,6 +340,7 @@ export default defineBackground(() => {
           canCapture: async () =>
             (tabId === undefined || documents.get(tabId) === documentId) &&
             (await isTrackingAllowed(state.url)) &&
+            (await currentPlaybackRoute()) &&
             customCaptureMatches(state, matchingCustomRule(state.url, await loadCustomRules())) &&
             (!musicOrigin(state.url) || (await get('settings'))?.musicCapture === true) &&
             (tabId === undefined || documents.get(tabId) === documentId),

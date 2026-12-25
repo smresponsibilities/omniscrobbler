@@ -74,7 +74,7 @@ let receive: (message: unknown, sender: unknown) => Promise<unknown>;
 beforeEach(async () => {
   vi.resetModules();
   ledgerFixture.enabled = false;
-  ledgerFixture.tab.mockReset();
+  ledgerFixture.tab.mockReset().mockResolvedValue(sender.tab);
   ledgerFixture.event.mockReset();
   ledgerFixture.block.mockReset();
   heartbeat.mockClear();
@@ -195,6 +195,32 @@ describe('DEF-016 background message and permission boundary', () => {
   it('passes a same-origin content heartbeat to its tab session', async () => {
     await receive({ type: 'heartbeat', state }, sender);
     expect(heartbeat).toHaveBeenCalledWith(state, expect.objectContaining({ tabId: 11 }));
+  });
+
+  it('rejects a same-origin stale playback route before tracker work', async () => {
+    const moved = { ...sender.tab, url: 'https://example.com/next-episode' };
+    ledgerFixture.tab.mockResolvedValueOnce(moved);
+    await expect(receive({ type: 'heartbeat', state }, sender)).resolves.toEqual([]);
+    await expect(
+      receive({ type: 'heartbeat', state }, { ...sender, tab: moved }),
+    ).resolves.toBeUndefined();
+    expect(heartbeat).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the live playback route at the durable capture boundary', async () => {
+    ledgerFixture.tab.mockResolvedValueOnce(sender.tab).mockResolvedValueOnce({
+      ...sender.tab,
+      url: 'https://example.com/next-episode',
+    });
+    const capture = vi.fn();
+    heartbeat.mockImplementationOnce(async (_state, rawDeps) => {
+      const deps = rawDeps as { canCapture(): Promise<boolean> };
+      if (await deps.canCapture()) capture();
+      return [];
+    });
+    await expect(receive({ type: 'heartbeat', state }, sender)).resolves.toEqual([]);
+    expect(heartbeat).toHaveBeenCalledOnce();
+    expect(capture).not.toHaveBeenCalled();
   });
 
   it.each([

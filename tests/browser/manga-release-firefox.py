@@ -26,7 +26,8 @@ options.set_preference("network.proxy.type", 1)
 for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
-options.set_preference("network.proxy.no_proxies_on", "")
+options.set_preference("network.proxy.no_proxies_on",
+                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") == "video-route" else "")
 
 with webdriver.Firefox(
     options=options,
@@ -70,6 +71,158 @@ with webdriver.Firefox(
     def card(name, label):
         path = "//article[p[normalize-space()='" + name + "']]"
         return driver.find_elements(By.XPATH, path + "//button[normalize-space()='" + label + "']")
+
+    if os.environ.get("E2_JOURNEY") == "video-route":
+        import subprocess
+        import tempfile
+        import time
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from threading import Thread
+
+        with tempfile.TemporaryDirectory(prefix="omni-silent-video-") as directory:
+            webm = Path(directory) / "silent.webm"
+            subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                            "-i", "color=c=teal:s=160x90:r=5", "-t", "80", "-an",
+                            "-c:v", "libvpx-vp9", str(webm)], check=True, timeout=25)
+            media = webm.read_bytes()
+
+            class Fixture(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    if self.path in ("/old.webm", "/new.webm"):
+                        payload, content_type = media, "video/webm"
+                    elif self.path == "/old":
+                        payload = b"""<!doctype html><title>Original episode</title>
+                            <meta property="og:title" content="Original episode">
+                            <video muted controls width="480" height="270" src="/old.webm"></video>
+                            <button id="play" onclick="document.querySelector('video').play()">Play</button>"""
+                        content_type = "text/html; charset=utf-8"
+                    else:
+                        self.send_error(404)
+                        return
+                    self.send_response(200)
+                    self.send_header("Content-Type", content_type)
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(payload)
+
+                def log_message(self, *_args):
+                    pass
+
+            with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+                task = Thread(target=server.serve_forever, daemon=True)
+                task.start()
+                try:
+                    origin = f"http://127.0.0.1:{server.server_port}"
+                    pattern = "http://127.0.0.1/*"
+                    navigate("/options.html#sites")
+                    driver.set_context("chrome")
+                    try:
+                        result = driver.execute_async_script("""
+                            const done=arguments[arguments.length-1];
+                            (async()=>{
+                              const {ExtensionPermissions}=ChromeUtils.importESModule('resource://gre/modules/ExtensionPermissions.sys.mjs');
+                              const {ExtensionParent}=ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
+                              const extension=ExtensionParent.GlobalManager.getExtension(arguments[0]);
+                              await ExtensionPermissions.add(arguments[0],{permissions:[],origins:[arguments[1]],data_collection:[]},extension);
+                            })().then(()=>done({ok:true}),error=>done({error:String(error)}));
+                        """, ADDON, pattern)
+                        assert result.get("ok"), result
+                    finally:
+                        driver.set_context("content")
+                    assert driver.execute_async_script("""
+                        const done=arguments[arguments.length-1];
+                        browser.permissions.contains({origins:[arguments[0]]}).then(done);
+                    """, pattern)
+                    field = wait.until(lambda d: next((el for el in d.find_elements(
+                        By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")
+                        if el.is_displayed() and el.is_enabled()), False))
+                    field.send_keys(pattern)
+                    driver.find_element(By.XPATH, "//button[normalize-space()='Add site']").send_keys(Keys.ENTER)
+                    wait.until(lambda d: d.execute_async_script("""
+                        const done=arguments[arguments.length-1];
+                        browser.scripting.getRegisteredContentScripts().then(v=>done(v.some(r=>r.id===arguments[0])));
+                    """, pattern))
+                    history_tab = driver.current_window_handle
+                    driver.switch_to.new_window("tab")
+                    player_tab = driver.current_window_handle
+                    driver.get(origin + "/old")
+                    wait.until(lambda d: d.find_element(By.ID, "play")).send_keys(Keys.ENTER)
+                    wait.until(lambda d: d.execute_script("return document.querySelector('video').readyState >= 3;"))
+
+                    def ledger():
+                        driver.switch_to.window(history_tab)
+                        try:
+                            result = driver.execute_async_script("""
+                              const done=arguments[arguments.length-1];
+                              (async()=>{
+                                if(!(await indexedDB.databases()).some(v=>v.name==='omniscrobbler-ledger'))
+                                  return {events:[],jobs:0,receipts:0};
+                                return await new Promise((resolve,reject)=>{
+                                  const open=indexedDB.open('omniscrobbler-ledger');
+                                  open.onerror=()=>reject(open.error);
+                                  open.onsuccess=()=>{
+                                    const db=open.result;
+                                    const tx=db.transaction(['events','queue','receipts']);
+                                    const events=tx.objectStore('events').getAll();
+                                    const jobs=tx.objectStore('queue').count();
+                                    const receipts=tx.objectStore('receipts').count();
+                                    tx.onabort=()=>{db.close();reject(tx.error);};
+                                    tx.oncomplete=()=>{
+                                      db.close();
+                                      resolve({events:events.result,jobs:jobs.result,receipts:receipts.result});
+                                    };
+                                  };
+                                });
+                              })().then(done,e=>done({error:String(e)}));
+                            """)
+                            assert "error" not in result, result
+                            assert result["jobs"] == result["receipts"] == 0, result
+                            return result["events"]
+                        finally:
+                            driver.switch_to.window(player_tab)
+
+                    def wake():
+                        driver.execute_script("window.dispatchEvent(new Event('scroll'));")
+
+                    wake()
+                    before = wait.until(lambda d: (rows if len(rows := ledger()) == 1 else False))
+                    original = before[0]
+                    assert original["state"]["url"] == origin + "/old", original
+                    driver.execute_script("""
+                        history.pushState(null, '', '/next');
+                        document.title='Next episode';
+                        document.querySelector('meta').content='Next episode';
+                    """)
+                    wake()
+                    time.sleep(1.1)
+                    assert [r["id"] for r in ledger()] == [original["id"]], "title alone must not start"
+                    driver.execute_script("""
+                        document.title='Original episode';
+                        document.querySelector('meta').content='Original episode';
+                        document.querySelector('video').src='/new.webm';
+                    """)
+                    driver.find_element(By.ID, "play").send_keys(Keys.ENTER)
+                    wait.until(lambda d: d.execute_script("return document.querySelector('video').readyState >= 3;"))
+                    wake()
+                    time.sleep(1.1)
+                    assert [r["id"] for r in ledger()] == [original["id"]], "source alone must not start"
+                    driver.execute_script("""
+                        document.title='Next episode';
+                        document.querySelector('meta').content='Next episode';
+                    """)
+                    wake()
+                    after = wait.until(lambda d: (rows if len(rows := ledger()) == 2 else False))
+                    by_route = {row["state"]["url"]:row for row in after}
+                    assert by_route[origin + "/old"]["id"] == original["id"]
+                    assert by_route[origin + "/next"]["state"]["rawTitle"] == "Next episode"
+                    assert by_route[origin + "/next"]["id"] != original["id"]
+                    print(f"PASS installed Firefox {driver.capabilities['browserVersion']} video-route: "
+                          "decoded silent media; stale title/player suppressed separately; new occurrence; no jobs or receipts")
+                finally:
+                    server.shutdown()
+                    task.join(timeout=10)
+        raise SystemExit(0)
 
     if os.environ.get("E2_JOURNEY") == "fractional-episode":
         navigate("/options.html#history")

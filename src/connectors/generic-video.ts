@@ -1,5 +1,6 @@
 import type { Connector, MediaKind, MediaState } from '../types';
 import { observedEpisode, observedSeason } from '../core/episode-evidence';
+import { inheritPlayback, playbackOn } from '../core/playback-route';
 import { extractDocument } from '../core/extractors/cascade-engine';
 import type { Provenance, Tier } from '../core/extractors/cascade-contract';
 import { getExtraction, setExtraction } from '../core/extractors/provenance';
@@ -10,6 +11,7 @@ import { getExtraction, setExtraction } from '../core/extractors/provenance';
  * text); everything optional is validated before use.
  */
 export interface VideoElementLike {
+  currentSrc?: string;
   duration?: number;
   currentTime?: number;
   paused?: boolean;
@@ -237,7 +239,7 @@ export function readVideoState(
     paused: !isPlaying(video),
     capturedAt: now,
   };
-  return setExtraction(state, evidence);
+  return playbackOn(setExtraction(state, evidence), video);
 }
 
 function rectArea(el: VideoElementLike): number {
@@ -283,7 +285,7 @@ export function readStreamingVideoState(
       : type.includes('TVEpisode') || state.kind === 'show'
         ? 'show'
         : defaultKind;
-  const result = { ...state, connectorId, kind };
+  const result = inheritPlayback(state, { ...state, connectorId, kind });
   const evidence = getExtraction(state);
   return evidence ? setExtraction(result, evidence) : result;
 }
