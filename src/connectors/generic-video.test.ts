@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseHTML } from 'linkedom';
+import { validMediaState } from '../core/message-boundary';
 import {
   readStreamingVideoState,
   readVideoState,
@@ -81,6 +82,37 @@ describe('generic-video fixtures', () => {
       capturedAt: 100,
     });
   });
+
+  it.each([
+    ['6.25', 6.25],
+    ['0', 0],
+    ['6½', undefined],
+    ['6.2501', undefined],
+    ['0x10', undefined],
+    ['1e2', undefined],
+  ])(
+    'preserves only explicit bounded decimal source episode %s and season zero',
+    (observation, expected) => {
+      const { doc, videos } = loadFixture('episode-jsonld.html');
+      playing(videos[0], { duration: 2400, currentTime: 600 });
+      doc.querySelectorAll('script[type="application/ld+json"]')[0]!.textContent = JSON.stringify({
+        '@type': 'TVEpisode',
+        name: 'Special',
+        episodeNumber: observation,
+        seasonNumber: '0',
+      });
+      const state = readStreamingVideoState(
+        'crunchyroll',
+        'anime',
+        doc,
+        'https://stream.example/special',
+        1200,
+      );
+      expect(state).toMatchObject({ kind: 'anime', season: 0, rawTitle: 'Special' });
+      expect(state?.episode).toBe(expected);
+      expect(validMediaState(state)).toBe(true);
+    },
+  );
 
   it('prefers JSON-LD over the og:title decoy on the episode page', () => {
     const { doc, videos } = loadFixture('episode-jsonld.html');

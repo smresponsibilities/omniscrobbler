@@ -58,7 +58,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/EpisodeRules.svelte": {
-      "source": "83837580cdf021f13b573bd74ec6f2d6b44daead",
+      "source": "f991588370beef70e45773e98a40572b83f2b9d9",
       "journeys": ["episode-rule-conflict-reload-and-remove", "popup-episode-conflict-review"],
       "status": "partial"
     },
@@ -284,7 +284,7 @@
       "status": "partial"
     },
     "src/entrypoints/popup/Confirm.svelte": {
-      "source": "844958a747fa10d269fb6676634c39a9c37390f5",
+      "source": "ad54bc5d94032c7ac5d9026e795443a8c4a58d7e",
       "journeys": [
         "popup-diagnostic-navigation",
         "popup-manga-release-review",

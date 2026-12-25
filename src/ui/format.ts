@@ -193,6 +193,8 @@ export function deliveryHelp(error: string): string {
   if (error === 'ambiguous-id') return 'More than one match. Review the title in the popup.';
   if (error === 'destination-unit-conflict')
     return 'Episode numbering needs review. No delivery was queued.';
+  if (error === 'destination-unit-unmapped')
+    return 'Map the captured episode to a positive whole number before delivery.';
   if (/consent|data transmission|permission/i.test(error)) {
     return 'Check the required permissions in Accounts or Sites.';
   }

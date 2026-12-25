@@ -401,6 +401,14 @@ export class Ledger {
       requireConfirmation?: boolean;
       requirePending?: boolean;
       accountIds?: Readonly<Record<string, string>>;
+      unitReview?: Pick<
+        ScrobbleEvent['state'],
+        'season' | 'episode' | 'url' | 'kind' | 'rawTitle'
+      > & {
+        reason: string;
+        reviewTitle?: string;
+        corrected?: boolean;
+      };
     } = {},
   ): Promise<boolean> {
     if (
@@ -433,6 +441,19 @@ export class Ledger {
         (options.requireConfirmation && prior.event.status !== 'needs-confirmation') ||
         (options.requirePending &&
           (prior.event.status !== 'pending' || !prior.event.resolutionPending))
+      )
+        return null;
+      const review = options.unitReview;
+      if (
+        review &&
+        (prior.event.lastError !== review.reason ||
+          prior.event.state.season !== review.season ||
+          prior.event.state.episode !== review.episode ||
+          prior.event.state.url !== review.url ||
+          prior.event.state.kind !== review.kind ||
+          prior.event.state.rawTitle !== review.rawTitle ||
+          prior.event.reviewTitle !== review.reviewTitle ||
+          prior.event.corrected !== review.corrected)
       )
         return null;
       if (prior.event.status !== 'pending' && prior.event.status !== 'needs-confirmation')

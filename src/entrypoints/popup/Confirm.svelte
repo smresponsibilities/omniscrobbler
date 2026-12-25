@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import { browser } from 'wxt/browser';
-import { UNIT_REVIEW_REQUIRED } from '../../core/unit-rules';
+import { requiresUnitReview, UNIT_NUMBER_REQUIRED } from '../../core/unit-rules';
 import { applicationLedger } from '../../core/ledger/runtime';
 import { backendsFor } from '../../backends';
 import { siteCandidates } from '../../core/site-policy';
@@ -74,7 +74,7 @@ async function searchCandidates(
   manualTitle?: string,
 ): Promise<ResolvedMedia[]> {
   if (event.releaseReview === 'unreviewed' || event.releaseReview === 'kept-local') return [];
-  if (event.lastError === UNIT_REVIEW_REQUIRED && manualTitle === undefined)
+  if (requiresUnitReview(event.lastError) && manualTitle === undefined)
     return event.resolved ? [event.resolved] : [];
   if (manualTitle === undefined && event.lastError === 'ambiguous-id') {
     return localAmbiguousChoices(event);
@@ -233,10 +233,15 @@ onMount(() => {
             Review title match
           </button>
         {:else}
-          {#if event.lastError === UNIT_REVIEW_REQUIRED}
+          {#if requiresUnitReview(event.lastError)}
             <p class="alert" role="status">
-              Episode numbering needs review. Nothing was queued. Fix the rule in Preferences, or
-              correct this capture's episode before confirming the match again.
+              {#if event.lastError === UNIT_NUMBER_REQUIRED}
+                This destination needs a whole episode number. Nothing was queued.
+              {:else}
+                Episode numbering needs review. Nothing was queued.
+              {/if}
+              Fix the destination rule in Preferences, or correct this capture's episode before confirming
+              the match again.
             </p>
             <button
               class="ghost"

@@ -1,8 +1,9 @@
 module.exports = async function releaseState({ mode }) {
-  const isUnitCase = typeof mode === 'string' && mode.startsWith('unit-');
-  if (isUnitCase) mode = mode.slice(5);
+  const fractional = typeof mode === 'string' && mode.startsWith('fractional-');
+  const isUnitCase = fractional || (typeof mode === 'string' && mode.startsWith('unit-'));
+  if (isUnitCase) mode = mode.slice(fractional ? 11 : 5);
   const ids = isUnitCase
-    ? ['unit-review-pending']
+    ? [fractional ? 'fractional-review-pending' : 'unit-review-pending']
     : ['review-release-original', 'review-release-local', 'review-release-separate'];
   if (
     mode === 'ready' &&
@@ -36,22 +37,22 @@ module.exports = async function releaseState({ mode }) {
           delivered: {},
           resolutionPending: false,
           status: 'needs-confirmation',
-          lastError: 'destination-unit-conflict',
-          destinationIds: ['simkl'],
+          lastError: fractional ? 'destination-unit-unmapped' : 'destination-unit-conflict',
+          destinationIds: [fractional ? 'anilist' : 'simkl'],
           resolved: {
-            kind: 'show',
+            kind: fractional ? 'anime' : 'show',
             title: 'Fixture resolved series',
-            ids: { simkl: 123 },
+            ids: fractional ? { anilist: 123 } : { simkl: 123 },
             confidence: 1,
             source: 'user',
           },
           state: {
             connectorId: 'generic-video',
-            kind: 'show',
+            kind: fractional ? 'anime' : 'show',
             url: 'https://example.invalid/series',
-            rawTitle: 'Fixture absolute episode',
-            season: 1,
-            episode: 42,
+            rawTitle: fractional ? 'Fixture fractional episode' : 'Fixture absolute episode',
+            season: fractional ? 0 : 1,
+            episode: fractional ? 6.5 : 42,
             progress: 1,
             paused: false,
             capturedAt: now,

@@ -5,6 +5,7 @@ import {
   freezeDestinationUnits,
   previewDestinationUnits,
   projectDestinationUnit,
+  UNIT_NUMBER_REQUIRED,
   validUnitRule,
   type UnitRule,
 } from './unit-rules';
@@ -122,5 +123,70 @@ describe('destination-specific frozen episode mapping', () => {
         'trakt',
       ),
     ).toThrow();
+  });
+});
+
+describe('fractional and special source units', () => {
+  const source = {
+    ...event,
+    state: { ...event.state, kind: 'anime' as const, season: 0, episode: 6.5 },
+    destinationIds: ['anilist', 'mal'],
+    resolved: {
+      kind: 'anime' as const,
+      title: 'Series',
+      ids: { anilist: 123, mal: 456 },
+      confidence: 1,
+      source: 'user' as const,
+    },
+  };
+  const exact: UnitRule = {
+    ...rule,
+    kind: 'anime',
+    sourceSeason: 0,
+    targetSeason: undefined,
+    first: 6.5,
+    last: 6.5,
+    targetFirst: 7,
+    destination: 'anilist',
+    providerId: '123',
+  };
+  const mal = { ...exact, destination: 'mal' as const, providerId: '456', targetFirst: 8 };
+  it('never matches a fractional episode against an enclosing whole range', () => {
+    const enclosing = { ...exact, first: 1, last: 12 };
+    expect(previewDestinationUnits(source, [enclosing]).units).toBeUndefined();
+    expect(() => freezeDestinationUnits(source, [enclosing])).toThrow(
+      expect.objectContaining({ reason: UNIT_NUMBER_REQUIRED }),
+    );
+  });
+
+  it('requires mappings for all intended whole-only destinations, without changing raw evidence', () => {
+    expect(previewDestinationUnits(source, [exact]).units?.anilist).toMatchObject({ episode: 7 });
+    expect(() => freezeDestinationUnits(source, [exact])).toThrow(
+      expect.objectContaining({ reason: UNIT_NUMBER_REQUIRED }),
+    );
+    const frozen = { ...source, destinationUnits: freezeDestinationUnits(source, [exact, mal]) };
+    expect(projectDestinationUnit(frozen, 'anilist').state.episode).toBe(7);
+    expect(projectDestinationUnit(frozen, 'mal').state.episode).toBe(8);
+    expect(frozen.state).toMatchObject({ episode: 6.5, season: 0 });
+    expect(
+      previewDestinationUnits({ ...source, state: { ...source.state, season: 1 } }, [exact]).units,
+    ).toBeUndefined();
+  });
+
+  it('accepts only fractional singletons and positive whole destination units', () => {
+    expect(validUnitRule(exact)).toBe(true);
+    expect(validUnitRule({ ...exact, last: 6.75 })).toBe(false);
+    expect(validUnitRule({ ...exact, first: 6.5001, last: 6.5001 })).toBe(false);
+    expect(validUnitRule({ ...exact, targetFirst: 0 })).toBe(false);
+    const special = {
+      ...source,
+      state: { ...source.state, episode: 0 },
+      destinationIds: ['anilist'],
+    };
+    const explicit = { ...exact, first: 0, last: 0 };
+    expect(() => freezeDestinationUnits(special, [])).toThrow(
+      expect.objectContaining({ reason: UNIT_NUMBER_REQUIRED }),
+    );
+    expect(freezeDestinationUnits(special, [explicit])?.anilist?.episode).toBe(7);
   });
 });

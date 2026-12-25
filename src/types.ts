@@ -17,7 +17,7 @@ export interface MediaState {
   url: string;
   rawTitle: string; // exactly what the page said, never cleaned here
   season?: number;
-  episode?: number;
+  episode?: number; // source numbering may be fractional; provider mappings must be explicit
   chapter?: number; // reading: may be fractional, e.g. 12.5
   volume?: number;
   /** MangaDex series UUID from the reader's own title link. */

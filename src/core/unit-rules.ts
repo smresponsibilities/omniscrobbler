@@ -1,13 +1,22 @@
 import type { ScrobbleEvent } from '../types';
 import { get, update } from './storage';
+import { validObservedEpisode } from './episode-evidence';
 
 export const UNIT_RULES_KEY = 'unit-mapping-rules';
 export const UNIT_REVIEW_REQUIRED = 'destination-unit-conflict';
+export const UNIT_NUMBER_REQUIRED = 'destination-unit-unmapped';
+export type UnitReviewReason = typeof UNIT_REVIEW_REQUIRED | typeof UNIT_NUMBER_REQUIRED;
+
+export function requiresUnitReview(value: string | undefined): value is UnitReviewReason {
+  return value === UNIT_REVIEW_REQUIRED || value === UNIT_NUMBER_REQUIRED;
+}
 
 export class DestinationUnitConflictError extends Error {
-  constructor() {
+  constructor(readonly reason: UnitReviewReason = UNIT_REVIEW_REQUIRED) {
     super(
-      'Destination episode mapping conflicts with resolved identity; review the rule before queueing.',
+      reason === UNIT_NUMBER_REQUIRED
+        ? 'Destination needs an explicitly mapped whole episode number.'
+        : 'Destination episode mapping conflicts with resolved identity; review the rule before queueing.',
     );
     this.name = 'DestinationUnitConflictError';
   }
@@ -47,10 +56,13 @@ export function validUnitRule(raw: unknown): raw is UnitRule {
     !rule.title ||
     rule.title.length > 500 ||
     !['anime', 'show'].includes(rule.kind) ||
-    !integer(rule.first, 0) ||
-    !integer(rule.last, rule.first) ||
-    !integer(rule.targetFirst, 0) ||
-    rule.targetFirst + rule.last - rule.first > 100000 ||
+    !validObservedEpisode(rule.first) ||
+    !validObservedEpisode(rule.last) ||
+    rule.last < rule.first ||
+    (!(Number.isSafeInteger(rule.first) && Number.isSafeInteger(rule.last)) &&
+      rule.first !== rule.last) ||
+    !integer(rule.targetFirst, 1) ||
+    rule.targetFirst + (rule.last - rule.first) > 100000 ||
     !Number.isSafeInteger(rule.createdAt) ||
     rule.createdAt < 0
   )
@@ -65,10 +77,20 @@ export function validUnitRule(raw: unknown): raw is UnitRule {
     if (rule.kind === 'show' && !['trakt', 'simkl'].includes(rule.destination)) return false;
     if (rule.kind === 'anime' && rule.destination === 'trakt') return false;
   } else if (rule.providerId !== undefined) return false;
-  return rule.kind === 'show'
-    ? (rule.sourceSeason === undefined || integer(rule.sourceSeason, 0)) &&
-        integer(rule.targetSeason, 0)
-    : rule.sourceSeason === undefined && rule.targetSeason === undefined && rule.targetFirst >= 1;
+  if (rule.sourceSeason !== undefined && !integer(rule.sourceSeason, 0)) return false;
+  return rule.kind === 'show' ? integer(rule.targetSeason, 0) : rule.targetSeason === undefined;
+}
+
+function covers(rule: UnitRule, episode: number): boolean {
+  // A range numbers whole episodes only; a fractional singleton is a distinct source unit.
+  if (!Number.isSafeInteger(episode) || !Number.isSafeInteger(rule.first))
+    return rule.first === episode && rule.last === episode;
+  return episode >= rule.first && episode <= rule.last;
+}
+
+function overlaps(a: UnitRule, b: UnitRule): boolean {
+  if (!Number.isSafeInteger(a.first) || !Number.isSafeInteger(b.first)) return a.first === b.first;
+  return a.first <= b.last && b.first <= a.last;
 }
 
 export function unitRuleKey(rule: UnitRule): string {
@@ -92,7 +114,10 @@ export async function loadUnitRules(): Promise<UnitRule[]> {
 }
 
 export async function saveUnitRule(rule: UnitRule): Promise<void> {
-  if (!validUnitRule(rule)) throw new Error('Invalid episode rule.');
+  if (!validUnitRule(rule))
+    throw new Error(
+      'Use a whole-number range or repeat one exact fractional source. The destination must be a positive whole episode.',
+    );
   await update(UNIT_RULES_KEY, (raw) => {
     const rules = unitRules(raw).filter((row) => unitRuleKey(row) !== unitRuleKey(rule));
     if (
@@ -103,8 +128,7 @@ export async function saveUnitRule(rule: UnitRule): Promise<void> {
           row.title === rule.title &&
           row.kind === rule.kind &&
           row.sourceSeason === rule.sourceSeason &&
-          row.first <= rule.last &&
-          rule.first <= row.last,
+          overlaps(row, rule),
       )
     )
       throw new Error('Overlapping episode rules. Remove the earlier rule first.');
@@ -121,7 +145,7 @@ export async function removeUnitRule(key: string): Promise<void> {
 export function applyUnitRule(event: ScrobbleEvent, rules: readonly UnitRule[]): ScrobbleEvent {
   if (event.startedOnly || event.capturedUnit || event.corrected || event.reviewTitle) return event;
   const state = event.state;
-  if (state.episode === undefined || !Number.isSafeInteger(state.episode)) return event;
+  if (!validObservedEpisode(state.episode)) return event;
   let hostname: string;
   try {
     hostname = new URL(state.url).hostname;
@@ -138,8 +162,7 @@ export function applyUnitRule(event: ScrobbleEvent, rules: readonly UnitRule[]):
       rule.kind === state.kind &&
       rule.title === state.rawTitle &&
       rule.sourceSeason === state.season &&
-      episode >= rule.first &&
-      episode <= rule.last,
+      covers(rule, episode),
   );
   const rule = matching[0];
   if (matching.length !== 1 || !rule) return event;
@@ -148,7 +171,7 @@ export function applyUnitRule(event: ScrobbleEvent, rules: readonly UnitRule[]):
     capturedUnit: { season: state.season, episode: state.episode, chapter: state.chapter },
     state: {
       ...state,
-      episode: rule.targetFirst + episode - rule.first,
+      episode: rule.targetFirst + (episode - rule.first),
       ...(rule.kind === 'show' ? { season: rule.targetSeason } : {}),
     },
     corrected: true,
@@ -169,6 +192,7 @@ export interface DestinationUnitPreview {
 export function previewDestinationUnits(
   event: ScrobbleEvent,
   rules: readonly UnitRule[],
+  reviewedAfterCapture = false,
 ): DestinationUnitPreview {
   const conflicts: DestinationUnitConflict[] = [];
   const units: NonNullable<ScrobbleEvent['destinationUnits']> = {};
@@ -179,8 +203,7 @@ export function previewDestinationUnits(
     event.capturedUnit ||
     !event.resolved ||
     event.resolved.kind !== source.kind ||
-    source.episode === undefined ||
-    !Number.isSafeInteger(source.episode)
+    !validObservedEpisode(source.episode)
   )
     return { units: undefined, conflicts };
   let host: string;
@@ -200,9 +223,8 @@ export function previewDestinationUnits(
         rule.title === source.rawTitle &&
         rule.kind === source.kind &&
         rule.sourceSeason === source.season &&
-        rule.createdAt <= event.createdAt &&
-        episode >= rule.first &&
-        episode <= rule.last,
+        (reviewedAfterCapture || rule.createdAt <= event.createdAt) &&
+        covers(rule, episode),
     );
     if (!matching.length) continue;
     if (matching.length !== 1) {
@@ -218,7 +240,7 @@ export function previewDestinationUnits(
       continue;
     }
     units[destination] = {
-      episode: rule.targetFirst + episode - rule.first,
+      episode: rule.targetFirst + (episode - rule.first),
       ...(rule.kind === 'show' ? { season: rule.targetSeason } : {}),
       providerId: rule.providerId!,
     };
@@ -230,9 +252,26 @@ export function previewDestinationUnits(
 export function freezeDestinationUnits(
   event: ScrobbleEvent,
   rules: readonly UnitRule[],
+  reviewedAfterCapture = false,
 ): ScrobbleEvent['destinationUnits'] {
-  const preview = previewDestinationUnits(event, rules);
+  const preview = previewDestinationUnits(event, rules, reviewedAfterCapture);
   if (preview.conflicts.length) throw new DestinationUnitConflictError();
+  const destinationNeedsEpisode = (destination: string) =>
+    event.state.kind === 'show'
+      ? destination === 'trakt' || destination === 'simkl'
+      : event.state.kind === 'anime' &&
+        (destination === 'simkl' || destination === 'anilist' || destination === 'mal');
+  if (
+    event.destinationIds?.some(
+      (destination) =>
+        destinationNeedsEpisode(destination) &&
+        !integer(
+          preview.units?.[destination as UnitDestination]?.episode ?? event.state.episode,
+          1,
+        ),
+    )
+  )
+    throw new DestinationUnitConflictError(UNIT_NUMBER_REQUIRED);
   return preview.units;
 }
 
@@ -252,7 +291,7 @@ export function validatedDestinationUnits(
       !UNIT_DESTINATIONS.includes(id) ||
       !unit ||
       typeof unit !== 'object' ||
-      !integer(unit.episode, kind === 'anime' ? 1 : 0) ||
+      !integer(unit.episode, 1) ||
       typeof unit.providerId !== 'string' ||
       !/^[1-9][0-9]{0,14}$/.test(unit.providerId) ||
       (kind === 'show'

@@ -18,7 +18,7 @@ import {
   freezeDestinationUnits,
   loadUnitRules,
   projectDestinationUnit,
-  UNIT_REVIEW_REQUIRED,
+  requiresUnitReview,
 } from './unit-rules';
 
 /**
@@ -151,10 +151,14 @@ export async function enqueue(
     )
       return undefined;
     const intended = [...event.destinationIds];
+    const reviewingCurrentUnit =
+      requireConfirmation &&
+      existing?.status === 'needs-confirmation' &&
+      requiresUnitReview(existing.lastError);
     const rules = await loadUnitRules();
     let destinationUnits: ScrobbleEvent['destinationUnits'];
     try {
-      destinationUnits = freezeDestinationUnits(event, rules);
+      destinationUnits = freezeDestinationUnits(event, rules, reviewingCurrentUnit);
     } catch (error) {
       if (!(error instanceof DestinationUnitConflictError)) throw error;
       // Move this version of the occurrence into explicit review, with no runnable jobs.
@@ -187,7 +191,7 @@ export async function enqueue(
           event: {
             ...row,
             status: 'needs-confirmation',
-            lastError: UNIT_REVIEW_REQUIRED,
+            lastError: error.reason,
             resolved: event.resolved,
             resolutionPending: false,
             destinationIds: [...new Set(intended)],
@@ -199,7 +203,25 @@ export async function enqueue(
     const next = { ...event, destinationUnits, undoUntil, nextAttemptAt: undoUntil };
     const accountIds = await enqueueAccountIds(event.destinationIds);
     if (
-      !(await ledger.enqueue(next, Date.now(), { requireConfirmation, requirePending, accountIds }))
+      !(await ledger.enqueue(next, Date.now(), {
+        requireConfirmation,
+        requirePending,
+        accountIds,
+        ...(reviewingCurrentUnit && existing
+          ? {
+              unitReview: {
+                reason: existing.lastError!,
+                season: event.state.season,
+                episode: event.state.episode,
+                url: event.state.url,
+                kind: event.state.kind,
+                rawTitle: event.state.rawTitle,
+                reviewTitle: event.reviewTitle,
+                corrected: event.corrected,
+              },
+            }
+          : {}),
+      }))
     )
       return undefined;
     return ledger.getEvent(event.id);

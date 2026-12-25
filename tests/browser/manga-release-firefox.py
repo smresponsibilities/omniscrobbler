@@ -9,7 +9,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
-from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support.ui import Select, WebDriverWait
 
 ADDON = "omniscrobbler@shivammahajan.com"
 SOURCE = Path(__file__).with_name("manga-release-state.cjs").read_text().strip()
@@ -70,6 +70,68 @@ with webdriver.Firefox(
     def card(name, label):
         path = "//article[p[normalize-space()='" + name + "']]"
         return driver.find_elements(By.XPATH, path + "//button[normalize-space()='" + label + "']")
+
+    if os.environ.get("E2_JOURNEY") == "fractional-episode":
+        navigate("/options.html#history")
+        wait.until(lambda d: state("ready"))
+        original = state("fractional-seed")["rows"][0]
+        try:
+            navigate("/popup.html")
+            wait.until(lambda d: "This destination needs a whole episode number." in
+                       d.find_element(By.TAG_NAME, "body").text)
+            popup = driver.current_window_handle
+            before = set(driver.window_handles)
+            wait.until(lambda d: d.find_element(
+                By.XPATH, "//button[normalize-space()='Open episode rules']")).send_keys(Keys.ENTER)
+            settings = wait.until(lambda d: next(iter(set(d.window_handles) - before), False))
+            driver.switch_to.window(settings)
+            wait.until(lambda d: d.find_element(
+                By.XPATH, "//details[@open]/summary[normalize-space()='Episode numbering rules']"))
+
+            def field(label, tag):
+                xpath = "//details[@open]//label[starts-with(normalize-space(.),'" + label + "')]//" + tag
+                return wait.until(lambda d: d.find_element(By.XPATH, xpath))
+
+            Select(field("Mapping scope", "select")).select_by_value("anilist")
+            for label, value in [
+                ("Source hostname", "example.invalid"),
+                ("Exact provider series/anime ID", "123"),
+                ("Exact raw title", "Fixture fractional episode"),
+                ("Source season", "0"),
+                ("First source episode", "6.5"),
+                ("Last source episode", "6.5"),
+                ("First destination episode", "7"),
+            ]:
+                element = field(label, "input")
+                element.clear()
+                element.send_keys(value)
+            wait.until(lambda d: "6.5 → 7" in " ".join(d.find_element(By.TAG_NAME, "body").text.split()))
+            driver.find_element(By.XPATH, "//button[normalize-space()='Save episode rule']").send_keys(Keys.ENTER)
+            wait.until(lambda d: "Rule saved" in d.find_element(By.TAG_NAME, "body").text)
+            driver.refresh()
+            wait.until(lambda d: "Fixture fractional episode" in d.find_element(By.TAG_NAME, "body").text)
+            rules = driver.execute_async_script("""
+                const done=arguments[arguments.length-1];
+                browser.storage.local.get('unit-mapping-rules').then(v=>done(v['unit-mapping-rules']));
+            """)
+            assert len(rules) == 1
+            assert rules[0]["first"] == rules[0]["last"] == 6.5
+            assert rules[0]["sourceSeason"] == 0
+            assert rules[0]["targetFirst"] == 7
+            assert rules[0]["providerId"] == "123"
+            driver.close()
+            driver.switch_to.window(popup)
+            driver.refresh()
+            wait.until(lambda d: "This destination needs a whole episode number." in
+                       d.find_element(By.TAG_NAME, "body").text)
+            final = state("fractional-read")
+            assert final["rows"][0] == original
+            assert final["jobs"] == final["receipts"] == 0
+            print(f"PASS installed Firefox {driver.capabilities['browserVersion']} fractional episode review: "
+                  "6.5 and season zero retained; exact rule survives reload, no jobs or receipts")
+        finally:
+            state("fractional-clear")
+        raise SystemExit(0)
 
     if os.environ.get("E2_JOURNEY") == "episode-conflict":
         navigate("/options.html#history")

@@ -1,4 +1,5 @@
 import type { Connector, MediaKind, MediaState } from '../types';
+import { observedEpisode, observedSeason } from '../core/episode-evidence';
 import { extractDocument } from '../core/extractors/cascade-engine';
 import type { Provenance, Tier } from '../core/extractors/cascade-contract';
 import { getExtraction, setExtraction } from '../core/extractors/provenance';
@@ -77,11 +78,6 @@ function searchJsonLd(node: unknown): JsonLdEntity | null {
   return null;
 }
 
-function toCount(value: unknown): number | undefined {
-  const n = typeof value === 'string' ? Number(value) : value;
-  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : undefined;
-}
-
 function getVideoDataAttr(video: VideoElementLike, name: string): string | undefined {
   const val = video.getAttribute?.(`data-${name}`);
   return typeof val === 'string' && val.length > 0 ? val : undefined;
@@ -147,23 +143,23 @@ export function readVideoState(
   const ogTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute?.('content') ?? null;
   const ogSeries =
     doc.querySelector('meta[property="og:video:series"]')?.getAttribute?.('content') ?? null;
-  const ogSeason = toCount(
+  const ogSeason = observedSeason(
     doc.querySelector('meta[property="og:video:season"]')?.getAttribute?.('content'),
   );
-  const ogEpisode = toCount(
+  const ogEpisode = observedEpisode(
     doc.querySelector('meta[property="og:video:episode"]')?.getAttribute?.('content'),
   );
   const ogTag =
     doc.querySelector('meta[property="og:video:tag"]')?.getAttribute?.('content') ?? null;
 
   const entity = findJsonLdEntity(doc);
-  const jsonLdEpisode = toCount(entity?.episodeNumber);
-  const jsonLdSeason = toCount(entity?.seasonNumber ?? entity?.partOfSeason?.seasonNumber);
+  const jsonLdEpisode = observedEpisode(entity?.episodeNumber);
+  const jsonLdSeason = observedSeason(entity?.seasonNumber ?? entity?.partOfSeason?.seasonNumber);
 
   // Video element data-* attributes as a last resort
   const videoTitle = getVideoDataAttr(video, 'title');
-  const videoSeason = toCount(getVideoDataAttr(video, 'season'));
-  const videoEpisode = toCount(getVideoDataAttr(video, 'episode'));
+  const videoSeason = observedSeason(getVideoDataAttr(video, 'season'));
+  const videoEpisode = observedEpisode(getVideoDataAttr(video, 'episode'));
   const videoType = getVideoDataAttr(video, 'type');
 
   // Determine kind: JSON-LD type first, then og:video:tag, then data-type, then default to movie

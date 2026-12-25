@@ -247,3 +247,22 @@ storage and keyboard actions, not a connected provider. Use
 journey in `tests/browser/manga-release-firefox.py`. For Firefox builds that require
 it, pass `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` only to that disposable WebDriver
 process; the harness supplies the installed geckodriver directly.
+
+DEV-03 follow-up: explicit media metadata now retains a season-zero observation
+and an exact fractional source episode (for example, 6.5). An episode range maps
+whole observations only. Map a fractional episode by entering the same source
+value in both fields; its destination must be a positive whole episode. An
+integer-only destination whose intended episode is absent, zero, or fractional
+stops in Needs confirmation rather than queuing an invalid send. No rounding,
+cross-provider episode inference, or unsupported source claim is introduced.
+
+An explicit re-confirmation of that one reviewed occurrence may apply a
+destination rule saved after capture. Captures not in that review keep their
+original rule-time boundary. Concurrent edits to the raw episode or other
+review identity reject a stale queue attempt. Saving the rule itself creates no
+delivery work. Source episode and provider episode remain independently stored.
+
+Run the offline installed Firefox acceptance with
+`E2_JOURNEY=fractional-episode` in the same disposable test runner. It uses a
+synthetic ledger occurrence and a real extension options form; this is not
+live streaming-site or provider delivery acceptance.

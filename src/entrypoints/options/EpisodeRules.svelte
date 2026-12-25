@@ -61,7 +61,7 @@ async function save(event: SubmitEvent) {
       first,
       last,
       targetFirst,
-      sourceSeason: kind === 'show' ? sourceSeason : undefined,
+      sourceSeason,
       targetSeason: kind === 'show' ? targetSeason : undefined,
       createdAt: Date.now(),
     });
@@ -96,7 +96,8 @@ async function remove(rule: UnitRule) {
   <p class="muted">
     Convert a known absolute or split-season episode range into destination numbering. Use the exact
     raw captured title and hostname. Blank source season matches only captures without a season.
-    Rules never guess identities, rewrite old history or bypass destination matching.
+    Rules never guess identities, rewrite old history or bypass destination matching. For an episode
+    like 6.5, enter that same number in both source fields; no rounding is done.
   </p>
   <form onsubmit={save}>
     <fieldset disabled={busy || !ready}>
@@ -130,10 +131,10 @@ async function remove(rule: UnitRule) {
           <option value="show">Series</option>
         </select>
       </label>
+      <label
+        >Source season (optional) <input type="number" min="0" bind:value={sourceSeason} /></label
+      >
       {#if kind === 'show'}
-        <label
-          >Source season (optional) <input type="number" min="0" bind:value={sourceSeason} /></label
-        >
         <label
           >Destination season <input
             type="number"
@@ -143,19 +144,37 @@ async function remove(rule: UnitRule) {
           /></label
         >
       {/if}
-      <label>First source episode <input type="number" min="0" bind:value={first} required /></label
+      <label
+        >First source episode <input
+          type="number"
+          min="0"
+          step="any"
+          bind:value={first}
+          required
+        /></label
       >
-      <label>Last source episode <input type="number" min="0" bind:value={last} required /></label>
+      <label
+        >Last source episode <input
+          type="number"
+          min="0"
+          step="any"
+          bind:value={last}
+          required
+        /></label
+      >
       <label
         >First destination episode <input
           type="number"
-          min="0"
+          min="1"
           bind:value={targetFirst}
           required
         /></label
       >
       {#if first !== undefined && last !== undefined && targetFirst !== undefined && last >= first}
-        <p>Preview: {first}–{last} → {targetFirst}–{targetFirst + last - first}</p>
+        <p>
+          Preview: {first === last ? first : first + '–' + last} →
+          {first === last ? targetFirst : targetFirst + '–' + (targetFirst + (last - first))}
+        </p>
       {/if}
       <button class="primary" type="submit" disabled={busy}>Save episode rule</button>
     </fieldset>
