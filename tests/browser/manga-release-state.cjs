@@ -1,17 +1,21 @@
 module.exports = async function releaseState({ mode }) {
+  const queuedEdit = typeof mode === 'string' && mode.startsWith('queued-edit-');
+  if (queuedEdit) mode = mode.slice(12);
   const delivery = typeof mode === 'string' && mode.startsWith('delivery-');
   const fractional = delivery || (typeof mode === 'string' && mode.startsWith('fractional-'));
   const isUnitCase = fractional || (typeof mode === 'string' && mode.startsWith('unit-'));
   if (isUnitCase) mode = mode.slice(delivery ? 9 : fractional ? 11 : 5);
-  const ids = isUnitCase
-    ? [
-        delivery
-          ? 'episode-delivery-preview'
-          : fractional
-            ? 'fractional-review-pending'
-            : 'unit-review-pending',
-      ]
-    : ['review-release-original', 'review-release-local', 'review-release-separate'];
+  const ids = queuedEdit
+    ? ['queued-edit-ordinary', 'queued-edit-mapped']
+    : isUnitCase
+      ? [
+          delivery
+            ? 'episode-delivery-preview'
+            : fractional
+              ? 'fractional-review-pending'
+              : 'unit-review-pending',
+        ]
+      : ['review-release-original', 'review-release-local', 'review-release-separate'];
   if (
     mode === 'ready' &&
     !(await indexedDB.databases()).some(({ name }) => name === 'omniscrobbler-ledger')
@@ -36,7 +40,43 @@ module.exports = async function releaseState({ mode }) {
       }
       const events = tx.objectStore('events');
       const now = Date.now();
-      if (mode === 'seed' && isUnitCase) {
+      if (mode === 'seed' && queuedEdit) {
+        ids.forEach((id, index) => {
+          const title = index ? 'Fixture mapped queued episode' : 'Fixture ordinary queued episode';
+          events.add({
+            id,
+            createdAt: now + index,
+            attempts: 0,
+            delivered: {},
+            resolutionPending: false,
+            status: 'queued',
+            destinationIds: ['simkl'],
+            ...(index
+              ? { destinationUnits: { simkl: { episode: 8, season: 2, providerId: '42' } } }
+              : {}),
+            resolved: { kind: 'show', title, ids: { simkl: 42 }, confidence: 1, source: 'user' },
+            state: {
+              connectorId: 'generic-video',
+              kind: 'show',
+              rawTitle: title,
+              url: 'https://example.invalid/series',
+              season: 1,
+              episode: 3,
+              progress: 1,
+              paused: false,
+              capturedAt: now + index,
+            },
+          });
+          tx.objectStore('queue').add({
+            eventId: id,
+            backendId: 'simkl',
+            accountId: 'synthetic-reviewed-account',
+            status: 'pending',
+            attempts: 0,
+            nextAttemptAt: now + 86400000,
+          });
+        });
+      } else if (mode === 'seed' && isUnitCase) {
         events.add({
           id: ids[0],
           createdAt: now,
@@ -93,7 +133,11 @@ module.exports = async function releaseState({ mode }) {
             },
           }),
         );
-      if (mode === 'clear') ids.forEach((id) => events.delete(id));
+      if (mode === 'clear')
+        ids.forEach((id) => {
+          events.delete(id);
+          if (queuedEdit) tx.objectStore('queue').delete([id, 'simkl']);
+        });
       const rows = ids.map((id) => events.get(id));
       const jobs = tx.objectStore('queue').getAll();
       const receipts = tx.objectStore('receipts').getAll();
@@ -101,6 +145,7 @@ module.exports = async function releaseState({ mode }) {
         resolve({
           rows: rows.map((r) => r.result),
           jobs: jobs.result.filter((r) => ids.includes(r.eventId)).length,
+          ...(queuedEdit ? { jobRows: jobs.result.filter((r) => ids.includes(r.eventId)) } : {}),
           receipts: receipts.result.filter((r) => ids.includes(r.eventId)).length,
         });
     });

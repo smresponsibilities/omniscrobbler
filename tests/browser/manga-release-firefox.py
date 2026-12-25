@@ -657,6 +657,45 @@ with webdriver.Firefox(
                     task.join(timeout=10)
         raise SystemExit(0)
 
+    if os.environ.get("E2_JOURNEY") == "queued-history-edit":
+        navigate("/options.html#history")
+        wait.until(lambda d: state("ready"))
+        before = state("queued-edit-seed")
+        driver.refresh()
+        ordinary = "Fixture ordinary queued episode"
+        mapped = "Fixture mapped queued episode"
+        try:
+            mapped_row = wait.until(lambda d: d.find_element(
+                By.XPATH, f"//li[.//span[contains(concat(' ',normalize-space(@class),' '),' title ') and normalize-space()='{mapped}']]"))
+            assert "Destination episode numbers are fixed while queued." in mapped_row.text
+            assert not mapped_row.find_elements(By.CSS_SELECTOR, ".edit-btn")
+            edit = f"//button[@aria-label='Edit position for {ordinary}']"
+            def save_key():
+                wait.until(lambda d: d.find_element(By.CSS_SELECTOR, ".save-btn")).send_keys(Keys.ENTER)
+                wait.until(lambda d: d.find_element(By.XPATH, edit))
+            wait.until(lambda d: d.find_element(By.XPATH, edit)).send_keys(Keys.ENTER)
+            save_key()
+            assert state("queued-edit-read") == before
+            driver.find_element(By.XPATH, edit).send_keys(Keys.ENTER)
+            episode = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "input[aria-label='Edit episode']"))
+            episode.clear()
+            episode.send_keys("4")
+            save_key()
+            after = state("queued-edit-read")
+            assert after["rows"][0]["state"]["episode"] == 4
+            assert after["rows"][0]["corrected"] is True
+            assert after["rows"][1] == before["rows"][1]
+            assert after["jobs"] == 2 and after["receipts"] == 0
+            assert all(job["accountId"] == "synthetic-reviewed-account" for job in after["jobRows"])
+            mapped_job = lambda jobs: next(job for job in jobs if job["eventId"] == "queued-edit-mapped")
+            assert mapped_job(after["jobRows"]) == mapped_job(before["jobRows"])
+            print(f"PASS installed Firefox {driver.capabilities['browserVersion']} queued-history-edit: "
+                  "fixed mapped episode, no-op kept exact timer, ordinary edit updated one number without "
+                  "rebinding either synthetic account; zero receipts")
+        finally:
+            state("queued-edit-clear")
+        raise SystemExit(0)
+
     if os.environ.get("E2_JOURNEY") == "episode-delivery-preview":
         pattern = "https://example.invalid/*"
         navigate("/options.html#history")

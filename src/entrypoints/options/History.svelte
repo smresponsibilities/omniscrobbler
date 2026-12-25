@@ -20,6 +20,7 @@ import {
   correctHistoryEntry,
   correctLocalMetadata,
   deleteHistoryEntry,
+  hasQueuedEpisodeMapping,
   newestFirst,
 } from '../../core/history';
 import { hasUncertainDelivery, isCancelledEvent, retryEvent } from '../../core/queue';
@@ -119,7 +120,8 @@ async function saveEdit(id: string) {
           : undefined,
     });
     if (!corrected) {
-      actionError = 'This occurrence is no longer editable. Refresh and try again.';
+      actionError =
+        'This occurrence cannot be edited, or the new numbers are not valid for its queued destinations.';
       return;
     }
     editingId = null;
@@ -510,7 +512,9 @@ onMount(() => {
               <button class="ghost" onclick={() => startMetadataEdit(entry)}>Edit title/type</button
               >
             {/if}
-            {#if !entry.startedOnly}
+            {#if hasQueuedEpisodeMapping(entry)}
+              <span class="muted">Destination episode numbers are fixed while queued.</span>
+            {:else if !entry.startedOnly}
               <button
                 class="ghost edit-btn"
                 aria-label="Edit position for {entry.state.rawTitle}"

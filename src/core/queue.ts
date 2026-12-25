@@ -1123,13 +1123,20 @@ export async function retryEvent(
           nextAttemptAt: undefined,
           lastError: undefined,
         },
-        jobs: ids.map((backendId) => ({
-          eventId: id,
-          backendId,
-          status: 'pending',
-          attempts: 0,
-          nextAttemptAt: 0,
-        })),
+        jobs: ids.map((backendId) => {
+          // A failed receipt is the authority for a retry, not whatever account is connected now.
+          const accountId = prior.receipts.find(
+            (receipt) => receipt.backendId === backendId && receipt.outcome === 'failed',
+          )?.accountId;
+          return {
+            eventId: id,
+            backendId,
+            ...(accountId === undefined ? {} : { accountId }),
+            status: 'pending',
+            attempts: 0,
+            nextAttemptAt: 0,
+          };
+        }),
       };
     });
   }

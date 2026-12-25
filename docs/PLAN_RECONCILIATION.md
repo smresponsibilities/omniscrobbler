@@ -131,7 +131,10 @@ routing, accounts and the reviewed numbers. A changed or disconnected destinatio
 dropped or rebound. An ambiguous or fractional input is held rather than rounded. This matches
 the whole-number fields used by the current [AniList](https://docs.anilist.co/reference/mutation)
 adapter; it is not universal episode parity across [Simkl](https://api.simkl.org/guides/sync)
-or [Trakt](https://developer.trakt.tv/docs/standard-media-objects) catalogs.
+or [Trakt](https://developer.trakt.tv/docs/standard-media-objects) catalogs. History leaves
+already mapped or identity-bound backfill jobs untouched during position edits; an unchanged
+submission does not renew undo. An ordinary queued edit or an explicit retry keeps the account
+binding recorded on the original job or failed receipt, never the currently selected account.
 
 Installed Firefox `E2_JOURNEY=episode-delivery-preview` opens the real History and popup with a
 synthetic episode and accounts, checks the native source permission prompt and revocation, and

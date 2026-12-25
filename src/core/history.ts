@@ -1,4 +1,5 @@
 import { sourceMediaKey } from './media-identity';
+import { inspectEpisodeDelivery } from './unit-rules';
 import { applicationLedger, usesLedger } from './ledger/runtime';
 import { get, set, update, withStorageLock } from './storage';
 import { getUndoWindowMs, hasTakenDelivery, isCancelledEvent, withQueueState } from './queue';
@@ -127,6 +128,15 @@ async function closeCapturedSessions(ids: Set<string>): Promise<void> {
   if (changed) await set('sessions', sessions);
 }
 
+/** Numbers explicitly bound to destination rules stay immutable while waiting to send. */
+export function hasQueuedEpisodeMapping(entry: ScrobbleEvent): boolean {
+  return entry.status === 'queued' && Boolean(Object.keys(entry.destinationUnits ?? {}).length);
+}
+
+function samePosition(a: ScrobbleEvent['state'], b: ScrobbleEvent['state']): boolean {
+  return a.season === b.season && a.episode === b.episode && a.chapter === b.chapter;
+}
+
 /**
  * Correct an existing scrobble's position fields (CS-077).
  * The occurrence ID and accepted receipts are immutable. A one-off edit does not
@@ -155,7 +165,8 @@ export async function correctHistoryEntry(
         entry.startedOnly ||
         isCancelledEvent(entry) ||
         entry.status === 'needs-confirmation' ||
-        prior.jobs.some((job) => job.status === 'inflight') ||
+        prior.jobs.some((job) => job.status === 'inflight' || job.backfill !== undefined) ||
+        (prior.jobs.length > 0 && !!Object.keys(entry.destinationUnits ?? {}).length) ||
         prior.receipts.some((receipt) => receipt.outcome === 'uncertain') ||
         (prior.jobs.length && prior.receipts.some((receipt) => receipt.outcome === 'ok'))
       )
@@ -166,6 +177,10 @@ export async function correctHistoryEntry(
         ...(correction.episode !== undefined ? { episode: correction.episode } : {}),
         ...(correction.chapter !== undefined ? { chapter: correction.chapter } : {}),
       };
+      if (samePosition(correctedState, entry.state)) {
+        result = entry;
+        return null; // A no-op must not renew undo or reset an existing delivery attempt.
+      }
       const sent = entry.status === 'sent' || prior.receipts.some((row) => row.outcome === 'ok');
       if (sent || !prior.jobs.length) {
         result = {
@@ -176,9 +191,21 @@ export async function correctHistoryEntry(
         };
         return { ...prior, event: result };
       }
+      if (
+        inspectEpisodeDelivery(
+          {
+            ...entry,
+            state: correctedState,
+            destinationIds: prior.jobs.map((job) => job.backendId),
+          },
+          [],
+        ).reason
+      )
+        return null;
       result = {
         ...entry,
         state: correctedState,
+        corrected: true,
         resolutionPending: false,
         status: 'queued',
         attempts: 0,
@@ -195,6 +222,7 @@ export async function correctHistoryEntry(
         jobs: prior.jobs.map((job) => ({
           eventId: id,
           backendId: job.backendId,
+          ...(job.accountId === undefined ? {} : { accountId: job.accountId }),
           status: 'pending',
           attempts: 0,
           nextAttemptAt: undoUntil,
@@ -209,7 +237,8 @@ export async function correctHistoryEntry(
     if (!entry || isCancelledEvent(entry) || entry.status === 'needs-confirmation') return;
     const active = ((await get('queue')) ?? []).find((e) => e.id === id);
     if (
-      (active && hasTakenDelivery(active)) ||
+      (active &&
+        (hasTakenDelivery(active) || Object.keys(active.destinationUnits ?? {}).length > 0)) ||
       Object.values(entry.delivered).some((s) => s === 'inflight' || s === 'uncertain')
     )
       return;
@@ -221,6 +250,10 @@ export async function correctHistoryEntry(
       ...(correction.chapter !== undefined ? { chapter: correction.chapter } : {}),
     };
 
+    if (samePosition(correctedState, entry.state)) {
+      result = entry;
+      return;
+    }
     const wasDelivered = entry.status === 'sent' || Object.values(entry.delivered).includes('ok');
 
     let updated: ScrobbleEvent;
