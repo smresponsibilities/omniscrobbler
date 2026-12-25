@@ -387,6 +387,21 @@ describe('tracker: manga distinct page evidence', () => {
     expect(done?.state.page).toBe(9);
   });
 
+  it('applies the page evidence gate to a paged generic reader', async () => {
+    const url = 'https://reader.example.com/book/1/chapter/2';
+    const genericBeat = (page: number, pages: number) =>
+      pageBeat(page, pages, {
+        connectorId: 'generic-reading',
+        kind: 'novel',
+        url,
+        rawTitle: 'Some Novel - Chapter 2',
+      });
+    const early = await run([genericBeat(10, 10), genericBeat(10, 10), genericBeat(10, 10)]);
+    expect(early).toHaveLength(0);
+    const done = await trackHeartbeat(genericBeat(9, 10));
+    expect(done?.state).toMatchObject({ page: 9, pages: 10 });
+  });
+
   it('keeps a legitimate one-page chapter completable after dwell', async () => {
     const states = await run([pageBeat(1, 1), pageBeat(1, 1), pageBeat(1, 1), pageBeat(1, 1)]);
     expect(states).toHaveLength(1);

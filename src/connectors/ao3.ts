@@ -87,6 +87,5 @@ export function readAo3State(
     kind: 'novel',
     ...(chapter !== undefined ? { chapter } : {}),
     ...(creator ? { creator } : {}),
-    progress,
   };
 }

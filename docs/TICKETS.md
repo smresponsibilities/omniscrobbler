@@ -1900,6 +1900,25 @@ permanent CI, independent verification, and an authorized merge.
   `src/connectors/site-connectors.test.ts`. Full local suite, lint, type check, both builds and
   the UI control gate passed.
 
+### DEV-02 — Paged reader counters for book and generic readers
+
+- [x] **Contract:** The generic reading parser reads one explicit page counter from a bounded
+  list of counter elements: a validated `data-page-current` and `data-page-total` pair or a full
+  counter text such as `Page 3 of 10`, `Pg. 2 / 12` or `5 / 20`. A valid counter adds `page` and
+  `pages` to the reading state and supplies `progress` as `page / pages`. A malformed or partial
+  counter is ignored, so readers without a valid counter keep scroll progress, no page fields and
+  the existing completion rule. Book, AO3 and Royal Road readers keep the same evidence from the
+  shared parser. Nothing is sent to a destination.
+- **Acceptance:** Generic and book states carry `page`, `pages` and counter-based progress for
+  valid counters. Malformed counters and readers without counters keep scroll progress and leave
+  `page` and `pages` undefined. The tracker page evidence gate also applies to a paged generic
+  reader.
+- **Verification note (2026-12-25):** Focused tests passed in
+  `src/connectors/generic-reading.test.ts`, `src/connectors/book-template.test.ts`,
+  `src/core/tracker.test.ts`, `src/connectors/ao3.test.ts` and
+  `src/connectors/royal-road.test.ts`. Full local suite, lint, type check, both builds and the UI
+  control gate passed.
+
 ### R1-CI-3 — Visual regression manual baseline default
 
 - [x] **Contract:** A manual run of PR visual regression no longer needs a pasted baseline SHA.

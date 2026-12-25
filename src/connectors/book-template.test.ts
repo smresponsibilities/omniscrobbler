@@ -88,6 +88,24 @@ describe('readBookState fixtures', () => {
     expect(state?.chapter).toBe(7);
   });
 
+  it('keeps page counter evidence and uses it for progress when present', () => {
+    const doc = readerFixture('goodreads-book.html');
+    const counter = (doc as unknown as Document).createElement('span');
+    counter.className = 'page-counter';
+    counter.textContent = 'Page 5 of 10';
+    (doc as unknown as Document).body.appendChild(counter);
+    const state = readBookState(doc, GOODREADS_URL, 1000, 0.2);
+    expect(state).toMatchObject({ page: 5, pages: 10, progress: 0.5 });
+  });
+
+  it('keeps scroll progress and no page fields without a counter', () => {
+    const doc = readerFixture('goodreads-book.html');
+    const state = readBookState(doc, GOODREADS_URL, 1000, 0.6);
+    expect(state).toMatchObject({ progress: 0.6 });
+    expect(state?.page).toBeUndefined();
+    expect(state?.pages).toBeUndefined();
+  });
+
   it('returns null on a page that is not about a book', () => {
     const doc = loadFixture('webtoon-chapter.html');
     expect(readBookState(doc, 'https://mangadex.org/chapter/178/', 0, 0.5)).toBeNull();

@@ -38,6 +38,41 @@ export function parseChapter(text: string): ChapterInfo | null {
   return null;
 }
 
+export interface PageCounter {
+  page: number;
+  pages: number;
+}
+
+/** Only explicit complete counters count; malformed or partial text is ignored. */
+const PAGE_COUNTER_SELECTORS = [
+  '[data-page-current][data-page-total]',
+  '.page-counter',
+  '.page-indicator',
+  '.pagination-status',
+  '.reader--meta.page',
+];
+
+export function readPageCounter(doc: DocumentLike): PageCounter | undefined {
+  for (const selector of PAGE_COUNTER_SELECTORS) {
+    const element = doc.querySelector(selector);
+    if (!element) continue;
+    const current = element.getAttribute('data-page-current');
+    const total = element.getAttribute('data-page-total');
+    const raw =
+      current !== null || total !== null
+        ? `${current ?? ''}/${total ?? ''}`
+        : (element.textContent ?? '');
+    const match = /^\s*(?:(?:Page|Pg\.?|p\.?)\s*)?(\d+)\s*(?:\/|of)\s*(\d+)\s*$/i.exec(raw);
+    if (!match) continue;
+    const page = Number(match[1]);
+    const pages = Number(match[2]);
+    if (!Number.isSafeInteger(page) || !Number.isSafeInteger(pages) || page < 1 || pages < page)
+      continue;
+    return { page, pages };
+  }
+  return undefined;
+}
+
 export function readReadingState(
   doc: DocumentLike,
   url: string,
@@ -72,6 +107,9 @@ export function readReadingState(
     .find(Boolean);
   const number = Number((opaque.test(path) ? undefined : explicitPath?.[1]) ?? explicitTitle?.[1]);
   const chapter = Number.isFinite(number) && number > 0 ? { chapter: number } : null;
+  // A verified page counter overrides scroll depth as reading progress.
+  const counter = readPageCounter(doc);
+  const progress = counter ? counter.page / counter.pages : scrollDepth;
 
   return {
     connectorId: 'generic-reading',
@@ -79,7 +117,8 @@ export function readReadingState(
     url,
     rawTitle,
     ...(chapter ? { chapter: chapter.chapter } : {}),
-    progress: scrollDepth,
+    ...(counter ? { page: counter.page, pages: counter.pages } : {}),
+    progress,
     paused: false,
     capturedAt: now,
   };
