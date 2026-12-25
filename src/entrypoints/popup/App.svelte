@@ -19,6 +19,7 @@ import { disableSite, enableSite, originPattern, trackedSites } from '../../core
 import { connectorLabel } from '../../ui/connector-groups';
 import { matchPattern } from '../../connectors';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
+import type { PopupReadState } from '../../ui/popup-read-state';
 import Confirm from './Confirm.svelte';
 import DiagnosticPanel from '../../ui/DiagnosticPanel.svelte';
 import PopupView from './PopupView.svelte';
@@ -33,10 +34,13 @@ let history = $state<ScrobbleEvent[]>([]);
 let queued = $state<ScrobbleEvent[]>([]);
 let queue = $state<QueueSummary>({ pending: 0, failed: 0 });
 let destinations = $state<string[]>([]);
-let tabUrl = $state<string | null>(null);
 let matchingPatterns = $state<string[]>([]);
 let pattern = $state<string | null>(null);
 let tracked = $state(false);
+let siteStatus = $state<PopupReadState>('loading');
+let historyStatus = $state<PopupReadState>('loading');
+let trackedSiteCount = $state(0);
+const visibleSession = $derived(tracked && siteStatus === 'ready' ? session : null);
 let toggleNote = $state<string | null>(null);
 let actionBusy = $state(false);
 let syncing = $state(false);
@@ -73,15 +77,17 @@ async function refresh() {
     history = recent;
     queued = jobs;
     queue = queueSummary(queued);
-    void refreshDestinations();
+    historyStatus = 'ready';
+    void refreshDestinations(version);
   } catch {
-    if (version === refreshVersion) toggleNote = 'Unable to refresh the popup. Reopen it to retry.';
+    if (version === refreshVersion) historyStatus = 'error';
   }
 }
 
-async function refreshDestinations() {
+async function refreshDestinations(version: number) {
   const connected = await connectedBackends().catch(() => []);
-  destinations = connected.map((backend) => connectorLabel(backend.id));
+  if (version === refreshVersion)
+    destinations = connected.map((backend) => connectorLabel(backend.id));
 }
 
 async function captureAction(action: () => Promise<void>, failure: string) {
@@ -118,8 +124,12 @@ let siteVersion = 0;
 let siteDisposed = false;
 async function refreshSite() {
   const version = ++siteVersion;
+  siteStatus = 'loading';
   try {
-    const [active] = await browser.tabs.query({ active: true, currentWindow: true });
+    const [[active], sites] = await Promise.all([
+      browser.tabs.query({ active: true, currentWindow: true }),
+      trackedSites(),
+    ]);
     const url = active?.url ?? null;
     let normalized: string | null = null;
     if (url) {
@@ -131,26 +141,31 @@ async function refreshSite() {
     }
     const scopes =
       normalized && url
-        ? (await trackedSites()).filter((site) => site === normalized || matchPattern(site, url))
+        ? sites.filter((site) => site === normalized || matchPattern(site, url))
         : [];
     if (siteDisposed || version !== siteVersion) return;
-    tabUrl = normalized ? url : null;
     pattern = normalized;
     matchingPatterns = scopes;
     tracked = scopes.length > 0;
+    trackedSiteCount = sites.length;
+    siteStatus = 'ready';
   } catch {
     if (siteDisposed || version !== siteVersion) return;
     pattern = null;
-    tabUrl = null;
     matchingPatterns = [];
     tracked = false;
-    toggleNote = 'Unable to verify site tracking. Reopen the popup before retrying.';
+    siteStatus = 'error';
   }
 }
 
-onMount(() => {
+function retryRead() {
+  if (historyStatus === 'error') historyStatus = 'loading';
   void refresh();
   void refreshSite();
+}
+
+onMount(() => {
+  retryRead();
   const unsubscribe = onLocalChange(refresh);
   const accessChanged = () => void refreshSite();
   const unsubscribeAccess = onLocalChange(accessChanged, (key) => key === 'trackedSiteIntent');
@@ -159,6 +174,7 @@ onMount(() => {
   return () => {
     siteDisposed = true;
     siteVersion++;
+    refreshVersion++;
     unsubscribe();
     unsubscribeAccess();
     browser.permissions.onAdded?.removeListener(accessChanged);
@@ -167,7 +183,7 @@ onMount(() => {
 });
 
 async function setTracked(next: boolean) {
-  if (!pattern || actionBusy || syncing) return;
+  if (!pattern || siteStatus !== 'ready' || actionBusy || syncing) return;
   actionBusy = true;
   try {
     await changeTracking(next);
@@ -199,19 +215,14 @@ async function changeTracking(next: boolean) {
       window.close();
       return;
     }
-    tracked = await enableSite(current);
-    if (tracked && tabUrl) {
-      const sites = await trackedSites();
-      matchingPatterns = sites.filter((s) => s === current || matchPattern(s, tabUrl!));
+    if (!(await enableSite(current))) {
+      toggleNote = 'Permission denied, nothing is tracked on this site.';
     }
-    if (!tracked) toggleNote = 'Permission denied, nothing is tracked on this site.';
   } else {
     const targets = matchingPatterns.length > 0 ? matchingPatterns : [current];
     for (const target of targets) {
       await disableSite(target);
     }
-    matchingPatterns = [];
-    tracked = false;
   }
 }
 
@@ -279,24 +290,28 @@ async function syncNow() {
 </script>
 
 <PopupView
-  {session}
+  session={visibleSession}
   {history}
   {queue}
   pendingEvents={pendingScrobbles}
   {pattern}
   {tracked}
+  {siteStatus}
+  {historyStatus}
+  {trackedSiteCount}
   {destinations}
   {toggleNote}
   {actionBusy}
   {syncing}
   {syncNote}
   onToggle={setTracked}
+  onRetry={retryRead}
   onSync={syncNow}
   onCancel={cancelScrobble}
   onReviewTitle={reviewCurrentTitle}
   onBlockTitle={blockFutureTitle}
   onReread={rereadChapter}
-  onStep={session?.scrobbled ? stepSession : undefined}
+  onStep={visibleSession?.scrobbled ? stepSession : undefined}
   onOpenOptions={(tab) => {
     if (tab) {
       void browser.tabs.create({ url: browser.runtime.getURL(`/options.html#${tab}`) });

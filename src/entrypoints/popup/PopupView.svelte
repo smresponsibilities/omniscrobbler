@@ -14,6 +14,7 @@ import {
   localRecordStatus,
 } from '../../ui/format';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
+import type { PopupReadState } from '../../ui/popup-read-state';
 
 /**
  * Everything the popup shows, with every value handed in by the container. No storage reads and
@@ -29,6 +30,9 @@ interface Props {
   pendingEvents?: ScrobbleEvent[];
   pattern: string | null;
   tracked: boolean;
+  trackedSiteCount: number;
+  siteStatus: PopupReadState;
+  historyStatus: PopupReadState;
   /** Connected backend labels, e.g. ["AniList", "Webhook"]; empty means local-only mode. */
   destinations?: string[];
   toggleNote: string | null;
@@ -36,6 +40,7 @@ interface Props {
   syncing: boolean;
   syncNote: string | null;
   onToggle: (next: boolean) => void;
+  onRetry: () => void;
   onSync: () => void;
   onCancel?: (id: string) => void;
   onReviewTitle?: (id: string, title: string) => void;
@@ -55,12 +60,16 @@ let {
   pendingEvents = [],
   pattern,
   tracked,
+  trackedSiteCount,
+  siteStatus,
+  historyStatus,
   destinations = [],
   toggleNote,
   actionBusy = false,
   syncing,
   syncNote,
   onToggle,
+  onRetry,
   onSync,
   onCancel,
   onReviewTitle,
@@ -80,8 +89,18 @@ const activeRecord = $derived(history.find((row) => row.id === session?.occurren
 const showDelivery = $derived(queue.failed > 0 || queue.pending > 0 || Boolean(syncNote));
 
 const firstRun = $derived(
-  !tracked && history.length === 0 && !session && !pendingEvents.length && !showDelivery,
+  siteStatus === 'ready' &&
+    historyStatus === 'ready' &&
+    trackedSiteCount === 0 &&
+    !tracked &&
+    history.length === 0 &&
+    !session &&
+    !pendingEvents.length &&
+    !showDelivery,
 );
+const trackable = $derived(siteStatus === 'ready' && pattern !== null);
+const readFailed = $derived(siteStatus === 'error' || historyStatus === 'error');
+const readPending = $derived(siteStatus === 'loading' || historyStatus === 'loading');
 
 const palette = $derived(
   coverPalette(session?.kind ?? 'show', session?.rawTitle ?? 'OmniScrobbler'),
@@ -170,13 +189,13 @@ function rowMeta(event: ScrobbleEvent): string {
     <section class="card hy-first">
       <h2>Start tracking</h2>
       <p class="muted">
-        Choose a site, allow access, then play a video or open a reader. Your starts appear in
-        History. Connected services are optional.
+        Enable one site, then play a video or open a chapter there. Your activity appears in
+        History. No account is needed to keep a local history.
       </p>
       <button class="primary" type="button" onclick={() => onOpenOptions('sites')}>
         Choose sites to track
       </button>
-      {#if pattern}
+      {#if trackable}
         <button
           type="button"
           class="ghost"
@@ -258,13 +277,21 @@ function rowMeta(event: ScrobbleEvent): string {
                 </div>
               {/if}
             </div>
+          {:else if readPending && !readFailed}
+            <p class="hy-empty" role="status">Checking this tab and local activity…</p>
+          {:else if readFailed}
+            <p class="hy-empty">The current activity could not be verified.</p>
+          {:else if !trackable}
+            <p class="hy-empty">Open a trackable website tab to see what is playing.</p>
+          {:else if !tracked}
+            <p class="hy-empty">Tracking is off for this site.</p>
           {:else}
             <p class="hy-empty">
               Nothing playing. Press play or open a chapter and it shows up here.
             </p>
           {/if}
         </div>
-        {#if pattern}
+        {#if trackable}
           <div class="hy-subbar">
             <span class="hy-dests">{destinationText}</span>
             <button
@@ -351,8 +378,15 @@ function rowMeta(event: ScrobbleEvent): string {
       </div>
     {/if}
 
-    {#if !pattern}
-      <p class="muted hy-cant">This page cannot be tracked. Open a normal website tab.</p>
+    {#if readFailed}
+      <section class="card" aria-label="Retry reading activity">
+        <p class="muted" role="alert">
+          {siteStatus === 'error'
+            ? 'Could not verify site access.'
+            : 'Could not read local history.'}
+        </p>
+        <button class="ghost" type="button" onclick={onRetry}>Try again</button>
+      </section>
     {/if}
 
     {#if toggleNote}
@@ -421,7 +455,13 @@ function rowMeta(event: ScrobbleEvent): string {
         <button class="ghost" onclick={() => onOpenOptions('history')}>View history</button>
       </div>
       {#if recent.length === 0}
-        <p class="empty">No scrobbles yet.</p>
+        <p class="empty">
+          {historyStatus === 'loading'
+            ? 'Reading local history…'
+            : historyStatus === 'error'
+              ? 'Local history is unavailable.'
+              : 'No scrobbles yet.'}
+        </p>
       {:else}
         <ul>
           {#each recent as event (event.id)}
@@ -713,11 +753,6 @@ function rowMeta(event: ScrobbleEvent): string {
   background: var(--pill-bg);
   color: var(--pill-ink);
   border-color: var(--pill-bg);
-}
-
-.hy-cant {
-  margin: 0;
-  text-align: center;
 }
 
 .pending-row {

@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 from selenium import webdriver
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.firefox.options import Options
@@ -72,6 +73,94 @@ with webdriver.Firefox(
         path = "//article[p[normalize-space()='" + name + "']]"
         return driver.find_elements(By.XPATH, path + "//button[normalize-space()='" + label + "']")
 
+    def grant_fixture_permission(pattern):
+        driver.set_context("chrome")
+        try:
+            result = driver.execute_async_script("""
+                const done=arguments[arguments.length-1];
+                (async()=>{
+                  const {ExtensionPermissions}=ChromeUtils.importESModule('resource://gre/modules/ExtensionPermissions.sys.mjs');
+                  const {ExtensionParent}=ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
+                  const extension=ExtensionParent.GlobalManager.getExtension(arguments[0]);
+                  await ExtensionPermissions.add(arguments[0],{permissions:[],origins:[arguments[1]],data_collection:[]},extension);
+                })().then(()=>done({ok:true}),error=>done({error:String(error)}));
+            """, ADDON, pattern)
+            assert result.get("ok"), result
+        finally:
+            driver.set_context("content")
+
+    if os.environ.get("E2_JOURNEY") == "first-use":
+        pattern = "https://onboarding-fixture.invalid/*"
+        # The mode proxies all HTTP(S) to an unused loopback port; no fixture site is visited.
+        driver.set_window_size(445, 770)
+        navigate("/popup.html")
+        popup = driver.current_window_handle
+
+        def body_has(phrase):
+            return phrase.casefold() in driver.find_element(By.TAG_NAME, "body").text.casefold()
+
+        def button(label):
+            return driver.find_element(By.XPATH, "//button[normalize-space()='" + label + "']")
+
+        def check_layout():
+            viewport = driver.execute_script("return [innerWidth,document.documentElement.scrollWidth];")
+            assert viewport[1] <= viewport[0], viewport
+            return viewport[0]
+
+        try:
+            wait.until(lambda _: body_has("Start tracking"))
+        except TimeoutException as error:
+            signal = driver.execute_async_script("""
+                const done=arguments[arguments.length-1];
+                Promise.allSettled([
+                  browser.tabs.query({active:true,currentWindow:true}),
+                  browser.scripting.getRegisteredContentScripts(),
+                  browser.storage.local.get('trackedSiteIntent'),
+                  indexedDB.databases(),
+                ]).then(results=>done(results.map(x=>x.status==='fulfilled'?'fulfilled':String(x.reason))));
+            """)
+            raise AssertionError((driver.find_element(By.TAG_NAME, "body").text, signal)) from error
+        assert body_has("No account is needed to keep a local history.")
+        assert not driver.find_elements(By.XPATH, "//button[normalize-space()='Track site']")
+        width = check_layout()
+        tabs_before = set(driver.window_handles)
+        button("Choose sites to track").send_keys(Keys.ENTER)
+        settings = wait.until(lambda d: next(iter(set(d.window_handles) - tabs_before), False))
+        driver.switch_to.window(settings)
+        wait.until(lambda _: body_has("No sites tracked yet."))
+        assert body_has("Keeping a local history does not require connecting an account.")
+        assert driver.find_element(By.XPATH, "//ol//a[normalize-space()='History']").is_displayed()
+        assert not driver.execute_async_script("""
+            const done=arguments[arguments.length-1];
+            browser.permissions.contains({origins:[arguments[0]]}).then(done);
+        """, pattern)
+        grant_fixture_permission(pattern)
+        field = wait.until(lambda d: next((el for el in d.find_elements(
+            By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")
+            if el.is_displayed() and el.is_enabled()), False))
+        field.send_keys(pattern)
+        button("Add site").send_keys(Keys.ENTER)
+        wait.until(lambda _: body_has("Manage tracked sites (1)"))
+        check_layout()
+        driver.switch_to.window(popup)
+        wait.until(lambda _: body_has("Open a trackable website tab"))
+        assert not body_has("Start tracking"), "local history is empty but setup is no longer empty"
+        check_layout()
+        driver.switch_to.window(settings)
+        button("Manage tracked sites (1)").send_keys(Keys.ENTER)
+        button("Revoke").send_keys(Keys.ENTER)
+        wait.until(lambda _: body_has("No sites tracked yet."))
+        assert not driver.execute_async_script("""
+            const done=arguments[arguments.length-1];
+            browser.permissions.contains({origins:[arguments[0]]}).then(done);
+        """, pattern)
+        driver.switch_to.window(popup)
+        wait.until(lambda _: body_has("Start tracking"))
+        check_layout()
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} first-use: "
+              f"keyboard Popup → Sites → add/revoke; setup state updates without reload; viewport {width}px")
+        raise SystemExit(0)
+
     if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission"):
         import subprocess
         import tempfile
@@ -116,23 +205,7 @@ with webdriver.Firefox(
                     origin = f"http://127.0.0.1:{server.server_port}"
                     pattern = "http://127.0.0.1/*"
                     navigate("/options.html#sites")
-                    def grant_fixture_permission():
-                        driver.set_context("chrome")
-                        try:
-                            result = driver.execute_async_script("""
-                                const done=arguments[arguments.length-1];
-                                (async()=>{
-                                  const {ExtensionPermissions}=ChromeUtils.importESModule('resource://gre/modules/ExtensionPermissions.sys.mjs');
-                                  const {ExtensionParent}=ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
-                                  const extension=ExtensionParent.GlobalManager.getExtension(arguments[0]);
-                                  await ExtensionPermissions.add(arguments[0],{permissions:[],origins:[arguments[1]],data_collection:[]},extension);
-                                })().then(()=>done({ok:true}),error=>done({error:String(error)}));
-                            """, ADDON, pattern)
-                            assert result.get("ok"), result
-                        finally:
-                            driver.set_context("content")
-
-                    grant_fixture_permission()
+                    grant_fixture_permission(pattern)
                     assert driver.execute_async_script("""
                         const done=arguments[arguments.length-1];
                         browser.permissions.contains({origins:[arguments[0]]}).then(done);
@@ -259,7 +332,7 @@ with webdriver.Firefox(
                         assert sorted(row["id"] for row in ledger()) == original_ids
 
                         driver.switch_to.window(history_tab)
-                        grant_fixture_permission()
+                        grant_fixture_permission(pattern)
                         assert tracking_access() == {"permission": True, "script": False, "intent": False}
                         driver.switch_to.window(player_tab)
                         wake()

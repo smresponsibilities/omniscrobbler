@@ -246,7 +246,8 @@ onMount(() => {
       <h2>Allow permission</h2>
       <p class="muted mono pattern" title={pendingGrant}>{displayHost(pendingGrant)}</p>
       <p class="muted">
-        Granting access lets this site be tracked immediately, without reloading the page.
+        Allow access in the browser, then return to the site and start playback or open a chapter.
+        Reload that page if activity does not appear.
       </p>
     </div>
     <button
@@ -268,8 +269,8 @@ onMount(() => {
 
   {#if recovery.length > 0}
     <p class="alert" role="status">
-      {recovery.length} previously enabled origin(s) lost browser permission. Tracking is off for those
-      origins until you grant access again.
+      {recovery.length} previously enabled origin(s) lost browser permission. Use Restore access below
+      to enable tracking again. Your previous History stays local.
     </p>
     <button
       class="ghost"
@@ -311,10 +312,17 @@ onMount(() => {
     <p role="alert">{accessError}</p>
     <button class="ghost" onclick={refresh}>Retry loading site access</button>
   {:else if sites.length === 0}
-    <p class="empty">
-      No sites tracked yet. Enable sites from the preloaded lists below or flip “Track this site” in
-      the popup.
-    </p>
+    <div class="empty">
+      <p>No sites tracked yet.</p>
+      <ol>
+        <li>Choose a site below or add one by URL.</li>
+        <li>Allow access when your browser asks.</li>
+        <li>
+          Start a video or open a chapter on that site, then check <a href="#history">History</a>.
+        </li>
+      </ol>
+      <p>Keeping a local history does not require connecting an account.</p>
+    </div>
   {:else}
     <button
       class="ghost"

@@ -235,7 +235,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Sites.svelte": {
-      "source": "246b9ce9cc91178b9cb7f16252704d55e59b9307",
+      "source": "bbd955d635051f808b6046da68ce21381332ed51",
       "journeys": [
         "sites-search",
         "invalid-site-and-empty-search",
@@ -275,7 +275,7 @@
       "status": "partial"
     },
     "src/entrypoints/popup/App.svelte": {
-      "source": "4ae88aedbe73be488302559809189de927768f03",
+      "source": "d8a3a5a6d639824eed22a4aef3966871bd570353",
       "journeys": [
         "popup-diagnostic-navigation",
         "popup-active-tab-handoff",
@@ -293,7 +293,7 @@
       "status": "partial"
     },
     "src/entrypoints/popup/PopupView.svelte": {
-      "source": "cfbb27af3f2d50083bcc352bffa91aca75e23cbb",
+      "source": "0d8b2161a9d0d022d0dbf1ee74b94ac47dae43ee",
       "journeys": [
         "popup-diagnostic-navigation",
         "popup-active-tab-handoff",

@@ -55,6 +55,14 @@ media and a fixture-only grant, then exercises the actual browser permission-rem
 checks that regrant alone does not capture or send. This does not certify the native permission
 prompt, a live streaming service, or a connected provider account.
 
+First-use popup and Sites UI distinguish pending/failed reads, a genuinely empty setup, an
+already configured profile on a different tab, and an enabled tab waiting for activity. The
+Sites instructions explain the browser prompt, recovery, and no-account local history without
+promising the already-open page can always be injected. Installed Firefox
+`E2_JOURNEY=first-use` exercises popup keyboard navigation, activating and revoking a test
+site, and the already-open popup updating without reload. A pre-granted disposable permission
+is the setup seam; native permission consent and the toolbar chrome are not measured here.
+
 ## R1: daily-use engineering remaining
 
 | Slice | Current baseline | Next concrete implementation |
