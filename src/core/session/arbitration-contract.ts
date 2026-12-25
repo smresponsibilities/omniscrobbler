@@ -25,6 +25,7 @@ export interface Decision {
   readonly reason?: Suppression;
   readonly unit?: number;
   readonly readingReady?: boolean;
+  readonly attentionInterruptedAt?: number;
 }
 
 export interface Arbitration {

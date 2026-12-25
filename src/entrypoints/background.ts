@@ -39,6 +39,7 @@ import { aniListConflictRows, reconcileAniList } from '../core/sync/anilist-runt
 import { get, withStorageLock } from '../core/storage';
 import { trustedContent, trustedUi, validMediaState } from '../core/message-boundary';
 import { isVideoObservation, matchesPlaybackRoute } from '../core/playback-route';
+import { tabHasBrowserFocus, tabIsAudible } from '../core/browser-attention';
 
 const DRAIN_ALARM = 'queue-drain';
 const UNDO_ALARM = 'queue-undo-drain';
@@ -196,10 +197,15 @@ export default defineBackground(() => {
       const tabId = sender.tab?.id;
       const routeBound = isVideoObservation(state);
       if (routeBound && !matchesPlaybackRoute(state, sender.tab?.url)) return undefined;
-      const currentPlaybackRoute = async () =>
-        !routeBound ||
-        (tabId !== undefined &&
-          matchesPlaybackRoute(state, (await browser.tabs.get(tabId).catch(() => undefined))?.url));
+      const currentPlaybackTab = async () => {
+        const tab =
+          tabId === undefined ? undefined : await browser.tabs.get(tabId).catch(() => undefined);
+        return tab && matchesPlaybackRoute(state, tab.url) ? tab : undefined;
+      };
+      const currentPlaybackRoute = async () => !routeBound || Boolean(await currentPlaybackTab());
+      const selectedPlayerPip = routeBound && (message as { pip?: unknown }).pip === true;
+      const browserFocus = (tab: Parameters<typeof tabHasBrowserFocus>[0]) =>
+        tabHasBrowserFocus(tab, (id) => browser.windows.get(id, { populate: true }));
       const nativeDocument = (sender as { documentId?: unknown }).documentId;
       const documentId = validId(nativeDocument)
         ? nativeDocument
@@ -244,12 +250,14 @@ export default defineBackground(() => {
           const tab = await browser.tabs.get(tabId).catch(() => undefined);
           // A navigation or tab lookup failure must not bypass arbitration and create a start.
           if (!tab || documents.get(tabId) !== documentId) return [];
-          if (state.connectorId === 'youtube-music' && tab.audible !== true) state.paused = true;
+          if (state.connectorId === 'youtube-music' && !tabIsAudible(tab)) state.paused = true;
           {
             const reading = state.kind === 'novel' || state.kind === 'manga';
+            const focused = reading ? tab.active === true : await browserFocus(tab);
+            const audible = tabIsAudible(tab);
             const explicitReplay =
               !reading &&
-              tab.active === true &&
+              focused &&
               !state.paused &&
               state.progress <= 0.1 &&
               (message as { explicitReplay?: unknown }).explicitReplay === true;
@@ -258,12 +266,12 @@ export default defineBackground(() => {
               diagnostic: () => {},
             });
             const audibleTabs =
-              !reading && tab.audible !== true
+              !reading && !audible
                 ? await browser.tabs
                     .query({})
                     .then((tabs) =>
                       tabs.flatMap((item) =>
-                        item.id !== undefined && item.audible === true ? [item.id] : [],
+                        item.id !== undefined && tabIsAudible(item) ? [item.id] : [],
                       ),
                     )
                     .catch(() => undefined)
@@ -285,9 +293,9 @@ export default defineBackground(() => {
               kind: reading ? ('reading' as const) : ('video' as const),
               progress: state.progress,
               observedAt,
-              audible: tab.audible === true,
-              focused: tab.active === true,
-              pip: !reading && (message as { pip?: unknown }).pip === true,
+              audible,
+              focused,
+              pip: selectedPlayerPip,
               playing: !state.paused,
               explicitReplay,
               preview: !reading && state.duration !== undefined && state.duration < 5,
@@ -305,6 +313,7 @@ export default defineBackground(() => {
               captureArbitration = {
                 occurrenceId: outcome.occurrenceId,
                 explicitReplay: explicitReplay && outcome.reason !== 'scrub-back',
+                attentionInterruptedAt: outcome.attentionInterruptedAt,
               };
             }
             if (
@@ -328,6 +337,14 @@ export default defineBackground(() => {
             }
           }
         }
+        const playbackStillAuthorized = async () => {
+          if (!routeBound) return true;
+          const tab = await currentPlaybackTab();
+          if (!tab) return false;
+          if (!usesLedger()) return true;
+          if (captureArbitration?.explicitReplay) return browserFocus(tab);
+          return selectedPlayerPip || tabIsAudible(tab) || (await browserFocus(tab));
+        };
         let decision: { shortPlayback: boolean; thresholdMet: boolean } | undefined;
         let ambiguousIdentity = false;
         const events = await handleHeartbeat(state, {
@@ -340,9 +357,9 @@ export default defineBackground(() => {
           canCapture: async () =>
             (tabId === undefined || documents.get(tabId) === documentId) &&
             (await isTrackingAllowed(state.url)) &&
-            (await currentPlaybackRoute()) &&
             customCaptureMatches(state, matchingCustomRule(state.url, await loadCustomRules())) &&
             (!musicOrigin(state.url) || (await get('settings'))?.musicCapture === true) &&
+            (await playbackStillAuthorized()) &&
             (tabId === undefined || documents.get(tabId) === documentId),
           onDecision: (value) => {
             decision = value;

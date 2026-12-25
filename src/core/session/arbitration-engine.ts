@@ -19,6 +19,7 @@ interface Session {
   committed: boolean;
   superseded: string[];
   pending?: { unit: number; at: number };
+  attentionInterruptedAt?: number;
 }
 
 interface Journal {
@@ -88,10 +89,26 @@ export const createArbitration: ArbitrationImplementation['createArbitration'] =
       if (
         prior &&
         (input.observedAt < prior.observation.observedAt ||
+          input.observedAt < (prior.attentionInterruptedAt ?? 0) ||
           prior.superseded.includes(input.documentId))
       )
         return reject('stale');
       if (input.preview) return reject('preview');
+      if (input.kind === 'video' && !input.focused && !input.audible && !input.pip) {
+        // An unfocused silent tab cannot create/advance a watch, even without a known rival.
+        // Remember only a coverage break for its existing occurrence; leave History untouched.
+        if (
+          prior?.observation.kind === 'video' &&
+          prior.observation.canonicalKey === input.canonicalKey
+        ) {
+          prior.attentionInterruptedAt = Math.max(
+            prior.attentionInterruptedAt ?? 0,
+            input.observedAt,
+          );
+        }
+        if (data.contender?.tabId === input.tabId) delete data.contender;
+        return reject('background');
+      }
       // The native audio indicator can change between content-script samples.
       // Refresh only the known primary's audio priority, never elect an unrelated tab.
       const nativePrimaryAudio =
@@ -123,10 +140,6 @@ export const createArbitration: ArbitrationImplementation['createArbitration'] =
         !input.audible &&
         !input.pip
       ) {
-        if (!input.focused) {
-          if (data.contender?.tabId === input.tabId) delete data.contender;
-          return reject('background');
-        }
         const contender = data.contender;
         if (contender?.tabId !== input.tabId || contender.canonicalKey !== input.canonicalKey) {
           data.contender = {
@@ -181,7 +194,13 @@ export const createArbitration: ArbitrationImplementation['createArbitration'] =
       session.observation = input;
       data.sessions = data.sessions.filter((row) => row.observation.tabId !== input.tabId);
       data.sessions.push(session);
-      const decision = { primaryTab: data.primaryTab, occurrenceId: session.occurrenceId };
+      const decision = {
+        primaryTab: data.primaryTab,
+        occurrenceId: session.occurrenceId,
+        ...(session.attentionInterruptedAt !== undefined
+          ? { attentionInterruptedAt: session.attentionInterruptedAt }
+          : {}),
+      };
       if (scrub) return { ...decision, commit: false, reason: 'scrub-back' };
       if (!input.playing) return { ...decision, commit: false };
       if (input.kind === 'reading' && input.unit !== undefined) {

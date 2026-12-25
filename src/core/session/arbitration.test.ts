@@ -104,6 +104,56 @@ describe('CS-109 arbitration', () => {
     expect(first.reason).toBeUndefined();
   });
 
+  it('never opens a solitary silent background watch, even if playback nears completion', async () => {
+    const a = engine();
+    const silent = observation({ audible: false, focused: false, progress: 0.98 });
+    const denied = await a.observe(silent);
+    expect(denied).toMatchObject({ reason: 'background', commit: false });
+    expect(denied.occurrenceId).toBeUndefined();
+    expect(denied.primaryTab).toBeUndefined();
+    const admitted = await a.observe({
+      ...silent,
+      focused: true,
+      observedAt: 101_000,
+      progress: 0.2,
+    });
+    expect(admitted.occurrenceId).toBeTruthy();
+    expect(admitted.reason).toBeUndefined();
+  });
+
+  it('preserves the occurrence across an unfocused interval and reports the gap on return', async () => {
+    const a = engine();
+    const initial = await a.observe(observation({ audible: false }));
+    const denied = await a.observe(
+      observation({ audible: false, focused: false, progress: 0.95, observedAt: 104_000 }),
+    );
+    expect(denied).toMatchObject({
+      reason: 'background',
+      commit: false,
+      occurrenceId: initial.occurrenceId,
+    });
+    const resumed = await a.observe(
+      observation({ audible: false, progress: 0.48, observedAt: 108_000 }),
+    );
+    expect(resumed).toMatchObject({
+      occurrenceId: initial.occurrenceId,
+      attentionInterruptedAt: 104_000,
+    });
+    expect(resumed.reason).toBeUndefined();
+  });
+
+  it.each([
+    { audible: true, focused: false },
+    { audible: false, focused: false, pip: true },
+  ])(
+    'preserves background unmuted audio and selected PiP as separate admission witnesses: %j',
+    async (flags) => {
+      const decision = await engine().observe(observation(flags));
+      expect(decision.occurrenceId).toBeTruthy();
+      expect(decision.reason).toBeUndefined();
+    },
+  );
+
   it('preserves audible primary against muted background autoplay', async () => {
     const a = engine();
     await a.observe(observation());

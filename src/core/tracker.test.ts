@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaState, NowPlayingTransition } from '../types';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { applicationLedger } from './ledger/runtime';
 
 const { store } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
@@ -74,6 +76,42 @@ describe('tracker: scrobble decisions', () => {
       recorded = (await trackHeartbeat(beat({ progress }), 11)) ?? recorded;
     }
     expect(recorded?.id).toBeTruthy();
+  });
+
+  it('does not credit a known unfocused interval when the same playback resumes', async () => {
+    const at = (progress: number, t: number) => beat({ progress, capturedAt: t });
+    await trackHeartbeat(at(0.1, 10_000), 7);
+    await trackHeartbeat(at(0.2, 20_000), 7);
+    const [before] = Object.values(store.get('sessions')!) as ReturnType<typeof step>['session'][];
+    expect(before?.watchedSeconds).toBe(10);
+    await trackHeartbeat(at(0.35, 34_000), 7, undefined, undefined, {
+      attentionInterruptedAt: 28_000,
+    });
+    const [resumed] = Object.values(store.get('sessions')!) as ReturnType<typeof step>['session'][];
+    expect(resumed).toMatchObject({
+      occurrenceId: before?.occurrenceId,
+      watchedSeconds: 10,
+      lastProgress: 0.35,
+    });
+    await trackHeartbeat(at(0.4, 39_000), 7, undefined, undefined, {
+      attentionInterruptedAt: 28_000,
+    });
+    const [ongoing] = Object.values(store.get('sessions')!) as ReturnType<typeof step>['session'][];
+    expect(ongoing).toMatchObject({ occurrenceId: before?.occurrenceId, watchedSeconds: 15 });
+  });
+
+  it('cannot persist a Started row if the final ledger authorization fails', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const stillAuthorized = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      expect(await trackHeartbeat(beat(), 7, stillAuthorized)).toBeNull();
+      expect(stillAuthorized).toHaveBeenCalledTimes(2);
+      expect(await (await applicationLedger()).historyPage()).toEqual([]);
+      expect(await (await applicationLedger()).sessionSnapshot()).toEqual({});
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('scrobbles once when normal playback crosses 80%', async () => {

@@ -166,6 +166,7 @@ export async function migrateSessions(): Promise<void> {
 export interface CaptureArbitration {
   occurrenceId?: string;
   explicitReplay?: boolean;
+  attentionInterruptedAt?: number;
 }
 
 function priorState(session: TrackerSession): MediaState {
@@ -288,7 +289,11 @@ export async function trackHeartbeat(
       onDecision?.({ shortPlayback: false, thresholdMet: false });
       return;
     }
-    const next = step(previous, state, thresholds);
+    const attentionInterrupted =
+      previous !== undefined &&
+      arbitration?.attentionInterruptedAt !== undefined &&
+      arbitration.attentionInterruptedAt >= previous.lastSeenAt;
+    const next = step(previous, state, thresholds, attentionInterrupted);
     onDecision?.({
       shortPlayback:
         state.kind !== 'novel' &&
@@ -355,6 +360,7 @@ export async function trackHeartbeat(
       if (next.session) sessions[key] = next.session;
       else delete sessions[key];
       const ledger = await applicationLedger();
+      if (canCapture && !(await canCapture())) return;
       const committed = await ledger.changeSessions((current) => {
         if (JSON.stringify(current) !== JSON.stringify(originalSessions)) return null;
         return { sessions, event, checkpoint };
@@ -549,6 +555,7 @@ export function step(
   previous: TrackerSession | undefined,
   state: MediaState,
   thresholds: ScrobbleThresholds = DEFAULT_THRESHOLDS,
+  attentionInterrupted = false,
 ): { session: TrackerSession | null; event: ScrobbleEvent | null } {
   // Video content must have a valid finite duration >= minDurationSeconds; reading has no
   // duration field (progress is scroll depth 0..1).
@@ -614,7 +621,7 @@ export function step(
     ...(state.chapter !== undefined ? { chapter: state.chapter } : {}),
     bestProgress: Math.max(prior.bestProgress, state.progress),
     lastSeenAt: state.capturedAt,
-    ...(!isReading && continuing ? observedPlayback(prior, state) : {}),
+    ...(!isReading && continuing && !attentionInterrupted ? observedPlayback(prior, state) : {}),
     ...(isReading
       ? {
           readingDwellMs:

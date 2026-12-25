@@ -3,7 +3,7 @@ import json
 import os
 import shutil
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from selenium import webdriver
 from selenium.common.exceptions import TimeoutException
@@ -29,7 +29,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered") else "")
+                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -212,7 +212,7 @@ with webdriver.Firefox(
               f"keyboard Popup → Sites → add/revoke; setup state updates without reload; viewport {width}px")
         raise SystemExit(0)
 
-    if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered"):
+    if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus"):
         import subprocess
         import tempfile
         import time
@@ -225,11 +225,39 @@ with webdriver.Firefox(
                             "-i", "color=c=teal:s=160x90:r=5", "-t", "80", "-an",
                             "-c:v", "libvpx-vp9", str(webm)], check=True, timeout=25)
             media = webm.read_bytes()
+            focus_receipts = {}
 
             class Fixture(BaseHTTPRequestHandler):
                 def do_GET(self):
-                    if self.path in ("/old.webm", "/new.webm"):
+                    if self.path.startswith("/focus-witness?"):
+                        query = parse_qs(urlsplit(self.path).query)
+                        stage = query.get("stage", [""])[0]
+                        if stage not in ("first-background", "established-background"):
+                            self.send_error(400)
+                            return
+                        focus_receipts[stage] = {key: query.get(key, [""])[0]
+                            for key in ("playing", "focused", "woke")}
+                        payload, content_type = b"ok", "text/plain"
+                    elif self.path in ("/old.webm", "/new.webm"):
                         payload, content_type = media, "video/webm"
+                    elif self.path == "/focus-feature":
+                        payload = b"""<!doctype html><title>Window focus feature</title>
+                          <meta property="og:title" content="Window focus feature">
+                          <video muted controls width="480" height="270" src="/old.webm"></video>
+                          <script>
+                            const fixtureVideo=document.querySelector('video');
+                            window.queueBackgroundFixture=(stage,start)=>{
+                              setTimeout(async()=>{
+                                if(start) await fixtureVideo.play();
+                                window.dispatchEvent(new Event('scroll'));
+                                setTimeout(()=>{
+                                  const report=new URLSearchParams({stage,playing:String(!fixtureVideo.paused && fixtureVideo.readyState>=3 && fixtureVideo.currentTime>0.1),focused:String(document.hasFocus()),woke:'true'});
+                                  void fetch('/focus-witness?'+report);
+                                },800);
+                              },2500);
+                            };
+                          </script>"""
+                        content_type = "text/html; charset=utf-8"
                     elif self.path == "/rendered":
                         payload = b"""<!doctype html><title>Visible feature</title>
                           <meta property="og:title" content="Visible feature">
@@ -265,8 +293,9 @@ with webdriver.Firefox(
                 try:
                     origin = f"http://127.0.0.1:{server.server_port}"
                     pattern = "http://127.0.0.1/*"
-                    if os.environ.get("E2_JOURNEY") == "video-rendered":
-                        decide_native_host_prompt(pattern, allow=False)
+                    if os.environ.get("E2_JOURNEY") in ("video-rendered", "video-focus"):
+                        if os.environ.get("E2_JOURNEY") == "video-rendered":
+                            decide_native_host_prompt(pattern, allow=False)
                         decide_native_host_prompt(pattern, allow=True)
                     else:
                         navigate("/options.html#sites")
@@ -288,10 +317,14 @@ with webdriver.Firefox(
                     driver.switch_to.new_window("tab")
                     player_tab = driver.current_window_handle
                     rendered_journey = os.environ.get("E2_JOURNEY") == "video-rendered"
-                    driver.get(origin + ("/rendered" if rendered_journey else "/old"))
+                    focus_journey = os.environ.get("E2_JOURNEY") == "video-focus"
+                    media_path = "/focus-feature" if focus_journey else "/rendered" if rendered_journey else "/old"
+                    driver.get(origin + media_path)
 
                     def ledger(full=False):
-                        driver.switch_to.window(history_tab)
+                        previous_tab = driver.current_window_handle
+                        if previous_tab != history_tab:
+                            driver.switch_to.window(history_tab)
                         try:
                             result = driver.execute_async_script("""
                               const done=arguments[arguments.length-1];
@@ -321,10 +354,71 @@ with webdriver.Firefox(
                             assert result["jobs"] == result["receipts"] == 0, result
                             return result if full else result["events"]
                         finally:
-                            driver.switch_to.window(player_tab)
+                            if previous_tab != history_tab:
+                                driver.switch_to.window(previous_tab)
 
                     def wake():
                         driver.execute_script("window.dispatchEvent(new Event('scroll'));")
+
+                    if focus_journey:
+                        wait.until(lambda d: d.execute_script("return document.querySelector('video').readyState>=2;"))
+                        driver.execute_script("window.queueBackgroundFixture('first-background', true);")
+                        driver.switch_to.new_window("window")
+                        navigate("/options.html#history")
+                        history_tab = driver.current_window_handle
+
+                        def is_real_unfocused_silent_player(d):
+                            return d.execute_async_script("""
+                                const href=arguments[0], done=arguments[arguments.length-1];
+                                browser.windows.getAll({populate:true}).then(windows=>done(
+                                  windows.some(w=>w.focused===true && !w.tabs.some(t=>t.url===href)) &&
+                                  windows.some(w=>w.focused===false && w.tabs.some(t=>
+                                    t.url===href && t.active===true && t.audible!==true))));
+                            """, origin + media_path)
+
+                        wait.until(is_real_unfocused_silent_player)
+                        receipt = {"playing": "true", "focused": "false", "woke": "true"}
+                        wait.until(lambda _: focus_receipts.get("first-background") == receipt)
+                        time.sleep(0.4)
+                        assert ledger() == [], "unfocused silent playback created a Started row"
+
+                        driver.switch_to.window(player_tab)
+                        wait.until(lambda d: d.execute_script("return document.hasFocus()"))
+                        wake()
+                        time.sleep(0.8)
+                        first = wait.until(lambda _: (value if len((value := ledger(full=True))["events"]) == 1 else False))
+                        original_id = first["events"][0]["id"]
+                        assert first["events"][0]["startedOnly"] is True
+
+                        driver.execute_script("window.queueBackgroundFixture('established-background', false);")
+                        driver.switch_to.window(history_tab)
+                        wait.until(is_real_unfocused_silent_player)
+                        wait.until(lambda _: focus_receipts.get("established-background") == receipt)
+                        time.sleep(0.4)
+                        during = ledger(full=True)
+                        assert during["events"] == first["events"], "unfocused playback advanced existing local History"
+                        assert during["sessions"] == first["sessions"], "unfocused playback wrote the active session"
+                        before_session = next(row for row in first["sessions"] if row.get("occurrenceId") == original_id)
+
+                        driver.switch_to.window(player_tab)
+                        wait.until(lambda d: d.execute_script("return document.hasFocus()"))
+                        wake()
+                        time.sleep(0.8)
+
+                        def reattested(_):
+                            value = ledger(full=True)
+                            assert [row["id"] for row in value["events"]] == [original_id]
+                            return next((row for row in value["sessions"] if row.get("occurrenceId") == original_id
+                                         and row["lastSeenAt"] > before_session["lastSeenAt"]), False)
+
+                        resumed = wait.until(reattested)
+                        assert resumed.get("watchedSeconds", 0) == before_session.get("watchedSeconds", 0), (
+                            "brief unfocused playback was credited on return", before_session, resumed)
+                        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} video-focus: "
+                              "two real windows; silent selected/unfocused tab produced no Started; "
+                              "focus recorded once; second blur left existing row unchanged and gave no coverage; "
+                              "refocus resumed same occurrence; zero jobs/receipts")
+                        raise SystemExit(0)
 
                     if rendered_journey:
                         wait.until(lambda d: d.execute_script("""

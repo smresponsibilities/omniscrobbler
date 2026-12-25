@@ -6,6 +6,8 @@ type Listener = (message: unknown, sender: unknown, respond: (value: unknown) =>
 const ledgerFixture = vi.hoisted(() => ({
   enabled: false,
   tab: vi.fn(),
+  window: vi.fn(),
+  observe: vi.fn(),
   event: vi.fn(),
   block: vi.fn(),
 }));
@@ -14,6 +16,10 @@ vi.mock('./ledger/runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./ledger/runtime')>()),
   usesLedger: () => ledgerFixture.enabled,
   applicationLedger: async () => ({ getEvent: ledgerFixture.event }),
+  applicationLedgerDatabase: async () => ({}),
+}));
+vi.mock('./session/arbitration-engine', () => ({
+  createArbitration: () => ({ observe: ledgerFixture.observe }),
 }));
 vi.mock('./blocklist', () => ({ blockTitle: ledgerFixture.block }));
 
@@ -75,6 +81,8 @@ beforeEach(async () => {
   vi.resetModules();
   ledgerFixture.enabled = false;
   ledgerFixture.tab.mockReset().mockResolvedValue(sender.tab);
+  ledgerFixture.window.mockReset();
+  ledgerFixture.observe.mockReset().mockResolvedValue({ occurrenceId: 'observed-event' });
   ledgerFixture.event.mockReset();
   ledgerFixture.block.mockReset();
   heartbeat.mockClear();
@@ -96,7 +104,8 @@ beforeEach(async () => {
       getURL: (path: string) => new URL(path, 'chrome-extension://fixture-extension/').href,
       onMessage: { addListener: listener },
     },
-    tabs: { get: ledgerFixture.tab },
+    tabs: { get: ledgerFixture.tab, query: async () => [] },
+    windows: { get: ledgerFixture.window },
     storage: { onChanged: { addListener: vi.fn() } },
     permissions: {
       onRemoved: { addListener: removed },
@@ -148,6 +157,52 @@ describe('DEF-016 background message and permission boundary', () => {
     ledgerFixture.tab.mockRejectedValueOnce(new Error('Tab closed'));
     await expect(receive({ type: 'heartbeat', state }, sender)).resolves.toEqual([]);
     expect(heartbeat).not.toHaveBeenCalled();
+  });
+
+  it('does not grant native focus or explicit replay to a selected but unfocused silent tab', async () => {
+    ledgerFixture.enabled = true;
+    const tab = {
+      ...sender.tab,
+      windowId: 2,
+      active: true,
+      audible: true,
+      mutedInfo: { muted: true },
+    };
+    ledgerFixture.tab.mockResolvedValue(tab);
+    ledgerFixture.window.mockResolvedValue({ id: 2, focused: false, tabs: [tab] });
+    ledgerFixture.observe.mockResolvedValue({ reason: 'background' });
+    expect(
+      await receive(
+        { type: 'heartbeat', state: { ...state, progress: 0.05 }, explicitReplay: true },
+        sender,
+      ),
+    ).toEqual([]);
+    expect(ledgerFixture.window).toHaveBeenCalledWith(2, { populate: true });
+    expect(ledgerFixture.observe).toHaveBeenCalledWith(
+      expect.objectContaining({ focused: false, audible: false, explicitReplay: false }),
+      [],
+    );
+    expect(heartbeat).not.toHaveBeenCalled();
+  });
+
+  it('rechecks live attention inside the tracker guard while preserving unmuted background audio', async () => {
+    ledgerFixture.enabled = true;
+    const tab = { ...sender.tab, windowId: 2, active: true, audible: false };
+    ledgerFixture.tab.mockResolvedValue(tab);
+    ledgerFixture.window.mockResolvedValue({ id: 2, focused: true, tabs: [tab] });
+    heartbeat.mockImplementationOnce(async (_sent, deps) => {
+      const { canCapture } = deps as { canCapture: () => Promise<boolean> };
+      expect(await canCapture()).toBe(true);
+      ledgerFixture.window.mockResolvedValue({ id: 2, focused: false, tabs: [tab] });
+      expect(await canCapture()).toBe(false);
+      ledgerFixture.tab.mockResolvedValue({ ...tab, audible: true });
+      expect(await canCapture()).toBe(true);
+      ledgerFixture.tab.mockResolvedValue({ ...tab, audible: true, mutedInfo: { muted: true } });
+      expect(await canCapture()).toBe(false);
+      return [];
+    });
+    expect(await receive({ type: 'heartbeat', state }, sender)).toEqual([]);
+    expect(heartbeat).toHaveBeenCalledTimes(1);
   });
 
   it('rejects a stale native document rather than capturing without arbitration', async () => {

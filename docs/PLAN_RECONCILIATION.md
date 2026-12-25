@@ -80,6 +80,19 @@ written. This is headless Firefox browser-UI evidence, not OS/desktop-specific, 
 termination, live streaming or
 native Picture-in-Picture certification.
 
+A [selected tab is not necessarily in a focused browser window](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/Tab).
+Silent video starts and updates require a fresh native window snapshot that contains that exact
+selected tab and is actually focused. Unmuted browser-reported audio and the selected player's
+Picture-in-Picture remain independent background signals. A tab explicitly muted in the browser
+cannot use the audio exception. The ledger rechecks attention before session and History writes;
+a known silent unfocused interval does not contribute to watched time on return. Existing local
+rows stay untouched while a silent, unfocused sample is suppressed.
+
+Installed Firefox `E2_JOURNEY=video-focus` opens two real windows against generated local video:
+only the foreground action starts History, a second blur preserves the row and adds no watch time,
+and refocusing resumes the same occurrence. Background audio, mute, PiP and the final commit race
+also have targeted logic tests; these are not native PiP or live-site proof.
+
 ## R1: daily-use engineering remaining
 
 | Slice | Current baseline | Next concrete implementation |
