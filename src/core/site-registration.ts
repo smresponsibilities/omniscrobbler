@@ -6,6 +6,9 @@ export const CONTENT_SCRIPT_PATH = '/content-scripts/scrobbler.js' as const;
 const INTENT = 'trackedSiteIntent';
 const LOCK = 'site-registrations';
 const RECOVERY = 'siteAccessRecovery';
+// Revocation is an event, not merely a read of the current permission level. A browser
+// can regrant a host before asynchronous reconciliation acquires its storage lock.
+const pendingRevocations = new Set<string>();
 
 async function intent(): Promise<string[]> {
   const raw = await get(INTENT);
@@ -78,21 +81,62 @@ async function unregister(pattern: string): Promise<void> {
   }
 }
 
+/** Report effective tracking, not a permission or a registration on its own. */
+export async function authorizedRegisteredSites(): Promise<string[]> {
+  const [desired, registrations] = await Promise.all([
+    intent(),
+    browser.scripting.getRegisteredContentScripts(),
+  ]);
+  const registered = new Set(registrations.map((script) => script.id));
+  const eligible = desired.filter((site) => registered.has(site));
+  const allowed = await Promise.all(eligible.map((site) => granted(site)));
+  return eligible.filter((site, i) => allowed[i] && !pendingRevocations.has(site));
+}
+
 /** Called only after a user grant; intent is independent of incidental API permissions. */
-export async function registerSite(origin: string): Promise<void> {
-  const pattern = permissionPattern(origin);
-  if (!pattern) throw new Error('Invalid tracking origin');
+export function registerSite(origin: string): Promise<void> {
+  return registerSites([origin]);
+}
+
+/** Activate the entire explicit selection only after every script and grant is ready. */
+export async function registerSites(origins: readonly string[]): Promise<void> {
+  const patterns = [...new Set(origins.map(permissionPattern))];
+  if (patterns.some((pattern) => !pattern)) throw new Error('Invalid tracking origin');
+  if (!patterns.length) return;
   await withStorageLock(LOCK, async () => {
-    if (!(await granted(pattern))) throw new Error('Site permission not granted');
-    await set(INTENT, [...new Set([...(await intent()), pattern])]);
-    if (
-      !(await browser.scripting.getRegisteredContentScripts()).some(
-        (script) => script.id === pattern,
-      )
-    ) {
-      await register(pattern);
+    const previous = await intent();
+    const checkGrants = async () => {
+      for (const pattern of patterns) {
+        if (pendingRevocations.has(pattern) || !(await granted(pattern)))
+          throw new Error('Site permission not granted');
+      }
+    };
+    await checkGrants();
+    const registered = new Set(
+      (await browser.scripting.getRegisteredContentScripts()).map((script) => script.id),
+    );
+    const created: string[] = [];
+    try {
+      for (const pattern of patterns) {
+        if (registered.has(pattern)) continue;
+        await register(pattern);
+        created.push(pattern);
+      }
+      await checkGrants();
+      await set(INTENT, [...new Set([...previous, ...patterns])]);
+    } catch (error) {
+      // Remove only scripts this attempt created. Leftover scripts never authorize tracking.
+      for (const pattern of created) await unregister(pattern).catch(() => {});
+      throw error;
     }
-    await forgetRecovery(pattern);
+    // Recovery hints are secondary; a temporary read failure must not report a false denial.
+    const recovery = await sitesNeedingAccess().catch(() => []);
+    if (recovery.some((pattern) => patterns.includes(pattern))) {
+      await set(
+        RECOVERY,
+        recovery.filter((pattern) => !patterns.includes(pattern)),
+      ).catch(() => {});
+    }
   });
 }
 
@@ -100,28 +144,31 @@ export async function unregisterSite(origin: string): Promise<void> {
   const pattern = permissionPattern(origin);
   if (!pattern) return;
   await withStorageLock(LOCK, async () => {
-    await set(
-      INTENT,
-      (await intent()).filter((item) => item !== pattern),
-    );
-    if (
-      (await browser.scripting.getRegisteredContentScripts()).some(
-        (script) => script.id === pattern,
-      )
-    ) {
-      await unregister(pattern);
+    const remaining = (await intent()).filter((item) => item !== pattern);
+    await set(INTENT, remaining);
+    await pruneSessions([pattern], remaining);
+    try {
+      if (
+        (await browser.scripting.getRegisteredContentScripts()).some(
+          (script) => script.id === pattern,
+        )
+      ) {
+        await unregister(pattern);
+      }
+    } finally {
+      await forgetRecovery(pattern).catch(() => {});
     }
-    await forgetRecovery(pattern);
-    await pruneSessions([pattern]);
   });
 }
 
-async function pruneSessions(patterns: string[]): Promise<void> {
+async function pruneSessions(patterns: string[], stillAllowed: string[]): Promise<void> {
   if (!patterns.length) return;
   await update('sessions', (sessions) =>
     Object.fromEntries(
       Object.entries(sessions ?? {}).filter(
-        ([, session]) => !patterns.some((pattern) => matchesSite(pattern, session.url)),
+        ([, session]) =>
+          !patterns.some((pattern) => matchesSite(pattern, session.url)) ||
+          stillAllowed.some((pattern) => matchesSite(pattern, session.url)),
       ),
     ),
   );
@@ -130,7 +177,9 @@ async function pruneSessions(patterns: string[]): Promise<void> {
 export async function isTrackingAllowed(href: string): Promise<boolean> {
   try {
     const pattern = originPattern(href);
-    return (await intent()).some((site) => matchesSite(site, href)) && (await granted(pattern));
+    const matching = (await intent()).filter((site) => matchesSite(site, href));
+    const eligible = () => matching.some((site) => !pendingRevocations.has(site));
+    return eligible() && (await granted(pattern)) && eligible();
   } catch {
     return false;
   }
@@ -164,32 +213,46 @@ export async function logRegisteredSites(): Promise<void> {
   console.log(`[omniscrobbler] ${scripts.length} registered site(s)`);
 }
 
-export async function reconcileSiteRegistrations(): Promise<{ restored: string[]; total: number }> {
+export async function reconcileSiteRegistrations(
+  removedOrigins: readonly string[] = [],
+): Promise<{ restored: string[]; total: number }> {
+  for (const origin of removedOrigins) {
+    const pattern = permissionPattern(origin);
+    if (pattern) pendingRevocations.add(pattern);
+  }
   const result = { restored: [] as string[], total: 0 };
   await withStorageLock(LOCK, async () => {
     const desired = await intent();
     const allowed: string[] = [];
     for (const pattern of desired) {
-      if (await granted(pattern)) allowed.push(pattern);
+      if (!pendingRevocations.has(pattern) && (await granted(pattern))) allowed.push(pattern);
     }
-    // Never infer intent from legacy grants or scripts: older releases registered API origins.
-    await set(INTENT, allowed);
-    const scripts = await browser.scripting.getRegisteredContentScripts();
-    const registered = new Set(scripts.map((script) => script.id));
-    const revoked = desired.filter((pattern) => !allowed.includes(pattern));
+    // Recheck notification markers after asynchronous lookups. Never infer intent
+    // from legacy grants or scripts: older releases registered API origins.
+    const observedRevocations = new Set(pendingRevocations);
+    const effective = allowed.filter((pattern) => !observedRevocations.has(pattern));
+    await set(INTENT, effective);
+    for (const pattern of observedRevocations) pendingRevocations.delete(pattern);
+    const revoked = desired.filter((pattern) => !effective.includes(pattern));
+    // Stop durable progress first, independently of optional script cleanup.
+    await pruneSessions(revoked, effective);
     const recovery = [...new Set([...(await sitesNeedingAccess()), ...revoked])].filter(
-      (pattern) => !allowed.includes(pattern),
+      (pattern) => !effective.includes(pattern),
     );
     await set(RECOVERY, recovery);
-    for (const id of registered) {
-      if (allowed.includes(id)) continue;
-      await unregister(id);
-      registered.delete(id);
-      const pattern = permissionPattern(id);
-      if (pattern) revoked.push(pattern);
+    const scripts = await browser.scripting.getRegisteredContentScripts();
+    const registered = new Set(scripts.map((script) => script.id));
+    const orphaned = [...registered].filter((id) => !effective.includes(id));
+    await pruneSessions(orphaned.map(permissionPattern).filter(Boolean), effective);
+    for (const id of orphaned) {
+      try {
+        await unregister(id);
+        registered.delete(id);
+      } catch {
+        // An inert script is not tracking. Keep reconciling unrelated active sites.
+      }
     }
-    await pruneSessions(revoked);
-    for (const pattern of allowed) {
+    for (const pattern of effective) {
       if (registered.has(pattern)) continue;
       try {
         await register(pattern);
@@ -199,7 +262,7 @@ export async function reconcileSiteRegistrations(): Promise<{ restored: string[]
         // One unsupported site must not prevent other explicit registrations.
       }
     }
-    result.total = registered.size;
+    result.total = effective.filter((pattern) => registered.has(pattern)).length;
   });
   return result;
 }

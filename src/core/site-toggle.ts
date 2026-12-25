@@ -1,5 +1,11 @@
 import { browser } from 'wxt/browser';
-import { CONTENT_SCRIPT_PATH, registerSite, unregisterSite } from './site-registration';
+import {
+  authorizedRegisteredSites,
+  CONTENT_SCRIPT_PATH,
+  isTrackingAllowed,
+  registerSites,
+  unregisterSite,
+} from './site-registration';
 import { permissionPattern, normalizeCustomSitePattern, matchesSite } from './site-pattern';
 export { originPattern, permissionPattern, normalizeCustomSitePattern } from './site-pattern';
 import { lastReads } from './last-read';
@@ -23,16 +29,22 @@ export function buildGrantBannerPattern(search: string): string | null {
 }
 
 export async function trackedSites(): Promise<string[]> {
-  const scripts = await browser.scripting.getRegisteredContentScripts();
-  return scripts.map((script) => script.id);
+  return authorizedRegisteredSites();
 }
 
 async function injectIntoOpenTabs(origin: string): Promise<void> {
-  if (!browser.tabs?.query || !browser.scripting?.executeScript) return;
+  if (!browser.tabs?.query || !browser.tabs.get || !browser.scripting?.executeScript) return;
   try {
     const tabs = await browser.tabs.query({ url: origin });
     for (const tab of tabs) {
       if (tab.id === undefined || !tab.url || !matchesSite(origin, tab.url)) continue;
+      const current = await browser.tabs.get(tab.id).catch(() => undefined);
+      if (
+        !current?.url ||
+        !matchesSite(origin, current.url) ||
+        !(await isTrackingAllowed(current.url))
+      )
+        continue;
       await browser.scripting
         .executeScript({ target: { tabId: tab.id }, files: [CONTENT_SCRIPT_PATH] })
         .catch(() => {});
@@ -69,11 +81,10 @@ export async function enableSites(patterns: readonly string[]): Promise<boolean>
   let enabled = false;
   await withStorageLock(USER_SITE_LOCK, async () => {
     if (!(await permission)) return;
-    for (const origin of origins) {
+    for (const origin of origins)
       if (!(await browser.permissions.contains({ origins: [origin] }))) return;
-      await registerSite(origin);
-      await injectIntoOpenTabs(origin);
-    }
+    await registerSites(origins);
+    for (const origin of origins) await injectIntoOpenTabs(origin);
     enabled = true;
   });
   return enabled;
@@ -85,14 +96,11 @@ export interface GrantedSite {
 }
 
 /**
- * Every origin that is both host-permitted and actually registered; the management view
- * behind the options page. An origin missing either half is invisible by construction.
+ * Only explicit, host-permitted and actually registered sites are tracked here.
  */
 export async function listGrantedSites(): Promise<GrantedSite[]> {
-  const [permissions, scripts] = await Promise.all([browser.permissions.getAll(), trackedSites()]);
-  const origins = new Set(permissions.origins ?? []);
-  const stamps = await lastReads();
-  const patterns = [...new Set(scripts.filter((id) => origins.has(id)))].sort();
+  const [sites, stamps] = await Promise.all([trackedSites(), lastReads()]);
+  const patterns = sites.sort();
   return patterns.map((pattern) => {
     let lastRead = stamps[pattern];
     for (const [observed, at] of Object.entries(stamps)) {
@@ -110,7 +118,11 @@ export async function disableSite(pattern: string): Promise<void> {
   const origin = permissionPattern(pattern);
   if (!origin) return;
   await withStorageLock(USER_SITE_LOCK, async () => {
-    await unregisterSite(origin);
-    await browser.permissions.remove({ origins: [origin] });
+    try {
+      await unregisterSite(origin);
+    } finally {
+      // The user explicitly requested revocation even if native script cleanup fails.
+      await browser.permissions.remove({ origins: [origin] });
+    }
   });
 }

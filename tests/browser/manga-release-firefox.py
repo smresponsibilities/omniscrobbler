@@ -27,7 +27,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") == "video-route" else "")
+                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -72,7 +72,7 @@ with webdriver.Firefox(
         path = "//article[p[normalize-space()='" + name + "']]"
         return driver.find_elements(By.XPATH, path + "//button[normalize-space()='" + label + "']")
 
-    if os.environ.get("E2_JOURNEY") == "video-route":
+    if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission"):
         import subprocess
         import tempfile
         import time
@@ -116,20 +116,23 @@ with webdriver.Firefox(
                     origin = f"http://127.0.0.1:{server.server_port}"
                     pattern = "http://127.0.0.1/*"
                     navigate("/options.html#sites")
-                    driver.set_context("chrome")
-                    try:
-                        result = driver.execute_async_script("""
-                            const done=arguments[arguments.length-1];
-                            (async()=>{
-                              const {ExtensionPermissions}=ChromeUtils.importESModule('resource://gre/modules/ExtensionPermissions.sys.mjs');
-                              const {ExtensionParent}=ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
-                              const extension=ExtensionParent.GlobalManager.getExtension(arguments[0]);
-                              await ExtensionPermissions.add(arguments[0],{permissions:[],origins:[arguments[1]],data_collection:[]},extension);
-                            })().then(()=>done({ok:true}),error=>done({error:String(error)}));
-                        """, ADDON, pattern)
-                        assert result.get("ok"), result
-                    finally:
-                        driver.set_context("content")
+                    def grant_fixture_permission():
+                        driver.set_context("chrome")
+                        try:
+                            result = driver.execute_async_script("""
+                                const done=arguments[arguments.length-1];
+                                (async()=>{
+                                  const {ExtensionPermissions}=ChromeUtils.importESModule('resource://gre/modules/ExtensionPermissions.sys.mjs');
+                                  const {ExtensionParent}=ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
+                                  const extension=ExtensionParent.GlobalManager.getExtension(arguments[0]);
+                                  await ExtensionPermissions.add(arguments[0],{permissions:[],origins:[arguments[1]],data_collection:[]},extension);
+                                })().then(()=>done({ok:true}),error=>done({error:String(error)}));
+                            """, ADDON, pattern)
+                            assert result.get("ok"), result
+                        finally:
+                            driver.set_context("content")
+
+                    grant_fixture_permission()
                     assert driver.execute_async_script("""
                         const done=arguments[arguments.length-1];
                         browser.permissions.contains({origins:[arguments[0]]}).then(done);
@@ -217,6 +220,55 @@ with webdriver.Firefox(
                     assert by_route[origin + "/old"]["id"] == original["id"]
                     assert by_route[origin + "/next"]["state"]["rawTitle"] == "Next episode"
                     assert by_route[origin + "/next"]["id"] != original["id"]
+                    if os.environ.get("E2_JOURNEY") == "video-permission":
+                        original_ids = sorted(row["id"] for row in after)
+
+                        def tracking_access():
+                            return driver.execute_async_script("""
+                                const pattern=arguments[0], done=arguments[arguments.length-1];
+                                Promise.all([
+                                  browser.permissions.contains({origins:[pattern]}),
+                                  browser.scripting.getRegisteredContentScripts(),
+                                  browser.storage.local.get('trackedSiteIntent'),
+                                ]).then(([permission,scripts,stored])=>done({
+                                  permission,script:scripts.some(s=>s.id===pattern),
+                                  intent:(stored.trackedSiteIntent??[]).includes(pattern),
+                                }),error=>done({error:String(error)}));
+                            """, pattern)
+
+                        driver.switch_to.window(history_tab)
+                        assert tracking_access() == {"permission": True, "script": True, "intent": True}
+                        assert driver.execute_async_script("""
+                            const done=arguments[arguments.length-1];
+                            browser.permissions.remove({origins:[arguments[0]]}).then(done);
+                        """, pattern), "real Firefox host permission removed"
+                        wait.until(lambda _: tracking_access() == {
+                            "permission": False, "script": False, "intent": False,
+                        })
+                        driver.switch_to.window(player_tab)
+                        driver.execute_script("""
+                            history.pushState(null, '', '/revoked');
+                            document.title='After revocation';
+                            document.querySelector('meta').content='After revocation';
+                            document.querySelector('video').src='/old.webm';
+                        """)
+                        driver.find_element(By.ID, "play").send_keys(Keys.ENTER)
+                        wait.until(lambda d: d.execute_script("return document.querySelector('video').readyState >= 3;"))
+                        wake()
+                        time.sleep(1.1)
+                        assert sorted(row["id"] for row in ledger()) == original_ids
+
+                        driver.switch_to.window(history_tab)
+                        grant_fixture_permission()
+                        assert tracking_access() == {"permission": True, "script": False, "intent": False}
+                        driver.switch_to.window(player_tab)
+                        wake()
+                        time.sleep(1.1)
+                        assert sorted(row["id"] for row in ledger()) == original_ids
+                        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} video-permission: "
+                              "real revoke cleared intent and script; fixture regrant did not rearm capture; "
+                              "two original occurrences kept; no jobs or receipts")
+
                     print(f"PASS installed Firefox {driver.capabilities['browserVersion']} video-route: "
                           "decoded silent media; stale title/player suppressed separately; new occurrence; no jobs or receipts")
                 finally:

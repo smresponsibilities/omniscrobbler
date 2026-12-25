@@ -16,6 +16,9 @@ vi.mock('wxt/browser', async () => ({
   browser: {
     storage: (await import('../test/fake-storage')).fakeStorage(store),
     tabs: {
+      async get(id: number) {
+        return openTabs.find((tab) => tab.id === id);
+      },
       async query(queryInfo: { url?: string | string[] }) {
         const patterns = Array.isArray(queryInfo.url)
           ? queryInfo.url
@@ -33,7 +36,13 @@ vi.mock('wxt/browser', async () => ({
     },
     permissions: {
       async contains(req: { origins: string[] }) {
-        return req.origins.every((origin) => granted.has(origin));
+        const { matchesSite } = await import('./site-pattern');
+        return req.origins.every(
+          (origin) =>
+            granted.has(origin) ||
+            (/^https?:\/\/[^*]+\/\*$/.test(origin) &&
+              [...granted].some((pattern) => matchesSite(pattern, origin.slice(0, -1)))),
+        );
       },
       async getAll() {
         return { origins: [...granted] };
@@ -174,6 +183,20 @@ describe('enableSite', () => {
     expect(await enableSite('https://example.com/*')).toBe(true);
     expect(executeCalls).toEqual([{ tabId: 7, files: ['/content-scripts/scrobbler.js'] }]);
   });
+
+  it('does not inject into a tab that navigated after it was listed', async () => {
+    openTabs.push({ id: 7, url: 'https://example.com/watch/1' });
+    const tab = vi.spyOn(browser.tabs, 'get').mockResolvedValueOnce({
+      id: 7,
+      url: 'https://other.example/watch/2',
+    } as never);
+    try {
+      expect(await enableSite('https://example.com/*')).toBe(true);
+      expect(executeCalls).toEqual([]);
+    } finally {
+      tab.mockRestore();
+    }
+  });
 });
 
 describe('enableSites', () => {
@@ -195,6 +218,7 @@ describe('listGrantedSites', () => {
     // A permission granted without a registration (or vice versa) must not show up.
     granted.add('https://orphan-permission.com/*');
     registered.add('https://orphan-registration.com/*');
+    granted.add('https://orphan-registration.com/*'); // both, but no explicit tracking intent
     const sites = await listGrantedSites();
     expect(sites.map((site) => site.pattern)).toEqual(['https://example.com/*']);
   });
@@ -228,6 +252,23 @@ describe('disableSite', () => {
     expect(unregisterCalls).toContain(pattern);
     expect(registered.has(pattern)).toBe(false);
     expect(granted.has(pattern)).toBe(false);
+  });
+
+  it('requests browser revocation even when native script cleanup throws', async () => {
+    const pattern = 'https://example.com/*';
+    await enableSite(pattern);
+    const native = vi
+      .spyOn(browser.scripting, 'unregisterContentScripts')
+      .mockRejectedValueOnce(new Error('native cleanup unavailable'));
+    try {
+      await expect(disableSite(pattern)).rejects.toThrow('native cleanup unavailable');
+      expect(granted.has(pattern)).toBe(false);
+      expect(registered.has(pattern)).toBe(true);
+      expect(await isTrackingAllowed('https://example.com/any')).toBe(false);
+      expect(await listGrantedSites()).toEqual([]);
+    } finally {
+      native.mockRestore();
+    }
   });
 
   it('is safe to call on a site that was never enabled', async () => {

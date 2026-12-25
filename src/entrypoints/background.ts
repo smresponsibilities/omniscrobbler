@@ -131,8 +131,8 @@ export default defineBackground(() => {
   void reconcileSiteRegistrations()
     .then(() => logRegisteredSites())
     .catch(() => {});
-  browser.permissions.onRemoved?.addListener(() => {
-    void reconcileSiteRegistrations().catch(() => {});
+  browser.permissions.onRemoved?.addListener((removed) => {
+    void reconcileSiteRegistrations(removed.origins).catch(() => {});
     void revokeBackgroundMusic();
   });
   browser.storage.onChanged.addListener((changes, area) => {

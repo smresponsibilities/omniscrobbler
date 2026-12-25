@@ -114,28 +114,56 @@ async function cancelScrobble(id: string) {
   }, 'Unable to cancel this capture.');
 }
 
-onMount(() => {
-  void (async () => {
-    await refresh();
-    // The popup lives above the page; the active tab's origin drives the toggle.
-    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-    if (tab?.url) {
-      tabUrl = tab.url;
+let siteVersion = 0;
+let siteDisposed = false;
+async function refreshSite() {
+  const version = ++siteVersion;
+  try {
+    const [active] = await browser.tabs.query({ active: true, currentWindow: true });
+    const url = active?.url ?? null;
+    let normalized: string | null = null;
+    if (url) {
       try {
-        pattern = originPattern(tab.url);
-        const sites = await trackedSites();
-        matchingPatterns = sites.filter((s) => s === pattern || matchPattern(s, tab.url!));
-        tracked = matchingPatterns.length > 0;
+        normalized = originPattern(url);
       } catch {
-        // An unparseable tab url (chrome://, about:) simply has no site to track.
-        pattern = null;
-        matchingPatterns = [];
+        /* Not a web page. */
       }
     }
-  })();
-  // Registered synchronously, and removed when the popup unmounts, so no stale handler keeps
-  // reading storage after the popup is gone.
-  return onLocalChange(refresh);
+    const scopes =
+      normalized && url
+        ? (await trackedSites()).filter((site) => site === normalized || matchPattern(site, url))
+        : [];
+    if (siteDisposed || version !== siteVersion) return;
+    tabUrl = normalized ? url : null;
+    pattern = normalized;
+    matchingPatterns = scopes;
+    tracked = scopes.length > 0;
+  } catch {
+    if (siteDisposed || version !== siteVersion) return;
+    pattern = null;
+    tabUrl = null;
+    matchingPatterns = [];
+    tracked = false;
+    toggleNote = 'Unable to verify site tracking. Reopen the popup before retrying.';
+  }
+}
+
+onMount(() => {
+  void refresh();
+  void refreshSite();
+  const unsubscribe = onLocalChange(refresh);
+  const accessChanged = () => void refreshSite();
+  const unsubscribeAccess = onLocalChange(accessChanged, (key) => key === 'trackedSiteIntent');
+  browser.permissions.onAdded?.addListener(accessChanged);
+  browser.permissions.onRemoved?.addListener(accessChanged);
+  return () => {
+    siteDisposed = true;
+    siteVersion++;
+    unsubscribe();
+    unsubscribeAccess();
+    browser.permissions.onAdded?.removeListener(accessChanged);
+    browser.permissions.onRemoved?.removeListener(accessChanged);
+  };
 });
 
 async function setTracked(next: boolean) {
@@ -146,16 +174,7 @@ async function setTracked(next: boolean) {
   } catch {
     toggleNote = 'Unable to change site tracking. Check Sites before retrying.';
   } finally {
-    try {
-      const sites = await trackedSites();
-      matchingPatterns = tabUrl
-        ? sites.filter((s) => s === pattern || matchPattern(s, tabUrl!))
-        : [];
-      tracked = matchingPatterns.length > 0;
-    } catch {
-      toggleNote = 'Unable to verify site tracking. Reopen the popup before retrying.';
-      pattern = null;
-    }
+    await refreshSite();
     actionBusy = false;
   }
 }

@@ -37,6 +37,24 @@ advertising any of those categories. This is a source-level reconciliation, not 
 | Optional notifications permission, disclosures and reproducible bundles | PR #44 | Exact-head release audit plus native permission tests |
 | Retention and quota management | Partial | User-controlled retention, estimate usage, preview deletion, no silent loss |
 
+### Site permission and active tracking
+
+The Sites list and popup require all three independently: a user-enabled site, an installed
+content-script registration and current browser host permission. A failed multi-site registration
+leaves no new sites enabled and rolls back scripts it successfully staged. A host grant already
+accepted by the browser is not silently withdrawn on this failure, but does not authorize capture
+without the explicit site entry. Disabling a site or removing its browser permission disarms it,
+clears in-progress state for URLs that lose their final authorizing scope, and keeps History.
+Granting a reported revoked host again does not enable tracking; use the explicit Sites action.
+The worker honors the actual [permission-removal event](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/onRemoved),
+not merely the next permission read. [Unregistering a script does not unload an already injected script](https://developer.chrome.com/docs/extensions/reference/api/scripting),
+so the background still checks current authorization before accepting samples.
+
+The local installed Firefox `E2_JOURNEY=video-permission` browser journey uses silent loopback
+media and a fixture-only grant, then exercises the actual browser permission-removal event and
+checks that regrant alone does not capture or send. This does not certify the native permission
+prompt, a live streaming service, or a connected provider account.
+
 ## R1: daily-use engineering remaining
 
 | Slice | Current baseline | Next concrete implementation |

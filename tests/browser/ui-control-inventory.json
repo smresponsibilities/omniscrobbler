@@ -275,7 +275,7 @@
       "status": "partial"
     },
     "src/entrypoints/popup/App.svelte": {
-      "source": "dfefbb79458a009c1a26749cab8d82a18edd2279",
+      "source": "4ae88aedbe73be488302559809189de927768f03",
       "journeys": [
         "popup-diagnostic-navigation",
         "popup-active-tab-handoff",

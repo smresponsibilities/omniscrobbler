@@ -307,7 +307,7 @@ describe('DEF-016 background message and permission boundary', () => {
     expect(removed).toHaveBeenCalledTimes(1);
     reconcile.mockClear();
     await removed.mock.calls[0]![0]({ origins: ['https://example.com/*'] });
-    expect(reconcile).toHaveBeenCalledTimes(1);
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith(['https://example.com/*']);
   });
 });
 
