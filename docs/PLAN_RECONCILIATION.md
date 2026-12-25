@@ -122,9 +122,21 @@ real History in a disposable profile; it does not connect or write to a provider
 | R1-I interface | Filters, library, theme, digests, skip link | Native fullscreen/PiP validation, accessibility, localization, 200% zoom, all loading/error/empty states |
 | R1-J account features | Local rating/favourite | Explicit provider-specific rating/favourite operations with independent receipts and no silent upload |
 
-A user-defined mapping currently transforms the completed event before all destination resolution;
-it is not a verified destination-specific mapping database. Do not advertise universal MAL-Sync
-episode parity. The personal library is a projection, not a stable canonical work/edition graph.
+Global episode rules adjust the local unit before destination resolution. A destination-only
+rule instead pins one exact provider series ID and freezes that destination's number at queue
+time without replacing raw History. History's **Review episode delivery** panel states the number
+or reason for every saved destination, using the same evaluator as the queue. It does not grant
+permissions, connect accounts, save aliases or send. Popup confirmation recomputes permissions,
+routing, accounts and the reviewed numbers. A changed or disconnected destination is not silently
+dropped or rebound. An ambiguous or fractional input is held rather than rounded. This matches
+the whole-number fields used by the current [AniList](https://docs.anilist.co/reference/mutation)
+adapter; it is not universal episode parity across [Simkl](https://api.simkl.org/guides/sync)
+or [Trakt](https://developer.trakt.tv/docs/standard-media-objects) catalogs.
+
+Installed Firefox `E2_JOURNEY=episode-delivery-preview` opens the real History and popup with a
+synthetic episode and accounts, checks the native source permission prompt and revocation, and
+asserts nothing is queued while reviewing. It does not verify a live provider account or delivery.
+The personal library is a projection, not a stable canonical work/edition graph.
 
 ## R2: learning pilot (P1 in category roadmap)
 

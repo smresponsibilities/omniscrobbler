@@ -1,9 +1,16 @@
 module.exports = async function releaseState({ mode }) {
-  const fractional = typeof mode === 'string' && mode.startsWith('fractional-');
+  const delivery = typeof mode === 'string' && mode.startsWith('delivery-');
+  const fractional = delivery || (typeof mode === 'string' && mode.startsWith('fractional-'));
   const isUnitCase = fractional || (typeof mode === 'string' && mode.startsWith('unit-'));
-  if (isUnitCase) mode = mode.slice(fractional ? 11 : 5);
+  if (isUnitCase) mode = mode.slice(delivery ? 9 : fractional ? 11 : 5);
   const ids = isUnitCase
-    ? [fractional ? 'fractional-review-pending' : 'unit-review-pending']
+    ? [
+        delivery
+          ? 'episode-delivery-preview'
+          : fractional
+            ? 'fractional-review-pending'
+            : 'unit-review-pending',
+      ]
     : ['review-release-original', 'review-release-local', 'review-release-separate'];
   if (
     mode === 'ready' &&
@@ -38,11 +45,15 @@ module.exports = async function releaseState({ mode }) {
           resolutionPending: false,
           status: 'needs-confirmation',
           lastError: fractional ? 'destination-unit-unmapped' : 'destination-unit-conflict',
-          destinationIds: [fractional ? 'anilist' : 'simkl'],
+          destinationIds: delivery ? ['simkl', 'anilist'] : [fractional ? 'anilist' : 'simkl'],
           resolved: {
             kind: fractional ? 'anime' : 'show',
             title: 'Fixture resolved series',
-            ids: fractional ? { anilist: 123 } : { simkl: 123 },
+            ids: delivery
+              ? { anilist: 123, simkl: 456 }
+              : fractional
+                ? { anilist: 123 }
+                : { simkl: 123 },
             confidence: 1,
             source: 'user',
           },

@@ -1,22 +1,31 @@
 import type { ScrobbleEvent } from '../types';
 import { get, update } from './storage';
 import { validObservedEpisode } from './episode-evidence';
+import {
+  UNIT_REVIEW_REQUIRED,
+  UNIT_NUMBER_REQUIRED,
+  UNIT_SEASON_REQUIRED,
+  type UnitReviewReason,
+} from './episode-review-identity';
+
+export {
+  UNIT_REVIEW_REQUIRED,
+  UNIT_NUMBER_REQUIRED,
+  UNIT_SEASON_REQUIRED,
+  requiresUnitReview,
+  unitReviewSnapshot,
+  type UnitReviewReason,
+} from './episode-review-identity';
 
 export const UNIT_RULES_KEY = 'unit-mapping-rules';
-export const UNIT_REVIEW_REQUIRED = 'destination-unit-conflict';
-export const UNIT_NUMBER_REQUIRED = 'destination-unit-unmapped';
-export type UnitReviewReason = typeof UNIT_REVIEW_REQUIRED | typeof UNIT_NUMBER_REQUIRED;
-
-export function requiresUnitReview(value: string | undefined): value is UnitReviewReason {
-  return value === UNIT_REVIEW_REQUIRED || value === UNIT_NUMBER_REQUIRED;
-}
-
 export class DestinationUnitConflictError extends Error {
   constructor(readonly reason: UnitReviewReason = UNIT_REVIEW_REQUIRED) {
     super(
       reason === UNIT_NUMBER_REQUIRED
         ? 'Destination needs an explicitly mapped whole episode number.'
-        : 'Destination episode mapping conflicts with resolved identity; review the rule before queueing.',
+        : reason === UNIT_SEASON_REQUIRED
+          ? 'Destination needs an explicitly mapped whole season number.'
+          : 'Destination episode mapping conflicts with resolved identity; review the rule before queueing.',
     );
     this.name = 'DestinationUnitConflictError';
   }
@@ -181,6 +190,7 @@ export function applyUnitRule(event: ScrobbleEvent, rules: readonly UnitRule[]):
 export interface DestinationUnitConflict {
   destination: UnitDestination;
   reason: string;
+  ruleProviderId?: string;
 }
 
 export interface DestinationUnitPreview {
@@ -236,6 +246,7 @@ export function previewDestinationUnits(
       conflicts.push({
         destination,
         reason: 'Mapping provider identity does not match the resolved identity.',
+        ruleProviderId: rule.providerId,
       });
       continue;
     }
@@ -248,31 +259,95 @@ export function previewDestinationUnits(
   return { units: Object.keys(units).length ? units : undefined, conflicts };
 }
 
+export interface EpisodePreviewRow {
+  destination: string;
+  episode?: number;
+  season?: number;
+  providerId?: number | string;
+  ruleProviderId?: string;
+  mapped: boolean;
+  reason?: string;
+}
+
+function needsEpisode(kind: ScrobbleEvent['state']['kind'], destination: string): boolean {
+  return kind === 'show'
+    ? destination === 'trakt' || destination === 'simkl'
+    : kind === 'anime' &&
+        (destination === 'simkl' || destination === 'anilist' || destination === 'mal');
+}
+
+/** The UI and the queue use the same exact numbers and conflict precedence. */
+export function inspectEpisodeDelivery(
+  event: ScrobbleEvent,
+  rules: readonly UnitRule[],
+  reviewedAfterCapture = false,
+): {
+  rows: EpisodePreviewRow[];
+  units: DestinationUnitPreview['units'];
+  reason?: UnitReviewReason;
+} {
+  const { units, conflicts } = previewDestinationUnits(event, rules, reviewedAfterCapture);
+  let missing = false;
+  let missingSeason = false;
+  const rows = [...new Set(event.destinationIds)].map<EpisodePreviewRow>((destination) => {
+    const id = destination as UnitDestination;
+    const unit = units?.[id];
+    const conflict = conflicts.find((item) => item.destination === destination);
+    const base = {
+      destination,
+      providerId: unit?.providerId ?? event.resolved?.ids[id],
+      mapped: Boolean(unit),
+    };
+    if (!needsEpisode(event.state.kind, destination)) return base;
+    if (conflict)
+      return {
+        ...base,
+        reason: conflict.reason,
+        ...(conflict.ruleProviderId ? { ruleProviderId: conflict.ruleProviderId } : {}),
+      };
+    const episode = unit?.episode ?? event.state.episode;
+    if (!integer(episode, 1)) {
+      missing = true;
+      return {
+        ...base,
+        reason: 'Needs a whole episode number. Fractional episodes are never rounded.',
+      };
+    }
+    const usesSeason =
+      event.state.kind === 'show' ||
+      (id === 'simkl' &&
+        !event.resolved?.ids.simkl &&
+        !event.resolved?.ids.mal &&
+        !event.resolved?.ids.anilist);
+    const season = usesSeason ? (unit?.season ?? event.state.season) : undefined;
+    if (usesSeason && !integer(season, 0)) {
+      missingSeason = true;
+      return { ...base, episode, reason: 'Needs a whole season number. Season 0 is valid.' };
+    }
+    return { ...base, episode, season };
+  });
+  return {
+    rows,
+    units,
+    reason: conflicts.length
+      ? UNIT_REVIEW_REQUIRED
+      : missing
+        ? UNIT_NUMBER_REQUIRED
+        : missingSeason
+          ? UNIT_SEASON_REQUIRED
+          : undefined,
+  };
+}
+
 /** Freeze on ordinary enqueue, not at delivery time. Explicit corrections take precedence. */
 export function freezeDestinationUnits(
   event: ScrobbleEvent,
   rules: readonly UnitRule[],
   reviewedAfterCapture = false,
 ): ScrobbleEvent['destinationUnits'] {
-  const preview = previewDestinationUnits(event, rules, reviewedAfterCapture);
-  if (preview.conflicts.length) throw new DestinationUnitConflictError();
-  const destinationNeedsEpisode = (destination: string) =>
-    event.state.kind === 'show'
-      ? destination === 'trakt' || destination === 'simkl'
-      : event.state.kind === 'anime' &&
-        (destination === 'simkl' || destination === 'anilist' || destination === 'mal');
-  if (
-    event.destinationIds?.some(
-      (destination) =>
-        destinationNeedsEpisode(destination) &&
-        !integer(
-          preview.units?.[destination as UnitDestination]?.episode ?? event.state.episode,
-          1,
-        ),
-    )
-  )
-    throw new DestinationUnitConflictError(UNIT_NUMBER_REQUIRED);
-  return preview.units;
+  const { units, reason } = inspectEpisodeDelivery(event, rules, reviewedAfterCapture);
+  if (reason) throw new DestinationUnitConflictError(reason);
+  return units;
 }
 
 /** Validated, bounded local projection. Unknown data cannot become a provider mutation. */

@@ -657,6 +657,99 @@ with webdriver.Firefox(
                     task.join(timeout=10)
         raise SystemExit(0)
 
+    if os.environ.get("E2_JOURNEY") == "episode-delivery-preview":
+        pattern = "https://example.invalid/*"
+        navigate("/options.html#history")
+        wait.until(lambda d: state("ready"))
+        original = state("delivery-seed")["rows"][0]
+        driver.refresh()  # The synthetic IDB insertion deliberately bypasses app revision publication.
+        wait.until(lambda d: "Fixture fractional episode" in d.find_element(By.TAG_NAME, "body").text)
+        history = driver.current_window_handle
+        button = "//button[@aria-label='Review episode delivery for Fixture fractional episode']"
+        region = "[aria-label='Episode delivery preview']"
+        try:
+            wait.until(lambda d: d.find_element(By.XPATH, button)).send_keys(Keys.ENTER)
+            preview = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, region))
+            wait.until(lambda _: "never rounded" in preview.text and "Nothing will queue" in preview.text)
+            decide_native_host_prompt(pattern, allow=True)
+            driver.set_context("chrome")
+            try:
+                result = driver.execute_async_script("""
+                    const done=arguments[arguments.length-1];
+                    (async()=>{
+                      const {ExtensionPermissions}=ChromeUtils.importESModule('resource://gre/modules/ExtensionPermissions.sys.mjs');
+                      const {ExtensionParent}=ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
+                      const ext=ExtensionParent.GlobalManager.getExtension(arguments[0]);
+                      await ExtensionPermissions.add(arguments[0], {permissions:[],origins:[],
+                        data_collection:['authenticationInfo','websiteActivity','websiteContent']}, ext);
+                    })().then(()=>done({ok:true}),error=>done({error:String(error)}));
+                """, ADDON)
+                assert result.get("ok"), result
+            finally:
+                driver.set_context("content")
+            driver.switch_to.window(history)
+            assert driver.execute_async_script("""
+              const done=arguments[arguments.length-1];
+              browser.permissions.contains({data_collection:['authenticationInfo','websiteActivity','websiteContent']}).then(done);
+            """)
+            def rules(simkl_provider):
+                return driver.execute_async_script("""
+                  const done=arguments[arguments.length-1], id=arguments[0];
+                  const source={hostname:'example.invalid',title:'Fixture fractional episode',kind:'anime',
+                    sourceSeason:0,first:6.5,last:6.5,createdAt:Date.now()};
+                  browser.storage.local.set({
+                    'unit-mapping-rules':[
+                      {...source,destination:'anilist',providerId:'123',targetFirst:7},
+                      {...source,destination:'simkl',providerId:id,targetFirst:12}],
+                    'backends:anilist':{accessToken:'synthetic-not-an-account',accountId:'test-anilist',expiresAt:Date.now()+3600000},
+                    'backends:simkl':{accessToken:'synthetic-not-an-account',accountId:'test-simkl',expiresAt:Date.now()+3600000}
+                  }).then(()=>done(true),()=>done(false));
+                """, simkl_provider)
+            assert rules("999")
+            wait.until(lambda _: "episode 7 (mapped)" in preview.text and
+                       "Mapping provider identity does not match" in preview.text and
+                       "rule points to series ID 999" in preview.text and "Nothing will queue" in preview.text)
+            assert rules("456")
+            wait.until(lambda _: "episode 12 (mapped)" in preview.text and
+                       "Ready for your explicit confirmation" in preview.text)
+            ready_state = state("delivery-read")
+            assert ready_state["rows"] == [original]
+            assert ready_state["jobs"] == ready_state["receipts"] == 0
+            assert driver.execute_async_script("""
+              const done=arguments[arguments.length-1];
+              browser.permissions.remove({data_collection:['websiteContent']}).then(done);
+            """)
+            wait.until(lambda _: "Destination data permission is not granted" in preview.text)
+            assert driver.execute_async_script("""
+              const done=arguments[arguments.length-1];
+              browser.permissions.remove({origins:[arguments[0]]}).then(done);
+            """, pattern)
+            wait.until(lambda _: "Tracking permission for the source is not active" in preview.text)
+            final = state("delivery-read")
+            assert final["rows"] == [original], final
+            assert final["jobs"] == final["receipts"] == 0, final
+            assert not driver.execute_async_script("""
+              const done=arguments[arguments.length-1];
+              browser.storage.local.get(null).then(v=>done(Object.keys(v).some(k=>k.startsWith('alias:'))));
+            """)
+            navigate("/popup.html")
+            wait.until(lambda d: d.find_element(By.CSS_SELECTOR, ".candidate")).send_keys(Keys.ENTER)
+            wait.until(lambda d: "Tracking permission for the source is not active" in
+                       d.find_element(By.CSS_SELECTOR, region).text)
+            queue = driver.find_element(By.XPATH, "//button[normalize-space()='Queue this occurrence']")
+            assert not queue.is_enabled()
+            print(f"PASS installed Firefox {driver.capabilities['browserVersion']} episode-delivery-preview: "
+                  "synthetic occurrence, native host Allow/revoke and tracker data revoke, fractional and identity mismatch, "
+                  "two exact mappings, stale preview refreshed, revoked confirmation disabled, "
+                  "inputs untouched, zero aliases, jobs or receipts")
+        except TimeoutException as error:
+            panels = [element.text for element in driver.find_elements(By.CSS_SELECTOR, region)]
+            raise AssertionError(("episode preview timed out", driver.current_url.endswith("#history"), panels)) from error
+        finally:
+            driver.switch_to.window(history)
+            state("delivery-clear")
+        raise SystemExit(0)
+
     if os.environ.get("E2_JOURNEY") == "fractional-episode":
         navigate("/options.html#history")
         wait.until(lambda d: state("ready"))

@@ -3,6 +3,7 @@ import type { ScrobbleEvent } from '../types';
 import {
   applyUnitRule,
   freezeDestinationUnits,
+  inspectEpisodeDelivery,
   previewDestinationUnits,
   projectDestinationUnit,
   UNIT_NUMBER_REQUIRED,
@@ -115,8 +116,14 @@ describe('destination-specific frozen episode mapping', () => {
   it('rejects a conflicting identity or overlapping destination rules', () => {
     expect(() => freezeDestinationUnits(resolved, [{ ...trakt, providerId: '999' }])).toThrow();
     expect(() => freezeDestinationUnits(resolved, [trakt, { ...trakt, targetFirst: 2 }])).toThrow();
-    expect(freezeDestinationUnits({ ...resolved, corrected: true }, [trakt])).toBeUndefined();
-    const frozen = { ...resolved, destinationUnits: freezeDestinationUnits(resolved, [trakt]) };
+    expect(
+      freezeDestinationUnits(
+        { ...resolved, corrected: true, state: { ...resolved.state, season: 1 } },
+        [trakt],
+      ),
+    ).toBeUndefined();
+    const traktOnly = { ...resolved, destinationIds: ['trakt'] };
+    const frozen = { ...traktOnly, destinationUnits: freezeDestinationUnits(traktOnly, [trakt]) };
     expect(() =>
       projectDestinationUnit(
         { ...frozen, resolved: { ...resolved.resolved, ids: { trakt: 999 } } },
@@ -189,4 +196,45 @@ describe('fractional and special source units', () => {
     );
     expect(freezeDestinationUnits(special, [explicit])?.anilist?.episode).toBe(7);
   });
+});
+
+it('exposes required provider seasons before queueing, preserving season zero and rejecting missing values', () => {
+  const base: ScrobbleEvent = {
+    id: 'missing-season',
+    createdAt: 1,
+    attempts: 0,
+    delivered: {},
+    status: 'needs-confirmation',
+    destinationIds: ['trakt', 'simkl'],
+    resolved: {
+      kind: 'show',
+      title: 'Fixture',
+      ids: { trakt: 3, simkl: 4 },
+      confidence: 1,
+      source: 'user',
+    },
+    state: {
+      url: 'https://example.invalid/series',
+      rawTitle: 'Fixture',
+      kind: 'show',
+      episode: 8,
+      progress: 1,
+      paused: false,
+      connectorId: 'generic-video',
+      capturedAt: 1,
+    },
+  };
+  const preview = inspectEpisodeDelivery(base, []);
+  expect(preview.reason).toBe('destination-unit-season-unmapped');
+  expect(preview.rows.map((row) => row.reason)).toEqual([
+    'Needs a whole season number. Season 0 is valid.',
+    'Needs a whole season number. Season 0 is valid.',
+  ]);
+  expect(() => freezeDestinationUnits(base, [])).toThrow('whole season number');
+  expect(
+    inspectEpisodeDelivery({ ...base, state: { ...base.state, season: 0 } }, []).rows,
+  ).toMatchObject([
+    { season: 0, episode: 8 },
+    { season: 0, episode: 8 },
+  ]);
 });

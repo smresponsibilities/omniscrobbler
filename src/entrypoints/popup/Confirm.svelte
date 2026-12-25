@@ -1,7 +1,12 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import EpisodeReviewPreview from '../options/EpisodeReviewPreview.svelte';
 import { browser } from 'wxt/browser';
-import { requiresUnitReview, UNIT_NUMBER_REQUIRED } from '../../core/unit-rules';
+import {
+  requiresUnitReview,
+  UNIT_NUMBER_REQUIRED,
+  UNIT_SEASON_REQUIRED,
+} from '../../core/unit-rules';
 import { applicationLedger } from '../../core/ledger/runtime';
 import { backendsFor } from '../../backends';
 import { siteCandidates } from '../../core/site-policy';
@@ -27,7 +32,9 @@ let searching = $state(false);
 let queries = $state<Record<string, string>>({});
 let manualSearchId = $state<string | null>(null);
 let remember = $state<Record<string, boolean>>({});
-let selected = $state<{ id: string; choice: ResolvedMedia } | null>(null);
+let selected = $state<{ id: string; choice: ResolvedMedia; key: number } | null>(null);
+let reviewedBasis = $state<string>();
+let selectionCounter = 0;
 let busy = $state<string | null>(null);
 let unitId = $state<string | null>(null);
 let season = $state<number | undefined>();
@@ -152,7 +159,9 @@ async function act(event: ScrobbleEvent, operation: () => Promise<void>) {
   try {
     await operation();
   } catch {
-    error = 'Unable to save confirmation. Please try again.';
+    error = requiresUnitReview(event.lastError)
+      ? 'Episode review changed or delivery is blocked. Select the title again to refresh.'
+      : 'Unable to save confirmation. Please try again.';
   } finally {
     busy = null;
     await refresh();
@@ -160,8 +169,14 @@ async function act(event: ScrobbleEvent, operation: () => Promise<void>) {
 }
 
 function choose(event: ScrobbleEvent, choice: ResolvedMedia) {
+  const unit = requiresUnitReview(event.lastError);
+  const basis = reviewedBasis;
+  if (unit && !basis) return;
   selected = null;
-  void act(event, () => confirmChoice(event, choice, remember[event.id] ?? true));
+  reviewedBasis = undefined;
+  void act(event, () =>
+    confirmChoice(event, choice, !unit && (remember[event.id] ?? true), unit ? basis : undefined),
+  );
 }
 
 function decideRelease(event: ScrobbleEvent, decision: 'keep-local' | 'review-match') {
@@ -237,6 +252,8 @@ onMount(() => {
             <p class="alert" role="status">
               {#if event.lastError === UNIT_NUMBER_REQUIRED}
                 This destination needs a whole episode number. Nothing was queued.
+              {:else if event.lastError === UNIT_SEASON_REQUIRED}
+                This destination needs a whole season number. Nothing was queued.
               {:else}
                 Episode numbering needs review. Nothing was queued.
               {/if}
@@ -343,7 +360,10 @@ onMount(() => {
                   <button
                     class="candidate"
                     disabled={busy === event.id}
-                    onclick={() => (selected = { id: event.id, choice })}
+                    onclick={() => {
+                      reviewedBasis = undefined;
+                      selected = { id: event.id, choice, key: ++selectionCounter };
+                    }}
                   >
                     <span class="candidate-title">
                       {choice.title}{choice.year ? ` (${choice.year})` : ''}
@@ -356,8 +376,19 @@ onMount(() => {
           {/if}
 
           {#if selected?.id === event.id}
-            <p class="muted">Send as {selected.choice.title}?</p>
-            {#if event.releaseReview !== 'review-match'}
+            {#if requiresUnitReview(event.lastError)}
+              <p class="muted">Review the numbers for {selected.choice.title} before queueing.</p>
+              {#key selected.key}
+                <EpisodeReviewPreview
+                  entry={event}
+                  selected={selected.choice}
+                  onBasis={(value) => (reviewedBasis = value)}
+                />
+              {/key}
+            {:else}
+              <p class="muted">Send as {selected.choice.title}?</p>
+            {/if}
+            {#if event.releaseReview !== 'review-match' && !requiresUnitReview(event.lastError)}
               <label>
                 <input
                   type="checkbox"
@@ -369,10 +400,13 @@ onMount(() => {
             {/if}
             <button
               class="primary"
-              disabled={busy !== null}
+              disabled={busy !== null || (requiresUnitReview(event.lastError) && !reviewedBasis)}
               onclick={() => {
                 if (selected?.id === event.id) choose(event, selected.choice);
-              }}>Confirm and continue</button
+              }}
+              >{requiresUnitReview(event.lastError)
+                ? 'Queue this occurrence'
+                : 'Confirm and continue'}</button
             >
             <button class="ghost" onclick={() => (selected = null)}>Cancel</button>
           {/if}

@@ -132,6 +132,14 @@ export async function enqueue(
   requireHistory = false,
   requireConfirmation = false,
   requirePending = false,
+  reviewed?: {
+    rejectUnitReview?: boolean;
+    snapshot?: string;
+    canCommit?: (
+      units: ScrobbleEvent['destinationUnits'],
+      accounts: Record<string, string>,
+    ) => Promise<boolean>;
+  },
 ): Promise<ScrobbleEvent | undefined> {
   if (event.startedOnly || isLocalMangaOccurrence(event)) return undefined;
   const windowMs = delayMs ?? (await getUndoWindowMs());
@@ -155,12 +163,15 @@ export async function enqueue(
       requireConfirmation &&
       existing?.status === 'needs-confirmation' &&
       requiresUnitReview(existing.lastError);
+    if (reviewingCurrentUnit && reviewed?.rejectUnitReview) return undefined;
+    if (reviewed?.snapshot && !reviewingCurrentUnit) return undefined;
     const rules = await loadUnitRules();
     let destinationUnits: ScrobbleEvent['destinationUnits'];
     try {
       destinationUnits = freezeDestinationUnits(event, rules, reviewingCurrentUnit);
     } catch (error) {
       if (!(error instanceof DestinationUnitConflictError)) throw error;
+      if (reviewed?.snapshot) return undefined; // A stale approval does not rewrite the review row.
       // Move this version of the occurrence into explicit review, with no runnable jobs.
       const deferred = await ledger.mutate(event.id, (prior) => {
         const row = prior.event;
@@ -202,11 +213,14 @@ export async function enqueue(
     }
     const next = { ...event, destinationUnits, undoUntil, nextAttemptAt: undoUntil };
     const accountIds = await enqueueAccountIds(event.destinationIds);
+    if (reviewed?.canCommit && !(await reviewed.canCommit(destinationUnits, accountIds)))
+      return undefined;
     if (
       !(await ledger.enqueue(next, Date.now(), {
         requireConfirmation,
         requirePending,
         accountIds,
+        forbidUnitReview: reviewed?.rejectUnitReview,
         ...(reviewingCurrentUnit && existing
           ? {
               unitReview: {
@@ -218,6 +232,7 @@ export async function enqueue(
                 rawTitle: event.state.rawTitle,
                 reviewTitle: event.reviewTitle,
                 corrected: event.corrected,
+                snapshot: reviewed?.snapshot,
               },
             }
           : {}),

@@ -1,3 +1,4 @@
+import { requiresUnitReview, unitReviewSnapshot } from '../episode-review-identity';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 import { matchesHistory, type HistoryFilters } from '../history-filters';
 import {
@@ -400,12 +401,14 @@ export class Ledger {
     options: {
       requireConfirmation?: boolean;
       requirePending?: boolean;
+      forbidUnitReview?: boolean;
       accountIds?: Readonly<Record<string, string>>;
       unitReview?: Pick<
         ScrobbleEvent['state'],
         'season' | 'episode' | 'url' | 'kind' | 'rawTitle'
       > & {
         reason: string;
+        snapshot?: string;
         reviewTitle?: string;
         corrected?: boolean;
       };
@@ -439,6 +442,7 @@ export class Ledger {
         return null;
       if (
         (options.requireConfirmation && prior.event.status !== 'needs-confirmation') ||
+        (options.forbidUnitReview && requiresUnitReview(prior.event.lastError)) ||
         (options.requirePending &&
           (prior.event.status !== 'pending' || !prior.event.resolutionPending))
       )
@@ -446,7 +450,9 @@ export class Ledger {
       const review = options.unitReview;
       if (
         review &&
-        (prior.event.lastError !== review.reason ||
+        ((review.snapshot !== undefined &&
+          (unitReviewSnapshot(prior.event) !== review.snapshot || prior.receipts.length > 0)) ||
+          prior.event.lastError !== review.reason ||
           prior.event.state.season !== review.season ||
           prior.event.state.episode !== review.episode ||
           prior.event.state.url !== review.url ||

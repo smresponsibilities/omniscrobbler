@@ -1,5 +1,7 @@
 <script lang="ts">
 import { browser } from 'wxt/browser';
+import EpisodeReviewPreview from './EpisodeReviewPreview.svelte';
+import { requiresUnitReview } from '../../core/unit-rules';
 import NetflixImport from './NetflixImport.svelte';
 import PrimeVideoImport from './PrimeVideoImport.svelte';
 import YouTubeImport from './YouTubeImport.svelte';
@@ -57,6 +59,7 @@ let refreshVersion = 0;
 let disposed = false;
 
 let editingId = $state<string | null>(null);
+let reviewId = $state<string | null>(null);
 let editSeason = $state<number | undefined>();
 let editEpisode = $state<number | undefined>();
 let editChapter = $state<number | undefined>();
@@ -483,6 +486,17 @@ onMount(() => {
             {#if entry.corrected}
               <span class="muted">Edited</span>
             {/if}
+            {#if indexed && entry.status === 'needs-confirmation' && requiresUnitReview(entry.lastError)}
+              <button
+                class="ghost"
+                aria-label="Review episode delivery for {entry.state.rawTitle}"
+                aria-expanded={reviewId === entry.id}
+                onclick={() => (reviewId = reviewId === entry.id ? null : entry.id)}
+                >{reviewId === entry.id
+                  ? 'Hide delivery preview'
+                  : 'Review episode delivery'}</button
+              >
+            {/if}
             {#if entry.status === 'failed' && !isCancelledEvent(entry)}
               <button
                 class="ghost retry-btn"
@@ -521,6 +535,15 @@ onMount(() => {
               </svg>
             </button>
           {/if}
+          {#if reviewId === entry.id}
+            <div class="episode-review-row">
+              <EpisodeReviewPreview {entry} />
+              <a href="?open=episode-numbering#preferences">Open episode rules</a>
+              <p class="muted">
+                Confirm the title and queue from the extension popup after reviewing the numbers.
+              </p>
+            </div>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -552,6 +575,10 @@ onMount(() => {
 <PrimeVideoImport />
 
 <style>
+.episode-review-row {
+  flex: 1 0 100%;
+  min-width: 0;
+}
 .continue {
   margin-bottom: 1rem;
 }

@@ -1,3 +1,5 @@
+import { previewEpisodeReview } from './unit-review';
+import { requiresUnitReview } from './unit-rules';
 import { isLocalMangaOccurrence } from './media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from './ledger/runtime';
 import { connectedBackends, registry } from '../backends';
@@ -57,11 +59,45 @@ export async function confirmChoice(
   event: ScrobbleEvent,
   choice: ResolvedMedia,
   remember = true,
+  reviewedBasis?: string,
 ): Promise<void> {
   if (choice.kind !== event.state.kind) throw new Error('Media type does not match this record');
   if (usesLedger()) {
     const current = await (await applicationLedger()).getEvent(event.id);
     if (!current || isLocalMangaOccurrence(current)) return;
+    if (requiresUnitReview(current.lastError)) {
+      const preview = await previewEpisodeReview(current.id, choice);
+      if (!reviewedBasis || !preview?.ready || preview.basis !== reviewedBasis)
+        throw new Error(
+          'Episode review changed or delivery is blocked. Check the current preview.',
+        );
+      const selected = { ...choice, confidence: 1, source: 'user' as const };
+      const requeued: ScrobbleEvent = {
+        ...current,
+        resolved: selected,
+        status: 'queued',
+        destinationIds: Object.keys(preview.accounts),
+      };
+      const result = await enqueue(requeued, undefined, true, true, false, {
+        snapshot: preview.snapshot,
+        canCommit: async (units, accounts) => {
+          const fresh = await previewEpisodeReview(current.id, choice);
+          return (
+            fresh?.ready === true &&
+            fresh.basis === reviewedBasis &&
+            JSON.stringify(fresh.units) === JSON.stringify(units) &&
+            JSON.stringify(fresh.accounts) === JSON.stringify(accounts)
+          );
+        },
+      });
+      if (result?.status !== 'queued')
+        throw new Error(
+          'Episode review changed or delivery is blocked. Check the current preview.',
+        );
+      return; // A numbering correction is explicit for just this occurrence. Never remember an alias.
+    }
+    if (reviewedBasis !== undefined)
+      throw new Error('This occurrence no longer needs episode review.');
     // The decision applies to this occurrence only, not to future chapters of the title.
     if (current.releaseReview === 'review-match') remember = false;
   }
@@ -86,6 +122,7 @@ export async function confirmChoice(
       await applicationLedger()
     ).mutate(event.id, (prior) =>
       prior.event?.status === 'needs-confirmation' &&
+      !requiresUnitReview(prior.event.lastError) &&
       !isLocalMangaOccurrence(prior.event) &&
       !prior.jobs.length
         ? {
@@ -108,7 +145,7 @@ export async function confirmChoice(
     }
     return;
   }
-  const result = await enqueue(requeued, undefined, true, true);
+  const result = await enqueue(requeued, undefined, true, true, false, { rejectUnitReview: true });
   if (result?.status === 'queued' && remember) {
     await set(decisionKey('alias', event.state), alias);
     await rememberPin(event, alias);
