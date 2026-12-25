@@ -8,6 +8,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Podcast progress editing.** Journal podcast controls let a user edit or delete a recorded
+  listened segment and clear an episode resume position. Overlapping segments merge after
+  edits, changes stay local, explicit finished state remains unchanged, and partial progress
+  never auto-completes. See `README.md` and `PRIVACY.md`.
 - **Podcast progress export and strict restore.** Journal podcast controls export a local JSON
   file with feed URLs, feed titles, episode GUIDs and titles, resume positions, listened
   segments and explicit finished state. Browser permissions and credentials are excluded.

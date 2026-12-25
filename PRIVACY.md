@@ -104,6 +104,8 @@ Manual podcast feed refresh sends one direct request to the stored feed URL with
 
 Podcast progress export writes a local JSON file with stored feed URLs, feed titles, episode GUIDs and titles, resume positions, listened segments and explicit finished state; browser permissions, credentials and delivery receipts are excluded. Restore reads the selected file locally, previews counts and writes only into an empty podcast store without provider delivery.
 
+Podcast progress edits rewrite only the selected episode's listened segments or resume position in local storage; overlapping segments merge, explicit finished state is preserved, and no network request is made.
+
 Journal JSON restore is local-only, strictly validates own-export schema and dependent identities, previews counts, and requires an empty journal at commit time with cross-context locking. No existing captured history or provider receipts are imported or overwritten. Work metadata can be corrected without changing category, IDs or dependent references. Selective exports cannot restore omitted data.
 
 Explicit AniList account rating/favourite actions read the connected account and exact media ID, require confirmation, and send only the requested rating or favourite mutation. Ratings update existing entries only; no progress/status change or automatic local rating upload. Durable uncertain receipts prevent replay. Actual account certification remains required.

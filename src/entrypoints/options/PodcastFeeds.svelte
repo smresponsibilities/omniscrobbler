@@ -9,7 +9,10 @@ import {
   PODCAST_RESTORE_BYTES,
   addPodcastFeed,
   changePodcastFeeds,
+  clearPodcastResume,
   deletePodcastFeed,
+  deletePodcastSegment,
+  editPodcastSegment,
   fetchPodcastFeed,
   finishPodcastEpisode,
   listPodcastFeeds,
@@ -32,6 +35,9 @@ let selectedGuid = $state('');
 let position = $state<number | undefined>();
 let segmentStart = $state<number | undefined>();
 let segmentEnd = $state<number | undefined>();
+let editingSegmentIndex = $state<number | null>(null);
+let editSegmentStart = $state<number | undefined>();
+let editSegmentEnd = $state<number | undefined>();
 let busy = $state(true);
 let note = $state('');
 let opmlPreview = $state<OpmlPreview | null>(null);
@@ -102,6 +108,7 @@ async function refresh() {
       const first = next.feeds[0];
       selectedFeedId = first?.id ?? '';
       selectedGuid = first?.episodes[0]?.guid ?? '';
+      resetSegmentEdit();
     }
   } catch {
     if (!disposed) note = 'Unable to load podcast feeds.';
@@ -176,6 +183,12 @@ async function add(event: SubmitEvent) {
   }
 }
 
+function resetSegmentEdit() {
+  editingSegmentIndex = null;
+  editSegmentStart = undefined;
+  editSegmentEnd = undefined;
+}
+
 async function savePosition(event: SubmitEvent) {
   event.preventDefault();
   if (busy || !selectedFeedId || !selectedGuid || position === undefined) return;
@@ -199,6 +212,23 @@ async function savePosition(event: SubmitEvent) {
   }
 }
 
+async function clearResume() {
+  if (busy || !selectedFeedId || !selectedGuid) return;
+  busy = true;
+  note = '';
+  try {
+    await changePodcastFeeds((state) =>
+      clearPodcastResume(state, { feedId: selectedFeedId, guid: selectedGuid }),
+    );
+    await refresh();
+    note = 'Resume position cleared.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to clear resume position.';
+  } finally {
+    busy = false;
+  }
+}
+
 async function addSegment(event: SubmitEvent) {
   event.preventDefault();
   if (
@@ -217,10 +247,73 @@ async function addSegment(event: SubmitEvent) {
     await changePodcastFeeds((state) =>
       recordPodcastSegment(state, { feedId: selectedFeedId, guid: selectedGuid, start, end }),
     );
+    resetSegmentEdit();
     await refresh();
     note = 'Listened segment recorded.';
   } catch (error) {
     note = error instanceof Error ? error.message : 'Unable to record listened segment.';
+  } finally {
+    busy = false;
+  }
+}
+
+function startSegmentEdit(index: number) {
+  if (busy || !selectedEpisode) return;
+  const segment = selectedEpisode.segments[index];
+  if (!segment) return;
+  editingSegmentIndex = index;
+  editSegmentStart = segment.start;
+  editSegmentEnd = segment.end;
+  note = '';
+}
+
+function cancelSegmentEdit() {
+  resetSegmentEdit();
+}
+
+async function saveSegmentEdit(event: SubmitEvent) {
+  event.preventDefault();
+  if (
+    busy ||
+    !selectedFeedId ||
+    !selectedGuid ||
+    editingSegmentIndex === null ||
+    editSegmentStart === undefined ||
+    editSegmentEnd === undefined
+  )
+    return;
+  const index = editingSegmentIndex;
+  const start = editSegmentStart;
+  const end = editSegmentEnd;
+  busy = true;
+  note = '';
+  try {
+    await changePodcastFeeds((state) =>
+      editPodcastSegment(state, { feedId: selectedFeedId, guid: selectedGuid, index, start, end }),
+    );
+    await refresh();
+    resetSegmentEdit();
+    note = 'Listened segment updated.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to update listened segment.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function removeSegment(index: number) {
+  if (busy || !selectedFeedId || !selectedGuid) return;
+  busy = true;
+  note = '';
+  try {
+    await changePodcastFeeds((state) =>
+      deletePodcastSegment(state, { feedId: selectedFeedId, guid: selectedGuid, index }),
+    );
+    await refresh();
+    resetSegmentEdit();
+    note = 'Listened segment deleted.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to delete listened segment.';
   } finally {
     busy = false;
   }
@@ -394,6 +487,7 @@ async function restoreProgress() {
     await restorePodcastProgress(restoreRaw);
     restorePreview = null;
     restoreRaw = '';
+    resetSegmentEdit();
     await refresh();
     note = 'Podcast progress restored locally. No provider delivery.';
   } catch (error) {
@@ -410,9 +504,10 @@ async function restoreProgress() {
   <h3>Podcast feed tracking</h3>
   <p class="muted">
     Add an RSS podcast feed URL. Episodes are identified by each item's GUID. Resume position and
-    listened segments are self-reported; an episode stays unfinished until you mark it finished.
-    Feeds are fetched only when you add, import or refresh them. Each feed keeps up to 200 episodes;
-    saved progress takes priority over new, unplayed episodes.
+    listened segments are self-reported and can be edited or cleared locally; an episode stays
+    unfinished until you mark it finished. Feeds are fetched only when you add, import or refresh
+    them. Each feed keeps up to 200 episodes; saved progress takes priority over new, unplayed
+    episodes.
   </p>
   <form class="stack" onsubmit={add}>
     <label class="field"
@@ -505,6 +600,7 @@ async function restoreProgress() {
           const [feedId, guid] = JSON.parse(event.currentTarget.value) as [string, string];
           selectedFeedId = feedId;
           selectedGuid = guid;
+          resetSegmentEdit();
         }}
       >
         {#each options as option (option.key)}<option value={option.key}>{option.label}</option
@@ -521,13 +617,66 @@ async function restoreProgress() {
           ? 'Finished (explicit)'
           : 'Not finished'}
       </p>
-      <p>
-        {selectedEpisode.segments.length
-          ? selectedEpisode.segments
-              .map((segment) => segment.start + '-' + segment.end + 's')
-              .join(', ')
-          : 'No listened segments'}
-      </p>
+      <button
+        type="button"
+        disabled={busy || selectedEpisode.positionSeconds === 0}
+        onclick={() => void clearResume()}>Clear resume position</button
+      >
+      {#if selectedEpisode.segments.length}
+        {#each selectedEpisode.segments as segment, index (segment.start + '-' + segment.end)}
+          <div class="stack">
+            <p class="muted">{segment.start}-{segment.end}s</p>
+            <button
+              type="button"
+              disabled={busy}
+              aria-label={'Edit segment ' + segment.start + '-' + segment.end + 's'}
+              onclick={() => startSegmentEdit(index)}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              aria-label={'Delete segment ' + segment.start + '-' + segment.end + 's'}
+              onclick={() => void removeSegment(index)}
+            >
+              Delete
+            </button>
+          </div>
+        {/each}
+      {:else}
+        <p class="muted">No listened segments</p>
+      {/if}
+      {#if editingSegmentIndex !== null && selectedEpisode.segments[editingSegmentIndex]}
+        <form class="stack" onsubmit={saveSegmentEdit}>
+          <label class="field"
+            >Edit segment start (seconds) <input
+              type="number"
+              min="0"
+              max={PODCAST_MAX_SECONDS}
+              step="1"
+              required
+              bind:value={editSegmentStart}
+              disabled={busy}
+            /></label
+          >
+          <label class="field"
+            >Edit segment end (seconds) <input
+              type="number"
+              min="0"
+              max={PODCAST_MAX_SECONDS}
+              step="1"
+              required
+              bind:value={editSegmentEnd}
+              disabled={busy}
+            /></label
+          >
+          <button class="primary" type="submit" disabled={busy}>Save segment edit</button>
+          <button type="button" disabled={busy} onclick={cancelSegmentEdit}
+            >Cancel segment edit</button
+          >
+        </form>
+      {/if}
       <form class="stack" onsubmit={savePosition}>
         <label class="field"
           >Resume position (seconds) <input

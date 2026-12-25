@@ -191,12 +191,13 @@
       "status": "partial"
     },
     "src/entrypoints/options/PodcastFeeds.svelte": {
-      "source": "ab8660aefeecd7bb1cb337a0d76397ebfab287c4",
+      "source": "3b9aa8133e6c01ad481964ae0b56eafa94c2f26e",
       "journeys": [
         "podcast-feed-tracking",
         "opml-podcast-import",
         "podcast-feed-refresh",
-        "podcast-progress-export"
+        "podcast-progress-export",
+        "podcast-progress-edit"
       ],
       "status": "partial"
     },

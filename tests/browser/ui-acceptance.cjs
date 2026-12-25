@@ -2239,6 +2239,76 @@ async function runUi(app, verifyServedBuild) {
           .catch(() => {});
       }
     });
+    await check('podcast-progress-edit', async () => {
+      await go(...tabs[4]);
+      const feed = 'https://feeds.invalid/ci-podcast-edit.xml';
+      let requests = 0;
+      const xml =
+        '<?xml version="1.0"?><rss version="2.0"><channel><title>CI Edit Feed</title>' +
+        '<item><guid>edit-ep-1</guid><title>Edit episode</title></item>' +
+        '</channel></rss>';
+      await page.route(feed, (route) => {
+        requests++;
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/rss+xml',
+          headers: { 'access-control-allow-origin': '*' },
+          body: xml,
+        });
+      });
+      try {
+        const panel = await disclosure(/^Podcasts, audiobook parts and articles/);
+        await panel.getByLabel('Podcast feed URL').fill(feed);
+        await panel.getByRole('button', { name: 'Add podcast feed', exact: true }).click();
+        await panel.getByText('Podcast feed saved.', { exact: true }).waitFor();
+        await panel.getByText('CI Edit Feed · 1 episodes', { exact: true }).waitFor();
+        await panel.getByLabel('Resume position (seconds)').fill('40');
+        await panel.getByRole('button', { name: 'Save resume position', exact: true }).click();
+        await panel.getByText('Resume position saved.', { exact: true }).waitFor();
+        await panel.getByRole('button', { name: 'Mark episode finished', exact: true }).click();
+        await panel.getByText('Episode marked finished.', { exact: true }).waitFor();
+        await panel.getByText('Resume 40s · Finished (explicit)', { exact: true }).waitFor();
+        await panel.getByLabel('Segment start (seconds)').fill('0');
+        await panel.getByLabel('Segment end (seconds)').fill('10');
+        await panel.getByRole('button', { name: 'Add listened segment', exact: true }).click();
+        await panel.getByText('Listened segment recorded.', { exact: true }).waitFor();
+        await panel.getByText('0-10s', { exact: true }).waitFor();
+        await panel.getByLabel('Segment start (seconds)').fill('20');
+        await panel.getByLabel('Segment end (seconds)').fill('30');
+        await panel.getByRole('button', { name: 'Add listened segment', exact: true }).click();
+        await panel.getByText('20-30s', { exact: true }).waitFor();
+        await panel.getByRole('button', { name: 'Edit segment 0-10s', exact: true }).click();
+        await panel.getByLabel('Edit segment start (seconds)').fill('5');
+        await panel.getByLabel('Edit segment end (seconds)').fill('25');
+        await panel.getByRole('button', { name: 'Save segment edit', exact: true }).click();
+        await panel.getByText('Listened segment updated.', { exact: true }).waitFor();
+        await panel.getByText('5-30s', { exact: true }).waitFor();
+        assert.equal(await panel.getByText('0-10s', { exact: true }).count(), 0);
+        assert.equal(await panel.getByText('20-30s', { exact: true }).count(), 0);
+        await panel.getByText('Resume 40s · Finished (explicit)', { exact: true }).waitFor();
+        await panel.getByRole('button', { name: 'Delete segment 5-30s', exact: true }).click();
+        await panel.getByText('Listened segment deleted.', { exact: true }).waitFor();
+        await panel.getByText('No listened segments', { exact: true }).waitFor();
+        await panel.getByText('Resume 40s · Finished (explicit)', { exact: true }).waitFor();
+        await panel.getByRole('button', { name: 'Clear resume position', exact: true }).click();
+        await panel.getByText('Resume position cleared.', { exact: true }).waitFor();
+        await panel.getByText('Resume 0s · Finished (explicit)', { exact: true }).waitFor();
+        assert.equal(requests, 1);
+        await page.reload();
+        const reopened = await disclosure(/^Podcasts, audiobook parts and articles/);
+        await reopened.getByText('CI Edit Feed · 1 episodes', { exact: true }).waitFor();
+        await reopened.getByText('Resume 0s · Finished (explicit)', { exact: true }).waitFor();
+        await reopened.getByText('No listened segments', { exact: true }).waitFor();
+        await screen('podcast-progress-edit', true);
+      } finally {
+        await page.unroute(feed).catch(() => {});
+        await page
+          .evaluate(async () => {
+            await chrome.storage.local.remove('podcast-feeds:v1');
+          })
+          .catch(() => {});
+      }
+    });
   } finally {
     results.push({ name: 'uncaught-page-errors', status: errors.length ? 'FAIL' : 'PASS', errors });
     await fs.writeFile(path.join(evidence, 'ui-results.json'), JSON.stringify(results, null, 2));

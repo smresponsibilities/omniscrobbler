@@ -450,11 +450,46 @@ export function recordPodcastResume(
   }));
 }
 
+export function clearPodcastResume(
+  data: PodcastFeedState,
+  input: Pick<PodcastProgressInput, 'feedId' | 'guid'>,
+  now = Date.now(),
+): PodcastFeedState {
+  return updateEpisode(data, input.feedId, input.guid, (episode) => ({
+    ...episode,
+    positionSeconds: 0,
+    updatedAt: now,
+  }));
+}
+
 export interface PodcastSegmentInput {
   feedId: string;
   guid: string;
   start: number;
   end: number;
+}
+
+export interface PodcastSegmentEditInput extends PodcastSegmentInput {
+  index: number;
+}
+
+export interface PodcastSegmentRef {
+  feedId: string;
+  guid: string;
+  index: number;
+}
+
+function mergePodcastSegments(segments: readonly PodcastSegment[]): PodcastSegment[] {
+  const sorted = segments
+    .map((segment) => ({ ...segment }))
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged: PodcastSegment[] = [];
+  for (const segment of sorted) {
+    const last = merged.at(-1);
+    if (last && segment.start <= last.end) last.end = Math.max(last.end, segment.end);
+    else merged.push({ ...segment });
+  }
+  return merged;
 }
 
 export function recordPodcastSegment(
@@ -465,22 +500,57 @@ export function recordPodcastSegment(
   if (!secondsValue(input.start) || !secondsValue(input.end) || input.end <= input.start)
     throw new Error('Enter a valid listened segment.');
   return updateEpisode(data, input.feedId, input.guid, (episode) => {
-    const segments = [
-      ...episode.segments.map((segment) => ({ ...segment })),
-      {
-        start: input.start,
-        end: input.end,
-      },
-    ].sort((a, b) => a.start - b.start || a.end - b.end);
-    const merged: PodcastSegment[] = [];
-    for (const segment of segments) {
-      const last = merged.at(-1);
-      if (last && segment.start <= last.end) last.end = Math.max(last.end, segment.end);
-      else merged.push({ ...segment });
-    }
+    const merged = mergePodcastSegments([
+      ...episode.segments,
+      { start: input.start, end: input.end },
+    ]);
     if (merged.length > PODCAST_SEGMENT_LIMIT)
       throw new Error('At most 100 listened segments per episode.');
     return { ...episode, segments: merged, updatedAt: now };
+  });
+}
+
+export function editPodcastSegment(
+  data: PodcastFeedState,
+  input: PodcastSegmentEditInput,
+  now = Date.now(),
+): PodcastFeedState {
+  if (!secondsValue(input.start) || !secondsValue(input.end) || input.end <= input.start)
+    throw new Error('Enter a valid listened segment.');
+  return updateEpisode(data, input.feedId, input.guid, (episode) => {
+    if (
+      !Number.isSafeInteger(input.index) ||
+      input.index < 0 ||
+      input.index >= episode.segments.length
+    )
+      throw new Error('Podcast listened segment not found.');
+    const merged = mergePodcastSegments(
+      episode.segments.map((segment, index) =>
+        index === input.index ? { start: input.start, end: input.end } : segment,
+      ),
+    );
+    if (merged.length > PODCAST_SEGMENT_LIMIT)
+      throw new Error('At most 100 listened segments per episode.');
+    return { ...episode, segments: merged, updatedAt: now };
+  });
+}
+
+export function deletePodcastSegment(
+  data: PodcastFeedState,
+  input: PodcastSegmentRef,
+  now = Date.now(),
+): PodcastFeedState {
+  return updateEpisode(data, input.feedId, input.guid, (episode) => {
+    if (
+      !Number.isSafeInteger(input.index) ||
+      input.index < 0 ||
+      input.index >= episode.segments.length
+    )
+      throw new Error('Podcast listened segment not found.');
+    const segments = episode.segments
+      .filter((_, index) => index !== input.index)
+      .map((segment) => ({ ...segment }));
+    return { ...episode, segments, updatedAt: now };
   });
 }
 
