@@ -1,4 +1,5 @@
 import { get, update } from './storage';
+import { cutoffDay, parseUtcDay } from './history-cutoff';
 
 export const IMPORT_SOURCES = [
   { key: 'imports:netflix', label: 'Netflix viewing activity', field: 'date' },
@@ -25,20 +26,15 @@ function rows(raw: unknown): unknown[] {
 function dateValue(value: unknown, field: string): number | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const date = (value as Record<string, unknown>)[field];
-  if (field === 'date' || field === 'time') {
-    if (typeof date !== 'string') return undefined;
+  if (field === 'date') return parseUtcDay(date);
+  if (field === 'time') {
     if (
-      field === 'date'
-        ? !/^\d{4}-\d{2}-\d{2}$/.test(date)
-        : !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/.test(date)
+      typeof date !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/.test(date)
     )
       return undefined;
     const ms = Date.parse(date);
-    if (!Number.isFinite(ms)) return undefined;
-    if (
-      new Date(ms).toISOString().slice(0, field === 'date' ? 10 : 19) !==
-      date.slice(0, field === 'date' ? 10 : 19)
-    )
+    if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 19) !== date.slice(0, 19))
       return undefined;
     return ms;
   }
@@ -48,12 +44,6 @@ function dateValue(value: unknown, field: string): number | undefined {
     date <= 8_640_000_000_000
     ? date * 1000
     : undefined;
-}
-
-export function cutoffDay(day: string): number {
-  const ms = dateValue({ date: day }, 'date');
-  if (ms === undefined) throw new Error('Choose a valid UTC cutoff date.');
-  return ms;
 }
 
 export function planRetention(key: ImportSource, raw: unknown, day: string) {

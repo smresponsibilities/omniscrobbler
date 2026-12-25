@@ -16,6 +16,15 @@ import {
   BACKFILL_RECORD_RANGE,
 } from './backfill-records';
 
+import {
+  CIVIL_LOOKAHEAD_MS,
+  LOCAL_HISTORY_BATCH,
+  localHistoryCutoff,
+  localHistoryItem,
+  type LocalHistoryPreview,
+  type RetentionItem,
+} from '../local-history-retention';
+
 export interface LedgerJob {
   eventId: string;
   backendId: string;
@@ -1277,6 +1286,122 @@ export class Ledger {
       };
       next();
     });
+  }
+
+  /** A consistent, read-only list of at most one explicit batch, oldest first. */
+  async previewLocalHistoryRetention(day: string): Promise<LocalHistoryPreview> {
+    const cutoff = localHistoryCutoff(day);
+    return this.db.transact(MUTATION_STORES, 'readonly', (tx, finish) => {
+      const events = tx.objectStore('events');
+      readRequest(tx, events.count(), (total) => {
+        const items: RetentionItem[] = [];
+        const req = events
+          .index('byStatus')
+          .openCursor(
+            IDBKeyRange.bound(
+              ['pending', 0],
+              ['pending', cutoff + CIVIL_LOOKAHEAD_MS],
+              false,
+              true,
+            ),
+          );
+        const close = (more: boolean) => {
+          const encoder = new TextEncoder();
+          const bytes = items.reduce((sum, item) => sum + encoder.encode(item.snapshot).length, 0);
+          finish({ day, items, total, bytes, more });
+        };
+        readRequest(tx, req, (cursor: IDBCursorWithValue | null) => {
+          if (!cursor) return close(false);
+          const item = localHistoryItem(cursor.value as ScrobbleEvent, day, cutoff);
+          if (!item) return cursor.continue();
+          this.hasRetentionDependencies(tx, item.id, (protectedRow) => {
+            if (!protectedRow) {
+              if (items.length === LOCAL_HISTORY_BATCH) return close(true);
+              items.push(item);
+            }
+            cursor.continue();
+          });
+        });
+      });
+    });
+  }
+
+  /** Remove exactly the reviewed records, or none if one changed or acquired delivery evidence. */
+  async commitLocalHistoryRetention(preview: LocalHistoryPreview): Promise<number | null> {
+    const { day } = preview;
+    const cutoff = localHistoryCutoff(day);
+    // Take a private copy before awaiting the IDB connection.
+    const items = preview.items.map(({ id, snapshot }) => ({ id, snapshot }));
+    if (
+      !items.length ||
+      items.length > LOCAL_HISTORY_BATCH ||
+      items.some(
+        ({ id, snapshot }) =>
+          typeof id !== 'string' || !id || typeof snapshot !== 'string' || !snapshot,
+      ) ||
+      new Set(items.map(({ id }) => id)).size !== items.length
+    )
+      return null;
+    const revision = await this.db.transact<number | null>(
+      MUTATION_STORES,
+      'readwrite',
+      (tx, finish) => {
+        const events = tx.objectStore('events');
+        const meta = tx.objectStore('meta');
+        const verify = (i: number) => {
+          const item = items[i];
+          if (!item) {
+            for (const { id } of items) events.delete(id);
+            readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
+              const revision = (current?.value ?? 0) + 1;
+              meta.put({ key: 'revision', value: revision });
+              finish(revision);
+            });
+            return;
+          }
+          readRequest(tx, events.get(item.id), (row: ScrobbleEvent | undefined) => {
+            const current = row && localHistoryItem(row, day, cutoff);
+            if (!current || current.snapshot !== item.snapshot) {
+              finish(null);
+              return;
+            }
+            this.hasRetentionDependencies(tx, item.id, (protectedRow) => {
+              if (protectedRow) finish(null);
+              else verify(i + 1);
+            });
+          });
+        };
+        verify(0);
+      },
+    );
+    if (revision === null) return null;
+    await this.notify(revision);
+    return items.length;
+  }
+
+  /** Query authoritative stores even if a History projection contains no delivery or session flags. */
+  private hasRetentionDependencies(
+    tx: IDBTransaction,
+    id: string,
+    finish: (protectedRow: boolean) => void,
+  ): void {
+    const meta = tx.objectStore('meta');
+    const requests = [
+      tx.objectStore('queue').index('byEventId').getKey(id),
+      tx.objectStore('receipts').index('byEventId').getKey(id),
+      tx.objectStore('sessions').index('byOccurrence').getKey(id),
+      tx.objectStore('revisions').getKey(IDBKeyRange.bound([id], [id, []], false, true)),
+      meta.getKey(archivedReceiptRange(id)),
+      meta.getKey(triageAuditRange(id)),
+    ];
+    let left = requests.length;
+    let protectedRow = false;
+    for (const request of requests) {
+      readRequest(tx, request, (key) => {
+        protectedRow ||= key !== undefined;
+        if (--left === 0) finish(protectedRow);
+      });
+    }
   }
 
   historySnapshot(max: number): Promise<ScrobbleEvent[]> {

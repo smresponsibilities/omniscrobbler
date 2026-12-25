@@ -35,7 +35,7 @@ advertising any of those categories. This is a source-level reconciliation, not 
 | Resolver graph, offline cache, arbitration, extractor canary | Merged | Actual live selector quality, cache benchmarks and scheduled canary remain |
 | Capture/reading safety, short and live YouTube | PR #44 | Actual ad, route, short/live, rewatch, chapter and multi-tab checks |
 | Optional notifications permission, disclosures and reproducible bundles | PR #44 | Exact-head release audit plus native permission tests |
-| Retention and quota management | Partial | User-controlled retention, estimate usage, preview deletion, no silent loss |
+| Retention and quota management | Local cleanup implemented | Explicit old local completions/manual history and separate import cleanup; native quota pressure and real process-kill recovery remain |
 
 ### Site permission and active tracking
 
@@ -137,6 +137,25 @@ delivery receipt. Only a queued item with a persisted undo deadline displays a d
 a locally saved or review-required item has no sending controls. Firefox's
 `E2_JOURNEY=video-local-completion` checks this with browser-native consent, generated video and
 real History in a disposable profile; it does not connect or write to a provider.
+
+### Local History storage and retention
+
+Preferences → **Local History storage and cleanup** shows the full ledger row count and
+the optional [extension-origin storage estimate](https://developer.mozilla.org/en-US/docs/Web/API/StorageManager/estimate).
+The estimate covers the browser's reported origin, not a per-table measurement or a guarantee of free space.
+An explicit cutoff preview shows the exact titles, dates and count of up to 100 old local completions
+or manual entries. Captures use UTC; manual entries keep their typed calendar date. No automatic
+expiry applies. The cutoff itself is kept. Preview byte counts describe selected JSON only, not
+physical bytes reclaimed. Export a backup first if needed.
+
+A single native [IndexedDB transaction](https://developer.mozilla.org/en-US/docs/Web/API/IDBTransaction)
+rechecks each reviewed row and its actual jobs, live and archived delivery receipts, active/resume
+checkpoints, edits/revisions and review receipts. A changed row aborts the whole batch. Unreviewed
+new rows, Started and resolution-pending rows, canonical MangaDex matching witnesses, and anything
+with delivery evidence or intent are untouched. No provider calls, import/Journal deletions, or
+remote deletion are performed. The installed Firefox `E2_JOURNEY=history-retention` checks the
+real preferences UI, a stale preview across two extension documents, and precise deletion against
+a synthetic disposable profile; it is not a quota-pressure or live/provider test.
 
 ## R1: daily-use engineering remaining
 

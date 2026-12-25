@@ -2,7 +2,10 @@ import 'fake-indexeddb/auto';
 import { IDBFactory, forceCloseDatabase } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScrobbleEvent } from '../../types';
-import { LedgerDatabase } from './database';
+import { buildManualHistoryRecord, manualHistoryInput } from '../manual-history-record';
+import { triageAuditKey } from '../triage/records';
+import { archivedReceiptRecord } from './backfill-records';
+import { LedgerDatabase, readRequest } from './database';
 import { Ledger, type LegacyLedgerSnapshot } from './ledger';
 
 function row(id: string, extra: Partial<ScrobbleEvent> = {}): ScrobbleEvent {
@@ -686,5 +689,163 @@ describe('CS-098 explicit statistics and archive limits', () => {
     await expect(ledger.historySnapshot(2)).rejects.toThrow('No archive was written');
     expect(await ledger.historySnapshot(3)).toHaveLength(3);
     expect(await ledger.historyCount()).toBe(3);
+  });
+});
+
+describe('History storage and retention', () => {
+  const older = Date.parse('2025-02-28T23:59:59Z');
+  const day = '2025-03-01';
+  const local = (id: string, extra: Partial<ScrobbleEvent> = {}) =>
+    row(id, { createdAt: older, resolutionPending: false, ...extra });
+
+  it('previews just local rows before cutoff and changes nothing without explicit deletion', async () => {
+    const manual = buildManualHistoryRecord(
+      'manual-history-1c08e9e0-9423-4bc9-8fd4-70ea857c48d6',
+      manualHistoryInput({ title: 'Manual civil date', kind: 'movie', date: '2025-02-28' }),
+      Date.parse('2025-03-01T01:30:00Z'),
+    );
+    const protectedRows = [
+      local('cutoff', { createdAt: older + 1000 }),
+      local('started', { startedOnly: true }),
+      local('resolving', { resolutionPending: true }),
+      local('unclassified', { resolutionPending: undefined }),
+      local('review', { status: 'needs-confirmation' }),
+      local('verified', { status: 'sent', delivered: { trakt: 'ok' } }),
+      local('uncertain', { delivered: { trakt: 'uncertain' } }),
+      local('destination', { destinationIds: ['trakt'] }),
+      local('attempted', { attempts: 1 }),
+      local('queue', { status: 'queued', destinationIds: ['trakt'] }),
+      local('witness', {
+        state: { ...row('witness').state, connectorId: 'mangadex', kind: 'manga' },
+      }),
+      local('archive'),
+      local('audit'),
+      local('revision'),
+    ];
+    await ledger.migrate(async () => ({
+      history: [local('local'), manual, ...protectedRows],
+      queue: [protectedRows.find((item) => item.id === 'queue')!],
+    }));
+    await db.transact(['meta', 'revisions'], 'readwrite', (tx, finish) => {
+      tx.objectStore('meta').put(
+        archivedReceiptRecord({
+          eventId: 'archive',
+          backendId: 'trakt',
+          accountId: 'fixture',
+          outcome: 'ok',
+          outcomeAt: older,
+          attempts: 1,
+        }),
+      );
+      tx.objectStore('meta').put({ key: triageAuditKey('audit', 'fixture'), version: 1 });
+      tx.objectStore('revisions').put({ eventId: 'revision', revision: 1 });
+      finish(null);
+    });
+    const plan = await ledger.previewLocalHistoryRetention(day);
+    expect(plan.items.map(({ id, date, source }) => ({ id, date, source }))).toEqual([
+      { id: 'local', date: '2025-02-28', source: 'capture' },
+      { id: manual.id, date: '2025-02-28', source: 'manual' },
+    ]);
+    expect(plan.total).toBe(16);
+    expect(plan.total).toBe(await ledger.historyCount());
+    expect(plan.bytes).toBeGreaterThan(0);
+    expect(publish).toHaveBeenCalledTimes(1);
+    const dependentSnapshot = () => {
+      const stores = ['queue', 'receipts', 'sessions', 'revisions', 'meta'] as const;
+      return db.transact(stores, 'readonly', (tx, finish) => {
+        const records: unknown[][] = [];
+        for (const [i, name] of stores.entries()) {
+          readRequest(tx, tx.objectStore(name).getAll(), (rows) => {
+            records[i] = rows.filter((row) => name !== 'meta' || row.key !== 'revision');
+            if (i === stores.length - 1) finish(records);
+          });
+        }
+      });
+    };
+    const before = await dependentSnapshot();
+    expect(await ledger.commitLocalHistoryRetention(plan)).toBe(2);
+    expect((await ledger.historySnapshot(200)).map(({ id }) => id).sort()).toEqual(
+      protectedRows.map(({ id }) => id).sort(),
+    );
+    expect(await dependentSnapshot()).toEqual(before);
+    expect(publish).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects stale members of a preview atomically while leaving new and other rows out', async () => {
+    await ledger.migrate(async () => ({ history: [local('a'), local('b')] }));
+    const preview = await ledger.previewLocalHistoryRetention(day);
+    await ledger.mutate('b', (prior) => ({
+      ...prior,
+      event: { ...prior.event!, state: { ...prior.event!.state, rawTitle: 'Edited' } },
+    }));
+    expect(await ledger.commitLocalHistoryRetention(preview)).toBeNull();
+    expect(await ledger.getEvent('a')).toBeDefined();
+    const current = await ledger.previewLocalHistoryRetention(day);
+    await db.transact(['queue'], 'readwrite', (tx, finish) => {
+      tx.objectStore('queue').put({
+        eventId: 'b',
+        backendId: 'trakt',
+        status: 'pending',
+        nextAttemptAt: 999,
+        attempts: 0,
+      });
+      finish(null);
+    });
+    expect(await ledger.commitLocalHistoryRetention(current)).toBeNull();
+    expect(await ledger.getEvent('a')).toBeDefined();
+    expect(await ledger.dueJobs(999)).toHaveLength(1);
+    const fresh = await ledger.previewLocalHistoryRetention(day);
+    await ledger.mutate('new', (prior) => ({ ...prior, event: local('new') }));
+    expect(await ledger.commitLocalHistoryRetention(fresh)).toBe(1);
+    expect(await ledger.getEvent('new')).toBeDefined();
+    expect(await ledger.getEvent('b')).toBeDefined();
+  });
+
+  it('rolls back a partially issued delete batch and never publishes a false commit', async () => {
+    await ledger.migrate(async () => ({ history: [local('a'), local('b')] }));
+    const plan = await ledger.previewLocalHistoryRetention(day);
+    expect(plan.items.map(({ id }) => id)).toEqual(['a', 'b']);
+    const remove = IDBObjectStore.prototype.delete;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (
+      this: IDBObjectStore,
+      key,
+    ) {
+      if (this.name === 'events' && key === 'b')
+        throw new DOMException('Injected write fault', 'QuotaExceededError');
+      return remove.call(this, key);
+    });
+    await expect(ledger.commitLocalHistoryRetention(plan)).rejects.toMatchObject({
+      name: 'QuotaExceededError',
+    });
+    spy.mockRestore();
+    expect(await ledger.historyCount()).toBe(2);
+    expect(await ledger.getEvent('a')).toBeDefined();
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds each explicit removal and rejects invalid dates or duplicate preview members', async () => {
+    await ledger.migrate(async () => ({
+      history: Array.from({ length: 105 }, (_, i) => local(String(i).padStart(3, '0'))),
+    }));
+    await expect(ledger.previewLocalHistoryRetention('2025-02-29')).rejects.toThrow('valid UTC');
+    const plan = await ledger.previewLocalHistoryRetention(day);
+    expect(plan.items).toHaveLength(100);
+    expect(plan.more).toBe(true);
+    expect(
+      await ledger.commitLocalHistoryRetention({
+        ...plan,
+        items: [plan.items[0]!, plan.items[0]!],
+      }),
+    ).toBeNull();
+    expect(await ledger.historyCount()).toBe(105);
+    expect(await ledger.commitLocalHistoryRetention(plan)).toBe(100);
+    expect(await ledger.commitLocalHistoryRetention(plan)).toBeNull();
+    expect((await ledger.previewLocalHistoryRetention(day)).items.map(({ id }) => id)).toEqual([
+      '100',
+      '101',
+      '102',
+      '103',
+      '104',
+    ]);
   });
 });

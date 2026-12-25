@@ -1081,6 +1081,112 @@ with webdriver.Firefox(
                     task.join(timeout=10)
         raise SystemExit(0)
 
+    if os.environ.get("E2_JOURNEY") == "history-retention":
+        navigate("/options.html#history")
+        editor_tab = driver.current_window_handle
+        wait.until(lambda d: state("ready"))
+
+        def local_state(seed=False):
+            return driver.execute_async_script("""
+              const seed=arguments[0], done=arguments[arguments.length-1];
+              const open=indexedDB.open('omniscrobbler-ledger');
+              open.onerror=()=>done({error:'history database unavailable'});
+              open.onsuccess=()=>{
+                const db=open.result, stores=['events','queue','receipts','sessions','meta'];
+                const tx=db.transaction(stores,seed?'readwrite':'readonly');
+                const events=tx.objectStore('events');
+                const before=Date.parse('2025-02-28T23:59:59Z');
+                const manualId='manual-history-1c08e9e0-9423-4bc9-8fd4-70ea857c48d6';
+                const record=(id, title, extra={})=>({
+                  id, createdAt:before, status:'pending', attempts:0, delivered:{}, resolutionPending:false,
+                  state:{connectorId:'generic',kind:'movie',rawTitle:title,url:'https://example.test/watch',
+                    progress:1,paused:false,capturedAt:before}, ...extra,
+                });
+                if (seed) {
+                  const manual=record(manualId,'Fixture manual history cleanup');
+                  manual.manualDate='2025-02-28';
+                  manual.createdAt=Date.parse('2025-03-01T01:30:00Z');
+                  manual.state={...manual.state,connectorId:'manual-history',url:'',capturedAt:manual.createdAt};
+                  for (const row of [
+                    manual,
+                    record('ordinary','Fixture local completion'),
+                    record('boundary','Fixture exact cutoff',{createdAt:before+1000}),
+                    record('verified','Fixture delivered',{status:'sent',delivered:{fixture:'ok'}}),
+                    record('archive','Fixture archived receipt'),
+                    record('queued','Fixture pending job'),
+                    record('started','Fixture still watching',{startedOnly:true}),
+                  ]) events.add(row);
+                  tx.objectStore('queue').add({eventId:'queued',backendId:'fixture',status:'pending',
+                    nextAttemptAt:Number.MAX_SAFE_INTEGER,attempts:0});
+                  const receipt={eventId:'verified',backendId:'fixture',outcome:'ok',outcomeAt:before,attempts:1};
+                  tx.objectStore('receipts').add(receipt);
+                  tx.objectStore('meta').add({key:'cs-100:receipt:"archive":["fixture","disposable"]',
+                    version:1,receipt:{...receipt,eventId:'archive',accountId:'disposable'}});
+                }
+                const requests=Object.fromEntries(stores.map(name=>[name,tx.objectStore(name).getAll()]));
+                tx.onabort=()=>{db.close();done({error:'history inspection aborted'});};
+                tx.oncomplete=()=>{db.close();done(Object.fromEntries(Object.entries(requests)
+                  .map(([name,request])=>[name, request.result.filter(row=>name!=='meta'||row.key.startsWith('cs-100:receipt:'))])));};
+              };
+            """, seed)
+
+        seeded = local_state(True)
+        assert len(seeded["events"]) == 7 and len(seeded["queue"]) == len(seeded["receipts"]) == 1, seeded
+        navigate("/options.html#preferences")
+        cleanup_tab = driver.current_window_handle
+        fold = "//details[summary[normalize-space()='Local History storage and cleanup']]"
+        def button(title):
+            return wait.until(lambda d: next((e for e in d.find_elements(
+                By.XPATH, fold + "//button[normalize-space()='" + title + "']") if e.is_displayed() and e.is_enabled()), False))
+        wait.until(lambda d: d.find_element(By.XPATH, fold + "/summary")).send_keys(Keys.ENTER)
+        button("Check History storage").send_keys(Keys.ENTER)
+        wait.until(lambda d: "7 History entries." in d.find_element(By.XPATH, fold).text)
+        assert "storage estimate" in driver.find_element(By.XPATH, fold).text or "Browser estimate" in driver.find_element(By.XPATH, fold).text
+        driver.execute_script("""
+          const input=arguments[0]; input.value='2025-03-01';
+          input.dispatchEvent(new Event('input',{bubbles:true}));
+          input.dispatchEvent(new Event('change',{bubbles:true}));
+        """, driver.find_element(By.XPATH, fold + "//input[@type='date']"))
+        reviewed = '[aria-label="Reviewed local History entries"] li'
+        original_title = "Fixture manual history cleanup"
+        button("Preview local History cleanup").send_keys(Keys.ENTER)
+        def preview_rows(d):
+            rows = d.find_elements(By.CSS_SELECTOR, reviewed)
+            return sorted((" ".join(e.text.split()) for e in rows))
+        wait.until(lambda d: preview_rows(d) ==
+                   sorted(["Fixture local completion 2025-02-28 Local capture", original_title + " 2025-02-28 Manual"]))
+        assert local_state() == seeded, "Preview mutated the underlying database"
+
+        driver.switch_to.window(editor_tab)
+        driver.refresh()
+        wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[aria-label="Edit manual entry for ' + original_title + '"]')).send_keys(Keys.ENTER)
+        title = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[aria-label="Manual title"]'))
+        title.clear()
+        title.send_keys("Fixture edited across settings tabs")
+        wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Save manual entry']")).send_keys(Keys.ENTER)
+        wait.until(lambda d: "Manual entry updated locally" in d.find_element(By.TAG_NAME, "body").text)
+        edited = local_state()
+        driver.switch_to.window(cleanup_tab)
+        button("Permanently delete previewed entries").send_keys(Keys.ENTER)
+        wait.until(lambda d: "Nothing was deleted" in d.find_element(By.XPATH, fold).text)
+        assert local_state() == edited, "Stale preview removed a sibling or dependent record"
+
+        button("Preview local History cleanup").send_keys(Keys.ENTER)
+        wait.until(lambda d: "Fixture edited across settings tabs" in d.find_element(By.XPATH, fold).text)
+        button("Permanently delete previewed entries").send_keys(Keys.ENTER)
+        wait.until(lambda d: "Deleted 2 local History entries." in d.find_element(By.XPATH, fold).text)
+        final = local_state()
+        assert {row["id"] for row in final["events"]} == {"boundary", "started", "queued", "verified", "archive"}
+        assert all(final[key] == seeded[key] for key in ("queue", "receipts", "sessions", "meta")), final
+        driver.switch_to.window(editor_tab)
+        driver.refresh()
+        wait.until(lambda d: state("ready"))
+        assert local_state() == final
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} history-retention: "
+              "keyboard preview left all seven records intact, actual History edit in a second tab rejected stale batch, "
+              "only two reviewed local rows removed; cutoff, Started, queue, active and archived receipts unchanged after reload")
+        raise SystemExit(0)
+
     if os.environ.get("E2_JOURNEY") in ("manual-history", "manual-history-undo"):
         exercise_undo = os.environ.get("E2_JOURNEY") == "manual-history-undo"
         navigate("/options.html#history")
