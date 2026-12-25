@@ -9,7 +9,7 @@ export interface ToastTint {
 }
 
 export interface PageToastOptions {
-  mode: 'tracking' | 'started' | 'scrobbling';
+  mode: 'tracking' | 'started' | 'scrobbling' | 'saved-local' | 'needs-review';
   title: string;
   /** Position line, e.g. "S1E12" or "Ch 4"; appended after the status label. */
   detail?: string;
@@ -194,15 +194,30 @@ const TOAST_CSS = `
   }
 `;
 function statusLabel(mode: PageToastOptions['mode'] | 'cancelled'): string {
-  if (mode === 'scrobbling') return 'Scrobbling';
+  if (mode === 'scrobbling') return 'Queued to send';
+  if (mode === 'saved-local') return 'Saved on this device';
+  if (mode === 'needs-review') return 'Needs review in History';
   if (mode === 'started') return 'Started';
   if (mode === 'cancelled') return 'Cancelled';
   return 'Tracking';
 }
 
+function remainingUndo(opts: PageToastOptions): number {
+  return opts.mode === 'scrobbling' &&
+    typeof opts.undoUntil === 'number' &&
+    Number.isFinite(opts.undoUntil)
+    ? Math.max(0, opts.undoUntil - Date.now())
+    : 0;
+}
+
+function canCancel(opts: PageToastOptions): boolean {
+  return opts.mode === 'tracking' || opts.mode === 'started' || remainingUndo(opts) > 0;
+}
+
 /**
  * Render an isolated Shadow DOM notification on the active page showing when OmniScrobbler
- * is tracking or scrobbling, with an inline Cancel button to stop or undo delivery. The card
+ * has admitted, saved or queued an occurrence. Cancel is available only while tracking or before a
+ * persisted undo deadline. The card
  * is styled from Study 0 and never reads the host page's CSS, so no site style can leak in.
  */
 export function createPageToast(doc: Document): PageToast {
@@ -304,7 +319,7 @@ export function createPageToast(doc: Document): PageToast {
     cancelBtn.textContent = 'Cancel';
     cancelBtn.addEventListener('click', () => {
       const opts = currentOpts;
-      if (!opts) return;
+      if (!opts || !canCancel(opts)) return;
       clearTimer();
       reviewAttempt++;
       if (reviewForm) reviewForm.hidden = true;
@@ -539,12 +554,10 @@ export function createPageToast(doc: Document): PageToast {
     );
 
     cardEl.setAttribute('data-state', opts.mode);
-    const remaining =
-      opts.undoUntil === undefined ? 15_000 : Math.max(0, opts.undoUntil - Date.now());
-    cancelBtn.style.display =
-      opts.mode === 'scrobbling' && remaining === 0 ? 'none' : 'inline-block';
+    const remaining = remainingUndo(opts);
+    cancelBtn.style.display = canCancel(opts) ? 'inline-block' : 'none';
 
-    if (opts.mode === 'scrobbling' && remaining > 0) {
+    if (remaining > 0) {
       countdownEl.setAttribute('data-countdown', 'active');
       countdownEl.classList.remove('active');
       // A reflow between remove and add restarts the keyframes cleanly on every show().
@@ -561,7 +574,7 @@ export function createPageToast(doc: Document): PageToast {
     host.setAttribute('data-visible', 'true');
     if (host.style) host.style.display = 'block';
 
-    const autoHideMs = opts.mode === 'scrobbling' ? Math.max(2500, remaining) : 8_000;
+    const autoHideMs = remaining > 0 ? Math.max(2500, remaining) : 8_000;
     timer = setTimeout(() => hide(), autoHideMs);
   }
 

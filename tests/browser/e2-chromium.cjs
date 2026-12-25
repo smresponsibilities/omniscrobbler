@@ -579,7 +579,7 @@ async function main() {
     });
     const started = entry(await snapshot(history), titles.cancel);
     assert(started?.id);
-    await toast(media).getByText('Scrobbling', { exact: true }).waitFor({ timeout: 40000 });
+    await toast(media).getByText('Queued to send', { exact: true }).waitFor({ timeout: 40000 });
     const queued = await snapshot(history);
     const cancelled = entry(queued, titles.cancel);
     assert.equal(cancelled?.id, started.id);
@@ -624,7 +624,7 @@ async function main() {
     // Same tab, new identity, natural real playback, actual resolver and queued ID.
     await media.goto(fixture.origin + '/deliver');
     await media.getByRole('button', { name: 'Play fixture' }).click();
-    await toast(media).getByText('Scrobbling', { exact: true }).waitFor({ timeout: 40000 });
+    await toast(media).getByText('Queued to send', { exact: true }).waitFor({ timeout: 40000 });
     const delivery = entry(await snapshot(history), titles.deliver);
     assert(delivery?.status === 'queued' && delivery.resolved?.ids?.trakt === ids[titles.deliver]);
     assert(
@@ -998,7 +998,7 @@ async function main() {
     // before the actual MV3 worker is terminated. No injected ledger rows.
     await media.goto(fixture.origin + '/uncertain');
     await media.getByRole('button', { name: 'Play fixture' }).click();
-    await toast(media).getByText('Scrobbling', { exact: true }).waitFor({ timeout: 40000 });
+    await toast(media).getByText('Queued to send', { exact: true }).waitFor({ timeout: 40000 });
     const uncertain = entry(await snapshot(history), titles.uncertain);
     assert(uncertain?.status === 'queued');
     const releaseMutation = fixture.hold('mutation:' + ids[titles.uncertain]);
@@ -1210,7 +1210,7 @@ async function main() {
         10000,
       );
       // The previous response really completed; the next real occurrence must own Cancel.
-      await toast(media).getByText('Scrobbling', { exact: true }).waitFor({ timeout: 40000 });
+      await toast(media).getByText('Queued to send', { exact: true }).waitFor({ timeout: 40000 });
       await toast(media).getByText(titles.spaNew, { exact: true }).waitFor({ timeout });
       const newOccurrence = entry(await snapshot(history), titles.spaNew);
       assert(newOccurrence?.status === 'queued' && newOccurrence.id !== oldOccurrence.id);

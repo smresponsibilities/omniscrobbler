@@ -29,7 +29,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus") else "")
+                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -212,17 +212,18 @@ with webdriver.Firefox(
               f"keyboard Popup → Sites → add/revoke; setup state updates without reload; viewport {width}px")
         raise SystemExit(0)
 
-    if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus"):
+    if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion"):
         import subprocess
         import tempfile
         import time
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
 
+        local_completion = os.environ.get("E2_JOURNEY") == "video-local-completion"
         with tempfile.TemporaryDirectory(prefix="omni-silent-video-") as directory:
             webm = Path(directory) / "silent.webm"
             subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
-                            "-i", "color=c=teal:s=160x90:r=5", "-t", "80", "-an",
+                            "-i", "color=c=teal:s=160x90:r=5", "-t", "10" if local_completion else "80", "-an",
                             "-c:v", "libvpx-vp9", str(webm)], check=True, timeout=25)
             media = webm.read_bytes()
             focus_receipts = {}
@@ -295,7 +296,7 @@ with webdriver.Firefox(
                 try:
                     origin = f"http://127.0.0.1:{server.server_port}"
                     pattern = "http://127.0.0.1/*"
-                    if os.environ.get("E2_JOURNEY") in ("video-rendered", "video-focus"):
+                    if os.environ.get("E2_JOURNEY") in ("video-rendered", "video-focus", "video-local-completion"):
                         if os.environ.get("E2_JOURNEY") == "video-rendered":
                             decide_native_host_prompt(pattern, allow=False)
                         decide_native_host_prompt(pattern, allow=True)
@@ -315,6 +316,14 @@ with webdriver.Firefox(
                             const done=arguments[arguments.length-1];
                             browser.scripting.getRegisteredContentScripts().then(v=>done(v.some(r=>r.id===arguments[0])));
                         """, pattern))
+                    if local_completion:
+                        assert driver.execute_async_script("""
+                          const done=arguments[arguments.length-1];
+                          browser.storage.local.get('settings').then(({settings})=>
+                            browser.storage.local.set({settings:{...settings,
+                              thresholds:{videoThreshold:0.2,minDurationSeconds:5}}}
+                            )).then(()=>done(true),()=>done(false));
+                        """)
                     history_tab = driver.current_window_handle
                     driver.switch_to.new_window("tab")
                     player_tab = driver.current_window_handle
@@ -377,6 +386,34 @@ with webdriver.Firefox(
                         finally:
                             if previous_tab != history_tab:
                                 driver.switch_to.window(previous_tab)
+
+                    if local_completion:
+                        wait.until(lambda d: d.find_element(By.ID, "play")).send_keys(Keys.ENTER)
+                        driver.execute_script("window.setInterval(()=>window.dispatchEvent(new Event('scroll')),650);")
+                        def completion_notice(d):
+                            notice = d.execute_script("""
+                              const host=document.querySelector('#omniscrobbler-toast-root[data-visible=true]');
+                              const card=host?.shadowRoot?.querySelector('.card');
+                              const mode=card?.getAttribute('data-state');
+                              return mode && !['started','tracking'].includes(mode) ? {
+                                mode, label:card.querySelector('.eyebrow').textContent,
+                                cancelVisible:card.querySelector('.cancel').getClientRects().length>0,
+                                countdown:card.querySelector('.countdown').getAttribute('data-countdown')
+                              } : null;
+                            """)
+                            return notice or False
+                        notice = wait.until(completion_notice)
+                        assert notice["mode"] == "saved-local", notice
+                        assert notice["label"].startswith("Saved on this device"), notice
+                        assert not notice["cancelVisible"] and notice["countdown"] == "idle", notice
+                        rows = ledger()
+                        assert len(rows) == 1 and not rows[0].get("startedOnly"), rows
+                        assert rows[0].get("resolutionPending") is False, rows
+                        assert not rows[0].get("destinationIds"), rows
+                        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} video-local-completion: "
+                              "native host Allow, decoded playback, one finalized local occurrence, "
+                              "Saved on this device, no invented undo, zero destination jobs or receipts")
+                        raise SystemExit(0)
 
                     if focus_journey:
                         wait.until(lambda d: d.execute_script("return document.querySelector('video').readyState>=2;"))

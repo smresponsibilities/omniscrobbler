@@ -31,38 +31,51 @@ export interface HeartbeatDeps {
   onNowPlaying?: (transition: NowPlayingTransition) => Promise<void> | void;
 }
 
-async function finishLocal(event: ScrobbleEvent, resolved?: ResolvedMedia): Promise<void> {
+/** Return the finalized row from the successful write, never the pre-resolution draft. */
+async function finishLocal(
+  event: ScrobbleEvent,
+  resolved?: ResolvedMedia,
+): Promise<ScrobbleEvent | undefined> {
+  let finalized: ScrobbleEvent | undefined;
+  const settle = (row: ScrobbleEvent | undefined) =>
+    row?.status === 'pending' && row.resolutionPending && !row.startedOnly
+      ? { ...row, resolutionPending: false, ...(resolved ? { resolved } : {}) }
+      : undefined;
   if (usesLedger()) {
-    await (
+    const saved = await (
       await applicationLedger()
-    ).mutate(event.id, (prior) =>
-      prior.event?.status === 'pending' && !isCancelledEvent(prior.event)
-        ? {
-            ...prior,
-            event: { ...prior.event, resolutionPending: false, ...(resolved ? { resolved } : {}) },
-          }
-        : null,
-    );
-    return;
+    ).mutate(event.id, (prior) => {
+      finalized = prior.jobs.length || prior.receipts.length ? undefined : settle(prior.event);
+      return finalized ? { ...prior, event: finalized } : null;
+    });
+    return saved ? finalized : undefined;
   }
   await withQueueState(async () => {
+    if (((await get('queue')) ?? []).some((row) => row.id === event.id)) return;
     await update('history', (current) =>
-      (current ?? []).map((row) =>
-        row.id === event.id && row.status === 'pending' && !isCancelledEvent(row)
-          ? { ...row, resolutionPending: false, ...(resolved ? { resolved } : {}) }
-          : row,
-      ),
+      (current ?? []).map((row) => {
+        if (row.id !== event.id) return row;
+        finalized = settle(row);
+        return finalized ?? row;
+      }),
     );
   });
+  return finalized;
 }
 
 async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promise<ScrobbleEvent[]> {
   const result: { events: ScrobbleEvent[] } = { events: [] };
   await withStorageLock(`resolve-occurrence:${event.id}`, async () => {
     const ledger = usesLedger() ? await applicationLedger() : undefined;
-    const captured = ledger
-      ? await ledger.getEvent(event.id)
-      : ((await get('history')) ?? []).find((row) => row.id === event.id);
+    const readCaptured = async () =>
+      ledger
+        ? ledger.getEvent(event.id)
+        : ((await get('history')) ?? []).find((row) => row.id === event.id);
+    const captured = await readCaptured();
+    const receiptForReview = async () => {
+      const row = await readCaptured();
+      return row?.status === 'needs-confirmation' && !row.resolutionPending ? [row] : [];
+    };
     if (
       !captured ||
       captured.status !== 'pending' ||
@@ -95,8 +108,8 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
     }
     const eligible = await siteCandidates(current, deps.candidates ?? registry);
     if (!eligible.length) {
-      await finishLocal(current);
-      result.events = [current];
+      const saved = await finishLocal(current);
+      if (saved) result.events = [saved];
       return;
     }
     const candidates = await connectedBackends(eligible);
@@ -107,8 +120,8 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       // Explicit user correction requires review, even if a previous automatic match exists.
       // With no connected target, retain the title as a local correction instead.
       if (!supporting.length) {
-        await finishLocal(current);
-        result.events = [current];
+        const saved = await finishLocal(current);
+        if (saved) result.events = [saved];
         return;
       }
       const saved = await ledger.mutate(current.id, (prior) =>
@@ -126,7 +139,7 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
             }
           : null,
       );
-      if (saved) result.events = [{ ...current, status: 'needs-confirmation' }];
+      if (saved) result.events = await receiptForReview();
       return;
     }
     const resolution = await resolveEvent(current, {
@@ -162,7 +175,7 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
     }
     if (resolution.ambiguous) deps.onAmbiguous?.();
     if (resolution.needsConfirmation || resolution.ambiguous) {
-      result.events = [current];
+      result.events = await receiptForReview();
       return;
     }
     const targets = (await siteCandidates(current, supporting)).filter(
@@ -173,8 +186,8 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
     if (!targets.length) {
       // A previously captured local-only row must not become an unsolicited send
       // when a new backend is connected in the future.
-      await finishLocal(current, resolution.resolved);
-      result.events = [current];
+      const saved = await finishLocal(current, resolution.resolved);
+      if (saved) result.events = [saved];
       return;
     }
     const queued: ScrobbleEvent = {

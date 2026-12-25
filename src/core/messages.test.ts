@@ -213,16 +213,30 @@ describe('handleHeartbeat delivery wiring', () => {
   it('keeps the local log entry and queues nothing when no backend can name the title', async () => {
     await handleHeartbeat(beat({ progress: 0.5 }));
     const events = await handleHeartbeat(beat({ progress: 0.85 }));
-    expect(events[0]?.status).toBe('pending');
-    expect((await history()).map((entry) => entry.status)).toEqual(['pending']);
+    expect(events[0]).toMatchObject({ status: 'pending', resolutionPending: false });
+    expect(events).toEqual(await history());
     expect(store.get('queue')).toBeUndefined();
   });
 
   it('holds a low-confidence title for confirmation instead of sending it', async () => {
     const candidates = [fakeBackend([{ ...CANDIDATE, title: 'Something Unrelated Entirely' }])];
     await handleHeartbeat(beat({ progress: 0.5 }), { candidates });
-    await handleHeartbeat(beat({ progress: 0.85 }), { candidates });
-    expect((await history()).map((entry) => entry.status)).toEqual(['needs-confirmation']);
+    const events = await handleHeartbeat(beat({ progress: 0.85 }), { candidates });
+    expect(events[0]).toMatchObject({ status: 'needs-confirmation', resolutionPending: false });
+    expect(events).toEqual(await history());
+    expect(store.get('queue')).toBeUndefined();
+  });
+
+  it('does not acknowledge local completion if that pending capture disappeared while resolving', async () => {
+    const backend = fakeBackend([CANDIDATE], ['novel']);
+    vi.spyOn(backend, 'isConnected').mockImplementation(async () => {
+      store.set('history', []);
+      return true;
+    });
+    const candidates = [backend];
+    await handleHeartbeat(beat({ progress: 0.5 }), { candidates });
+    await expect(handleHeartbeat(beat({ progress: 0.85 }), { candidates })).resolves.toEqual([]);
+    expect(await history()).toEqual([]);
     expect(store.get('queue')).toBeUndefined();
   });
 

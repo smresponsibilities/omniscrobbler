@@ -9,7 +9,7 @@ import { pickConnector, type DocumentLike } from '../connectors';
 import { pageGlobals } from '../connectors/cms-globals';
 import { getExtraction } from '../core/extractors/provenance';
 import { HEARTBEAT_RECEIPT_VERSION, parseHeartbeatReceipt } from '../core/heartbeat-receipt';
-import { createPageToast } from '../core/page-toast';
+import { createPageToast, type PageToastOptions } from '../core/page-toast';
 import { createPageAccessGate } from '../core/page-access-gate';
 import { notificationModeFromSettings, type NotificationMode } from '../core/notification-mode';
 import { LEARNING_KEY, selectedLearningVideos, learningVideoKey } from '../core/learning-selection';
@@ -230,7 +230,7 @@ export default defineContentScript({
     const dismissedKeys = new Set<string>();
     const shownTrackingKeys = new Set<string>();
     const shownStartedIds = new Set<string>();
-    const shownScrobblingIds = new Set<string>();
+    const shownCompletionIds = new Set<string>();
     const activeEventByKey = new Map<string, string>();
 
     const access = createPageAccessGate();
@@ -395,7 +395,7 @@ export default defineContentScript({
           cardTop: palette.cardTop,
           cardBot: palette.cardBot,
         };
-        const toastOpts = (mode: 'tracking' | 'started' | 'scrobbling', title: string) => ({
+        const toastOpts = (mode: PageToastOptions['mode'], title: string): PageToastOptions => ({
           mode,
           title,
           detail: positionLabel(state) ?? undefined,
@@ -513,16 +513,28 @@ export default defineContentScript({
             }
             return;
           }
-          if (!shownScrobblingIds.has(event.id)) {
-            shownScrobblingIds.add(event.id);
-            shownTrackingKeys.add(key);
-            showingTracking = false;
-            toast.show({
-              ...toastOpts('scrobbling', event.resolved?.title ?? state.rawTitle),
-              eventId: event.id,
-              ...(event.status === 'queued' ? { undoUntil: event.undoUntil ?? Date.now() } : {}),
-            });
-          }
+          if (event.resolutionPending || shownCompletionIds.has(event.id)) return;
+          const mode =
+            event.status === 'queued'
+              ? 'scrobbling'
+              : event.status === 'needs-confirmation'
+                ? 'needs-review'
+                : 'saved-local';
+          shownCompletionIds.add(event.id);
+          shownTrackingKeys.add(key);
+          showingTracking = false;
+          toast.show({
+            ...toastOpts(
+              mode,
+              mode === 'needs-review'
+                ? event.state.rawTitle
+                : (event.resolved?.title ?? state.rawTitle),
+            ),
+            eventId: event.id,
+            ...(mode === 'scrobbling' && Number.isFinite(event.undoUntil)
+              ? { undoUntil: event.undoUntil }
+              : {}),
+          });
         };
 
         // A silent/restarting/mismatched worker cannot authorize a page notice.

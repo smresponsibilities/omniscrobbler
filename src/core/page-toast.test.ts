@@ -24,6 +24,7 @@ describe('createPageToast', () => {
     const toast = createPageToast(doc);
     toast.show({
       mode: 'scrobbling',
+      undoUntil: Date.now() + 15_000,
       title: 'Attack on Titan',
       detail: 'S1E12',
       posterText: 'Ep 12',
@@ -41,7 +42,7 @@ describe('createPageToast', () => {
     const status = root.querySelector('[role="status"]');
     expect(status).not.toBeNull();
     const text = status?.textContent ?? '';
-    expect(text).toContain('Scrobbling · S1E12');
+    expect(text).toContain('Queued to send · S1E12');
     expect(text).toContain('Attack on Titan');
 
     const thumb = root.querySelector('[data-thumb]');
@@ -167,7 +168,12 @@ describe('createPageToast', () => {
   it('activates the countdown bar only while scrobbling', () => {
     const doc = setupDom();
     const toast = createPageToast(doc);
-    toast.show({ mode: 'scrobbling', title: 'X', onCancel: () => {} });
+    toast.show({
+      mode: 'scrobbling',
+      title: 'X',
+      undoUntil: Date.now() + 15_000,
+      onCancel: () => {},
+    });
     expect(rootOf(doc).root.querySelector('.countdown')?.getAttribute('data-countdown')).toBe(
       'active',
     );
@@ -182,7 +188,13 @@ describe('createPageToast', () => {
     const doc = setupDom();
     const onCancel = vi.fn();
     const toast = createPageToast(doc);
-    toast.show({ mode: 'scrobbling', title: 'Inception', detail: 'Film', onCancel });
+    toast.show({
+      mode: 'scrobbling',
+      title: 'Inception',
+      detail: 'Film',
+      undoUntil: Date.now() + 15_000,
+      onCancel,
+    });
 
     const cancel = rootOf(doc).root.querySelector('button[data-action="cancel"]');
     click(cancel, doc);
@@ -209,6 +221,25 @@ describe('createPageToast', () => {
 });
 
 describe('persisted undo state', () => {
+  it.each([
+    ['saved-local', 'Saved on this device'],
+    ['needs-review', 'Needs review in History'],
+    ['scrobbling', 'Queued to send'],
+  ] as const)('shows %s without an invented undo window', (mode, label) => {
+    const doc = setupDom();
+    const toast = createPageToast(doc);
+    const onCancel = vi.fn();
+    toast.show({ mode, title: 'Fixture', onCancel });
+    const { root } = rootOf(doc);
+    const cancel = root.querySelector<HTMLElement>('.cancel')!;
+    expect(root.querySelector('.eyebrow')?.textContent).toBe(label);
+    expect(root.querySelector('.countdown')?.getAttribute('data-countdown')).toBe('idle');
+    expect(cancel.style.display).toBe('none');
+    click(cancel, doc);
+    expect(onCancel).not.toHaveBeenCalled();
+    toast.hide();
+  });
+
   it('uses the actual deadline and hides undo when it has expired', () => {
     vi.useFakeTimers();
     try {
@@ -232,7 +263,12 @@ describe('persisted undo state', () => {
   it('does not report success when a claimed delivery refuses undo', async () => {
     const doc = setupDom();
     const toast = createPageToast(doc);
-    toast.show({ mode: 'scrobbling', title: 'Fixture', onCancel: async () => false });
+    toast.show({
+      mode: 'scrobbling',
+      title: 'Fixture',
+      undoUntil: Date.now() + 15_000,
+      onCancel: async () => false,
+    });
     click(rootOf(doc).root.querySelector('.cancel'), doc);
     await Promise.resolve();
     expect(rootOf(doc).root.querySelector('[role="status"]')?.textContent).toContain(

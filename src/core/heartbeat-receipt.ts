@@ -27,7 +27,9 @@ export function parseHeartbeatReceipt(value: unknown): HeartbeatReceipt | undefi
       event &&
       typeof event === 'object' &&
       event.id === id &&
-      (event.status === 'pending' || event.status === 'queued') &&
+      (event.status === 'pending' ||
+        event.status === 'queued' ||
+        event.status === 'needs-confirmation') &&
       validMediaState(event.state),
   );
   return events.length === receipt.events.length

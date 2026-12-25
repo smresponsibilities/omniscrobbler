@@ -100,6 +100,13 @@ shows **last recorded activity** from the worker's accepted-capture stamp, not a
 extractor read. Historical `lastRead` values are not reclassified as captures. Explicit learning,
 music and long-form pilots keep their own presentation surfaces, not generic History notices.
 
+On completion, the page identifies what the worker committed: **Saved on this device**,
+**Needs review in History** or **Queued to send**. A pending resolver is not a local-save or
+delivery receipt. Only a queued item with a persisted undo deadline displays a delivery countdown;
+a locally saved or review-required item has no sending controls. Firefox's
+`E2_JOURNEY=video-local-completion` checks this with browser-native consent, generated video and
+real History in a disposable profile; it does not connect or write to a provider.
+
 ## R1: daily-use engineering remaining
 
 | Slice | Current baseline | Next concrete implementation |

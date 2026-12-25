@@ -227,6 +227,49 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     expect(sendMessage).toHaveBeenLastCalledWith({ type: 'cancel-scrobble', id: event.id });
   });
 
+  it('waits for resolution and reports a local save without a sending deadline', async () => {
+    const h = host();
+    const event = queued(sample('A'));
+    sendMessage.mockResolvedValueOnce(
+      admission([{ ...event, status: 'pending', resolutionPending: true }]),
+    );
+    await h.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show).not.toHaveBeenCalled();
+    sendMessage.mockResolvedValueOnce(
+      admission([{ ...event, status: 'pending', resolutionPending: false }]),
+    );
+    h.document.dispatchEvent(new Event('playing'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show.mock.calls.at(-1)?.[0]).toMatchObject({ mode: 'saved-local', eventId: event.id });
+    expect(show.mock.calls.at(-1)?.[0].undoUntil).toBeUndefined();
+  });
+
+  it('shows review for the observed title, not the unconfirmed suggestion', async () => {
+    const h = host();
+    const event = queued(sample('A'));
+    sendMessage.mockResolvedValueOnce(
+      admission([
+        {
+          ...event,
+          status: 'needs-confirmation',
+          resolutionPending: false,
+          resolved: {
+            kind: 'movie',
+            title: 'Different Film',
+            ids: {},
+            confidence: 0.2,
+            source: 'search',
+          },
+        },
+      ]),
+    );
+    await h.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show.mock.calls.at(-1)?.[0]).toMatchObject({ mode: 'needs-review', title: 'A' });
+    expect(show.mock.calls.at(-1)?.[0].undoUntil).toBeUndefined();
+  });
+
   it('does not sample or show a toast without explicit tracking intent', async () => {
     const h = host();
     readSettings.mockResolvedValue({});
