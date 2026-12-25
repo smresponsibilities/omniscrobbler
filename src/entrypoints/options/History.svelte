@@ -5,7 +5,9 @@ import { requiresUnitReview } from '../../core/unit-rules';
 import NetflixImport from './NetflixImport.svelte';
 import PrimeVideoImport from './PrimeVideoImport.svelte';
 import YouTubeImport from './YouTubeImport.svelte';
-import { onMount } from 'svelte';
+import { onMount, tick } from 'svelte';
+import ManualHistoryForm from './ManualHistoryForm.svelte';
+import { isManualHistoryRecord } from '../../core/manual-history-record';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { get, onLocalChange } from '../../core/storage';
 import {
@@ -56,6 +58,20 @@ let statusFilter = $state<HistoryStatus | ''>('');
 let page = $state(0);
 let confirmingClear = $state(false);
 let actionError = $state<string | null>(null);
+let manualEdit = $state<ScrobbleEvent | 'new' | null>(null);
+let manualNotice = $state('');
+let manualTrigger = $state<HTMLButtonElement>();
+
+async function closeManual(saved: boolean) {
+  const existing = manualEdit !== 'new';
+  manualEdit = null;
+  if (saved) {
+    manualNotice = existing ? 'Manual entry updated locally.' : 'Manual entry saved locally.';
+    await refresh();
+  }
+  await tick();
+  manualTrigger?.focus();
+}
 let refreshVersion = 0;
 let disposed = false;
 
@@ -302,6 +318,27 @@ onMount(() => {
   {#if actionError}
     <p class="alert" role="alert">{actionError}</p>
   {/if}
+  {#if indexed}
+    <button
+      class="ghost"
+      bind:this={manualTrigger}
+      aria-expanded={manualEdit !== null}
+      onclick={() => {
+        manualNotice = '';
+        manualEdit = 'new';
+      }}>Add manual entry</button
+    >
+    {#if manualEdit}
+      {#key manualEdit === 'new' ? manualEdit : manualEdit.id}
+        <ManualHistoryForm
+          entry={manualEdit === 'new' ? undefined : manualEdit}
+          onDone={() => void closeManual(true)}
+          onCancel={() => void closeManual(false)}
+        />
+      {/key}
+    {/if}
+    {#if manualNotice}<p class="muted" role="status">{manualNotice}</p>{/if}
+  {/if}
   <p class="alert">
     Deleting stops queued delivery, but cannot undo a request already sent or in progress. Edits to
     delivered records change local history only.
@@ -387,6 +424,7 @@ onMount(() => {
         <option value="">All statuses</option>
         <option value="started">Started</option>
         <option value="completed">Completed locally</option>
+        <option value="manual">Manual entries</option>
         <option value="review">Needs review</option>
         <option value="queued">Queued</option>
         <option value="sent">Sent</option>
@@ -426,8 +464,12 @@ onMount(() => {
               {#if entry.state.creator}{entry.state.creator} ·{/if}
               {#if mediaLabel(entry.state)}{mediaLabel(entry.state)} ·
               {/if}
-              {connectorLabel(entry.state.connectorId, entry.state.url)} ·
-              {formatRelativeTime(entry.createdAt)}
+              {#if isManualHistoryRecord(entry) && entry.manualDate}
+                Manual entry · <time datetime={entry.manualDate}>{entry.manualDate}</time>
+              {:else}
+                {connectorLabel(entry.state.connectorId, entry.state.url)} ·
+                {formatRelativeTime(entry.createdAt)}
+              {/if}
             </span>
             {#if entry.startedOnly && !isCancelledEvent(entry)}
               <span class="muted">
@@ -512,7 +554,16 @@ onMount(() => {
               <button class="ghost" onclick={() => startMetadataEdit(entry)}>Edit title/type</button
               >
             {/if}
-            {#if hasQueuedEpisodeMapping(entry)}
+            {#if indexed && isManualHistoryRecord(entry)}
+              <button
+                class="ghost"
+                aria-label="Edit manual entry for {entry.state.rawTitle}"
+                onclick={() => {
+                  manualNotice = '';
+                  manualEdit = entry;
+                }}>Edit manual entry</button
+              >
+            {:else if hasQueuedEpisodeMapping(entry)}
               <span class="muted">Destination episode numbers are fixed while queued.</span>
             {:else if !entry.startedOnly}
               <button

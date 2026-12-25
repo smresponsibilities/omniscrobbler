@@ -1,6 +1,6 @@
 import { previewEpisodeReview } from './unit-review';
 import { requiresUnitReview } from './unit-rules';
-import { isLocalMangaOccurrence } from './media-identity';
+import { isLocalOnlyOccurrence } from './media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from './ledger/runtime';
 import { connectedBackends, registry } from '../backends';
 import { siteCandidates } from './site-policy';
@@ -64,7 +64,7 @@ export async function confirmChoice(
   if (choice.kind !== event.state.kind) throw new Error('Media type does not match this record');
   if (usesLedger()) {
     const current = await (await applicationLedger()).getEvent(event.id);
-    if (!current || isLocalMangaOccurrence(current)) return;
+    if (!current || isLocalOnlyOccurrence(current)) return;
     if (requiresUnitReview(current.lastError)) {
       const preview = await previewEpisodeReview(current.id, choice);
       if (!reviewedBasis || !preview?.ready || preview.basis !== reviewedBasis)
@@ -123,7 +123,7 @@ export async function confirmChoice(
     ).mutate(event.id, (prior) =>
       prior.event?.status === 'needs-confirmation' &&
       !requiresUnitReview(prior.event.lastError) &&
-      !isLocalMangaOccurrence(prior.event) &&
+      !isLocalOnlyOccurrence(prior.event) &&
       !prior.jobs.length
         ? {
             ...prior,
@@ -163,7 +163,7 @@ export async function discardAsNotMedia(event: ScrobbleEvent): Promise<void> {
     const deleted = await ledger.mutate(event.id, (prior) =>
       prior.event?.status === 'needs-confirmation' &&
       !prior.event.releaseReview &&
-      !isLocalMangaOccurrence(prior.event) &&
+      !isLocalOnlyOccurrence(prior.event) &&
       !prior.jobs.length
         ? {
             ...prior,
@@ -240,7 +240,7 @@ export async function mapPendingUnit(id: string, correction: PositionCorrection)
     if (
       !row ||
       row.startedOnly ||
-      isLocalMangaOccurrence(row) ||
+      isLocalOnlyOccurrence(row) ||
       row.status !== 'needs-confirmation' ||
       prior.jobs.length ||
       prior.receipts.length ||

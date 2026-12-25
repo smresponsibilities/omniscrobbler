@@ -4,7 +4,7 @@ import { accountIdentityFor } from './account-identity';
 import { blocklist, eventBlocked } from './blocklist';
 import { hasDataConsent } from './data-consent';
 import { applicationLedger, usesLedger } from './ledger/runtime';
-import { isLocalMangaOccurrence } from './media-identity';
+import { isLocalOnlyOccurrence } from './media-identity';
 import { hasUsableId } from './resolver';
 import { siteCandidates } from './site-policy';
 import { isTrackingAllowed } from './site-registration';
@@ -40,7 +40,7 @@ export async function previewEpisodeReview(
     event.status !== 'needs-confirmation' ||
     !requiresUnitReview(event.lastError) ||
     event.startedOnly ||
-    isLocalMangaOccurrence(event)
+    isLocalOnlyOccurrence(event)
   )
     return;
   const snapshot = unitReviewSnapshot(event);

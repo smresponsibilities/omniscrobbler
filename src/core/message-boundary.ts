@@ -1,3 +1,4 @@
+import { MANUAL_HISTORY_CONNECTOR } from './manual-history-record';
 import type { MediaState } from '../types';
 
 export interface SenderBoundary {
@@ -28,6 +29,7 @@ export function validMediaState(value: unknown): value is MediaState {
     typeof field === 'number' && Number.isFinite(field) && field >= min && field <= max;
   if (
     !text(state.connectorId, 128) ||
+    state.connectorId === MANUAL_HISTORY_CONNECTOR ||
     !text(state.rawTitle, 4096) ||
     typeof state.kind !== 'string' ||
     !['movie', 'show', 'anime', 'manga', 'novel'].includes(state.kind) ||

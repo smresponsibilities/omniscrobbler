@@ -112,7 +112,7 @@ real History in a disposable profile; it does not connect or write to a provider
 | Slice | Current baseline | Next concrete implementation |
 | --- | --- | --- |
 | R1-A identity | Exact pins, regex cleanup, episode-range rules and one-off edits | Per-destination episode mapping with conflict preview; work/edition/ISBN separation; preserve raw unit |
-| R1-B local journal actions | History edit/delete, block, cancel, retries | Explicit manual local record/completion, bulk preview and reversible local actions; never auto-send |
+| R1-B local journal actions | Manual add/edit/backup, History edit/delete, block, cancel, retries | Bulk preview and reversible local actions; never auto-send |
 | R1-C resume | Source URL, YouTube/Vimeo/Twitch timestamp links | Source-specific resume adapters, explicit alternate-source mapping, reading bookmarks |
 | R1-D provider lifecycle | Completion queue and receipts | Separate explicit Now Playing/remote progress contract, single completion authority, uncertain outcome handling |
 | R1-E library | Local tags, ratings, notes, favourites, dates | Stable work IDs across changing provider-ID sets, user status/wishlist, manual edges, selective export |
@@ -121,6 +121,14 @@ real History in a disposable profile; it does not connect or write to a provider
 | R1-H interoperability | Backup, Netflix, Prime Video and YouTube imports | Additional documented export formats, tracker import dry-run and rollback, CSV/JSONL |
 | R1-I interface | Filters, library, theme, digests, skip link | Native fullscreen/PiP validation, accessibility, localization, 200% zoom, all loading/error/empty states |
 | R1-J account features | Local rating/favourite | Explicit provider-specific rating/favourite operations with independent receipts and no silent upload |
+
+History's **Add manual entry** records a completed item without a site URL, account or provider
+match. Its calendar date is preserved in local backups, and repeating one submission or restoring
+the same backup does not create a second occurrence. A separately entered rewatch or reread stays
+separate. Manual rows can be edited or deleted from History. They never enter delivery, backfill
+or encrypted History sync. Explicit local backups and exports can include them. The installed
+Firefox `E2_JOURNEY=manual-history` verifies keyboard add and edit, a leap day, a fractional
+chapter, reload persistence, and no host permission, sessions or delivery writes.
 
 Global episode rules adjust the local unit before destination resolution. A destination-only
 rule instead pins one exact provider series ID and freezes that destination's number at queue

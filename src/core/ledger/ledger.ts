@@ -1,9 +1,10 @@
+import { isManualHistoryRecord, portableManualHistoryRecord } from '../manual-history-record';
 import { requiresUnitReview, unitReviewSnapshot } from '../episode-review-identity';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 import { matchesHistory, type HistoryFilters } from '../history-filters';
 import {
   canonicalMangaChapterKey,
-  isLocalMangaOccurrence,
+  isLocalOnlyOccurrence,
   mangaChapterNumberKey,
   sourceMediaKey,
 } from '../media-identity';
@@ -86,7 +87,7 @@ function validEvent(row: ScrobbleEvent): boolean {
 
 /** Completed, non-reread MangaDex occurrences eligible as canonical witnesses. */
 function mangaCanonicalMarkers(event: ScrobbleEvent): Array<{ key: string; eventId: string }> {
-  if (event.startedOnly || isLocalMangaOccurrence(event) || event.releaseReview || cancelled(event))
+  if (event.startedOnly || isLocalOnlyOccurrence(event) || event.releaseReview || cancelled(event))
     return [];
   const broad = mangaChapterNumberKey(event.state);
   if (!broad) return [];
@@ -134,6 +135,12 @@ export function prepareMigration(input: LegacyLedgerSnapshot) {
   for (const raw of [...(input.history ?? []), ...(input.queue ?? [])]) {
     if (!validEvent(raw))
       throw new Error('Invalid legacy ledger event; preserve original snapshot');
+    if (isManualHistoryRecord(raw)) {
+      const manual = portableManualHistoryRecord(raw);
+      if (!manual) throw new Error('Invalid manual History record; preserve original snapshot');
+      events.set(manual.id, manual);
+      continue;
+    }
     const event = structuredClone(raw);
     const prior = events.get(event.id);
     if (!prior || !cancelled(prior)) events.set(event.id, { ...prior, ...event });
@@ -154,8 +161,9 @@ export function prepareMigration(input: LegacyLedgerSnapshot) {
       });
     }
   }
-  for (const row of input.queue ?? []) queued.set(row.id, row);
+  for (const row of input.queue ?? []) if (!isManualHistoryRecord(row)) queued.set(row.id, row);
   for (const receipt of input.receipts ?? []) {
+    if (isManualHistoryRecord(events.get(receipt.eventId))) continue;
     if (
       !events.has(receipt.eventId) ||
       !validBackend(receipt.backendId) ||
@@ -324,6 +332,26 @@ export class Ledger {
                         }
                         if (next.event && (!validEvent(next.event) || next.event.id !== id))
                           throw new Error('Invalid occurrence transition');
+                        if (isManualHistoryRecord(event) || isManualHistoryRecord(next.event)) {
+                          if (
+                            next.jobs.length ||
+                            next.receipts.length ||
+                            next.archiveReceipts?.length ||
+                            next.sessions.length ||
+                            (next.event &&
+                              (!portableManualHistoryRecord(next.event) ||
+                                next.event.status !== 'pending' ||
+                                next.event.state.url !== '' ||
+                                next.event.startedOnly ||
+                                next.event.resolutionPending ||
+                                next.event.resolved ||
+                                next.event.undoUntil !== undefined ||
+                                next.event.nextAttemptAt !== undefined ||
+                                next.event.destinationIds?.length ||
+                                Object.keys(next.event.delivered).length))
+                          )
+                            throw new Error('Manual History is local only');
+                        }
                         if (
                           [...next.jobs, ...next.receipts].some(
                             (row) => row.eventId !== id || !validBackend(row.backendId),
@@ -414,6 +442,7 @@ export class Ledger {
       };
     } = {},
   ): Promise<boolean> {
+    if (isManualHistoryRecord(event)) return Promise.resolve(false);
     if (
       !validEvent(event) ||
       !Number.isSafeInteger(now) ||
@@ -430,7 +459,7 @@ export class Ledger {
       if (
         !prior.event ||
         prior.event.startedOnly ||
-        isLocalMangaOccurrence(prior.event) ||
+        isLocalOnlyOccurrence(prior.event) ||
         cancelled(prior.event) ||
         prior.event.status === 'sent' ||
         prior.jobs.length ||
@@ -506,6 +535,7 @@ export class Ledger {
       const job = prior.jobs.find((row) => row.backendId === backendId);
       if (
         !prior.event ||
+        isManualHistoryRecord(prior.event) ||
         cancelled(prior.event) ||
         prior.event.status !== 'queued' ||
         !job ||
@@ -877,6 +907,7 @@ export class Ledger {
               } = row;
               const stored: ScrobbleEvent = {
                 ...portable,
+                ...(isManualHistoryRecord(row) ? { resolutionPending: false } : {}),
                 status:
                   row.status === 'queued' || row.status === 'needs-confirmation'
                     ? 'pending'

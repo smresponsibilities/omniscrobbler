@@ -71,6 +71,8 @@ export interface ScrobbleEvent {
   corrected?: boolean;
   /** True only for a captured occurrence awaiting the resolver, not historical local-only rows. */
   resolutionPending?: boolean;
+  /** Civil date typed into the local-only manual History form, not an observed timestamp. */
+  manualDate?: string;
   /** Explicit local reread, never automatically resolved or delivered. */
   localReread?: boolean;
   /** Completed alternate release of a known canonical chapter, kept locally. */

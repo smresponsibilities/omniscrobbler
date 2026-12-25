@@ -1,7 +1,8 @@
+import { isManualHistoryRecord } from './manual-history-record';
 import type { MediaKind, ScrobbleEvent } from '../types';
 
 export type HistoryStatus =
-  'started' | 'completed' | 'review' | 'queued' | 'sent' | 'failed' | 'void';
+  'started' | 'completed' | 'manual' | 'review' | 'queued' | 'sent' | 'failed' | 'void';
 
 export interface HistoryFilters {
   query?: string;
@@ -43,6 +44,8 @@ export function matchesHistory(row: ScrobbleEvent, filters: HistoryFilters): boo
       return !cancelled && row.startedOnly === true;
     case 'completed':
       return !cancelled && !row.startedOnly;
+    case 'manual':
+      return isManualHistoryRecord(row);
     case 'review':
       return !cancelled && row.status === 'needs-confirmation';
     case 'queued':

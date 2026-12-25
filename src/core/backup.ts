@@ -1,3 +1,4 @@
+import { isManualHistoryRecord, portableManualHistoryRecord } from './manual-history-record';
 import { applicationLedger, historySnapshot, usesLedger } from './ledger/runtime';
 import { capHistory } from './history';
 import { validatedDestinationUnits } from './unit-rules';
@@ -175,6 +176,7 @@ function portableResolution(value: unknown): ResolvedMedia | undefined {
 }
 
 export function portableEvent(value: unknown): ScrobbleEvent | undefined {
+  if (isManualHistoryRecord(value)) return portableManualHistoryRecord(value);
   if (!isRecord(value) || !textField(value.id, 256) || !timestamp(value.createdAt)) {
     return undefined;
   }
@@ -257,7 +259,7 @@ function mergePortable(store: Record<string, unknown>) {
         continue;
       }
       const prior = records.get(event.id);
-      if (prior) {
+      if (prior && !isManualHistoryRecord(event)) {
         for (const [backend, result] of Object.entries(prior.delivered)) {
           if (
             result === 'ok' ||

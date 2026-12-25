@@ -1,3 +1,4 @@
+import { isManualHistoryRecord } from './manual-history-record';
 import { sourceMediaKey } from './media-identity';
 import { inspectEpisodeDelivery } from './unit-rules';
 import { applicationLedger, usesLedger } from './ledger/runtime';
@@ -162,6 +163,7 @@ export async function correctHistoryEntry(
       const entry = prior.event;
       if (
         !entry ||
+        isManualHistoryRecord(entry) ||
         entry.startedOnly ||
         isCancelledEvent(entry) ||
         entry.status === 'needs-confirmation' ||
@@ -234,7 +236,13 @@ export async function correctHistoryEntry(
   await withQueueState(async () => {
     const history = (await get('history')) ?? [];
     const entry = history.find((e) => e.id === id);
-    if (!entry || isCancelledEvent(entry) || entry.status === 'needs-confirmation') return;
+    if (
+      !entry ||
+      isManualHistoryRecord(entry) ||
+      isCancelledEvent(entry) ||
+      entry.status === 'needs-confirmation'
+    )
+      return;
     const active = ((await get('queue')) ?? []).find((e) => e.id === id);
     if (
       (active &&
@@ -300,6 +308,7 @@ export async function correctHistoryEntry(
 export function canEditLocalMetadata(entry: ScrobbleEvent): boolean {
   return (
     entry.status === 'pending' &&
+    !isManualHistoryRecord(entry) &&
     !entry.startedOnly &&
     entry.resolutionPending !== true &&
     !entry.destinationIds?.length &&

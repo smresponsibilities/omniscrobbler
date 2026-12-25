@@ -657,6 +657,86 @@ with webdriver.Firefox(
                     task.join(timeout=10)
         raise SystemExit(0)
 
+    if os.environ.get("E2_JOURNEY") == "manual-history":
+        navigate("/options.html#history")
+        wait.until(lambda d: state("ready"))
+        title = "Fixture manual <local> item"
+        updated = "Fixture revised <local> item"
+        def local_state():
+            return driver.execute_async_script("""
+              const done=arguments[arguments.length-1];
+              const open=indexedDB.open('omniscrobbler-ledger');
+              open.onerror=()=>done({error:'history database unavailable'});
+              open.onsuccess=()=>{
+                const db=open.result, tx=db.transaction(['events','queue','receipts','sessions']);
+                const events=tx.objectStore('events').getAll(), jobs=tx.objectStore('queue').count(),
+                  receipts=tx.objectStore('receipts').count(), sessions=tx.objectStore('sessions').count();
+                tx.onabort=()=>{db.close();done({error:'history inspection aborted'});};
+                tx.oncomplete=()=>{db.close();done({
+                  rows:events.result.map(row=>({
+                    id:row.id,title:row.state.rawTitle,kind:row.state.kind,url:row.state.url,
+                    date:row.manualDate,chapter:row.state.chapter,episode:row.state.episode,
+                    status:row.status,hasTargets:!!row.destinationIds?.length,
+                  })),jobs:jobs.result,receipts:receipts.result,sessions:sessions.result,
+                });};
+              };
+            """)
+        def permissions():
+            return driver.execute_async_script("""
+              const done=arguments[arguments.length-1];
+              browser.permissions.getAll().then(x=>done(x.origins.sort()));
+            """)
+        initial_permissions = permissions()
+        def label(name):
+            return wait.until(lambda d: d.find_element(By.CSS_SELECTOR, f'[aria-label="{name}"]'))
+        def save():
+            wait.until(lambda d: d.find_element(
+                By.XPATH, "//button[normalize-space()='Save manual entry']")).send_keys(Keys.ENTER)
+            wait.until(lambda d: any(e.text.startswith("Manual entry ") for e in d.find_elements(By.CSS_SELECTOR, '[role="status"]')))
+        wait.until(lambda d: d.find_element(
+            By.XPATH, "//button[normalize-space()='Add manual entry']")).send_keys(Keys.ENTER)
+        wait.until(lambda d: d.switch_to.active_element.get_attribute("aria-label") == "Manual title")
+        label("Manual title").send_keys(title)
+        Select(label("Manual media type")).select_by_value("manga")
+        driver.execute_script("""
+          const field=arguments[0];
+          field.value='2024-02-29';
+          field.dispatchEvent(new Event('input', {bubbles:true}));
+          field.dispatchEvent(new Event('change', {bubbles:true}));
+        """, label("Manual completion date"))
+        label("Manual chapter").send_keys("6.5")
+        save()
+        first = local_state()
+        assert first["jobs"] == first["receipts"] == first["sessions"] == 0, first
+        assert len(first["rows"]) == 1, first
+        row = first["rows"][0]
+        assert row["title"] == title and row["url"] == "" and row["chapter"] == 6.5, row
+        assert row["kind"] == "manga" and row["date"] == "2024-02-29", row
+        assert row["status"] == "pending" and not row["hasTargets"], row
+        assert driver.find_element(By.CSS_SELECTOR, "time[datetime='2024-02-29']").text == "2024-02-29"
+        assert not driver.find_elements(By.CSS_SELECTOR, "li .main local")
+        driver.refresh()
+        Select(label("Status")).select_by_value("manual")
+        label("Edit manual entry for " + title).send_keys(Keys.ENTER)
+        field = label("Manual title")
+        field.clear()
+        field.send_keys(updated)
+        Select(label("Manual media type")).select_by_value("show")
+        label("Manual season").send_keys("0")
+        label("Manual episode").send_keys("7")
+        save()
+        driver.refresh()
+        wait.until(lambda d: updated in d.find_element(By.TAG_NAME, "body").text)
+        final = local_state()
+        assert len(final["rows"]) == 1 and final["rows"][0]["id"] == row["id"], final
+        assert final["rows"][0]["title"] == updated and final["rows"][0]["episode"] == 7, final
+        assert final["rows"][0]["date"] == "2024-02-29" and final["rows"][0].get("chapter") is None, final
+        assert final["jobs"] == final["receipts"] == final["sessions"] == 0 and permissions() == initial_permissions
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} manual-history: "
+              "keyboard add/edit, leap-day and optional fractional chapter, same occurrence after edit/reload, "
+              "rendered title escaped, zero URL/session/job/receipt/permission changes")
+        raise SystemExit(0)
+
     if os.environ.get("E2_JOURNEY") == "queued-history-edit":
         navigate("/options.html#history")
         wait.until(lambda d: state("ready"))

@@ -1,3 +1,4 @@
+import { isManualHistoryRecord } from './manual-history-record';
 import type { MediaState, ScrobbleEvent, TrackerSession } from '../types';
 
 type SourceMedia = Pick<MediaState | TrackerSession, 'connectorId' | 'url' | 'kind'>;
@@ -129,4 +130,9 @@ export function isLocalMangaOccurrence(event: ScrobbleEvent): boolean {
     event.releaseReview === 'unreviewed' ||
     event.releaseReview === 'kept-local'
   );
+}
+
+/** A manually entered or restricted reader occurrence has no provider delivery intent. */
+export function isLocalOnlyOccurrence(event: ScrobbleEvent): boolean {
+  return isManualHistoryRecord(event) || isLocalMangaOccurrence(event);
 }

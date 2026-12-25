@@ -1,4 +1,4 @@
-import { isLocalMangaOccurrence } from './media-identity';
+import { isLocalOnlyOccurrence } from './media-identity';
 import { applicationLedger, queueProjection, usesLedger } from './ledger/runtime';
 import type { Ledger, LedgerJob } from './ledger/ledger';
 import { BeforeMediaMutationError, ConsentRequiredError, hasDataConsent } from './data-consent';
@@ -141,7 +141,7 @@ export async function enqueue(
     ) => Promise<boolean>;
   },
 ): Promise<ScrobbleEvent | undefined> {
-  if (event.startedOnly || isLocalMangaOccurrence(event)) return undefined;
+  if (event.startedOnly || isLocalOnlyOccurrence(event)) return undefined;
   const windowMs = delayMs ?? (await getUndoWindowMs());
   const undoUntil =
     event.undoUntil ?? event.nextAttemptAt ?? (windowMs > 0 ? Date.now() + windowMs : undefined);
@@ -152,7 +152,7 @@ export async function enqueue(
     if (!event.destinationIds?.length) return undefined;
     const existing = await ledger.getEvent(event.id);
     if (
-      (existing && isLocalMangaOccurrence(existing)) ||
+      (existing && isLocalOnlyOccurrence(existing)) ||
       (requireHistory && !existing) ||
       (requireConfirmation && existing?.status !== 'needs-confirmation') ||
       (requirePending && (existing?.status !== 'pending' || !existing.resolutionPending))
@@ -178,7 +178,7 @@ export async function enqueue(
         if (
           !row ||
           !existing ||
-          isLocalMangaOccurrence(row) ||
+          isLocalOnlyOccurrence(row) ||
           row.startedOnly ||
           isCancelledEvent(row) ||
           row.status !== existing.status ||
@@ -244,7 +244,7 @@ export async function enqueue(
   await withQueueState(async () => {
     const history = ((await get('history')) ?? []).find((entry) => entry.id === event.id);
     if (
-      (history && isLocalMangaOccurrence(history)) ||
+      (history && isLocalOnlyOccurrence(history)) ||
       (requireHistory && !history) ||
       (history && isCancelledEvent(history))
     )
@@ -597,6 +597,7 @@ export async function universalPreflight(
   try {
     if (
       !sdkAdapter(adapter) ||
+      isLocalOnlyOccurrence(event) ||
       !adapter.supports.includes(event.state.kind) ||
       (adapter.capabilities.needsResolution &&
         (!event.resolved || event.resolved.kind !== event.state.kind)) ||
@@ -683,6 +684,7 @@ async function drainLedger(
       }
       if (
         !row ||
+        isLocalOnlyOccurrence(row) ||
         !backend.supports.includes(row.state.kind) ||
         eventBlocked(row, await blocklist())
       )
@@ -877,7 +879,10 @@ async function drainOwned(
       const original = ((await get('queue')) ?? []).find((e) => e.id === id);
       if (!original) return;
       const history = ((await get('history')) ?? []).find((e) => e.id === id);
-      if (history && isCancelledEvent(history)) {
+      if (
+        isLocalOnlyOccurrence(original) ||
+        (history && (isLocalOnlyOccurrence(history) || isCancelledEvent(history)))
+      ) {
         await update('queue', (current) => (current ?? []).filter((e) => e.id !== id));
         return;
       }
@@ -1093,7 +1098,7 @@ export async function retryEvent(
       if (
         !row ||
         row.startedOnly ||
-        isLocalMangaOccurrence(row) ||
+        isLocalOnlyOccurrence(row) ||
         isCancelledEvent(row) ||
         row.status === 'needs-confirmation' ||
         prior.jobs.length ||
@@ -1147,7 +1152,7 @@ export async function retryEvent(
     const target = queue.find((e) => e.id === id) ?? history;
     if (
       !target ||
-      isLocalMangaOccurrence(target) ||
+      isLocalOnlyOccurrence(target) ||
       target.status === 'needs-confirmation' ||
       isCancelledEvent(target)
     )
