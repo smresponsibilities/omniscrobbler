@@ -21,6 +21,7 @@ ADDON = "omniscrobbler@shivammahajan.com"
 APP = Path(sys.argv[1] if len(sys.argv) > 1 else ".output/firefox-mv3").resolve()
 DRIVER = os.environ.get("GECKODRIVER") or shutil.which("geckodriver")
 OLD_ORDER_ONLY = os.environ.get("EXPECT_OLD_MULTIPART_ORDER_FAILURE") == "1"
+REPEATED_DOWNLOAD = os.environ.get("CHECK_REPEATED_BACKUP_DOWNLOAD") == "1"
 SECTION = "//section[h2[normalize-space()='Backup']]"
 AT = 1740787200000
 assert DRIVER and sys.platform.startswith("linux")
@@ -88,7 +89,7 @@ def navigate(browser, route):
     WebDriverWait(browser, 15).until(lambda d: d.current_url == target)
 
 
-def browser_open(profile):
+def browser_open(profile, downloads=None):
     opts = Options()
     opts.add_argument("-headless")
     opts.add_argument("-profile")
@@ -98,6 +99,11 @@ def browser_open(profile):
     opts.set_preference("extensions.webextensions.uuids", json.dumps({
         ADDON: "6927a690-456a-46bc-8f2b-8667787c4daa",
     }))
+    if downloads:
+        opts.set_preference("browser.download.dir", str(downloads))
+        opts.set_preference("browser.download.folderList", 2)
+        opts.set_preference("browser.download.useDownloadDir", True)
+        opts.set_preference("browser.helperApps.neverAsk.saveToDisk", "application/json")
     opts.set_preference("network.proxy.type", 1)
     for scheme in ("http", "ssl"):
         opts.set_preference(f"network.proxy.{scheme}", "127.0.0.1")
@@ -134,6 +140,12 @@ def ledger(browser, mode="inspect"):
               t.objectStore('queue').add(queue);
               t.objectStore('receipts').add({eventId:'fixture-archive-0000',backendId:'trakt',accountId:queue.accountId,
                 outcome:'ok',outcomeAt:at,attempts:1});
+              t.oncomplete=ok;t.onabort=()=>bad(t.error);
+            });
+          } else if(m==='bulk-source') {
+            await new Promise((ok,bad)=>{
+              const t=db.transaction('events','readwrite',{durability:'strict'}), events=t.objectStore('events');
+              for(let i=0;i<1001;i++) events.add(record('source-'+i, 'Fixture export '+i));
               t.oncomplete=ok;t.onabort=()=>bad(t.error);
             });
           } else if(m==='concurrent') {
@@ -233,6 +245,70 @@ def kill_disposable(browser, profile):
             return
         time.sleep(0.05)
     raise RuntimeError("Disposable Firefox did not stop")
+
+
+if REPEATED_DOWNLOAD:
+    with tempfile.TemporaryDirectory(prefix="omni-repeated-downloads-") as temp:
+        root = Path(temp).resolve()
+        downloads, source, target = [root / item for item in ("downloads", "source", "target")]
+        for item in (downloads, source, target):
+            item.mkdir()
+        browser = browser_open(source, downloads)
+        try:
+            version = browser.capabilities["browserVersion"]
+            ledger(browser, "seed")
+            baseline = ledger(browser, "bulk-source")
+            assert len(baseline["ids"]) == 1003
+            navigate(browser, "#preferences")
+            bundles = []
+            for _ in range(2):
+                initial_files = set(downloads.iterdir())
+                click(browser, "Export restorable backup")
+                button = WebDriverWait(browser, 20).until(lambda d: next((b for b in d.find_elements(
+                    By.XPATH, SECTION + "//button[normalize-space()='Download manifest']") if b.is_enabled()), False))
+                manifest = downloads / button.get_attribute("title")
+                assert manifest.name.endswith("-manifest.json") and manifest not in initial_files
+                stem = manifest.name.removesuffix("-manifest.json")
+                button.send_keys(Keys.ENTER)
+                WebDriverWait(browser, 20).until(lambda d: manifest.is_file() and not list(downloads.glob("*.part")))
+                verified = json.loads(manifest.read_text())
+                assert verified["occurrenceCount"] == 1003 and len(verified["parts"]) == 2
+                saved_parts = []
+                for part in verified["parts"]:
+                    assert part["filename"] == f'{stem}-part-{part["index"]}.json'
+                    path = downloads / part["filename"]
+                    assert path not in initial_files
+                    click(browser, part["filename"])
+                    WebDriverWait(browser, 20).until(lambda d: path.is_file() and not list(downloads.glob("*.part")))
+                    content = path.read_bytes()
+                    assert len(content) == part["bytes"] and hashlib.sha256(content).hexdigest() == part["sha256"]
+                    saved_parts.append(path)
+                assert set(downloads.iterdir()) - initial_files == {manifest, *saved_parts}
+                bundles.append((manifest, saved_parts))
+            assert bundles[0][0] != bundles[1][0]
+            preserved = ledger(browser)
+            assert preserved["ids"] == baseline["ids"]
+            preserve(preserved, baseline)
+        finally:
+            close(browser)
+        browser = browser_open(target)
+        try:
+            assert not ledger(browser)["ids"]
+            navigate(browser, "#preferences")
+            select_archive(browser, *bundles[1])
+            click(browser, "Verify backup and preview")
+            contains(browser, "1003 new entries; 0 already present")
+            assert not ledger(browser)["ids"]
+            click(browser, "Restore verified backup")
+            contains(browser, "Restored 1003 entries; 0 already present. No delivery was queued.")
+            merged = ledger(browser)
+            assert merged["ids"] == baseline["ids"]
+            assert not merged["q"] and not merged["r"] and not merged["s"] and not merged.get("account")
+            print(f"PASS Firefox {version}: two native multipart downloads in the same directory, different complete "
+                  "manifest stems with byte-verified parts, second bundle restored without filename edits or delivery replay")
+        finally:
+            close(browser)
+    raise SystemExit(0)
 
 
 with tempfile.TemporaryDirectory(prefix="omni-multipart-rehearsal-") as temp:

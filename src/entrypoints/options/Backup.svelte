@@ -5,6 +5,7 @@ import { SCRATCH_TTL } from '../../core/hardening/scratch';
 import type { ArchiveManifest, RestorePreview } from '../../core/hardening/hardening-contract';
 import { applicationLedgerDatabase } from '../../core/ledger/runtime';
 import { exportHistory } from '../../core/export/streaming';
+import { backupFilenameStem } from '../../core/export/backup-filename';
 import { exportBackupParts } from '../../core/export/backup-parts';
 import { LocalExportStage, type StagedPart } from '../../core/export/local-stage';
 import type { StreamFormat } from '../../core/export/streaming-contract';
@@ -13,6 +14,7 @@ let status = $state('');
 let error = $state('');
 let busy = $state(false);
 let parts = $state<readonly StagedPart[]>([]);
+let manifestFilename = $state('');
 let stage: LocalExportStage | undefined;
 let controller = $state.raw<AbortController>();
 let disposed = false;
@@ -48,6 +50,7 @@ async function releaseStage() {
   const previous = stage;
   stage = undefined;
   parts = [];
+  manifestFilename = '';
   await previous?.abort();
 }
 
@@ -65,9 +68,10 @@ async function startExport(format: StreamFormat | 'backup') {
     await discardMultipart();
     const database = await applicationLedgerDatabase();
     next.signal.throwIfAborted();
-    const date = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const date = now.toISOString().slice(0, 10);
     const archive = format === 'backup';
-    const filename = archive ? 'omniscrobbler-backup-' + date : 'scrobbles-' + date + '.' + format;
+    const filename = archive ? backupFilenameStem(now) : 'scrobbles-' + date + '.' + format;
     const mime = format === 'csv' ? 'text/csv' : 'application/json';
     current = new LocalExportStage(filename, mime, next.signal, archive);
     stage = current;
@@ -80,6 +84,7 @@ async function startExport(format: StreamFormat | 'backup') {
       return;
     }
     parts = current.list();
+    manifestFilename = current.manifestFilename();
     status = `Exported ${manifest.occurrenceCount} entries. Skipped malformed records: ${manifest.skippedMalformed}. Schema: ${manifest.schemaVersion}.`;
     if (parts.length === 1) {
       const part = parts[0];
@@ -100,6 +105,7 @@ async function startExport(format: StreamFormat | 'backup') {
     if (stage === current) {
       stage = undefined;
       parts = [];
+      manifestFilename = '';
     }
     if (!disposed) {
       if (next.signal.aborted) status = 'Export cancelled. No completed export was published.';
@@ -127,7 +133,7 @@ async function downloadPart(part: StagedPart) {
 }
 
 function downloadManifest() {
-  if (stage) download(stage.manifestFile(), 'omniscrobbler-export-manifest.json');
+  if (stage) download(stage.manifestFile(), stage.manifestFilename());
 }
 
 function download(blob: Blob, filename: string): void {
@@ -390,7 +396,9 @@ async function clearDebugLogs() {
   {/if}
   {#if parts.length && !busy}
     <div class="actions">
-      <button class="ghost" onclick={downloadManifest}>Download manifest</button>
+      <button class="ghost" title={manifestFilename} onclick={downloadManifest}
+        >Download manifest</button
+      >
       {#each parts as part (part.index)}
         <button class="ghost" onclick={() => downloadPart(part)}>{part.filename}</button>
       {/each}

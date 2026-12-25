@@ -1564,10 +1564,11 @@ async function main() {
         return file;
       };
       await exportPage.getByRole('button', { name: 'Export restorable backup' }).click();
-      const manifestPath = await save(
-        exportPage.getByRole('button', { name: 'Download manifest' }),
-        'omniscrobbler-export-manifest.json',
-      );
+      const manifestButton = exportPage.getByRole('button', { name: 'Download manifest' });
+      await manifestButton.waitFor();
+      const manifestName = await manifestButton.getAttribute('title');
+      assert.match(manifestName, /^omniscrobbler-backup-.*-manifest\.json$/);
+      const manifestPath = await save(manifestButton, manifestName);
       const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
       assert.equal(manifest.format, 'portable-backup-v2-chain');
       assert(manifest.parts.length > 1);

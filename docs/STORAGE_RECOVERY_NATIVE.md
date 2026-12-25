@@ -116,3 +116,8 @@ successful merge, and unchanged fixture account, queue, receipts and session sta
 
 This is a native process-interruption and offline restore test, not a real provider/account, actual
 storage exhaustion, hardware failure, or proof of a kill during the final committed transaction.
+
+Each new export names its manifest and numbered parts with one unique dated bundle stem. Repeat
+exports into the same download directory no longer make Firefox add collision suffixes to numbered
+files that must match the manifest. The archive format and restore checks are unchanged. Existing
+archives remain supported under the exact filenames in their manifests.

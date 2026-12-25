@@ -1,5 +1,6 @@
 import type { ScrobbleEvent } from '../../types';
 import { portableEvent } from '../backup';
+import { backupFilenameStem } from '../export/backup-filename';
 import { exportBackupParts } from '../export/backup-parts';
 import { LocalExportStage } from '../export/local-stage';
 import { safeText } from '../export/reader';
@@ -105,7 +106,7 @@ function portableRows(raw: unknown, count: number, prefix: string): PreparedRow[
 export function createArchiveOperations(database: LedgerDatabase, registry: ScratchRegistry) {
   async function exportArchive(signal: AbortSignal): Promise<StagedArchive> {
     const stage = new LocalExportStage(
-      'omniscrobbler-backup',
+      backupFilenameStem(),
       'application/json',
       signal,
       true,

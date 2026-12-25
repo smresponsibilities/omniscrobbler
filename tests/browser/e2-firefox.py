@@ -518,8 +518,10 @@ try:
     try:
         driver.find_element(By.XPATH, "//button[normalize-space()='Export restorable backup']").click()
         def save_part(name):
-            driver.find_element(By.XPATH, "//button[normalize-space()='" + name + "']").click()
-            filename = "omniscrobbler-export-manifest.json" if name == "Download manifest" else name
+            button = driver.find_element(By.XPATH, "//button[normalize-space()='" + name + "']")
+            filename = button.get_attribute("title") if name == "Download manifest" else name
+            assert filename.endswith(".json")
+            button.click()
             path = Path(download_dir.name) / filename
             WebDriverWait(driver, 180).until(lambda d: path.exists() and not list(Path(download_dir.name).glob("*.part")))
             return path
