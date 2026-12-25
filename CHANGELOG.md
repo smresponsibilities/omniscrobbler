@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed & Consolidated (#76–#79)
+
+- **History filters, recovery, and installed capture E2E.** Added debounced History search filters with author/byline matching (`src/core/debounce.ts`, `src/core/history-filters.ts`), cleared stale History load alerts after recovery (`#79`), restored existing tracking when retrying site access (`#76`), selected only the exact staged store archive per store (`#77`), and added installed Chromium/Firefox capture-to-History verification (`#78`).
+
 ### Added
 
 - **Manual podcast feed refresh.** Each stored podcast feed now has a manual refresh action.
