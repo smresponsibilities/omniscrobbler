@@ -226,3 +226,24 @@ The five remaining R1 gaps now have local slices: explicit alternate-source resu
 ## DEV-02 local checkpoint (2026-12-25)
 
 Branch `freebuff/3a2891db6aaaafecbb9ff093` now has three local DEV-02 slices: paged reader counters for book and generic readers (`b1c6b59`), the explicit reread near-start gate (`ee8a389`) and historical canonical MangaDex marker backfill at `7e4070e`. The backfill indexes existing completed MangaDex history once per ledger boot and in portable imports, keeps existing markers, and does not change completion rules for readers without a page counter. Local checks at `7e4070e`: lint, type check, both builds, UI control gate and the full suite (182 files, 2,717 tests) passed. Remaining DEV-02 scope: alternate-release review in the installed popup, live reader DOM acceptance and combined certification. Exact-head CI was not checked.
+
+## DEV-03: recover a conflicting episode mapping
+
+A destination rule with the wrong provider identity or an overlapping match now
+moves its exact occurrence from Processing into Needs confirmation. It retains the
+captured episode and the proposed title but creates no delivery job. It is not
+retried automatically while the rule is in review. A stale conflict result cannot
+overwrite newer episode information or a queued/delivered occurrence.
+
+The popup opens and focuses the episode rules panel directly. Edit the provider
+rule, or explicitly map the episode for this occurrence without changing its
+original evidence. Confirming again freezes the resulting destination units on
+queueing; fixing the rule or correcting the episode alone never sends anything.
+Existing jobs, receipts and prior history are untouched.
+
+The local installed-popup fixture uses synthetic occurrence records, real browser
+storage and keyboard actions, not a connected provider. Use
+`E2_JOURNEY=episode-conflict` with the existing Chromium test, or the Firefox
+journey in `tests/browser/manga-release-firefox.py`. For Firefox builds that require
+it, pass `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` only to that disposable WebDriver
+process; the harness supplies the installed geckodriver directly.

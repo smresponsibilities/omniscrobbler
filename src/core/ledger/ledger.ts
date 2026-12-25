@@ -442,6 +442,7 @@ export class Ledger {
         resolved: event.resolved,
         status: 'queued',
         resolutionPending: false,
+        lastError: prior.event.status === 'needs-confirmation' ? undefined : prior.event.lastError,
         destinationIds: [...new Set(event.destinationIds)],
         ...(event.destinationUnits ? { destinationUnits: event.destinationUnits } : {}),
         undoUntil: event.undoUntil,

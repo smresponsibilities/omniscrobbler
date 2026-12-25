@@ -90,7 +90,14 @@ export async function confirmChoice(
       !prior.jobs.length
         ? {
             ...prior,
-            event: { ...prior.event, resolved: alias, status: 'pending', resolutionPending: false },
+            event: {
+              ...prior.event,
+              resolved: alias,
+              status: 'pending',
+              resolutionPending: false,
+              lastError: undefined,
+              destinationIds: undefined,
+            },
           }
         : null,
     );
@@ -101,7 +108,8 @@ export async function confirmChoice(
     }
     return;
   }
-  if ((await enqueue(requeued, undefined, true, true)) && remember) {
+  const result = await enqueue(requeued, undefined, true, true);
+  if (result?.status === 'queued' && remember) {
     await set(decisionKey('alias', event.state), alias);
     await rememberPin(event, alias);
     await invalidateResolution(event.state);

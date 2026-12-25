@@ -1,5 +1,9 @@
 module.exports = async function releaseState({ mode }) {
-  const ids = ['review-release-original', 'review-release-local', 'review-release-separate'];
+  const isUnitCase = typeof mode === 'string' && mode.startsWith('unit-');
+  if (isUnitCase) mode = mode.slice(5);
+  const ids = isUnitCase
+    ? ['unit-review-pending']
+    : ['review-release-original', 'review-release-local', 'review-release-separate'];
   if (
     mode === 'ready' &&
     !(await indexedDB.databases()).some(({ name }) => name === 'omniscrobbler-ledger')
@@ -24,7 +28,36 @@ module.exports = async function releaseState({ mode }) {
       }
       const events = tx.objectStore('events');
       const now = Date.now();
-      if (mode === 'seed')
+      if (mode === 'seed' && isUnitCase) {
+        events.add({
+          id: ids[0],
+          createdAt: now,
+          attempts: 0,
+          delivered: {},
+          resolutionPending: false,
+          status: 'needs-confirmation',
+          lastError: 'destination-unit-conflict',
+          destinationIds: ['simkl'],
+          resolved: {
+            kind: 'show',
+            title: 'Fixture resolved series',
+            ids: { simkl: 123 },
+            confidence: 1,
+            source: 'user',
+          },
+          state: {
+            connectorId: 'generic-video',
+            kind: 'show',
+            url: 'https://example.invalid/series',
+            rawTitle: 'Fixture absolute episode',
+            season: 1,
+            episode: 42,
+            progress: 1,
+            paused: false,
+            capturedAt: now,
+          },
+        });
+      } else if (mode === 'seed')
         ids.forEach((id, i) =>
           events.add({
             id,

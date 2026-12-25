@@ -71,6 +71,50 @@ with webdriver.Firefox(
         path = "//article[p[normalize-space()='" + name + "']]"
         return driver.find_elements(By.XPATH, path + "//button[normalize-space()='" + label + "']")
 
+    if os.environ.get("E2_JOURNEY") == "episode-conflict":
+        navigate("/options.html#history")
+        wait.until(lambda d: state("ready"))
+        original = state("unit-seed")["rows"][0]
+        try:
+            navigate("/popup.html")
+            wait.until(lambda d: "Episode numbering needs review. Nothing was queued." in
+                       d.find_element(By.TAG_NAME, "body").text)
+            popup = driver.current_window_handle
+            before = set(driver.window_handles)
+            wait.until(lambda d: d.find_element(
+                By.XPATH, "//button[normalize-space()='Open episode rules']")).send_keys(Keys.ENTER)
+            settings = wait.until(lambda d: next(iter(set(d.window_handles) - before), False))
+            driver.switch_to.window(settings)
+            wait.until(lambda d: d.current_url.endswith("/options.html?open=episode-numbering#preferences"))
+            wait.until(lambda d: d.find_element(
+                By.XPATH, "//details[@open]/summary[normalize-space()='Episode numbering rules']"))
+            driver.close()
+            driver.switch_to.window(popup)
+            wait.until(lambda d: d.find_element(
+                By.XPATH, "//button[normalize-space()='Correct episode or chapter…']")).send_keys(Keys.ENTER)
+            for label, value in [("Provider season", "0"), ("Provider episode", "1")]:
+                field = wait.until(lambda d: d.find_element(
+                    By.XPATH, "//label[normalize-space()='" + label + "']//input"))
+                field.clear()
+                field.send_keys(value)
+            driver.find_element(
+                By.XPATH, "//button[normalize-space()='Save unit for this capture']").send_keys(Keys.ENTER)
+            wait.until(lambda d: state("unit-read")["rows"][0]["state"]["episode"] == 1)
+            driver.refresh()
+            wait.until(lambda d: "Episode numbering needs review" in d.find_element(By.TAG_NAME, "body").text)
+            corrected = state("unit-read")
+            row = corrected["rows"][0]
+            assert row["capturedUnit"]["episode"] == original["state"]["episode"] == 42
+            assert row["capturedUnit"]["season"] == original["state"]["season"] == 1
+            assert row["state"]["season"] == 0
+            assert row["status"] == "needs-confirmation"
+            assert corrected["jobs"] == corrected["receipts"] == 0
+            print(f"PASS installed Firefox {driver.capabilities['browserVersion']} episode-conflict recovery: "
+                  "Preferences opens, manual special numbering persists, raw episode preserved, no jobs or receipts")
+        finally:
+            state("unit-clear")
+        raise SystemExit(0)
+
     navigate("/options.html#history")
     wait.until(lambda d: state("ready"))
     original = state("seed")["rows"][0]

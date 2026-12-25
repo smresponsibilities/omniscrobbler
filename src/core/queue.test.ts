@@ -1,3 +1,4 @@
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Backend, MediaKind, ScrobbleEvent } from '../types';
 
@@ -24,6 +25,9 @@ import {
   queueSummary,
   queuedEvents,
 } from './queue';
+
+import { applicationLedger } from './ledger/runtime';
+import { UNIT_REVIEW_REQUIRED, UNIT_RULES_KEY, type UnitRule } from './unit-rules';
 
 let clock = 1_700_000_000_000;
 
@@ -105,6 +109,112 @@ describe('enqueue', () => {
     await enqueue(first);
     await enqueue({ ...first, attempts: 0 });
     expect(await queue()).toHaveLength(1);
+  });
+});
+
+describe('destination episode conflict review', () => {
+  const sourceRule: UnitRule = {
+    hostname: 'example.com',
+    title: 'Some Series',
+    kind: 'show',
+    sourceSeason: 1,
+    targetSeason: 2,
+    first: 40,
+    last: 52,
+    targetFirst: 1,
+    destination: 'simkl',
+    providerId: '456',
+    createdAt: 1,
+  };
+  const show = () => {
+    const row = event({ status: 'pending', resolutionPending: true });
+    return {
+      ...row,
+      state: {
+        ...row.state,
+        kind: 'show' as const,
+        rawTitle: 'Some Series',
+        episode: 42,
+        season: 1,
+      },
+    };
+  };
+
+  it('moves a mismatched capture to durable review and freezes the recovered mapping only after confirmation', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const row = show();
+      store.set('history', [row]);
+      store.set(UNIT_RULES_KEY, [sourceRule]);
+      const ledger = await applicationLedger();
+      const candidate = {
+        ...row,
+        destinationIds: ['simkl'],
+        resolved: {
+          kind: 'show' as const,
+          title: 'Selected series',
+          ids: { simkl: 123 },
+          confidence: 1,
+          source: 'user' as const,
+        },
+      };
+      const required = await enqueue(candidate, 0, true, false, true);
+      expect(required).toMatchObject({
+        id: row.id,
+        state: row.state,
+        resolved: candidate.resolved,
+        status: 'needs-confirmation',
+        lastError: UNIT_REVIEW_REQUIRED,
+        resolutionPending: false,
+      });
+      expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+      expect(await enqueue(candidate, 0, true, false, true)).toBeUndefined();
+      expect((await ledger.getEvent(row.id))?.status).toBe('needs-confirmation');
+
+      store.set(UNIT_RULES_KEY, [{ ...sourceRule, providerId: '123' }]);
+      expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+      const recovered = await enqueue({ ...required!, status: 'queued' }, 0, true, true);
+      expect(recovered).toMatchObject({
+        status: 'queued',
+        state: row.state,
+        destinationUnits: { simkl: { episode: 3, season: 2, providerId: '123' } },
+      });
+      expect(recovered?.lastError).toBeUndefined();
+      expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([
+        expect.objectContaining({ eventId: row.id, backendId: 'simkl' }),
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not overwrite a newer observed episode with stale conflict evidence', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const row = show();
+      store.set('history', [row]);
+      store.set(UNIT_RULES_KEY, [sourceRule]);
+      const ledger = await applicationLedger();
+      const old = {
+        ...row,
+        state: { ...row.state, episode: 41 },
+        destinationIds: ['simkl'],
+        resolved: {
+          kind: 'show' as const,
+          title: 'Old selection',
+          ids: { simkl: 123 },
+          confidence: 1,
+          source: 'user' as const,
+        },
+      };
+      expect(await enqueue(old, 0, true, false, true)).toBeUndefined();
+      expect(await ledger.getEvent(row.id)).toMatchObject(row);
+      expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

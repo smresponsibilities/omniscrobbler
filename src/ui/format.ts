@@ -191,6 +191,8 @@ export function resumeSource(event: ScrobbleEvent): string | undefined {
 /** Raw errors remain in local diagnostics; expose a concise next action in History. */
 export function deliveryHelp(error: string): string {
   if (error === 'ambiguous-id') return 'More than one match. Review the title in the popup.';
+  if (error === 'destination-unit-conflict')
+    return 'Episode numbering needs review. No delivery was queued.';
   if (/consent|data transmission|permission/i.test(error)) {
     return 'Check the required permissions in Accounts or Sites.';
   }

@@ -13,7 +13,13 @@ import { legacyConsentFeature } from '../backends/destination-registration';
 import { destinationObserver } from './hardening/runtime';
 import { emit, type EvidenceSink } from './hardening/evidence';
 import { rateLimitScheduler } from './sync/runtime-backoff';
-import { freezeDestinationUnits, loadUnitRules, projectDestinationUnit } from './unit-rules';
+import {
+  DestinationUnitConflictError,
+  freezeDestinationUnits,
+  loadUnitRules,
+  projectDestinationUnit,
+  UNIT_REVIEW_REQUIRED,
+} from './unit-rules';
 
 /**
  * HTTP failure a backend adapter raises so the queue can classify it: 429 honours
@@ -144,7 +150,52 @@ export async function enqueue(
       (requirePending && (existing?.status !== 'pending' || !existing.resolutionPending))
     )
       return undefined;
-    const destinationUnits = freezeDestinationUnits(event, await loadUnitRules());
+    const intended = [...event.destinationIds];
+    const rules = await loadUnitRules();
+    let destinationUnits: ScrobbleEvent['destinationUnits'];
+    try {
+      destinationUnits = freezeDestinationUnits(event, rules);
+    } catch (error) {
+      if (!(error instanceof DestinationUnitConflictError)) throw error;
+      // Move this version of the occurrence into explicit review, with no runnable jobs.
+      const deferred = await ledger.mutate(event.id, (prior) => {
+        const row = prior.event;
+        if (
+          !row ||
+          !existing ||
+          isLocalMangaOccurrence(row) ||
+          row.startedOnly ||
+          isCancelledEvent(row) ||
+          row.status !== existing.status ||
+          (row.status !== 'pending' && row.status !== 'needs-confirmation') ||
+          row.resolutionPending !== existing.resolutionPending ||
+          row.reviewTitle !== event.reviewTitle ||
+          row.corrected !== event.corrected ||
+          row.state.url !== event.state.url ||
+          row.state.rawTitle !== event.state.rawTitle ||
+          row.state.kind !== event.state.kind ||
+          row.state.season !== event.state.season ||
+          row.state.episode !== event.state.episode ||
+          prior.jobs.length ||
+          prior.receipts.length ||
+          prior.archiveReceipts?.length ||
+          Object.keys(row.delivered).length
+        )
+          return null;
+        return {
+          ...prior,
+          event: {
+            ...row,
+            status: 'needs-confirmation',
+            lastError: UNIT_REVIEW_REQUIRED,
+            resolved: event.resolved,
+            resolutionPending: false,
+            destinationIds: [...new Set(intended)],
+          },
+        };
+      });
+      return deferred ? ledger.getEvent(event.id) : undefined;
+    }
     const next = { ...event, destinationUnits, undoUntil, nextAttemptAt: undoUntil };
     const accountIds = await enqueueAccountIds(event.destinationIds);
     if (

@@ -1573,6 +1573,14 @@ async function runUi(app, verifyServedBuild) {
         await reviewPage.close();
       }
     });
+    await check('popup-episode-conflict-review', async () => {
+      const reviewPage = await app.ctx.newPage();
+      try {
+        await require('./manga-release-review.cjs').reviewEpisodeConflict(reviewPage, app.url);
+      } finally {
+        await reviewPage.close();
+      }
+    });
     await check('popup-active-tab-handoff', async () => {
       const fixture = await fixtureServer();
       const tab = await app.ctx.newPage();

@@ -58,8 +58,8 @@
       "status": "partial"
     },
     "src/entrypoints/options/EpisodeRules.svelte": {
-      "source": "11b47d971c650681bff0258d623b3c5f3e295e28",
-      "journeys": ["episode-rule-conflict-reload-and-remove"],
+      "source": "83837580cdf021f13b573bd74ec6f2d6b44daead",
+      "journeys": ["episode-rule-conflict-reload-and-remove", "popup-episode-conflict-review"],
       "status": "partial"
     },
     "src/entrypoints/options/GameImport.svelte": {
@@ -284,8 +284,12 @@
       "status": "partial"
     },
     "src/entrypoints/popup/Confirm.svelte": {
-      "source": "6192dff397f9aaec30ec52db3a5019e487868993",
-      "journeys": ["popup-diagnostic-navigation", "popup-manga-release-review"],
+      "source": "844958a747fa10d269fb6676634c39a9c37390f5",
+      "journeys": [
+        "popup-diagnostic-navigation",
+        "popup-manga-release-review",
+        "popup-episode-conflict-review"
+      ],
       "status": "partial"
     },
     "src/entrypoints/popup/PopupView.svelte": {

@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount } from 'svelte';
+import { onMount, tick } from 'svelte';
 import {
   loadUnitRules,
   removeUnitRule,
@@ -25,8 +25,16 @@ let busy = $state(true);
 let ready = $state(false);
 let error = $state('');
 let notice = $state('');
+let section: HTMLDetailsElement | undefined = $state();
+let expanded = $state(false);
 
 onMount(async () => {
+  if (new URLSearchParams(location.search).get('open') === 'episode-numbering') {
+    expanded = true;
+    await tick();
+    section?.scrollIntoView({ block: 'start' });
+    section?.querySelector('summary')?.focus({ preventScroll: true });
+  }
   try {
     rules = await loadUnitRules();
     ready = true;
@@ -83,7 +91,7 @@ async function remove(rule: UnitRule) {
 }
 </script>
 
-<details class="card">
+<details class="card" bind:this={section} bind:open={expanded}>
   <summary>Episode numbering rules</summary>
   <p class="muted">
     Convert a known absolute or split-season episode range into destination numbering. Use the exact

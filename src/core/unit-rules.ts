@@ -2,6 +2,16 @@ import type { ScrobbleEvent } from '../types';
 import { get, update } from './storage';
 
 export const UNIT_RULES_KEY = 'unit-mapping-rules';
+export const UNIT_REVIEW_REQUIRED = 'destination-unit-conflict';
+
+export class DestinationUnitConflictError extends Error {
+  constructor() {
+    super(
+      'Destination episode mapping conflicts with resolved identity; review the rule before queueing.',
+    );
+    this.name = 'DestinationUnitConflictError';
+  }
+}
 
 export const UNIT_DESTINATIONS = ['trakt', 'simkl', 'anilist', 'mal'] as const;
 export type UnitDestination = (typeof UNIT_DESTINATIONS)[number];
@@ -222,10 +232,7 @@ export function freezeDestinationUnits(
   rules: readonly UnitRule[],
 ): ScrobbleEvent['destinationUnits'] {
   const preview = previewDestinationUnits(event, rules);
-  if (preview.conflicts.length)
-    throw new Error(
-      'Destination episode mapping conflicts with resolved identity; review the rule before queueing.',
-    );
+  if (preview.conflicts.length) throw new DestinationUnitConflictError();
   return preview.units;
 }
 
