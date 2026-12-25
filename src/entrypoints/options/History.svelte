@@ -4,6 +4,7 @@ import NetflixImport from './NetflixImport.svelte';
 import PrimeVideoImport from './PrimeVideoImport.svelte';
 import YouTubeImport from './YouTubeImport.svelte';
 import { onMount } from 'svelte';
+import { debounce } from '../../core/debounce';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { get, onLocalChange } from '../../core/storage';
 import {
@@ -45,14 +46,17 @@ let total = $state(0);
 let more = $state(false);
 let cursors: Array<[number, string] | undefined> = [undefined];
 let query = $state('');
+let appliedQuery = $state('');
 let sinceDate = $state('');
 let untilDate = $state('');
 let kindFilter = $state<MediaKind | ''>('');
 let sourceFilter = $state('');
+let appliedSource = $state('');
 let statusFilter = $state<HistoryStatus | ''>('');
 let page = $state(0);
 let confirmingClear = $state(false);
 let actionError = $state<string | null>(null);
+let loadError = $state<string | null>(null);
 let refreshVersion = 0;
 let disposed = false;
 
@@ -126,12 +130,21 @@ async function saveEdit(id: string) {
   }
 }
 
+// Typing fires a ledger query per keystroke on the indexed path; collapse the
+// burst into one filter application after the user stops typing.
+const applySearch = debounce(() => {
+  if (appliedQuery === query && appliedSource === sourceFilter) return;
+  appliedQuery = query;
+  appliedSource = sourceFilter;
+  resetPage();
+}, 250);
+
 const filters = $derived<HistoryFilters>({
-  query,
+  query: appliedQuery,
   since: sinceDate ? new Date(sinceDate + 'T00:00:00').getTime() : undefined,
   until: untilDate ? new Date(untilDate + 'T23:59:59.999').getTime() : undefined,
   kind: kindFilter,
-  source: sourceFilter,
+  source: appliedSource,
   status: statusFilter,
 });
 
@@ -158,6 +171,7 @@ async function refresh() {
         ledger.historyPage(200),
       ]);
       if (disposed || version !== refreshVersion) return;
+      loadError = null;
       all = rows.slice(0, PAGE_SIZE);
       unfinished = continueItems(recent);
       total = count;
@@ -171,11 +185,12 @@ async function refresh() {
     }
     const rows = (await get('history')) ?? [];
     if (disposed || version !== refreshVersion) return;
+    loadError = null;
     all = rows;
     unfinished = continueItems(rows);
     page = Math.min(page, pageCount - 1);
   } catch {
-    if (!disposed && version === refreshVersion) actionError ??= 'Unable to load history.';
+    if (!disposed && version === refreshVersion) loadError = 'Unable to load history.';
   }
 }
 
@@ -260,6 +275,9 @@ function prevPage() {
   if (indexed) void refresh();
 }
 function clearFilters() {
+  applySearch.cancel();
+  appliedQuery = '';
+  appliedSource = '';
   query = '';
   sinceDate = '';
   untilDate = '';
@@ -294,8 +312,8 @@ onMount(() => {
     </span>
   </div>
 
-  {#if actionError}
-    <p class="alert" role="alert">{actionError}</p>
+  {#if actionError || loadError}
+    <p class="alert" role="alert">{actionError ?? loadError}</p>
   {/if}
   <p class="alert">
     Deleting stops queued delivery, but cannot undo a request already sent or in progress. Edits to
@@ -341,10 +359,10 @@ onMount(() => {
   <div class="filters">
     <input
       type="search"
-      placeholder="Filter by title…"
+      placeholder="Filter by title, author or artist…"
       aria-label="Filter history by title"
       bind:value={query}
-      oninput={resetPage}
+      oninput={() => applySearch()}
     />
     <label class="date-filter">
       From
@@ -394,7 +412,7 @@ onMount(() => {
       placeholder="Source hostname or connector…"
       aria-label="Filter history by source"
       bind:value={sourceFilter}
-      oninput={resetPage}
+      oninput={() => applySearch()}
     />
     {#if hasFilters() && filtered.length}
       <button class="ghost" onclick={clearFilters}>Clear filters</button>

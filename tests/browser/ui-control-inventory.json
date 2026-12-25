@@ -78,7 +78,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/History.svelte": {
-      "source": "b15e10943d1705e29ac2934c5961f332d2d9ac0e",
+      "source": "5db101c7c1989c4b68ea67b39edce20f9db077e7",
       "journeys": [
         "history-pagination-filters",
         "history-edit-persist-cancel",
@@ -237,7 +237,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Sites.svelte": {
-      "source": "246b9ce9cc91178b9cb7f16252704d55e59b9307",
+      "source": "11e5601439e8b19ee091d7d51963a6afdf34be8a",
       "journeys": [
         "sites-search",
         "invalid-site-and-empty-search",

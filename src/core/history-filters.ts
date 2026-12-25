@@ -19,7 +19,7 @@ export function matchesHistory(row: ScrobbleEvent, filters: HistoryFilters): boo
   const needle = filters.query?.trim().toLowerCase();
   if (
     needle &&
-    ![row.state.rawTitle, row.resolved?.title, row.reviewTitle].some((title) =>
+    ![row.state.rawTitle, row.resolved?.title, row.reviewTitle, row.state.creator].some((title) =>
       title?.toLowerCase().includes(needle),
     )
   )

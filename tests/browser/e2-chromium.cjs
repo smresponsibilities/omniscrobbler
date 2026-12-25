@@ -20,20 +20,29 @@ async function until(label, fn, ms = timeout) {
   }
   throw new Error('Timed out: ' + label);
 }
-async function start(dir) {
+async function start(dir, publicDemo = null) {
+  const { allowPublicRequest } = require('./capture-history-public.cjs');
   const ctx = await chromium.launchPersistentContext(dir, {
     channel: 'chromium',
+    executablePath: process.env.E2_CHROMIUM_EXECUTABLE,
     headless: true,
     ignoreDefaultArgs: ['--mute-audio'],
     args: [
       '--disable-extensions-except=' + extension,
       '--load-extension=' + extension,
       '--no-proxy-server',
-      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1' +
+        (publicDemo ? publicDemo.hosts.map((host) => ', EXCLUDE ' + host).join('') : ''),
     ],
   });
   await ctx.route(/^https?:\/\//, (route) =>
-    new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort(),
+    (
+      publicDemo
+        ? allowPublicRequest(publicDemo, route.request())
+        : new URL(route.request().url()).hostname === '127.0.0.1'
+    )
+      ? route.continue()
+      : route.abort(),
   );
   const worker = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker', { timeout }));
   return {
@@ -216,7 +225,7 @@ async function readerSpaJourney() {
     await app.ctx.close();
     await provision(dir, id, [grant]);
     app = await start(dir);
-    const settings = await app.ctx.newPage();
+    let settings = await app.ctx.newPage();
     await settings.goto(app.url + '/options.html#sites');
     assert.equal(
       await settings.evaluate((p) => chrome.permissions.contains({ origins: [p] }), grant),
@@ -237,6 +246,62 @@ async function readerSpaJourney() {
         grant,
       ),
     );
+    // An extension reload can leave durable intent and a browser grant but erase the
+    // dynamic registration. Fail just the first reconciliation lock in the new UI.
+    await settings.close();
+    await app.worker.evaluate(
+      (id) => chrome.scripting.unregisterContentScripts({ ids: [id] }),
+      grant,
+    );
+    settings = await app.ctx.newPage();
+    await settings.addInitScript(() => {
+      const locks = navigator.locks;
+      const request = locks.request.bind(locks);
+      let failOnce = true;
+      Object.defineProperty(locks, 'request', {
+        configurable: true,
+        value: (name, ...args) => {
+          if (failOnce && name === 'omni:storage:site-registrations') {
+            failOnce = false;
+            return Promise.reject(new Error('CI transient registration lock failure'));
+          }
+          return request(name, ...args);
+        },
+      });
+    });
+    await settings.goto(app.url + '/options.html#sites');
+    await settings
+      .getByText('Unable to load site access. Retry before changing permissions.', { exact: true })
+      .waitFor({ timeout });
+    assert.equal(
+      await settings
+        .evaluate(
+          async (origin) => ({
+            allowed: await chrome.permissions.contains({ origins: [origin] }),
+            registered: (await chrome.scripting.getRegisteredContentScripts()).some(
+              (row) => row.id === origin,
+            ),
+          }),
+          grant,
+        )
+        .then((snapshot) => snapshot.allowed && !snapshot.registered),
+      true,
+      'the existing host grant remains but tracking is not active before retry',
+    );
+    await settings.getByRole('button', { name: 'Retry loading site access', exact: true }).click();
+    await settings
+      .getByRole('button', { name: 'Manage tracked sites (1)', exact: true })
+      .waitFor({ timeout });
+    assert.equal(
+      await settings.evaluate(
+        async (origin) =>
+          (await chrome.scripting.getRegisteredContentScripts()).some((row) => row.id === origin),
+        grant,
+      ),
+      true,
+      'Retry must restore the dynamic script without a new grant or reload',
+    );
+    console.log('PASS site access retry recovered the installed fixture registration');
     const reader = await app.ctx.newPage();
     await reader.route(series, (route) =>
       route.fulfill({
@@ -1706,6 +1771,30 @@ async function uiJourney() {
   }
 }
 
+async function captureHistoryJourney(publicDemo) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'omni-capture-history-'));
+  let app;
+  let fixture;
+  try {
+    if (!publicDemo) fixture = await startFixture(18765, process.env.E2_MEDIA);
+    assert(process.env.E2_BUILD_STAMP, 'Require exact production build evidence');
+    await require('./capture-history.cjs').runCaptureHistory({
+      open: async () => (app = await start(dir, publicDemo)),
+      stop: () => app.ctx.close(),
+      provision: (id, grants) => provision(dir, id, grants),
+      snapshot,
+      verify: verifyServedBuild,
+      until,
+      fixture,
+      publicDemo,
+    });
+  } finally {
+    await app?.ctx.close().catch(() => {});
+    await fixture?.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function run() {
   const journey = process.env.E2_JOURNEY ?? 'all';
   if (journey === 'all') return main();
@@ -1713,7 +1802,11 @@ async function run() {
   if (journey === 'manga-spa') await readerSpaJourney();
   else if (journey === 'native-import') await nativeImportJourney();
   else if (journey === 'ui') await uiJourney();
-  else throw new Error('Unknown Chromium journey: ' + journey);
+  else if (journey === 'capture-history') return captureHistoryJourney(null);
+  else if (journey === 'public-video' || journey === 'public-mdn-video') {
+    const { publicDemos } = require('./capture-history-public.cjs');
+    return captureHistoryJourney(publicDemos[journey === 'public-video' ? 'w3c' : 'mozilla']);
+  } else throw new Error('Unknown Chromium journey: ' + journey);
   console.log('PASS focused Chromium journey: ' + journey);
 }
 
