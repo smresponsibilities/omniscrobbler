@@ -1586,18 +1586,26 @@ async function main() {
       await archiveCall('cleanup');
       assert.equal(await archiveCall('count'), 0);
       await exportPage.getByLabel('Multipart manifest').setInputFiles(manifestPath);
-      const reversed = partPaths.slice().reverse();
-      await exportPage.getByLabel('Ordered backup parts').setInputFiles(reversed);
-      await exportPage.getByRole('button', { name: 'Restore multipart backup' }).click();
-      await exportPage.getByText('Archive part order, name or length mismatch').waitFor();
+      const parts = exportPage.getByLabel('All numbered backup parts');
+      const verify = exportPage.getByRole('button', { name: 'Verify backup and preview' });
+      await parts.setInputFiles(partPaths[0]);
+      await verify.click();
+      await exportPage.getByText('Missing or extra archive parts').waitFor();
       assert.equal(await archiveCall('count'), 0);
-      await exportPage.getByLabel('Ordered backup parts').setInputFiles(partPaths);
-      await exportPage.getByRole('button', { name: 'Restore multipart backup' }).click();
+      await parts.setInputFiles(partPaths.slice().reverse());
+      await verify.click();
+      await exportPage
+        .getByText(/1150 new entries; 0 already present/)
+        .waitFor({ timeout: 180000 });
+      assert.equal(await archiveCall('count'), 0);
+      await exportPage.getByRole('button', { name: 'Restore verified backup' }).click();
       await exportPage.getByText(/Restored 1150 entries;/).waitFor({ timeout: 180000 });
       assert.equal(await archiveCall('count'), 1150);
       const restored = await snapshot(exportPage);
       assert(!restored.queue.some((row) => row.eventId.startsWith('cs104-archive:')));
-      console.log('PASS CS-104 CHROMIUM multipart download, reversed rejection and atomic restore');
+      console.log(
+        'PASS CS-104 CHROMIUM multipart download, missing-part rejection, reverse pick verification and atomic restore',
+      );
     } finally {
       await archiveCall('cleanup');
       await fs.rm(archiveDir, { recursive: true, force: true });

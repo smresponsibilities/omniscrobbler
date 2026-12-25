@@ -95,3 +95,24 @@ state untouched. Stats can then compute the same top title from the durable Hist
 
 This checks a real browser main-process crash, not device power loss, a real account/provider
 delivery, multi-part backup interruption, or actual storage exhaustion.
+
+## Interrupted multipart restore
+
+Backup verifies the chain manifest and exact names, byte lengths and digests of all parts before
+offering any restore. The browser may return selected files in any order. The importer follows the
+manifest's order and rejects duplicate filenames, duplicate occurrence IDs, missing files and
+extra files. The preview shows which entries would be new, but it has not modified History.
+Confirming performs one strict IndexedDB transaction and rechecks each ID's presence;
+a stale classification or detached delivery/session evidence rejects the entire merge. Existing
+rows, account bindings, active jobs and receipts are not overwritten or reattached.
+
+Pending restore data is owned by the preview's locked scratch lease, not by History. Dismissal,
+cancellation or expiry cleans it up; an expired preview from an interrupted browser is reclaimed at
+startup. The Linux harness `tests/browser/multipart-restore-firefox.py <exact unpacked package>`
+uses two fixture files with 1,002 total entries and a real Firefox file input. It reverses chooser
+order, verifies without committing, advances only the disposable lease's clock boundary, and kills
+the verified profile before confirmation. It then checks recovery, a stale cross-tab ID, an exact
+successful merge, and unchanged fixture account, queue, receipts and session state.
+
+This is a native process-interruption and offline restore test, not a real provider/account, actual
+storage exhaustion, hardware failure, or proof of a kill during the final committed transaction.

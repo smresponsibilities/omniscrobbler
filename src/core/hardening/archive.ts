@@ -3,21 +3,75 @@ import { portableEvent } from '../backup';
 import { exportBackupParts } from '../export/backup-parts';
 import { LocalExportStage } from '../export/local-stage';
 import { safeText } from '../export/reader';
+import { archivedReceiptRange } from '../ledger/backfill-records';
 import { readRequest, type LedgerDatabase } from '../ledger/database';
+import { triageAuditRange } from '../triage/records';
 import { publishLedgerRevision } from '../ledger/revision';
 import { digest, validateManifest } from './archive-manifest';
-import type { ArchiveFile, ArchiveManifest, StagedArchive } from './hardening-contract';
+import type {
+  ArchiveFile,
+  ArchiveManifest,
+  RestorePreview,
+  RestoreSummary,
+  StagedArchive,
+} from './hardening-contract';
 import { prefixRange, restorePrefix, type ScratchRegistry } from './scratch';
 
-interface RestoreResult {
-  readonly inserted: number;
-  readonly existing: number;
+interface RestoreResult extends RestoreSummary {
   readonly revision?: number;
 }
 
 interface PreparedRow {
   readonly key: string;
   readonly event: ScrobbleEvent;
+}
+
+type StagedRow = PreparedRow & { readonly wasPresent: boolean };
+const RESTORE_STORES = ['events', 'queue', 'receipts', 'sessions', 'meta'] as const;
+
+function orderedSelection(manifest: ArchiveManifest, files: readonly ArchiveFile[]): ArchiveFile[] {
+  const named = new Map<string, ArchiveFile>();
+  for (const file of files) {
+    if (named.has(file.filename)) throw new Error('Duplicate archive part filename.');
+    named.set(file.filename, { ...file });
+  }
+  if (named.size !== manifest.parts.length) throw new Error('Missing or extra archive parts');
+  return manifest.parts.map(({ filename }) => {
+    const file = named.get(filename);
+    if (!file) throw new Error('A required archive part filename is missing.');
+    return file;
+  });
+}
+
+/** Restoring an absent row must not reactivate detached delivery/session evidence for its ID. */
+function checkPresence(tx: IDBTransaction, id: string, finish: (present: boolean) => void): void {
+  readRequest(tx, tx.objectStore('events').getKey(id), (event) => {
+    if (event !== undefined) {
+      finish(true);
+      return;
+    }
+    const meta = tx.objectStore('meta');
+    const related = [
+      tx.objectStore('queue').index('byEventId').getKey(id),
+      tx.objectStore('receipts').index('byEventId').getKey(id),
+      tx.objectStore('sessions').index('byOccurrence').getKey(id),
+      meta.getKey(archivedReceiptRange(id)),
+      meta.getKey(triageAuditRange(id)),
+    ];
+    let pending = related.length;
+    let exists = false;
+    for (const request of related) {
+      readRequest(tx, request, (key) => {
+        exists ||= key !== undefined;
+        if (--pending !== 0) return;
+        if (exists)
+          throw new Error(
+            'An archive ID conflicts with existing delivery or session state. Nothing was restored.',
+          );
+        finish(false);
+      });
+    }
+  });
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -69,19 +123,24 @@ export function createArchiveOperations(database: LedgerDatabase, registry: Scra
     };
   }
 
-  async function restoreArchive(
+  async function stage(
     input: ArchiveManifest,
     files: readonly ArchiveFile[],
     signal: AbortSignal,
-  ): Promise<{ inserted: number; existing: number }> {
+    arbitrarySelectionOrder: boolean,
+  ): Promise<RestorePreview> {
     signal.throwIfAborted();
     const manifest = structuredClone(input);
     await validateManifest(manifest);
     signal.throwIfAborted();
-    const ordered = files.map((file) => ({ ...file }));
+    const ordered = arbitrarySelectionOrder
+      ? orderedSelection(manifest, files)
+      : files.map((file) => ({ ...file }));
     if (ordered.length !== manifest.parts.length) throw new Error('Missing or extra archive parts');
     const owned = await registry.hold();
     const prefix = restorePrefix(owned.name);
+    const remove = () => owned.dispose().catch(() => {});
+    let existing = 0;
     try {
       for (const [index, descriptor] of manifest.parts.entries()) {
         signal.throwIfAborted();
@@ -103,19 +162,41 @@ export function createArchiveOperations(database: LedgerDatabase, registry: Scra
         const raw: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
         const rows = portableRows(raw, descriptor.occurrenceCount, prefix);
         signal.throwIfAborted();
-        await database.transact(['meta'], 'readwrite', (tx, finish) => {
-          // add, not put: duplicate IDs across any parts abort staging.
-          for (const row of rows) tx.objectStore('meta').add(row);
-          finish(undefined);
+        existing += await database.transact<number>(RESTORE_STORES, 'readwrite', (tx, finish) => {
+          const meta = tx.objectStore('meta');
+          let matches = 0;
+          const next = (i: number) => {
+            signal.throwIfAborted();
+            const row = rows[i];
+            if (!row) {
+              finish(matches);
+              return;
+            }
+            checkPresence(tx, row.event.id, (wasPresent) => {
+              signal.throwIfAborted();
+              if (wasPresent) matches++;
+              // add, not put: duplicate IDs across any parts abort staging.
+              meta.add({ ...row, wasPresent } satisfies StagedRow);
+              next(i + 1);
+            });
+          };
+          next(0);
         });
       }
       signal.throwIfAborted();
+    } catch (error) {
+      await remove();
+      throw error;
+    }
+
+    async function apply(commitSignal: AbortSignal): Promise<RestoreSummary> {
+      commitSignal.throwIfAborted();
       await owned.renew();
       const result = await database.transact<RestoreResult>(
-        ['events', 'receipts', 'meta'],
+        RESTORE_STORES,
         'readwrite',
         (tx, finish) => {
-          signal.throwIfAborted();
+          commitSignal.throwIfAborted();
           const abort = () => {
             try {
               tx.abort();
@@ -123,8 +204,8 @@ export function createArchiveOperations(database: LedgerDatabase, registry: Scra
               // The transaction may already have committed.
             }
           };
-          signal.addEventListener('abort', abort, { once: true });
-          const detach = () => signal.removeEventListener('abort', abort);
+          commitSignal.addEventListener('abort', abort, { once: true });
+          const detach = () => commitSignal.removeEventListener('abort', abort);
           tx.addEventListener('complete', detach, { once: true });
           tx.addEventListener('abort', detach, { once: true });
           const meta = tx.objectStore('meta');
@@ -134,7 +215,7 @@ export function createArchiveOperations(database: LedgerDatabase, registry: Scra
           readRequest(tx, meta.get('migrationVersion'), (marker) => {
             if (marker?.value !== 1) throw new Error('Ledger migration not committed');
             readRequest(tx, meta.openCursor(prefixRange(prefix)), (cursor) => {
-              signal.throwIfAborted();
+              commitSignal.throwIfAborted();
               if (!cursor) {
                 if (inserted + existing !== manifest.occurrenceCount)
                   throw new Error('Staged archive count changed');
@@ -143,17 +224,19 @@ export function createArchiveOperations(database: LedgerDatabase, registry: Scra
                   return;
                 }
                 readRequest(tx, meta.get('revision'), (row) => {
-                  signal.throwIfAborted();
+                  commitSignal.throwIfAborted();
                   const revision = (row?.value ?? 0) + 1;
                   meta.put({ key: 'revision', value: revision });
                   finish({ inserted, existing, revision });
                 });
                 return;
               }
-              const row = cursor.value as PreparedRow;
-              readRequest(tx, events.get(row.event.id), (prior) => {
-                signal.throwIfAborted();
-                if (prior) existing++;
+              const row = cursor.value as StagedRow;
+              checkPresence(tx, row.event.id, (present) => {
+                commitSignal.throwIfAborted();
+                if (present !== row.wasPresent)
+                  throw new Error('History changed since the preview. Nothing was restored.');
+                if (present) existing++;
                 else {
                   events.add(row.event);
                   inserted++;
@@ -168,11 +251,51 @@ export function createArchiveOperations(database: LedgerDatabase, registry: Scra
         await publishLedgerRevision(result.revision).catch(() => {});
       }
       return { inserted: result.inserted, existing: result.existing };
-    } finally {
-      // A blocked cleanup leaves a durable tombstone for the next sweep.
-      await owned.dispose().catch(() => {});
     }
+
+    let unavailable = false;
+    let operation: Promise<RestoreSummary> | undefined;
+    let disposal: Promise<void> | undefined;
+    return {
+      summary: Object.freeze({
+        parts: manifest.parts.length,
+        newEntries: manifest.occurrenceCount - existing,
+        existing,
+      }),
+      commit(commitSignal) {
+        if (unavailable)
+          return Promise.reject(new Error('Restore preview is no longer available.'));
+        unavailable = true;
+        operation = apply(commitSignal).finally(remove);
+        return operation;
+      },
+      dispose() {
+        unavailable = true;
+        return (disposal ??= operation
+          ? operation.then(
+              () => {},
+              () => {},
+            )
+          : remove());
+      },
+    };
   }
 
-  return { exportArchive, restoreArchive };
+  async function previewArchiveRestore(
+    input: ArchiveManifest,
+    files: readonly ArchiveFile[],
+    signal: AbortSignal,
+  ): Promise<RestorePreview> {
+    return stage(input, files, signal, true);
+  }
+
+  async function restoreArchive(
+    input: ArchiveManifest,
+    files: readonly ArchiveFile[],
+    signal: AbortSignal,
+  ): Promise<RestoreSummary> {
+    return (await stage(input, files, signal, false)).commit(signal);
+  }
+
+  return { exportArchive, previewArchiveRestore, restoreArchive };
 }

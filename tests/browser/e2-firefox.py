@@ -537,20 +537,25 @@ try:
             part_paths.append(path)
         archive_call("cleanup")
         assert archive_call("count") == 0
-        manifest_input = driver.find_element(By.XPATH, "//label[contains(.,'Multipart manifest')]//input")
-        manifest_input.send_keys(str(manifest_path))
-        parts_input = driver.find_element(By.XPATH, "//label[contains(.,'Ordered backup parts')]//input")
-        parts_input.send_keys("\n".join(str(path) for path in reversed(part_paths)))
-        driver.find_element(By.XPATH, "//button[normalize-space()='Restore multipart backup']").click()
-        wait.until(lambda d: "Archive part order, name or length mismatch" in d.find_element(By.TAG_NAME, "body").text)
+        manifest_selector = "//label[contains(.,'Multipart manifest')]//input"
+        parts_selector = "//label[contains(.,'All numbered backup parts')]//input"
+        verify_selector = "//button[normalize-space()='Verify backup and preview']"
+        restore_selector = "//button[normalize-space()='Restore verified backup']"
+        driver.find_element(By.XPATH, manifest_selector).send_keys(str(manifest_path))
+        driver.find_element(By.XPATH, parts_selector).send_keys(str(part_paths[0]))
+        driver.find_element(By.XPATH, verify_selector).click()
+        wait.until(lambda d: "Missing or extra archive parts" in d.find_element(By.TAG_NAME, "body").text)
         assert archive_call("count") == 0
         driver.refresh()
-        wait.until(lambda d: d.find_element(By.XPATH, "//label[contains(.,'Multipart manifest')]//input")).send_keys(str(manifest_path))
-        driver.find_element(By.XPATH, "//label[contains(.,'Ordered backup parts')]//input").send_keys("\n".join(str(path) for path in part_paths))
-        driver.find_element(By.XPATH, "//button[normalize-space()='Restore multipart backup']").click()
+        wait.until(lambda d: d.find_element(By.XPATH, manifest_selector)).send_keys(str(manifest_path))
+        driver.find_element(By.XPATH, parts_selector).send_keys("\n".join(str(path) for path in reversed(part_paths)))
+        driver.find_element(By.XPATH, verify_selector).click()
+        WebDriverWait(driver, 180).until(lambda d: "1150 new entries; 0 already present" in d.find_element(By.TAG_NAME, "body").text)
+        assert archive_call("count") == 0
+        driver.find_element(By.XPATH, restore_selector).click()
         WebDriverWait(driver, 180).until(lambda d: "Restored 1150 entries;" in d.find_element(By.TAG_NAME, "body").text)
         assert archive_call("count") == 1150
-        print("PASS CS-104 FIREFOX multipart download, reversed rejection and atomic restore", flush=True)
+        print("PASS CS-104 FIREFOX multipart download, missing-part rejection, reverse pick verification and atomic restore", flush=True)
     finally:
         archive_call("cleanup")
     total = script("return await " + Path("tests/browser/cs101-seed.js").read_text())
