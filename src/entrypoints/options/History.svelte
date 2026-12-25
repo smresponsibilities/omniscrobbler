@@ -8,6 +8,12 @@ import YouTubeImport from './YouTubeImport.svelte';
 import { onMount, tick } from 'svelte';
 import ManualHistoryForm from './ManualHistoryForm.svelte';
 import { isManualHistoryRecord } from '../../core/manual-history-record';
+import {
+  deleteManualHistory,
+  MANUAL_HISTORY_UNDO_MS,
+  undoManualHistoryDeletion,
+  type ManualHistoryUndo,
+} from '../../core/manual-history';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { get, onLocalChange } from '../../core/storage';
 import {
@@ -61,6 +67,33 @@ let actionError = $state<string | null>(null);
 let manualEdit = $state<ScrobbleEvent | 'new' | null>(null);
 let manualNotice = $state('');
 let manualTrigger = $state<HTMLButtonElement>();
+let manualUndo = $state<ManualHistoryUndo>();
+let undoButton = $state<HTMLButtonElement>();
+let undoTimer: ReturnType<typeof setTimeout> | undefined;
+
+function dismissManualUndo() {
+  const returnFocus = !disposed && document.activeElement === undoButton;
+  manualUndo = undefined;
+  if (undoTimer !== undefined) clearTimeout(undoTimer);
+  undoTimer = undefined;
+  if (returnFocus) void tick().then(() => manualTrigger?.focus());
+}
+
+async function restoreManual() {
+  const receipt = manualUndo;
+  if (!receipt) return;
+  dismissManualUndo();
+  try {
+    if (!(await undoManualHistoryDeletion(receipt))) {
+      manualNotice = 'Undo expired or History changed. The entry was not restored.';
+      return;
+    }
+    manualNotice = 'Manual entry restored locally.';
+    await refresh();
+  } catch {
+    actionError = 'Unable to restore this manual entry.';
+  }
+}
 
 async function closeManual(saved: boolean) {
   const existing = manualEdit !== 'new';
@@ -220,11 +253,33 @@ async function retryOne(id: string) {
   await refresh();
 }
 
-async function removeOne(id: string) {
+async function removeOne(entry: ScrobbleEvent) {
   actionError = null;
+  manualNotice = '';
+  dismissManualUndo();
   try {
-    await deleteHistoryEntry(id);
+    if (indexed && isManualHistoryRecord(entry)) {
+      const receipt = await deleteManualHistory(entry);
+      if (!receipt) {
+        actionError = 'This manual entry changed or was already deleted.';
+        await refresh();
+        return;
+      }
+      if (disposed) return;
+      const remaining = MANUAL_HISTORY_UNDO_MS - (Date.now() - receipt.removedAt);
+      manualNotice = 'Manual entry deleted.';
+      if (remaining > 0 && remaining <= MANUAL_HISTORY_UNDO_MS) {
+        manualUndo = receipt;
+        undoTimer = setTimeout(dismissManualUndo, remaining);
+      }
+    } else {
+      await deleteHistoryEntry(entry.id);
+    }
     await refresh();
+    if (manualUndo) {
+      await tick();
+      undoButton?.focus();
+    }
   } catch {
     actionError = 'Unable to delete this occurrence.';
   }
@@ -232,6 +287,8 @@ async function removeOne(id: string) {
 
 async function removeAll() {
   actionError = null;
+  manualNotice = '';
+  dismissManualUndo();
   try {
     await clearHistory();
     confirmingClear = false;
@@ -300,6 +357,7 @@ onMount(() => {
   return () => {
     disposed = true;
     refreshVersion++;
+    dismissManualUndo();
     unsubscribe();
   };
 });
@@ -338,6 +396,14 @@ onMount(() => {
       {/key}
     {/if}
     {#if manualNotice}<p class="muted" role="status">{manualNotice}</p>{/if}
+    {#if manualUndo}
+      <div class="manual-undo">
+        <button class="ghost" bind:this={undoButton} onclick={() => void restoreManual()}
+          >Undo manual deletion</button
+        >
+        <button class="ghost" onclick={dismissManualUndo}>Dismiss undo</button>
+      </div>
+    {/if}
   {/if}
   <p class="alert">
     Deleting stops queued delivery, but cannot undo a request already sent or in progress. Edits to
@@ -577,7 +643,7 @@ onMount(() => {
             <button
               class="ghost icon-btn"
               aria-label="Delete {entry.state.rawTitle}"
-              onclick={() => removeOne(entry.id)}
+              onclick={() => removeOne(entry)}
             >
               <svg viewBox="0 0 14 14" aria-hidden="true">
                 <path
@@ -630,6 +696,12 @@ onMount(() => {
 <PrimeVideoImport />
 
 <style>
+.manual-undo {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
 .episode-review-row {
   flex: 1 0 100%;
   min-width: 0;

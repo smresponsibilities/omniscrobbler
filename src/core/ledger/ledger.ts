@@ -287,6 +287,20 @@ export class Ledger {
 
   /** Atomically modify exactly one occurrence and its indexed dependent records. */
   async mutate(id: string, transition: (prior: Occurrence) => Occurrence | null): Promise<boolean> {
+    return (await this.mutateWithRevision(id, transition)) !== null;
+  }
+
+  /** Optional fence is checked in the same transaction as the occurrence write. */
+  async mutateWithRevision(
+    id: string,
+    transition: (prior: Occurrence) => Occurrence | null,
+    expectedRevision?: number,
+  ): Promise<number | null> {
+    if (
+      expectedRevision !== undefined &&
+      (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)
+    )
+      return null;
     const revision = await this.db.transact<number | null>(
       MUTATION_STORES,
       'readwrite',
@@ -298,100 +312,106 @@ export class Ledger {
         const meta = tx.objectStore('meta');
         readRequest(tx, meta.get('migrationVersion'), (marker) => {
           if (marker?.value !== 1) throw new Error('Ledger migration not committed');
-          readRequest(tx, events.get(id), (event: ScrobbleEvent | undefined) => {
-            scan<LedgerJob>(
-              tx,
-              queue.index('byEventId'),
-              IDBKeyRange.only(id),
-              'next',
-              Infinity,
-              (jobs) => {
-                scan<LedgerReceipt>(
-                  tx,
-                  receipts.index('byEventId'),
-                  IDBKeyRange.only(id),
-                  'next',
-                  Infinity,
-                  (outcomes) => {
-                    scan<LedgerSession>(
-                      tx,
-                      sessions.index('byOccurrence'),
-                      IDBKeyRange.only(id),
-                      'next',
-                      Infinity,
-                      (checkpoints) => {
-                        const next = transition({
-                          event,
-                          jobs,
-                          receipts: outcomes,
-                          sessions: checkpoints,
-                        });
-                        if (!next) {
-                          finish(null);
-                          return;
-                        }
-                        if (next.event && (!validEvent(next.event) || next.event.id !== id))
-                          throw new Error('Invalid occurrence transition');
-                        if (isManualHistoryRecord(event) || isManualHistoryRecord(next.event)) {
+          const readOccurrence = () =>
+            readRequest(tx, events.get(id), (event: ScrobbleEvent | undefined) => {
+              scan<LedgerJob>(
+                tx,
+                queue.index('byEventId'),
+                IDBKeyRange.only(id),
+                'next',
+                Infinity,
+                (jobs) => {
+                  scan<LedgerReceipt>(
+                    tx,
+                    receipts.index('byEventId'),
+                    IDBKeyRange.only(id),
+                    'next',
+                    Infinity,
+                    (outcomes) => {
+                      scan<LedgerSession>(
+                        tx,
+                        sessions.index('byOccurrence'),
+                        IDBKeyRange.only(id),
+                        'next',
+                        Infinity,
+                        (checkpoints) => {
+                          const next = transition({
+                            event,
+                            jobs,
+                            receipts: outcomes,
+                            sessions: checkpoints,
+                          });
+                          if (!next) {
+                            finish(null);
+                            return;
+                          }
+                          if (next.event && (!validEvent(next.event) || next.event.id !== id))
+                            throw new Error('Invalid occurrence transition');
+                          if (isManualHistoryRecord(event) || isManualHistoryRecord(next.event)) {
+                            if (
+                              next.jobs.length ||
+                              next.receipts.length ||
+                              next.archiveReceipts?.length ||
+                              next.sessions.length ||
+                              (next.event &&
+                                (!portableManualHistoryRecord(next.event) ||
+                                  next.event.status !== 'pending' ||
+                                  next.event.state.url !== '' ||
+                                  next.event.startedOnly ||
+                                  next.event.resolutionPending ||
+                                  next.event.resolved ||
+                                  next.event.undoUntil !== undefined ||
+                                  next.event.nextAttemptAt !== undefined ||
+                                  next.event.destinationIds?.length ||
+                                  Object.keys(next.event.delivered).length))
+                            )
+                              throw new Error('Manual History is local only');
+                          }
                           if (
-                            next.jobs.length ||
-                            next.receipts.length ||
-                            next.archiveReceipts?.length ||
-                            next.sessions.length ||
-                            (next.event &&
-                              (!portableManualHistoryRecord(next.event) ||
-                                next.event.status !== 'pending' ||
-                                next.event.state.url !== '' ||
-                                next.event.startedOnly ||
-                                next.event.resolutionPending ||
-                                next.event.resolved ||
-                                next.event.undoUntil !== undefined ||
-                                next.event.nextAttemptAt !== undefined ||
-                                next.event.destinationIds?.length ||
-                                Object.keys(next.event.delivered).length))
+                            [...next.jobs, ...next.receipts].some(
+                              (row) => row.eventId !== id || !validBackend(row.backendId),
+                            )
                           )
-                            throw new Error('Manual History is local only');
-                        }
-                        if (
-                          [...next.jobs, ...next.receipts].some(
-                            (row) => row.eventId !== id || !validBackend(row.backendId),
-                          )
-                        )
-                          throw new Error('Cross-occurrence transition');
-                        if (next.sessions.some((row) => row.occurrenceId !== id))
-                          throw new Error('Cross-occurrence checkpoint');
-                        if (next.event) events.put(next.event);
-                        else {
-                          events.delete(id);
-                          meta.delete(archivedReceiptRange(id));
-                          meta.delete(triageAuditRange(id));
-                        }
-                        for (const receipt of next.archiveReceipts ?? [])
-                          meta.add(archivedReceiptRecord(receipt));
-                        for (const row of jobs) queue.delete([id, row.backendId]);
-                        for (const row of outcomes) receipts.delete([id, row.backendId]);
-                        for (const row of checkpoints) sessions.delete(row.key);
-                        for (const row of next.jobs) queue.add(row);
-                        for (const row of next.receipts) receipts.add(row);
-                        for (const row of next.sessions) sessions.put(row);
-                        readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
-                          const revision = (current?.value ?? 0) + 1;
-                          meta.put({ key: 'revision', value: revision });
-                          finish(revision);
-                        });
-                      },
-                    );
-                  },
-                );
-              },
-            );
-          });
+                            throw new Error('Cross-occurrence transition');
+                          if (next.sessions.some((row) => row.occurrenceId !== id))
+                            throw new Error('Cross-occurrence checkpoint');
+                          if (next.event) events.put(next.event);
+                          else {
+                            events.delete(id);
+                            meta.delete(archivedReceiptRange(id));
+                            meta.delete(triageAuditRange(id));
+                          }
+                          for (const receipt of next.archiveReceipts ?? [])
+                            meta.add(archivedReceiptRecord(receipt));
+                          for (const row of jobs) queue.delete([id, row.backendId]);
+                          for (const row of outcomes) receipts.delete([id, row.backendId]);
+                          for (const row of checkpoints) sessions.delete(row.key);
+                          for (const row of next.jobs) queue.add(row);
+                          for (const row of next.receipts) receipts.add(row);
+                          for (const row of next.sessions) sessions.put(row);
+                          readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
+                            const revision = (current?.value ?? 0) + 1;
+                            meta.put({ key: 'revision', value: revision });
+                            finish(revision);
+                          });
+                        },
+                      );
+                    },
+                  );
+                },
+              );
+            });
+          if (expectedRevision === undefined) readOccurrence();
+          else
+            readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
+              if (current?.value !== expectedRevision) finish(null);
+              else readOccurrence();
+            });
         });
       },
     );
-    if (revision === null) return false;
-    await this.notify(revision);
-    return true;
+    if (revision !== null) await this.notify(revision);
+    return revision;
   }
 
   /** Resolve only the local release ambiguity. Neither choice schedules a delivery or a resolver. */

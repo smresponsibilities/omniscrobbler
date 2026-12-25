@@ -6,6 +6,7 @@ import {
   manualHistoryBasis,
   manualHistoryInput,
   manualHistoryTime,
+  portableManualHistoryRecord,
   type ManualHistoryDraft,
 } from './manual-history-record';
 
@@ -53,4 +54,61 @@ export async function saveManualHistory(
     return null;
   });
   return result;
+}
+
+export const MANUAL_HISTORY_UNDO_MS = 10_000;
+
+/** Ephemeral UI receipt. Never store it in IndexedDB, settings, backups or sync. */
+export interface ManualHistoryUndo {
+  readonly event: ScrobbleEvent;
+  readonly revision: number;
+  readonly removedAt: number;
+}
+
+export async function deleteManualHistory(
+  entry: ScrobbleEvent,
+  now = Date.now(),
+): Promise<ManualHistoryUndo | undefined> {
+  if (!isManualHistoryRecord(entry) || !Number.isSafeInteger(now) || now < 0) return undefined;
+  const basis = manualHistoryBasis(entry);
+  const ledger = await applicationLedger();
+  let removed: ScrobbleEvent | undefined;
+  const revision = await ledger.mutateWithRevision(entry.id, (prior) => {
+    if (!prior.event || prior.jobs.length || prior.receipts.length || prior.sessions.length)
+      return null;
+    if (!isManualHistoryRecord(prior.event) || manualHistoryBasis(prior.event) !== basis)
+      return null;
+    removed = portableManualHistoryRecord(prior.event);
+    return removed ? { ...prior, event: undefined } : null;
+  });
+  return revision !== null && removed ? { event: removed, revision, removedAt: now } : undefined;
+}
+
+export async function undoManualHistoryDeletion(
+  receipt: ManualHistoryUndo,
+  now = Date.now(),
+): Promise<boolean> {
+  if (
+    !Number.isSafeInteger(now) ||
+    !Number.isSafeInteger(receipt.revision) ||
+    receipt.revision < 1 ||
+    !Number.isSafeInteger(receipt.removedAt) ||
+    receipt.removedAt < 0 ||
+    now < receipt.removedAt ||
+    now - receipt.removedAt >= MANUAL_HISTORY_UNDO_MS
+  )
+    return false;
+  const event = portableManualHistoryRecord(receipt.event);
+  if (!event) return false;
+  const ledger = await applicationLedger();
+  const restored = await ledger.mutateWithRevision(
+    event.id,
+    (prior) => {
+      if (prior.event || prior.jobs.length || prior.receipts.length || prior.sessions.length)
+        return null;
+      return { ...prior, event };
+    },
+    receipt.revision,
+  );
+  return restored !== null;
 }

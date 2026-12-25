@@ -657,7 +657,8 @@ with webdriver.Firefox(
                     task.join(timeout=10)
         raise SystemExit(0)
 
-    if os.environ.get("E2_JOURNEY") == "manual-history":
+    if os.environ.get("E2_JOURNEY") in ("manual-history", "manual-history-undo"):
+        exercise_undo = os.environ.get("E2_JOURNEY") == "manual-history-undo"
         navigate("/options.html#history")
         wait.until(lambda d: state("ready"))
         title = "Fixture manual <local> item"
@@ -732,6 +733,26 @@ with webdriver.Firefox(
         assert final["rows"][0]["title"] == updated and final["rows"][0]["episode"] == 7, final
         assert final["rows"][0]["date"] == "2024-02-29" and final["rows"][0].get("chapter") is None, final
         assert final["jobs"] == final["receipts"] == final["sessions"] == 0 and permissions() == initial_permissions
+        if exercise_undo:
+            remove = lambda: label("Delete " + updated)
+            undo_button = "//button[normalize-space()='Undo manual deletion']"
+            remove().send_keys(Keys.ENTER)
+            undo_control = wait.until(lambda d: d.find_element(By.XPATH, undo_button))
+            assert not local_state()["rows"]
+            wait.until(lambda d: d.switch_to.active_element.text == "Undo manual deletion")
+            undo_control.send_keys(Keys.ENTER)
+            wait.until(lambda d: updated in d.find_element(By.TAG_NAME, "body").text)
+            assert local_state() == final
+            remove().send_keys(Keys.ENTER)
+            wait.until(lambda d: d.find_element(
+                By.XPATH, "//button[normalize-space()='Dismiss undo']")).send_keys(Keys.ENTER)
+            assert not driver.find_elements(By.XPATH, undo_button)
+            driver.refresh()
+            assert not driver.find_elements(By.XPATH, undo_button) and not local_state()["rows"]
+            print(f"PASS installed Firefox {driver.capabilities['browserVersion']} manual-history-undo: "
+                  "keyboard deletion and byte-equivalent local restore, focus moved to Undo, "
+                  "dismiss and reload did not resurrect, zero delivery writes")
+            raise SystemExit(0)
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} manual-history: "
               "keyboard add/edit, leap-day and optional fractional chapter, same occurrence after edit/reload, "
               "rendered title escaped, zero URL/session/job/receipt/permission changes")

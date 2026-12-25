@@ -9,7 +9,12 @@ import { exportStore, importStore, portableEvent } from './backup';
 import { correctHistoryEntry, correctLocalMetadata, deleteHistoryEntry } from './history';
 import { applicationLedger } from './ledger/runtime';
 import { prepareMigration } from './ledger/ledger';
-import { saveManualHistory } from './manual-history';
+import {
+  deleteManualHistory,
+  MANUAL_HISTORY_UNDO_MS,
+  saveManualHistory,
+  undoManualHistoryDeletion,
+} from './manual-history';
 import { manualHistoryBasis, type ManualHistoryDraft } from './manual-history-record';
 import { validMediaState } from './message-boundary';
 import { enqueue, retryEvent } from './queue';
@@ -172,5 +177,68 @@ describe('manual local History', () => {
       }),
     ).toEqual({ bucket: 'skippedDisabledOrUnauthorized' });
     expect(await ledger.getEvent(id)).toEqual(event);
+  });
+});
+
+describe('ephemeral manual deletion reversal', () => {
+  it('restores the exact deleted local row once, only under the same History revision', async () => {
+    const event = await saved();
+    const ledger = await applicationLedger();
+    const receipt = await deleteManualHistory(event, today);
+    expect(receipt).toMatchObject({ event, removedAt: today });
+    expect(await ledger.getEvent(id)).toBeUndefined();
+    expect(await undoManualHistoryDeletion(receipt!, today + 1)).toBe(true);
+    expect(await ledger.getEvent(id)).toEqual(event);
+    expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+    await deleteHistoryEntry(id);
+    expect(await undoManualHistoryDeletion(receipt!, today + 2)).toBe(false);
+    expect(await ledger.getEvent(id)).toBeUndefined();
+  });
+
+  it.each([
+    'expiration',
+    'backward clock',
+    'clear all',
+    'another History change',
+    'missing fence',
+  ] as const)('cannot resurrect a deleted manual row after %s', async (scenario) => {
+    const event = await saved();
+    const ledger = await applicationLedger();
+    const receipt = await deleteManualHistory(event, today);
+    expect(receipt).toBeDefined();
+    let now = today + 1;
+    if (scenario === 'expiration') now = today + MANUAL_HISTORY_UNDO_MS;
+    if (scenario === 'backward clock') now = today - 1;
+    if (scenario === 'clear all') await ledger.clear();
+    if (scenario === 'another History change') await saved(draft, { id: otherId });
+    const candidate = scenario === 'missing fence' ? { ...receipt!, revision: NaN } : receipt!;
+    expect(await undoManualHistoryDeletion(candidate, now)).toBe(false);
+    expect(await ledger.getEvent(id)).toBeUndefined();
+    expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+  });
+
+  it('will not delete using an outdated row or a nonmanual source', async () => {
+    const before = await saved();
+    const result = await saveManualHistory(
+      { ...draft, title: 'Current title' },
+      {
+        id,
+        expectedBasis: manualHistoryBasis(before),
+      },
+      today,
+    );
+    expect(result.status).toBe('saved');
+    expect(await deleteManualHistory(before, today)).toBeUndefined();
+    expect(
+      await deleteManualHistory(
+        {
+          ...before,
+          id: 'tracked-entry',
+          state: { ...before.state, connectorId: 'generic-video' },
+        },
+        today,
+      ),
+    ).toBeUndefined();
+    expect((await (await applicationLedger()).getEvent(id))?.state.rawTitle).toBe('Current title');
   });
 });
