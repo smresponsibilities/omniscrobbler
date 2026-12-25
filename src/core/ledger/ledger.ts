@@ -78,6 +78,23 @@ function validEvent(row: ScrobbleEvent): boolean {
   );
 }
 
+/** Completed, non-reread MangaDex occurrences eligible as canonical witnesses. */
+function mangaCanonicalMarkers(event: ScrobbleEvent): Array<{ key: string; eventId: string }> {
+  if (event.startedOnly || event.localReread || event.alternateRelease || cancelled(event))
+    return [];
+  const broad = mangaChapterNumberKey(event.state);
+  if (!broad) return [];
+  const canonical = canonicalMangaChapterKey(event.state);
+  const markers = [
+    {
+      key: CANONICAL_PREFIX + 'number:' + broad + (canonical ? ':known' : ':unknown'),
+      eventId: event.id,
+    },
+  ];
+  if (canonical) markers.unshift({ key: CANONICAL_PREFIX + canonical, eventId: event.id });
+  return markers;
+}
+
 function validBackend(id: string): boolean {
   return /^[a-z][a-z0-9-]{0,63}$/.test(id);
 }
@@ -680,6 +697,57 @@ export class Ledger {
     return true;
   }
 
+  /**
+   * Build missing canonical MangaDex markers from existing completed history.
+   * Idempotent; keeps existing markers, event records, queue jobs and completion rules unchanged.
+   */
+  async backfillMangaMarkers(): Promise<number> {
+    let added = 0;
+    const revision = await this.db.transact<number | null>(
+      ['events', 'meta'],
+      'readwrite',
+      (tx, finish) => {
+        const events = tx.objectStore('events');
+        const meta = tx.objectStore('meta');
+        readRequest(tx, meta.get('migrationVersion'), (marker) => {
+          if (marker?.value !== 1) throw new Error('Ledger migration not committed');
+          scan<ScrobbleEvent>(tx, events.index('byCreatedAt'), null, 'next', Infinity, (rows) => {
+            const written = new Set<string>();
+            const candidates = rows.flatMap(mangaCanonicalMarkers);
+            let index = 0;
+            const next = () => {
+              const marker = candidates[index++];
+              if (!marker) {
+                if (!added) {
+                  finish(null);
+                  return;
+                }
+                readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
+                  const revision = (current?.value ?? 0) + 1;
+                  meta.put({ key: 'revision', value: revision });
+                  finish(revision);
+                });
+                return;
+              }
+              readRequest(tx, meta.get(marker.key), (existing) => {
+                if (!existing || written.has(marker.key)) {
+                  meta.put(marker);
+                  written.add(marker.key);
+                  added++;
+                }
+                next();
+              });
+            };
+            next();
+          });
+        });
+      },
+    );
+    if (revision === null) return 0;
+    await this.notify(revision);
+    return added;
+  }
+
   /** Local deletion closes active checkpoints, preventing late capture resurrection. */
   delete(id: string): Promise<boolean> {
     return this.mutate(id, (prior) => {
@@ -735,15 +803,31 @@ export class Ledger {
                 resolutionPending: _pending,
                 ...portable
               } = row;
-              events.add({
+              const stored: ScrobbleEvent = {
                 ...portable,
                 status:
                   row.status === 'queued' || row.status === 'needs-confirmation'
                     ? 'pending'
                     : row.status,
-              });
+              };
+              events.add(stored);
               for (const receipt of outcomes.get(row.id) ?? []) receipts.add(receipt);
-              added++;
+              const markers = mangaCanonicalMarkers(stored);
+              let markerIndex = 0;
+              const writeMarkers = () => {
+                const marker = markers[markerIndex++];
+                if (!marker) {
+                  added++;
+                  next();
+                  return;
+                }
+                readRequest(tx, meta.get(marker.key), (existing) => {
+                  if (!existing) meta.put(marker);
+                  writeMarkers();
+                });
+              };
+              writeMarkers();
+              return;
             }
             next();
           });

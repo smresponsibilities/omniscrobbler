@@ -1934,6 +1934,25 @@ permanent CI, independent verification, and an authorized merge.
   `src/core/ledger/ledger.test.ts`. Full local suite, lint, type check, both builds and the UI
   control gate passed.
 
+### DEV-02 — Historical canonical MangaDex marker backfill
+
+- [x] **Contract:** Existing completed MangaDex history is indexed into the local canonical
+  chapter marker store. Completed, non-cancelled, non-reread occurrences without an
+  `alternateRelease` flag provide the broad series/chapter and exact series/chapter/volume
+  markers. Started checkpoints, explicit local rereads, cancelled occurrences and alternate
+  releases do not become witnesses. Existing markers stay unchanged, and repeated backfill
+  adds nothing. Portable imported MangaDex history is indexed in the same import transaction.
+  History rows, queue jobs and completion rules for readers without a page counter stay
+  unchanged. Nothing is sent to a destination.
+- **Acceptance:** Backfill indexes completed history once, fills the missing-volume witness and
+  keeps existing markers. A later alternate release of an indexed chapter stays local with
+  `alternateRelease: true`, and a missing-volume match enters confirmation. Imported history
+  indexes before a later completion. Unrelated readers and ineligible MangaDex occurrences add
+  no markers.
+- **Verification note (2026-12-25):** Focused tests passed in `src/core/ledger/ledger.test.ts`
+  and `src/core/cs-098-ledger.test.ts`. Full local suite, lint, type check, both builds and the
+  UI control gate passed.
+
 ### R1-CI-3 — Visual regression manual baseline default
 
 - [x] **Contract:** A manual run of PR visual regression no longer needs a pasted baseline SHA.

@@ -99,6 +99,111 @@ describe('canonical manga release completion', () => {
   });
 });
 
+describe('historical canonical manga marker backfill', () => {
+  const manga = (
+    id: string,
+    release: string,
+    volume: number | undefined,
+    createdAt: number,
+    extra: Partial<ScrobbleEvent> = {},
+  ): ScrobbleEvent => {
+    const base = row(id, { createdAt, resolutionPending: true, ...extra });
+    return {
+      ...base,
+      state: {
+        ...base.state,
+        connectorId: 'mangadex',
+        kind: 'manga',
+        url: 'https://mangadex.org/chapter/' + release,
+        mangaSeriesId: '7f9915f2-3c98-4eb6-ac6f-f0bb489c8cb7',
+        chapter: 12.5,
+        volume,
+      },
+    };
+  };
+  const original = manga('original', '12345678-1234-1234-1234-123456789abc', 4, 100, {
+    status: 'sent',
+    delivered: { trakt: 'ok' },
+  });
+
+  it('indexes existing completed history once and marks a later alternate release local-only', async () => {
+    const unknown = manga('unknown', '22345678-1234-1234-1234-123456789abc', undefined, 120);
+    const started = manga('started', '32345678-1234-1234-1234-123456789abc', 4, 130, {
+      startedOnly: true,
+    });
+    const reread = manga('reread', '42345678-1234-1234-1234-123456789abc', 4, 140, {
+      localReread: true,
+    });
+    const cancelled = manga('cancelled', '52345678-1234-1234-1234-123456789abc', 4, 150, {
+      status: 'failed',
+      lastError: 'Cancelled by user',
+    });
+    const alternate = manga('alternate', '62345678-1234-1234-1234-123456789abc', 4, 160, {
+      alternateRelease: true,
+    });
+    await ledger.migrate(async () => ({
+      history: [original, unknown, started, reread, cancelled, alternate, row('movie')],
+    }));
+    expect(await ledger.backfillMangaMarkers()).toBe(3);
+    expect(await ledger.backfillMangaMarkers()).toBe(0);
+    expect(await ledger.getEvent(original.id)).toMatchObject({
+      id: original.id,
+      status: 'sent',
+      delivered: { trakt: 'ok' },
+      state: original.state,
+    });
+    expect(await ledger.historyCount()).toBe(7);
+    const next = manga('next', '72345678-1234-1234-1234-123456789abc', 4, 200);
+    expect(await ledger.changeSessions((sessions) => ({ sessions, event: next }))).toBe(true);
+    expect(await ledger.getEvent(next.id)).toMatchObject({
+      alternateRelease: true,
+      resolutionPending: false,
+      state: next.state,
+    });
+    expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+  });
+
+  it('requests confirmation for a missing-volume history match after backfill', async () => {
+    const unknown = manga('unknown', '22345678-1234-1234-1234-123456789abc', undefined, 100);
+    await ledger.migrate(async () => ({ history: [unknown] }));
+    expect(await ledger.backfillMangaMarkers()).toBe(1);
+    const known = manga('known', '32345678-1234-1234-1234-123456789abc', 4, 200);
+    expect(await ledger.changeSessions((sessions) => ({ sessions, event: known }))).toBe(true);
+    expect(await ledger.getEvent(known.id)).toMatchObject({
+      status: 'needs-confirmation',
+      resolutionPending: false,
+      state: known.state,
+    });
+    expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+  });
+
+  it('indexes newly imported portable MangaDex history before a later completion', async () => {
+    await ledger.migrate(async () => ({}));
+    expect(await ledger.importHistory([original])).toBe(1);
+    expect(await ledger.backfillMangaMarkers()).toBe(0);
+    const next = manga('next', '72345678-1234-1234-1234-123456789abc', 4, 200);
+    expect(await ledger.changeSessions((sessions) => ({ sessions, event: next }))).toBe(true);
+    expect(await ledger.getEvent(next.id)).toMatchObject({
+      alternateRelease: true,
+      resolutionPending: false,
+      state: next.state,
+    });
+  });
+
+  it('keeps an existing marker when backfill runs again', async () => {
+    const live = manga('live', '32345678-1234-1234-1234-123456789abc', 4, 50);
+    await ledger.migrate(async () => ({ history: [original] }));
+    expect(await ledger.changeSessions((sessions) => ({ sessions, event: live }))).toBe(true);
+    expect(await ledger.backfillMangaMarkers()).toBe(0);
+    const next = manga('next', '72345678-1234-1234-1234-123456789abc', 4, 200);
+    expect(await ledger.changeSessions((sessions) => ({ sessions, event: next }))).toBe(true);
+    expect(await ledger.getEvent(next.id)).toMatchObject({
+      alternateRelease: true,
+      resolutionPending: false,
+    });
+  });
+});
+
 describe('CS-098 foundation', () => {
   it('keeps frozen destination numbering in durable history without rewriting raw evidence', async () => {
     const base = row('mapped');
