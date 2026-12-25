@@ -359,7 +359,12 @@ export async function trackHeartbeat(
         : started;
       // Refresh incomplete local history without announcing a new capture or enqueuing it.
       const checkpoint =
-        !event && continuing && next.session && !next.session.cancelled && !next.session.scrobbled
+        !event &&
+        continuing &&
+        next.session &&
+        !next.session.cancelled &&
+        !next.session.scrobbled &&
+        (!(state.kind === 'novel' || state.kind === 'manga') || !state.paused)
           ? {
               ...makeEvent(next.session, state),
               id: occurrenceId,
@@ -616,6 +621,9 @@ export function step(
   }
 
   const prior: TrackerSession = previous && continuing ? previous : freshSession(state);
+  if (isReading && state.paused) {
+    return { session: { ...prior, lastSeenAt: state.capturedAt, lastPaused: true }, event: null };
+  }
   const pageEvidence = isReading ? validPageEvidence(state) : undefined;
   // ponytail: bounded page set (512) covers the two-distinct-page gate; count pages only
   // if a stricter coverage rule is added later.
@@ -636,7 +644,8 @@ export function step(
     ...(isReading
       ? {
           readingDwellMs:
-            (prior.readingDwellMs ?? 0) + (continuing ? activeReadingInterval(prior, state) : 0),
+            (prior.readingDwellMs ?? 0) +
+            (continuing && !attentionInterrupted ? activeReadingInterval(prior, state) : 0),
           ...(observedPages?.length ? { observedPages } : {}),
         }
       : {}),

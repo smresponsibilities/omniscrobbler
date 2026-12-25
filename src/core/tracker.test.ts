@@ -100,6 +100,51 @@ describe('tracker: scrobble decisions', () => {
     expect(ongoing).toMatchObject({ occurrenceId: before?.occurrenceId, watchedSeconds: 15 });
   });
 
+  it('never credits a paused reader page or an unobserved focus gap as reading coverage', () => {
+    const reading = beat({
+      kind: 'novel',
+      connectorId: 'generic-reading',
+      rawTitle: 'Fixture chapter',
+      url: 'https://example.com/read/chapter-1',
+      chapter: 1,
+      page: 1,
+      pages: 3,
+      progress: 1 / 3,
+      capturedAt: 10_000,
+      duration: undefined,
+      position: undefined,
+    });
+    const first = step(undefined, reading).session!;
+    const paused = step(first, {
+      ...reading,
+      page: 3,
+      progress: 1,
+      paused: true,
+      capturedAt: 12_000,
+    }).session!;
+    expect(paused).toMatchObject({
+      readingDwellMs: 0,
+      observedPages: [1],
+      lastProgress: 1 / 3,
+      bestProgress: 1 / 3,
+      lastPaused: true,
+      lastSeenAt: 12_000,
+    });
+    const afterGap = step(
+      first,
+      {
+        ...reading,
+        page: 2,
+        progress: 2 / 3,
+        capturedAt: 20_000,
+      },
+      DEFAULT_THRESHOLDS,
+      true,
+    ).session!;
+    expect(afterGap).toMatchObject({ readingDwellMs: 0, observedPages: [1, 2] });
+    expect(step(afterGap, { ...reading, capturedAt: 23_000 }).session?.readingDwellMs).toBe(3_000);
+  });
+
   it('cannot persist a Started row if the final ledger authorization fails', async () => {
     vi.stubGlobal('indexedDB', new IDBFactory());
     vi.stubGlobal('IDBKeyRange', IDBKeyRange);

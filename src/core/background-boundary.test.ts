@@ -11,6 +11,8 @@ const ledgerFixture = vi.hoisted(() => ({
   observe: vi.fn(),
   event: vi.fn(),
   block: vi.fn(),
+  focusChanged: vi.fn(),
+  activated: vi.fn(),
 }));
 
 vi.mock('./ledger/runtime', async (importOriginal) => ({
@@ -83,6 +85,8 @@ beforeEach(async () => {
   vi.resetModules();
   ledgerFixture.enabled = false;
   ledgerFixture.tab.mockReset().mockResolvedValue(sender.tab);
+  ledgerFixture.focusChanged.mockReset();
+  ledgerFixture.activated.mockReset();
   ledgerFixture.window.mockReset();
   ledgerFixture.recordActivity
     .mockReset()
@@ -109,8 +113,16 @@ beforeEach(async () => {
       getURL: (path: string) => new URL(path, 'chrome-extension://fixture-extension/').href,
       onMessage: { addListener: listener },
     },
-    tabs: { get: ledgerFixture.tab, query: async () => [] },
-    windows: { get: ledgerFixture.window },
+    tabs: {
+      get: ledgerFixture.tab,
+      query: async () => [],
+      onActivated: { addListener: ledgerFixture.activated },
+    },
+    windows: {
+      get: ledgerFixture.window,
+      onFocusChanged: { addListener: ledgerFixture.focusChanged },
+    },
+
     storage: { onChanged: { addListener: vi.fn() } },
     permissions: {
       onRemoved: { addListener: removed },
@@ -289,6 +301,59 @@ describe('DEF-016 background message and permission boundary', () => {
     });
     expect(await receive({ type: 'heartbeat', state: { ...article } }, sender)).toEqual([]);
     expect(heartbeat).toHaveBeenCalledTimes(2);
+  });
+
+  it('binds chapter admission to the actual browser window, current reader route and focus events', async () => {
+    ledgerFixture.enabled = true;
+    const reading: MediaState = {
+      ...state,
+      kind: 'novel',
+      connectorId: 'generic-reading',
+      chapter: 1,
+      progress: 1 / 3,
+      url: 'https://example.com/read/chapter-1',
+      duration: undefined,
+      position: undefined,
+    };
+    const tab = { ...sender.tab, url: reading.url, active: true, windowId: 2, audible: true };
+    const author = { ...sender, tab };
+    ledgerFixture.tab.mockResolvedValue(tab);
+    ledgerFixture.window.mockResolvedValue({ id: 2, focused: false, tabs: [tab] });
+    ledgerFixture.observe.mockImplementation(async (sample) =>
+      sample.focused
+        ? { occurrenceId: 'other-layer-occurrence', readingReady: true }
+        : { reason: 'background' },
+    );
+    await expect(
+      receive({ type: 'heartbeat', state: reading, pip: true }, author),
+    ).resolves.toEqual([]);
+    expect(ledgerFixture.observe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'reading',
+        focused: false,
+        pip: false,
+        audible: false,
+      }),
+      undefined,
+    );
+    expect(heartbeat).not.toHaveBeenCalled();
+
+    ledgerFixture.focusChanged.mock.calls[0]![0](2);
+    ledgerFixture.activated.mock.calls[0]![0]({ windowId: 2, tabId: 11 });
+    ledgerFixture.window.mockResolvedValue({ id: 2, focused: true, tabs: [tab] });
+    heartbeat.mockImplementationOnce(async (_media, rawDeps) => {
+      const deps = rawDeps as { canCapture: () => Promise<boolean>; arbitration?: unknown };
+      expect(deps.arbitration).toEqual({ attentionInterruptedAt: expect.any(Number) });
+      expect(await deps.canCapture()).toBe(true);
+      ledgerFixture.tab.mockResolvedValue({ ...tab, url: reading.url + '?page=2' });
+      expect(await deps.canCapture()).toBe(false);
+      ledgerFixture.tab.mockResolvedValue(tab);
+      ledgerFixture.window.mockResolvedValue({ id: 2, focused: false, tabs: [tab] });
+      expect(await deps.canCapture()).toBe(false);
+      return [];
+    });
+    await expect(receive({ type: 'heartbeat', state: reading }, author)).resolves.toEqual([]);
+    expect(heartbeat).toHaveBeenCalledOnce();
   });
 
   it('rejects a stale native document rather than capturing without arbitration', async () => {

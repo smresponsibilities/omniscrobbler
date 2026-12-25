@@ -110,6 +110,20 @@ shows **last recorded activity** from the worker's accepted-capture stamp, not a
 extractor read. Historical `lastRead` values are not reclassified as captures. Explicit learning,
 music and long-form pilots keep their own presentation surfaces, not generic History notices.
 
+Chapter observations require the same native focused-window proof, including a fresh exact tab
+URL at both intake and the local write. Audio and PiP do not make background reading eligible.
+A [native window focus change](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/onFocusChanged),
+[tab activation](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onActivated),
+or worker restart interrupts dwell even if the page emits no sample during the gap. Paused reader
+samples cannot contribute page coverage or update the visible History checkpoint. The existing
+chapter-specific occurrence ID and two-page/quiet-window rules remain in force.
+
+Installed Firefox `E2_JOURNEY=reader-focus` opens two real browser windows with native permission
+and a synthetic local reader. A selected but unfocused reader cannot start History or expose
+tracking feedback. A page turn while unfocused cannot update the existing row, page coverage or
+last activity. Refocusing restores the same occurrence without crediting the gap or the hidden
+page. This is not a live reader/provider acceptance receipt.
+
 On completion, the page identifies what the worker committed: **Saved on this device**,
 **Needs review in History** or **Queued to send**. A pending resolver is not a local-save or
 delivery receipt. Only a queued item with a persisted undo deadline displays a delivery countdown;

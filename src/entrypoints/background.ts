@@ -110,6 +110,20 @@ async function triage() {
 
 export default defineBackground(() => {
   const documents = new Map<number, string>();
+  // Window focus transitions can fall entirely between two sampled pages. Treat
+  // a cold worker start as an unobserved interval, too.
+  let readerWindowFocusAt = Date.now();
+  const readerTabActivation = new Map<number, number>();
+  browser.windows?.onFocusChanged?.addListener(() => (readerWindowFocusAt = Date.now()));
+  browser.tabs?.onActivated?.addListener(({ windowId }) => {
+    readerTabActivation.set(windowId, Date.now());
+  });
+  browser.windows?.onRemoved?.addListener((windowId) => {
+    readerTabActivation.delete(windowId);
+  });
+  const readerAttentionAt = (windowId: number | undefined) =>
+    Math.max(readerWindowFocusAt, readerTabActivation.get(windowId ?? -1) ?? 0);
+
   const forgetDocument = (tabId: number) => {
     documents.delete(tabId);
     if (usesLedger()) {
@@ -198,15 +212,19 @@ export default defineBackground(() => {
       if (!validMediaState(state) || !trustedContent(sender, browser.runtime.id, state.url))
         return undefined;
       const tabId = sender.tab?.id;
-      const routeBound = isVideoObservation(state);
-      if (routeBound && !matchesPlaybackRoute(state, sender.tab?.url)) return undefined;
+      const reading = state.kind === 'novel' || state.kind === 'manga';
+      const video = isVideoObservation(state);
+      const routeBound = reading || video;
+      const matchesCurrentRoute = (url: string | undefined) =>
+        reading ? state.url === url : matchesPlaybackRoute(state, url);
+      if (routeBound && !matchesCurrentRoute(sender.tab?.url)) return undefined;
       const currentPlaybackTab = async () => {
         const tab =
           tabId === undefined ? undefined : await browser.tabs.get(tabId).catch(() => undefined);
-        return tab && matchesPlaybackRoute(state, tab.url) ? tab : undefined;
+        return tab && matchesCurrentRoute(tab.url) ? tab : undefined;
       };
       const currentPlaybackRoute = async () => !routeBound || Boolean(await currentPlaybackTab());
-      const selectedPlayerPip = routeBound && (message as { pip?: unknown }).pip === true;
+      const selectedPlayerPip = video && (message as { pip?: unknown }).pip === true;
       const browserFocus = (tab: Parameters<typeof tabHasBrowserFocus>[0]) =>
         tabHasBrowserFocus(tab, (id) => browser.windows.get(id, { populate: true }));
       const nativeDocument = (sender as { documentId?: unknown }).documentId;
@@ -274,9 +292,8 @@ export default defineBackground(() => {
           if (!tab || documents.get(tabId) !== documentId) return [];
           if (state.connectorId === 'youtube-music' && !tabIsAudible(tab)) state.paused = true;
           {
-            const reading = state.kind === 'novel' || state.kind === 'manga';
-            const focused = reading ? tab.active === true : await browserFocus(tab);
-            const audible = tabIsAudible(tab);
+            const focused = await browserFocus(tab);
+            const audible = !reading && tabIsAudible(tab);
             const explicitReplay =
               !reading &&
               focused &&
@@ -311,6 +328,7 @@ export default defineBackground(() => {
                   state.year ?? null,
                   state.season ?? null,
                   state.episode ?? null,
+                  ...(reading ? [state.chapter ?? null] : []),
                 ]),
               kind: reading ? ('reading' as const) : ('video' as const),
               progress: state.progress,
@@ -329,9 +347,16 @@ export default defineBackground(() => {
             // Delay unstable reading units until the persisted quiet deadline is met.
             // Paused beats still reach the tracker to stop dwell accumulation.
             if (reading && !state.paused && outcome.readingReady === false) return [];
-            // Reading uses the existing chapter-specific occurrence fence and dwell logic.
-            // For video, carry the arbitration generation into new durable tracker sessions.
-            if (!reading) {
+            // A native focus event can interrupt reading with no background heartbeat.
+            // Keep the tracker as the owner of chapter-specific occurrence IDs.
+            if (reading) {
+              captureArbitration = {
+                attentionInterruptedAt: Math.max(
+                  outcome.attentionInterruptedAt ?? 0,
+                  readerAttentionAt(tab.windowId),
+                ),
+              };
+            } else {
               captureArbitration = {
                 occurrenceId: outcome.occurrenceId,
                 explicitReplay: explicitReplay && outcome.reason !== 'scrub-back',
@@ -363,6 +388,9 @@ export default defineBackground(() => {
           if (!routeBound) return true;
           const tab = await currentPlaybackTab();
           if (!tab) return false;
+          if (reading) {
+            return (await browserFocus(tab)) && readerAttentionAt(tab.windowId) <= observedAt;
+          }
           if (!usesLedger()) return true;
           if (captureArbitration?.explicitReplay) return browserFocus(tab);
           return selectedPlayerPip || tabIsAudible(tab) || (await browserFocus(tab));

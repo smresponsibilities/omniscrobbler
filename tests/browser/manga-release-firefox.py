@@ -29,7 +29,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence") else "")
+                       "127.0.0.1,localhost" if os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -139,6 +139,154 @@ with webdriver.Firefox(
         """, pattern) == want)
         if not allow:
             wait.until(lambda d: "Permission denied for that site." in d.find_element(By.TAG_NAME, "body").text)
+
+    if os.environ.get("E2_JOURNEY") == "reader-focus":
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from threading import Thread
+        import time
+
+        witness = {}
+        path = "/read/chapter-1"
+
+        class FixtureReader(BaseHTTPRequestHandler):
+            def do_GET(self):
+                address = urlsplit(self.path)
+                if address.path == path:
+                    payload = b"""<!doctype html><meta charset=utf-8><title>Focus Chapter 1</title>
+                      <h1>Focus Chapter 1</h1><main id="chapter-content" hidden>
+                      <div data-page-current="1" data-page-total="3"></div>
+                      <p>Unique local reader text that provides a real visible chapter surface, not a title or a generic landing page. Multiple synthetic pages test reading progress.</p>
+                      <p>A second paragraph belongs to the chapter's text, not to navigation.</p>
+                      <p>A third paragraph establishes the generic text reader shape in this fixture.</p>
+                      </main>
+                      <script>
+                        const chapter=document.querySelector('main'), counter=chapter.querySelector('div');
+                        window.readerPage=(page)=>{ chapter.hidden=false; counter.dataset.pageCurrent=page; };
+                        window.readerTicks=(stage,page)=>setTimeout(()=>{
+                          readerPage(page);
+                          const tick=setInterval(()=>dispatchEvent(new Event('scroll')),650);
+                          setTimeout(()=>{
+                            clearInterval(tick);
+                            const notice=!!document.querySelector('#omniscrobbler-toast-root[data-visible=true]');
+                            const query=new URLSearchParams({stage,focused:String(document.hasFocus()),
+                              visible:String(!document.hidden && chapter.getClientRects().length>0),notice:String(notice)});
+                            void fetch('/reader-witness?'+query);
+                          },4200);
+                        },1600);
+                      </script>"""
+                elif address.path == "/reader-witness":
+                    fields = {key: values[0] for key, values in parse_qs(address.query).items()}
+                    if fields.get("stage") not in ("before", "after"):
+                        self.send_error(400)
+                        return
+                    witness[fields["stage"]] = fields
+                    payload = b"ok"
+                else:
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *_args):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), FixtureReader) as server:
+            Thread(target=server.serve_forever, daemon=True).start()
+            origin = f"http://127.0.0.1:{server.server_port}"
+            href = origin + path
+            pattern = "http://127.0.0.1/*"
+            try:
+                decide_native_host_prompt(pattern, allow=True)
+                driver.switch_to.new_window("tab")
+                reader = driver.current_window_handle
+                driver.get(href)
+                driver.execute_script("window.readerTicks('before', 1);")
+                driver.switch_to.new_window("window")
+                navigate("/options.html#history")
+                observer = driver.current_window_handle
+
+                def background_reader(d):
+                    return d.execute_async_script("""
+                        const href=arguments[0], done=arguments[arguments.length-1];
+                        browser.windows.getAll({populate:true}).then(windows=>done(
+                          windows.some(w=>w.focused===true && !w.tabs.some(t=>t.url===href)) &&
+                          windows.some(w=>w.focused===false && w.tabs.some(t=>t.url===href && t.active===true))));
+                    """, href)
+
+                def snapshot():
+                    result = driver.execute_async_script("""
+                        const origin=arguments[0], done=arguments[arguments.length-1];
+                        (async()=>{
+                          const key='lastActivity:'+origin;
+                          const activity=(await browser.storage.local.get(key))[key]??null;
+                          if(!(await indexedDB.databases()).some(d=>d.name==='omniscrobbler-ledger'))
+                            return {activity,rows:[],sessions:[],jobs:0,receipts:0};
+                          return await new Promise((resolve,reject)=>{
+                            const open=indexedDB.open('omniscrobbler-ledger');
+                            open.onerror=()=>reject(open.error);
+                            open.onsuccess=()=>{
+                              const db=open.result, tx=db.transaction(['events','sessions','queue','receipts']);
+                              const rows=tx.objectStore('events').getAll(), sessions=tx.objectStore('sessions').getAll();
+                              const jobs=tx.objectStore('queue').count(), receipts=tx.objectStore('receipts').count();
+                              tx.onabort=()=>{db.close();reject(tx.error);};
+                              tx.oncomplete=()=>{
+                                db.close();
+                                resolve({activity,rows:rows.result,sessions:sessions.result,jobs:jobs.result,receipts:receipts.result});
+                              };
+                            };
+                          });
+                        })().then(done,e=>done({error:String(e)}));
+                    """, pattern)
+                    assert "error" not in result and result["jobs"] == result["receipts"] == 0, result
+                    return result
+
+                wait.until(background_reader)
+                wait.until(lambda _: witness.get("before", {}).get("visible") == "true")
+                assert witness["before"]["focused"] == "false", witness
+                empty = snapshot()
+                assert empty["rows"] == empty["sessions"] == [] and empty["activity"] is None, (
+                    "unfocused reader created History/session/activity before any foreground read", empty)
+                assert witness["before"]["notice"] == "false", witness
+
+                driver.switch_to.window(reader)
+                assert driver.execute_script("return document.hasFocus()")
+                driver.execute_script("""
+                  window.foregroundTicks=setInterval(()=>dispatchEvent(new Event('scroll')),650);
+                """)
+                time.sleep(4.25)
+                driver.execute_script("clearInterval(window.foregroundTicks); window.readerTicks('after',3);")
+                driver.switch_to.window(observer)
+                wait.until(background_reader)
+                before = snapshot()
+                assert len(before["rows"]) == len(before["sessions"]) == 1, before
+                assert before["rows"][0]["startedOnly"] is True and before["sessions"][0]["observedPages"] == [1]
+                wait.until(lambda _: witness.get("after", {}).get("visible") == "true")
+                assert witness["after"]["focused"] == "false"
+                assert snapshot() == before, "background page change altered reader progress, History or activity"
+
+                driver.switch_to.window(reader)
+                assert driver.execute_script("return document.hasFocus()")
+                driver.execute_script("window.readerPage(2); dispatchEvent(new Event('scroll'));")
+                time.sleep(0.7)
+                driver.execute_script("dispatchEvent(new Event('scroll'));")
+                time.sleep(2.1)
+                driver.execute_script("dispatchEvent(new Event('scroll'));")
+                time.sleep(0.65)
+                driver.switch_to.window(observer)
+                resumed = snapshot()
+                assert [row["id"] for row in resumed["rows"]] == [before["rows"][0]["id"]], resumed
+                assert resumed["sessions"][0]["observedPages"] == [1, 2], resumed
+                assert resumed["sessions"][0]["readingDwellMs"] <= before["sessions"][0]["readingDwellMs"] + 1000, (
+                    "lost-focus dwell was credited", before, resumed)
+                print(f"PASS installed Firefox {driver.capabilities['browserVersion']} reader-focus: "
+                      "native grant and two real windows; background chapter/page added no History, dwell or activity; "
+                      "foreground page resumed the original row with only pages 1 and 2; zero jobs/receipts")
+                raise SystemExit(0)
+            finally:
+                server.shutdown()
 
     if os.environ.get("E2_JOURNEY") == "article-fence":
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

@@ -142,6 +142,34 @@ describe('CS-109 arbitration', () => {
     expect(resumed.reason).toBeUndefined();
   });
 
+  it('preserves the existing video attention break after a same-source document reload', async () => {
+    const a = engine();
+    const initial = await a.observe(observation({ audible: false }));
+    expect(
+      await a.observe(
+        observation({
+          documentId: 'new-document',
+          audible: false,
+          focused: false,
+          observedAt: 104_000,
+        }),
+      ),
+    ).toMatchObject({ reason: 'background', occurrenceId: initial.occurrenceId });
+    expect(
+      await a.observe(
+        observation({
+          documentId: 'new-document',
+          audible: false,
+          focused: true,
+          observedAt: 108_000,
+        }),
+      ),
+    ).toMatchObject({
+      occurrenceId: initial.occurrenceId,
+      attentionInterruptedAt: 104_000,
+    });
+  });
+
   it.each([
     { audible: true, focused: false },
     { audible: false, focused: false, pip: true },
@@ -153,6 +181,36 @@ describe('CS-109 arbitration', () => {
       expect(decision.reason).toBeUndefined();
     },
   );
+
+  it('denies background reading even with audio or PiP and restarts the foreground quiet window', async () => {
+    const a = engine();
+    const reading = observation({
+      kind: 'reading',
+      canonicalKey: 'book:1',
+      unit: 1,
+      audible: true,
+      pip: true,
+      focused: false,
+    });
+    const denied = await a.observe(reading);
+    expect(denied).toMatchObject({ reason: 'background', commit: false });
+    expect(denied.occurrenceId).toBeUndefined();
+    const initial = await a.observe({ ...reading, focused: true, observedAt: 100_500 });
+    expect(initial.readingReady).toBe(false);
+    expect(await a.observe({ ...reading, observedAt: 101_000 })).toMatchObject({
+      reason: 'background',
+      occurrenceId: initial.occurrenceId,
+    });
+    expect(await a.observe({ ...reading, focused: true, observedAt: 103_000 })).toMatchObject({
+      readingReady: false,
+      attentionInterruptedAt: 101_000,
+      occurrenceId: initial.occurrenceId,
+    });
+    expect(await a.observe({ ...reading, focused: true, observedAt: 105_000 })).toMatchObject({
+      readingReady: true,
+      occurrenceId: initial.occurrenceId,
+    });
+  });
 
   it('preserves audible primary against muted background autoplay', async () => {
     const a = engine();

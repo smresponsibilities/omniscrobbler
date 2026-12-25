@@ -94,17 +94,22 @@ export const createArbitration: ArbitrationImplementation['createArbitration'] =
       )
         return reject('stale');
       if (input.preview) return reject('preview');
-      if (input.kind === 'video' && !input.focused && !input.audible && !input.pip) {
-        // An unfocused silent tab cannot create/advance a watch, even without a known rival.
-        // Remember only a coverage break for its existing occurrence; leave History untouched.
+      if (!input.focused && (input.kind === 'reading' || (!input.audible && !input.pip))) {
+        // Reading has no background audio or PiP exception. An unfocused silent video
+        // cannot advance either. Keep only an attention break for an existing occurrence.
         if (
-          prior?.observation.kind === 'video' &&
-          prior.observation.canonicalKey === input.canonicalKey
+          prior?.observation.kind === input.kind &&
+          prior.observation.canonicalKey === input.canonicalKey &&
+          (input.kind === 'video' || prior.observation.documentId === input.documentId)
         ) {
           prior.attentionInterruptedAt = Math.max(
             prior.attentionInterruptedAt ?? 0,
             input.observedAt,
           );
+          if (input.kind === 'reading') {
+            delete prior.pending;
+            prior.observation = { ...prior.observation, focused: false, playing: false };
+          }
         }
         if (data.contender?.tabId === input.tabId) delete data.contender;
         return reject('background');
