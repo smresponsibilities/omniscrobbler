@@ -65,6 +65,9 @@ let kindFilter = $state<MediaKind | ''>('');
 let sourceFilter = $state('');
 let statusFilter = $state<HistoryStatus | ''>('');
 let page = $state(0);
+let readState = $state<'loading' | 'ready' | 'error'>('loading');
+let historyHeading = $state<HTMLHeadingElement>();
+let titleSearch = $state<HTMLInputElement>();
 let confirmingClear = $state(false);
 let clearReview = $state<HistoryClearReview>();
 let clearLoading = $state(false);
@@ -212,36 +215,62 @@ const pageCount = $derived(
 // Only the visible slice is rendered, so a few thousand entries never stall the DOM.
 const shown = $derived(indexed ? all : filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE));
 
-async function refresh() {
+const readStatus = $derived(
+  readState === 'loading'
+    ? 'Loading History…'
+    : readState === 'error'
+      ? ''
+      : indexed
+        ? `${shown.length} on page · ${total} total`
+        : `${filtered.length}${hasFilters() ? ` of ${all.length}` : ''} entries`,
+);
+
+async function refresh(navigation = false) {
   const version = ++refreshVersion;
+  if (navigation || readState !== 'ready') readState = 'loading';
   try {
     if (indexed) {
+      // Event handlers run before Svelte's value binding. Snapshot the completed
+      // input and its corresponding cursor together, not after opening the ledger.
+      await tick();
+      if (disposed || version !== refreshVersion) return;
+      const requestedPage = page;
+      const cursor = cursors[requestedPage];
+      const requestedFilters = filters;
       const ledger = await applicationLedger();
+      if (disposed || version !== refreshVersion) return;
       const [rows, count, recent] = await Promise.all([
-        ledger.historyPage(PAGE_SIZE + 1, cursors[page], filters),
+        ledger.historyPage(PAGE_SIZE + 1, cursor, requestedFilters),
         ledger.historyCount(),
         ledger.historyPage(200),
       ]);
       if (disposed || version !== refreshVersion) return;
+      if (!rows.length && requestedPage > 0) {
+        page = 0;
+        cursors = [undefined];
+        await refresh(true);
+        return;
+      }
       all = rows.slice(0, PAGE_SIZE);
       unfinished = continueItems(recent);
       total = count;
       more = rows.length > PAGE_SIZE;
-      if (!all.length && page > 0) {
-        page = 0;
-        cursors = [undefined];
-        await refresh();
-      }
-      return;
+    } else {
+      const rows = (await get('history')) ?? [];
+      if (disposed || version !== refreshVersion) return;
+      all = rows;
+      unfinished = continueItems(rows);
+      page = Math.min(page, pageCount - 1);
     }
-    const rows = (await get('history')) ?? [];
-    if (disposed || version !== refreshVersion) return;
-    all = rows;
-    unfinished = continueItems(rows);
-    page = Math.min(page, pageCount - 1);
+    readState = 'ready';
   } catch {
-    if (!disposed && version === refreshVersion) actionError ??= 'Unable to load history.';
+    if (!disposed && version === refreshVersion) readState = 'error';
   }
+}
+
+function retryHistory() {
+  historyHeading?.focus();
+  void refresh(true);
 }
 
 async function retryOne(id: string) {
@@ -388,21 +417,26 @@ function hasFilters(): boolean {
 function resetPage() {
   page = 0;
   cursors = [undefined];
-  if (indexed) void refresh();
+  if (indexed) void refresh(true);
 }
 function nextPage() {
+  if (readState !== 'ready') return;
   if (indexed) {
     const last = all.at(-1);
     if (!last || !more) return;
     cursors[page + 1] = [last.createdAt, last.id];
     page++;
-    void refresh();
+    historyHeading?.focus();
+    void refresh(true);
   } else page++;
 }
 function prevPage() {
-  if (page === 0) return;
+  if (page === 0 || readState !== 'ready') return;
   page--;
-  if (indexed) void refresh();
+  if (indexed) {
+    historyHeading?.focus();
+    void refresh(true);
+  }
 }
 function clearFilters() {
   query = '';
@@ -412,6 +446,7 @@ function clearFilters() {
   sourceFilter = '';
   statusFilter = '';
   resetPage();
+  titleSearch?.focus();
 }
 
 onMount(() => {
@@ -433,12 +468,8 @@ onMount(() => {
 
 <section class="card">
   <div class="split">
-    <h2>History</h2>
-    <span class="muted">
-      {indexed
-        ? `${shown.length} on page · ${total} total`
-        : `${filtered.length}${hasFilters() ? ` of ${all.length}` : ''} entries`}
-    </span>
+    <h2 tabindex="-1" bind:this={historyHeading}>History</h2>
+    <span class="muted" role="status" aria-atomic="true">{readStatus}</span>
   </div>
 
   {#if actionError}
@@ -479,7 +510,7 @@ onMount(() => {
     delivered records change local history only.
   </p>
 
-  {#if unfinished.length}
+  {#if readState === 'ready' && unfinished.length}
     <details bind:open={showContinue} class="continue">
       <summary>Continue watching and reading ({unfinished.length})</summary>
       <p class="muted">
@@ -520,6 +551,7 @@ onMount(() => {
       type="search"
       placeholder="Filter by title…"
       aria-label="Filter history by title"
+      bind:this={titleSearch}
       bind:value={query}
       oninput={resetPage}
     />
@@ -574,17 +606,19 @@ onMount(() => {
       bind:value={sourceFilter}
       oninput={resetPage}
     />
-    {#if hasFilters() && filtered.length}
+    {#if hasFilters()}
       <button class="ghost" onclick={clearFilters}>Clear filters</button>
     {/if}
   </div>
 
-  {#if filtered.length === 0}
-    <p class="empty">{hasFilters() ? 'Nothing matches that filter.' : 'No scrobbles yet.'}</p>
-    {#if hasFilters()}
-      <button class="ghost" onclick={clearFilters}>Clear filters</button>
-    {/if}
-  {:else}
+  {#if readState === 'error'}
+    <p class="alert" role="alert">Could not load History. Your entries have not been changed.</p>
+    <button class="ghost" onclick={retryHistory}>Retry loading History</button>
+  {:else if readState === 'ready' && filtered.length === 0}
+    <p class="empty" role="status">
+      {hasFilters() ? 'Nothing matches that filter.' : 'No scrobbles yet.'}
+    </p>
+  {:else if readState === 'ready'}
     <ul>
       {#each shown as entry (entry.id)}
         <li>
@@ -758,7 +792,9 @@ onMount(() => {
         <button disabled={indexed ? !more : page >= pageCount - 1} onclick={nextPage}>Next</button>
       </nav>
     {/if}
+  {/if}
 
+  {#if confirmingClear || (readState === 'ready' && (indexed ? total > 0 : all.length > 0))}
     <div class="danger-zone">
       {#if confirmingClear}
         <section class="clear-review" aria-label="Confirm clearing History">

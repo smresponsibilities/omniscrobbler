@@ -201,6 +201,16 @@ starts focus on Cancel and makes no remote delete request. Installed Firefox
 `E2_JOURNEY=history-clear-confirmation` uses two actual History tabs, a synthetic queued job and
 receipt, and the real manual entry form to verify the stale confirmation and fresh authorization.
 
+History distinguishes a pending read, a failed read, and a confirmed empty result. A
+new filter or page hides previous results and row actions while the ledger reads that
+scope. A failed read can be retried with the same filter. The results summary announces
+loading without interrupting typing; pagination and retry move keyboard focus back to
+the History heading. Existing local entries and delivery state are not changed by a
+read or its failure. The installed Firefox `E2_JOURNEY=history-query` fixture holds a
+real overlapping IndexedDB transaction, issues successive keyboard filters, forces a
+read abort, and verifies retry, pagination, and the actual empty-filter state. It uses
+synthetic local records, not a live site or connected provider.
+
 ## R1: daily-use engineering remaining
 
 | Slice | Current baseline | Next concrete implementation |

@@ -1664,6 +1664,158 @@ with webdriver.Firefox(
               "only two reviewed local rows removed; cutoff, Started, queue, active and archived receipts unchanged after reload")
         raise SystemExit(0)
 
+    if os.environ.get("E2_JOURNEY") == "history-query":
+        old = os.environ.get("EXPECT_OLD_HISTORY_QUERY") == "1"
+        navigate("/options.html#history")
+        wait.until(lambda d: state("ready"))
+        holder = driver.current_window_handle
+        assert driver.execute_async_script("""
+          const done=arguments[arguments.length-1], now=Date.now(), open=indexedDB.open('omniscrobbler-ledger');
+          open.onerror=()=>done(false);
+          open.onsuccess=()=>{
+            const db=open.result, tx=db.transaction('events','readwrite'), store=tx.objectStore('events');
+            for(let i=0;i<53;i++){
+              const id='query-'+i, title=i===1?'Teal current only':'Copper archive '+i, at=now+i;
+              store.add({id,createdAt:at,attempts:0,status:'pending',delivered:{},destinationIds:[],
+                state:{connectorId:'generic-video',kind:i===1?'show':'movie',rawTitle:title,
+                  url:'https://example.invalid/'+id,progress:1,paused:false,capturedAt:at}});
+            }
+            tx.onabort=()=>{db.close();done(false);};
+            tx.oncomplete=()=>{db.close();done(true);};
+          };
+        """) is True
+
+        def hold_events():
+            # Delay actual overlapping IndexedDB reads in a second tab. Do not patch the app's
+            # normal read implementation or use a second, unrelated database as a stand-in.
+            assert driver.execute_async_script("""
+              const done=arguments[arguments.length-1], open=indexedDB.open('omniscrobbler-ledger');
+              open.onerror=()=>done(false);
+              open.onsuccess=()=>{
+                const db=open.result, tx=db.transaction('events','readwrite'), store=tx.objectStore('events');
+                const until=performance.now()+8000;
+                let active=true, announced=false;
+                window.releaseHistoryFixture=()=>{active=false;};
+                function keep(){
+                  const req=store.get('query-1');
+                  req.onsuccess=()=>{
+                    if(!announced){announced=true;done(true);}
+                    if(active && performance.now()<until)keep();
+                  };
+                }
+                tx.onabort=()=>{db.close();if(!announced)done(false);};
+                tx.oncomplete=()=>db.close();
+                keep();
+              };
+            """) is True
+
+        def release_events(watching):
+            driver.switch_to.window(holder)
+            driver.execute_script("window.releaseHistoryFixture()")
+            driver.switch_to.window(watching)
+
+        def body():
+            return driver.find_element(By.TAG_NAME, "body").text
+
+        def control(name):
+            return wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='" + name + "']"))
+
+        def labels():
+            return driver.execute_script("""
+              return [...document.querySelectorAll('li .title')].filter(e=>e.getClientRects().length)
+                .map(e=>e.textContent.trim());
+            """)
+
+        hold_events()
+        navigate("/options.html#history")
+        viewing = driver.current_window_handle
+        search = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[aria-label="Filter history by title"]'))
+        if old:
+            assert "No scrobbles yet" in body(), "old artifact did not expose the false empty state"
+        else:
+            assert "Loading History" in body() and "No scrobbles yet" not in body()
+            assert not labels()
+        release_events(viewing)
+        wait.until(lambda d: len(labels()) == 50 and "53 total" in body())
+        control("Next").send_keys(Keys.ENTER)
+        wait.until(lambda d: len(labels()) == 3 and "page 2" in body())
+        assert "Teal current only" in labels()
+        control("Prev").send_keys(Keys.ENTER)
+        wait.until(lambda d: len(labels()) == 50 and "page 1" in body())
+
+        driver.switch_to.window(holder)
+        hold_events()
+        driver.switch_to.window(viewing)
+        search.send_keys("Copper")
+        search.send_keys(Keys.CONTROL, "a")
+        search.send_keys("Teal")
+        if old:
+            assert len(labels()) == 50 and control("Next").is_enabled(), (
+                "old completed page was not still actionable under a different search")
+            release_events(viewing)
+            wait.until(lambda d: labels() == ["Teal current only"])
+            print(f"RED installed Firefox {driver.capabilities['browserVersion']} history-query: "
+                  "pending startup claimed no scrobbles for 53 saved rows; a new query still exposed "
+                  "50 unrelated old rows and their enabled Next control")
+            raise SystemExit(0)
+
+        assert "Loading History" in body() and "Nothing matches" not in body()
+        assert not labels(), "the previous query is not the new query's result"
+        assert not any(e.is_enabled() for e in driver.find_elements(By.XPATH, "//button[normalize-space()='Next']"))
+        assert driver.switch_to.active_element.get_attribute("aria-label") == "Filter history by title"
+        release_events(viewing)
+        wait.until(lambda d: labels() == ["Teal current only"])
+
+        # Force one browser AbortError on a readonly History transaction, then restore the
+        # prototype immediately. The Retry control must re-read the same query and no fixture writes.
+        assert driver.execute_script("""
+          const original=IDBDatabase.prototype.transaction;
+          IDBDatabase.prototype.transaction=function(names, mode, ...rest){
+            const tx=original.call(this,names,mode,...rest);
+            if(this.name==='omniscrobbler-ledger' && mode==='readonly'
+                && (names==='events'||(names.length===1 && names[0]==='events'))){
+              IDBDatabase.prototype.transaction=original;
+              queueMicrotask(()=>tx.abort());
+              tx.addEventListener('abort',()=>{window.historyFixtureDidAbort=true;},{once:true});
+            }
+            return tx;
+          };
+          return true;
+        """) is True
+        search.send_keys(Keys.CONTROL, "a")
+        search.send_keys("p")  # One input event; matches Copper but not Teal.
+        wait.until(lambda d: "Could not load History" in body())
+        assert driver.execute_script("return window.historyFixtureDidAbort") is True
+        assert not labels() and "No scrobbles yet" not in body() and "Nothing matches" not in body()
+        control("Retry loading History").send_keys(Keys.ENTER)
+        wait.until(lambda d: len(labels()) == 50 and "53 total" in body())
+        assert all(label.startswith("Copper archive ") for label in labels())
+
+        search.send_keys(Keys.CONTROL, "a")
+        search.send_keys("no matching fixture")
+        wait.until(lambda d: "Nothing matches that filter." in body())
+        assert "No scrobbles yet" not in body()
+        control("Clear filters").send_keys(Keys.ENTER)
+        wait.until(lambda d: len(labels()) == 50 and "53 total" in body())
+        assert driver.switch_to.active_element.get_attribute("aria-label") == "Filter history by title"
+        kind = driver.find_element(By.CSS_SELECTOR, '[aria-label="Media type"]')
+        kind.send_keys(Keys.HOME, Keys.ARROW_DOWN, Keys.ARROW_DOWN, Keys.ENTER)
+        wait.until(lambda d: labels() == ["Teal current only"])
+        assert driver.execute_async_script("""
+          const done=arguments[arguments.length-1], open=indexedDB.open('omniscrobbler-ledger');
+          open.onerror=()=>done(null);
+          open.onsuccess=()=>{
+            const db=open.result, stores=['events','queue','receipts'], tx=db.transaction(stores);
+            const counts=stores.map(name=>tx.objectStore(name).count());
+            tx.oncomplete=()=>{db.close();done(counts.map(req=>req.result));};
+            tx.onabort=()=>{db.close();done(null);};
+          };
+        """) == [53, 0, 0]
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} history-query: "
+              "no false empty/old page during genuine IndexedDB blocking; keyboard pagination and "
+              "latest filter; recoverable browser read abort, genuine no-match and unchanged ledger/delivery")
+        raise SystemExit(0)
+
     if os.environ.get("E2_JOURNEY") == "history-clear-confirmation":
         old = os.environ.get("EXPECT_OLD_UNFENCED_CLEAR") == "1"
         navigate("/options.html#history")
@@ -1810,7 +1962,10 @@ with webdriver.Firefox(
         def save():
             wait.until(lambda d: d.find_element(
                 By.XPATH, "//button[normalize-space()='Save manual entry']")).send_keys(Keys.ENTER)
-            wait.until(lambda d: any(e.text.startswith("Manual entry ") for e in d.find_elements(By.CSS_SELECTOR, '[role="status"]')))
+            wait.until(lambda d: d.execute_script("""
+              return [...document.querySelectorAll('[role="status"]')].some(e=>
+                ['Manual entry saved locally.', 'Manual entry updated locally.'].includes(e.textContent.trim()));
+            """))
         wait.until(lambda d: d.find_element(
             By.XPATH, "//button[normalize-space()='Add manual entry']")).send_keys(Keys.ENTER)
         wait.until(lambda d: d.switch_to.active_element.get_attribute("aria-label") == "Manual title")

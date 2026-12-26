@@ -1964,3 +1964,8 @@ permanent CI, independent verification, and an authorized merge.
 - **Verification note (2026-12-25):** Workflow YAML parsed locally; the baseline resolution
   step ran against the repository and resolved a 40-character `master` SHA. No manual GitHub
   run was started from this session.
+
+### CS-111 — Keep History results tied to the current query
+
+- [x] **Acceptance:** While the ledger is pending, do not announce an empty History or expose an older query's row actions. Distinguish committed empty results from unreadable storage. Allow the same request to be retried without touching History or delivery state.
+- **Verification:** First-render component test and installed Firefox `E2_JOURNEY=history-query`, including a blocked native IndexedDB read, keyboard filtering/paging, and recovery after an actual transaction abort.
