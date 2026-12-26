@@ -309,7 +309,7 @@ async function runChromiumPackageReplacement({
     assert.equal(await player.evaluate(() => window.fixtureDocument), marker);
     await reviewed.goto(app.url + '/options.html#sites');
     await reviewed.getByRole('button', { name: 'Manage tracked sites (1)', exact: true }).click();
-    await reviewed.getByRole('button', { name: 'Revoke', exact: true }).click();
+    await reviewed.getByRole('button', { name: `Revoke ${scope}`, exact: true }).click();
     const revoked = await until('durable native revoke', async () => {
       const [state, permissions] = await Promise.all([snapshot(reviewed), readScope(reviewed)]);
       return !permissions.allowed &&

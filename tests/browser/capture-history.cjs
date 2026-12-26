@@ -252,7 +252,7 @@ async function runCaptureHistory({
     receipt.phase = 'revocation';
     await page.goto(siteUrl);
     await page.getByRole('button', { name: /Manage tracked sites/ }).press('Enter');
-    await page.getByRole('button', { name: 'Revoke', exact: true }).press('Enter');
+    await page.getByRole('button', { name: `Revoke ${pattern}`, exact: true }).press('Enter');
     await until(
       'permission and registration removed',
       async () =>

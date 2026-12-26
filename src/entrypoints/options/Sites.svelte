@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount } from 'svelte';
+import { onMount, tick } from 'svelte';
 import SitePolicies from './SitePolicies.svelte';
 import CustomVideoWizard from './CustomVideoWizard.svelte';
 import { browser } from 'wxt/browser';
@@ -42,6 +42,10 @@ let searchQuery = $state('');
 let activeCategory = $state<SiteCategoryId | 'all'>('all');
 let expandedGroup = $state<SiteCategoryId | null>(null);
 let trackedOpen = $state(false);
+let manageTrackedButton = $state<HTMLButtonElement>();
+let recoveryButton = $state<HTMLButtonElement>();
+let websiteAddress = $state<HTMLInputElement>();
+let disposed = false;
 const PAGE_SIZE = 12;
 let trackedLimit = $state(PAGE_SIZE);
 let groupLimits = $state<Partial<Record<SiteCategoryId, number>>>({});
@@ -161,31 +165,58 @@ async function enableCategory(categoryId: SiteCategoryId, patterns: readonly str
   }
 }
 
-async function revoke(pattern: string) {
+async function returnScopeFocus(
+  opener: HTMLButtonElement | undefined,
+  removed: boolean,
+  disclosure: () => HTMLButtonElement | undefined,
+) {
+  if (!opener) return;
+  await tick();
+  if (disposed || (document.activeElement !== document.body && document.activeElement !== opener))
+    return;
+  // Storage notifications can replace this row after the action's refresh returns.
+  // Target a non-destructive control after success even if the old row is still visible.
+  const destination = !removed && opener.isConnected ? opener : (disclosure() ?? websiteAddress);
+  destination?.focus();
+}
+
+async function revoke(pattern: string, control: HTMLButtonElement) {
   if (!accessReady || busy || grantWorking) return;
+  const opener = document.activeElement === control ? control : undefined;
   busy = pattern;
   actionError = '';
+  let removed = false;
   try {
     await disableSite(pattern);
+    removed = true;
   } catch {
     actionError = 'Could not revoke site access. Try again.';
   } finally {
     await refresh();
     busy = null;
+    await returnScopeFocus(opener, removed, () =>
+      sites.some((site) => site.pattern !== pattern) ? manageTrackedButton : undefined,
+    );
   }
 }
 
-async function forgetRecoverySuggestion(pattern: string) {
+async function forgetRecoverySuggestion(pattern: string, control: HTMLButtonElement) {
   if (!accessReady || busy || grantWorking) return;
+  const opener = document.activeElement === control ? control : undefined;
   busy = pattern;
   actionError = '';
+  let removed = false;
   try {
     await forgetLostSiteAccess(pattern);
+    removed = true;
   } catch {
     actionError = 'Could not dismiss the access reminder. Try again.';
   } finally {
     await refresh();
     busy = null;
+    await returnScopeFocus(opener, removed, () =>
+      recovery.some((origin) => origin !== pattern) ? recoveryButton : undefined,
+    );
   }
 }
 
@@ -205,16 +236,22 @@ async function repairTracking() {
   }
 }
 
-async function restoreAccess(pattern: string) {
+async function restoreAccess(pattern: string, control: HTMLButtonElement) {
   if (!accessReady || busy || grantWorking) return;
+  const opener = document.activeElement === control ? control : undefined;
   busy = pattern;
   actionError = '';
+  let restored = false;
   try {
-    if (!(await enableSites([pattern]))) actionError = 'Access was not restored.';
+    restored = await enableSites([pattern]);
+    if (!restored) actionError = 'Access was not restored.';
   } catch {
     actionError = 'Unable to restore access. Try again.';
   } finally {
     await refresh().finally(() => (busy = null));
+    await returnScopeFocus(opener, restored, () =>
+      recovery.some((origin) => origin !== pattern) ? recoveryButton : manageTrackedButton,
+    );
   }
 }
 
@@ -299,6 +336,7 @@ onMount(() => {
   document.addEventListener('visibilitychange', onVisible);
   browser.permissions.onRemoved.addListener(onRemoved);
   return () => {
+    disposed = true;
     document.removeEventListener('visibilitychange', onVisible);
     unsubscribe();
     browser.permissions.onRemoved.removeListener(onRemoved);
@@ -310,14 +348,14 @@ onMount(() => {
   <section class="card grant-banner" aria-label="Grant site permission">
     <div class="grant-copy">
       <h2>Allow permission</h2>
-      <p class="muted mono pattern" title={pendingGrant}>{displayHost(pendingGrant)}</p>
+      <p class="scope-pattern" title={pendingGrant}>{pendingGrant}</p>
       <p class="muted">
         Allow access in the browser, then return to the site and start playback or open a chapter.
         Reload that page if activity does not appear.
       </p>
     </div>
     <button
-      class="primary"
+      class="primary grant-action"
       disabled={!accessReady || busy !== null || grantWorking}
       onclick={allowGrant}>{grantLabel}</button
     >
@@ -351,6 +389,7 @@ onMount(() => {
     <button
       class="ghost"
       aria-expanded={recoveryOpen}
+      bind:this={recoveryButton}
       onclick={() => (recoveryOpen = !recoveryOpen)}
     >
       {recoveryOpen ? 'Hide access recovery' : 'Review lost access'}
@@ -358,19 +397,20 @@ onMount(() => {
     {#if recoveryOpen}
       <ul>
         {#each recovery.slice(0, PAGE_SIZE) as origin (origin)}
-          <li>
-            <span class="pattern" title={origin}>{displayHost(origin)}</span>
+          <li class="scope-row">
+            <span class="scope-pattern" title={origin}>{origin}</span>
             <button
               disabled={!accessReady || busy !== null || grantWorking}
-              onclick={() => restoreAccess(origin)}
+              aria-label={`Restore access for ${origin}`}
+              onclick={(event) => restoreAccess(origin, event.currentTarget)}
             >
               Restore access
             </button>
             <button
               class="ghost"
               disabled={!accessReady || busy !== null || grantWorking}
-              aria-label={`Forget recovery for ${displayHost(origin)}`}
-              onclick={() => forgetRecoverySuggestion(origin)}
+              aria-label={`Forget recovery for ${origin}`}
+              onclick={(event) => forgetRecoverySuggestion(origin, event.currentTarget)}
             >
               Forget
             </button>
@@ -404,6 +444,7 @@ onMount(() => {
     <button
       class="ghost"
       aria-expanded={trackedOpen}
+      bind:this={manageTrackedButton}
       onclick={() => {
         trackedOpen = !trackedOpen;
         trackedLimit = PAGE_SIZE;
@@ -414,8 +455,8 @@ onMount(() => {
     {#if trackedOpen}
       <ul>
         {#each sites.slice(0, trackedLimit) as site (site.pattern)}
-          <li>
-            <span class="pattern" title={site.pattern}>{displayHost(site.pattern)}</span>
+          <li class="scope-row">
+            <span class="scope-pattern" title={site.pattern}>{site.pattern}</span>
             <span class="muted">
               {site.lastActivity
                 ? `last recorded activity ${formatRelativeTime(site.lastActivity)}`
@@ -424,7 +465,8 @@ onMount(() => {
             <button
               class="danger"
               disabled={!accessReady || busy !== null || grantWorking}
-              onclick={() => revoke(site.pattern)}
+              aria-label={`Revoke ${site.pattern}`}
+              onclick={(event) => revoke(site.pattern, event.currentTarget)}
             >
               Revoke
             </button>
@@ -448,6 +490,7 @@ onMount(() => {
     <div class="custom-site-entry">
       <input
         id="custom-site-address"
+        bind:this={websiteAddress}
         type="text"
         inputmode="url"
         autocomplete="off"
@@ -629,8 +672,8 @@ p {
   color: var(--accent);
 }
 
-.grant-banner .pattern {
-  font-size: 0.7rem;
+.grant-action {
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
 
@@ -769,21 +812,24 @@ ul > li {
   font-weight: 550;
 }
 
-.pattern,
+ul > .scope-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%) auto;
+}
+
+.scope-pattern {
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
 .patterns {
   font-family: var(--mono);
   font-size: 0.75rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.pattern {
-  flex: 1;
-  max-width: 18rem;
-}
-
-.patterns {
   margin-inline-start: auto;
   max-width: 18rem;
 }
@@ -829,6 +875,28 @@ ul > li {
 
   .pills button.active-pill {
     border: 2px solid Highlight;
+  }
+}
+
+@media (max-width: 680px) {
+  ul > .scope-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .scope-row .scope-pattern {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 440px) {
+  .group-toggle {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+  }
+
+  .group-toggle .muted {
+    white-space: nowrap;
   }
 }
 

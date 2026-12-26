@@ -40,10 +40,11 @@ toast_gestures = os.environ.get("E2_JOURNEY") == "video-toast-gestures"
 playback_journey = toast_gestures or os.environ.get("E2_JOURNEY") in ("video-bfcache", "video-background-restart")
 background_restart = os.environ.get("E2_JOURNEY") == "video-background-restart"
 manual_history_journey = os.environ.get("E2_JOURNEY") == "manual-history"
+site_scope_journey = os.environ.get("E2_JOURNEY") in ("custom-site-scope", "site-recovery-forget")
 archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
 if archive:
-    assert playback_journey or manual_history_journey
+    assert playback_journey or manual_history_journey or site_scope_journey
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE"))
     archive = Path(archive).resolve(strict=True)
@@ -182,8 +183,10 @@ with webdriver.Firefox(
             wait.until(lambda d: "Permission denied for that site." in d.find_element(By.TAG_NAME, "body").text)
 
     if os.environ.get("E2_JOURNEY") == "custom-site-scope":
-        pattern = "https://example.test/*"
-        address = "https://example.test:8443/private/episode?secret=local-fixture"
+        host = "permission-scope-" + "a" * 42 + "." + "b" * 41 + ".invalid"
+        pattern = f"https://{host}/*"
+        other_scheme = f"http://{host}/*"
+        address = f"https://{host}:8443/private/episode?secret=local-fixture"
         navigate("/options.html#sites")
 
         # Chromium and Firefox both fit their 320px-minimum Settings layout.
@@ -240,29 +243,91 @@ with webdriver.Firefox(
                    and not d.find_elements(By.ID, "custom-site-preview"),
                    "Custom site form did not finish after native Allow")
         assert not driver.find_elements(By.ID, "custom-site-error")
-        assert driver.execute_async_script("""
-            const done=arguments[arguments.length-1];
-            browser.permissions.getAll().then(p=>done(p.origins));
-        """) == [pattern]
+        def scoped_state():
+            return driver.execute_async_script("""
+                const done=arguments[arguments.length-1];
+                Promise.all([browser.permissions.getAll(), browser.scripting.getRegisteredContentScripts(),
+                  browser.storage.local.get('trackedSiteIntent')]).then(([grants,scripts,stores])=>done({
+                    grants:grants.origins.sort(),
+                    registrations:scripts.map(s=>s.id).sort(),
+                    intent:(stores.trackedSiteIntent??[]).sort(),
+                  }),()=>done(null));
+            """)
+        def expected_scopes(patterns):
+            return {name: sorted(patterns) for name in ("grants", "registrations", "intent")}
+        assert scoped_state() == expected_scopes([pattern])
+        field.send_keys(f"http://{host}/separate-scope")
+        assert wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "#custom-site-preview code")).text == other_scheme
+        decide_native_host_prompt(other_scheme, allow=True, custom_form=True)
+        wait.until(lambda d: field.is_enabled() and not field.get_property("value"))
+        assert scoped_state() == expected_scopes([pattern, other_scheme])
+
         manage = wait.until(lambda d: d.find_element(By.XPATH,
-            "//button[normalize-space()='Manage tracked sites (1)']"))
+            "//button[normalize-space()='Manage tracked sites (2)']"))
         manage.send_keys(Keys.ENTER)
-        revoke = wait.until(lambda d: d.find_element(By.XPATH,
-            "//li[span[@title='" + pattern + "']]/button[normalize-space()='Revoke']"))
-        assert revoke.is_enabled()
-        revoke.send_keys(Keys.ENTER)
-        wait.until(lambda d: d.execute_async_script("""
-            const p=arguments[0],done=arguments[arguments.length-1];
-            Promise.all([browser.permissions.getAll(), browser.scripting.getRegisteredContentScripts(),
-              browser.storage.local.get('trackedSiteIntent')]).then(([grants,scripts,stores])=>done(
-                !grants.origins.length && !scripts.some(s=>s.id===p) &&
-                !(stores.trackedSiteIntent??[]).includes(p)),()=>done(false));
-        """,pattern), "Revoked custom site remained authorized")
+        def scope_row(p):
+            return wait.until(lambda d: d.find_element(By.XPATH, "//li[span[@title=" + json.dumps(p) + "]]"))
+        def scope_control(p):
+            return scope_row(p).find_element(By.XPATH, ".//button[normalize-space()='Revoke']")
+
+        driver.set_window_size(640, 900)
+        driver.set_context("chrome")
+        try:
+            driver.execute_script("ZoomManager.setZoomForBrowser(gBrowser.selectedBrowser, 2);")
+        finally:
+            driver.set_context("content")
+        wait.until(lambda d: d.execute_script("return innerWidth===320"))
+        catalog = driver.execute_script("""
+            const lines=(element)=>{
+              const range=new Range();
+              range.selectNodeContents(element);
+              return [...range.getClientRects()].filter(rect=>rect.width>0).length;
+            };
+            const groups=[...document.querySelectorAll('.group-toggle')];
+            const webtoons=groups.find(e=>e.querySelector('span')?.textContent.trim()==='Webtoons');
+            return {webtoons:webtoons&&lines(webtoons.querySelector('span')),
+              counts:groups.map(e=>lines(e.querySelector('.muted')))};
+        """)
+        assert catalog["webtoons"] == 1 and len(catalog["counts"]) == 6 and all(
+            count == 1 for count in catalog["counts"]
+        ), ("A narrow first-use catalog split a category or permission count", catalog)
+        directory = os.environ.get("E2_FIREFOX_SITE_VISUAL_DIR")
+        if directory:
+            driver.save_full_page_screenshot(str(Path(directory) / "tracked-scopes-320.png"))
+        for p in (pattern, other_scheme):
+            name = scope_row(p).find_element(By.CSS_SELECTOR, "span[title]")
+            assert name.text == p, ("Tracked scopes are indistinguishable by visible text", name.text, p)
+            assert scope_control(p).accessible_name == "Revoke " + p
+            geometry = driver.execute_script("""
+                const [scope,control]=arguments, client=document.documentElement.clientWidth;
+                return {viewport:innerWidth,content:document.documentElement.scrollWidth,
+                  client,scopeWidth:scope.clientWidth,scopeScroll:scope.scrollWidth,
+                  edge:Math.max(scope.getBoundingClientRect().right,control.getBoundingClientRect().right)};
+            """, name, scope_control(p))
+            assert geometry["viewport"] == 320 and geometry["content"] <= geometry["client"] + 1, geometry
+            assert geometry["edge"] <= geometry["client"] + 1, geometry
+            assert geometry["scopeScroll"] <= geometry["scopeWidth"] + 1, geometry
+
+        scope_control(other_scheme).send_keys(Keys.ENTER)
+        wait.until(lambda d: scoped_state() == expected_scopes([pattern]),
+                   "Revoking HTTP also changed HTTPS or left HTTP authorized")
+        wait.until(lambda d: d.switch_to.active_element.text in ("Hide tracked sites (1)", "Manage tracked sites (1)"))
+        scope_control(pattern).send_keys(Keys.ENTER)
+        wait.until(lambda d: scoped_state() == expected_scopes([]),
+                   "Final Revoke left a grant, registration or tracking intent")
         wait.until(lambda d: "No sites tracked yet." in d.find_element(By.TAG_NAME, "body").text)
+        wait.until(lambda d: d.switch_to.active_element.get_attribute("id") == "custom-site-address")
+        if archive:
+            verify_served_package(driver, package_stamp["files"])
+            assert verify_archive(archive, package_stamp, package_proof["sha"]) == package_proof
+            print(json.dumps({**package_proof, "browserVersion":driver.capabilities["browserVersion"],
+                "nativeDenyAndBothAllows":True,"sameHostnameSchemesReadable":True,
+                "cssViewport":320,"catalogCountsDidNotSplit":True,"httpRevokeKeptHttps":True,"safeFocusAfterRevoke":True,
+                "finalGrants":0,"finalRegistrations":0,"finalTrackingIntent":0}))
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} custom-site-scope: "
-              "320px installed options; invalid input linked to alert; exact whole-host preview; "
-              "native Deny left no grant or intent; Allow stored only the shown site; "
-              "UI Revoke removed exact grant, registration and intent")
+              "320px installed options; exact whole-host preview, native Deny and two Allows; "
+              "distinct readable HTTP and HTTPS scopes on one host, isolated keyboard revoke, "
+              "safe focus after each removal and no remaining grant, registration or intent")
         raise SystemExit(0)
 
     if playback_journey:
@@ -1230,7 +1295,14 @@ with webdriver.Firefox(
             "permission": True, "script": False, "intent": False, "recovery": True, "activity": None,
         })
         wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Review lost access']")).send_keys(Keys.ENTER)
-        wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Forget']")).send_keys(Keys.ENTER)
+        recovery = wait.until(lambda d: d.find_element(By.XPATH, "//li[span[@title=" + json.dumps(pattern) + "]]"))
+        assert recovery.find_element(By.CSS_SELECTOR, "span[title]").text == pattern
+        assert recovery.find_element(By.XPATH, ".//button[normalize-space()='Restore access']").accessible_name == (
+            "Restore access for " + pattern
+        )
+        forget = recovery.find_element(By.XPATH, ".//button[normalize-space()='Forget']")
+        assert forget.accessible_name == "Forget recovery for " + pattern
+        forget.send_keys(Keys.ENTER)
         expected = os.environ.get("EXPECT_OLD_FORGET_REVOCATION") != "1"
         wait.until(lambda d: tracking_access(d) == {
             "permission": expected, "script": False, "intent": False, "recovery": False, "activity": None,
@@ -1240,6 +1312,7 @@ with webdriver.Firefox(
                   "Forget removed an independently re-granted browser permission along with the suggestion")
         else:
             wait.until(lambda d: not d.find_elements(By.XPATH, "//button[normalize-space()='Review lost access']"))
+            wait.until(lambda d: d.switch_to.active_element.get_attribute("id") == "custom-site-address")
             driver.refresh()
             wait.until(lambda d: tracking_access(d) == {
                 "permission": True, "script": False, "intent": False, "recovery": False, "activity": None,

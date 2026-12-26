@@ -204,6 +204,14 @@ tab remains open. The obsolete script must not add a History row, update activit
 new Tracking notice. A keyboard repair restores tracking on that same document without a
 new prompt. The journey uses synthetic media, not a live site or connected provider.
 
+Tracked Sites and access recovery show the exact browser scope rather than just the host.
+HTTP, HTTPS and wildcard permissions that share a domain remain distinguishable, and the scope
+wraps at narrow widths without hiding the exact Revoke target. After keyboard revocation,
+focus returns to the non-destructive list disclosure or website field. The installed Firefox
+custom-site journey uses native Deny/Allow on a reserved synthetic host and checks that revoking
+its HTTP scope preserves the separate HTTPS grant, script and intent. At 320 CSS pixels, the
+catalog's category titles and access counts occupy separate lines. No actual site is visited.
+
 A dynamic registration ID is only a label. The worker and Sites also require the actual
 [registered definition](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/RegisteredContentScript)
 to use the exact scope and shipped script, without extra paths, frames or injection-world changes.
