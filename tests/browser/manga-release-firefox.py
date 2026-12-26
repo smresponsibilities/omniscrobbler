@@ -39,10 +39,11 @@ if os.environ.get("FIREFOX_BINARY"):
 toast_gestures = os.environ.get("E2_JOURNEY") == "video-toast-gestures"
 playback_journey = toast_gestures or os.environ.get("E2_JOURNEY") in ("video-bfcache", "video-background-restart")
 background_restart = os.environ.get("E2_JOURNEY") == "video-background-restart"
+manual_history_journey = os.environ.get("E2_JOURNEY") == "manual-history"
 archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
 if archive:
-    assert playback_journey
+    assert playback_journey or manual_history_journey
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE"))
     archive = Path(archive).resolve(strict=True)
@@ -2466,6 +2467,7 @@ with webdriver.Firefox(
         wait.until(lambda d: state("ready"))
         title = "Fixture manual <local> item"
         updated = "Fixture revised <local> item"
+        renamed = "Fixture final <local> item"
         def local_state():
             return driver.execute_async_script("""
               const done=arguments[arguments.length-1];
@@ -2524,7 +2526,23 @@ with webdriver.Firefox(
         assert not driver.find_elements(By.CSS_SELECTOR, "li .main local")
         driver.refresh()
         Select(label("Status")).select_by_value("manual")
-        label("Edit manual entry for " + title).send_keys(Keys.ENTER)
+        add_button = lambda: wait.until(lambda d: d.find_element(
+            By.XPATH, "//button[normalize-space()='Add manual entry']"))
+        edit_label = "Edit manual entry for " + title
+        label(edit_label).send_keys(Keys.ENTER)
+        wait.until(lambda d: d.switch_to.active_element.get_attribute("aria-label") == "Manual title")
+        cancel = wait.until(lambda d: d.find_element(
+            By.XPATH, "//form[@aria-label='Edit manual History entry']//button[normalize-space()='Cancel']"))
+        cancel.send_keys(Keys.ENTER)
+        wait.until(lambda d: not d.find_elements(By.CSS_SELECTOR, "form[aria-label='Edit manual History entry']"))
+        assert driver.switch_to.active_element.get_attribute("aria-label") == edit_label, (
+            "Cancel sent focus away from the row that opened the editor: "
+            + driver.switch_to.active_element.text
+        )
+        assert local_state() == first
+        label(edit_label).send_keys(Keys.ENTER)
+        assert label(edit_label).get_attribute("aria-expanded") == "true"
+        assert add_button().get_attribute("aria-expanded") == "false"
         field = label("Manual title")
         field.clear()
         field.send_keys(updated)
@@ -2532,6 +2550,67 @@ with webdriver.Firefox(
         label("Manual season").send_keys("0")
         label("Manual episode").send_keys("7")
         save()
+        wait.until(lambda d: d.switch_to.active_element.get_attribute("aria-label")
+                   == "Edit manual entry for " + updated)
+        assert label("Edit manual entry for " + updated).get_attribute("aria-expanded") == "false"
+
+        # If the new title leaves the current results, return directly to their search control.
+        if not exercise_undo:
+            search = label("Filter history by title")
+            search.send_keys("Fixture revised")
+            label("Edit manual entry for " + updated).send_keys(Keys.ENTER)
+            field = label("Manual title")
+            field.clear()
+            field.send_keys(renamed)
+            save()
+            expected_empty = "Nothing matches that filter."
+            wait.until(lambda d: expected_empty in d.find_element(By.TAG_NAME, "body").text)
+            wait.until(lambda d: d.switch_to.active_element.get_attribute("aria-label") == "Filter history by title")
+            clear = wait.until(lambda d: d.find_element(
+                By.XPATH, "//button[normalize-space()='Clear filters']"))
+            clear.send_keys(Keys.ENTER)
+            wait.until(lambda d: d.switch_to.active_element.get_attribute("aria-label") == "Filter history by title")
+            label("Edit manual entry for " + renamed)
+            updated = renamed
+
+            # Use Firefox page zoom, not a resized fixture or rewritten CSS, to reach 320 and 360 CSS pixels.
+            widths = []
+            for outer_width in (640, 720):
+                driver.set_window_size(outer_width, 900)
+                driver.set_context("chrome")
+                try:
+                    driver.execute_script("ZoomManager.setZoomForBrowser(gBrowser.selectedBrowser, 2);")
+                finally:
+                    driver.set_context("content")
+                target_width = outer_width // 2
+                width = wait.until(lambda d: d.execute_script(
+                    "return Math.abs(window.innerWidth-arguments[0])<3&&window.innerWidth", target_width
+                ))
+                geometry = driver.execute_script("""
+                  const fields=['Filter history by title','Filter history from date','Filter history to date',
+                    'Media type','Status','Filter history by source'].map(label=>document.querySelector('[aria-label="'+label+'"]'));
+                  const client=document.documentElement.clientWidth, title=document.querySelector('li .main .title');
+                  return {content:document.documentElement.scrollWidth,client,
+                    titleWidth:title.clientWidth,titleContentWidth:title.scrollWidth,
+                    titleLeft:title.getBoundingClientRect().left,titleRight:title.getBoundingClientRect().right,
+                    fields:fields.map(field=>{
+                      const rect=field.getBoundingClientRect();
+                      return {width:Math.round(rect.width),inside:rect.left>=0&&rect.right<=client+1};
+                    })};
+                """)
+                assert geometry["content"] <= geometry["client"] + 1, geometry
+                assert (geometry["titleWidth"] >= 145 and geometry["titleLeft"] >= 0
+                        and geometry["titleRight"] <= geometry["client"] + 1
+                        and geometry["titleContentWidth"] <= geometry["titleWidth"] + 1), (
+                    "The History row controls squeezed or clipped the visible title: " + str(geometry)
+                )
+                assert len(geometry["fields"]) == 6 and all(field["inside"] and field["width"] >= 90
+                    for field in geometry["fields"]), geometry
+                widths.append(width)
+                if os.environ.get("E2_FIREFOX_HISTORY_VISUAL_DIR"):
+                    directory = Path(os.environ["E2_FIREFOX_HISTORY_VISUAL_DIR"])
+                    driver.save_full_page_screenshot(str(directory / f"history-{target_width}.png"))
+
         driver.refresh()
         wait.until(lambda d: updated in d.find_element(By.TAG_NAME, "body").text)
         final = local_state()
@@ -2559,9 +2638,18 @@ with webdriver.Firefox(
                   "keyboard deletion and byte-equivalent local restore, focus moved to Undo, "
                   "dismiss and reload did not resurrect, zero delivery writes")
             raise SystemExit(0)
+        if archive:
+            verify_served_package(driver, package_stamp["files"])
+            assert verify_archive(archive, package_stamp, package_proof["sha"]) == package_proof
+            print(json.dumps({**package_proof, "browserVersion": driver.capabilities["browserVersion"],
+                "keyboardCancelReturnsToItem": True, "keyboardSaveReturnsToItem": True,
+                "filteredItemReturnsToSearch": True, "cssWidths": widths, "allVisibleTitlesReflowed": True, "noHorizontalOverflow": True,
+                "rowsAfterReload": len(final["rows"]), "queueRows": final["jobs"],
+                "deliveryReceipts": final["receipts"], "hostGrants": len(initial_permissions)}))
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} manual-history: "
-              "keyboard add/edit, leap-day and optional fractional chapter, same occurrence after edit/reload, "
-              "rendered title escaped, zero URL/session/job/receipt/permission changes")
+              "keyboard add/edit, row focus on Cancel and Save, search focus for a filtered-out item, "
+              "320 and 360 CSS px, leap-day and fractional chapter, same occurrence after reload, "
+              "zero URL/session/job/receipt/permission changes")
         raise SystemExit(0)
 
     if os.environ.get("E2_JOURNEY") == "queued-history-edit":

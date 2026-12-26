@@ -367,7 +367,11 @@ temporary undo record is not saved or synchronized; reload, expiry, another Hist
 clear-all action cannot resurrect a row. Manual entries never enter delivery, backfill
 or encrypted History sync. Explicit local backups and exports can include them. The installed
 Firefox `E2_JOURNEY=manual-history` verifies keyboard add and edit, a leap day, a fractional
-chapter, reload persistence, and no host permission, sessions or delivery writes.
+chapter, reload persistence, and no host permission, sessions or delivery writes. Cancel and Save
+return focus to the edited item rather than the top of History. If an edit no longer matches the
+view, focus returns to its search input. The same keyboard journey checks that all six labeled
+filters reflow at 320 and 360 CSS pixels on Firefox, and that row actions cannot squeeze the title
+into an unreadable column. This does not approve the wider visual baseline.
 
 Global episode rules adjust the local unit before destination resolution. A destination-only
 rule instead pins one exact provider series ID and freezes that destination's number at queue

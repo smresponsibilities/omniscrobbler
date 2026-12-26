@@ -83,6 +83,7 @@ let actionError = $state<string | null>(null);
 let manualEdit = $state<ScrobbleEvent | 'new' | null>(null);
 let manualNotice = $state('');
 let manualTrigger = $state<HTMLButtonElement>();
+let manualEditorOpener: HTMLButtonElement | undefined;
 let manualUndo = $state<ManualHistoryUndo>();
 let undoButton = $state<HTMLButtonElement>();
 let undoTimer: ReturnType<typeof setTimeout> | undefined;
@@ -111,15 +112,27 @@ async function restoreManual() {
   }
 }
 
+function openManual(edit: ScrobbleEvent | 'new', opener: HTMLButtonElement) {
+  manualNotice = '';
+  manualEditorOpener = opener;
+  manualEdit = edit;
+}
+
 async function closeManual(saved: boolean) {
   const existing = manualEdit !== 'new';
+  const opener = manualEditorOpener;
+  manualEditorOpener = undefined;
   manualEdit = null;
   if (saved) {
     manualNotice = existing ? 'Manual entry updated locally.' : 'Manual entry saved locally.';
     await refresh();
   }
   await tick();
-  manualTrigger?.focus();
+  if (disposed || manualEdit !== null || document.activeElement !== document.body) return;
+  // An edit can move outside the active filters or page after it is saved. When its
+  // button is no longer in the results, let the user continue from the current search.
+  const fallback = existing ? (titleSearch ?? historyHeading) : manualTrigger;
+  (opener?.isConnected ? opener : fallback)?.focus();
 }
 let refreshVersion = 0;
 let disposed = false;
@@ -513,11 +526,8 @@ onMount(() => {
     <button
       class="ghost"
       bind:this={manualTrigger}
-      aria-expanded={manualEdit !== null}
-      onclick={() => {
-        manualNotice = '';
-        manualEdit = 'new';
-      }}>Add manual entry</button
+      aria-expanded={manualEdit === 'new'}
+      onclick={(event) => openManual('new', event.currentTarget)}>Add manual entry</button
     >
     {#if manualEdit}
       {#key manualEdit === 'new' ? manualEdit : manualEdit.id}
@@ -579,8 +589,9 @@ onMount(() => {
     </details>
   {/if}
 
-  <div class="filters">
+  <div class="filters" role="group" aria-label="History filters">
     <input
+      class="filter-search"
       type="search"
       placeholder="Filter by title, author or artist…"
       aria-label="Filter history by title"
@@ -588,8 +599,8 @@ onMount(() => {
       bind:value={query}
       oninput={scheduleSearch}
     />
-    <label class="date-filter">
-      From
+    <label class="filter-field">
+      <span>From</span>
       <input
         type="date"
         aria-label="Filter history from date"
@@ -597,8 +608,8 @@ onMount(() => {
         oninput={resetPage}
       />
     </label>
-    <label class="date-filter">
-      To
+    <label class="filter-field">
+      <span>To</span>
       <input
         type="date"
         aria-label="Filter history to date"
@@ -606,11 +617,8 @@ onMount(() => {
         oninput={resetPage}
       />
     </label>
-  </div>
-
-  <div class="filters">
-    <label class="date-filter">
-      Media type
+    <label class="filter-field">
+      <span>Media type</span>
       <select aria-label="Media type" bind:value={kindFilter} onchange={resetPage}>
         <option value="">All types</option>
         {#each mediaKinds as kind (kind)}
@@ -618,8 +626,8 @@ onMount(() => {
         {/each}
       </select>
     </label>
-    <label class="date-filter">
-      Status
+    <label class="filter-field">
+      <span>Status</span>
       <select aria-label="Status" bind:value={statusFilter} onchange={resetPage}>
         <option value="">All statuses</option>
         <option value="started">Started</option>
@@ -633,6 +641,7 @@ onMount(() => {
       </select>
     </label>
     <input
+      class="filter-search"
       type="search"
       placeholder="Source hostname or connector…"
       aria-label="Filter history by source"
@@ -640,7 +649,7 @@ onMount(() => {
       oninput={scheduleSearch}
     />
     {#if hasFilters()}
-      <button class="ghost" onclick={clearFilters}>Clear filters</button>
+      <button class="ghost filter-clear" onclick={clearFilters}>Clear filters</button>
     {/if}
   </div>
 
@@ -770,10 +779,9 @@ onMount(() => {
               <button
                 class="ghost"
                 aria-label="Edit manual entry for {entry.state.rawTitle}"
-                onclick={() => {
-                  manualNotice = '';
-                  manualEdit = entry;
-                }}>Edit manual entry</button
+                aria-expanded={manualEdit !== 'new' && manualEdit?.id === entry.id}
+                onclick={(event) => openManual(entry, event.currentTarget)}
+                >Edit manual entry</button
               >
             {:else if hasQueuedEpisodeMapping(entry)}
               <span class="muted">Destination episode numbers are fixed while queued.</span>
@@ -910,29 +918,52 @@ p {
 }
 
 .filters {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.5rem;
-  align-items: center;
-  margin: 0.2rem 0 0.5rem;
+  align-items: end;
+  margin: 0.2rem 0 0.65rem;
 }
 
-.filters input[type='search'] {
-  flex: 1;
-  min-width: 140px;
+.filter-search,
+.filter-clear {
+  grid-column: 1 / -1;
 }
 
-.date-filter {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
+.filter-clear {
+  justify-self: start;
+}
+
+.filter-field {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
   font-size: 0.85rem;
   color: var(--muted);
 }
 
-.date-filter input {
-  font-size: 0.8rem;
-  padding: 0.2rem 0.4rem;
+.filter-field input[type='date'] {
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.32rem 0.5rem;
+}
+
+@media (max-width: 680px) {
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 344px) {
+  .filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 ul {
@@ -995,6 +1026,29 @@ li {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  li {
+    align-items: flex-start;
+  }
+
+  /* The thumbnail and identity occupy their own line. No action can squeeze the
+     title down to a few characters when the window is narrow or zoomed. */
+  .main {
+    flex: 1 1 calc(100% - 44px);
+    overflow-wrap: anywhere;
+  }
+
+  .title,
+  .inline {
+    white-space: normal;
+  }
+
+  .edit-inputs {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
 }
 
 .error {

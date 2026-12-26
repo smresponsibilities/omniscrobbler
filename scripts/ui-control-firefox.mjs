@@ -24,7 +24,7 @@ export const firefoxControlJourneys = [
   installed('history-query', [option('History')]),
   installed('history-retention', [option('LocalHistoryRetention'), option('Preferences')]),
   installed('manga-release-review', [confirmation], 'release review:'),
-  installed('manual-history', [option('ManualHistoryForm')]),
+  installed('manual-history', [option('ManualHistoryForm'), option('History')]),
   {
     name: 'multipart-backup-download',
     components: [option('Backup')],

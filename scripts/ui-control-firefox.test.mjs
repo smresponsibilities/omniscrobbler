@@ -45,5 +45,9 @@ test('the installed Firefox map is unique, component-bound, and never substitute
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/ManualHistoryForm.svelte'), [
     'firefox:manual-history',
   ]);
+  assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/History.svelte'), [
+    'firefox:history-query',
+    'firefox:manual-history',
+  ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/popup/PopupView.svelte'), []);
 });
