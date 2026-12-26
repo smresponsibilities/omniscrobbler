@@ -1,4 +1,4 @@
-import { get, update } from './storage';
+import { viewedActivityStore } from './viewing-import-review';
 
 export const NETFLIX_IMPORT_KEY = 'imports:netflix';
 export const MAX_NETFLIX_BYTES = 2 * 1024 * 1024;
@@ -117,9 +117,18 @@ export function parseNetflixActivity(
   return { rows, invalid };
 }
 
-export async function listNetflixActivity(): Promise<ViewingActivity[]> {
-  const raw = await get(NETFLIX_IMPORT_KEY);
-  return Array.isArray(raw) ? (raw as ViewingActivity[]) : [];
+function validActivity(value: unknown): value is ViewingActivity {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const row = value as Partial<ViewingActivity>;
+  return (
+    typeof row.title === 'string' &&
+    !!row.title.trim() &&
+    typeof row.date === 'string' &&
+    isoDay(row.date, 'mdy') === row.date &&
+    typeof row.ordinal === 'number' &&
+    Number.isSafeInteger(row.ordinal) &&
+    row.ordinal > 0
+  );
 }
 
 export function mergeNetflixActivity(
@@ -142,16 +151,12 @@ export function mergeNetflixActivity(
   return { rows, added: map.size - before };
 }
 
-export async function importNetflixActivity(incoming: readonly ViewingActivity[]): Promise<number> {
-  let added = 0;
-  await update(NETFLIX_IMPORT_KEY, (raw) => {
-    const merged = mergeNetflixActivity(Array.isArray(raw) ? raw : [], incoming);
-    added = merged.added;
-    return merged.rows;
-  });
-  return added;
-}
+const reviewedActivity = viewedActivityStore(
+  NETFLIX_IMPORT_KEY,
+  validActivity,
+  mergeNetflixActivity,
+);
 
-export async function clearNetflixActivity(): Promise<void> {
-  await update(NETFLIX_IMPORT_KEY, () => null);
-}
+export const reviewNetflixActivity = reviewedActivity.review;
+export const importNetflixActivity = reviewedActivity.apply;
+export const clearNetflixActivity = reviewedActivity.clear;

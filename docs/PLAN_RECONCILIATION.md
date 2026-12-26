@@ -77,6 +77,12 @@ parse the installed script without executing it. It does not record titles, URLs
 A missing exact receipt is not PASS. Never conflate test transport, real public playback,
 native consent and real delivery.
 
+The three offline viewing imports (Netflix, Prime Video and YouTube) keep previews as plain
+browser-storable records. Each import and clear compares the exact reviewed source rows under the
+same cross-tab storage lock as retention. A stale preview cannot restore entries cleared elsewhere,
+and a stale clear cannot delete unseen newer activity even if the row count is unchanged. This is
+verified with synthetic exports in the installed Firefox ZIP, not authenticated provider data.
+
 The installed Journal import now accepts the direct anime and manga row layout described by
 [the MAL exporter format analysis](https://github.com/meta-monad/mal-export-for-anilist/blob/main/mal-standard.md),
 including the download's `.xml.gz` wrapper. It keeps the 2 MiB limit after decompression and never

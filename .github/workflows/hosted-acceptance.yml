@@ -385,6 +385,29 @@ jobs:
             E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
             E2_FIREFOX_RELEASE_REPORT="$evidence/mal-import.json" \
             "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-mal-import.py
+      - name: Firefox exact packaged viewing activity review
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-viewing-review.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/viewing-activity-review.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-viewing-activity-review.py
       - name: Exact Firefox ZIP on stock Firefox 140.0 ESR
         if: ${{ !cancelled() }}
         timeout-minutes: 4
