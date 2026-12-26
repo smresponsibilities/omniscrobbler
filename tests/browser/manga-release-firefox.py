@@ -14,6 +14,7 @@ from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
 from firefox_bidi import MainRealm
+from firefox_bfcache_proof import wait_for_capture
 from firefox_package_proof import verify_archive, verify_served_package
 
 ADDON = "omniscrobbler@shivammahajan.com"
@@ -304,7 +305,7 @@ with webdriver.Firefox(
                             const arb=tx.objectStore('meta').get('cs-109:arbitration');
                             const q=tx.objectStore('queue').count(), r=tx.objectStore('receipts').count();
                             tx.oncomplete=()=>{db.close();done({
-                              events:events.result,sessions:sessions.result,arb:arb.result,q:q.result,r:r.result
+                              events:events.result,sessions:sessions.result,arb:arb.result??null,q:q.result,r:r.result
                             });};
                             tx.onabort=()=>{db.close();done(null);};
                           };
@@ -320,16 +321,10 @@ with webdriver.Firefox(
                       "return document.hasFocus() && !document.querySelector('video').paused && document.querySelector('video').currentTime>0.4"))
                     driver.execute_script("window.dispatchEvent(new Event('scroll'))")
 
-                def watched(count):
-                    value=snapshot()
-                    assert value and value['q']==value['r']==0
-                    result=value.get('arb',{}).get('sessions',[])
-                    return value if len(value['events'])==count and len(result)==1 else False
-
                 try:
                     driver.get(origin+'/a')
                     play()
-                    first=wait.until(lambda d: watched(1))
+                    first=wait_for_capture(wait.until,snapshot,1,"first-play")
                     first_marker=driver.execute_script("return window.fixture.marker")
                     a=first['arb']['sessions'][0]['observation']['documentId']
                     a_document=next(row for row in first['sessions'] if row['occurrenceId']==first['events'][0]['id']).get('nativeVideoDocument')
@@ -344,7 +339,7 @@ with webdriver.Firefox(
                     wait.until(lambda d: d.execute_script("return document.querySelector('video').paused"))
                     driver.get(origin+'/b')
                     play()
-                    second=wait.until(lambda d: watched(2))
+                    second=wait_for_capture(wait.until,snapshot,2,"second-play")
                     b=second['arb']['sessions'][0]['observation']['documentId']
                     b_marker=driver.execute_script("return window.fixture.marker")
                     b_document=next(row.get('nativeVideoDocument') for row in second['sessions']
@@ -373,7 +368,9 @@ with webdriver.Firefox(
                         assert result['playing'] and result['focus']
                         if result['at']>at+1.2: break
                         wait.until(lambda d:d.execute_script("return document.querySelector('video').currentTime>arguments[0]",result['at']+0.15))
-                    end=snapshot()
+                    end=wait_for_capture(wait.until,snapshot,3 if missing_identity_defect else 2,
+                                         "native-back", different_from=None if missing_identity_defect
+                                         else b if os.environ.get("EXPECT_OLD_VIDEO_BFCACHE") != "1" else None)
                     if missing_identity_defect:
                         duplicates=[row for row in end['events'] if row['state']['url']==origin+'/a']
                         assert len(duplicates)==2 and len(end['events'])==3,end
@@ -414,9 +411,8 @@ with webdriver.Firefox(
                         "return window.fixture?.persisted!==null ? window.fixture : null"))
                     assert forwarded=={'marker':b_marker,'persisted':True},forwarded
                     play()
-                    forwarded_epoch=wait.until(lambda d: (value if
-                        (value:=snapshot())['arb']['sessions'][0]['observation']['documentId']
-                        !=after['observation']['documentId'] else False))
+                    forwarded_epoch=wait_for_capture(wait.until,snapshot,1,"native-forward",
+                                                     different_from=after['observation']['documentId'])
                     assert [row['id'] for row in forwarded_epoch['events']]==[original_a]
                     assert forwarded_epoch['q']==forwarded_epoch['r']==0
                     if archive:

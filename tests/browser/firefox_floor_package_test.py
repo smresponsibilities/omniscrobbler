@@ -8,6 +8,7 @@ import warnings
 from pathlib import Path
 from zipfile import ZipFile
 
+from firefox_bfcache_proof import read_capture, wait_for_capture
 from firefox_package_proof import fingerprint, verify_archive
 
 
@@ -59,6 +60,45 @@ class FirefoxPackageProofTest(unittest.TestCase):
         stamp["digest"] = fingerprint(stamp["files"])
         with self.assertRaisesRegex(AssertionError, "member type or path"):
             verify_archive(self.zip(self.entries + [("../outside", b"extra")]), stamp, self.sha)
+
+
+class FirefoxBFCacheSnapshotTest(unittest.TestCase):
+    def setUp(self):
+        self.empty = {"events": [], "sessions": [], "arb": None, "q": 0, "r": 0}
+        self.current = {
+            **self.empty, "events": [{"one": True}], "sessions": [{"one": True}],
+            "arb": {"sessions": [{"observation": {"documentId": "new-epoch"}}]},
+        }
+
+    def test_initial_explicit_null_polls_instead_of_throwing_or_passing(self):
+        values = iter([self.empty, {**self.empty, "events": [{"one": True}]}, self.current])
+
+        def wait(predicate, stage):
+            self.assertEqual(stage, "first-play")
+            self.assertIs(predicate(None), False)
+            self.assertIs(predicate(None), False)
+            return predicate(None)
+
+        self.assertIs(wait_for_capture(wait, lambda: next(values), 1, "first-play"), self.current)
+
+    def test_null_cannot_pass_when_the_expected_row_exists_without_arbitration(self):
+        unready = {**self.current, "arb": None}
+
+        def wait(predicate, stage):
+            self.assertFalse(predicate(None))
+            raise TimeoutError(stage)
+
+        with self.assertRaises(TimeoutError) as caught:
+            wait_for_capture(wait, lambda: unready, 1, "first-play")
+        self.assertIn("arbitrationSessions=missing", caught.exception.__notes__[0])
+
+    def test_stale_and_missing_or_corrupt_evidence_cannot_pass(self):
+        self.assertFalse(read_capture(self.current, 1, different_from="new-epoch"))
+        self.assertIs(read_capture(self.current, 1, different_from="old-epoch"), self.current)
+        self.assertFalse(read_capture(self.current, 2))
+        for invalid in (None, {**self.empty, "q": 1}, {**self.current, "arb": {}}):
+            with self.subTest(invalid=invalid), self.assertRaises((AssertionError, KeyError)):
+                read_capture(invalid, 1)
 
 
 if __name__ == "__main__":

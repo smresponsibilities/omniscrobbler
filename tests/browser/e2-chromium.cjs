@@ -6,6 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { createHash } = require('node:crypto');
 const { startFixture, titles, ids } = require('./e2-fixture.cjs');
+const { finishWithoutMasking, removeFixtureProfile } = require('./ui-run-lifecycle.cjs');
 const pattern = 'http://127.0.0.1/*';
 const extension = path.resolve('.output/chrome-mv3');
 const profile = process.env.E2_PROFILE;
@@ -220,6 +221,7 @@ async function verifyServedBuild(page) {
     );
   }
   console.log('PASS installed extension asset bytes', JSON.stringify(evidence));
+  return evidence;
 }
 
 // A separate disposable profile and synthetic reader DOM at the real origin, with
@@ -1895,7 +1897,7 @@ async function withPopupSiteGrant(callback) {
   assert(profileRoot, 'Require the disposable runner profile root');
   const dir = await fs.mkdtemp(path.join(profileRoot, 'omni-popup-site-'));
   let app;
-  try {
+  return finishWithoutMasking(async () => {
     if (native) {
       assert(
         process.env.E2_BUILD_STAMP,
@@ -1913,16 +1915,16 @@ async function withPopupSiteGrant(callback) {
     await provision(dir, id);
     app = await start(dir);
     return await callback(app, { kind: 'pregrant' });
-  } finally {
-    if (app) await app.ctx.close().catch(() => {});
-    await fs.rm(dir, { recursive: true, force: true });
-  }
+  }, [
+    ['context', () => app?.ctx.close()],
+    ['profile', () => removeFixtureProfile(dir)],
+  ]);
 }
 
 async function uiJourney(focused) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'omni-ui-'));
   let app;
-  try {
+  return finishWithoutMasking(async () => {
     app = await start(dir);
     if (focused) {
       const page = await app.ctx.newPage();
@@ -1933,10 +1935,10 @@ async function uiJourney(focused) {
         ? review.reviewMangaReleases(page, app.url)
         : review.reviewEpisodeConflict(page, app.url));
     } else await require('./ui-acceptance.cjs').runUi(app, verifyServedBuild, withPopupSiteGrant);
-  } finally {
-    if (app) await app.ctx.close().catch(() => {});
-    await fs.rm(dir, { recursive: true, force: true });
-  }
+  }, [
+    ['context', () => app?.ctx.close()],
+    ['profile', () => removeFixtureProfile(dir)],
+  ]);
 }
 
 async function captureHistoryJourney(publicDemo) {

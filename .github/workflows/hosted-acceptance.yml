@@ -43,8 +43,10 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Test developer tooling
-        run: pnpm test:lab
+      - name: Test developer tooling and browser failure receipts
+        run: |
+          pnpm test:lab
+          node --test scripts/ui-run-lifecycle.test.mjs
       - name: Build and verify production Chromium extension
         run: |
           pnpm lab build chrome --expected "$(git rev-parse HEAD)"

@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const http = require('node:http');
 const { assertPopupFixtureTab } = require('./popup-fixture-tab.cjs');
+const { createUiCaseRunner, finishWithoutMasking } = require('./ui-run-lifecycle.cjs');
 
 const tabs = [
   ['sites', 'Sites', 'Tracked sites'],
@@ -19,7 +20,6 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
   const evidence = process.env.E2_EVIDENCE_DIR;
   assert(evidence, 'UI evidence directory required');
   await fs.mkdir(evidence, { recursive: true });
-  const results = [];
   const errors = [];
   app.ctx.on('weberror', (event) => errors.push(event.error().message));
   const page = await app.ctx.newPage();
@@ -28,22 +28,12 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
   const opts = app.url + '/options.html';
   const axe = await fs.readFile(require.resolve('axe-core/axe.min.js'), 'utf8');
 
-  async function check(name, action) {
-    const started = Date.now();
-    try {
-      await action();
-      results.push({ name, status: 'PASS', durationMs: Date.now() - started });
-    } catch (error) {
-      results.push({
-        name,
-        status: 'FAIL',
-        error: String(error),
-        durationMs: Date.now() - started,
-      });
-      await page.screenshot({ path: path.join(evidence, name + '-failure.png') }).catch(() => {});
-    }
-    console.log(results.at(-1));
-  }
+  const { check, results, observeLoss, assertComplete, runtimeLoss } = createUiCaseRunner({
+    captureFailure: (name) => page.screenshot({ path: path.join(evidence, name + '-failure.png') }),
+  });
+  app.ctx.on('close', () => observeLoss('context-closed'));
+  app.ctx.browser()?.on('disconnected', () => observeLoss('browser-disconnected'));
+  page.on('crash', () => observeLoss('page-crashed'));
 
   async function screen(name, audit = false) {
     const controls = await page.evaluate(() =>
@@ -167,10 +157,24 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
     });
   }
 
+  let primary;
+  let payload;
+  let browserVersion;
   try {
     await page.goto(opts + '#history');
     await page.getByText('No scrobbles yet.').waitFor();
-    await verifyServedBuild(page);
+    payload = await verifyServedBuild(page);
+    // The HTTP user agent reduces the patch version; use the running browser's own DevTools product.
+    const cdp = await app.ctx.newCDPSession(page);
+    try {
+      const { product } = await cdp.send('Browser.getVersion');
+      browserVersion = /^(?:Chrome|Chromium|HeadlessChrome)\/([0-9]+(?:\.[0-9]+){3})$/.exec(
+        product,
+      )?.[1];
+      assert(browserVersion, 'Could not attest the installed Chromium browser version');
+    } finally {
+      await cdp.detach().catch(() => {});
+    }
     for (const [theme, width, height] of [
       ['light', 1280, 900],
       ['dark', 1280, 900],
@@ -2583,17 +2587,48 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
           .catch(() => {});
       }
     });
-  } finally {
-    results.push({ name: 'uncaught-page-errors', status: errors.length ? 'FAIL' : 'PASS', errors });
-    await fs.writeFile(path.join(evidence, 'ui-results.json'), JSON.stringify(results, null, 2));
-    await app.ctx.tracing.stop({ path: path.join(evidence, 'ui-trace.zip') });
-    await page.close();
+  } catch (error) {
+    primary = { error };
   }
-  assert.equal(
-    results.filter((result) => result.status === 'FAIL').length,
-    0,
-    'UI failures: see evidence',
-  );
+  await finishWithoutMasking(async () => {
+    if (primary) throw primary.error;
+    assertComplete();
+    assert.equal(errors.length, 0, 'Uncaught page errors: see UI evidence');
+  }, [
+    [
+      'report',
+      async () => {
+        if (primary)
+          results.push({
+            name: 'suite-setup-or-driver',
+            status: 'FAIL',
+            error: String(primary.error),
+          });
+        results.push({
+          name: 'uncaught-page-errors',
+          status: errors.length ? 'FAIL' : primary || runtimeLoss() ? 'NOT RUN' : 'PASS',
+          errors,
+        });
+        await fs.writeFile(
+          path.join(evidence, 'ui-results.json'),
+          JSON.stringify(results, null, 2),
+        );
+        const report = {
+          schema: 1,
+          scope: 'installed-chromium-ui-disposable-fixtures',
+          browserVersion: browserVersion ?? null,
+          payload: payload ?? null,
+          results,
+        };
+        await fs.writeFile(
+          path.join(evidence, 'ui-execution.json'),
+          JSON.stringify(report, null, 2) + '\n',
+        );
+      },
+    ],
+    ['trace', () => app.ctx.tracing.stop({ path: path.join(evidence, 'ui-trace.zip') })],
+    ['page', () => page.close()],
+  ]);
 }
 
 module.exports = { runUi };
