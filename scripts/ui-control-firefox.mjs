@@ -39,6 +39,7 @@ export const firefoxControlJourneys = [
     env: {},
     receiptLabel: 'reversed picker order, verify-only, real process crash before commit',
   },
+  installed('custom-site-scope', [option('Sites')]),
   installed('site-recovery-forget', [option('Sites')]),
   installed('video-registration-drift', [option('Sites')]),
 ];

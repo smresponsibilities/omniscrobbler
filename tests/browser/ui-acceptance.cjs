@@ -662,13 +662,33 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
     await check('invalid-site-and-empty-search', async () => {
       await go(...tabs[0]);
       await page.getByText('Loading site access…', { exact: true }).waitFor({ state: 'hidden' });
-      const input = page.getByLabel('Custom site URL or pattern');
-      const before = await page.evaluate(() => chrome.storage.local.get('trackedSiteIntent'));
+      const input = page.getByLabel('Website address');
+      const before = await page.evaluate(async () => ({
+        intent: await chrome.storage.local.get('trackedSiteIntent'),
+        permission: await chrome.permissions.contains({ origins: ['https://example.test/*'] }),
+      }));
+      assert.equal(before.permission, false);
+      assert.match((await input.getAttribute('aria-describedby')) ?? '', /\bcustom-site-scope\b/);
+      assert.match(await page.locator('#custom-site-scope').textContent(), /every page and port/);
       await input.fill('https://');
       await page.getByRole('button', { name: 'Add site', exact: true }).click();
       await page.getByRole('alert').filter({ hasText: 'Enter a valid host' }).waitFor();
+      assert.equal(await input.getAttribute('aria-invalid'), 'true');
+      assert.match((await input.getAttribute('aria-describedby')) ?? '', /\bcustom-site-error\b/);
+      await input.fill('https://example.test:8443/private/page?private=typed');
+      await page.locator('#custom-site-preview code').waitFor();
+      assert.equal(
+        await page.locator('#custom-site-preview code').textContent(),
+        'https://example.test/*',
+      );
+      assert.equal(await input.getAttribute('aria-invalid'), null);
+      assert.equal(await page.locator('#custom-site-error').count(), 0);
+      assert.match((await input.getAttribute('aria-describedby')) ?? '', /\bcustom-site-preview\b/);
       assert.deepEqual(
-        await page.evaluate(() => chrome.storage.local.get('trackedSiteIntent')),
+        await page.evaluate(async () => ({
+          intent: await chrome.storage.local.get('trackedSiteIntent'),
+          permission: await chrome.permissions.contains({ origins: ['https://example.test/*'] }),
+        })),
         before,
       );
       await page.getByLabel('Filter preloaded sites').fill('zzzz-no-fixture-match');
@@ -1663,7 +1683,7 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
           const sessionOptions = sessionApp.url + '/options.html';
           await setup.goto(sessionOptions + '#sites');
           await verifyServedBuild(setup);
-          const site = setup.getByRole('textbox', { name: 'Custom site URL or pattern' });
+          const site = setup.getByRole('textbox', { name: 'Website address' });
           await site.waitFor();
           await setup
             .getByText('Loading site access…', { exact: true })
@@ -1896,7 +1916,7 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
           await setup
             .getByText('Loading site access…', { exact: true })
             .waitFor({ state: 'hidden' });
-          await setup.getByRole('textbox', { name: 'Custom site URL or pattern' }).waitFor();
+          await setup.getByRole('textbox', { name: 'Website address' }).waitFor();
           // The permission event clears durable authorization before unregistering the
           // script. Wait for both; the popup's hidden session alone does not certify cleanup.
           let revoked = await readSite(origin);

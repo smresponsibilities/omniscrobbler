@@ -270,13 +270,14 @@
       "status": "partial"
     },
     "src/entrypoints/options/Sites.svelte": {
-      "source": "5cfd8cb29ae25ef4f64608170578c88ede8a8eb7",
+      "source": "5b07bc29f2cc6bcc8cee221fad550944f41b4220",
       "journeys": [
         "narrow-site-onboarding-history-link",
         "sites-search",
         "invalid-site-and-empty-search",
         "forced-colors-native-site-checkbox",
         "rtl-narrow-sites-navigation",
+        "firefox:custom-site-scope",
         "firefox:site-recovery-forget",
         "firefox:video-registration-drift"
       ],

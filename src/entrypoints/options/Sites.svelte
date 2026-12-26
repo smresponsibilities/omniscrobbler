@@ -56,6 +56,22 @@ const grantLabel = $derived.by(() =>
 
 let customSite = $state('');
 let customSiteError = $state('');
+let customSiteInvalid = $state(false);
+const customSitePattern = $derived(normalizeCustomSitePattern(customSite));
+const customSiteDescription = $derived(
+  [
+    'custom-site-scope',
+    customSitePattern ? 'custom-site-preview' : '',
+    customSiteError ? 'custom-site-error' : '',
+  ]
+    .filter(Boolean)
+    .join(' '),
+);
+
+function clearCustomSiteFeedback() {
+  customSiteError = '';
+  customSiteInvalid = false;
+}
 
 const visibleGroups = $derived(
   filterSiteCatalog(allGroups, searchQuery, searchQuery.trim() ? 'all' : activeCategory),
@@ -205,9 +221,11 @@ async function restoreAccess(pattern: string) {
 async function addCustomSite(event: SubmitEvent) {
   event.preventDefault();
   if (!accessReady || busy || grantWorking) return;
-  customSiteError = '';
-  const pattern = normalizeCustomSitePattern(customSite);
+  clearCustomSiteFeedback();
+  // The same normalized value is shown to the user and sent to the browser.
+  const pattern = customSitePattern;
   if (!pattern) {
+    customSiteInvalid = true;
     customSiteError = 'Enter a valid host, URL, or match pattern (e.g. https://example.com).';
     return;
   }
@@ -422,18 +440,39 @@ onMount(() => {
     {/if}
   {/if}
 
-  <form class="repo-actions" onsubmit={addCustomSite}>
-    <input
-      type="text"
-      aria-label="Custom site URL or pattern"
-      placeholder="Add custom site (e.g. http://127.0.0.1/* or example.com)"
-      bind:value={customSite}
-      disabled={!accessReady || busy !== null || grantWorking}
-      style="flex:1"
-    />
-    <button type="submit" disabled={!accessReady || busy !== null || grantWorking}>Add site</button>
+  <form class="custom-site-form" onsubmit={addCustomSite}>
+    <label for="custom-site-address">Website address</label>
+    <p class="muted" id="custom-site-scope">
+      Access applies to every page and port on the matching site, not just the link you paste.
+    </p>
+    <div class="custom-site-entry">
+      <input
+        id="custom-site-address"
+        type="text"
+        inputmode="url"
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck={false}
+        aria-describedby={customSiteDescription}
+        aria-invalid={customSiteInvalid || undefined}
+        placeholder="example.com"
+        bind:value={customSite}
+        oninput={clearCustomSiteFeedback}
+        disabled={!accessReady || busy !== null || grantWorking}
+      />
+      <button type="submit" disabled={!accessReady || busy !== null || grantWorking}
+        >Add site</button
+      >
+    </div>
+    {#if customSitePattern}
+      <p class="request-scope" id="custom-site-preview">
+        Browser request: <code>{customSitePattern}</code>
+      </p>
+    {/if}
+    {#if customSiteError}
+      <p class="error" id="custom-site-error" role="alert">{customSiteError}</p>
+    {/if}
   </form>
-  {#if customSiteError}<p class="error" role="alert">{customSiteError}</p>{/if}
   {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
 </section>
 
@@ -749,10 +788,32 @@ ul > li {
   max-width: 18rem;
 }
 
-.repo-actions {
-  display: flex;
-  align-items: center;
+.custom-site-form {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.7rem;
+}
+
+.custom-site-form label {
+  font-weight: 600;
+}
+
+.custom-site-form p {
+  margin: 0;
+}
+
+.custom-site-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.5rem;
+}
+
+.custom-site-entry input {
+  min-width: 0;
+}
+
+.request-scope {
+  overflow-wrap: anywhere;
 }
 @media (forced-colors: active) {
   .toggle input {
@@ -773,7 +834,6 @@ ul > li {
 
 @media (max-width: 340px) {
   li,
-  .repo-actions,
   .group-head {
     flex-wrap: wrap;
   }

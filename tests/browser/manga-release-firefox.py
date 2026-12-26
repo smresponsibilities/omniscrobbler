@@ -98,18 +98,23 @@ with webdriver.Firefox(
         finally:
             driver.set_context("content")
 
-    def decide_native_host_prompt(pattern, allow):
+    def decide_native_host_prompt(pattern, allow, custom_form=False):
         """Drive the real Firefox doorhanger with WebDriver key input, not a profile pregrant."""
-        navigate("/options.html?grant=" + quote(pattern, safe="") + "#sites")
-        caption = "Allow " + pattern
-        trigger = wait.until(lambda d: next((e for e in d.find_elements(By.TAG_NAME, "button")
-            if e.get_attribute("textContent").strip() == caption and e.is_enabled()), False))
+        if custom_form:
+            assert driver.current_url == base + "/options.html#sites"
+            trigger = wait.until(lambda d: next((e for e in d.find_elements(By.CSS_SELECTOR,
+                "form.custom-site-form button[type=submit]") if e.is_enabled()), False))
+        else:
+            navigate("/options.html?grant=" + quote(pattern, safe="") + "#sites")
+            caption = "Allow " + pattern
+            trigger = wait.until(lambda d: next((e for e in d.find_elements(By.TAG_NAME, "button")
+                if e.get_attribute("textContent").strip() == caption and e.is_enabled()), False))
         trigger.send_keys(Keys.ENTER)
         driver.set_context("chrome")
         try:
             def prompt_matches_scope(d):
                 return d.execute_script("""
-                    const expectedBase=arguments[0], host=arguments[1];
+                    const expectedBase=arguments[0], host=arguments[1], customForm=arguments[2];
                     const selected=gBrowser.selectedBrowser;
                     const id='addon-webext-permissions';
                     const prompt=PopupNotifications.getNotification(id, selected);
@@ -120,11 +125,12 @@ with webdriver.Firefox(
                     return Boolean(prompt && prompt.browser===selected && panel.state==='open' &&
                       shown.length===1 && entry.button?.label==='Allow' &&
                       entry.secondaryButton?.label==='Deny' &&
-                      selected.currentURI.spec.startsWith(expectedBase+'/options.html?grant=') &&
+                      (customForm ? selected.currentURI.spec===expectedBase+'/options.html#sites' :
+                        selected.currentURI.spec.startsWith(expectedBase+'/options.html?grant=')) &&
                       entry.getAttribute('name')==='OmniScrobbler' &&
                       entry.getAttribute('icon')===expectedBase+'/icon/32.png' &&
                       entry.querySelector('#addon-webext-perm-list-required')?.textContent.includes(host));
-                """, base, urlsplit(pattern).hostname)
+                """, base, urlsplit(pattern).hostname, custom_form)
             wait.until(prompt_matches_scope)
             target = wait.until(lambda d: next((e for e in d.find_elements(By.CSS_SELECTOR,
                 "#addon-webext-permissions-notification " + (
@@ -147,6 +153,71 @@ with webdriver.Firefox(
         """, pattern) == want)
         if not allow:
             wait.until(lambda d: "Permission denied for that site." in d.find_element(By.TAG_NAME, "body").text)
+
+    if os.environ.get("E2_JOURNEY") == "custom-site-scope":
+        pattern = "https://example.test/*"
+        address = "https://example.test:8443/private/episode?secret=local-fixture"
+        navigate("/options.html#sites")
+
+        # Chromium and Firefox both fit their 320px-minimum Settings layout.
+        # Firefox's actual desktop window has a larger minimum, so give the
+        # real installed options document its own narrow same-extension frame.
+        narrow = driver.execute_script("""
+            const frame = document.createElement('iframe');
+            frame.src = location.href;
+            frame.title = 'Narrow options fixture';
+            frame.style.cssText = 'width:320px;height:780px;border:0;display:block';
+            document.body.prepend(frame);
+            return frame;
+        """)
+        driver.switch_to.frame(narrow)
+        wait.until(lambda d: d.find_element(By.ID, "custom-site-address").is_enabled())
+        layout = driver.execute_script("""
+            const label = document.querySelector('label[for=custom-site-address]');
+            const form = document.querySelector('form.custom-site-form');
+            const input = document.querySelector('#custom-site-address');
+            const button = form.querySelector('button[type=submit]');
+            const right = Math.max(input.getBoundingClientRect().right, button.getBoundingClientRect().right);
+            return { width:innerWidth, scroll:document.documentElement.scrollWidth,
+                right:Math.round(right), label:label.textContent.trim(), name:input.labels.length };
+        """)
+        assert layout["width"] == 320 and layout["scroll"] <= 320 and layout["right"] <= 320, layout
+        assert layout["label"] == "Website address" and layout["name"] == 1
+        driver.switch_to.default_content()
+        driver.execute_script("arguments[0].remove()", narrow)
+
+        field = wait.until(lambda d: next((el for el in d.find_elements(By.ID, "custom-site-address")
+            if el.is_enabled()), False))
+        field.send_keys("https://", Keys.ENTER)
+        error = wait.until(lambda d: d.find_element(By.ID, "custom-site-error"))
+        assert error.get_attribute("role") == "alert"
+        assert field.get_attribute("aria-invalid") == "true"
+        assert "custom-site-error" in field.get_attribute("aria-describedby").split()
+        field.clear()
+        field.send_keys(address)
+        preview = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "#custom-site-preview code"))
+        assert preview.text == pattern
+        assert field.get_attribute("aria-invalid") in (None, "false")
+        assert set(field.get_attribute("aria-describedby").split()) == {"custom-site-scope", "custom-site-preview"}
+        assert not driver.find_elements(By.ID, "custom-site-error")
+        assert not driver.execute_async_script("""
+            const done=arguments[arguments.length-1];
+            browser.permissions.contains({origins:[arguments[0]]}).then(done);
+        """, pattern)
+        decide_native_host_prompt(pattern, allow=False, custom_form=True)
+        assert field.get_property("value") == address
+        assert field.get_attribute("aria-invalid") in (None, "false")
+        decide_native_host_prompt(pattern, allow=True, custom_form=True)
+        assert field.get_property("value") == ""
+        assert not driver.find_elements(By.ID, "custom-site-preview")
+        assert driver.execute_async_script("""
+            const done=arguments[arguments.length-1];
+            browser.permissions.getAll().then(p=>done(p.origins));
+        """) == [pattern]
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} custom-site-scope: "
+              "320px installed options; invalid input linked to alert; exact whole-host preview; "
+              "native Deny left no grant or intent; Allow stored only the shown site")
+        raise SystemExit(0)
 
     if os.environ.get("E2_JOURNEY") == "video-bfcache":
         missing_identity_defect = os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT") == "1"
@@ -980,7 +1051,7 @@ with webdriver.Firefox(
         """, pattern)
         grant_fixture_permission(pattern)
         field = wait.until(lambda d: next((el for el in d.find_elements(
-            By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")
+            By.CSS_SELECTOR, "#custom-site-address")
             if el.is_displayed() and el.is_enabled()), False))
         field.send_keys(pattern)
         button("Add site").send_keys(Keys.ENTER)
@@ -1101,7 +1172,7 @@ with webdriver.Firefox(
                             browser.permissions.contains({origins:[arguments[0]]}).then(done);
                         """, pattern)
                         field = wait.until(lambda d: next((el for el in d.find_elements(
-                            By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")
+                            By.CSS_SELECTOR, "#custom-site-address")
                             if el.is_displayed() and el.is_enabled()), False))
                         field.send_keys(pattern)
                         driver.find_element(By.XPATH, "//button[normalize-space()='Add site']").send_keys(Keys.ENTER)

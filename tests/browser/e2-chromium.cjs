@@ -246,7 +246,7 @@ async function readerSpaJourney() {
       await settings.evaluate((p) => chrome.permissions.contains({ origins: [p] }), grant),
       true,
     );
-    const customSite = settings.getByRole('textbox', { name: 'Custom site URL or pattern' });
+    const customSite = settings.getByRole('textbox', { name: 'Website address' });
     await customSite.waitFor({ timeout });
     await settings.getByText('Loading site access…', { exact: true }).waitFor({
       state: 'hidden',
@@ -640,7 +640,7 @@ async function main() {
       }),
     );
     // Actual application enableSite path; no native permission modal is claimed because host is pre-granted.
-    await settings.getByRole('textbox', { name: 'Custom site URL or pattern' }).fill(pattern);
+    await settings.getByRole('textbox', { name: 'Website address' }).fill(pattern);
     await settings.getByRole('button', { name: 'Add site', exact: true }).click();
     await until('application dynamic registration', () =>
       settings.evaluate(

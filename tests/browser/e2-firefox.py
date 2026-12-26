@@ -365,7 +365,7 @@ try:
     driver.save_screenshot(str(screen_dir / "popup.png"))
     driver.get(base + "/options.html#sites")
     wait.until(lambda d: next((element for element in d.find_elements(
-        By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")
+        By.CSS_SELECTOR, "#custom-site-address")
         if element.is_displayed() and element.is_enabled()), False)).send_keys(PATTERN)
     driver.find_element(By.XPATH, "//button[normalize-space()='Add site']").click()
     wait.until(lambda d: script("return (await browser.scripting.getRegisteredContentScripts()).some(row=>row.id==='http://127.0.0.1/*');"))

@@ -83,7 +83,7 @@ async function runCaptureHistory({
     receipt.minimumDurationSeconds = publicDemo?.minimumDurationSeconds ?? 60;
     await page.goto(siteUrl);
     assert.equal(await permitted(page), true);
-    const input = page.getByRole('textbox', { name: 'Custom site URL or pattern' });
+    const input = page.getByRole('textbox', { name: 'Website address' });
     await input.fill(pattern);
     await input.press('Enter');
     await until('site enabled by keyboard form', () =>

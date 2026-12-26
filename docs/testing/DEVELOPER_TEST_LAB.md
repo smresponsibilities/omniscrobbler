@@ -191,6 +191,8 @@ The popup now serializes capture mutations and site changes against manual sync,
 
 ### P1 custom site and permission lifecycle
 
+The Sites address field previews the exact normalized browser permission before a request. Pasting an HTTPS link narrows the scheme, but not its path, query, or port. The installed Firefox journey checks the 320 px layout, linked invalid-input feedback, and native Deny/Allow for the same previewed host without visiting it.
+
 A rejected permission lookup must not be treated as revocation: reconciliation now propagates the failure without removing tracking intent, while the capture gate still fails closed. A simulated browser-API rejection regression verifies both behaviors and successful recovery. Sites now ignore stale refresh completions, disable mutations when access cannot be verified, keep the busy guard through refresh, and restore the checkbox to committed state before asynchronous permission prompts. The custom connector wizard requires a successful initial load and rechecks tracking permission before persisting a previously previewed rule. Native permission prompts and cross-context races remain separate acceptance gates.
 
 ### P1 encrypted synchronization recovery
