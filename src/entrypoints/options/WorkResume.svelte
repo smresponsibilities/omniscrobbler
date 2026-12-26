@@ -11,8 +11,11 @@ import {
   restoreReadingBookmark,
   readJournal,
   saveReadingBookmarkReversible,
-  undoReadingBookmarkSave,
+  undoReadingBookmarkChanges,
+  readingBookmark,
+  BookmarkReviewChanged,
   type Journal,
+  type ReadingBookmarkChange,
   type ReadingBookmark,
   type RemovedReadingBookmark,
   type RemovedListenedChapter,
@@ -24,6 +27,7 @@ import {
   undoAudiobookBookmark,
   undoAudiobookListened,
   type AudiobookBookmarkChange,
+  type AudiobookBookmarkReview,
   type ListenedChapterChange,
 } from '../../core/audiobook-progress';
 import { onLocalChange } from '../../core/storage';
@@ -58,11 +62,16 @@ let busy = $state(false);
 let loading = $state(false);
 let note = $state('');
 let sourceNote = $state('');
-let lastRemovedBookmark = $state<RemovedReadingBookmark | null>(null);
+// Undo records are immutable and go back to browser storage, which cannot clone Svelte proxies.
+let lastRemovedBookmark = $state.raw<RemovedReadingBookmark | null>(null);
 let lastRemovedListened = $state<RemovedListenedChapter | null>(null);
-let lastEditedBookmark = $state<RemovedReadingBookmark | null>(null);
+let lastEditedBookmark = $state.raw<ReadingBookmarkChange | null>(null);
+let readingReview:
+  | { editionId: string; unit: ReadingBookmark['unit']; expected: ReadingBookmark | undefined }
+  | undefined;
+let audioReview: { editionId: string; expected: AudiobookBookmarkReview } | undefined;
 let lastListenedChange = $state<ListenedChapterChange | null>(null);
-let lastBookmarkChange = $state<AudiobookBookmarkChange | null>(null);
+let lastBookmarkChange = $state.raw<AudiobookBookmarkChange | null>(null);
 let listenedChanged = $state(false);
 let alternates = $state<AlternateResumeMap[]>([]);
 let alternateLabel = $state('');
@@ -221,7 +230,27 @@ async function loadSources() {
   }
 }
 
+function reviewReadingDraft() {
+  if (readingReview?.editionId === editionId && readingReview.unit === unit) return;
+  const row = readingBookmark(data, editionId, unit);
+  readingReview = { editionId, unit, expected: row ? { ...row } : undefined };
+}
+
+function reviewAudioDraft() {
+  if (audioReview?.editionId === audioEditionId) return;
+  const chapter = readingBookmark(data, audioEditionId, 'chapter');
+  const seconds = readingBookmark(data, audioEditionId, 'seconds');
+  audioReview = {
+    editionId: audioEditionId,
+    expected: {
+      chapter: chapter ? { ...chapter } : undefined,
+      seconds: seconds ? { ...seconds } : undefined,
+    },
+  };
+}
+
 function edit(row: ReadingBookmark) {
+  readingReview = { editionId: row.editionId, unit: row.unit, expected: { ...row } };
   editionId = row.editionId;
   unit = row.unit;
   position = row.position;
@@ -232,19 +261,30 @@ async function save(event: SubmitEvent) {
   event.preventDefault();
   if (!editionId || position === undefined || busy) return;
   const fields = { workId, editionId, unit, position, total };
+  reviewReadingDraft();
+  const review = readingReview!;
   busy = true;
+  note = '';
   try {
-    let previous: RemovedReadingBookmark | undefined;
+    let change: ReadingBookmarkChange | undefined;
     await changeJournal((value) => {
-      const result = saveReadingBookmarkReversible(value, fields);
-      previous = result.previous;
+      const result = saveReadingBookmarkReversible(value, fields, Date.now(), review);
+      change = result.change.previous ? result.change : undefined;
       return result.data;
     });
     clearUndo();
-    lastEditedBookmark = previous ?? null;
+    lastEditedBookmark = change ?? null;
+    readingReview = undefined;
     await refresh();
     note = 'Manual bookmark saved.';
   } catch (error) {
+    if (error instanceof BookmarkReviewChanged) {
+      await refresh();
+      const current = readingBookmark(data, fields.editionId, fields.unit);
+      position = current?.position;
+      total = current?.total;
+      readingReview = undefined;
+    }
     note = error instanceof Error ? error.message : 'Unable to save bookmark.';
   } finally {
     busy = false;
@@ -252,28 +292,35 @@ async function save(event: SubmitEvent) {
 }
 
 async function undoBookmarkEdit() {
-  const removed = lastEditedBookmark;
-  if (!removed || busy) return;
+  const change = lastEditedBookmark;
+  if (!change || busy) return;
   busy = true;
+  note = '';
   try {
-    await changeJournal((value) => undoReadingBookmarkSave(value, removed));
+    await changeJournal((value) => undoReadingBookmarkChanges(value, [change]));
     lastEditedBookmark = null;
     await refresh();
     note = 'Bookmark restored.';
   } catch (error) {
+    if (error instanceof BookmarkReviewChanged) {
+      lastEditedBookmark = null;
+      await refresh();
+    }
     note = error instanceof Error ? error.message : 'Unable to restore bookmark.';
   } finally {
     busy = false;
   }
 }
 
-async function remove(id: string) {
+async function remove(row: ReadingBookmark) {
+  if (busy) return;
+  const reviewed = { ...row };
   if (!window.confirm('Remove this manual bookmark?')) return;
   busy = true;
   try {
     let removed: RemovedReadingBookmark | undefined;
     await changeJournal((value) => {
-      const result = removeReadingBookmark(value, id);
+      const result = removeReadingBookmark(value, reviewed.id, reviewed);
       removed = result.removed;
       return result.data;
     });
@@ -281,8 +328,9 @@ async function remove(id: string) {
     lastRemovedBookmark = removed ?? null;
     await refresh();
     note = '';
-  } catch {
-    note = 'Unable to remove bookmark.';
+  } catch (error) {
+    if (error instanceof BookmarkReviewChanged) await refresh();
+    note = error instanceof Error ? error.message : 'Unable to remove bookmark.';
   } finally {
     busy = false;
   }
@@ -307,6 +355,8 @@ async function undoRemoveBookmark() {
 async function saveAudio(event: SubmitEvent) {
   event.preventDefault();
   if (!audioEditionId || audioChapter === undefined || busy) return;
+  reviewAudioDraft();
+  const review = audioReview!.expected;
   const chapter = audioChapter;
   const seconds = audioSeconds;
   busy = true;
@@ -314,20 +364,32 @@ async function saveAudio(event: SubmitEvent) {
   try {
     let change: AudiobookBookmarkChange | undefined;
     await changeJournal((value) => {
-      const result = saveAudiobookBookmarkReversible(value, {
-        workId,
-        editionId: audioEditionId,
-        chapter,
-        ...(seconds !== undefined ? { seconds } : {}),
-      });
+      const result = saveAudiobookBookmarkReversible(
+        value,
+        {
+          workId,
+          editionId: audioEditionId,
+          chapter,
+          ...(seconds !== undefined ? { seconds } : {}),
+        },
+        Date.now(),
+        review,
+      );
       change = result.change;
       return result.data;
     });
     clearUndo();
     lastBookmarkChange = change ?? null;
+    audioReview = undefined;
     await refresh();
     note = 'Audiobook bookmark saved.';
   } catch (error) {
+    if (error instanceof BookmarkReviewChanged) {
+      await refresh();
+      audioChapter = readingBookmark(data, audioEditionId, 'chapter')?.position;
+      audioSeconds = readingBookmark(data, audioEditionId, 'seconds')?.position;
+      audioReview = undefined;
+    }
     note = error instanceof Error ? error.message : 'Unable to save audiobook bookmark.';
   } finally {
     busy = false;
@@ -345,6 +407,10 @@ async function undoBookmarkSave() {
     await refresh();
     note = 'Audiobook bookmark restored.';
   } catch (error) {
+    if (error instanceof BookmarkReviewChanged) {
+      lastBookmarkChange = null;
+      await refresh();
+    }
     note = error instanceof Error ? error.message : 'Unable to restore audiobook bookmark.';
   } finally {
     busy = false;
@@ -580,6 +646,8 @@ async function undoRemoveListened() {
           step={unit === 'chapter' ? 'any' : '1'}
           required
           bind:value={position}
+          onfocus={reviewReadingDraft}
+          oninput={reviewReadingDraft}
           disabled={busy}
         /></label
       >
@@ -589,6 +657,8 @@ async function undoRemoveListened() {
           min="0"
           step={unit === 'chapter' ? 'any' : '1'}
           bind:value={total}
+          onfocus={reviewReadingDraft}
+          oninput={reviewReadingDraft}
           disabled={busy}
         /></label
       >
@@ -610,7 +680,7 @@ async function undoRemoveListened() {
       <div class="split">
         <button disabled={busy} onclick={() => edit(row)}>Edit bookmark</button><button
           disabled={busy}
-          onclick={() => remove(row.id)}>Remove bookmark</button
+          onclick={() => remove(row)}>Remove bookmark</button
         >
       </div>
     {/each}
@@ -643,6 +713,8 @@ async function undoRemoveListened() {
             step="any"
             required
             bind:value={audioChapter}
+            onfocus={reviewAudioDraft}
+            oninput={reviewAudioDraft}
             disabled={busy}
           /></label
         >
@@ -652,6 +724,8 @@ async function undoRemoveListened() {
             min="0"
             step="1"
             bind:value={audioSeconds}
+            onfocus={reviewAudioDraft}
+            oninput={reviewAudioDraft}
             disabled={busy}
           /></label
         >

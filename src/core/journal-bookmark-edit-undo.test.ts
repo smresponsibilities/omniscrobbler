@@ -5,7 +5,9 @@ import {
   saveEdition,
   saveReadingBookmark,
   saveReadingBookmarkReversible,
-  undoReadingBookmarkSave,
+  undoReadingBookmarkChanges,
+  BookmarkReviewChanged,
+  removeReadingBookmark,
 } from './journal';
 
 describe('reversible reading bookmark edit', () => {
@@ -34,9 +36,9 @@ describe('reversible reading bookmark edit', () => {
       { workId: target.workId, editionId: target.editionId, unit: 'chapter', position: 5 },
       300,
     );
-    expect(result.previous).toEqual({ bookmark: target, index: 1 });
+    expect(result.change.previous).toEqual({ bookmark: target, index: 1 });
     expect(result.data.readingBookmarks![1]).toMatchObject({ position: 5, updatedAt: 300 });
-    expect(undoReadingBookmarkSave(result.data, result.previous!)).toEqual(data);
+    expect(undoReadingBookmarkChanges(result.data, [result.change])).toEqual(data);
   });
   it('has no previous row for a new bookmark and rejects undo of a missing one', () => {
     const data = seeded();
@@ -46,9 +48,49 @@ describe('reversible reading bookmark edit', () => {
       { workId: target.workId, editionId: target.editionId, unit: 'percent', position: 25 },
       400,
     );
-    expect(added.previous).toBeUndefined();
+    expect(added.change.previous).toBeUndefined();
+    const edited = saveReadingBookmarkReversible(data, { ...target, position: 17 }, 402);
     expect(() =>
-      undoReadingBookmarkSave({ ...data, readingBookmarks: [] }, { bookmark: target, index: 0 }),
-    ).toThrow();
+      undoReadingBookmarkChanges({ ...data, readingBookmarks: [] }, [edited.change]),
+    ).toThrow(BookmarkReviewChanged);
+  });
+  it('rejects stale edits, deletes and undo without affecting a different bookmark', () => {
+    const data = seeded();
+    const target = data.readingBookmarks![0]!;
+    const fields = { workId: target.workId, editionId: target.editionId, unit: target.unit };
+    const first = saveReadingBookmarkReversible(data, { ...fields, position: 14, total: 60 }, 300, {
+      expected: target,
+    });
+    const newer = saveReadingBookmark(first.data, { ...fields, position: 21, total: 60 }, 300);
+    // Same ID and timestamp is not proof: the newer position must win.
+    expect(() =>
+      saveReadingBookmarkReversible(newer, { ...fields, position: 40 }, 301, {
+        expected: { ...first.change.written },
+      }),
+    ).toThrow(BookmarkReviewChanged);
+    expect(() => removeReadingBookmark(newer, target.id, first.change.written)).toThrow(
+      BookmarkReviewChanged,
+    );
+    expect(() => undoReadingBookmarkChanges(newer, [first.change])).toThrow(BookmarkReviewChanged);
+    expect(newer.readingBookmarks).toEqual([
+      data.readingBookmarks![1],
+      { ...first.change.written, position: 21 },
+    ]);
+    expect(
+      removeReadingBookmark(newer, target.id, newer.readingBookmarks![1]).removed?.bookmark
+        .position,
+    ).toBe(21);
+  });
+
+  it('does not create a new row over a bookmark created after opening the form', () => {
+    const data = seeded();
+    const target = data.readingBookmarks![0]!;
+    const fields = { workId: target.workId, editionId: target.editionId, unit: 'percent' as const };
+    const newer = saveReadingBookmark(data, { ...fields, position: 80 }, 300);
+    expect(() =>
+      saveReadingBookmarkReversible(newer, { ...fields, position: 50 }, 400, {
+        expected: undefined,
+      }),
+    ).toThrow(BookmarkReviewChanged);
   });
 });

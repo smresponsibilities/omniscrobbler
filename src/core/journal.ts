@@ -755,12 +755,46 @@ export interface RemovedReadingBookmark {
   index: number;
 }
 
+export class BookmarkReviewChanged extends Error {
+  constructor() {
+    super('Bookmark changed in another tab. Review the current position before trying again.');
+  }
+}
+
+export function readingBookmark(
+  data: Journal,
+  editionId: string,
+  unit: ReadingBookmark['unit'],
+): ReadingBookmark | undefined {
+  return data.readingBookmarks?.find((row) => row.editionId === editionId && row.unit === unit);
+}
+
+export function sameReadingBookmark(
+  current: ReadingBookmark | undefined,
+  reviewed: ReadingBookmark | undefined,
+): boolean {
+  return (
+    current === reviewed ||
+    (!!current &&
+      !!reviewed &&
+      current.id === reviewed.id &&
+      current.workId === reviewed.workId &&
+      current.editionId === reviewed.editionId &&
+      current.unit === reviewed.unit &&
+      current.position === reviewed.position &&
+      current.total === reviewed.total &&
+      current.updatedAt === reviewed.updatedAt)
+  );
+}
+
 export function removeReadingBookmark(
   data: Journal,
   id: string,
+  reviewed?: ReadingBookmark,
 ): { data: Journal; removed?: RemovedReadingBookmark } {
   const rows = data.readingBookmarks ?? [];
   const index = rows.findIndex((row) => row.id === id);
+  if (reviewed && !sameReadingBookmark(rows[index], reviewed)) throw new BookmarkReviewChanged();
   if (index < 0) return { data };
   const bookmark = rows[index]!;
   return {
@@ -781,33 +815,55 @@ export function restoreReadingBookmark(data: Journal, removed: RemovedReadingBoo
   return next;
 }
 
+export interface ReadingBookmarkChange {
+  written: ReadingBookmark;
+  previous?: RemovedReadingBookmark;
+}
+
 export function saveReadingBookmarkReversible(
   data: Journal,
   fields: Omit<ReadingBookmark, 'id' | 'updatedAt'>,
   now = Date.now(),
-): { data: Journal; previous?: RemovedReadingBookmark } {
+  review?: { expected: ReadingBookmark | undefined },
+): { data: Journal; change: ReadingBookmarkChange } {
   validateReadingBookmarks(data);
   const rows = data.readingBookmarks ?? [];
   const index = rows.findIndex(
     (row) => row.editionId === fields.editionId && row.unit === fields.unit,
   );
-  const previous = index >= 0 ? { bookmark: rows[index]!, index } : undefined;
-  return { data: saveReadingBookmark(data, fields, now), previous };
+  if (review && !sameReadingBookmark(rows[index], review.expected))
+    throw new BookmarkReviewChanged();
+  const next = saveReadingBookmark(data, fields, now);
+  return {
+    data: next,
+    change: {
+      written: next.readingBookmarks!.at(-1)!,
+      ...(index >= 0 ? { previous: { bookmark: rows[index]!, index } } : {}),
+    },
+  };
 }
 
-export function undoReadingBookmarkSave(data: Journal, removed: RemovedReadingBookmark): Journal {
+/** Undo owns only the records actually written by that operation, never a newer version. */
+export function undoReadingBookmarkChanges(
+  data: Journal,
+  changes: readonly ReadingBookmarkChange[],
+): Journal {
   validateReadingBookmarks(data);
-  if (!(data.readingBookmarks ?? []).some((row) => row.id === removed.bookmark.id))
-    throw new Error('Bookmark no longer exists.');
-  const rows = (data.readingBookmarks ?? []).filter((row) => row.id !== removed.bookmark.id);
-  const next = {
-    ...data,
-    readingBookmarks: reinsertRows(rows, [{ row: removed.bookmark, index: removed.index }]),
-  };
+  const current = changes.map(({ written }) =>
+    readingBookmark(data, written.editionId, written.unit),
+  );
+  if (changes.every((change, i) => !change.previous && !current[i])) return data;
+  if (changes.some(({ written }, i) => !sameReadingBookmark(current[i], written)))
+    throw new BookmarkReviewChanged();
+  const writtenIds = new Set(changes.map(({ written }) => written.id));
+  const rows = (data.readingBookmarks ?? []).filter((row) => !writtenIds.has(row.id));
+  const previous = changes.flatMap(({ previous }) =>
+    previous ? [{ row: previous.bookmark, index: previous.index }] : [],
+  );
+  const next = { ...data, readingBookmarks: reinsertRows(rows, previous) };
   validateReadingBookmarks(next);
   return next;
 }
-
 export const LISTENED_CHAPTER_EVIDENCE = ['user-confirmed', 'observed'] as const;
 
 function validateListenedChapters(data: Journal): void {

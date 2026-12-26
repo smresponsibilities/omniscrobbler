@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { addWork, journal, saveEdition, saveReadingBookmark } from './journal';
+import {
+  addWork,
+  BookmarkReviewChanged,
+  journal,
+  readingBookmark,
+  saveEdition,
+  saveReadingBookmark,
+} from './journal';
 import {
   saveAudiobookBookmark,
   saveAudiobookBookmarkReversible,
@@ -36,7 +43,10 @@ describe('undo saving an audiobook bookmark', () => {
       { workId, editionId: audioId, chapter: 4, seconds: 300 },
       9999,
     );
-    expect(result.change.entries.map((entry) => entry.unit)).toEqual(['chapter', 'seconds']);
+    expect(result.change.entries.map((entry) => entry.written.unit)).toEqual([
+      'chapter',
+      'seconds',
+    ]);
     expect(result.change.entries[0]!.previous).toMatchObject({
       bookmark: { id: earlier.id, position: 2 },
       index: 0,
@@ -95,5 +105,46 @@ describe('undo saving an audiobook bookmark', () => {
         seconds: -1,
       }),
     ).toThrow();
+  });
+  it('rejects reverting either half if a newer edit touched only seconds', () => {
+    const { data, workId, audioId } = seeded();
+    const edition = { workId, editionId: audioId };
+    const before = saveAudiobookBookmark(data, { ...edition, chapter: 2, seconds: 120 }, 30);
+    const edited = saveAudiobookBookmarkReversible(
+      before,
+      { ...edition, chapter: 3, seconds: 135 },
+      40,
+    );
+    const advanced = saveReadingBookmark(
+      edited.data,
+      { ...edition, unit: 'seconds', position: 140 },
+      40,
+    );
+    expect(() => undoAudiobookBookmark(advanced, edited.change)).toThrow(BookmarkReviewChanged);
+    expect(readingBookmark(advanced, audioId, 'chapter')?.position).toBe(3);
+    expect(readingBookmark(advanced, audioId, 'seconds')?.position).toBe(140);
+  });
+  it('does not overwrite a fresh chapter while saving a stale grouped draft', () => {
+    const { data, workId, audioId } = seeded();
+    const edition = { workId, editionId: audioId };
+    const before = saveAudiobookBookmark(data, { ...edition, chapter: 2, seconds: 30 }, 30);
+    const review = {
+      chapter: readingBookmark(before, audioId, 'chapter'),
+      seconds: readingBookmark(before, audioId, 'seconds'),
+    };
+    const advanced = saveAudiobookBookmark(before, { ...edition, chapter: 3, seconds: 31 }, 40);
+    expect(() =>
+      saveAudiobookBookmarkReversible(
+        advanced,
+        {
+          ...edition,
+          chapter: 4,
+          seconds: 40,
+        },
+        50,
+        review,
+      ),
+    ).toThrow(BookmarkReviewChanged);
+    expect(readingBookmark(advanced, audioId, 'seconds')?.position).toBe(31);
   });
 });

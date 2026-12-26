@@ -33,7 +33,8 @@ These are evidence statuses, not feature claims. Receipt anchors:
 **G** = [`7bc0e63` exact packaged Firefox process recovery passed; stock 140 and two UI checks failed](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51977043031).
 **H** = [`ca6ef61` exact-base Firefox 161 controls, background and process recovery passed; stock 140 playback still failed](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51983076515).
 **I** = [`453c4ad` Firefox 161 exact ZIP podcast, background and process recovery passed; stock Firefox 140 red](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51985404152).
-A–I identify their own checked-out commits; C is not an exact production payload receipt.
+**J** = [`00546e9` exact package: Ubuntu accepted, Windows browser closed during the Resume screenshot, and stock Firefox 140 could not capture after Allow](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51987854602).
+A–J identify their own checked-out commits; C is not an exact production payload receipt.
 The verified Chromium and Firefox member digests were respectively `481a2e5e…` and `7ce3d5c9…`;
 matching payload does not make an interrupted run green. Any new commit needs its own receipts.
 
@@ -42,13 +43,13 @@ matching payload does not make an interrupted run green. Any new commit needs it
 | Install and first-use local mode; Sites, popup and options keyboard/reflow | PASS A: exact installed assets and light/dark, narrow/wide controls | PASS A: exact production UI and selected controls | Store-signed install/auto-update NOT RUN |
 | Site scope preview; enable, Deny/Allow, revoke, repair and regrant | PASS A: exact UI scope; signed Windows owned picker and native Deny/Allow/revoke, no queue | PASS A: installed case for native custom-scope Deny/Allow, registration drift, recovery/Forget | Ubuntu pregrant is not a native Chromium prompt |
 | Video and reading capture; focus, false starts and local feedback | PASS B: exact installed loopback video; A: synthetic MangaDex capture | PASS B: exact loopback video; A: native Firefox local attention and registration controls | Every supported real streaming/reading service NOT RUN |
-| Back/Forward, dedup and stale checkpoint rejection | PASS C: independent fixture journeys only; exact production Chromium native BFCache NOT RUN | PASS local exact ZIP on 162, original checkpoint and no duplicate/deleted-row revival; FAIL G on stock 140: exact registered script parses and fixture plays, but no content startup, heartbeat, or durable start was observed; runtime root not yet proved | Stock 140 needs a passing native legacy-identity receipt; unchanged UI package alone cannot prove it |
+| Back/Forward, dedup and stale checkpoint rejection | PASS C: independent fixture journeys only; exact production Chromium native BFCache NOT RUN | PASS local exact ZIP on 162, original checkpoint and no duplicate/deleted-row revival; FAIL J on stock 140: exact registered script parses and fixture plays, but no content startup, heartbeat, or durable start was observed; runtime root not yet proved | Stock 140 needs a passing native legacy-identity receipt; unchanged UI package alone cannot prove it |
 | Representative public playback | PASS B: unmodified public MDN page through durable local History and revocation; NOT RUN W3C playback (403/redirect before media) | NOT RUN public playback in this workflow | MDN does not certify a commercial connector, delivery or completion |
 | History search, filters, pagination, edit, delete, explicit local-only entry/review | PASS A: production UI controls and durable reloads | PASS A: selected installed History, local entry and occurrence/retry review | Every History action on every browser is not inferred from selected cases |
 | Local backups, export, verify, import, restore and rollback | PASS A: corrupt restore preserves the installed ledger; PASS C download/import/large-export paths | PASS A: installed multipart download and before-/during-write rollback controls; PASS C fixture journeys | Real user data or cross-version backup interchange NOT RUN |
 | Local retention, cleanup, exclusions, notification settings and credentials | PASS A: production controls, no secrets in fixture export, invalid writes recover | PASS A: installed retention and blocklist/registration tests in their fixture scopes | Real secret/account migration and quota exhaustion NOT RUN |
 | Audio, books, podcasts and feed import/export | PASS E incl. podcast and OPML flows; D previously closed during `podcast-feed-tracking` | Current local exact-ZIP podcast/OPML loopback journey: native consent, preview/one import, GUID-preserving refresh and durable progress. Fully installed audio playback matrix still NOT RUN | Real RSS hosts and authenticated audiobook providers NOT RUN |
-| Library, Learning, Journal, Stats and generic import previews | PASS A: exact installed UI controls and fixture imports | PASS A: installed screen/render audit; complete parity for stateful Chromium-only controls NOT RUN | Live learning/reporting and real libraries NOT RUN |
+| Library, Learning, Journal, Stats and generic import previews | PASS A: exact installed UI controls and fixture imports | PASS A: installed screen/render audit; exact Firefox ZIP checks cross-tab book and audiobook resume changes and Undo. Complete stateful Chromium parity NOT RUN | Live learning/reporting and real libraries NOT RUN |
 | Native media observation file import | PASS A: generated Linux MPRIS and Windows GSMTC observation import/dedup | Current local exact Firefox ZIP: synthetic mixed-source JSONL, invalid/duplicate checks, cross-tab Clear/import review and no delivery | Actual Firefox native recorder capture and macOS live player session NOT RUN |
 | Configured provider validation, send, denial, retry, cancellation and reconciliation | PASS A for disconnected/local validation; PASS C for loopback transport scenarios, not production network writes | PASS C: loopback transport; A: selected local recovery/review | Live credentials, OAuth and provider send/receipt matrix NOT RUN |
 | Encrypted history sync and privacy boundaries | PASS A: UI checks; PASS C: isolated fixture transport where implemented | PASS C: fixture flows where implemented; native installed full remote integration NOT RUN | Live cloud sync, network sends and external authority NOT RUN |
@@ -108,6 +109,13 @@ lock: a different tab's import or cleanup invalidates the pending confirmation. 
 can review again without risking data loss or restoring a cleared recording from a stale
 preview. The receipt attests unchanged source files, separate manual History, and no
 provider jobs, permissions or receipts; it is not an operating-system recorder test.
+
+Resume forms and Undo operate on the bookmark revision the user edited. The Journal lock
+rejects stale cross-tab updates before writing either an audiobook chapter or its seconds.
+The exact Firefox ZIP journey creates both editions through Journal, rejects stale reading
+edits and Undo, checks the newer audiobook pair survives stale Undo, and proves fresh Undo
+still works. Undo snapshots stay plain so the browser can store them without cloning UI
+proxies. Reload keeps the newer positions. No session, site grant or provider job is created.
 
 A title or site exclusion saved while a sample waits must win over that sample. The worker
 rereads current exclusion and not-media policy before attribution and at the guarded local
