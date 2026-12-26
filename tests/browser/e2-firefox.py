@@ -9,6 +9,7 @@ from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
+from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select, WebDriverWait
 from firefox_bidi import MainRealm
 
@@ -17,12 +18,14 @@ UUID = "7ecfca80-529c-41f9-a21e-305a1718f052"
 ORIGIN = "http://127.0.0.1:18765"
 PATTERN = "http://127.0.0.1/*"
 journey = os.environ.get("E2_FIREFOX_JOURNEY", "all")
-if journey not in ("all", "foreground-capture"):
+if journey not in ("all", "foreground-capture", "library-delete"):
     raise SystemExit(f"Unknown Firefox journey: {journey}")
 download_dir = tempfile.TemporaryDirectory(prefix='cs101-firefox-')
 options = Options()
 options.add_argument("-headless")
 options.set_capability("webSocketUrl", True)
+# Keep real browser prompts open for explicit assertion and resolution.
+options.set_capability("unhandledPromptBehavior", "ignore")
 options.set_preference("extensions.webextensions.uuids", json.dumps({ADDON: UUID}))
 options.set_preference("network.proxy.type", 1)
 options.set_preference("network.proxy.http", "127.0.0.1")
@@ -309,10 +312,35 @@ try:
     assert driver.find_element(By.CSS_SELECTOR, "textarea").get_attribute("value") == "Local fixture note"
     assert driver.find_element(By.CSS_SELECTOR, "input[type='number']").get_attribute("value") == "8"
     driver.save_full_page_screenshot(str(screen_dir / "library-detail.png"))
-    driver.find_element(By.XPATH, "//button[normalize-space()='Delete personal details']").click()
-    wait.until(lambda d: d.switch_to.alert).accept()
-    wait.until(lambda d: d.find_element(By.XPATH, "//button[contains(., 'Fixture Delivery Film')]"))
-    print("PASS FIREFOX personal library persistence and local deletion", flush=True)
+    delete_details = (By.XPATH, "//button[normalize-space()='Delete personal details']")
+    private_note = (By.CSS_SELECTOR, "textarea")
+    for selected in ("dismiss", "accept"):
+        wait.until(EC.element_to_be_clickable(delete_details)).click()
+        alert = wait.until(EC.alert_is_present(), "Expected Firefox's native Library confirmation")
+        assert alert.text == "Delete the private details for this title?"
+        if selected == "dismiss":
+            alert.dismiss()
+            assert driver.find_element(*private_note).get_property("value") == "Local fixture note"
+            assert driver.find_element(By.CSS_SELECTOR, "input[type='number']").get_property("value") == "8"
+        else:
+            alert.accept()
+            wait.until(EC.invisibility_of_element_located(delete_details))
+    driver.refresh()
+    wait.until(EC.element_to_be_clickable((By.XPATH, "//button[contains(., 'Fixture Delivery Film')]"))).click()
+    assert driver.find_element(*private_note).get_property("value") == ""
+    assert driver.find_element(By.CSS_SELECTOR, "input[type='number']").get_property("value") == ""
+    assert [row["id"] for row in snapshot()["events"]] == [started["id"]]
+    assert not snapshot()["queue"]
+    print("PASS FIREFOX native Library confirmation: cancel preserved details; accept cleared only private details after reload", flush=True)
+    if journey == "library-delete":
+        with urlopen(ORIGIN + "/evidence", timeout=5) as response:
+            assert json.load(response) == []
+        print(json.dumps({
+            "browser": driver.capabilities["browserVersion"], "scope": "disposable-loopback",
+            "libraryDelete": "PASS", "nativeCancel": True, "nativeAccept": True,
+            "retainedHistory": 1, "queued": 0, "fixtureRequests": 0,
+        }), flush=True)
+        raise SystemExit(0)
     print("E2 FIREFOX SUMMARY 2/2; native prompt and provider-consent delivery not certified", flush=True)
     # CS-102: real local capture diagnostics and receipt actions. Firefox has no
     # provider consent in this fixture, so retry must fail closed without I/O.
@@ -400,7 +428,9 @@ try:
     action("cs102-fixture-dismiss", "Dismiss")
     wait.until(lambda d: "Receipt dismissed; original uncertainty retained." in triage.text)
     action("cs102-fixture-blocked", "Retry Once")
-    wait.until(lambda d: d.switch_to.alert).accept()
+    retry_alert = wait.until(EC.alert_is_present(), "Expected Firefox's native retry confirmation")
+    assert retry_alert.text == "Check the destination first. Delivery may already have succeeded; retrying once may duplicate it. Continue?"
+    retry_alert.accept()
     wait.until(lambda d: "Action blocked or stale; no retry scheduled." in triage.text)
     outcomes = script("return await (" + seed_triage + ")('outcomes');")
     assert outcomes == {"cs102-fixture-confirm": "ok", "cs102-fixture-dismiss": "uncertain", "cs102-fixture-blocked": "uncertain"}, outcomes
@@ -506,7 +536,9 @@ try:
     category_call("retry")
     triage.find_element(By.XPATH, ".//button[normalize-space()='Refresh receipts']").click()
     action("cs104-webhook", "Retry Once")
-    wait.until(lambda d: d.switch_to.alert).accept()
+    retry_alert = wait.until(EC.alert_is_present(), "Expected Firefox's native retry confirmation")
+    assert retry_alert.text == "Check the destination first. Delivery may already have succeeded; retrying once may duplicate it. Continue?"
+    retry_alert.accept()
     WebDriverWait(driver, 60).until(lambda d: category_call("outcomes").get("webhook") == "ok")
     assert category_count("webhook") == 2
     category_call("cleanup")

@@ -1242,6 +1242,8 @@ async function main() {
       );
       oldOccurrence = entry(await snapshot(history), titles.spaOld);
       assert(oldOccurrence?.status === 'pending' && oldOccurrence.resolutionPending);
+      const oldSource = await media.locator('video').evaluate((video) => video.currentSrc);
+      assert.equal(oldSource, fixture.origin + '/fixture.webm');
       await media.evaluate(
         ({ title }) => {
           globalThis.__e2SpaDocument = 'same-document';
@@ -1275,8 +1277,54 @@ async function main() {
         },
         { title: titles.spaNew },
       );
-      await media.getByRole('button', { name: 'Play fixture' }).click();
-      await toast(media).getByText(titles.spaNew, { exact: true }).waitFor({ timeout: 8000 });
+      const expectHeldHandoff = async (label, source) => {
+        await until(
+          label + ': fixture actually playing',
+          () =>
+            media
+              .locator('video')
+              .evaluate(
+                (video, expected) =>
+                  video.currentSrc === expected && video.currentTime > 0.5 && !video.paused,
+                source,
+              ),
+          10000,
+        );
+        await media
+          .locator('#omniscrobbler-toast-root[data-visible="true"]')
+          .waitFor({ state: 'hidden', timeout: 5000 });
+        const held = await snapshot(history);
+        assert(!entry(held, titles.spaNew), label + ' cannot allocate a new occurrence');
+        assert.equal(entry(held, titles.spaOld)?.id, oldOccurrence.id);
+        assert.equal(entry(held, titles.spaOld)?.resolutionPending, true);
+        assert(
+          !fixture.requests.some((req) => req.type === 'search' && req.query === titles.spaNew),
+          label + ' cannot reach the next resolver',
+        );
+      };
+      await playForeground(media);
+      await expectHeldHandoff('new metadata with the old media source', oldSource);
+
+      const nextSource = fixture.origin + '/fixture.webm?occurrence=next';
+      await media.evaluate(
+        ({ title, source }) => {
+          document.title = title;
+          document.querySelector('meta[property="og:title"]').content = title;
+          document.querySelector('h1').textContent = title;
+          // Real same-document media reload. Both resources are synthetic loopback fixtures.
+          document.querySelector('video').src = source;
+        },
+        { title: titles.spaOld, source: nextSource },
+      );
+      await playForeground(media);
+      await expectHeldHandoff('new media source with the old metadata', nextSource);
+      await media.evaluate((title) => {
+        document.title = title;
+        document.querySelector('meta[property="og:title"]').content = title;
+        document.querySelector('h1').textContent = title;
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }, titles.spaNew);
+      await toast(media).getByText(titles.spaNew, { exact: true }).waitFor({ timeout: 10000 });
       assert.equal(await media.evaluate(() => globalThis.__e2SpaDocument), 'same-document');
       releaseSearch();
       await until(
@@ -1319,7 +1367,7 @@ async function main() {
         0,
       );
       console.log(
-        'PASS E2-05 same-document late response suppressed; Cancel binds only new occurrence',
+        'PASS E2-05 stale title/source rejected separately; late response suppressed and Cancel bound to new occurrence',
         oldOccurrence.id,
         newOccurrence.id,
       );
