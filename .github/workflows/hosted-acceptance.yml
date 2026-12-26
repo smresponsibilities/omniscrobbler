@@ -197,6 +197,57 @@ jobs:
           fi
           grep -F 'libvpx-vp9' <<< "$(ffmpeg -hide_banner -encoders)"
           node scripts/ui-control-firefox.mjs
+      - name: Exact Firefox ZIP on stock Firefox 140.0 ESR
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-140.XXXXXXXX")"
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          namespace="omni-firefox-140-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'sudo ip netns delete "$namespace" 2>/dev/null || true; rm -rf -- "$work"' EXIT
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          test -x "$GECKODRIVER"
+          command -v ffmpeg
+          python -B tests/browser/firefox_floor_package_test.py
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+
+          # Immutable official en-US Linux x64 archive and Mozilla's published SHA512SUMS entry.
+          archive_url='https://archive.mozilla.org/pub/firefox/releases/140.0esr/linux-x86_64/en-US/firefox-140.0esr.tar.xz'
+          archive_sha='2fcc6f719973360d72fd93d8038d86e399dc51f2d473380aa42eb9ff61e61275f6379ed5d4b02ebd7f1a5e55d43853d1d4259ac5cb8afafc7aa102ea758350dd'
+          curl --fail --silent --show-error --proto '=https' --connect-timeout 12 --max-time 60 \
+            --output "$work/browser.tar.xz" "$archive_url"
+          printf '%s  %s\n' "$archive_sha" "$work/browser.tar.xz" | sha512sum --check --strict
+          tar -xJf "$work/browser.tar.xz" -C "$work"
+          test -x "$work/firefox/firefox"
+          test "$(id -u)" -ne 0
+
+          # The historical binary never runs on a networked interface or with root/browser credentials.
+          sudo ip netns add "$namespace"
+          sudo ip -n "$namespace" link set lo up
+          test "$(sudo ip -n "$namespace" -o link show | wc -l)" -eq 1
+          test -z "$(sudo ip -n "$namespace" -4 route show default)"
+          test -z "$(sudo ip -n "$namespace" -6 route show default)"
+          sudo ip netns exec "$namespace" runuser -u "$(id -un)" -- env -i \
+            PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/tmp" \
+            FIREFOX_BINARY="$work/firefox/firefox" GECKODRIVER="$GECKODRIVER" \
+            PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_JOURNEY=video-bfcache EXPECT_LEGACY_DOCUMENT_IDENTITY=1 \
+            E2_EXPECTED_FIREFOX_VERSION=140.0 E2_RELEASE_SOURCE_SHA="$sha" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/stock-140-bfcache.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py
+          jq -e --arg sha "$sha" --arg archive "$archive_sha" --arg url "$archive_url" \
+            'if .sha == $sha and .status == "PASS" and .browserVersion == "140.0" and
+                .documentIdentity == "legacy-attested" and .queueRows == 0 and .deliveryReceipts == 0
+             then . + {browserArchiveSha512: $archive, browserArchive: $url, network: "loopback-only"}
+             else error("Missing stock Firefox legacy-identity evidence") end' \
+            "$evidence/stock-140-bfcache.json" > "$work/receipt.json"
+          mv -T "$work/receipt.json" "$evidence/stock-140-bfcache.json"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

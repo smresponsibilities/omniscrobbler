@@ -548,11 +548,16 @@ It checks once per activation; concurrent messages share that check. A stale
 frame, navigation during the check, or failed reply cannot authorize capture.
 The fallback does not override a native ID or grant site access.
 
-The compatibility lab disables only the sender ID in a separate Firefox 162
-build and runs the real browser journey with the fallback. This is not
-certification on stock Firefox 140–152. Exact Firefox 162 packages test the
-unmodified native path; an installed older browser and Chromium remain separate
-release evidence. The minimum versions and permissions are unchanged.
+The fallback lab on Firefox 162 disables the sender ID in a separate build.
+That is not stock compatibility evidence. Hosted Firefox acceptance separately
+installs the exact production ZIP on
+[Mozilla Firefox 140.0 ESR](https://archive.mozilla.org/pub/firefox/releases/140.0esr/),
+checks its Mozilla-pinned browser archive checksum and the installed extension's
+served member bytes, and runs the legacy identity journey in a loopback-only
+network namespace. Only a passing `stock-140-bfcache.json` receipt certifies that
+specific browser and package. Firefox's newer native-ID path, Chromium, and
+live-site playback are separate evidence. No manifest permissions or minimum
+versions changed.
 
 `E2_JOURNEY=video-bfcache` uses a real Firefox native host Allow, generated silent
 loopback video, and actual browser Back and Forward. Old behavior leaves the

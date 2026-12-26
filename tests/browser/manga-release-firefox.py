@@ -14,6 +14,7 @@ from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
 from firefox_bidi import MainRealm
+from firefox_package_proof import verify_archive, verify_served_package
 
 ADDON = "omniscrobbler@shivammahajan.com"
 SOURCE = Path(__file__).with_name("manga-release-state.cjs").read_text().strip()
@@ -32,6 +33,16 @@ if export_heartbeat or article_attention or blocklist_pending:
     options.set_capability("webSocketUrl", True)
 if os.environ.get("FIREFOX_BINARY"):
     options.binary_location = os.environ["FIREFOX_BINARY"]
+archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
+package_proof = None
+if archive:
+    assert os.environ.get("E2_JOURNEY") == "video-bfcache"
+    assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
+                or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE"))
+    archive = Path(archive).resolve(strict=True)
+    package_stamp = json.loads(Path(os.environ["E2_BUILD_STAMP"]).read_text())
+    package_proof = verify_archive(archive, package_stamp, os.environ["E2_RELEASE_SOURCE_SHA"])
+
 options.set_preference("network.proxy.type", 1)
 for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
@@ -44,7 +55,12 @@ with webdriver.Firefox(
     service=Service(executable_path=driver_binary, service_args=["--allow-system-access"]),
 ) as driver:
     wait = WebDriverWait(driver, 20)
-    assert driver.install_addon(str(Path(".output/firefox-mv3").resolve()), temporary=True) == ADDON
+    if archive:
+        assert driver.capabilities["browserVersion"] == os.environ["E2_EXPECTED_FIREFOX_VERSION"], (
+            "Installed Firefox version does not match the expected test lane"
+        )
+    extension = archive if archive else Path(".output/firefox-mv3").resolve()
+    assert driver.install_addon(str(extension), temporary=True) == ADDON
     driver.set_context("chrome")
     base = driver.execute_script("""
       const { ExtensionParent } = ChromeUtils.importESModule(
@@ -68,6 +84,10 @@ with webdriver.Firefox(
             driver.set_context("content")
         driver.switch_to.window(wait.until(lambda d: next(iter(set(d.window_handles) - before), False)))
         wait.until(lambda d: d.current_url == target)
+
+    if archive:
+        navigate("/options.html#history")
+        verify_served_package(driver, package_stamp["files"])
 
     def state(mode):
         result = driver.execute_async_script(
@@ -399,6 +419,23 @@ with webdriver.Firefox(
                         !=after['observation']['documentId'] else False))
                     assert [row['id'] for row in forwarded_epoch['events']]==[original_a]
                     assert forwarded_epoch['q']==forwarded_epoch['r']==0
+                    if archive:
+                        driver.switch_to.window(opt)
+                        verify_served_package(driver, package_stamp["files"])
+                        assert verify_archive(archive, package_stamp, package_proof["sha"]) == package_proof
+                        receipt = {
+                            "schema": 1, "status": "PASS",
+                            "scope": "exact-firefox-zip-installed-synthetic-bfcache",
+                            **package_proof, "browserVersion": driver.capabilities["browserVersion"],
+                            "documentIdentity": "legacy-attested" if expect_legacy else "native",
+                            "nativeAllow": True, "actualBackRestored": True,
+                            "actualForwardRestored": True, "originalOccurrenceRetained": True,
+                            "deletedOccurrenceStayedDeleted": True,
+                            "queueRows": forwarded_epoch["q"], "deliveryReceipts": forwarded_epoch["r"],
+                        }
+                        with Path(os.environ["E2_FIREFOX_RELEASE_REPORT"]).open("x") as report:
+                            json.dump(receipt, report, indent=2)
+                            report.write("\n")
                     print(f"PASS installed Firefox {driver.capabilities['browserVersion']} video-bfcache: "
                           "native Allow; actual Back resumed the original History checkpoint, and "
                           "Forward did not revive the row deleted from History; no duplicate, jobs or receipts")
