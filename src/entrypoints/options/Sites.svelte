@@ -4,7 +4,11 @@ import SitePolicies from './SitePolicies.svelte';
 import CustomVideoWizard from './CustomVideoWizard.svelte';
 import { browser } from 'wxt/browser';
 import { onLocalChange } from '../../core/storage';
-import { reconcileSiteRegistrations, sitesNeedingAccess } from '../../core/site-registration';
+import {
+  forgetLostSiteAccess,
+  reconcileSiteRegistrations,
+  sitesNeedingAccess,
+} from '../../core/site-registration';
 import {
   buildGrantBannerPattern,
   disableSite,
@@ -141,6 +145,20 @@ async function revoke(pattern: string) {
   }
 }
 
+async function forgetRecoverySuggestion(pattern: string) {
+  if (!accessReady || busy || grantWorking) return;
+  busy = pattern;
+  actionError = '';
+  try {
+    await forgetLostSiteAccess(pattern);
+  } catch {
+    actionError = 'Could not dismiss the access reminder. Try again.';
+  } finally {
+    await refresh();
+    busy = null;
+  }
+}
+
 async function repairTracking() {
   if (!accessReady || busy || grantWorking || needsRepair.length === 0) return;
   busy = 'site-registration-repair';
@@ -149,7 +167,7 @@ async function repairTracking() {
     await reconcileSiteRegistrations();
     await refresh();
     if (accessReady && needsRepair.length > 0)
-      actionError = 'Some sites are still missing a browser registration. Try again.';
+      actionError = 'Some browser registrations are still missing or outdated. Try again.';
   } catch {
     actionError = 'Could not repair tracking. Existing History has not changed.';
   } finally {
@@ -293,7 +311,7 @@ onMount(() => {
   {#if accessReady && needsRepair.length > 0}
     <p class="alert" role="status">
       {needsRepair.length === 1 ? 'One enabled site is' : `${needsRepair.length} enabled sites are`}
-      missing a browser registration. Repair tracking without granting new access.
+      missing a browser registration or using an outdated one. Repair tracking without granting new access.
     </p>
     <button class="ghost" disabled={busy !== null || grantWorking} onclick={repairTracking}
       >Repair tracking</button
@@ -303,7 +321,7 @@ onMount(() => {
   {#if recovery.length > 0}
     <p class="alert" role="status">
       {recovery.length} previously enabled origin(s) lost browser permission. Use Restore access below
-      to enable tracking again. Your previous History stays local.
+      to enable tracking again. Forget dismisses only the reminder; it does not change browser permissions.
     </p>
     <button
       class="ghost"
@@ -326,7 +344,8 @@ onMount(() => {
             <button
               class="ghost"
               disabled={!accessReady || busy !== null || grantWorking}
-              onclick={() => revoke(origin)}
+              aria-label={`Forget recovery for ${displayHost(origin)}`}
+              onclick={() => forgetRecoverySuggestion(origin)}
             >
               Forget
             </button>

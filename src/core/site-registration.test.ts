@@ -8,15 +8,38 @@ const {
   executeScript,
   getTab,
   store,
-} = vi.hoisted(() => ({
-  registerContentScripts: vi.fn(async () => undefined),
-  unregisterContentScripts: vi.fn(async () => undefined),
-  getRegisteredContentScripts: vi.fn(async () => [{ id: '*://a.example/*' }]),
-  getAllPermissions: vi.fn(async () => ({ origins: ['*://a.example/*', '*://b.example/*'] })),
-  executeScript: vi.fn(async () => []),
-  getTab: vi.fn(async (_tabId: number) => ({ url: '' })),
-  store: new Map<string, unknown>(),
-}));
+  currentScript,
+} = vi.hoisted(() => {
+  const currentScript = (
+    id: string,
+    shape: {
+      matches?: string[];
+      js?: string[];
+      css?: string[];
+      excludeMatches?: string[];
+      allFrames?: boolean;
+      persistAcrossSessions?: boolean;
+      world?: string;
+      runAt?: string;
+      matchOriginAsFallback?: boolean;
+    } = {},
+  ) => ({
+    id,
+    matches: [id],
+    js: ['content-scripts/scrobbler.js'],
+    ...shape,
+  });
+  return {
+    registerContentScripts: vi.fn(async () => undefined),
+    unregisterContentScripts: vi.fn(async () => undefined),
+    getRegisteredContentScripts: vi.fn(async () => [currentScript('*://a.example/*')]),
+    getAllPermissions: vi.fn(async () => ({ origins: ['*://a.example/*', '*://b.example/*'] })),
+    executeScript: vi.fn(async () => []),
+    getTab: vi.fn(async (_tabId: number) => ({ url: '' })),
+    store: new Map<string, unknown>(),
+    currentScript,
+  };
+});
 
 vi.mock('wxt/browser', async () => ({
   browser: {
@@ -41,6 +64,7 @@ vi.mock('wxt/browser', async () => ({
 
 import {
   logRegisteredSites,
+  forgetLostSiteAccess,
   reconcileSiteRegistrations,
   sitesNeedingAccess,
   registerSite,
@@ -71,8 +95,8 @@ describe('authorized MangaDex route recovery', () => {
     store.set('trackedSiteIntent', [scope]);
     store.set('grants', [scope, 'https://mangadex.org/*']);
     getRegisteredContentScripts
-      .mockResolvedValueOnce([{ id: scope }])
-      .mockResolvedValueOnce([{ id: scope }]);
+      .mockResolvedValueOnce([currentScript(scope)])
+      .mockResolvedValueOnce([currentScript(scope)]);
     getTab.mockResolvedValue({ url: href });
     await recoverMangaDexReader(12, href);
     expect(executeScript).toHaveBeenCalledExactlyOnceWith({
@@ -143,18 +167,92 @@ describe('registerSite', () => {
   it('separates repairable registrations from permission loss and incidental grants', async () => {
     store.set('trackedSiteIntent', ['*://a.example/*', '*://b.example/*', '*://lost.example/*']);
     store.set('grants', ['*://a.example/*', '*://b.example/*', '*://background.example/*']);
-    getRegisteredContentScripts.mockResolvedValueOnce([{ id: '*://a.example/*' }]);
+    getRegisteredContentScripts.mockResolvedValueOnce([currentScript('*://a.example/*')]);
     expect(await siteRegistrationStatus()).toEqual({
       active: ['*://a.example/*'],
       needsRepair: ['*://b.example/*'],
     });
   });
 
+  it.each([
+    { excludeMatches: ['https://a.example/*'] },
+    { matches: ['https://a.example/*', 'https://b.example/*'] },
+    { matches: ['https://b.example/*'] },
+    { js: ['content-scripts/legacy.js'] },
+    { css: ['legacy.css'] },
+    { allFrames: true },
+    { matchOriginAsFallback: true },
+    { persistAcrossSessions: false },
+    { runAt: 'document_start' },
+    { world: 'MAIN' },
+  ])('does not authorize same-ID dynamic registration drift: %j', async (shape) => {
+    const origin = 'https://a.example/*';
+    store.set('trackedSiteIntent', [origin]);
+    store.set('grants', [origin]);
+    getRegisteredContentScripts
+      .mockResolvedValueOnce([currentScript(origin, shape)])
+      .mockResolvedValueOnce([currentScript(origin, shape)]);
+    expect(await siteRegistrationStatus()).toEqual({ active: [], needsRepair: [origin] });
+    expect(await isTrackingAllowed('https://a.example/watch')).toBe(false);
+  });
+
+  it('accepts an exact script with native defaults and a root-relative bundle path', async () => {
+    const origin = 'https://a.example/*';
+    store.set('trackedSiteIntent', [origin]);
+    store.set('grants', [origin]);
+    getRegisteredContentScripts.mockResolvedValueOnce([
+      currentScript(origin, { js: ['/content-scripts/scrobbler.js'] }),
+    ]);
+    expect(await isTrackingAllowed('https://a.example/watch')).toBe(true);
+  });
+
+  it('replaces a mismatched browser definition, prunes only uncovered sessions, and preserves exact peer scripts', async () => {
+    const wrong = 'https://a.example/*';
+    const correct = 'https://b.example/*';
+    store.set('trackedSiteIntent', [wrong, correct]);
+    store.set('grants', [wrong, correct]);
+    store.set('sessions', {
+      old: { url: 'https://a.example/video' },
+      keep: { url: 'https://b.example/video' },
+    });
+    getRegisteredContentScripts.mockResolvedValueOnce([
+      currentScript(wrong, { excludeMatches: [wrong] }),
+      currentScript(correct),
+    ]);
+    expect(await reconcileSiteRegistrations()).toEqual({ total: 2, restored: [wrong] });
+    expect(unregisterContentScripts).toHaveBeenCalledExactlyOnceWith({ ids: [wrong] });
+    expect(registerContentScripts).toHaveBeenCalledExactlyOnceWith([
+      {
+        id: wrong,
+        matches: [wrong],
+        js: ['content-scripts/scrobbler.js'],
+        runAt: 'document_idle',
+        persistAcrossSessions: true,
+      },
+    ]);
+    expect(store.get('trackedSiteIntent')).toEqual([wrong, correct]);
+    expect(store.get('sessions')).toEqual({ keep: { url: 'https://b.example/video' } });
+  });
+
+  it('leaves bad native metadata disabled rather than stacking a replacement or dropping intent on removal failure', async () => {
+    const wrong = 'https://a.example/*';
+    const definition = currentScript(wrong, { excludeMatches: [wrong] });
+    store.set('trackedSiteIntent', [wrong]);
+    store.set('grants', [wrong]);
+    getRegisteredContentScripts
+      .mockResolvedValueOnce([definition])
+      .mockResolvedValueOnce([definition]);
+    unregisterContentScripts.mockRejectedValueOnce(new Error('cannot replace registration'));
+    expect(await reconcileSiteRegistrations()).toEqual({ total: 0, restored: [] });
+    expect(registerContentScripts).not.toHaveBeenCalled();
+    expect(store.get('trackedSiteIntent')).toEqual([wrong]);
+  });
+
   it('does not display permission plus an orphan registration as explicit tracking', async () => {
     store.set('trackedSiteIntent', ['*://a.example/*']);
     getRegisteredContentScripts.mockResolvedValueOnce([
-      { id: '*://a.example/*' },
-      { id: '*://b.example/*' },
+      currentScript('*://a.example/*'),
+      currentScript('*://b.example/*'),
     ]);
     expect(await authorizedRegisteredSites()).toEqual(['*://a.example/*']);
   });
@@ -162,7 +260,7 @@ describe('registerSite', () => {
 
 describe('unregisterSite', () => {
   it('removes the registration by the same id', async () => {
-    getRegisteredContentScripts.mockResolvedValueOnce([{ id: '*://example.com/*' }]);
+    getRegisteredContentScripts.mockResolvedValueOnce([currentScript('*://example.com/*')]);
     await unregisterSite('*://example.com/*');
     expect(unregisterContentScripts).toHaveBeenCalledWith({
       ids: ['*://example.com/*'],
@@ -177,8 +275,8 @@ describe('unregisterSite', () => {
     });
     store.set('trackedSiteIntent', [removed, '*://other.example/*']);
     getRegisteredContentScripts
-      .mockResolvedValueOnce([{ id: removed }])
-      .mockResolvedValueOnce([{ id: removed }]);
+      .mockResolvedValueOnce([currentScript(removed)])
+      .mockResolvedValueOnce([currentScript(removed)]);
     unregisterContentScripts.mockRejectedValueOnce(new Error('native cleanup unavailable'));
     await expect(unregisterSite(removed)).rejects.toThrow('native cleanup unavailable');
     expect(store.get('trackedSiteIntent')).toEqual(['*://other.example/*']);
@@ -194,6 +292,27 @@ describe('unregisterSite', () => {
     await unregisterSite(origin);
     expect(store.get('trackedSiteIntent')).toEqual([wildcard]);
     expect(store.get('sessions')).toEqual(playback);
+  });
+});
+
+describe('lost-access reminders', () => {
+  it('forgets only one recovery hint and leaves independent permission, registrations, and History alone', async () => {
+    const regained = 'https://a.example/*';
+    const other = 'https://b.example/*';
+    const history = [{ id: 'protected-local-record' }];
+    store.set('siteAccessRecovery', [regained, other]);
+    store.set('trackedSiteIntent', [other]);
+    store.set('grants', [regained, other]);
+    store.set('history', history);
+    await forgetLostSiteAccess('https://a.example/');
+    await forgetLostSiteAccess(regained);
+    expect(await sitesNeedingAccess()).toEqual([other]);
+    expect(store.get('trackedSiteIntent')).toEqual([other]);
+    expect(store.get('grants')).toEqual([regained, other]);
+    expect(store.get('history')).toEqual(history);
+    expect(getRegisteredContentScripts).not.toHaveBeenCalled();
+    expect(unregisterContentScripts).not.toHaveBeenCalled();
+    expect(registerContentScripts).not.toHaveBeenCalled();
   });
 });
 
@@ -238,7 +357,7 @@ describe('reconcileSiteRegistrations', () => {
     const unrelated = 'https://b.example/*';
     store.set('trackedSiteIntent', [revoked, unrelated]);
     store.set('grants', [revoked, unrelated]);
-    getRegisteredContentScripts.mockResolvedValueOnce([{ id: revoked }]);
+    getRegisteredContentScripts.mockResolvedValueOnce([currentScript(revoked)]);
     store.set('sessions', {
       a: { url: 'https://a.example/current' },
       b: { url: 'https://b.example/current' },
@@ -251,7 +370,7 @@ describe('reconcileSiteRegistrations', () => {
     expect(store.get('sessions')).toEqual({ b: { url: 'https://b.example/current' } });
     await reconcileSiteRegistrations();
     expect(await isTrackingAllowed('https://a.example/current')).toBe(false);
-    getRegisteredContentScripts.mockResolvedValueOnce([{ id: unrelated }]);
+    getRegisteredContentScripts.mockResolvedValueOnce([currentScript(unrelated)]);
     expect(await isTrackingAllowed('https://b.example/current')).toBe(true);
     expect(await sitesNeedingAccess()).toEqual([revoked]);
   });
@@ -259,8 +378,8 @@ describe('reconcileSiteRegistrations', () => {
   it('recovers another active origin even when an inert browser script cannot be removed', async () => {
     store.set('trackedSiteIntent', ['*://b.example/*']);
     getRegisteredContentScripts
-      .mockResolvedValueOnce([{ id: '*://a.example/*' }])
-      .mockResolvedValueOnce([{ id: '*://a.example/*' }]);
+      .mockResolvedValueOnce([currentScript('*://a.example/*')])
+      .mockResolvedValueOnce([currentScript('*://a.example/*')]);
     unregisterContentScripts.mockRejectedValueOnce(new Error('native cleanup unavailable'));
     const result = await reconcileSiteRegistrations();
     expect(result).toEqual({ total: 1, restored: ['*://b.example/*'] });

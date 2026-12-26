@@ -65,6 +65,23 @@ tab remains open. The obsolete script must not add a History row, update activit
 new Tracking notice. A keyboard repair restores tracking on that same document without a
 new prompt. The journey uses synthetic media, not a live site or connected provider.
 
+A dynamic registration ID is only a label. The worker and Sites also require the actual
+[registered definition](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/RegisteredContentScript)
+to use the exact scope and shipped script, without extra paths, frames or injection-world changes.
+An outdated or mismatched definition is not authorization while its ID remains present.
+Repair replaces it after checking the existing grant, removes uncovered stale session
+checkpoints, and does not re-request permission or remove History. Installed Firefox
+`E2_JOURNEY=video-registration-drift` keeps the existing injected page running but gives its native
+registration the same ID and an exclude rule matching the whole site. The old build took a
+new recording; the corrected build refuses it until the user repairs the definition.
+
+**Forget** in access recovery dismisses only the lost-access suggestion. It never revokes a
+permission returned independently or changes explicit tracking intent. **Revoke** remains an
+explicit permission action for a tracked site. Installed Firefox
+`E2_JOURNEY=site-recovery-forget` covers native host Allow, real revocation, an independent
+test-profile regrant, and keyboard dismissal without revoking that grant or silently enabling
+tracking after reload.
+
 First-use popup and Sites UI distinguish pending/failed reads, a genuinely empty setup, an
 already configured profile on a different tab, and an enabled tab waiting for activity. The
 Sites instructions explain the browser prompt, recovery, and no-account local history without

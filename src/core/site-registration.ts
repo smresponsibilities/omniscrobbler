@@ -1,4 +1,4 @@
-import { browser } from 'wxt/browser';
+import { browser, type Browser } from 'wxt/browser';
 import { get, set, update, withStorageLock } from './storage';
 import { matchesSite, originPattern, permissionPattern } from './site-pattern';
 
@@ -49,10 +49,42 @@ async function forgetRecovery(pattern: string): Promise<void> {
   }
 }
 
+/** Dismiss a historical suggestion, not an active browser permission or site intent. */
+export async function forgetLostSiteAccess(origin: string): Promise<void> {
+  const pattern = permissionPattern(origin);
+  if (!pattern) return;
+  await withStorageLock(LOCK, async () => forgetRecovery(pattern));
+}
+
 async function granted(pattern: string): Promise<boolean> {
   // An unavailable permission API is not proof of revocation. Reconciliation
   // must leave intent untouched until every permission lookup succeeds.
   return browser.permissions.contains({ origins: [pattern] });
+}
+
+type RegisteredScript = Browser.scripting.RegisteredContentScript;
+
+/** A native ID labels a definition; it is not evidence that the definition still tracks this scope. */
+function exactRegistration(script: RegisteredScript | undefined, pattern: string): boolean {
+  return (
+    !!script &&
+    script.id === pattern &&
+    script.matches?.length === 1 &&
+    script.matches[0] === pattern &&
+    script.js?.length === 1 &&
+    (script.js[0] === CONTENT_SCRIPT_PATH || script.js[0] === CONTENT_SCRIPT_PATH.slice(1)) &&
+    !script.css?.length &&
+    !script.excludeMatches?.length &&
+    (script.runAt === undefined || script.runAt === 'document_idle') &&
+    (script.world === undefined || script.world === 'ISOLATED') &&
+    script.persistAcrossSessions !== false &&
+    script.allFrames !== true &&
+    script.matchOriginAsFallback !== true
+  );
+}
+
+function scriptIndex(scripts: RegisteredScript[]): Map<string, RegisteredScript> {
+  return new Map(scripts.map((script) => [script.id, script]));
 }
 
 async function register(pattern: string): Promise<void> {
@@ -90,15 +122,15 @@ export async function siteRegistrationStatus(): Promise<{
     intent(),
     browser.scripting.getRegisteredContentScripts(),
   ]);
-  const registered = new Set(registrations.map((script) => script.id));
+  const registered = scriptIndex(registrations);
   const permitted = await Promise.all(desired.map((site) => granted(site)));
   const current = new Set(await intent());
   const enabled = desired.filter(
     (site, i) => permitted[i] && current.has(site) && !pendingRevocations.has(site),
   );
   return {
-    active: enabled.filter((site) => registered.has(site)),
-    needsRepair: enabled.filter((site) => !registered.has(site)),
+    active: enabled.filter((site) => exactRegistration(registered.get(site), site)),
+    needsRepair: enabled.filter((site) => !exactRegistration(registered.get(site), site)),
   };
 }
 
@@ -126,13 +158,29 @@ export async function registerSites(origins: readonly string[]): Promise<void> {
       }
     };
     await checkGrants();
-    const registered = new Set(
-      (await browser.scripting.getRegisteredContentScripts()).map((script) => script.id),
+    const registered = scriptIndex(await browser.scripting.getRegisteredContentScripts());
+    const replacing = patterns.filter(
+      (pattern) => registered.has(pattern) && !exactRegistration(registered.get(pattern), pattern),
     );
+    if (replacing.length) {
+      const exactPeers = previous.filter((site) => exactRegistration(registered.get(site), site));
+      const verified = await Promise.all(
+        exactPeers.map(async (site) => (await granted(site)) && !pendingRevocations.has(site)),
+      );
+      await pruneSessions(
+        replacing,
+        exactPeers.filter((_, i) => verified[i]),
+      );
+    }
     const created: string[] = [];
     try {
       for (const pattern of patterns) {
-        if (registered.has(pattern)) continue;
+        const previousScript = registered.get(pattern);
+        if (exactRegistration(previousScript, pattern)) continue;
+        if (previousScript) {
+          await unregister(pattern);
+          await checkGrants();
+        }
         await register(pattern);
         created.push(pattern);
       }
@@ -203,10 +251,12 @@ export async function isTrackingAllowed(href: string): Promise<boolean> {
       granted(pattern),
     ]);
     if (!originAllowed) return false;
-    const registered = new Set(scripts.map((script) => script.id));
+    const registered = scriptIndex(scripts);
     const verified = await Promise.all(
       matching.map(
-        async (site) => registered.has(site) && (site === pattern || (await granted(site))),
+        async (site) =>
+          exactRegistration(registered.get(site), site) &&
+          (site === pattern || (await granted(site))),
       ),
     );
     if (!verified.some(Boolean)) return false;
@@ -276,9 +326,15 @@ export async function reconcileSiteRegistrations(
       (pattern) => !effective.includes(pattern),
     );
     await set(RECOVERY, recovery);
-    const scripts = await browser.scripting.getRegisteredContentScripts();
-    const registered = new Set(scripts.map((script) => script.id));
-    const orphaned = [...registered].filter((id) => !effective.includes(id));
+    const registered = scriptIndex(await browser.scripting.getRegisteredContentScripts());
+    const ready = new Set(
+      effective.filter((site) => exactRegistration(registered.get(site), site)),
+    );
+    const malformed = effective.filter((site) => registered.has(site) && !ready.has(site));
+    // A drifted registration is not a valid reason to retain a live checkpoint. An
+    // independent overlapping and verified registration can still preserve it.
+    await pruneSessions(malformed, [...ready]);
+    const orphaned = [...registered.keys()].filter((id) => !effective.includes(id));
     await pruneSessions(orphaned.map(permissionPattern).filter(Boolean), effective);
     for (const id of orphaned) {
       try {
@@ -289,16 +345,20 @@ export async function reconcileSiteRegistrations(
       }
     }
     for (const pattern of effective) {
-      if (registered.has(pattern)) continue;
+      if (ready.has(pattern)) continue;
       try {
+        if (registered.has(pattern)) {
+          await unregister(pattern);
+          if (pendingRevocations.has(pattern) || !(await granted(pattern))) continue;
+        }
         await register(pattern);
-        registered.add(pattern);
+        ready.add(pattern);
         result.restored.push(pattern);
       } catch {
-        // One unsupported site must not prevent other explicit registrations.
+        // An unsuccessful replacement stays disabled without masking other sites.
       }
     }
-    result.total = effective.filter((pattern) => registered.has(pattern)).length;
+    result.total = ready.size;
   });
   return result;
 }

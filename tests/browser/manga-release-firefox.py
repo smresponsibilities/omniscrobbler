@@ -25,6 +25,7 @@ if not driver_binary:
 options = Options()
 options.add_argument("-headless")
 export_heartbeat = os.environ.get("E2_JOURNEY") == "video-export-heartbeat"
+registration_drift = os.environ.get("E2_JOURNEY") == "video-registration-drift"
 if export_heartbeat:
     options.set_capability("webSocketUrl", True)
 if os.environ.get("FIREFOX_BINARY"):
@@ -34,7 +35,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if export_heartbeat or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered") else "")
+                       "127.0.0.1,localhost" if export_heartbeat or registration_drift or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -486,6 +487,58 @@ with webdriver.Firefox(
             finally:
                 server.shutdown()
 
+    if os.environ.get("E2_JOURNEY") == "site-recovery-forget":
+        # Native host consent establishes real tracking. The independent regrant is
+        # a disposable profile fixture, not a second tracking consent.
+        pattern = "http://127.0.0.1/*"
+        decide_native_host_prompt(pattern, allow=True)
+
+        def tracking_access(d):
+            return d.execute_async_script("""
+                const p=arguments[0], done=arguments[arguments.length-1];
+                Promise.all([
+                  browser.permissions.contains({origins:[p]}), browser.scripting.getRegisteredContentScripts(),
+                  browser.storage.local.get(['trackedSiteIntent','siteAccessRecovery','lastActivity:'+p]),
+                ]).then(([permission,scripts,stores])=>done({
+                  permission, script:scripts.some(r=>r.id===p), intent:(stores.trackedSiteIntent??[]).includes(p),
+                  recovery:(stores.siteAccessRecovery??[]).includes(p), activity:stores['lastActivity:'+p]??null,
+                }),e=>done({error:String(e)}));
+            """, pattern)
+
+        assert tracking_access(driver) == {
+            "permission": True, "script": True, "intent": True, "recovery": False, "activity": None,
+        }
+        assert driver.execute_async_script("""
+            const p=arguments[0], done=arguments[arguments.length-1];
+            browser.permissions.remove({origins:[p]}).then(done);
+        """, pattern) is True
+        wait.until(lambda d: tracking_access(d) == {
+            "permission": False, "script": False, "intent": False, "recovery": True, "activity": None,
+        })
+        grant_fixture_permission(pattern)
+        wait.until(lambda d: tracking_access(d) == {
+            "permission": True, "script": False, "intent": False, "recovery": True, "activity": None,
+        })
+        wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Review lost access']")).send_keys(Keys.ENTER)
+        wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Forget']")).send_keys(Keys.ENTER)
+        expected = os.environ.get("EXPECT_OLD_FORGET_REVOCATION") != "1"
+        wait.until(lambda d: tracking_access(d) == {
+            "permission": expected, "script": False, "intent": False, "recovery": False, "activity": None,
+        })
+        if not expected:
+            print(f"RED Firefox {driver.capabilities['browserVersion']} site-recovery-forget: "
+                  "Forget removed an independently re-granted browser permission along with the suggestion")
+        else:
+            wait.until(lambda d: not d.find_elements(By.XPATH, "//button[normalize-space()='Review lost access']"))
+            driver.refresh()
+            wait.until(lambda d: tracking_access(d) == {
+                "permission": True, "script": False, "intent": False, "recovery": False, "activity": None,
+            })
+            print(f"PASS installed Firefox {driver.capabilities['browserVersion']} site-recovery-forget: "
+                  "native Allow/revoke and independent fixture regrant; keyboard Forget removed only the suggestion, "
+                  "preserving the grant without rearming tracking after reload")
+        raise SystemExit(0)
+
     if os.environ.get("E2_JOURNEY") == "first-use":
         pattern = "https://onboarding-fixture.invalid/*"
         # The mode proxies all HTTP(S) to an unused loopback port; no fixture site is visited.
@@ -558,7 +611,7 @@ with webdriver.Firefox(
               f"keyboard Popup → Sites → add/revoke; setup state updates without reload; viewport {width}px")
         raise SystemExit(0)
 
-    if export_heartbeat or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration"):
+    if export_heartbeat or registration_drift or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration"):
         import subprocess
         import tempfile
         import time
@@ -642,7 +695,7 @@ with webdriver.Firefox(
                 try:
                     origin = f"http://127.0.0.1:{server.server_port}"
                     pattern = "http://127.0.0.1/*"
-                    if export_heartbeat or os.environ.get("E2_JOURNEY") in ("video-rendered", "video-focus", "video-local-completion", "video-registration"):
+                    if export_heartbeat or registration_drift or os.environ.get("E2_JOURNEY") in ("video-rendered", "video-focus", "video-local-completion", "video-registration"):
                         if os.environ.get("E2_JOURNEY") == "video-rendered":
                             decide_native_host_prompt(pattern, allow=False)
                         decide_native_host_prompt(pattern, allow=True)
@@ -833,7 +886,7 @@ with webdriver.Firefox(
                             realm.close()
                         raise SystemExit(0)
 
-                    if os.environ.get("E2_JOURNEY") == "video-registration":
+                    if registration_drift or os.environ.get("E2_JOURNEY") == "video-registration":
                         # Start on the installed dynamic script, then remove its future
                         # registration without changing the current document, grant or intent.
                         wait.until(lambda d: d.find_element(By.ID, "play")).send_keys(Keys.ENTER)
@@ -847,19 +900,25 @@ with webdriver.Firefox(
                         original_activity = wait.until(lambda _d: activity()["accepted"])
                         driver.switch_to.window(history_tab)
                         access = driver.execute_async_script("""
-                            const pattern=arguments[0], done=arguments[arguments.length-1];
+                            const pattern=arguments[0], drift=arguments[1], done=arguments[arguments.length-1];
                             (async()=>{
-                              await browser.scripting.unregisterContentScripts({ids:[pattern]});
+                              const before=(await browser.scripting.getRegisteredContentScripts({ids:[pattern]}))[0];
+                              if(drift) await browser.scripting.updateContentScripts([{id:pattern,excludeMatches:[pattern]}]);
+                              else await browser.scripting.unregisterContentScripts({ids:[pattern]});
                               const [grant,scripts,storage]=await Promise.all([
                                 browser.permissions.contains({origins:[pattern]}),
                                 browser.scripting.getRegisteredContentScripts(),
                                 browser.storage.local.get('trackedSiteIntent'),
                               ]);
-                              return {grant,registered:scripts.some(script=>script.id===pattern),
-                                intent:storage.trackedSiteIntent.includes(pattern)};
+                              const after=scripts.find(script=>script.id===pattern);
+                              return {grant,registered:!!after,excluded:after?.excludeMatches?.includes(pattern)??false,
+                                before,intent:storage.trackedSiteIntent.includes(pattern)};
                             })().then(done,e=>done({error:String(e)}));
-                        """, pattern)
-                        assert access == {"grant": True, "registered": False, "intent": True}, access
+                        """, pattern, registration_drift)
+                        native_shape = access.pop("before", None)
+                        assert native_shape and native_shape["matches"] == [pattern], access
+                        assert access == {"grant": True, "registered": registration_drift,
+                                          "excluded": registration_drift, "intent": True}, access
                         driver.switch_to.window(player_tab)
                         driver.execute_script("""
                             history.pushState(null, '', '/new-after-loss');
@@ -873,6 +932,14 @@ with webdriver.Firefox(
                             return document.hasFocus() && !v.paused && v.readyState>=3 && v.currentTime>3;
                         """))
                         evidence = ledger(full=True)
+                        if registration_drift and os.environ.get("EXPECT_OLD_REGISTRATION_DRIFT_DEFECT") == "1":
+                            assert len(evidence["events"]) == 2 and any(
+                                row["id"] != original["id"] and row["startedOnly"] and
+                                row["state"]["url"] == origin + "/new-after-loss" for row in evidence["events"]), evidence
+                            assert activity()["accepted"] > original_activity
+                            print(f"RED Firefox {driver.capabilities['browserVersion']}: native registration still had the expected ID "
+                                  "but excluded all of its pages; the already-loaded script still wrote a new Started row and activity")
+                            raise SystemExit(0)
                         assert [row["id"] for row in evidence["events"]] == [original["id"]], (
                             "unregistered playback created a History row with only grant and intent", evidence)
                         assert activity()["accepted"] == original_activity, "unregistered playback updated site activity"
@@ -890,7 +957,10 @@ with webdriver.Firefox(
                             Promise.all([
                               browser.permissions.contains({origins:[pattern]}),
                               browser.scripting.getRegisteredContentScripts()
-                            ]).then(([grant,scripts])=>done(grant && scripts.some(r=>r.id===pattern)));
+                            ]).then(([grant,scripts])=>done(grant && scripts.some(r=>
+                              r.id===pattern && r.matches?.length===1 && r.matches[0]===pattern &&
+                              r.js?.length===1 && ['content-scripts/scrobbler.js','/content-scripts/scrobbler.js'].includes(r.js[0]) &&
+                              !r.excludeMatches?.length)));
                         """, pattern))
                         wait.until(lambda d: "Manage tracked sites (1)" in d.find_element(By.TAG_NAME, "body").text)
                         driver.set_context("chrome")
@@ -911,9 +981,10 @@ with webdriver.Firefox(
                         assert activity()["accepted"] > original_activity
                         assert driver.execute_script("return window.registrationWake>0"), (
                             "repair proof must use the originally injected document, not reload")
-                        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} video-registration: "
-                              "native host Allow; already-injected player denied with browser registration absent; "
-                              "repair restored one local Started without player reload; zero jobs/receipts")
+                        condition = "wrong same-ID browser registration" if registration_drift else "absent browser registration"
+                        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} {os.environ['E2_JOURNEY']}: "
+                              f"native host Allow; already-injected player denied with {condition}; "
+                              "repair restored the canonical registration and one local Started without reload or new consent; zero jobs/receipts")
                         raise SystemExit(0)
 
                     if local_completion:

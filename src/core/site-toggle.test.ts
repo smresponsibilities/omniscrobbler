@@ -76,7 +76,11 @@ vi.mock('wxt/browser', async () => ({
         }
       },
       async getRegisteredContentScripts() {
-        return [...registered].map((id) => ({ id, matches: [id], js: [] }));
+        return [...registered].map((id) => ({
+          id,
+          matches: [id],
+          js: ['content-scripts/scrobbler.js'],
+        }));
       },
       async executeScript(opts: { target: { tabId: number }; files: string[] }) {
         executeCalls.push({ tabId: opts.target.tabId, files: opts.files });
