@@ -58,6 +58,12 @@ matching payload does not make an interrupted run green. Any new commit needs it
 | Visual acceptance | FAIL A: 14 of 34 same-run base comparisons exceed unchanged budget; reviewed individually, no blanket override | PASS A installed axe/reflow cases; matched whole-screen Firefox baseline NOT RUN | Visual review does not turn the comparator green |
 | Store packaging and application review | PASS local deterministic Chromium ZIP and SBOM | PASS local deterministic Firefox ZIP, AMO source rebuild and SBOM | Store-signed installation, review and publication NOT RUN |
 
+In [the exact candidate Windows run](https://github.com/smresponsibilities/omniscrobbler/actions/runs/52002337861/job/160787528311),
+signed Chrome consent, cancellation and revoke passed, then the separate Playwright Chromium
+context closed during the OPML click; three dependent cases were not run. Ubuntu passed. This
+does not prove either a product OPML bug or what closed the Windows browser. The two Windows
+journeys now run in separate processes and profiles, and both require success before certification.
+
 The Chromium hosted UI artifact includes `ui-execution.json` with the actual running browser
 version, proof of exact runtime-served members, and individual `PASS`, `FAIL` or `NOT RUN` results.
 Unrelated assertion failures do not stop independent cases. Losing the browser records the first

@@ -41,6 +41,7 @@ const nativeSteps = {
   ],
   'Production extension / windows-2025': [
     'All options screens and popup UI acceptance',
+    'Isolated signed Windows popup and native consent',
     'Real Windows GSMTC fixture and Journal import',
   ],
   'Production extension / macos-15': [

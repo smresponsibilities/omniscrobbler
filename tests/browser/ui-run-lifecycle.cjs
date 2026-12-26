@@ -88,4 +88,18 @@ function removeFixtureProfile(directory) {
   return fs.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
 }
 
-module.exports = { createUiCaseRunner, finishWithoutMasking, removeFixtureProfile };
+function uiExecutionLane(journey, platform) {
+  if (journey === 'windows-native-popup') {
+    assert.equal(platform, 'win32', 'The signed desktop prompt requires Windows');
+    return { generalUi: false, nativeConsent: true, fixtureConsent: false };
+  }
+  assert.equal(journey, 'ui', 'Unknown acceptance lane');
+  return { generalUi: true, nativeConsent: false, fixtureConsent: platform !== 'win32' };
+}
+
+module.exports = {
+  createUiCaseRunner,
+  finishWithoutMasking,
+  removeFixtureProfile,
+  uiExecutionLane,
+};

@@ -6,7 +6,11 @@ const path = require('node:path');
 const os = require('node:os');
 const { createHash } = require('node:crypto');
 const { startFixture, titles, ids } = require('./e2-fixture.cjs');
-const { finishWithoutMasking, removeFixtureProfile } = require('./ui-run-lifecycle.cjs');
+const {
+  finishWithoutMasking,
+  removeFixtureProfile,
+  uiExecutionLane,
+} = require('./ui-run-lifecycle.cjs');
 const pattern = 'http://127.0.0.1/*';
 const extension = path.resolve('.output/chrome-mv3');
 const profile = process.env.E2_PROFILE;
@@ -1921,6 +1925,21 @@ async function withPopupSiteGrant(callback) {
   ]);
 }
 
+async function nativePopupJourney() {
+  const evidence = process.env.E2_EVIDENCE_DIR;
+  assert(evidence && process.env.E2_BUILD_STAMP, 'Native prompt requires exact isolated evidence');
+  await fs.mkdir(evidence, { recursive: true });
+  await withPopupSiteGrant((app, consent) => {
+    assert.equal(consent.kind, 'native');
+    return require('./ui-acceptance.cjs').runPopupSessionActions(
+      app,
+      consent,
+      evidence,
+      verifyServedBuild,
+    );
+  });
+}
+
 async function uiJourney(focused) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'omni-ui-'));
   let app;
@@ -1934,7 +1953,14 @@ async function uiJourney(focused) {
       await (focused === 'manga-release-review'
         ? review.reviewMangaReleases(page, app.url)
         : review.reviewEpisodeConflict(page, app.url));
-    } else await require('./ui-acceptance.cjs').runUi(app, verifyServedBuild, withPopupSiteGrant);
+    } else {
+      const lane = uiExecutionLane('ui', process.platform);
+      await require('./ui-acceptance.cjs').runUi(
+        app,
+        verifyServedBuild,
+        lane.fixtureConsent ? withPopupSiteGrant : undefined,
+      );
+    }
   }, [
     ['context', () => app?.ctx.close()],
     ['profile', () => removeFixtureProfile(dir)],
@@ -1969,7 +1995,10 @@ async function run() {
   const journey = process.env.E2_JOURNEY ?? 'all';
   if (journey === 'all') return main();
   if (profile) throw new Error('Focused journeys require a fresh disposable profile.');
-  if (journey === 'manga-spa') await readerSpaJourney();
+  if (journey === 'windows-native-popup') {
+    assert(uiExecutionLane(journey, process.platform).nativeConsent);
+    await nativePopupJourney();
+  } else if (journey === 'manga-spa') await readerSpaJourney();
   else if (journey === 'native-import') await nativeImportJourney();
   else if (journey === 'manga-release-review' || journey === 'episode-conflict')
     await uiJourney(journey);

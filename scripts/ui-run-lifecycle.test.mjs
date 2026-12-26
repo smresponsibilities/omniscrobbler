@@ -2,7 +2,30 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import lifecycle from '../tests/browser/ui-run-lifecycle.cjs';
 
-const { createUiCaseRunner, finishWithoutMasking, removeFixtureProfile } = lifecycle;
+const { createUiCaseRunner, finishWithoutMasking, removeFixtureProfile, uiExecutionLane } =
+  lifecycle;
+
+test('Windows general UI and signed desktop prompt cannot share a browser lane', () => {
+  assert.deepEqual(uiExecutionLane('ui', 'win32'), {
+    generalUi: true,
+    nativeConsent: false,
+    fixtureConsent: false,
+  });
+  assert.deepEqual(uiExecutionLane('windows-native-popup', 'win32'), {
+    generalUi: false,
+    nativeConsent: true,
+    fixtureConsent: false,
+  });
+  for (const platform of ['linux', 'darwin']) {
+    assert.deepEqual(uiExecutionLane('ui', platform), {
+      generalUi: true,
+      nativeConsent: false,
+      fixtureConsent: true,
+    });
+    assert.throws(() => uiExecutionLane('windows-native-popup', platform), /requires Windows/);
+  }
+  assert.throws(() => uiExecutionLane('native-popup-typo', 'win32'), /Unknown acceptance lane/);
+});
 
 test('loss retains the first executing failure and marks downstream tests not run', async () => {
   const runner = createUiCaseRunner({

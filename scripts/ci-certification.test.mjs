@@ -31,6 +31,7 @@ const fixture = () => {
     'All options screens and popup UI acceptance',
     'Real Linux media capture and Journal import',
     'Run isolated installed-extension reader journey (Linux grant setup)',
+    'Isolated signed Windows popup and native consent',
     'Real Windows GSMTC fixture and Journal import',
     'macOS Music recorder contract tests',
     'Audit installed production Firefox screens',
@@ -116,6 +117,20 @@ test('skipped native step fails even when the enclosing job succeeds', () => {
   const windows = jobs['6:1'].find((row) => row.name.includes('windows'));
   windows.steps.find((row) => row.name.includes('Real Windows')).conclusion = 'skipped';
   assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
+});
+
+test('ordinary Chromium UI success cannot substitute for isolated signed Windows consent', () => {
+  for (const state of ['missing', 'skipped', 'failure', 'duplicate']) {
+    const { runs, jobs } = fixture();
+    const windows = jobs['6:1'].find((row) => row.name.includes('windows'));
+    const name = 'Isolated signed Windows popup and native consent';
+    const i = windows.steps.findIndex((row) => row.name === name);
+    assert(i >= 0);
+    if (state === 'missing') windows.steps.splice(i, 1);
+    else if (state === 'duplicate') windows.steps.push(structuredClone(windows.steps[i]));
+    else windows.steps[i].conclusion = state;
+    assert.equal(verdict(sha, runs, jobs).status, 'FAIL', state);
+  }
 });
 
 test('collector uses exact SHA and attempts, does not expose token or response body', async () => {
