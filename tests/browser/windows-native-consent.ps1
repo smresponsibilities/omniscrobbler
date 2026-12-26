@@ -35,7 +35,10 @@ function Test-ProfileCommand([string] $Command, [string] $Expected) {
     return [regex]::IsMatch($Command, "(?:^|\s)(?:`"--user-data-dir=$escaped`"|--user-data-dir=`"$escaped`"|--user-data-dir=$escaped)(?=\s|$)", 'IgnoreCase')
 }
 
+. (Join-Path $PSScriptRoot 'windows-native-prompt-identity.ps1')
+
 if ($SelfTest) {
+    Test-ConsentTitleShapeFixtures
     Add-Type -Path (Join-Path $PSScriptRoot 'windows-native-picker-controls.cs')
     if (-not [OmniShellPicker]::SelfTest()) { throw 'Native Shell picker role self-test failed' }
     if ((Get-PromptBucket '"OmniScrobbler" has requested additional permissions.') -ne 'title' -or
@@ -51,7 +54,7 @@ if ($SelfTest) {
         (Test-ProfileCommand 'chrome.exe --user-data-dir=C:\temp\omni --type=renderer' 'C:\temp\omni')) {
         throw 'Native consent matcher self-test failed'
     }
-    'PASS native consent label/scope/profile and Shell picker role matchers only; no native action'
+    'PASS native consent label/scope/profile, unique-dialog and Shell picker role matchers only; no native action'
     return
 }
 
@@ -152,17 +155,6 @@ function Get-WindowPid([IntPtr] $Handle) {
     return $processId
 }
 
-function Test-NativePath($Element, $Root, [uint32] $Owner) {
-    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
-    for ($i = 0; $Element -and $i -lt 48; $i++) {
-        if ($Element.Current.ProcessId -ne $Owner -or
-            $Element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Document) { return $false }
-        if ([System.Windows.Automation.Automation]::Compare($Element, $Root)) { return $true }
-        $Element = $walker.GetParent($Element)
-    }
-    return $false
-}
-
 $stage = 'profile-process'
 $fixturePids = @(Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe'" | Where-Object {
     $_.ExecutablePath -ieq $Browser -and $_.SessionId -eq $session -and
@@ -170,7 +162,6 @@ $fixturePids = @(Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe'" | W
 })
 if ($fixturePids.Count -ne 1) { throw 'Expected exactly one signed browser process for the disposable profile' }
 [uint32] $owner = $fixturePids[0].ProcessId
-$condition = [System.Windows.Automation.Condition]::TrueCondition
 if ($Install) {
     . (Join-Path $PSScriptRoot 'windows-native-extension-picker.ps1')
     return
@@ -183,73 +174,32 @@ while ($clock.Elapsed.TotalSeconds -lt 20) {
     $ownerWindow = [OmniConsentWindow]::GetAncestor($foreground, 3)
     $diagnostics.foregroundOwner = (Get-WindowPid $foreground) -eq $owner -and (Get-WindowPid $ownerWindow) -eq $owner
     if (-not $diagnostics.foregroundOwner) { Start-Sleep -Milliseconds 125; continue }
-
-    # On Windows Chromium may expose the widget under the foreground window or its owner.
-    $prompt = $null
-    foreach ($handle in (@($foreground, $ownerWindow) | Select-Object -Unique)) {
-        try {
-            $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-            $nodes = $root.FindAll([System.Windows.Automation.TreeScope]::Subtree, $condition)
-            if ($nodes.Count -gt 1400) { continue }
-            $candidate = @{ title = @(); scope = @(); Allow = @(); Deny = @() }
-            foreach ($node in $nodes) {
-                $current = $node.Current
-                $bucket = Get-PromptBucket ([string] $current.Name)
-                if ($bucket -eq 'other' -or $current.IsOffscreen -or
-                    -not (Test-NativePath $node $root $owner)) { continue }
-                if ($bucket -in @('Allow', 'Deny') -and
-                    ($current.ControlType -ne [System.Windows.Automation.ControlType]::Button -or
-                        -not $current.IsEnabled -or $current.BoundingRectangle.IsEmpty)) { continue }
-                $candidate[$bucket] += $node
-            }
-            foreach ($label in @('title', 'scope', 'Allow', 'Deny')) {
-                $diagnostics[$label.ToLowerInvariant()] = $candidate[$label].Count
-            }
-            if ($candidate.title.Count -gt 1 -or $candidate.scope.Count -gt 1 -or
-                $candidate.Allow.Count -gt 1 -or $candidate.Deny.Count -gt 1) {
-                $diagnostics.ambiguous = $true
-                continue
-            }
-            if ($candidate.title.Count -and $candidate.scope.Count -and
-                $candidate.Allow.Count -and $candidate.Deny.Count) {
-                # The two choices, title, and scope must belong to the same Chromium widget,
-                # not independent prompts elsewhere in the foreground browser.
-                $anchor = $candidate.Allow[0]
-                $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
-                for ($depth = 0; $anchor -and $depth -lt 24; $depth++) {
-                    if ((Test-NativePath $candidate.Deny[0] $anchor $owner) -and
-                        (Test-NativePath $candidate.title[0] $anchor $owner) -and
-                        (Test-NativePath $candidate.scope[0] $anchor $owner)) { break }
-                    $anchor = $walker.GetParent($anchor)
-                }
-                if (-not $anchor -or -not (Test-NativePath $anchor $root $owner) -or
-                    -not (Test-NativePath $candidate.Allow[0] $anchor $owner) -or
-                    -not (Test-NativePath $candidate.Deny[0] $anchor $owner) -or
-                    -not (Test-NativePath $candidate.title[0] $anchor $owner) -or
-                    -not (Test-NativePath $candidate.scope[0] $anchor $owner)) { continue }
-                $prompt = $candidate
-                break
-            }
-        } catch [System.Windows.Automation.ElementNotAvailableException] {
-            continue
-        }
+    try {
+        $prompt = Find-ConsentPrompt $foreground $ownerWindow $owner $diagnostics
+    } catch [System.Windows.Automation.ElementNotAvailableException] {
+        Start-Sleep -Milliseconds 125
+        continue
     }
     if (-not $prompt) { Start-Sleep -Milliseconds 125; continue }
 
-    # A real accessibility action on the browser's prompt. No page input, profile edits,
-    # permissions overrides, DevTools dialog dismissal, or blind/global key presses.
+    # Re-read the complete prompt, not just the selected button. A stale/swapped
+    # scope, heading, dialog, or secondary button invalidates the action.
     $stage = 'prompt-action'
-    $button = $prompt[$Decision][0]
+    $fresh = Find-ConsentPrompt $foreground $ownerWindow $owner $diagnostics
+    if (-not (Test-ConsentPromptUnchanged $prompt $fresh)) { throw 'Native consent prompt identity changed' }
+    $button = $fresh.Controls[$Decision][0].Node
     $nativeAction = $null
     if (-not $button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref] $nativeAction)) {
         throw 'Native consent button did not expose an accessible Invoke action'
     }
     if ([OmniConsentWindow]::GetForegroundWindow() -ne $foreground -or
-        (Get-WindowPid $foreground) -ne $owner -or
+        [OmniConsentWindow]::GetAncestor($foreground, 3) -ne $ownerWindow -or
+        (Get-WindowPid $foreground) -ne $owner -or (Get-WindowPid $ownerWindow) -ne $owner -or
         -not $button.Current.IsEnabled -or $button.Current.IsOffscreen -or
         $button.Current.ProcessId -ne $owner -or
-        (Get-PromptBucket $button.Current.Name) -cne $Decision -or
-        -not (Test-NativePath $button $root $owner)) { throw 'Permission prompt changed before the native action' }
+        (Get-PromptBucket $button.Current.Name) -cne $Decision) { throw 'Permission prompt changed before the native action' }
+    # A real accessibility action on the browser's prompt. No page input, profile
+    # edits, permissions overrides, DevTools dismissal, or global key presses.
     ([System.Windows.Automation.InvokePattern] $nativeAction).Invoke()
     [ordered]@{
         kind = 'windows-native-extension-permission'
@@ -260,6 +210,7 @@ while ($clock.Elapsed.TotalSeconds -lt 20) {
         signedGoogle = $true
         exactProfileOwner = $true
         visibleAllowAndDeny = $true
+        promptIdentity = 'shared-native-dialog'
     } | ConvertTo-Json -Compress
     return
 }

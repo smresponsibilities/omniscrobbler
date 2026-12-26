@@ -34,6 +34,7 @@ function assertNativeConsentReceipt(value, decision) {
     signedGoogle: true,
     exactProfileOwner: true,
     visibleAllowAndDeny: true,
+    promptIdentity: 'shared-native-dialog',
   });
   return value;
 }
@@ -112,6 +113,12 @@ function consentDiagnostic(stderr) {
     if (row.stage.startsWith('picker-')) {
       for (const key of ['win32Windows', 'win32Edits', 'win32Hosts', 'enabledConfirms']) {
         if (Number.isInteger(details[key]) && details[key] >= 0 && details[key] <= 800)
+          result[key] = details[key];
+      }
+    }
+    if (row.stage.startsWith('prompt-')) {
+      for (const key of ['titleWindows', 'titleHeadings', 'foreignTitles', 'controlsBound']) {
+        if (Number.isInteger(details[key]) && details[key] >= 0 && details[key] <= 1400)
           result[key] = details[key];
       }
     }

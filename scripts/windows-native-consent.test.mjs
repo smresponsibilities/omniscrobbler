@@ -12,6 +12,7 @@ const good = {
   signedGoogle: true,
   exactProfileOwner: true,
   visibleAllowAndDeny: true,
+  promptIdentity: 'shared-native-dialog',
 };
 
 test('native Windows consent receipt binds decision and fixture identity', () => {
@@ -26,6 +27,8 @@ test('native Windows consent never accepts simulated, broad, or ambiguous receip
     { signedGoogle: false },
     { exactProfileOwner: false },
     { visibleAllowAndDeny: false },
+    { promptIdentity: 'same-caption-only' },
+    { promptIdentity: undefined },
     { scope: 'all-origins' },
     { action: 'pregrant' },
     { engine: 'generic-shell' },
@@ -172,5 +175,36 @@ test('picker diagnostics distinguish real child windows, Shell host, disabled co
       }),
     ),
     { stage: 'prompt-discovery', ...counts },
+  );
+});
+
+test('duplicate title diagnostics report same-dialog structure without exporting title text', () => {
+  const counts = { foregroundOwner: true, ambiguous: false, title: 2, scope: 1, allow: 1, deny: 1 };
+  const detail = {
+    ...counts,
+    titleWindows: 1,
+    titleHeadings: 1,
+    foreignTitles: 0,
+    controlsBound: 3,
+  };
+  const error = { kind: 'windows-native-consent-error', stage: 'prompt-action' };
+  assert.deepEqual(
+    consent.consentDiagnostic(
+      JSON.stringify({
+        ...error,
+        details: { ...detail, privateTitle: 'sensitive', elementId: 'sensitive' },
+      }),
+    ),
+    { stage: 'prompt-action', ...detail },
+  );
+  assert.deepEqual(
+    consent.consentDiagnostic(
+      JSON.stringify({
+        ...error,
+        stage: 'picker-discovery',
+        details: detail,
+      }),
+    ),
+    { stage: 'picker-discovery', ...counts },
   );
 });
