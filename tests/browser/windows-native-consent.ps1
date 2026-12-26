@@ -4,6 +4,8 @@ param(
     [string] $Browser,
     [string] $Profile,
     [string] $ExpectedSha256,
+    [string] $ExtensionDirectory,
+    [switch] $Install,
     [switch] $Attest,
     [switch] $DesktopPreflight,
     [switch] $SelfTest
@@ -55,20 +57,37 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'A Windows GitHub Actions fixture is required'
 }
 if ($Attest) {
+    $stage = 'browser-discovery'
+    if ($PSEdition -ne 'Core' -or $Browser -or $Decision -or $Profile -or $DesktopPreflight -or $Install) {
+        throw 'Use PowerShell 7 for machine-installed browser attestation only'
+    }
+    $registered = (Get-Item -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe').GetValue('')
+    if (-not $registered) { throw 'The runner is missing the registered Google Chrome installation' }
+    $Browser = [IO.Path]::GetFullPath($registered)
+    $systemPaths = @($env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ } | ForEach-Object {
+        [IO.Path]::GetFullPath((Join-Path $_ 'Google\Chrome\Application\chrome.exe'))
+    }
+    if ($systemPaths -inotcontains $Browser) { throw 'Chrome is not in a standard machine installation' }
+    $browserFile = Get-Item -LiteralPath $Browser
+    if ($browserFile.PSIsContainer -or ($browserFile.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'The registered executable is not a regular Chrome binary'
+    }
     $stage = 'signature'
-    if ($PSEdition -ne 'Core' -or -not $Browser -or $Decision -or $Profile -or $DesktopPreflight) {
-        throw 'Use PowerShell 7 for binary attestation only'
-    }
-    $Browser = [IO.Path]::GetFullPath($Browser)
-    if ([IO.Path]::GetFileName($Browser) -ine 'chrome.exe') { throw 'Invalid Chromium executable' }
     $signature = Get-AuthenticodeSignature -LiteralPath $Browser
-    if ($signature.Status -ne 'Valid' -or
-        $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)CN=Google LLC(?:,|$)') {
-        throw 'The pinned Chrome for Testing binary is not attested by Google LLC'
+    $isGoogle = $signature.SignerCertificate -and
+        $signature.SignerCertificate.Subject -match '(?:^|,\s*)CN=Google LLC(?:,|$)'
+    if ($signature.Status -ne 'Valid' -or -not $isGoogle) {
+        $diagnostics = [ordered]@{ status = $signature.Status.ToString(); googlePublisher = [bool] $isGoogle }
+        throw 'The installed Chrome binary is not attested by Google LLC'
     }
+    $version = $browserFile.VersionInfo.ProductVersion
+    if ($version -cnotmatch '^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$') { throw 'Chrome version unavailable' }
     [ordered]@{
         kind = 'windows-native-consent-binary'
         signedGoogle = $true
+        provenance = 'runner-installed-google-chrome'
+        browser = $Browser
+        version = $version
         sha256 = (Get-FileHash -LiteralPath $Browser -Algorithm SHA256).Hash.ToLowerInvariant()
     } | ConvertTo-Json -Compress
     return
@@ -92,7 +111,8 @@ if ($DesktopPreflight) {
 }
 
 $stage = 'fixture-profile'
-if (-not $Decision -or -not $Browser -or -not $Profile -or -not $env:RUNNER_TEMP -or
+if ((-not $Decision -and -not $Install) -or ($Decision -and $Install) -or
+    -not $Browser -or -not $Profile -or -not $env:RUNNER_TEMP -or
     $ExpectedSha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'A signed binary and disposable profile are required' }
 $Profile = [IO.Path]::GetFullPath($Profile)
 $Browser = [IO.Path]::GetFullPath($Browser)
@@ -113,10 +133,13 @@ $stage = 'interop-loader'
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class OmniConsentWindow {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassName(IntPtr hwnd, StringBuilder text, int length);
 }
 '@
 
@@ -145,6 +168,10 @@ $fixturePids = @(Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe'" | W
 if ($fixturePids.Count -ne 1) { throw 'Expected exactly one signed browser process for the disposable profile' }
 [uint32] $owner = $fixturePids[0].ProcessId
 $condition = [System.Windows.Automation.Condition]::TrueCondition
+if ($Install) {
+    . (Join-Path $PSScriptRoot 'windows-native-extension-picker.ps1')
+    return
+}
 $diagnostics = [ordered]@{ foregroundOwner = $false; title = 0; scope = 0; allow = 0; deny = 0; ambiguous = $false }
 $stage = 'prompt-discovery'
 $clock = [Diagnostics.Stopwatch]::StartNew()

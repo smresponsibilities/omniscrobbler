@@ -5,6 +5,7 @@ const { promisify } = require('node:util');
 
 const stages = new Set([
   'arguments',
+  'browser-discovery',
   'signature',
   'desktop-engine',
   'desktop-session',
@@ -13,6 +14,9 @@ const stages = new Set([
   'binary-parity',
   'interop-loader',
   'profile-process',
+  'picker-directory',
+  'picker-discovery',
+  'picker-action',
   'prompt-discovery',
   'prompt-action',
 ]);
@@ -33,13 +37,33 @@ function assertNativeConsentReceipt(value, decision) {
 }
 
 function assertBinaryAttestation(value) {
-  assert.match(value?.sha256 ?? '', /^[0-9a-f]{64}$/);
+  const parts = String(value?.browser ?? '')
+    .toLowerCase()
+    .split(path.win32.sep);
+  assert(
+    value?.kind === 'windows-native-consent-binary' &&
+      value.signedGoogle === true &&
+      value.provenance === 'runner-installed-google-chrome' &&
+      /^[0-9a-f]{64}$/.test(value.sha256) &&
+      /^[0-9]+(?:[.][0-9]+){3}$/.test(value.version) &&
+      /^[a-z]:$/.test(parts[0]) &&
+      ['program files', 'program files (x86)'].includes(parts[1]) &&
+      parts.slice(2).join('/') === 'google/chrome/application/chrome.exe' &&
+      Object.keys(value).sort().join(',') === 'browser,kind,provenance,sha256,signedGoogle,version',
+    'Missing valid machine-installed signed Chrome attestation',
+  );
+  return value;
+}
+
+function assertNativeInstallReceipt(value) {
   assert.deepEqual(value, {
-    kind: 'windows-native-consent-binary',
-    signedGoogle: true,
-    sha256: value.sha256,
+    kind: 'windows-native-extension-install',
+    route: 'extension-manager-folder-picker',
+    engine: 'windows-powershell-sta',
+    exactProfileOwner: true,
+    directorySelected: true,
   });
-  return value.sha256;
+  return value;
 }
 
 function consentDiagnostic(stderr) {
@@ -53,6 +77,24 @@ function consentDiagnostic(stderr) {
     if (row?.kind !== 'windows-native-consent-error' || !stages.has(row.stage)) continue;
     const { details } = row;
     if (!details) return { stage: row.stage };
+    if (row.stage === 'signature') {
+      const statuses = [
+        'Valid',
+        'NotSigned',
+        'HashMismatch',
+        'NotTrusted',
+        'UnknownError',
+        'NotSupportedFileFormat',
+        'Incompatible',
+      ];
+      if (statuses.includes(details.status) && typeof details.googlePublisher === 'boolean')
+        return {
+          stage: row.stage,
+          status: details.status,
+          googlePublisher: details.googlePublisher,
+        };
+      return { stage: row.stage };
+    }
     const { foregroundOwner, ambiguous, title, scope, allow, deny } = details;
     const counts = [title, scope, allow, deny];
     if (
@@ -104,7 +146,7 @@ async function runNativeScript(executable, mode, args, signal) {
   }
 }
 
-async function prepareNativeConsent(browser, profile) {
+async function prepareNativeConsent(profile) {
   assert.equal(process.platform, 'win32');
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   assert(process.env.SystemRoot, 'Missing Windows desktop system root');
@@ -116,17 +158,21 @@ async function prepareNativeConsent(browser, profile) {
     'powershell.exe',
   );
   const [binary, runtime] = await Promise.all([
-    runNativeScript('pwsh.exe', 'attest', ['-Attest', '-Browser', browser]),
+    runNativeScript('pwsh.exe', 'attest', ['-Attest']),
     runNativeScript(desktop, 'preflight', ['-DesktopPreflight']),
   ]);
-  const binarySha = assertBinaryAttestation(binary);
+  const { browser, sha256: binarySha, version } = assertBinaryAttestation(binary);
   assert.deepEqual(runtime, {
     kind: 'windows-native-consent-desktop',
     engine: 'windows-powershell-sta',
   });
-  console.log('PASS Windows native consent bootstrap: signed browser and STA desktop verified');
+  console.log(
+    'PASS Windows native consent bootstrap: signed machine Chrome and STA desktop',
+    version,
+  );
 
-  return async (page, action, decision) => {
+  const bind = ['-Browser', browser, '-Profile', profile, '-ExpectedSha256', binarySha];
+  const choose = async (page, action, decision) => {
     assert(['allow', 'deny'].includes(decision));
     await page.bringToFront();
     const controller = new AbortController();
@@ -135,16 +181,7 @@ async function prepareNativeConsent(browser, profile) {
         runNativeScript(
           desktop,
           decision,
-          [
-            '-Decision',
-            decision === 'allow' ? 'Allow' : 'Deny',
-            '-Browser',
-            browser,
-            '-Profile',
-            profile,
-            '-ExpectedSha256',
-            binarySha,
-          ],
+          ['-Decision', decision === 'allow' ? 'Allow' : 'Deny', ...bind],
           controller.signal,
         ),
         action(),
@@ -154,10 +191,58 @@ async function prepareNativeConsent(browser, profile) {
       controller.abort();
     }
   };
+
+  const install = async (context, extension) => {
+    const manager = await context.newPage();
+    const controller = new AbortController();
+    try {
+      await manager.goto('chrome://extensions/');
+      await manager.bringToFront();
+      const toolbar = manager.locator('extensions-manager').locator('extensions-toolbar');
+      const mode = toolbar.locator('#devMode');
+      const button = toolbar.getByRole('button', { name: 'Load unpacked', exact: true });
+      await mode.waitFor();
+      assert.equal(
+        await mode.evaluate((element) => element.checked),
+        false,
+        'A fresh signed Chrome fixture must not start in Developer mode',
+      );
+      await mode.click();
+      await button.waitFor();
+      assert.equal(manager.url(), 'chrome://extensions/');
+      const [receipt] = await Promise.all([
+        runNativeScript(
+          desktop,
+          'install',
+          ['-Install', '-ExtensionDirectory', extension, ...bind],
+          controller.signal,
+        ),
+        button.click(),
+      ]);
+      assertNativeInstallReceipt(receipt);
+      const entry = manager
+        .locator('extensions-item')
+        .filter({ has: manager.getByText('OmniScrobbler', { exact: true }) });
+      await entry.waitFor();
+      assert.equal(await entry.count(), 1, 'Expected one installed OmniScrobbler copy');
+      const id = await entry.evaluate((element) => element.data?.id ?? element.id);
+      assert.match(
+        id,
+        /^[a-p]{32}$/,
+        'Extension manager did not expose its own installed extension ID',
+      );
+      return { id, ...receipt, binarySha256: binarySha, browserVersion: version };
+    } finally {
+      controller.abort();
+      await manager.close().catch(() => {});
+    }
+  };
+  return { browser, choose, install };
 }
 
 module.exports = {
   assertNativeConsentReceipt,
+  assertNativeInstallReceipt,
   assertBinaryAttestation,
   consentDiagnostic,
   prepareNativeConsent,

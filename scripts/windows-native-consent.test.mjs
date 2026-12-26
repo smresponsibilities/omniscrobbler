@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import consent from '../tests/browser/windows-native-consent.cjs';
 
 const good = {
@@ -34,16 +35,71 @@ test('native Windows consent never accepts simulated, broad, or ambiguous receip
   }
 });
 
-test('browser attestation cannot be inferred from an executable path or unsigned bytes', () => {
+test('only machine-installed signed Chrome is eligible for the native lane', () => {
   const good = {
     kind: 'windows-native-consent-binary',
     signedGoogle: true,
     sha256: '7'.repeat(64),
+    provenance: 'runner-installed-google-chrome',
+    version: '159.0.8154.112',
+    browser: ['C:', 'Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'].join(
+      path.win32.sep,
+    ),
   };
-  assert.equal(consent.assertBinaryAttestation(good), good.sha256);
+  assert.equal(consent.assertBinaryAttestation(good), good);
   assert.throws(() => consent.assertBinaryAttestation({ ...good, signedGoogle: false }));
   assert.throws(() => consent.assertBinaryAttestation({ ...good, sha256: 'chrome.exe' }));
   assert.throws(() => consent.assertBinaryAttestation({ ...good, path: 'private' }));
+  assert.throws(() =>
+    consent.assertBinaryAttestation({
+      ...good,
+      browser: ['C:', 'cache', 'chrome-win64', 'chrome.exe'].join(path.win32.sep),
+    }),
+  );
+  assert.throws(() =>
+    consent.assertBinaryAttestation({ ...good, provenance: 'chrome-for-testing' }),
+  );
+});
+
+test('installation requires the actual native picker and the attested owning profile', () => {
+  const good = {
+    kind: 'windows-native-extension-install',
+    route: 'extension-manager-folder-picker',
+    engine: 'windows-powershell-sta',
+    exactProfileOwner: true,
+    directorySelected: true,
+  };
+  assert.equal(consent.assertNativeInstallReceipt(good), good);
+  for (const change of [
+    { route: 'cdp-load-extension' },
+    { exactProfileOwner: false },
+    { directorySelected: false },
+  ])
+    assert.throws(() => consent.assertNativeInstallReceipt({ ...good, ...change }));
+});
+
+test('signature diagnostics retain status but never publish certificate or path details', () => {
+  const row = {
+    kind: 'windows-native-consent-error',
+    stage: 'signature',
+    details: {
+      status: 'NotSigned',
+      googlePublisher: false,
+      path: 'private',
+      certificate: 'private',
+    },
+  };
+  assert.deepEqual(consent.consentDiagnostic(JSON.stringify(row)), {
+    stage: 'signature',
+    status: 'NotSigned',
+    googlePublisher: false,
+  });
+  assert.deepEqual(
+    consent.consentDiagnostic(
+      JSON.stringify({ ...row, details: { status: 'private', googlePublisher: false } }),
+    ),
+    { stage: 'signature' },
+  );
 });
 
 test('failure evidence exposes only known stages and strictly bounded counters', () => {

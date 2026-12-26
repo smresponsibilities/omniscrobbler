@@ -1923,6 +1923,7 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
                   sha: build.sha,
                   digest: build.digest,
                   scope: 'installed-disposable-loopback',
+                  installed: sessionApp.installed,
                   deny: denyReceipt,
                   allow: allowReceipt,
                   fixtureTabUrlVisibility: {

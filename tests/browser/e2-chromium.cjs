@@ -20,41 +20,52 @@ async function until(label, fn, ms = timeout) {
   }
   throw new Error('Timed out: ' + label);
 }
-async function start(dir, publicDemo = null, nativeConsent = false) {
+async function start(dir, publicDemo = null, nativeConsent = null) {
   const { allowPublicRequest } = require('./capture-history-public.cjs');
   const ctx = await chromium.launchPersistentContext(dir, {
-    channel: 'chromium',
-    executablePath: nativeConsent
-      ? chromium.executablePath()
-      : (process.env.E2_CHROMIUM_EXECUTABLE ?? process.env.E2_CHROMIUM_BINARY),
+    channel: nativeConsent ? 'chrome' : 'chromium',
+    executablePath:
+      nativeConsent?.browser ??
+      process.env.E2_CHROMIUM_EXECUTABLE ??
+      process.env.E2_CHROMIUM_BINARY,
     headless: !nativeConsent,
     ...(nativeConsent ? { chromiumSandbox: true } : {}),
-    ignoreDefaultArgs: ['--mute-audio'],
+    ignoreDefaultArgs: ['--mute-audio', ...(nativeConsent ? ['--disable-extensions'] : [])],
     args: [
-      ...(nativeConsent ? ['--lang=en-US', '--force-renderer-accessibility'] : []),
-      '--disable-extensions-except=' + extension,
-      '--load-extension=' + extension,
+      ...(nativeConsent
+        ? ['--lang=en-US', '--force-renderer-accessibility']
+        : ['--disable-extensions-except=' + extension, '--load-extension=' + extension]),
       '--no-proxy-server',
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1' +
         (publicDemo ? publicDemo.hosts.map((host) => ', EXCLUDE ' + host).join('') : ''),
     ],
   });
-  await ctx.route(/^https?:\/\//, (route) =>
-    (
-      publicDemo
-        ? allowPublicRequest(publicDemo, route.request())
-        : new URL(route.request().url()).hostname === '127.0.0.1'
-    )
-      ? route.continue()
-      : route.abort(),
-  );
-  const worker = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker', { timeout }));
-  return {
-    ctx,
-    worker,
-    id: new URL(worker.url()).host,
-    url: 'chrome-extension://' + new URL(worker.url()).host,
-  };
+  try {
+    await ctx.route(/^https?:\/\//, (route) =>
+      (
+        publicDemo
+          ? allowPublicRequest(publicDemo, route.request())
+          : new URL(route.request().url()).hostname === '127.0.0.1'
+      )
+        ? route.continue()
+        : route.abort(),
+    );
+    const installed = nativeConsent ? await nativeConsent.install(ctx, extension) : null;
+    const expected = (worker) => !installed || new URL(worker.url()).host === installed.id;
+    const worker =
+      ctx.serviceWorkers().find(expected) ||
+      (await ctx.waitForEvent('serviceworker', { timeout, predicate: expected }));
+    return {
+      ctx,
+      worker,
+      id: new URL(worker.url()).host,
+      url: 'chrome-extension://' + new URL(worker.url()).host,
+      installed,
+    };
+  } catch (error) {
+    await ctx.close().catch(() => {});
+    throw error;
+  }
 }
 // Browser profile grant provisioning is a setup seam, not permission-dialog coverage.
 // Only a disposable profile is modified, while Chrome is closed.
@@ -1891,9 +1902,9 @@ async function withPopupSiteGrant(callback) {
         'Require exact installed build evidence before native consent',
       );
       const { prepareNativeConsent } = require('./windows-native-consent.cjs');
-      const choose = await prepareNativeConsent(chromium.executablePath(), dir);
-      app = await start(dir, null, true);
-      return await callback(app, { kind: 'native', choose });
+      const nativeConsent = await prepareNativeConsent(dir);
+      app = await start(dir, null, nativeConsent);
+      return await callback(app, { kind: 'native', choose: nativeConsent.choose });
     }
     app = await start(dir);
     const id = app.id;
