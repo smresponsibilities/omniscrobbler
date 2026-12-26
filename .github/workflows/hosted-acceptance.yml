@@ -489,14 +489,22 @@ jobs:
           )
           echo 'd0ebc65c8e581a8e622eeccdbe042d24ea1a8ada11b9a094878122532ac06f75  prior.zip' |
             (cd "$work" && sha256sum --check --strict)
-          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
-            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
-            E2_PRIOR_FIREFOX_SHA="$prior" E2_PRIOR_FIREFOX_ARCHIVE="$work/prior.zip" \
-            E2_PRIOR_FIREFOX_STAMP="$work/prior/.output/omni-test/firefox.json" \
-            E2_CANDIDATE_FIREFOX_SHA="$candidate" E2_CANDIDATE_FIREFOX_ARCHIVE="$work/candidate.zip" \
-            E2_CANDIDATE_FIREFOX_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
-            E2_FIREFOX_RELEASE_REPORT="$evidence/package-replacement.json" \
-            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-package-replacement.py
+          export HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1
+          export MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true
+          export E2_PRIOR_FIREFOX_SHA="$prior" E2_PRIOR_FIREFOX_ARCHIVE="$work/prior.zip"
+          export E2_PRIOR_FIREFOX_STAMP="$work/prior/.output/omni-test/firefox.json"
+          export E2_CANDIDATE_FIREFOX_SHA="$candidate" E2_CANDIDATE_FIREFOX_ARCHIVE="$work/candidate.zip"
+          export E2_CANDIDATE_FIREFOX_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json"
+          replacement_status=0
+          E2_FIREFOX_RELEASE_REPORT="$evidence/package-replacement.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-package-replacement.py || replacement_status=$?
+          interchange_status=0
+          E2_FIREFOX_RELEASE_REPORT="$evidence/package-backup-interchange.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-backup-interchange.py || interchange_status=$?
+          if (( replacement_status || interchange_status )); then
+            echo "Firefox package replacement exited $replacement_status; backup interchange exited $interchange_status." >&2
+            exit 1
+          fi
       - name: Exact Firefox ZIP on stock Firefox 140.0 ESR
         if: ${{ !cancelled() }}
         timeout-minutes: 4
