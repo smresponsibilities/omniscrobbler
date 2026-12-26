@@ -1704,6 +1704,24 @@ async function nativeImportJourney() {
   }
 }
 
+// A profile pregrant is intentionally not a native consent-dialog result.
+async function withPopupSiteGrant(callback) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'omni-popup-site-'));
+  let app;
+  try {
+    app = await start(dir);
+    const id = app.id;
+    await app.ctx.close();
+    app = undefined;
+    await provision(dir, id);
+    app = await start(dir);
+    return await callback(app);
+  } finally {
+    if (app) await app.ctx.close().catch(() => {});
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function uiJourney(focused) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'omni-ui-'));
   let app;
@@ -1717,7 +1735,7 @@ async function uiJourney(focused) {
       await (focused === 'manga-release-review'
         ? review.reviewMangaReleases(page, app.url)
         : review.reviewEpisodeConflict(page, app.url));
-    } else await require('./ui-acceptance.cjs').runUi(app, verifyServedBuild);
+    } else await require('./ui-acceptance.cjs').runUi(app, verifyServedBuild, withPopupSiteGrant);
   } finally {
     if (app) await app.ctx.close().catch(() => {});
     await fs.rm(dir, { recursive: true, force: true });

@@ -15,24 +15,34 @@ async function reviewMangaReleases(page, extensionUrl) {
     for (const review of [local, separate]) {
       await review.getByText('Possible alternate release of chapter 3').waitFor();
       assert.equal(
-        await review.getByRole('button', { name: 'Not media; never ask again' }).count(),
+        await review
+          .getByRole('button', { name: 'Not media; never ask again', exact: true })
+          .count(),
         0,
       );
       assert.equal(await review.getByRole('button', { name: 'Search', exact: true }).count(), 0);
     }
-    await local.getByRole('button', { name: 'Keep this occurrence local' }).press('Enter');
+    await local
+      .getByRole('button', { name: 'Keep this occurrence local', exact: true })
+      .press('Enter');
     await local.waitFor({ state: 'detached' });
-    await separate.getByRole('button', { name: 'Review title match' }).press('Enter');
+    await separate.getByRole('button', { name: 'Review title match', exact: true }).press('Enter');
     await separate.getByRole('button', { name: 'Search', exact: true }).waitFor();
     await page.reload();
     await card(fixtureIds[2]).getByRole('button', { name: 'Search', exact: true }).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Keep this occurrence local' }).count(), 0);
+    // The review form has a different, longer button label after reload.
     assert.equal(
-      await card(fixtureIds[2]).getByRole('button', { name: 'Not media; never ask again' }).count(),
+      await page.getByRole('button', { name: 'Keep this occurrence local', exact: true }).count(),
+      0,
+    );
+    assert.equal(
+      await card(fixtureIds[2])
+        .getByRole('button', { name: 'Not media; never ask again', exact: true })
+        .count(),
       0,
     );
     await card(fixtureIds[2])
-      .getByRole('button', { name: 'Keep this occurrence local instead' })
+      .getByRole('button', { name: 'Keep this occurrence local instead', exact: true })
       .waitFor();
     const final = await inspect('read');
     assert.deepEqual(final.rows[0], original);

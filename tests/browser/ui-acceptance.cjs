@@ -14,7 +14,7 @@ const tabs = [
   ['preferences', 'Preferences', 'Appearance and page notifications'],
 ];
 
-async function runUi(app, verifyServedBuild) {
+async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
   const evidence = process.env.E2_EVIDENCE_DIR;
   assert(evidence, 'UI evidence directory required');
   await fs.mkdir(evidence, { recursive: true });
@@ -121,8 +121,8 @@ async function runUi(app, verifyServedBuild) {
   // A browser-native action popup is not a Playwright page, so the popup document is opened
   // in a tab and only the active-tab lookup answers with the real fixture tab identity.
   // Every other popup call is the installed extension's own code against real browser APIs.
-  async function openPopup(tab) {
-    const popup = await app.ctx.newPage();
+  async function openPopup(tab, context = app) {
+    const popup = await context.ctx.newPage();
     await popup.addInitScript(({ id, url }) => {
       const active = { id, url };
       const query = chrome.tabs.query.bind(chrome.tabs);
@@ -1621,135 +1621,225 @@ async function runUi(app, verifyServedBuild) {
         await fixture.close();
       }
     });
-    await check('popup-session-actions', async () => {
-      const fixture = await fixtureServer();
-      const tab = await app.ctx.newPage();
-      let popup;
-      try {
-        await tab.goto(opts + '#history');
-        await tab.getByText('No scrobbles yet.').waitFor();
-        const seeded = await tab.evaluate(
-          async ({ url, rawTitle, id }) => {
-            const current = await chrome.tabs.getCurrent();
-            if (!current || current.id === undefined) throw new Error('No fixture tab identity');
-            const now = Date.now();
-            const state = {
-              connectorId: 'fixture',
-              kind: 'show',
-              season: 1,
-              episode: 4,
-              url,
-              rawTitle,
-              capturedAt: now,
-              paused: false,
-              progress: 0.4,
-            };
+    await check('popup-session-actions', () =>
+      withPopupSiteGrant(async (sessionApp) => {
+        const fixture = await fixtureServer();
+        const tab = await sessionApp.ctx.newPage();
+        const setup = await sessionApp.ctx.newPage();
+        const origin = 'http://127.0.0.1/*';
+        let popup;
+        try {
+          const sessionOptions = sessionApp.url + '/options.html';
+          await setup.goto(sessionOptions + '#sites');
+          await verifyServedBuild(setup);
+          const site = setup.getByRole('textbox', { name: 'Custom site URL or pattern' });
+          await site.waitFor();
+          await setup
+            .getByText('Loading site access…', { exact: true })
+            .waitFor({ state: 'hidden' });
+          const readSite = (pattern) =>
+            setup.evaluate(
+              async (p) => ({
+                granted: await chrome.permissions.contains({ origins: [p] }),
+                intent: (
+                  (await chrome.storage.local.get('trackedSiteIntent')).trackedSiteIntent ?? []
+                ).includes(p),
+                registered: (await chrome.scripting.getRegisteredContentScripts()).some(
+                  (script) => script.id === p,
+                ),
+              }),
+              pattern,
+            );
+          assert.deepEqual(
+            await readSite(origin),
+            { granted: true, intent: false, registered: false },
+            'a native test pregrant alone does not activate tracking',
+          );
+
+          // Resolve the genuine fixture tab in a disposable profile. A seeded
+          // session is not proof of either native grant or explicit site intent.
+          await tab.goto(sessionOptions + '#history');
+          await tab.getByText('No scrobbles yet.').waitFor();
+          const fixtureTabId = await tab.evaluate(async () => (await chrome.tabs.getCurrent())?.id);
+          assert(Number.isSafeInteger(fixtureTabId));
+          await tab.goto(fixture.url);
+          const seeded = await setup.evaluate(
+            async ({ url, rawTitle, id, tabId }) => {
+              if ((await chrome.tabs.get(tabId)).url !== url)
+                throw new Error('Fixture tab navigated');
+              const now = Date.now();
+              const state = {
+                connectorId: 'fixture',
+                kind: 'show',
+                season: 1,
+                episode: 4,
+                url,
+                rawTitle,
+                capturedAt: now,
+                paused: false,
+                progress: 0.4,
+              };
+              const db = await new Promise((resolve, reject) => {
+                const request = indexedDB.open('omniscrobbler-ledger');
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+              });
+              try {
+                await new Promise((resolve, reject) => {
+                  const tx = db.transaction(['events', 'sessions', 'meta'], 'readwrite');
+                  tx.objectStore('events').add({
+                    id,
+                    createdAt: now,
+                    state,
+                    status: 'pending',
+                    attempts: 0,
+                    delivered: {},
+                    resolutionPending: false,
+                  });
+                  tx.objectStore('sessions').add({
+                    key: tabId + ':' + new URL(url).origin + ':fixture',
+                    connectorId: 'fixture',
+                    kind: 'show',
+                    season: 1,
+                    episode: 4,
+                    url,
+                    rawTitle,
+                    bestProgress: 0.4,
+                    startedAt: now,
+                    lastSeenAt: now,
+                    scrobbled: false,
+                    occurrenceId: id,
+                    tabId,
+                    lastProgress: 0.4,
+                    lastPaused: false,
+                  });
+                  const meta = tx.objectStore('meta');
+                  const revision = meta.get('revision');
+                  revision.onsuccess = () =>
+                    meta.put({ key: 'revision', value: (revision.result?.value ?? 0) + 1 });
+                  tx.oncomplete = resolve;
+                  tx.onabort = () => reject(tx.error);
+                });
+              } finally {
+                db.close();
+              }
+              return tabId;
+            },
+            {
+              url: fixture.url,
+              rawTitle: 'CI popup session',
+              id: 'ci-popup-occurrence',
+              tabId: fixtureTabId,
+            },
+          );
+          assert.equal(seeded, fixtureTabId);
+          const fixtureTab = { id: fixtureTabId, url: fixture.url };
+          popup = await openPopup(fixtureTab, sessionApp);
+          await popup.getByText('Tracking is off for this site.', { exact: true }).waitFor();
+          assert.equal(
+            await popup.getByRole('heading', { name: 'CI popup session', exact: true }).count(),
+            0,
+          );
+          assert.equal(
+            await popup.getByRole('button', { name: 'Cancel this capture', exact: true }).count(),
+            0,
+          );
+          await popup.close();
+          popup = undefined;
+          await site.fill(origin);
+          await setup.getByRole('button', { name: 'Add site', exact: true }).click();
+          await setup.waitForFunction(
+            async (p) =>
+              (await chrome.permissions.contains({ origins: [p] })) &&
+              (
+                (await chrome.storage.local.get('trackedSiteIntent')).trackedSiteIntent ?? []
+              ).includes(p) &&
+              (await chrome.scripting.getRegisteredContentScripts()).some(
+                (script) => script.id === p,
+              ),
+            origin,
+          );
+          assert.deepEqual(
+            await readSite(origin),
+            { granted: true, intent: true, registered: true },
+            'explicit Sites opt-in must register the permitted scope',
+          );
+          popup = await openPopup(fixtureTab, sessionApp);
+          await popup.getByRole('heading', { name: 'CI popup session', exact: true }).waitFor();
+          await popup.getByText('Tracking', { exact: true }).waitFor();
+          await popup.getByRole('button', { name: 'Correct title…', exact: true }).click();
+          const review = popup.getByLabel('Title to review');
+          assert.equal(await review.inputValue(), 'CI popup session');
+          await popup.locator('form').getByRole('button', { name: 'Cancel', exact: true }).click();
+          assert.equal(await popup.getByLabel('Title to review').count(), 0);
+          await popup.getByRole('button', { name: 'Block title…', exact: true }).click();
+          await popup
+            .getByText('Block future titles containing “CI popup session” on every site?', {
+              exact: true,
+            })
+            .waitFor();
+          await popup.getByRole('button', { name: 'Block future matches', exact: true }).click();
+          await popup
+            .getByRole('alert')
+            .filter({ hasText: 'Future title matches blocked.' })
+            .waitFor();
+          const blocked = await popup.evaluate(
+            async () => (await chrome.storage.local.get('settings')).settings.blocklist.titles,
+          );
+          assert(blocked.includes('CI popup session'), JSON.stringify(blocked));
+          await popup.getByRole('button', { name: 'Cancel this capture', exact: true }).click();
+          await popup.getByRole('alert').filter({ hasText: 'Capture cancelled.' }).waitFor();
+          await popup.getByText('Cancelled', { exact: true }).waitFor();
+          const stored = await popup.evaluate(async (id) => {
             const db = await new Promise((resolve, reject) => {
               const request = indexedDB.open('omniscrobbler-ledger');
               request.onsuccess = () => resolve(request.result);
               request.onerror = () => reject(request.error);
             });
             try {
-              await new Promise((resolve, reject) => {
-                const tx = db.transaction(['events', 'sessions', 'meta'], 'readwrite');
-                tx.objectStore('events').add({
-                  id,
-                  createdAt: now,
-                  state,
-                  status: 'pending',
-                  attempts: 0,
-                  delivered: {},
-                  resolutionPending: false,
-                });
-                tx.objectStore('sessions').add({
-                  key: current.id + ':' + new URL(url).origin + ':fixture',
-                  connectorId: 'fixture',
-                  kind: 'show',
-                  season: 1,
-                  episode: 4,
-                  url,
-                  rawTitle,
-                  bestProgress: 0.4,
-                  startedAt: now,
-                  lastSeenAt: now,
-                  scrobbled: false,
-                  occurrenceId: id,
-                  tabId: current.id,
-                  lastProgress: 0.4,
-                  lastPaused: false,
-                });
-                const meta = tx.objectStore('meta');
-                const revision = meta.get('revision');
-                revision.onsuccess = () =>
-                  meta.put({ key: 'revision', value: (revision.result?.value ?? 0) + 1 });
-                tx.oncomplete = resolve;
-                tx.onabort = () => reject(tx.error);
+              return await new Promise((resolve, reject) => {
+                const tx = db.transaction(['events', 'queue', 'receipts'], 'readonly');
+                const read = tx.objectStore('events').get(id);
+                const jobs = tx.objectStore('queue').count();
+                const receipts = tx.objectStore('receipts').count();
+                tx.oncomplete = () =>
+                  resolve({ row: read.result, jobs: jobs.result, receipts: receipts.result });
+                read.onerror = () => reject(read.error);
               });
             } finally {
               db.close();
             }
-            return current.id;
-          },
-          { url: fixture.url, rawTitle: 'CI popup session', id: 'ci-popup-occurrence' },
-        );
-        assert(Number.isSafeInteger(seeded));
-        await tab.goto(fixture.url);
-        popup = await openPopup({ id: seeded, url: fixture.url });
-        await popup.getByRole('heading', { name: 'CI popup session', exact: true }).waitFor();
-        await popup.getByText('Tracking', { exact: true }).waitFor();
-        await popup.getByRole('button', { name: 'Correct title…', exact: true }).click();
-        const review = popup.getByLabel('Title to review');
-        assert.equal(await review.inputValue(), 'CI popup session');
-        await popup.locator('form').getByRole('button', { name: 'Cancel', exact: true }).click();
-        assert.equal(await popup.getByLabel('Title to review').count(), 0);
-        await popup.getByRole('button', { name: 'Block title…', exact: true }).click();
-        await popup
-          .getByText('Block future titles containing “CI popup session” on every site?', {
-            exact: true,
-          })
-          .waitFor();
-        await popup.getByRole('button', { name: 'Block future matches', exact: true }).click();
-        await popup
-          .getByRole('alert')
-          .filter({ hasText: 'Future title matches blocked.' })
-          .waitFor();
-        const blocked = await popup.evaluate(
-          async () => (await chrome.storage.local.get('settings')).settings.blocklist.titles,
-        );
-        assert(blocked.includes('CI popup session'), JSON.stringify(blocked));
-        await popup.getByRole('button', { name: 'Cancel this capture', exact: true }).click();
-        await popup.getByRole('alert').filter({ hasText: 'Capture cancelled.' }).waitFor();
-        await popup.getByText('Cancelled', { exact: true }).waitFor();
-        const stored = await popup.evaluate(async (id) => {
-          const db = await new Promise((resolve, reject) => {
-            const request = indexedDB.open('omniscrobbler-ledger');
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
+          }, 'ci-popup-occurrence');
+          assert.equal(stored?.row?.status, 'failed');
+          assert.equal(stored?.row?.lastError, 'Cancelled by user');
+          assert.equal(stored.jobs, 0);
+          assert.equal(stored.receipts, 0);
+          await popup.screenshot({
+            path: path.join(evidence, 'popup-session-cancelled.png'),
+            fullPage: true,
           });
-          try {
-            return await new Promise((resolve, reject) => {
-              const tx = db.transaction(['events'], 'readonly');
-              const read = tx.objectStore('events').get(id);
-              read.onsuccess = () => resolve(read.result ?? null);
-              read.onerror = () => reject(read.error);
-            });
-          } finally {
-            db.close();
-          }
-        }, 'ci-popup-occurrence');
-        assert.equal(stored?.status, 'failed');
-        assert.equal(stored?.lastError, 'Cancelled by user');
-        await popup.screenshot({
-          path: path.join(evidence, 'popup-session-cancelled.png'),
-          fullPage: true,
-        });
-        console.log('PASS Chromium popup active session actions');
-      } finally {
-        await popup?.close().catch(() => {});
-        await tab.close().catch(() => {});
-        await fixture.close();
-      }
-    });
+          assert(await setup.evaluate((p) => chrome.permissions.remove({ origins: [p] }), origin));
+          await popup.getByText('Tracking is off for this site.', { exact: true }).waitFor();
+          assert.equal(
+            await popup.getByRole('heading', { name: 'CI popup session', exact: true }).count(),
+            0,
+          );
+          console.log(
+            'PASS Chromium installed popup: consent gate, review, cancel, live revocation, zero jobs/receipts',
+          );
+        } catch (error) {
+          await popup
+            ?.screenshot({ path: path.join(evidence, 'popup-session-failure.png') })
+            .catch(() => {});
+          throw error;
+        } finally {
+          await popup?.close().catch(() => {});
+          await setup.close().catch(() => {});
+          await tab.close().catch(() => {});
+          await fixture.close();
+        }
+      }),
+    );
     await check('audiobook-chapter-progress', async () => {
       await go(...tabs[4]);
       const graphql = 'https://api.hardcover.app/v1/graphql';
