@@ -94,6 +94,16 @@ parse the installed script without executing it. It does not record titles, URLs
 A missing exact receipt is not PASS. Never conflate test transport, real public playback,
 native consent and real delivery.
 
+The ordinary Chromium offline capture job now stages all members of the candidate ZIP
+before install and verifies the served payload after reopening the same disposable profile.
+After the genuine loopback playback creates a Started entry, it withdraws HTTP access and
+adds two deliberately synthetic interrupted observations. The old History must be unchanged;
+the revoked observation must remain local and only the still-authorized HTTPS control may
+queue, with zero attempts or receipts. Certification requires matching staged and installed
+package receipts. This is a cold restart of the same package, not a developer reload, signed
+update, native consent prompt, live service, or provider-delivery receipt.
+
+
 The three offline viewing imports (Netflix, Prime Video and YouTube) keep previews as plain
 browser-storable records. Each import and clear compares the exact reviewed source rows under the
 same cross-tab storage lock as retention. A stale preview cannot restore entries cleared elsewhere,

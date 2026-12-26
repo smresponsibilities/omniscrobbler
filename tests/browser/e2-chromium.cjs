@@ -1974,8 +1974,31 @@ async function captureHistoryJourney(publicDemo) {
   try {
     if (!publicDemo) fixture = await startFixture(18765, process.env.E2_MEDIA);
     assert(process.env.E2_BUILD_STAMP, 'Require exact production build evidence');
+    const extensionDir = process.env.E2_CAPTURE_PACKAGE_DIR;
+    const receiptPath = process.env.E2_CAPTURE_PACKAGE_PROOF;
+    assert.equal(Boolean(extensionDir), Boolean(receiptPath));
+    assert(
+      !publicDemo || !receiptPath,
+      'Public playback never runs the interrupted-capture fixture',
+    );
+    const packageProof = receiptPath
+      ? JSON.parse(await fs.readFile(receiptPath, 'utf8'))
+      : undefined;
+    if (packageProof) {
+      const stamp = JSON.parse(await fs.readFile(process.env.E2_BUILD_STAMP, 'utf8'));
+      assert.deepEqual(
+        [
+          packageProof.sha,
+          packageProof.memberDigest,
+          packageProof.members,
+          packageProof.extensionVersion,
+        ],
+        [stamp.sha, stamp.digest, stamp.files.length, stamp.version],
+      );
+      assert.match(packageProof.archiveSha256, /^[0-9a-f]{64}$/);
+    }
     await require('./capture-history.cjs').runCaptureHistory({
-      open: async () => (app = await start(dir, publicDemo)),
+      open: async () => (app = await start(dir, publicDemo, null, extensionDir)),
       stop: () => app.ctx.close(),
       provision: (id, grants) => provision(dir, id, grants),
       snapshot,
@@ -1983,6 +2006,7 @@ async function captureHistoryJourney(publicDemo) {
       until,
       fixture,
       publicDemo,
+      packageProof,
     });
   } finally {
     await app?.ctx.close().catch(() => {});

@@ -2028,7 +2028,7 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
         assert.equal(address.searchParams.get('grant'), 'http://127.0.0.1/*');
         await grant.getByRole('heading', { name: 'Tracked sites', exact: true }).waitFor();
         const banner = grant.getByRole('region', { name: 'Grant site permission' });
-        await banner.getByText('127.0.0.1', { exact: true }).waitFor();
+        await banner.getByText('http://127.0.0.1/*', { exact: true }).waitFor();
         await banner
           .getByRole('button', { name: 'Allow http://127.0.0.1/*', exact: true })
           .waitFor();

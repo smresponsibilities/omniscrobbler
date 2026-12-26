@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { verifyPlayback } = require('./capture-history-proof.cjs');
+const { retained, runRevokedRecovery } = require('./capture-history-recovery.cjs');
 
 const {
   publicDemos,
@@ -18,6 +19,7 @@ async function runCaptureHistory({
   until,
   fixture,
   publicDemo,
+  packageProof,
 }) {
   assert(Boolean(fixture) !== Boolean(publicDemo), 'Choose one capture source');
   const mozilla = publicDemo === publicDemos.mozilla;
@@ -54,7 +56,7 @@ async function runCaptureHistory({
     assert.equal(await permitted(page), false);
     const id = app.id;
     await stop();
-    await provision(id, [pattern]);
+    await provision(id, packageProof ? [pattern, retained] : [pattern]);
     app = await open();
     assert.equal(app.id, id);
     page = await app.ctx.newPage();
@@ -93,6 +95,17 @@ async function runCaptureHistory({
         pattern,
       ),
     );
+    if (packageProof) {
+      await input.fill(retained);
+      await input.press('Enter');
+      await until('independent retained scope enabled', () =>
+        page.evaluate(
+          async (pattern) =>
+            (await chrome.scripting.getRegisteredContentScripts()).some((s) => s.id === pattern),
+          retained,
+        ),
+      );
+    }
     const registration = await page.evaluate(async (pattern) => {
       const { id, matches, js } = (await chrome.scripting.getRegisteredContentScripts()).find(
         (s) => s.id === pattern,
@@ -273,6 +286,22 @@ async function runCaptureHistory({
     receipt.retainedLocalEntries = 1;
     receipt.queueRows = 0;
     receipt.deliveryReceipts = 0;
+    if (packageProof) {
+      receipt.phase = 'revoked-recovery';
+      receipt.revokedRecovery = await runRevokedRecovery({
+        app,
+        page,
+        source: pattern,
+        url: source,
+        open,
+        stop,
+        snapshot,
+        verify,
+        until,
+        packageProof,
+      });
+      receipt.phase = 'revocation';
+    }
     receipt.status = 'PASS';
   } finally {
     if (receipt.status === 'FAIL' && page && !page.isClosed())
