@@ -17,6 +17,8 @@ const stages = new Set([
   'picker-directory',
   'picker-discovery',
   'picker-action',
+  'picker-confirm',
+  'picker-dismissal',
   'prompt-discovery',
   'prompt-action',
 ]);
@@ -62,6 +64,7 @@ function assertNativeInstallReceipt(value) {
     engine: 'windows-powershell-sta',
     exactProfileOwner: true,
     directorySelected: true,
+    pickerDismissed: true,
   });
   return value;
 }
@@ -104,7 +107,21 @@ function consentDiagnostic(stderr) {
     ) {
       return { stage: row.stage };
     }
-    return { stage: row.stage, foregroundOwner, ambiguous, title, scope, allow, deny };
+    const result = { stage: row.stage, foregroundOwner, ambiguous, title, scope, allow, deny };
+    if (row.stage.startsWith('picker-')) {
+      for (const key of [
+        'raw',
+        'editRoles',
+        'buttonRoles',
+        'filenameHosts',
+        'idOkChildren',
+        'enabledConfirms',
+      ]) {
+        if (Number.isInteger(details[key]) && details[key] >= 0 && details[key] <= 800)
+          result[key] = details[key];
+      }
+    }
+    return result;
   }
   return null;
 }

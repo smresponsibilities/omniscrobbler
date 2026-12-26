@@ -68,12 +68,14 @@ test('installation requires the actual native picker and the attested owning pro
     engine: 'windows-powershell-sta',
     exactProfileOwner: true,
     directorySelected: true,
+    pickerDismissed: true,
   };
   assert.equal(consent.assertNativeInstallReceipt(good), good);
   for (const change of [
     { route: 'cdp-load-extension' },
     { exactProfileOwner: false },
     { directorySelected: false },
+    { pickerDismissed: false },
   ])
     assert.throws(() => consent.assertNativeInstallReceipt({ ...good, ...change }));
 });
@@ -130,4 +132,47 @@ test('failure evidence exposes only known stages and strictly bounded counters',
     null,
   );
   assert.equal(consent.consentDiagnostic('raw text: these are user details'), null);
+});
+
+test('picker diagnostics distinguish raw tree, Shell host, disabled confirmation and dismissal', () => {
+  const counts = { foregroundOwner: true, ambiguous: false, title: 1, scope: 1, allow: 1, deny: 0 };
+  const details = {
+    ...counts,
+    raw: 69,
+    editRoles: 2,
+    buttonRoles: 3,
+    filenameHosts: 1,
+    idOkChildren: 1,
+    enabledConfirms: 0,
+    privateText: 'do not print',
+    path: 'do not print',
+  };
+  assert.deepEqual(
+    consent.consentDiagnostic(
+      JSON.stringify({
+        kind: 'windows-native-consent-error',
+        stage: 'picker-dismissal',
+        details: { ...details, raw: 9999 },
+      }),
+    ),
+    {
+      stage: 'picker-dismissal',
+      ...counts,
+      editRoles: 2,
+      buttonRoles: 3,
+      filenameHosts: 1,
+      idOkChildren: 1,
+      enabledConfirms: 0,
+    },
+  );
+  assert.deepEqual(
+    consent.consentDiagnostic(
+      JSON.stringify({
+        kind: 'windows-native-consent-error',
+        stage: 'prompt-discovery',
+        details,
+      }),
+    ),
+    { stage: 'prompt-discovery', ...counts },
+  );
 });
