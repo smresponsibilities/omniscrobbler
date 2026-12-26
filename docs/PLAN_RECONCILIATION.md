@@ -31,7 +31,8 @@ These are evidence statuses, not feature claims. Receipt anchors:
 **E** = [`7cd90cd` Windows and Ubuntu Chromium passed; stock Firefox 140 failed](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51972099206).
 **F** = [`31d2674` Windows, Ubuntu Chromium and Firefox 161 background recovery passed; stock Firefox 140 first playback still failed](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51974171633).
 **G** = [`7bc0e63` exact packaged Firefox process recovery passed; stock 140 and two UI checks failed](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51977043031).
-A–G identify their own checked-out commits; C is not an exact production payload receipt.
+**H** = [`ca6ef61` exact-base Firefox 161 controls, background and process recovery passed; stock 140 playback still failed](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51983076515).
+A–H identify their own checked-out commits; C is not an exact production payload receipt.
 The verified Chromium and Firefox member digests were respectively `481a2e5e…` and `7ce3d5c9…`;
 matching payload does not make an interrupted run green. Any new commit needs its own receipts.
 
@@ -45,7 +46,7 @@ matching payload does not make an interrupted run green. Any new commit needs it
 | History search, filters, pagination, edit, delete, explicit local-only entry/review | PASS A: production UI controls and durable reloads | PASS A: selected installed History, local entry and occurrence/retry review | Every History action on every browser is not inferred from selected cases |
 | Local backups, export, verify, import, restore and rollback | PASS A: corrupt restore preserves the installed ledger; PASS C download/import/large-export paths | PASS A: installed multipart download and before-/during-write rollback controls; PASS C fixture journeys | Real user data or cross-version backup interchange NOT RUN |
 | Local retention, cleanup, exclusions, notification settings and credentials | PASS A: production controls, no secrets in fixture export, invalid writes recover | PASS A: installed retention and blocklist/registration tests in their fixture scopes | Real secret/account migration and quota exhaustion NOT RUN |
-| Audio, books, podcasts and feed import/export | PASS E incl. podcast and OPML flows; D previously closed during `podcast-feed-tracking` | NOT RUN full podcast/OPML/audio suite on installed Firefox | Real RSS hosts and authenticated audiobook providers NOT RUN |
+| Audio, books, podcasts and feed import/export | PASS E incl. podcast and OPML flows; D previously closed during `podcast-feed-tracking` | Current local exact-ZIP podcast/OPML loopback journey: native consent, preview/one import, GUID-preserving refresh and durable progress. Fully installed audio playback matrix still NOT RUN | Real RSS hosts and authenticated audiobook providers NOT RUN |
 | Library, Learning, Journal, Stats and generic import previews | PASS A: exact installed UI controls and fixture imports | PASS A: installed screen/render audit; complete parity for stateful Chromium-only controls NOT RUN | Live learning/reporting and real libraries NOT RUN |
 | Native media observation file import | PASS A: generated Linux MPRIS and Windows GSMTC observation import/dedup | NOT RUN installed Firefox native observation lane | macOS live player session NOT RUN |
 | Configured provider validation, send, denial, retry, cancellation and reconciliation | PASS A for disconnected/local validation; PASS C for loopback transport scenarios, not production network writes | PASS C: loopback transport; A: selected local recovery/review | Live credentials, OAuth and provider send/receipt matrix NOT RUN |
@@ -88,8 +89,16 @@ rechecks the enumerated exact URL and current grant/intent; admission still happ
 content and background guards. The installed first-use playback test plays the silent
 fixture before Allow (zero durable activity), verifies capture on the same document after
 Allow, then navigates to a new page that still requires native registered-script startup.
-The new sequence does not certify the previous stock Firefox 140 failure until its exact
-fixture passes.
+The Firefox navigation fixture also revokes the real host through Settings, plays a new
+eligible page, and requires unchanged History and no new checkpoint or delivery. Stock
+Firefox 140 is not certified until that exact fixture passes all three consent boundaries.
+
+The installed podcast fixture exposed a Firefox permission bug on a non-default feed port:
+native Allow acknowledged the port-bearing pattern, but fetch was still blocked. Request the
+browser's exact scheme and host pattern on Firefox (without the port). Chromium retains
+its narrower port constraint and both browsers use the full original feed URL for the fetch. The permission neither adds a tracked site nor
+creates a content registration. The loopback OPML receipt additionally proves preview does
+not fetch, import only touches the confirmed new endpoint, and refresh preserves progress.
 
 A title or site exclusion saved while a sample waits must win over that sample. The worker
 rereads current exclusion and not-media policy before attribution and at the guarded local

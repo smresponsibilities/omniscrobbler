@@ -1,4 +1,5 @@
 import { fetchAndConsumeWithTimeout } from './net';
+import { originPattern } from './site-pattern';
 import { get, update } from './storage';
 
 export const PODCAST_FEEDS_KEY = 'podcast-feeds:v1';
@@ -65,6 +66,11 @@ export function podcastFeedUrl(raw: string): URL {
   )
     throw new Error('Enter a valid podcast feed URL.');
   return url;
+}
+
+/** Firefox can acknowledge a port-bearing permission without granting fetch access. */
+export function podcastFeedPermissionPattern(raw: string): string {
+  return originPattern(podcastFeedUrl(raw).href);
 }
 
 function elementName(element: Element): string {

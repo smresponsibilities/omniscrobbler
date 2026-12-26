@@ -247,6 +247,29 @@ jobs:
             E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
             E2_FIREFOX_RELEASE_REPORT="$evidence/history-process-recovery.json" \
             "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-history-crash.py
+      - name: Firefox exact packaged podcast consent and OPML
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-podcast.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/podcast-opml.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-podcast-opml.py
       - name: Exact Firefox ZIP on stock Firefox 140.0 ESR
         if: ${{ !cancelled() }}
         timeout-minutes: 4
@@ -295,7 +318,8 @@ jobs:
           jq -e --arg sha "$sha" --arg archive "$archive_sha" --arg url "$archive_url" \
             'if .sha == $sha and .status == "PASS" and .browserVersion == "140.0" and
                 .documentIdentity == "legacy-attested" and .noCaptureBeforeConsent == true and
-                .sameDocumentAfterConsent == true and .queueRows == 0 and .deliveryReceipts == 0
+                .sameDocumentAfterConsent == true and .nativeHostRevoked == true and
+                .noCaptureAfterRevocation == true and .queueRows == 0 and .deliveryReceipts == 0
              then . + {browserArchiveSha512: $archive, browserArchive: $url, network: "loopback-only"}
              else error("Missing stock Firefox legacy-identity evidence") end' \
             "$evidence/stock-140-bfcache.json" > "$work/receipt.json"

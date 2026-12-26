@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -284,8 +285,9 @@ with webdriver.Firefox(
                 def do_GET(self):
                     if self.path=='/fixture.webm':
                         html,kind=clip,'video/webm'
-                    elif self.path in ('/a','/b'):
-                        title='Cache fixture alpha' if self.path=='/a' else 'Cache fixture beta'
+                    elif self.path in ('/a','/b','/after-revoke'):
+                        title={'/a':'Cache fixture alpha','/b':'Cache fixture beta',
+                               '/after-revoke':'Must not capture after revoke'}[self.path]
                         html=f"""<!doctype html><title>{title}</title><meta property="og:title" content="{title}">
                            <video width="480" height="270" muted controls src="/fixture.webm"></video>
                            <button id="play" onclick="document.querySelector('video').play()">Play</button>
@@ -544,6 +546,49 @@ with webdriver.Firefox(
                                                      different_from=after['observation']['documentId'])
                     assert [row['id'] for row in forwarded_epoch['events']]==[original_a]
                     assert forwarded_epoch['q']==forwarded_epoch['r']==0
+                    # Revoke the real host through installed Settings while B still plays.
+                    # Prior History must not change; a new playable page must not record.
+                    navigate("/options.html#sites")
+                    manage=wait.until(lambda d: d.find_element(By.XPATH,
+                        "//button[normalize-space()='Manage tracked sites (1)']"))
+                    manage.send_keys(Keys.ENTER)
+                    revoke=wait.until(lambda d: d.find_element(By.XPATH,
+                        "//li[span[@title='http://127.0.0.1/*']]/button[normalize-space()='Revoke']"))
+                    revoke.send_keys(Keys.ENTER)
+                    wait.until(lambda d: d.execute_async_script("""
+                        const pattern='http://127.0.0.1/*',done=arguments[arguments.length-1];
+                        Promise.all([browser.permissions.contains({origins:[pattern]}),
+                          browser.scripting.getRegisteredContentScripts(),
+                          browser.storage.local.get('trackedSiteIntent')]).then(([grant,scripts,items])=>
+                            done(!grant&&!scripts.some(x=>x.id===pattern)&&
+                              !(items.trackedSiteIntent??[]).includes(pattern)),()=>done(false));
+                    """),"Revoke did not remove exact host grant, tracking intent and registration")
+                    driver.switch_to.window(target)
+                    revoked=snapshot()
+                    assert revoked and revoked['events']==forwarded_epoch['events']
+                    driver.get(origin+'/after-revoke')
+                    play()
+                    started=driver.execute_script("return document.querySelector('video').currentTime")
+                    wait.until(lambda d: d.execute_script("""
+                        const video=document.querySelector('video');
+                        return !video.paused&&video.currentTime>arguments[0]+1.2;
+                    """,started),"The unauthorized video must actually play")
+                    driver.find_element(By.ID,"pause").send_keys(Keys.ENTER)
+                    wait.until(lambda d: d.execute_script("return document.querySelector('video').paused"))
+                    # A real pause gives the content script a checkpoint trigger; poll
+                    # the guarded writer rather than taking one immediate snapshot.
+                    deadline=time.monotonic()+1.5
+                    while True:
+                        denied=snapshot()
+                        assert denied and denied['events']==revoked['events'], (
+                            "Revoked playback changed local History")
+                        # Some historical checkpoints may be cleared during revocation;
+                        # none can be written or updated by playback after the grant goes.
+                        assert all(row in revoked['sessions'] for row in denied['sessions'])
+                        assert denied['q']==denied['r']==0
+                        if time.monotonic()>=deadline:
+                            break
+                        time.sleep(0.1)
                     if archive:
                         driver.switch_to.window(opt)
                         verify_served_package(driver, package_stamp["files"])
@@ -554,17 +599,19 @@ with webdriver.Firefox(
                             **package_proof, "browserVersion": driver.capabilities["browserVersion"],
                             "documentIdentity": "legacy-attested" if expect_legacy else "native",
                             "nativeAllow":True, "noCaptureBeforeConsent":True,
-                                  "sameDocumentAfterConsent":True, "actualBackRestored": True,
+                            "sameDocumentAfterConsent": True, "actualBackRestored": True,
                             "actualForwardRestored": True, "originalOccurrenceRetained": True,
                             "deletedOccurrenceStayedDeleted": True,
-                            "queueRows": forwarded_epoch["q"], "deliveryReceipts": forwarded_epoch["r"],
+                            "nativeHostRevoked": True, "noCaptureAfterRevocation": True,
+                            "queueRows": denied["q"], "deliveryReceipts": denied["r"],
                         }
                         with Path(os.environ["E2_FIREFOX_RELEASE_REPORT"]).open("x") as report:
                             json.dump(receipt, report, indent=2)
                             report.write("\n")
                     print(f"PASS installed Firefox {driver.capabilities['browserVersion']} video-bfcache: "
                           "native Allow; actual Back resumed the original History checkpoint, and "
-                          "Forward did not revive the row deleted from History; no duplicate, jobs or receipts")
+                          "Forward kept the deletion, and Revoke stopped new capture without changing History; "
+                          "zero jobs or receipts")
                     raise SystemExit(0)
                 except (TimeoutException, AssertionError) as failure:
                     if archive:
