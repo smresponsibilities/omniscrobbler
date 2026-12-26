@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  classifyReceipt,
+  firefoxControlJourneys,
+  firefoxJourneyReferences,
+} from './ui-control-firefox.mjs';
+
+test('a Firefox result must prove the requested journey, not another passing fixture', () => {
+  const fixture = firefoxControlJourneys.find(({ name }) => name === 'history-retention');
+  const match = 'PASS installed Firefox 162.0.2 history-retention: exact cutoff preserved receipts';
+  const result = { status: 0, signal: null, stdout: match };
+  assert.deepEqual(classifyReceipt(result, fixture), {
+    browserVersion: '162.0.2',
+    detail: 'history-retention: exact cutoff preserved receipts',
+  });
+  for (const unexpected of [
+    { ...result, status: 1 },
+    { ...result, signal: 'SIGKILL' },
+    { ...result, error: new Error('timeout') },
+    { ...result, stdout: '' },
+    { ...result, stdout: 'PASS installed Firefox 162.0.2 release review: wrong route' },
+    { ...result, stdout: match + '\n' + match },
+    { ...result, stdout: 'RED lost rows\n' + match },
+    { ...result, stdout: 'SKIP missing browser\n' + match },
+  ]) {
+    assert.equal(classifyReceipt(unexpected, fixture), null);
+  }
+  const backup = firefoxControlJourneys.find(({ name }) => name === 'multipart-backup-download');
+  assert(
+    classifyReceipt(
+      { ...result, stdout: 'PASS Firefox 162.0.2: two native multipart downloads' },
+      backup,
+    ),
+  );
+  assert.equal(classifyReceipt(result, backup), null);
+});
+
+test('the installed Firefox map is unique, component-bound, and never substitutes unrelated UI coverage', () => {
+  assert.equal(
+    new Set(firefoxControlJourneys.map(({ name }) => name)).size,
+    firefoxControlJourneys.length,
+  );
+  assert.equal(new Set(firefoxControlJourneys.flatMap(({ components }) => components)).size, 10);
+  assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/ManualHistoryForm.svelte'), [
+    'firefox:manual-history',
+  ]);
+  assert.deepEqual(firefoxJourneyReferences('src/entrypoints/popup/PopupView.svelte'), []);
+});

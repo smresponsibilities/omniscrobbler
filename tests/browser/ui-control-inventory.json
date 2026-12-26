@@ -33,8 +33,12 @@
       "status": "partial"
     },
     "src/entrypoints/options/Backup.svelte": {
-      "source": "1287b2453f3a4c3be0eadb3fa4a0245df72f03e7",
-      "journeys": ["corrupt-backup-preserves-history"],
+      "source": "c1c92c281a3c9a1889761a2d03c14bf26ac407a5",
+      "journeys": [
+        "corrupt-backup-preserves-history",
+        "firefox:multipart-backup-download",
+        "firefox:multipart-backup-rollback"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/ChapterWatches.svelte": {
@@ -43,8 +47,8 @@
       "status": "partial"
     },
     "src/entrypoints/options/CustomVideoWizard.svelte": {
-      "source": "af6a712d9bfcd0b329bd25d4b921055ae02aeb99",
-      "journeys": ["custom-wizard-preview-guard"],
+      "source": "7f5380309de856cf3cc4096c71017b5d9f91535c",
+      "journeys": ["custom-wizard-preview-guard", "firefox:article-fence"],
       "status": "partial"
     },
     "src/entrypoints/options/DigestPreferences.svelte": {
@@ -55,6 +59,11 @@
     "src/entrypoints/options/EncryptedHistory.svelte": {
       "source": "37ec47dba5afe0ad62e82f71a80bd589eafd64ee",
       "journeys": ["encrypted-credential-boundary"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/EpisodeReviewPreview.svelte": {
+      "source": "bd9abf1df252954459505486b69c5e5449c49f99",
+      "journeys": ["firefox:episode-delivery-preview"],
       "status": "partial"
     },
     "src/entrypoints/options/EpisodeRules.svelte": {
@@ -78,12 +87,18 @@
       "status": "partial"
     },
     "src/entrypoints/options/History.svelte": {
-      "source": "b15e10943d1705e29ac2934c5961f332d2d9ac0e",
+      "source": "b0bab84bdd870ae9a6c6c7857d5a921958b10b3c",
       "journeys": [
         "history-pagination-filters",
         "history-edit-persist-cancel",
-        "history-clear-confirmation"
+        "history-clear-confirmation",
+        "firefox:history-query"
       ],
+      "status": "partial"
+    },
+    "src/entrypoints/options/HistoryRetryReview.svelte": {
+      "source": "b593ba19927b73cd1cbd9fe3d9b28aa8a9cb0f7f",
+      "journeys": ["firefox:history-destination-retry"],
       "status": "partial"
     },
     "src/entrypoints/options/ImportRetention.svelte": {
@@ -144,9 +159,19 @@
       "journeys": ["music-unauthorized-actions"],
       "status": "partial"
     },
+    "src/entrypoints/options/LocalHistoryRetention.svelte": {
+      "source": "62de86d7639cc0e2668db9424a25d4354b6bbebd",
+      "journeys": ["firefox:history-retention"],
+      "status": "partial"
+    },
     "src/entrypoints/options/LongformActivity.svelte": {
       "source": "672935e37d6e7e62682417194e7d196b0ca1550d",
       "journeys": ["observation-empty-keyboard", "podcast-feed-tracking"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/ManualHistoryForm.svelte": {
+      "source": "93ba5a0e80b2de06240beb7d6e81bde937a5d4cd",
+      "journeys": ["firefox:manual-history"],
       "status": "partial"
     },
     "src/entrypoints/options/MusicAutoSession.svelte": {
@@ -200,8 +225,12 @@
       "status": "partial"
     },
     "src/entrypoints/options/Preferences.svelte": {
-      "source": "413fe4524d2b18a2aa2f7fc29ae837e83a4e2661",
-      "journeys": ["preferences-save-reload", "preferences-disclosure-keyboard"],
+      "source": "5ba01de3b2f940f3a8a31778e6f7bb4812acb786",
+      "journeys": [
+        "preferences-save-reload",
+        "preferences-disclosure-keyboard",
+        "firefox:history-retention"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/PrimeVideoImport.svelte": {
@@ -235,12 +264,14 @@
       "status": "partial"
     },
     "src/entrypoints/options/Sites.svelte": {
-      "source": "527a0c33cb90828dc0c63e1a602faa45fe2fd717",
+      "source": "de945c988a0a7c111dc0aa82da686d24c4d1e597",
       "journeys": [
         "sites-search",
         "invalid-site-and-empty-search",
         "forced-colors-native-site-checkbox",
-        "rtl-narrow-sites-navigation"
+        "rtl-narrow-sites-navigation",
+        "firefox:site-recovery-forget",
+        "firefox:video-registration-drift"
       ],
       "status": "partial"
     },
@@ -284,11 +315,14 @@
       "status": "partial"
     },
     "src/entrypoints/popup/Confirm.svelte": {
-      "source": "ad54bc5d94032c7ac5d9026e795443a8c4a58d7e",
+      "source": "00a8c85f4f91375e8d4af514ddb71f0ed835fa8a",
       "journeys": [
         "popup-diagnostic-navigation",
         "popup-manga-release-review",
-        "popup-episode-conflict-review"
+        "popup-episode-conflict-review",
+        "firefox:episode-conflict",
+        "firefox:episode-delivery-preview",
+        "firefox:manga-release-review"
       ],
       "status": "partial"
     },

@@ -17,7 +17,7 @@ certify its successor.
 | Order | Verified locally in the PR #80 line | Evidence still required |
 | --- | --- | --- |
 | R0.1 Capture and durable recovery | Disposable installed Firefox with generated media: site grants/revocation, registration repair, focus, blockers, recording, History and local storage; atomic restore with rollback. | Installed Firefox Back/Forward below covers resume on one exact package. Native restart, quota and process-loss cases and Chromium navigation remain outside that receipt. |
-| R0.2 Installed package and first-run consent | Byte-rebuilt Chrome/Firefox archives, AMO reviewer-source rebuild, local profile and native Firefox host prompt journeys. | Installed exact Chromium on a supported host; Firefox and Chromium consent cases not exercised in those receipts. Keep installation, permission decisions and network behavior separate. |
+| R0.2 Installed package and first-run consent | Byte-rebuilt archives, AMO reviewer-source rebuild, native Firefox host prompts, and exact Chromium ZIP installation plus synthetic MangaDex capture on Ubuntu. | The separate Chromium popup UI suite had two harness failures; rerun the corrected suite on an authorized runner. Stock Firefox 140 and native Chromium consent still need separate evidence. |
 | R0.3 Representative sites and account delivery | Synthetic fixture capture and synthetic delivery failure/retry/receipt controls. | Dated read-only representative live playback/reading with source permission; independently approved disposable-provider completion, denial, retry and uncertain-result receipts. No live send proceeds on fixture approval. |
 | R0.4 Store readiness | Reproducible archives, SBOM, bundle audit and reviewer-source input. | Owner-reviewed listings, signed/store identity and external store policy/preflight on the exact artifacts. These receipts do not authorize a release. |
 
@@ -27,6 +27,18 @@ and the scope of a user's grant separate. A cached document can be reactivated w
 [original browser document ID](https://developer.chrome.com/blog/extension-instantnav);
 that ID is not a navigation epoch. The exact Firefox fixture observes actual cached Back
 navigation, distinct original document IDs, and no provider traffic.
+
+The [approved Ubuntu run](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51930921060)
+matched all 16 runtime-served Chromium assets to the ZIP and recorded a single local
+synthetic reader occurrence with no queued delivery. Its UI result remains red: substring
+matching confused two release-review controls, and the session test lacked explicit site
+intent. A harness repair does not retroactively pass that suite.
+
+The control inventory keeps source digests and existing Chromium assertions. Ten reviewed
+components also require named installed Firefox journeys for backup, History, consent
+and registration, and release review. The normal Firefox UI job runs those controls
+against the attested build and saves its fixture receipt; local exact-ZIP evidence is
+not hosted, live-site or provider certification.
 
 ## R0: release blockers and correctness
 

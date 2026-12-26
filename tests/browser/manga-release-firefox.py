@@ -2455,6 +2455,9 @@ with webdriver.Firefox(
             state("unit-clear")
         raise SystemExit(0)
 
+    journey = os.environ.get("E2_JOURNEY")
+    if journey not in (None, "manga-release-review"):
+        raise ValueError(f"Unknown Firefox review journey: {journey}")
     navigate("/options.html#history")
     wait.until(lambda d: state("ready"))
     original = state("seed")["rows"][0]

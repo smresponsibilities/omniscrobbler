@@ -147,7 +147,7 @@ jobs:
          github.event.label.name == 'ci:full' || github.event.label.name == 'ci:ui'))
     name: Production Firefox UI / Ubuntu
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -172,6 +172,21 @@ jobs:
           export E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json"
           export E2_AXE="$RUNNER_TEMP/omni-axe/node_modules/axe-core/axe.min.js"
           "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/ui-firefox.py
+      - name: Exercise reviewed controls in installed Firefox
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          export E2_PYTHON="$RUNNER_TEMP/omni-ui-python/bin/python"
+          export E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json"
+          export E2_FIREFOX_CONTROLS_REPORT="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui/controls.json"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          test -x "$GECKODRIVER"
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          grep -F 'libvpx-vp9' <<< "$(ffmpeg -hide_banner -encoders)"
+          node scripts/ui-control-firefox.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:
