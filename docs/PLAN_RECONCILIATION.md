@@ -48,7 +48,7 @@ matching payload does not make an interrupted run green. Any new commit needs it
 | Representative public playback | PASS B: unmodified public MDN page through durable local History and revocation; NOT RUN W3C playback (403/redirect before media) | NOT RUN public playback in this workflow | MDN does not certify a commercial connector, delivery or completion |
 | History search, filters, pagination, edit, delete, explicit local-only entry/review | PASS A: production UI controls and durable reloads | PASS A: selected installed History, local entry and occurrence/retry review | Every History action on every browser is not inferred from selected cases |
 | Local backups, export, verify, import, restore and rollback | PASS A: corrupt restore preserves the installed ledger; PASS C download/import/large-export paths | PASS A: installed multipart download and before-/during-write rollback controls; PASS C fixture journeys; exact Firefox ZIP synthetic single-file v1/v2 review, cancellation and stale atomic merge. PASS local Firefox 162.0.2: actual native v2 downloads restored both ways between distinct exact packages (same manifest version); preview/cancel, checksum rejection, no duplicate rows or sends | Real user data or distinct store-version backup interchange NOT RUN |
-| Local retention, cleanup, exclusions, notification settings and credentials | PASS A: production controls, no secrets in fixture export, invalid writes recover | PASS A: installed retention and blocklist/registration tests in their fixture scopes | Real secret/account migration and quota exhaustion NOT RUN |
+| Local retention, cleanup, exclusions, notification settings and credentials | PASS A: production controls, no secrets in fixture export, invalid writes recover | PASS A: installed retention and blocklist/registration tests in their fixture scopes | Real secret/account migration and quota recovery outside local backup restore NOT RUN |
 | Audio, books, podcasts and feed import/export | PASS E incl. podcast and OPML flows; D previously closed during `podcast-feed-tracking` | Current local exact-ZIP podcast/OPML loopback journey: native consent, preview/one import, GUID-preserving refresh and durable progress. Fully installed audio playback matrix still NOT RUN | Real RSS hosts and authenticated audiobook providers NOT RUN |
 | Library, Learning, Journal, Stats and generic import previews | PASS A: exact installed UI controls and fixture imports | PASS A: installed screen/render audit; exact Firefox ZIP checks cross-tab book and audiobook resume changes and Undo. Complete stateful Chromium parity NOT RUN | Live learning/reporting and real libraries NOT RUN |
 | Native media observation file import | PASS A: generated Linux MPRIS and Windows GSMTC observation import/dedup | Current local exact Firefox ZIP: synthetic mixed-source JSONL, invalid/duplicate checks, cross-tab Clear/import review and no delivery | Actual Firefox native recorder capture and macOS live player session NOT RUN |
@@ -312,6 +312,16 @@ with delivery evidence or intent are untouched. No provider calls, import/Journa
 remote deletion are performed. The installed Firefox `E2_JOURNEY=history-retention` checks the
 real preferences UI, a stale preview across two extension documents, and precise deletion against
 a synthetic disposable profile; it is not a quota-pressure or live/provider test.
+
+Single-file backup restore treats a quota failure as an atomic abort: no new rows, no sends,
+and the original backup is still needed. Firefox can leave an otherwise readable ledger
+connection unable to write after reclaiming space. After the browser completes a quota abort,
+discard only that cached connection; never retry the refused import. The next explicitly
+reviewed restore opens a fresh connection. The local exact Firefox ZIP fixture reduces only
+the disposable profile's native quota, keeps an existing manual row, exhausts capacity with
+its own separate test database, and checks that reclaiming that test space permits 1,800
+reviewed rows in the same Options document. A reload checks their persistence. This is not a
+real-user-data, browser-wide eviction, Chromium, or provider-delivery test.
 
 History's **Delete all…** confirms a fixed count of all entries, even when a filter is active.
 Opening the review writes nothing. Clearing rechecks that review and the absence of in-progress

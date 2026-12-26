@@ -629,6 +629,7 @@ describe('CS-098 portable import and quota boundaries', () => {
       expect.objectContaining({ id: 'a', status: 'sent', delivered: { trakt: 'ok' } }),
     ]);
     const before = await ledger.historyPage();
+    const connectionAtFailure = await db.open();
     const notified = publish.mock.calls.length;
     const add = IDBObjectStore.prototype.add;
     vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
@@ -644,6 +645,7 @@ describe('CS-098 portable import and quota boundaries', () => {
     await expect(ledger.importHistory([row('first'), row('quota')])).rejects.toMatchObject({
       name: 'QuotaExceededError',
     });
+    expect(await db.open()).not.toBe(connectionAtFailure);
     expect(await ledger.historyPage()).toEqual(before);
     expect(publish).toHaveBeenCalledTimes(notified);
     vi.restoreAllMocks();
