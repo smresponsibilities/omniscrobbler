@@ -10,14 +10,19 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.support.ui import Select, WebDriverWait
+from firefox_bidi import MainRealm
 
 ADDON = "omniscrobbler@shivammahajan.com"
 UUID = "7ecfca80-529c-41f9-a21e-305a1718f052"
 ORIGIN = "http://127.0.0.1:18765"
 PATTERN = "http://127.0.0.1/*"
+journey = os.environ.get("E2_FIREFOX_JOURNEY", "all")
+if journey not in ("all", "foreground-capture"):
+    raise SystemExit(f"Unknown Firefox journey: {journey}")
 download_dir = tempfile.TemporaryDirectory(prefix='cs101-firefox-')
 options = Options()
 options.add_argument("-headless")
+options.set_capability("webSocketUrl", True)
 options.set_preference("extensions.webextensions.uuids", json.dumps({ADDON: UUID}))
 options.set_preference("network.proxy.type", 1)
 options.set_preference("network.proxy.http", "127.0.0.1")
@@ -49,8 +54,7 @@ def script(source, *args):
         raise AssertionError(result["error"])
     return result.get("value")
 
-def snapshot():
-    return script("""
+SNAPSHOT = """
       const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('omniscrobbler-ledger');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
       try{return await new Promise((resolve,reject)=>{
         const tx=db.transaction(['events','sessions','meta','queue']);
@@ -58,7 +62,16 @@ def snapshot():
         tx.oncomplete=()=>resolve(Object.fromEntries(Object.entries(reads).map(([name,req])=>[name,req.result])));
         tx.onabort=()=>reject(tx.error);
       });}finally{db.close();}
-    """)
+"""
+
+
+def snapshot(realm=None):
+    if realm is None:
+        return script(SNAPSHOT)
+    # Inspect the owning extension tab without selecting it and invalidating the
+    # real browser attention used to admit the muted media fixture.
+    return json.loads(realm.evaluate("(async()=>{" + SNAPSHOT + "})().then(value=>JSON.stringify(value))"))
+
 
 def encrypted_sync_journey():
     seed = Path("tests/browser/cs107-state.js").read_text().strip().removesuffix(";")
@@ -237,16 +250,31 @@ try:
     driver.find_element(By.XPATH, "//button[normalize-space()='Add site']").click()
     wait.until(lambda d: script("return (await browser.scripting.getRegisteredContentScripts()).some(row=>row.id==='http://127.0.0.1/*');"))
     history = driver.current_window_handle
+    history_realm = MainRealm(driver, route="/options.html#sites")
     driver.switch_to.new_window("tab")
     media = driver.current_window_handle
     driver.get(ORIGIN + "/deliver")
     driver.find_element(By.ID, "play").click()
-    driver.switch_to.window(history)
-    wait.until(lambda d: any(row["state"]["rawTitle"] == "Fixture Delivery Film" and row.get("startedOnly") is True for row in snapshot()["events"]))
-    started = next(row for row in snapshot()["events"] if row["state"]["rawTitle"] == "Fixture Delivery Film")
-    assert not any(job["eventId"] == started["id"] for job in snapshot()["queue"])
-    driver.switch_to.window(media)
-    wait.until(lambda d: d.execute_script("return document.querySelector('video').currentTime >= 14"))
+    try:
+        assert driver.execute_script("return document.visibilityState") == "visible"
+        def started_fixture(_):
+            state = snapshot(history_realm)
+            row = next((row for row in state["events"]
+                        if row["state"]["rawTitle"] == "Fixture Delivery Film"
+                        and row.get("startedOnly") is True), None)
+            if row is not None:
+                assert not any(job["eventId"] == row["id"] for job in state["queue"])
+            return row
+        started = wait.until(started_fixture)
+        wait.until(lambda d: d.execute_script("return document.querySelector('video').currentTime >= 14"))
+        durability = wait.until(lambda _: next(
+            (row for row in snapshot(history_realm)["events"]
+             if row["id"] == started["id"] and row.get("startedOnly") is False), False))
+        assert durability["status"] == "pending"
+        assert driver.current_window_handle == media
+        assert driver.execute_script("return document.visibilityState") == "visible"
+    finally:
+        history_realm.close()
     driver.switch_to.window(history)
     driver.get(base + "/options.html#history")
     wait.until(lambda d: "Fixture Delivery Film" in d.find_element(By.TAG_NAME, "body").text)
@@ -260,6 +288,15 @@ try:
     wait.until(lambda d: "Fixture Delivery Film" in d.find_element(By.TAG_NAME, "body").text)
     assert len([row for row in snapshot()["events"] if row["id"] == rows[0]["id"]]) == 1
     print("PASS FIREFOX actual local media capture, durable checkpoint, History render/reload", flush=True)
+    if journey == "foreground-capture":
+        with urlopen(ORIGIN + "/evidence", timeout=5) as response:
+            assert json.load(response) == [], "production capture must stay offline without a connected destination"
+        assert not snapshot()["queue"]
+        print(json.dumps({
+            "browser": driver.capabilities["browserVersion"], "scope": "disposable-loopback",
+            "foregroundCapture": "PASS", "rows": 1, "queued": 0, "fixtureRequests": 0,
+        }), flush=True)
+        raise SystemExit(0)
     driver.get(base + "/options.html#library")
     wait.until(lambda d: d.find_element(By.XPATH, "//button[contains(., 'Fixture Delivery Film')]")).click()
     driver.find_element(By.XPATH, "//label[normalize-space()='Favourite']/input").click()
@@ -373,13 +410,21 @@ try:
     graph_seed = Path("tests/browser/cs105-graph.js").read_text().strip().removesuffix(";")
     script("return await (" + graph_seed + ")(arguments[0]);", ORIGIN)
     for route, title, status in [("cs105Pin", "Zircon Mountain", "pending"), ("cs105Ambiguous", "Quasar Voyage", "needs-confirmation")]:
+        resolution_realm = MainRealm(driver, route="/options.html#accounts")
         driver.switch_to.window(media)
         driver.get(ORIGIN + "/" + route)
         driver.find_element(By.ID, "play").click()
         wait.until(lambda d: d.execute_script("return document.querySelector('video').currentTime >= 14"))
+        # The 5s processing cadence is independent of the video's currentTime.
+        # Wait on actual committed resolution while the muted source stays visible.
+        try:
+            event = wait.until(lambda _: next(
+                (row for row in snapshot(resolution_realm)["events"]
+                 if row["state"]["rawTitle"] == title and row["status"] == status
+                 and not row.get("startedOnly") and not row.get("resolutionPending")), False))
+        finally:
+            resolution_realm.close()
         driver.switch_to.window(history)
-        wait.until(lambda d: any(row["state"]["rawTitle"] == title and row["status"] == status and not row.get("startedOnly") and not row.get("resolutionPending") for row in snapshot()["events"]))
-        event = next(row for row in snapshot()["events"] if row["state"]["rawTitle"] == title)
         if route == "cs105Pin":
             assert event["resolved"]["ids"]["trakt"] == 7105
         else:

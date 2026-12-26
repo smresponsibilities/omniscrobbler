@@ -136,7 +136,7 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
         Object.defineProperty(chrome.tabs, 'query', { configurable: true, value: replaced });
       }
     }, tab);
-    await popup.goto(app.url + '/popup.html');
+    await popup.goto(context.url + '/popup.html');
     await popup.waitForLoadState('domcontentloaded', { timeout: 15000 });
     return popup;
   }
@@ -1748,17 +1748,12 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
           popup = undefined;
           await site.fill(origin);
           await setup.getByRole('button', { name: 'Add site', exact: true }).click();
-          await setup.waitForFunction(
-            async (p) =>
-              (await chrome.permissions.contains({ origins: [p] })) &&
-              (
-                (await chrome.storage.local.get('trackedSiteIntent')).trackedSiteIntent ?? []
-              ).includes(p) &&
-              (await chrome.scripting.getRegisteredContentScripts()).some(
-                (script) => script.id === p,
-              ),
-            origin,
-          );
+          // This control is published only after inspection sees the native grant,
+          // durable intent, and exact browser registration. In Playwright 1.59,
+          // waitForFunction with an async predicate can return on its first Promise.
+          await setup
+            .getByRole('button', { name: 'Manage tracked sites (1)', exact: true })
+            .waitFor();
           assert.deepEqual(
             await readSite(origin),
             { granted: true, intent: true, registered: true },

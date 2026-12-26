@@ -471,6 +471,17 @@ async function encryptedSyncJourney(fixture) {
   }
 }
 
+// Playwright can click an element in a background page without activating it.
+async function playForeground(page) {
+  await page.bringToFront();
+  await until(
+    'fixture media has foreground visibility',
+    () => page.evaluate(() => document.visibilityState === 'visible' && document.hasFocus()),
+    5000,
+  );
+  await page.getByRole('button', { name: 'Play fixture' }).click();
+}
+
 async function main() {
   const dir = profile || (await fs.mkdtemp(path.join(os.tmpdir(), 'e2-chromium-')));
   const fixture = await startFixture(18765, process.env.E2_MEDIA);
@@ -687,7 +698,7 @@ async function main() {
     );
     // Same tab, new identity, natural real playback, actual resolver and queued ID.
     await media.goto(fixture.origin + '/deliver');
-    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await playForeground(media);
     await toast(media).getByText('Queued to send', { exact: true }).waitFor({ timeout: 40000 });
     const delivery = entry(await snapshot(history), titles.deliver);
     assert(delivery?.status === 'queued' && delivery.resolved?.ids?.trakt === ids[titles.deliver]);
@@ -821,7 +832,7 @@ async function main() {
       .first()
       .waitFor({ timeout });
     await media.goto(fixture.origin + '/deliver');
-    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await playForeground(media);
     await until(
       'reentry playback observed',
       () => media.locator('video').evaluate((v) => v.currentTime >= 14),
@@ -1061,7 +1072,7 @@ async function main() {
     // E2-04: the destination receives a POST, but never returns its acknowledgement
     // before the actual MV3 worker is terminated. No injected ledger rows.
     await media.goto(fixture.origin + '/uncertain');
-    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await playForeground(media);
     await toast(media).getByText('Queued to send', { exact: true }).waitFor({ timeout: 40000 });
     const uncertain = entry(await snapshot(history), titles.uncertain);
     assert(uncertain?.status === 'queued');
@@ -1223,7 +1234,7 @@ async function main() {
     const releaseSearch = fixture.hold('search:' + titles.spaOld);
     let oldOccurrence;
     try {
-      await media.getByRole('button', { name: 'Play fixture' }).click();
+      await playForeground(media);
       await until(
         'old route resolver request held',
         () => fixture.requests.some((req) => req.type === 'search' && req.query === titles.spaOld),
@@ -1397,7 +1408,7 @@ async function main() {
       .replace(/;$/, '');
     await history.evaluate('(' + graphSeed + ')(' + JSON.stringify(fixture.origin) + ')');
     await media.goto(fixture.origin + '/cs105Pin');
-    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await playForeground(media);
     await until(
       'CS-105 offline pin',
       async () => entry(await snapshot(history), titles.cs105Pin)?.resolved?.ids?.trakt === 7105,
@@ -1412,7 +1423,7 @@ async function main() {
       true,
     );
     await media.goto(fixture.origin + '/cs105Ambiguous');
-    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await playForeground(media);
     await until(
       'CS-105 ambiguous confirmation',
       async () =>
