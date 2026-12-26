@@ -928,8 +928,35 @@ export class Ledger {
     });
   }
 
+  /** The file preview counts only the exact IDs it will later try to merge. */
+  reviewImportPresence(ids: readonly string[]): Promise<ReadonlySet<string>> {
+    return this.db.transact(['events', 'meta'], 'readonly', (tx, finish) => {
+      const present = new Set<string>();
+      const events = tx.objectStore('events');
+      let index = 0;
+      const next = () => {
+        const id = ids[index++];
+        if (id === undefined) {
+          finish(present);
+          return;
+        }
+        readRequest(tx, events.getKey(id), (key) => {
+          if (key !== undefined) present.add(id);
+          next();
+        });
+      };
+      readRequest(tx, tx.objectStore('meta').get('migrationVersion'), (marker) => {
+        if (marker?.value !== 1) throw new Error('Ledger migration not committed');
+        next();
+      });
+    });
+  }
+
   /** Import already-sanitized portable rows, never runnable jobs or volatile state. */
-  async importHistory(records: readonly ScrobbleEvent[]): Promise<number> {
+  async importHistory(
+    records: readonly ScrobbleEvent[],
+    reviewedPresence?: ReadonlySet<string>,
+  ): Promise<number> {
     const prepared = prepareMigration({ history: [...records] });
     const result = await this.db.transact<{ added: number; revision: number } | null>(
       MUTATION_STORES,
@@ -961,6 +988,9 @@ export class Ledger {
             return;
           }
           readRequest(tx, events.get(row.id), (existing) => {
+            if (reviewedPresence && Boolean(existing) !== reviewedPresence.has(row.id)) {
+              throw new Error('History changed since the file preview. Nothing was restored.');
+            }
             if (!existing) {
               const {
                 destinationIds: _targets,

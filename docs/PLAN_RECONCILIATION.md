@@ -47,7 +47,7 @@ matching payload does not make an interrupted run green. Any new commit needs it
 | Back/Forward, dedup and stale checkpoint rejection | PASS C: independent fixture journeys only; exact production Chromium native BFCache NOT RUN | PASS local exact ZIP on 162, original checkpoint and no duplicate/deleted-row revival; FAIL J on stock 140: exact registered script parses and fixture plays, but no content startup, heartbeat, or durable start was observed; runtime root not yet proved | Stock 140 needs a passing native legacy-identity receipt; unchanged UI package alone cannot prove it |
 | Representative public playback | PASS B: unmodified public MDN page through durable local History and revocation; NOT RUN W3C playback (403/redirect before media) | NOT RUN public playback in this workflow | MDN does not certify a commercial connector, delivery or completion |
 | History search, filters, pagination, edit, delete, explicit local-only entry/review | PASS A: production UI controls and durable reloads | PASS A: selected installed History, local entry and occurrence/retry review | Every History action on every browser is not inferred from selected cases |
-| Local backups, export, verify, import, restore and rollback | PASS A: corrupt restore preserves the installed ledger; PASS C download/import/large-export paths | PASS A: installed multipart download and before-/during-write rollback controls; PASS C fixture journeys | Real user data or cross-version backup interchange NOT RUN |
+| Local backups, export, verify, import, restore and rollback | PASS A: corrupt restore preserves the installed ledger; PASS C download/import/large-export paths | PASS A: installed multipart download and before-/during-write rollback controls; PASS C fixture journeys; exact Firefox ZIP synthetic single-file v1/v2 review, cancellation and stale atomic merge | Real user data or cross-version backup interchange NOT RUN |
 | Local retention, cleanup, exclusions, notification settings and credentials | PASS A: production controls, no secrets in fixture export, invalid writes recover | PASS A: installed retention and blocklist/registration tests in their fixture scopes | Real secret/account migration and quota exhaustion NOT RUN |
 | Audio, books, podcasts and feed import/export | PASS E incl. podcast and OPML flows; D previously closed during `podcast-feed-tracking` | Current local exact-ZIP podcast/OPML loopback journey: native consent, preview/one import, GUID-preserving refresh and durable progress. Fully installed audio playback matrix still NOT RUN | Real RSS hosts and authenticated audiobook providers NOT RUN |
 | Library, Learning, Journal, Stats and generic import previews | PASS A: exact installed UI controls and fixture imports | PASS A: installed screen/render audit; exact Firefox ZIP checks cross-tab book and audiobook resume changes and Undo. Complete stateful Chromium parity NOT RUN | Live learning/reporting and real libraries NOT RUN |
@@ -117,6 +117,13 @@ The exact Firefox ZIP journey creates both editions through Journal, rejects sta
 edits and Undo, checks the newer audiobook pair survives stale Undo, and proves fresh Undo
 still works. Undo snapshots stay plain so the browser can store them without cloning UI
 proxies. Reload keeps the newer positions. No session, site grant or provider job is created.
+
+Single-file backup selection now validates a bounded portable file without writing History.
+Confirming checks only the reviewed occurrence IDs in the same transaction as insertion. A second
+context adding or deleting one of those IDs invalidates the entire restore; review the file again.
+A matching local row is never replaced. The unmodified Firefox ZIP journey covers synthetic v1 and
+v2 files, cancel, invalid JSON, competing restore tabs, and duplicate-only review with no provider
+work or credentials. It does not certify sign-in, store upgrade or real user backups.
 
 Webhook setup checks the endpoint and headers before requesting optional Firefox data access.
 The exact Firefox ZIP test uses native Allow/Deny and browser permission revocation. Only

@@ -33,9 +33,10 @@
       "status": "partial"
     },
     "src/entrypoints/options/Backup.svelte": {
-      "source": "c1c92c281a3c9a1889761a2d03c14bf26ac407a5",
+      "source": "fe6e2abdc485b3e3c562203f16efcc60195c4cd1",
       "journeys": [
         "corrupt-backup-preserves-history",
+        "single-file-backup-review",
         "firefox:multipart-backup-download",
         "firefox:multipart-backup-rollback"
       ],

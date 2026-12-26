@@ -1608,6 +1608,66 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       await go(...tabs[1]);
       await page.getByText('CI fractional chapter', { exact: true }).first().waitFor();
     });
+    await check('single-file-backup-review', async () => {
+      await go(...tabs[7]);
+      const backup = page.locator('section').filter({
+        has: page.getByRole('heading', { name: 'Backup', exact: true }),
+      });
+      const title = 'CI single-file backup occurrence';
+      const file = {
+        name: 'single-review-backup.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(
+          JSON.stringify({
+            version: 2,
+            store: {
+              history: [
+                {
+                  id: 'ci-single-file-backup',
+                  createdAt: 1735689600000,
+                  status: 'pending',
+                  delivered: {},
+                  attempts: 0,
+                  state: {
+                    connectorId: 'fixture',
+                    kind: 'movie',
+                    rawTitle: title,
+                    url: 'https://example.test/watch',
+                    progress: 1,
+                    paused: false,
+                    capturedAt: 1735689600000,
+                  },
+                },
+              ],
+            },
+          }),
+        ),
+      };
+      const input = backup.getByLabel('Import a backup file');
+      await input.setInputFiles(file);
+      await backup
+        .getByRole('status')
+        .filter({ hasText: /1 new; 0 already present/ })
+        .waitFor();
+      await backup.getByRole('button', { name: 'Discard file preview', exact: true }).click();
+      await go(...tabs[1]);
+      assert.equal(await page.getByText(title, { exact: true }).count(), 0);
+      await go(...tabs[7]);
+      await input.setInputFiles(file);
+      await backup
+        .getByRole('button', { name: 'Restore reviewed file', exact: true })
+        .press('Enter');
+      await backup.getByRole('status').filter({ hasText: 'Restored 1 entry locally.' }).waitFor();
+      await go(...tabs[1]);
+      await page.getByText(title, { exact: true }).first().waitFor();
+      await go(...tabs[7]);
+      await input.setInputFiles(file);
+      await backup
+        .getByRole('status')
+        .filter({ hasText: /0 new; 1 already present/ })
+        .waitFor();
+      assert.equal(await backup.getByRole('button', { name: 'Restore reviewed file' }).count(), 0);
+    });
     await check('history-clear-confirmation', async () => {
       await go(...tabs[1]);
       await page.getByRole('button', { name: 'Delete all…', exact: true }).click();

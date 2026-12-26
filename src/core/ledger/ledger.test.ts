@@ -590,6 +590,28 @@ describe('CS-098 atomic delivery commands', () => {
 });
 
 describe('CS-098 portable import and quota boundaries', () => {
+  it.each(['added', 'deleted'] as const)(
+    'rejects the entire prospective merge when a reviewed ID was %s',
+    async (change) => {
+      const target = row('overlap');
+      await ledger.migrate(async () => ({ history: change === 'deleted' ? [target] : [] }));
+      const reviewed = await ledger.reviewImportPresence(['otherwise-inserted', target.id]);
+      expect([...reviewed]).toEqual(change === 'deleted' ? [target.id] : []);
+      expect(await ledger.getEvent('otherwise-inserted')).toBeUndefined();
+      if (change === 'added') await ledger.importHistory([target]);
+      else await ledger.delete(target.id);
+      const changes = publish.mock.calls.length;
+      const previous = await ledger.historyPage();
+      await expect(
+        ledger.importHistory([row('otherwise-inserted'), target], reviewed),
+      ).rejects.toThrow('History changed since the file preview. Nothing was restored.');
+      expect(await ledger.historyPage()).toEqual(previous);
+      expect(await ledger.getEvent('otherwise-inserted')).toBeUndefined();
+      expect(await ledger.dueJobs(1000)).toEqual([]);
+      expect(publish).toHaveBeenCalledTimes(changes);
+    },
+  );
+
   it('imports portable history without active jobs, preserves local IDs and rolls back on quota fault', async () => {
     const a = row('a', { status: 'sent', delivered: { trakt: 'ok' } });
     await ledger.migrate(async () => ({ history: [a] }));

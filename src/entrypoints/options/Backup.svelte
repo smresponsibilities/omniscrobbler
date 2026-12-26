@@ -1,5 +1,5 @@
 <script lang="ts">
-import { importStore, MAX_IMPORT_BYTES, type BackupFile } from '../../core/backup';
+import { MAX_IMPORT_BYTES, reviewBackupFile, type BackupFileReview } from '../../core/backup';
 import { createHardeningEngine } from '../../core/hardening/engine';
 import { SCRATCH_TTL } from '../../core/hardening/scratch';
 import type { ArchiveManifest, RestorePreview } from '../../core/hardening/hardening-contract';
@@ -24,6 +24,9 @@ let restorePreview = $state.raw<RestorePreview>();
 let previewExpiry: ReturnType<typeof setTimeout> | undefined;
 let activeAction = $state<'export' | 'preview' | 'restore'>();
 let previewButton = $state<HTMLButtonElement>();
+let singleFilePreview = $state.raw<BackupFileReview>();
+let fileInput = $state<HTMLInputElement>();
+let confirmFileButton = $state<HTMLButtonElement>();
 
 function takeRestorePreview() {
   const current = restorePreview;
@@ -41,6 +44,7 @@ async function discardMultipart(message = '') {
 }
 
 function resetMultipartSelection() {
+  singleFilePreview = undefined;
   status = '';
   error = '';
   void discardMultipart();
@@ -56,6 +60,7 @@ async function releaseStage() {
 
 async function startExport(format: StreamFormat | 'backup') {
   if (busy || disposed) return;
+  singleFilePreview = undefined;
   error = '';
   status = '';
   busy = true;
@@ -148,6 +153,7 @@ function download(blob: Blob, filename: string): void {
 
 async function previewMultipart() {
   if (busy || disposed || !selectedManifest || !selectedParts.length) return;
+  singleFilePreview = undefined;
   const manifestFile = selectedManifest;
   const files = selectedParts.slice();
   error = '';
@@ -220,21 +226,59 @@ async function applyMultipart() {
   }
 }
 
-async function uploadBackup(file: File) {
+async function previewBackup(file: File) {
+  if (busy || disposed) return;
+  singleFilePreview = undefined;
   error = '';
   status = '';
   busy = true;
   try {
     await discardMultipart();
     if (file.size > MAX_IMPORT_BYTES) throw new Error('Backup exceeds the 64 MiB import limit.');
-    const backup = JSON.parse(await file.text()) as BackupFile;
-    const result = await importStore(backup);
-    status = `Added ${result.added} entries. Skipped malformed records: ${result.skipped}. No delivery was queued.`;
+    const text = await file.text();
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new Error('Malformed backup JSON.');
+    }
+    if (disposed) return;
+    const reviewed = await reviewBackupFile(parsed);
+    if (!disposed) singleFilePreview = reviewed;
   } catch (cause) {
-    error = cause instanceof Error ? cause.message : String(cause);
+    if (!disposed) error = cause instanceof Error ? cause.message : 'Could not review the file.';
   } finally {
     busy = false;
   }
+  await tick();
+  if (!disposed && singleFilePreview?.newEntries) confirmFileButton?.focus();
+}
+
+async function applyFilePreview() {
+  const review = singleFilePreview;
+  if (busy || disposed || !review?.newEntries) return;
+  singleFilePreview = undefined;
+  error = '';
+  status = '';
+  busy = true;
+  try {
+    const count = await review.commit();
+    if (!disposed)
+      status = `Restored ${count} ${count === 1 ? 'entry' : 'entries'} locally. No delivery was queued.`;
+  } catch (cause) {
+    if (!disposed) error = cause instanceof Error ? cause.message : 'Could not restore the file.';
+  } finally {
+    busy = false;
+    await tick();
+    if (!disposed) fileInput?.focus();
+  }
+}
+
+async function discardFilePreview() {
+  singleFilePreview = undefined;
+  status = 'File preview discarded. History did not change.';
+  await tick();
+  if (!disposed) fileInput?.focus();
 }
 
 import { onMount, onDestroy, tick } from 'svelte';
@@ -251,6 +295,7 @@ let logConfig = $state<LogConfig>({ enabled: false, level: 'info', logUrls: fals
 onDestroy(() => {
   disposed = true;
   controller?.abort();
+  singleFilePreview = undefined;
   void releaseStage().catch(() => {});
   void discardMultipart();
 });
@@ -292,7 +337,10 @@ async function clearDebugLogs() {
 <section class="card">
   <h2>Backup</h2>
   <p class="muted">JSON and CSV history exports contain no credentials or settings.</p>
-  <p class="muted">Imports merge by id and never queue delivery. Reconnect accounts separately.</p>
+  <p class="muted">
+    Choosing a backup file does not restore History until you confirm. Imports merge by ID and never
+    queue delivery. Reconnect accounts separately.
+  </p>
   <p class="muted">URLs keep only reviewed media IDs; titles and paths may still be private.</p>
   <p class="muted">Keep your archive. The ledger does not silently evict old history.</p>
   <p class="muted">
@@ -326,12 +374,13 @@ async function clearDebugLogs() {
     {/if}
     <label class="import">
       <input
+        bind:this={fileInput}
         type="file"
         accept="application/json,.json"
         disabled={busy}
         onchange={(event) => {
           const file = event.currentTarget.files?.[0];
-          if (file) void uploadBackup(file);
+          if (file) void previewBackup(file);
           event.currentTarget.value = '';
         }}
       />
@@ -374,6 +423,19 @@ async function clearDebugLogs() {
       Verify backup and preview
     </button>
   </div>
+
+  {#if singleFilePreview}
+    <p class="alert" role="status">
+      File review: {singleFilePreview.newEntries} new; {singleFilePreview.existing} already present. Skipped
+      malformed records: {singleFilePreview.skipped}. Nothing has been restored.
+    </p>
+    {#if singleFilePreview.newEntries}
+      <button class="primary" bind:this={confirmFileButton} onclick={() => void applyFilePreview()}
+        >Restore reviewed file</button
+      >
+    {/if}
+    <button class="ghost" onclick={() => void discardFilePreview()}>Discard file preview</button>
+  {/if}
 
   {#if restorePreview}
     <p class="alert" role="status">
