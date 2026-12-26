@@ -36,8 +36,8 @@ function Test-ProfileCommand([string] $Command, [string] $Expected) {
 }
 
 if ($SelfTest) {
-    . (Join-Path $PSScriptRoot 'windows-native-picker-roles.ps1')
-    Test-PickerRoles
+    Add-Type -Path (Join-Path $PSScriptRoot 'windows-native-picker-controls.cs')
+    if (-not [OmniShellPicker]::SelfTest()) { throw 'Native Shell picker role self-test failed' }
     if ((Get-PromptBucket '"OmniScrobbler" has requested additional permissions.') -ne 'title' -or
         (Get-PromptBucket ([char]0x2022 + ' Read and change your data on 127.0.0.1')) -ne 'scope' -or
         (Get-PromptBucket 'Read and change your data on 127.0.0.12') -ne 'other' -or
@@ -140,10 +140,7 @@ public static class OmniConsentWindow {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
-    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
-    [DllImport("user32.dll")] public static extern bool IsChild(IntPtr parent, IntPtr child);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
-    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetClassName(IntPtr hwnd, StringBuilder text, int length);
 }
@@ -175,7 +172,6 @@ if ($fixturePids.Count -ne 1) { throw 'Expected exactly one signed browser proce
 [uint32] $owner = $fixturePids[0].ProcessId
 $condition = [System.Windows.Automation.Condition]::TrueCondition
 if ($Install) {
-    . (Join-Path $PSScriptRoot 'windows-native-picker-roles.ps1')
     . (Join-Path $PSScriptRoot 'windows-native-extension-picker.ps1')
     return
 }

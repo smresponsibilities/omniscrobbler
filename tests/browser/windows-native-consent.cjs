@@ -62,6 +62,7 @@ function assertNativeInstallReceipt(value) {
     kind: 'windows-native-extension-install',
     route: 'extension-manager-folder-picker',
     engine: 'windows-powershell-sta',
+    pickerTransport: 'owned-win32-controls',
     exactProfileOwner: true,
     directorySelected: true,
     pickerDismissed: true,
@@ -109,14 +110,7 @@ function consentDiagnostic(stderr) {
     }
     const result = { stage: row.stage, foregroundOwner, ambiguous, title, scope, allow, deny };
     if (row.stage.startsWith('picker-')) {
-      for (const key of [
-        'raw',
-        'editRoles',
-        'buttonRoles',
-        'filenameHosts',
-        'idOkChildren',
-        'enabledConfirms',
-      ]) {
+      for (const key of ['win32Windows', 'win32Edits', 'win32Hosts', 'enabledConfirms']) {
         if (Number.isInteger(details[key]) && details[key] >= 0 && details[key] <= 800)
           result[key] = details[key];
       }

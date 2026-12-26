@@ -66,6 +66,7 @@ test('installation requires the actual native picker and the attested owning pro
     kind: 'windows-native-extension-install',
     route: 'extension-manager-folder-picker',
     engine: 'windows-powershell-sta',
+    pickerTransport: 'owned-win32-controls',
     exactProfileOwner: true,
     directorySelected: true,
     pickerDismissed: true,
@@ -73,6 +74,7 @@ test('installation requires the actual native picker and the attested owning pro
   assert.equal(consent.assertNativeInstallReceipt(good), good);
   for (const change of [
     { route: 'cdp-load-extension' },
+    { pickerTransport: 'global-keyboard' },
     { exactProfileOwner: false },
     { directorySelected: false },
     { pickerDismissed: false },
@@ -134,15 +136,13 @@ test('failure evidence exposes only known stages and strictly bounded counters',
   assert.equal(consent.consentDiagnostic('raw text: these are user details'), null);
 });
 
-test('picker diagnostics distinguish raw tree, Shell host, disabled confirmation and dismissal', () => {
+test('picker diagnostics distinguish real child windows, Shell host, disabled confirmation and dismissal', () => {
   const counts = { foregroundOwner: true, ambiguous: false, title: 1, scope: 1, allow: 1, deny: 0 };
   const details = {
     ...counts,
-    raw: 69,
-    editRoles: 2,
-    buttonRoles: 3,
-    filenameHosts: 1,
-    idOkChildren: 1,
+    win32Windows: 69,
+    win32Edits: 2,
+    win32Hosts: 1,
     enabledConfirms: 0,
     privateText: 'do not print',
     path: 'do not print',
@@ -152,16 +152,14 @@ test('picker diagnostics distinguish raw tree, Shell host, disabled confirmation
       JSON.stringify({
         kind: 'windows-native-consent-error',
         stage: 'picker-dismissal',
-        details: { ...details, raw: 9999 },
+        details: { ...details, win32Windows: 9999 },
       }),
     ),
     {
       stage: 'picker-dismissal',
       ...counts,
-      editRoles: 2,
-      buttonRoles: 3,
-      filenameHosts: 1,
-      idOkChildren: 1,
+      win32Edits: 2,
+      win32Hosts: 1,
       enabledConfirms: 0,
     },
   );
