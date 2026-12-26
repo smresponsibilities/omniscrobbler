@@ -94,6 +94,20 @@ async function refresh() {
   }
 }
 
+async function reloadSiteAccess() {
+  loading = true;
+  accessReady = false;
+  accessVersion++;
+  try {
+    await reconcileSiteRegistrations();
+    await refresh();
+  } catch {
+    accessError = 'Unable to load site access. Retry before changing permissions.';
+  } finally {
+    loading = false;
+  }
+}
+
 function siteEnabled(patterns: readonly string[]): boolean {
   return patterns.every((pattern) => registered.includes(permissionPattern(pattern)));
 }
@@ -249,18 +263,11 @@ function clearGrantQuery() {
 
 onMount(() => {
   pendingGrant = buildGrantBannerPattern(typeof location !== 'undefined' ? location.search : '');
-  void (async () => {
-    try {
-      await reconcileSiteRegistrations();
-      await refresh();
-    } catch {
-      accessError = 'Unable to load site access. Reload this page to try again.';
-    } finally {
-      loading = false;
-    }
-  })();
+  void reloadSiteAccess();
   // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
-  const unsubscribe = onLocalChange(() => void refresh());
+  const unsubscribe = onLocalChange(() => {
+    if (!loading && accessReady) void refresh();
+  });
   const onRemoved = () =>
     void reconcileSiteRegistrations()
       .then(refresh)
@@ -269,7 +276,7 @@ onMount(() => {
         accessError = 'Unable to reconcile site access. Reload before changing permissions.';
       });
   const onVisible = () => {
-    if (document.visibilityState === 'visible') void refresh();
+    if (document.visibilityState === 'visible' && !loading && accessReady) void refresh();
   };
   document.addEventListener('visibilitychange', onVisible);
   browser.permissions.onRemoved.addListener(onRemoved);
@@ -362,7 +369,7 @@ onMount(() => {
     <p class="muted" role="status">Loading site access…</p>
   {:else if !accessReady}
     <p role="alert">{accessError}</p>
-    <button class="ghost" onclick={refresh}>Retry loading site access</button>
+    <button class="ghost" onclick={reloadSiteAccess}>Retry loading site access</button>
   {:else if sites.length === 0 && needsRepair.length === 0}
     <div class="empty">
       <p>No sites tracked yet.</p>

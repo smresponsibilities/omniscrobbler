@@ -6,8 +6,21 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed & Consolidated (#76–#79)
+
+- **History filters, recovery, and installed capture E2E.** Added debounced History search filters with author/byline matching (`src/core/debounce.ts`, `src/core/history-filters.ts`), cleared stale History load alerts after recovery (`#79`), restored existing tracking when retrying site access (`#76`), selected only the exact staged store archive per store (`#77`), and added installed Chromium/Firefox capture-to-History verification (`#78`).
+
 ### Added
 
+- **Podcast progress editing.** Journal podcast controls let a user edit or delete a recorded
+  listened segment and clear an episode resume position. Overlapping segments merge after
+  edits, changes stay local, explicit finished state remains unchanged, and partial progress
+  never auto-completes. See `README.md` and `PRIVACY.md`.
+- **Podcast progress export and strict restore.** Journal podcast controls export a local JSON
+  file with feed URLs, feed titles, episode GUIDs and titles, resume positions, listened
+  segments and explicit finished state. Browser permissions and credentials are excluded.
+  Restore previews counts and accepts only the strict export into an empty podcast store
+  without provider delivery. See `README.md` and `PRIVACY.md`.
 - **Manual podcast feed refresh.** Each stored podcast feed now has a manual refresh action.
   Refresh fetches the stored URL again, adds new episodes by GUID, preserves resume position,
   listened segments and explicit finished state for existing GUIDs, and keeps the bounded

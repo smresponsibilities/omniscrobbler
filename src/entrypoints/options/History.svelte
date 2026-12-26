@@ -7,6 +7,7 @@ import NetflixImport from './NetflixImport.svelte';
 import PrimeVideoImport from './PrimeVideoImport.svelte';
 import YouTubeImport from './YouTubeImport.svelte';
 import { onMount, tick } from 'svelte';
+import { debounce } from '../../core/debounce';
 import ManualHistoryForm from './ManualHistoryForm.svelte';
 import { isManualHistoryRecord } from '../../core/manual-history-record';
 import {
@@ -59,10 +60,12 @@ let total = $state(0);
 let more = $state(false);
 let cursors: Array<[number, string] | undefined> = [undefined];
 let query = $state('');
+let appliedQuery = $state('');
 let sinceDate = $state('');
 let untilDate = $state('');
 let kindFilter = $state<MediaKind | ''>('');
 let sourceFilter = $state('');
+let appliedSource = $state('');
 let statusFilter = $state<HistoryStatus | ''>('');
 let page = $state(0);
 let readState = $state<'loading' | 'ready' | 'error'>('loading');
@@ -194,12 +197,32 @@ async function saveEdit(id: string) {
   }
 }
 
+// Typing fires a ledger query per keystroke on the indexed path; collapse the
+// burst into one filter application after the user stops typing.
+function applyTextFilters() {
+  appliedQuery = query;
+  appliedSource = sourceFilter;
+}
+
+const applySearch = debounce(() => {
+  applyTextFilters();
+  resetPage();
+}, 250);
+
+function scheduleSearch() {
+  // Hide obsolete result controls as soon as the input changes. A queued or
+  // already running read must not publish old results during the debounce.
+  refreshVersion++;
+  readState = 'loading';
+  applySearch();
+}
+
 const filters = $derived<HistoryFilters>({
-  query,
+  query: appliedQuery,
   since: sinceDate ? new Date(sinceDate + 'T00:00:00').getTime() : undefined,
   until: untilDate ? new Date(untilDate + 'T23:59:59.999').getTime() : undefined,
   kind: kindFilter,
-  source: sourceFilter,
+  source: appliedSource,
   status: statusFilter,
 });
 
@@ -226,6 +249,7 @@ const readStatus = $derived(
 );
 
 async function refresh(navigation = false) {
+  if (disposed || applySearch.pending) return;
   const version = ++refreshVersion;
   if (navigation || readState !== 'ready') readState = 'loading';
   try {
@@ -415,9 +439,14 @@ function hasFilters(): boolean {
 }
 
 function resetPage() {
+  // Discrete filters apply immediately, together with any just-typed text.
+  if (applySearch.pending) {
+    applySearch.cancel();
+    applyTextFilters();
+  }
   page = 0;
   cursors = [undefined];
-  if (indexed) void refresh(true);
+  if (indexed || readState !== 'ready') void refresh(true);
 }
 function nextPage() {
   if (readState !== 'ready') return;
@@ -439,6 +468,9 @@ function prevPage() {
   }
 }
 function clearFilters() {
+  applySearch.cancel();
+  appliedQuery = '';
+  appliedSource = '';
   query = '';
   sinceDate = '';
   untilDate = '';
@@ -461,6 +493,7 @@ onMount(() => {
     refreshVersion++;
     clearVersion++;
     dismissManualUndo();
+    applySearch.cancel();
     unsubscribe();
   };
 });
@@ -549,11 +582,11 @@ onMount(() => {
   <div class="filters">
     <input
       type="search"
-      placeholder="Filter by title…"
+      placeholder="Filter by title, author or artist…"
       aria-label="Filter history by title"
       bind:this={titleSearch}
       bind:value={query}
-      oninput={resetPage}
+      oninput={scheduleSearch}
     />
     <label class="date-filter">
       From
@@ -604,7 +637,7 @@ onMount(() => {
       placeholder="Source hostname or connector…"
       aria-label="Filter history by source"
       bind:value={sourceFilter}
-      oninput={resetPage}
+      oninput={scheduleSearch}
     />
     {#if hasFilters()}
       <button class="ghost" onclick={clearFilters}>Clear filters</button>

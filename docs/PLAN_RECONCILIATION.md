@@ -365,6 +365,10 @@ OPML subscription import extends podcast feed controls with local file preview, 
 
 Manual podcast feed refresh re-fetches one stored feed on explicit action, adds new episodes by GUID, preserves existing progress and explicit finished state, and keeps the bounded episode window; no background polling or automatic completion.
 
+Podcast progress export writes a local JSON file with feed URLs, feed titles, episode GUIDs and titles, resume positions, listened segments and explicit finished state while excluding permissions and credentials; strict restore previews counts and writes only into an empty podcast store with no provider delivery.
+
+Podcast progress editing lets a user edit or delete a recorded listened segment and clear an episode resume position; overlapping segments merge locally, explicit finished state is preserved unless explicitly changed, and partial progress never auto-completes.
+
 Manual PDF page bookmarks implemented as separate self-reported local records with stable IDs, edition and page bounds. Automatic native PDF viewer evidence remains unimplemented; no file access or page-content extraction is claimed.
 
 R1 identity slice: Journal books now have explicit work-to-edition identities, ISBN checksum normalization, duplicate ISBN conflict rejection, stable session references and edition-aware JSON/JSONL export. Legacy records are unchanged. Canonical reconciliation of captured Library projections and provider edition lookup remain separate.

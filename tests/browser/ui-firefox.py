@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from urllib.request import urlopen
 
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -34,7 +35,8 @@ options.set_preference("network.proxy.http", "127.0.0.1")
 options.set_preference("network.proxy.http_port", 1)
 options.set_preference("network.proxy.ssl", "127.0.0.1")
 options.set_preference("network.proxy.ssl_port", 1)
-options.set_preference("network.proxy.no_proxies_on", "")
+capture_only = os.environ.get("E2_FIREFOX_JOURNEY") == "capture-history"
+options.set_preference("network.proxy.no_proxies_on", "127.0.0.1" if capture_only else "")
 driver = webdriver.Firefox(options=options, service=Service(service_args=["--allow-system-access"], log_output=str(out / "geckodriver.log")))
 driver.set_script_timeout(30)
 wait = WebDriverWait(driver, 15)
@@ -80,7 +82,7 @@ def go(tab, label, title):
     assert len(active) == 1 and active[0].is_displayed() and active[0].get_property("textContent").strip() == label
 
 
-def screen(name):
+def screen(name, *, capture=False):
     geometry = driver.execute_script(
         "return {viewport:document.documentElement.clientWidth,content:document.documentElement.scrollWidth};"
     )
@@ -96,7 +98,9 @@ def screen(name):
     """)
     (out / (name + "-axe.json")).write_text(json.dumps(audit, indent=2))
     assert "error" not in audit, audit
-    assert not audit["violations"], audit["violations"]
+    audited = audit["violations"]
+    blocking = [row for row in audited if row["impact"] in ("serious", "critical")] if capture else audited
+    assert not blocking, blocking
     assert geometry["content"] <= geometry["viewport"] + 1, geometry
     return geometry
 
@@ -219,15 +223,7 @@ def firefox_native_import():
     return screen("firefox-native-import")
 
 
-def firefox_permission_revocation():
-    go(*TABS[0])
-    pattern = "https://ci-permission.invalid/*"
-    def contains():
-        return driver.execute_async_script("""
-            browser.permissions.contains({origins:[arguments[0]]})
-              .then(arguments[arguments.length-1]);
-        """, pattern)
-    assert contains() is False
+def provision_origin(pattern):
     driver.set_context("chrome")
     try:
         granted = driver.execute_async_script("""
@@ -243,6 +239,18 @@ def firefox_permission_revocation():
     finally:
         driver.set_context("content")
     assert granted is True, granted
+
+
+def firefox_permission_revocation():
+    go(*TABS[0])
+    pattern = "https://ci-permission.invalid/*"
+    def contains():
+        return driver.execute_async_script("""
+            browser.permissions.contains({origins:[arguments[0]]})
+              .then(arguments[arguments.length-1]);
+        """, pattern)
+    assert contains() is False
+    provision_origin(pattern)
     wait.until(lambda _: contains() is True)
     removed = driver.execute_async_script("""
         browser.permissions.remove({origins:[arguments[0]]})
@@ -280,6 +288,150 @@ def firefox_addon_restart():
     go(*TABS[1])
     assert driver.execute_script("return browser.runtime.id") == ADDON
     return screen("firefox-addon-restart")
+
+
+def firefox_capture_history():
+    # One loopback page and one site grant. The driver pregrant is setup, not a browser prompt test.
+    origin = "http://127.0.0.1:18765"
+    pattern = "http://127.0.0.1/*"
+    title = "Fixture Delivery Film"
+    row = (By.CSS_SELECTOR, ".title[title='Fixture Delivery Film']")
+    receipt = {
+        "schema": 1, "engine": "firefox", "scope": "deterministic-loopback",
+        "buildSha": stamp["sha"], "minimumDurationSeconds": 60,
+        "permissionDialog": "not-tested-pregranted-disposable-profile",
+        "source": origin + "/deliver", "phase": "installed", "status": "FAIL",
+    }
+
+    def api(code, *args):
+        result = driver.execute_async_script("""
+          const args = Array.from(arguments);
+          const done = args.pop();
+          (async () => { """ + code + """ })()
+            .then(value => done({value}), error => done({error:String(error)}));
+        """, *args)
+        assert "error" not in result, result
+        return result["value"]
+
+    def permitted():
+        return api("return await browser.permissions.contains({origins:[args[0]]});", pattern)
+
+    def registered():
+        return api("""return (await browser.scripting.getRegisteredContentScripts())
+            .some(s => s.id === args[0]);""", pattern)
+
+    def ledger():
+        return api("""
+            const db=await new Promise((resolve,reject)=>{
+                const r=indexedDB.open('omniscrobbler-ledger');
+                r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error);
+            });
+            try {return await new Promise((resolve,reject)=>{
+                const tx=db.transaction(['events','queue','receipts']);
+                const requests=Object.fromEntries(
+                    ['events','queue','receipts'].map(name=>[name,tx.objectStore(name).getAll()])
+                );
+                tx.oncomplete=()=>resolve(Object.fromEntries(
+                    Object.entries(requests).map(([name,r])=>[name,r.result])
+                ));
+                tx.onabort=()=>reject(tx.error);
+            });}finally{db.close();}
+        """)
+
+    def visible_title():
+        wait.until(lambda d: any(
+            e.is_displayed() and e.get_property("textContent").strip() == title
+            for e in d.find_elements(*row)
+        ))
+
+    try:
+        contains_text("No scrobbles yet.")
+        wait.until(lambda _: api("return (await indexedDB.databases()).some(r=>r.name==='omniscrobbler-ledger');"))
+        assert permitted() is False
+        assert ledger()["events"] == []
+        provision_origin(pattern)
+        assert permitted() is True
+        go(*TABS[0])
+        wait.until(lambda d: next((e for e in d.find_elements(
+            By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")
+            if e.is_displayed() and e.is_enabled()), False)).send_keys(pattern, Keys.ENTER)
+        wait.until(lambda _: registered())
+        registration = api("""
+            const {id,matches,js} = (await browser.scripting.getRegisteredContentScripts())
+                .find(s=>s.id===args[0]);
+            return {id,matches,js};
+        """, pattern)
+        old_tab = driver.current_window_handle
+        receipt["phase"] = "source-playback"
+        driver.switch_to.new_window("tab")
+        driver.get(receipt["source"])
+        play = wait.until(lambda d: d.find_element(By.ID, "play"))
+        requested_at = driver.execute_script("return Date.now();")
+        play.send_keys(Keys.ENTER)
+        wait.until(lambda d: d.execute_script("""
+            const v = document.querySelector('video');
+            return v && !v.paused && !v.ended && v.duration >= 60 &&
+                v.readyState >= 3 && v.currentTime >= 11;
+        """))
+        played_document = driver.current_url
+        driver.close()
+        driver.switch_to.window(old_tab)
+        receipt["phase"] = "local-history"
+        go(*TABS[1])
+        visible_title()
+        state = ledger()
+        assert len(state["events"]) == 1 and state["queue"] == state["receipts"] == []
+        event = state["events"][0]
+        assert event.get("startedOnly") is True
+        assert event["state"]["url"] == receipt["source"]
+        assert event["state"]["rawTitle"] == title
+        assert event["state"]["connectorId"] == "generic-video"
+        receipt["playback"] = {
+            "document": played_document, "eventSource": event["state"]["url"],
+            "registration": registration, "requestedAt": requested_at,
+            "observedAt": driver.execute_script("return Date.now();"),
+            "createdAt": event["createdAt"], "capturedAt": event["state"]["capturedAt"],
+            "paused": event["state"]["paused"],
+        }
+        status = Select(driver.find_element(By.CSS_SELECTOR, 'select[aria-label="Status"]'))
+        status.select_by_value("completed")
+        contains_text("Nothing matches that filter.")
+        status.select_by_value("started")
+        visible_title()
+        driver.refresh()
+        visible_title()
+        receipt["phase"] = "installed-history-ui"
+        receipt["visuals"] = []
+        for theme, width in (("light", 1280), ("dark", 600)):
+            set_theme(theme)
+            driver.set_window_size(width, 900)
+            go(*TABS[1])
+            visible_title()
+            geometry = screen("history-" + theme, capture=True)
+            receipt["visuals"].append({
+                "colorScheme": theme, "width": geometry["viewport"],
+                "fits": geometry["content"] <= geometry["viewport"] + 1, "serious": [],
+            })
+        receipt["phase"] = "revocation"
+        go(*TABS[0])
+        wait.until(lambda d: d.find_element(
+            By.XPATH, "//button[starts-with(normalize-space(),'Manage tracked sites')]"
+        )).send_keys(Keys.ENTER)
+        wait.until(lambda d: d.find_element(
+            By.XPATH, "//button[normalize-space()='Revoke']"
+        )).send_keys(Keys.ENTER)
+        wait.until(lambda _: not permitted() and not registered())
+        go(*TABS[1])
+        visible_title()
+        state = ledger()
+        assert [row["id"] for row in state["events"]] == [event["id"]]
+        assert state["queue"] == state["receipts"] == []
+        with urlopen(origin + "/evidence", timeout=5) as response:
+            assert json.load(response) == []
+        receipt.update(status="PASS", retainedLocalEntries=1, queueRows=0, deliveryReceipts=0)
+        return receipt
+    finally:
+        (out / "capture-history.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 
 def visit(tab, label, title, name):
@@ -322,28 +474,31 @@ try:
     assert digest == stamp["digest"]
     (out / "runtime.json").write_text(json.dumps({"scope": "runtime-served-byte-match",
         "sha": stamp["sha"], "digest": digest, "files": len(proof["files"])}, indent=2))
-    for theme in ("light", "dark"):
-        set_theme(theme)
-        for width in (1280, 600):
-            driver.set_window_size(width, 900)
-            for tab, label, title in TABS:
-                name = f"{theme}-{width}-{tab}"
-                check(name, lambda: visit(tab, label, title, name))
-        def popup():
-            open_extension_page("/popup.html")
-            heading("Start tracking")
-            return screen(theme + "-popup")
-        check(theme + "-popup", popup)
-    driver.set_window_size(1280, 900)
-    for name, action in (
-        ("firefox-navigation", firefox_navigation),
-        ("firefox-site-search", firefox_site_search),
-        ("firefox-pdf-bookmark", firefox_bookmark),
-        ("firefox-native-import", firefox_native_import),
-        ("firefox-addon-restart", firefox_addon_restart),
-        ("firefox-permission-revocation", firefox_permission_revocation),
-    ):
-        check(name, action)
+    if capture_only:
+        check("firefox-capture-history", firefox_capture_history)
+    else:
+        for theme in ("light", "dark"):
+            set_theme(theme)
+            for width in (1280, 600):
+                driver.set_window_size(width, 900)
+                for tab, label, title in TABS:
+                    name = f"{theme}-{width}-{tab}"
+                    check(name, lambda: visit(tab, label, title, name))
+            def popup():
+                open_extension_page("/popup.html")
+                heading("Start tracking")
+                return screen(theme + "-popup")
+            check(theme + "-popup", popup)
+        driver.set_window_size(1280, 900)
+        for name, action in (
+            ("firefox-navigation", firefox_navigation),
+            ("firefox-site-search", firefox_site_search),
+            ("firefox-pdf-bookmark", firefox_bookmark),
+            ("firefox-native-import", firefox_native_import),
+            ("firefox-addon-restart", firefox_addon_restart),
+            ("firefox-permission-revocation", firefox_permission_revocation),
+        ):
+            check(name, action)
 except Exception as error:
     results.append({"name": "startup-or-harness", "status": "FAIL", "error": str(error)})
     try:
@@ -360,4 +515,6 @@ except Exception as error:
 finally:
     (out / "ui-results.json").write_text(json.dumps(results, indent=2))
     driver.quit()
-assert len(results) == 40 and all(row["status"] == "PASS" for row in results), "Firefox UI failures; inspect evidence"
+assert len(results) == (1 if capture_only else 40) and all(
+    row["status"] == "PASS" for row in results
+), "Firefox UI failures; inspect evidence"

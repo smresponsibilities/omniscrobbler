@@ -6,7 +6,7 @@
  *   node scripts/publish.mjs firefox
  */
 
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   formatAmoToken,
@@ -32,17 +32,10 @@ if (!validation.valid) {
   process.exit(1);
 }
 
-const outputDir = join(process.cwd(), '.output');
-const files = readdirSync(outputDir);
-const zipFile = files.find((f) => f.endsWith(`-${target}.zip`));
-
-if (!zipFile) {
-  console.error(`[publish] No zip file found for ${target} in ${outputDir}`);
-  process.exit(1);
-}
-
-const zipPath = join(outputDir, zipFile);
-const zipBuffer = readFileSync(zipPath);
+// The release workflow stages this exact filename after verifying the draft readback.
+const zipFile = `omniscrobbler-${target}.zip`;
+const zipBuffer = readFileSync(join(process.cwd(), '.output', zipFile));
+if (!zipBuffer.length) throw new Error('Empty release artifact: ' + zipFile);
 
 console.log(`[publish] Found build artifact: ${zipFile} (${zipBuffer.byteLength} bytes)`);
 

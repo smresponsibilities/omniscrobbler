@@ -1865,7 +1865,8 @@ with webdriver.Firefox(
               const id='query-'+i, title=i===1?'Teal current only':'Copper archive '+i, at=now+i;
               store.add({id,createdAt:at,attempts:0,status:'pending',delivered:{},destinationIds:[],
                 state:{connectorId:'generic-video',kind:i===1?'show':'movie',rawTitle:title,
-                  url:'https://example.invalid/'+id,progress:1,paused:false,capturedAt:at}});
+                  url:'https://example.invalid/'+id,creator:i===1?'Matched fixture creator':undefined,
+                  progress:1,paused:false,capturedAt:at}});
             }
             tx.onabort=()=>{db.close();done(false);};
             tx.oncomplete=()=>{db.close();done(true);};
@@ -1985,6 +1986,37 @@ with webdriver.Firefox(
         control("Clear filters").send_keys(Keys.ENTER)
         wait.until(lambda d: len(labels()) == 50 and "53 total" in body())
         assert driver.switch_to.active_element.get_attribute("aria-label") == "Filter history by title"
+        # Same-event-loop title/source burst deterministically exercises coalescing.
+        # Count real events-store reads without mocking their data or results.
+        assert driver.execute_script("""
+          const original=IDBDatabase.prototype.transaction;
+          window.historyFixtureReads=0;
+          window.teardownHistoryFixtureProbe=()=>{IDBDatabase.prototype.transaction=original;};
+          IDBDatabase.prototype.transaction=function(names, mode, ...rest){
+            if(this.name==='omniscrobbler-ledger' && mode==='readonly'
+                && (names==='events'||(names.length===1 && names[0]==='events')))
+              window.historyFixtureReads++;
+            return original.call(this,names,mode,...rest);
+          };
+          function type(label, value){
+            const el=document.querySelector('[aria-label="'+label+'"]');
+            el.value=value;
+            el.dispatchEvent(new Event('input',{bubbles:true}));
+          }
+          type('Filter history by title','Copper');
+          type('Filter history by source','missing-source');
+          type('Filter history by title','Matched fixture creator');
+          type('Filter history by source','example.invalid');
+          return window.historyFixtureReads;
+        """) == 0
+        assert "Loading History" in body() and not labels()
+        wait.until(lambda d: labels() == ["Teal current only"])
+        assert driver.execute_script("""
+          window.teardownHistoryFixtureProbe();
+          return window.historyFixtureReads;
+        """) == 3, "one page/count/recent query batch, not one batch per input"
+        control("Clear filters").send_keys(Keys.ENTER)
+        wait.until(lambda d: len(labels()) == 50 and "53 total" in body())
         kind = driver.find_element(By.CSS_SELECTOR, '[aria-label="Media type"]')
         kind.send_keys(Keys.HOME, Keys.ARROW_DOWN, Keys.ARROW_DOWN, Keys.ENTER)
         wait.until(lambda d: labels() == ["Teal current only"])
@@ -2000,7 +2032,7 @@ with webdriver.Firefox(
         """) == [53, 0, 0]
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} history-query: "
               "no false empty/old page during genuine IndexedDB blocking; keyboard pagination and "
-              "latest filter; recoverable browser read abort, genuine no-match and unchanged ledger/delivery")
+              "coalesced title/creator/source filters; recoverable read abort, genuine no-match and unchanged ledger/delivery")
         raise SystemExit(0)
 
     if os.environ.get("E2_JOURNEY") == "history-clear-confirmation":

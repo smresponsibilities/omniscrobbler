@@ -8,6 +8,7 @@ export const PODCAST_SEGMENT_LIMIT = 100;
 export const PODCAST_MAX_SECONDS = 31536000;
 export const PODCAST_FEED_BYTES = 1024 * 1024;
 export const OPML_IMPORT_BYTES = 1024 * 1024;
+export const PODCAST_RESTORE_BYTES = 1024 * 1024;
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -449,11 +450,46 @@ export function recordPodcastResume(
   }));
 }
 
+export function clearPodcastResume(
+  data: PodcastFeedState,
+  input: Pick<PodcastProgressInput, 'feedId' | 'guid'>,
+  now = Date.now(),
+): PodcastFeedState {
+  return updateEpisode(data, input.feedId, input.guid, (episode) => ({
+    ...episode,
+    positionSeconds: 0,
+    updatedAt: now,
+  }));
+}
+
 export interface PodcastSegmentInput {
   feedId: string;
   guid: string;
   start: number;
   end: number;
+}
+
+export interface PodcastSegmentEditInput extends PodcastSegmentInput {
+  index: number;
+}
+
+export interface PodcastSegmentRef {
+  feedId: string;
+  guid: string;
+  index: number;
+}
+
+function mergePodcastSegments(segments: readonly PodcastSegment[]): PodcastSegment[] {
+  const sorted = segments
+    .map((segment) => ({ ...segment }))
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged: PodcastSegment[] = [];
+  for (const segment of sorted) {
+    const last = merged.at(-1);
+    if (last && segment.start <= last.end) last.end = Math.max(last.end, segment.end);
+    else merged.push({ ...segment });
+  }
+  return merged;
 }
 
 export function recordPodcastSegment(
@@ -464,22 +500,57 @@ export function recordPodcastSegment(
   if (!secondsValue(input.start) || !secondsValue(input.end) || input.end <= input.start)
     throw new Error('Enter a valid listened segment.');
   return updateEpisode(data, input.feedId, input.guid, (episode) => {
-    const segments = [
-      ...episode.segments.map((segment) => ({ ...segment })),
-      {
-        start: input.start,
-        end: input.end,
-      },
-    ].sort((a, b) => a.start - b.start || a.end - b.end);
-    const merged: PodcastSegment[] = [];
-    for (const segment of segments) {
-      const last = merged.at(-1);
-      if (last && segment.start <= last.end) last.end = Math.max(last.end, segment.end);
-      else merged.push({ ...segment });
-    }
+    const merged = mergePodcastSegments([
+      ...episode.segments,
+      { start: input.start, end: input.end },
+    ]);
     if (merged.length > PODCAST_SEGMENT_LIMIT)
       throw new Error('At most 100 listened segments per episode.');
     return { ...episode, segments: merged, updatedAt: now };
+  });
+}
+
+export function editPodcastSegment(
+  data: PodcastFeedState,
+  input: PodcastSegmentEditInput,
+  now = Date.now(),
+): PodcastFeedState {
+  if (!secondsValue(input.start) || !secondsValue(input.end) || input.end <= input.start)
+    throw new Error('Enter a valid listened segment.');
+  return updateEpisode(data, input.feedId, input.guid, (episode) => {
+    if (
+      !Number.isSafeInteger(input.index) ||
+      input.index < 0 ||
+      input.index >= episode.segments.length
+    )
+      throw new Error('Podcast listened segment not found.');
+    const merged = mergePodcastSegments(
+      episode.segments.map((segment, index) =>
+        index === input.index ? { start: input.start, end: input.end } : segment,
+      ),
+    );
+    if (merged.length > PODCAST_SEGMENT_LIMIT)
+      throw new Error('At most 100 listened segments per episode.');
+    return { ...episode, segments: merged, updatedAt: now };
+  });
+}
+
+export function deletePodcastSegment(
+  data: PodcastFeedState,
+  input: PodcastSegmentRef,
+  now = Date.now(),
+): PodcastFeedState {
+  return updateEpisode(data, input.feedId, input.guid, (episode) => {
+    if (
+      !Number.isSafeInteger(input.index) ||
+      input.index < 0 ||
+      input.index >= episode.segments.length
+    )
+      throw new Error('Podcast listened segment not found.');
+    const segments = episode.segments
+      .filter((_, index) => index !== input.index)
+      .map((segment) => ({ ...segment }));
+    return { ...episode, segments, updatedAt: now };
   });
 }
 
@@ -506,6 +577,177 @@ export function deletePodcastFeed(data: PodcastFeedState, id: string): PodcastFe
   return podcastFeedState({
     version: 1,
     feeds: state.feeds.filter((feed) => feed.id !== id),
+  });
+}
+
+export interface PodcastProgressExport {
+  version: 1;
+  provenance: 'local-podcast-progress';
+  feeds: Array<{
+    url: string;
+    title: string;
+    episodes: Array<{
+      guid: string;
+      title: string;
+      positionSeconds: number;
+      segments: PodcastSegment[];
+      finished: boolean;
+    }>;
+  }>;
+}
+
+export function podcastProgressExport(data: PodcastFeedState): PodcastProgressExport {
+  const state = podcastFeedState(data);
+  return {
+    version: 1,
+    provenance: 'local-podcast-progress',
+    feeds: state.feeds.map((feed) => ({
+      url: feed.url,
+      title: feed.title,
+      episodes: feed.episodes.map((episode) => ({
+        guid: episode.guid,
+        title: episode.title,
+        positionSeconds: episode.positionSeconds,
+        segments: episode.segments.map((segment) => ({
+          start: segment.start,
+          end: segment.end,
+        })),
+        finished: episode.finished,
+      })),
+    })),
+  };
+}
+
+function progressObject(value: unknown, keys: readonly string[]): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Invalid podcast progress export.');
+  const row = value as Record<string, unknown>;
+  if (
+    Object.keys(row).length !== keys.length ||
+    Object.keys(row).some((key) => !keys.includes(key))
+  )
+    throw new Error('Invalid podcast progress export.');
+  return row;
+}
+
+/** Strict restore of the extension's own JSON export. Writes no provider delivery or other keys. */
+export function parsePodcastProgressRestore(raw: string, now = Date.now()): PodcastFeedState {
+  if (typeof raw !== 'string') throw new Error('Invalid podcast progress export.');
+  if (new TextEncoder().encode(raw).length > PODCAST_RESTORE_BYTES)
+    throw new Error('Podcast progress export exceeds 1 MiB.');
+  if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid restore timestamp.');
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new Error('Invalid podcast progress export.');
+  }
+  const root = progressObject(value, ['version', 'provenance', 'feeds']);
+  if (root.version !== 1 || root.provenance !== 'local-podcast-progress')
+    throw new Error('Unsupported podcast progress export.');
+  if (!Array.isArray(root.feeds) || root.feeds.length > PODCAST_FEED_LIMIT)
+    throw new Error('Invalid podcast progress export.');
+  const feedUrls = new Set<string>();
+  const feeds: PodcastFeed[] = [];
+  for (const item of root.feeds as unknown[]) {
+    const row = progressObject(item, ['url', 'title', 'episodes']);
+    const rawUrl = row.url;
+    const title = row.title;
+    const sourceEpisodes = row.episodes;
+    if (
+      typeof rawUrl !== 'string' ||
+      !storedText(title, 200) ||
+      !Array.isArray(sourceEpisodes) ||
+      !sourceEpisodes.length ||
+      sourceEpisodes.length > PODCAST_EPISODE_LIMIT
+    )
+      throw new Error('Invalid podcast progress export.');
+    let url: URL;
+    try {
+      url = podcastFeedUrl(rawUrl);
+    } catch {
+      throw new Error('Invalid podcast progress export.');
+    }
+    if (url.href !== rawUrl || feedUrls.has(rawUrl))
+      throw new Error('Invalid podcast progress export.');
+    const guids = new Set<string>();
+    const episodes: PodcastEpisode[] = [];
+    for (const episodeValue of sourceEpisodes as unknown[]) {
+      const episode = progressObject(episodeValue, [
+        'guid',
+        'title',
+        'positionSeconds',
+        'segments',
+        'finished',
+      ]);
+      const guid = episode.guid;
+      const episodeTitle = episode.title;
+      const positionSeconds = episode.positionSeconds;
+      const sourceSegments = episode.segments;
+      const finished = episode.finished;
+      if (
+        !storedText(guid, 1000) ||
+        !storedText(episodeTitle, 500) ||
+        !secondsValue(positionSeconds) ||
+        !Array.isArray(sourceSegments) ||
+        sourceSegments.length > PODCAST_SEGMENT_LIMIT ||
+        typeof finished !== 'boolean'
+      )
+        throw new Error('Invalid podcast progress export.');
+      if (guids.has(guid)) throw new Error('Invalid podcast progress export.');
+      guids.add(guid);
+      const segments: PodcastSegment[] = [];
+      let previousEnd = -1;
+      for (const segmentValue of sourceSegments as unknown[]) {
+        const segment = progressObject(segmentValue, ['start', 'end']);
+        const start = segment.start;
+        const end = segment.end;
+        if (!secondsValue(start) || !secondsValue(end) || end <= start || start <= previousEnd)
+          throw new Error('Invalid podcast progress export.');
+        previousEnd = end;
+        segments.push({ start, end });
+      }
+      episodes.push({
+        guid,
+        title: episodeTitle,
+        positionSeconds,
+        segments,
+        finished,
+        ...(finished ? { finishedAt: now } : {}),
+        updatedAt: now,
+      });
+    }
+    feedUrls.add(rawUrl);
+    feeds.push({
+      id: crypto.randomUUID(),
+      url: url.href,
+      title,
+      episodes,
+      updatedAt: now,
+    });
+  }
+  return podcastFeedState({ version: 1, feeds });
+}
+
+export function podcastStoreIsEmpty(data: PodcastFeedState): boolean {
+  return podcastFeedState(data).feeds.length === 0;
+}
+
+/** Preview strict restore and require an empty podcast store before writing can begin. */
+export async function previewPodcastRestore(raw: string): Promise<PodcastFeedState> {
+  const data = parsePodcastProgressRestore(raw);
+  if (!podcastStoreIsEmpty(podcastFeedState(await get(PODCAST_FEEDS_KEY))))
+    throw new Error('Restore requires an empty podcast store.');
+  return data;
+}
+
+/** Restore only local podcast progress into an empty store. No provider delivery or other keys. */
+export async function restorePodcastProgress(raw: string): Promise<void> {
+  const incoming = parsePodcastProgressRestore(raw);
+  await update(PODCAST_FEEDS_KEY, (current) => {
+    if (!podcastStoreIsEmpty(podcastFeedState(current)))
+      throw new Error('Podcast store changed; nothing restored.');
+    return incoming;
   });
 }
 
