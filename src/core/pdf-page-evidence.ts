@@ -81,6 +81,7 @@ export function pdfObservation(
   prior: PdfObservation | undefined,
   state: MediaState,
   owner: string,
+  attentionInterruptedAt?: number,
 ): PdfObservation | undefined {
   if (
     state.connectorId !== 'custom-pdf' ||
@@ -143,7 +144,10 @@ export function pdfObservation(
     at: state.capturedAt,
     lastPageAt: prior.page === page ? prior.lastPageAt : state.capturedAt,
     dwellMs:
-      prior.page === page && owner === prior.owner && elapsed <= 15000
+      prior.page === page &&
+      owner === prior.owner &&
+      elapsed <= 15000 &&
+      (attentionInterruptedAt === undefined || attentionInterruptedAt < prior.at)
         ? Math.min(86400000, prior.dwellMs + elapsed)
         : 0,
   };
@@ -180,13 +184,14 @@ export async function recordPdfObservation(
   state: MediaState,
   owner: string,
   canCapture: () => Promise<boolean>,
+  attentionInterruptedAt?: number,
 ) {
   await withStorageLock(PDF_OBSERVATIONS_KEY, async () => {
     const rows = read(await get(PDF_OBSERVATIONS_KEY));
     const prior = rows.find(
       (r) => r.url === state.url && r.title === state.rawTitle && r.pages === state.duration,
     );
-    const next = pdfObservation(prior, state, owner);
+    const next = pdfObservation(prior, state, owner, attentionInterruptedAt);
     if (!next || next === prior) return;
     const result = [next, ...rows.filter((r) => r.id !== next.id)];
     if (

@@ -94,7 +94,7 @@ beforeEach(async () => {
   ledgerFixture.observe.mockReset().mockResolvedValue({ occurrenceId: 'observed-event' });
   ledgerFixture.event.mockReset();
   ledgerFixture.block.mockReset();
-  heartbeat.mockClear();
+  heartbeat.mockReset().mockResolvedValue([]);
   drain.mockClear();
   reconcile.mockClear();
   removed.mockClear();
@@ -265,6 +265,7 @@ describe('DEF-016 background message and permission boundary', () => {
       position: undefined,
     };
     const tab = { ...sender.tab, windowId: 2, active: true, audible: false };
+    const author = { ...sender, tab };
     ledgerFixture.tab.mockResolvedValue(tab);
     ledgerFixture.window.mockResolvedValue({ id: 2, focused: false, tabs: [tab] });
     get.mockImplementation(async (key) =>
@@ -285,7 +286,7 @@ describe('DEF-016 background message and permission boundary', () => {
       expect(await (deps as { canCapture: () => Promise<boolean> }).canCapture()).toBe(true);
       return [];
     });
-    expect(await receive({ type: 'heartbeat', state: { ...article } }, sender)).toEqual([]);
+    expect(await receive({ type: 'heartbeat', state: { ...article } }, author)).toEqual([]);
 
     ledgerFixture.window.mockResolvedValue({ id: 2, focused: true, tabs: [tab] });
     heartbeat.mockImplementationOnce(async (sample, deps) => {
@@ -297,9 +298,17 @@ describe('DEF-016 background message and permission boundary', () => {
       ledgerFixture.window.mockResolvedValue({ id: 2, focused: true, tabs: [tab] });
       ledgerFixture.tab.mockResolvedValue({ ...tab, url: state.url + '#other' });
       expect(await canCapture()).toBe(false);
+      ledgerFixture.tab.mockResolvedValue(tab);
+      ledgerFixture.activated.mock.calls[0]![0]({ windowId: 99, tabId: 22 });
+      expect(await canCapture()).toBe(true);
+      // The writer may wake after focus has already returned to the source.
+      // Even within one timestamp tick, both real event notifications break the lease.
+      ledgerFixture.focusChanged.mock.calls[0]![0](99);
+      ledgerFixture.focusChanged.mock.calls[0]![0](2);
+      expect(await canCapture()).toBe(false);
       return [];
     });
-    expect(await receive({ type: 'heartbeat', state: { ...article } }, sender)).toEqual([]);
+    expect(await receive({ type: 'heartbeat', state: { ...article } }, author)).toEqual([]);
     expect(heartbeat).toHaveBeenCalledTimes(2);
   });
 

@@ -4,7 +4,7 @@ import json
 
 class MainRealm:
     # Standard WebDriver BiDi, targeting only the active extension fixture document.
-    def __init__(self, browser):
+    def __init__(self, browser, route="/options.html#preferences"):
         import websocket
         self.socket = websocket.create_connection(
             browser.capabilities["webSocketUrl"], timeout=5, suppress_origin=True,
@@ -13,7 +13,7 @@ class MainRealm:
         target = browser.current_url
         contexts = self.call("browsingContext.getTree", {"maxDepth": 0})["contexts"]
         located = [item["context"] for item in contexts if item["url"] == target]
-        assert len(located) == 1 and target.endswith("/options.html#preferences"), contexts
+        assert len(located) == 1 and target.endswith(route), contexts
         self.context = located[0]
 
     def call(self, method, params):

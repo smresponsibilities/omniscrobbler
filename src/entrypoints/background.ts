@@ -112,17 +112,26 @@ export default defineBackground(() => {
   const documents = new Map<number, string>();
   // Window focus transitions can fall entirely between two sampled pages. Treat
   // a cold worker start as an unobserved interval, too.
-  let readerWindowFocusAt = Date.now();
-  const readerTabActivation = new Map<number, number>();
-  browser.windows?.onFocusChanged?.addListener(() => (readerWindowFocusAt = Date.now()));
+  let windowAttention = { at: Date.now() };
+  const tabAttention = new Map<number, { at: number }>();
+  browser.windows?.onFocusChanged?.addListener(() => (windowAttention = { at: Date.now() }));
   browser.tabs?.onActivated?.addListener(({ windowId }) => {
-    readerTabActivation.set(windowId, Date.now());
+    tabAttention.set(windowId, { at: Date.now() });
   });
   browser.windows?.onRemoved?.addListener((windowId) => {
-    readerTabActivation.delete(windowId);
+    tabAttention.delete(windowId);
   });
+  const foregroundAttention = (windowId: number | undefined) => {
+    const window = windowAttention;
+    const tab = tabAttention.get(windowId ?? -1);
+    return {
+      interruptedAt: Math.max(window.at, tab?.at ?? 0),
+      // References distinguish two native changes within the same wall-clock millisecond.
+      unchanged: () => window === windowAttention && tab === tabAttention.get(windowId ?? -1),
+    };
+  };
   const readerAttentionAt = (windowId: number | undefined) =>
-    Math.max(readerWindowFocusAt, readerTabActivation.get(windowId ?? -1) ?? 0);
+    foregroundAttention(windowId).interruptedAt;
 
   const forgetDocument = (tabId: number) => {
     documents.delete(tabId);
@@ -234,6 +243,10 @@ export default defineBackground(() => {
           ? undefined
           : (documents.get(tabId) ?? crypto.randomUUID());
       const observedAt = Date.now();
+      const sourceWindow = sender.tab?.windowId;
+      const longformAttention = isLongformConnector(state.connectorId)
+        ? foregroundAttention(sourceWindow)
+        : undefined;
       const wantsReceipt =
         (message as { receiptVersion?: unknown }).receiptVersion === HEARTBEAT_RECEIPT_VERSION;
       let activeOccurrence: string | null = null;
@@ -245,21 +258,26 @@ export default defineBackground(() => {
         if (!(await isTrackingAllowed(state.url)) || !(await currentPlaybackRoute())) return [];
         const custom = matchingCustomRule(state.url, await loadCustomRules());
         if (!customCaptureMatches(state, custom)) return [];
-        if (isLongformConnector(state.connectorId)) {
-          if (tabId === undefined || documentId === undefined) return [];
+        if (longformAttention) {
+          if (tabId === undefined || documentId === undefined || sourceWindow === undefined)
+            return [];
           const currentSourceTab = async () => {
             const tab = await browser.tabs.get(tabId).catch(() => undefined);
             return tab?.url === state.url && documents.get(tabId) === documentId ? tab : undefined;
           };
           const requiresAudio = !['custom-article', 'custom-pdf'].includes(state.connectorId);
           const inForeground = async (tab: Parameters<typeof tabHasBrowserFocus>[0]) =>
-            (!requiresAudio || tabIsAudible(tab)) && (await browserFocus(tab));
+            tab?.windowId === sourceWindow &&
+            (!requiresAudio || tabIsAudible(tab)) &&
+            (await browserFocus(tab)) &&
+            longformAttention.unchanged();
           const tab = await currentSourceTab();
           if (!tab) return [];
           const sample =
             state.paused || !(await inForeground(tab)) ? { ...state, paused: true } : state;
           return handleHeartbeat(sample, {
             longformOwner: documentId + ':' + tabId,
+            longformAttentionInterruptedAt: longformAttention.interruptedAt,
             onNowPlaying: publishNowPlaying,
             canCapture: async () => {
               if (

@@ -56,6 +56,56 @@ describe('local long-form evidence', () => {
     expect(row.qualified).toBe(true);
     expect(row.dwellMs).toBe(60000);
   });
+  it('cannot cross an article completion threshold through unobserved focus time', () => {
+    const article = {
+      ...base,
+      connectorId: 'custom-article',
+      duration: undefined,
+      position: undefined,
+      progress: 1,
+    };
+    let prior = longformStep(undefined, article, 'one')!;
+    for (let tick = 1; tick <= 5; tick++)
+      prior = longformStep(prior, { ...article, capturedAt: 1000 + tick * 10000 }, 'one')!;
+    const after = { ...article, capturedAt: 61000 };
+    expect(longformStep(prior, after, 'one')?.qualified).toBe(true);
+    const resumed = longformStep(prior, after, 'one', 56000)!;
+    expect(resumed).toMatchObject({
+      id: prior.id,
+      dwellMs: 50000,
+      qualified: false,
+      paused: false,
+    });
+    expect(longformStep(resumed, { ...after, capturedAt: 71000 }, 'one', 56000)).toMatchObject({
+      dwellMs: 60000,
+      qualified: true,
+    });
+  });
+
+  it.each(['custom-podcast', 'custom-audiobook'] as const)(
+    'keeps completed %s intervals but does not add the interval across native inactivity',
+    (connectorId) => {
+      const sample = { ...base, connectorId };
+      const first = longformStep(undefined, sample, 'one')!;
+      const prior = longformStep(first, { ...sample, position: 10, capturedAt: 11000 }, 'one')!;
+      expect(prior.intervals).toEqual([[0, 10]]);
+      const resumed = longformStep(
+        prior,
+        { ...sample, position: 20, capturedAt: 21000 },
+        'one',
+        11000,
+      )!;
+      expect(resumed).toMatchObject({ id: prior.id, intervals: [[0, 10]], position: 20 });
+      expect(
+        longformStep(resumed, { ...sample, position: 30, capturedAt: 31000 }, 'one', 11000)
+          ?.intervals,
+      ).toEqual([
+        [0, 10],
+        [20, 30],
+      ]);
+    },
+  );
+
   it('records a pause without adopting an unfocused article position or crediting its time', () => {
     const article: MediaState = {
       ...base,

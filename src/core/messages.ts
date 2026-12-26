@@ -23,6 +23,8 @@ export interface HeartbeatDeps {
   candidates?: readonly Backend[];
   tabId?: number;
   longformOwner?: string;
+  /** Native window/tab interruption; never supplied by the content script. */
+  longformAttentionInterruptedAt?: number;
   onAmbiguous?: () => void;
   onAdmitted?: (occurrenceId: string) => void;
   arbitration?: CaptureArbitration;
@@ -230,7 +232,15 @@ export async function handleHeartbeat(
 ): Promise<ScrobbleEvent[]> {
   const settings = await get('settings');
   if (isBlocked(state, parseBlocklist(settings?.blocklist)) || (await isNotMedia(state))) return [];
-  if (await routeLongform(state, deps.longformOwner, deps.canCapture)) return [];
+  if (
+    await routeLongform(
+      state,
+      deps.longformOwner,
+      deps.canCapture,
+      deps.longformAttentionInterruptedAt,
+    )
+  )
+    return [];
   if (await routeMusic(state, deps.arbitration?.occurrenceId, deps.canCapture)) return [];
   if (await routeLearning(state, deps.arbitration?.occurrenceId, deps.canCapture)) return [];
   const event = await trackHeartbeat(

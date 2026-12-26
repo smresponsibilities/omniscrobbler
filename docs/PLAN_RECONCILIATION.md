@@ -302,6 +302,13 @@ while a real Journal write waits behind another extension tab's Web Lock, and ve
 releasing the lock cannot save the observation. A fresh explicit grant and foreground read then
 save one Journal observation, not ordinary History or a delivery. Media and site are synthetic.
 
+The Journal also uses native [window focus](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/onFocusChanged)
+and [tab activation](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onActivated)
+events to fence intervals when both adjacent samples look active. An interrupted interval adds no
+article dwell or audio coverage, and starts a new PDF page dwell while preserving the bookmark.
+An active sample that waits for the writer lock through a native focus change cannot be written
+as active afterward. The installed Firefox `E2_JOURNEY=article-attention` exercises two native
+windows around a local article; it does not certify a real publisher, provider or native PDF viewer.
 
 Audiobook chapter progress is implemented as an explicit local extension of Journal books: separate audiobook editions carry chapter bookmarks, optional seconds resume positions and listened chapters with user-confirmed or observed coverage. Books can be selected from a connected catalog search or entered manually; partial observed listening changes nothing and user confirmation is never downgraded. This is manual or explicitly supplied coverage, not automatic long-form chapter linkage or whole-book completion; no provider delivery occurs.
 

@@ -26,7 +26,8 @@ options = Options()
 options.add_argument("-headless")
 export_heartbeat = os.environ.get("E2_JOURNEY") == "video-export-heartbeat"
 registration_drift = os.environ.get("E2_JOURNEY") == "video-registration-drift"
-if export_heartbeat:
+article_attention = os.environ.get("E2_JOURNEY") == "article-attention"
+if export_heartbeat or article_attention:
     options.set_capability("webSocketUrl", True)
 if os.environ.get("FIREFOX_BINARY"):
     options.binary_location = os.environ["FIREFOX_BINARY"]
@@ -35,7 +36,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if export_heartbeat or registration_drift or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered") else "")
+                       "127.0.0.1,localhost" if export_heartbeat or registration_drift or article_attention or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -343,7 +344,7 @@ with webdriver.Firefox(
             finally:
                 server.shutdown()
 
-    if os.environ.get("E2_JOURNEY") == "article-fence":
+    if article_attention or os.environ.get("E2_JOURNEY") == "article-fence":
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
         import time
@@ -384,14 +385,15 @@ with webdriver.Firefox(
 
                 # This real extension tab holds the same Web Lock as the background
                 # Journal writer. Revoke only once a real read is queued behind it.
-                assert driver.execute_async_script("""
-                    const done=arguments[arguments.length-1];
-                    const name='omni:storage:longform:v1';
-                    navigator.locks.request(name, ()=>new Promise(release=>{
-                      window.releaseJournalFixture=release;
-                      done(true);
-                    }));
-                """)
+                if not article_attention:
+                    assert driver.execute_async_script("""
+                        const done=arguments[arguments.length-1];
+                        const name='omni:storage:longform:v1';
+                        navigator.locks.request(name, ()=>new Promise(release=>{
+                          window.releaseJournalFixture=release;
+                          done(true);
+                        }));
+                    """)
                 summary = wait.until(lambda d: d.find_element(By.XPATH,
                     "//summary[normalize-space()='Custom video / reader connector wizard']"))
                 summary.send_keys(Keys.ENTER)
@@ -420,6 +422,99 @@ with webdriver.Firefox(
                         const done=arguments[arguments.length-1];
                         browser.storage.local.get('longform:v1').then(v=>done(v['longform:v1']??[]));
                     """)
+
+                if article_attention:
+                    # BiDi reads the options context without selecting its tab; ordinary
+                    # Selenium reads would themselves add a tab-activation interruption.
+                    probe = MainRealm(driver, "/options.html#sites")
+                    try:
+                        def snapshot():
+                            return json.loads(probe.evaluate("""browser.storage.local
+                                .get('longform:v1').then(v=>JSON.stringify(v['longform:v1']??[]))"""))
+
+                        def sample(after=0):
+                            assert driver.execute_script("return document.hasFocus()"), driver.current_url
+                            driver.execute_script("window.dispatchEvent(new Event('scroll'));")
+                            return wait.until(lambda d: next(
+                                (row for row in snapshot() if row["updatedAt"] > after), False))
+
+                        def focused_window():
+                            return probe.evaluate("""browser.windows.getAll({windowTypes:['normal']})
+                                .then(w=>w.filter(x=>x.focused).map(x=>x.id).join(','))""")
+
+                        driver.switch_to.new_window("window")
+                        other = driver.current_window_handle
+                        other_id = wait.until(lambda d: focused_window())
+                        driver.switch_to.window(article)
+                        article_id = wait.until(lambda d: (value := focused_window()) != other_id and value)
+                        initial = sample()
+                        before = sample(initial["updatedAt"])
+                        assert before["dwellMs"] > initial["dwellMs"] and before["owner"] == initial["owner"]
+                        assert before["paused"] is False
+
+                        # Blur and return both happen between samples in an active tab of
+                        # its own window. No authored DOM event substitutes for focus.
+                        driver.switch_to.window(other)
+                        wait.until(lambda d: focused_window() == other_id)
+                        driver.switch_to.window(article)
+                        wait.until(lambda d: focused_window() == article_id)
+                        assert snapshot() == [before], "a periodic or pause sample intervened in the focus gap"
+                        resumed = sample(before["updatedAt"])
+                        assert resumed["id"] == before["id"] and resumed["owner"] == before["owner"]
+                        assert resumed["updatedAt"] > before["updatedAt"] and resumed["paused"] is False
+                        old = os.environ.get("EXPECT_OLD_LONGFORM_ATTENTION_DEFECT") == "1"
+                        if old:
+                            assert resumed["dwellMs"] > before["dwellMs"], (before, resumed)
+                            print(f"RED installed Firefox {driver.capabilities['browserVersion']} article-attention: "
+                                  "credited interrupted dwell after a native window blur/return between samples")
+                            raise SystemExit(0)
+
+                        assert resumed["dwellMs"] == before["dwellMs"], (before, resumed)
+                        continuous = sample(resumed["updatedAt"])
+                        assert continuous["dwellMs"] > resumed["dwellMs"]
+                        assert continuous["id"] == resumed["id"] and not continuous["qualified"]
+
+                        # Check the second authorization boundary: an earlier native
+                        # sample waits at the exact writer lock through the same focus cycle.
+                        assert probe.evaluate("""new Promise(resolve => {
+                            navigator.locks.request('omni:storage:longform:v1', () => new Promise(release => {
+                              window.releaseAttentionFixture=release;
+                              resolve(true);
+                            }));
+                        })""") is True
+                        try:
+                            driver.execute_script("window.dispatchEvent(new Event('scroll'));")
+                            wait.until(lambda d: probe.evaluate("""navigator.locks.query().then(({pending})=>
+                                pending.some(lock=>lock.name==='omni:storage:longform:v1'))"""))
+                            driver.switch_to.window(other)
+                            wait.until(lambda d: focused_window() == other_id)
+                            driver.switch_to.window(article)
+                            wait.until(lambda d: focused_window() == article_id)
+                        finally:
+                            probe.evaluate("window.releaseAttentionFixture()")
+                        assert probe.evaluate("""navigator.locks.request('omni:storage:longform:v1',()=>true)""") is True
+                        assert snapshot() == [continuous], "obsolete pending article sample reached the Journal"
+                        assert sample(continuous["updatedAt"])["dwellMs"] == continuous["dwellMs"]
+
+                        assert probe.evaluate("""indexedDB.databases().then(dbs=>!dbs.some(d=>d.name==='omniscrobbler-ledger') ||
+                          new Promise((resolve,reject)=>{
+                            const open=indexedDB.open('omniscrobbler-ledger');
+                            open.onerror=()=>reject(open.error);
+                            open.onsuccess=()=>{
+                              const db=open.result;
+                              const keys=['events','queue','receipts'];
+                              const tx=db.transaction(keys);
+                              const counts=keys.map(key=>tx.objectStore(key).count());
+                              tx.onabort=()=>{db.close();reject(tx.error);};
+                              tx.oncomplete=()=>{db.close();resolve(counts.every(n=>n.result===0));};
+                            };
+                          }))""") is True
+                        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} article-attention: "
+                              "native two-window interruption credited zero dwell; foreground resumed the same row; "
+                              "queued stale sample dropped; zero ordinary History, jobs or delivery receipts")
+                        raise SystemExit(0)
+                    finally:
+                        probe.close()
 
                 driver.switch_to.window(article)
                 assert driver.current_url == href and driver.execute_script("return document.hasFocus()")

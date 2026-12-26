@@ -24,6 +24,7 @@ export function longformStep(
   prior: LongformRecord | undefined,
   state: MediaState,
   owner: string,
+  attentionInterruptedAt?: number,
 ): LongformRecord | undefined {
   if (
     !isLongformConnector(state.connectorId) ||
@@ -108,7 +109,12 @@ export function longformStep(
   const elapsed = state.capturedAt - prior.updatedAt;
   if (owner !== prior.owner && elapsed < 30000) return prior;
   const continuous =
-    owner === prior.owner && !prior.paused && !state.paused && elapsed > 0 && elapsed <= 15000;
+    owner === prior.owner &&
+    !prior.paused &&
+    !state.paused &&
+    elapsed > 0 &&
+    elapsed <= 15000 &&
+    (attentionInterruptedAt === undefined || attentionInterruptedAt < prior.updatedAt);
   const intervals = prior.intervals.map(([a, b]): [number, number] => [a, b]);
   if (
     audio &&
@@ -175,13 +181,14 @@ export async function routeLongform(
   state: MediaState,
   owner?: string,
   canCapture?: () => Promise<boolean>,
+  attentionInterruptedAt?: number,
 ): Promise<boolean> {
   if (!isLongformConnector(state.connectorId)) return false;
   if (!owner || !canCapture || !(await canCapture())) return true;
   if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
     return true;
   if (state.connectorId === 'custom-pdf') {
-    await recordPdfObservation(state, owner, canCapture);
+    await recordPdfObservation(state, owner, canCapture, attentionInterruptedAt);
     return true;
   }
   await withStorageLock(LONGFORM_KEY, async () => {
@@ -193,7 +200,7 @@ export async function routeLongform(
         'custom-' + row.category === state.connectorId &&
         row.duration === state.duration,
     );
-    const next = longformStep(prior, state, owner);
+    const next = longformStep(prior, state, owner, attentionInterruptedAt);
     if (!next || next === prior) return;
     const result = [next, ...rows.filter((row) => row.id !== prior?.id)];
     if (
