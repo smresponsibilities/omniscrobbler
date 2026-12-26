@@ -524,6 +524,20 @@ checkpoints are never popup playback or authorization evidence for page actions.
 They still obey the current host permission and local capture policy; deleting
 the underlying occurrence closes its parked checkpoint rather than reviving it.
 
+Firefox exposes a browser sender document ID from [version 153](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/153).
+When it is missing, the injected script creates a random ID that stays with that
+document across Back and Forward. The worker accepts the ID only after an
+extension-only reply from the browser's [current top frame](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage).
+It checks once per activation; concurrent messages share that check. A stale
+frame, navigation during the check, or failed reply cannot authorize capture.
+The fallback does not override a native ID or grant site access.
+
+The compatibility lab disables only the sender ID in a separate Firefox 162
+build and runs the real browser journey with the fallback. This is not
+certification on stock Firefox 140–152. Exact Firefox 162 packages test the
+unmodified native path; an installed older browser and Chromium remain separate
+release evidence. The minimum versions and permissions are unchanged.
+
 `E2_JOURNEY=video-bfcache` uses a real Firefox native host Allow, generated silent
 loopback video, and actual browser Back and Forward. Old behavior leaves the
 first video stale in History. The corrected package resumes that occurrence;

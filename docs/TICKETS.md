@@ -1974,3 +1974,8 @@ permanent CI, independent verification, and an authorized merge.
 
 - [x] **Acceptance:** An attested Back/Forward cache restoration resumes the original local occurrence after playing a different video in the same tab, excludes unobserved time and cannot revive a deleted entry. Pending replies and parked rows do not authorize current capture or page actions.
 - **Verification:** Tracker/worker regressions, plus `E2_JOURNEY=video-bfcache` using native Firefox host consent and decoded silent loopback video. Chromium, live-site and provider checks remain separate.
+
+### CS-113 — Attest video document identity on Firefox without a sender ID
+
+- [x] **Acceptance:** On a browser without a native sender document ID, real Back resumes the original local occurrence instead of duplicating it. A new activation must prove its random ID through the current top frame, and stale frames or navigation during proof cannot authorize it. Do not change the manifest or override a native ID.
+- **Verification:** Worker and content-boundary regressions, plus the installed Firefox Back/Forward journey in a lab-only build with missing sender identity. The exact package independently verifies the native path. Stock Firefox versions without the API remain an acceptance gate.

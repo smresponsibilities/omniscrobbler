@@ -45,6 +45,7 @@ import { originPattern } from '../core/site-pattern';
 import { recordSiteActivity } from '../core/site-activity';
 import { capturePolicyAllows, captureStillAllowed } from '../core/capture-policy';
 import { isParkedPlayback } from '../core/session/parked-playback';
+import { DOCUMENT_WITNESS, validDocumentNonce } from '../core/session/capture-document';
 
 const DRAIN_ALARM = 'queue-drain';
 const UNDO_ALARM = 'queue-undo-drain';
@@ -111,7 +112,20 @@ async function triage() {
 }
 
 export default defineBackground(() => {
-  const documents = new Map<number, { epoch: string; nativeId?: string; beganAt: number }>();
+  const documents = new Map<
+    number,
+    { epoch: string; sourceId?: string; beganAt: number; witness?: Promise<boolean> }
+  >();
+  async function matchesActiveFrame(tabId: number, nonce: string): Promise<boolean> {
+    try {
+      return (
+        (await browser.tabs.sendMessage(tabId, { type: DOCUMENT_WITNESS }, { frameId: 0 })) ===
+        nonce
+      );
+    } catch {
+      return false;
+    }
+  }
   // Window focus transitions can fall entirely between two sampled pages. Treat
   // a cold worker start as an unobserved interval, too.
   let windowAttention = { at: Date.now() };
@@ -247,9 +261,15 @@ export default defineBackground(() => {
       const nativeDocument = validId(browserDocument.documentId)
         ? browserDocument.documentId
         : undefined;
+      const claimed = (message as { captureDocumentNonce?: unknown }).captureDocumentNonce;
+      const legacyNonce =
+        nativeDocument === undefined && sender.frameId === 0 && validDocumentNonce(claimed)
+          ? claimed
+          : undefined;
+      const sourceId = nativeDocument ?? (legacyNonce ? 'legacy:' + legacyNonce : undefined);
       const observedAt = Date.now();
       const priorDocument = tabId === undefined ? undefined : documents.get(tabId);
-      if (priorDocument && priorDocument.nativeId !== nativeDocument) return Promise.resolve([]);
+      if (priorDocument && priorDocument.sourceId !== sourceId) return Promise.resolve([]);
       // Back/Forward reuses a document ID, but the browser has begun a new run of
       // active observations. Never let a callback from the prior run authorize it.
       const document =
@@ -257,8 +277,11 @@ export default defineBackground(() => {
           ? undefined
           : (priorDocument ?? {
               epoch: crypto.randomUUID(),
-              nativeId: nativeDocument,
+              sourceId,
               beganAt: observedAt,
+              // First claim for this activation must match the browser's current top
+              // frame. Concurrent heartbeats share this check instead of bypassing it.
+              witness: legacyNonce ? matchesActiveFrame(tabId, legacyNonce) : undefined,
             });
       const documentId = document?.epoch;
       const stillThisDocument = () => tabId === undefined || documents.get(tabId) === document;
@@ -272,6 +295,11 @@ export default defineBackground(() => {
       const extraction = projectExtraction((message as { extraction?: unknown }).extraction);
       if (tabId !== undefined && document && !priorDocument) documents.set(tabId, document);
       return (async () => {
+        if (document?.witness && !(await document.witness)) {
+          if (tabId !== undefined && stillThisDocument()) documents.delete(tabId);
+          return [];
+        }
+        if (!stillThisDocument()) return [];
         if (usesLedger()) await applicationLedger();
         if (
           !(await isTrackingAllowed(state.url)) ||
@@ -404,7 +432,7 @@ export default defineBackground(() => {
                   outcome.attentionInterruptedAt ?? 0,
                   document?.beganAt ?? 0,
                 ),
-                nativeVideoDocument: nativeDocument,
+                nativeVideoDocument: sourceId,
               };
             }
             if (

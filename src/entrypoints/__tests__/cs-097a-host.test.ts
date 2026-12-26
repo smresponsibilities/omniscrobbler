@@ -2,19 +2,33 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaState, ScrobbleEvent } from '../../types';
 import type { PageToastOptions } from '../../core/page-toast';
 
-const { captured, sendMessage, show, hide, read, readSettings, settingsListeners } = vi.hoisted(
-  () => ({
-    captured: { main: undefined as (() => Promise<void>) | undefined },
-    readSettings: vi.fn<() => Promise<{ settings?: unknown; trackedSiteIntent?: unknown }>>(),
-    settingsListeners: new Set<
-      (changes: Record<string, { newValue?: unknown }>, area: string) => void
-    >(),
-    sendMessage: vi.fn<(message: unknown) => Promise<unknown>>(),
-    show: vi.fn<(options: PageToastOptions) => void>(),
-    hide: vi.fn(),
-    read: vi.fn<() => MediaState | null>(),
-  }),
-);
+type Witness = (
+  message: unknown,
+  sender: { id?: string; tab?: unknown },
+  reply: (nonce: string) => void,
+) => void;
+
+const {
+  captured,
+  sendMessage,
+  show,
+  hide,
+  read,
+  readSettings,
+  settingsListeners,
+  witnessListeners,
+} = vi.hoisted(() => ({
+  captured: { main: undefined as (() => Promise<void>) | undefined },
+  witnessListeners: new Set<Witness>(),
+  readSettings: vi.fn<() => Promise<{ settings?: unknown; trackedSiteIntent?: unknown }>>(),
+  settingsListeners: new Set<
+    (changes: Record<string, { newValue?: unknown }>, area: string) => void
+  >(),
+  sendMessage: vi.fn<(message: unknown) => Promise<unknown>>(),
+  show: vi.fn<(options: PageToastOptions) => void>(),
+  hide: vi.fn(),
+  read: vi.fn<() => MediaState | null>(),
+}));
 
 vi.hoisted(() => {
   (globalThis as unknown as Record<string, unknown>).defineContentScript = (def: {
@@ -26,7 +40,14 @@ vi.hoisted(() => {
 
 vi.mock('wxt/browser', () => ({
   browser: {
-    runtime: { sendMessage },
+    runtime: {
+      id: 'fixture-extension',
+      sendMessage,
+      onMessage: {
+        addListener: (listener: Witness) => witnessListeners.add(listener),
+        removeListener: (listener: Witness) => witnessListeners.delete(listener),
+      },
+    },
     storage: {
       local: { get: readSettings },
       onChanged: {
@@ -103,11 +124,13 @@ beforeEach(() => {
   readSettings.mockReset();
   readSettings.mockResolvedValue({ trackedSiteIntent: ['https://fixture.example/*'] });
   settingsListeners.clear();
+  witnessListeners.clear();
   Reflect.deleteProperty(globalThis, '__omniscrobbler_started__');
 });
 
 afterEach(() => {
   settingsListeners.clear();
+  witnessListeners.clear();
   vi.clearAllTimers();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -126,6 +149,7 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     expect(sendMessage).toHaveBeenLastCalledWith({
       type: 'heartbeat',
       receiptVersion: 1,
+      captureDocumentNonce: expect.stringMatching(/^[0-9a-f]{32}$/),
       state: expect.objectContaining({ rawTitle: 'B' }),
     });
     h.location.href = 'https://fixture.example/C';
@@ -136,6 +160,7 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     expect(sendMessage).toHaveBeenLastCalledWith({
       type: 'heartbeat',
       receiptVersion: 1,
+      captureDocumentNonce: expect.stringMatching(/^[0-9a-f]{32}$/),
       state: expect.objectContaining({ rawTitle: 'D' }),
     });
   });
@@ -158,6 +183,32 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     expect(read).toHaveBeenCalledTimes(2);
     await h.start();
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('only answers an extension background witness while the document is active', async () => {
+    const h = host();
+    await h.start();
+    const announce = sendMessage.mock.calls[0]![0] as { captureDocumentNonce: string };
+    const witness = [...witnessListeners][0]!;
+    const reply = vi.fn();
+    const question = { type: 'capture-document-witness' };
+    witness(question, { id: 'different-extension' }, reply);
+    witness(question, { id: 'fixture-extension', tab: {} }, reply);
+    expect(reply).not.toHaveBeenCalled();
+
+    witness(question, { id: 'fixture-extension' }, reply);
+    expect(reply).toHaveBeenCalledExactlyOnceWith(announce.captureDocumentNonce);
+    reply.mockClear();
+    h.window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+    witness(question, { id: 'fixture-extension' }, reply);
+    expect(reply).not.toHaveBeenCalled();
+    h.document.dispatchEvent(new Event('playing'));
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    h.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    witness(question, { id: 'fixture-extension' }, reply);
+    expect(reply).toHaveBeenCalledExactlyOnceWith(announce.captureDocumentNonce);
+    h.window.dispatchEvent(new Event('pagehide'));
+    expect(witnessListeners.size).toBe(0);
   });
 
   it('ignores a pre-suspension receipt after the same page is restored', async () => {

@@ -1,3 +1,4 @@
+import { createDocumentNonce, DOCUMENT_WITNESS } from '../core/session/capture-document';
 import { sourceMediaKey } from '../core/media-identity';
 import {
   createPlaybackRouteGuard,
@@ -347,11 +348,28 @@ export default defineContentScript({
         pageGlobals(),
       );
     });
+    const captureDocumentNonce = createDocumentNonce();
+    let parked = false;
+    const onWitness: Parameters<typeof browser.runtime.onMessage.addListener>[0] = (
+      message,
+      sender,
+      respond,
+    ) => {
+      if (
+        !parked &&
+        !disposed &&
+        !sender.tab &&
+        sender.id === browser.runtime.id &&
+        (message as { type?: unknown } | null)?.type === DOCUMENT_WITNESS
+      )
+        respond(captureDocumentNonce);
+    };
+    browser.runtime.onMessage?.addListener(onWitness);
     const stop = startHeartbeats({
       connector,
       immediate: true,
       send: (state) => {
-        if (!playbackRoute.accept(state)) return;
+        if (parked || !playbackRoute.accept(state)) return;
         const explicitReplay = replayRequested && !state.paused && state.progress <= 0.1;
         if (explicitReplay) {
           replayGeneration++;
@@ -543,6 +561,7 @@ export default defineContentScript({
           .sendMessage({
             type: 'heartbeat',
             receiptVersion: HEARTBEAT_RECEIPT_VERSION,
+            captureDocumentNonce,
             state,
             ...(extraction ? { extraction } : {}),
             ...(selectedPlayerIsPictureInPicture(state, document.pictureInPictureElement)
@@ -635,6 +654,7 @@ export default defineContentScript({
       if (readerWake !== undefined) clearTimeout(readerWake);
       document.removeEventListener('click', onReplayClick, true);
       browser.storage.onChanged.removeListener(onSettingsChanged);
+      browser.runtime.onMessage?.removeListener(onWitness);
       hideNotice();
       window.removeEventListener('pageshow', resumeCachedPage);
       window.removeEventListener('pagehide', onPageHide);
@@ -643,6 +663,7 @@ export default defineContentScript({
     const onPageHide = (event: PageTransitionEvent) => {
       if (event.persisted) {
         // Already-sent responses belong to the activation we are leaving.
+        parked = true;
         generation++;
         hideNotice();
         return;
@@ -650,7 +671,10 @@ export default defineContentScript({
       teardown();
     };
     const resumeCachedPage = (event: PageTransitionEvent) => {
-      if (event.persisted) document.dispatchEvent(new Event('visibilitychange'));
+      if (event.persisted) {
+        parked = false;
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
     };
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', resumeCachedPage);

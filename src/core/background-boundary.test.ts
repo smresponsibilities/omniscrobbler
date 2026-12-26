@@ -14,6 +14,7 @@ const ledgerFixture = vi.hoisted(() => ({
   focusChanged: vi.fn(),
   activated: vi.fn(),
   updated: vi.fn(),
+  sendToFrame: vi.fn(),
 }));
 
 vi.mock('./ledger/runtime', async (importOriginal) => ({
@@ -92,6 +93,7 @@ beforeEach(async () => {
   ledgerFixture.focusChanged.mockReset();
   ledgerFixture.activated.mockReset();
   ledgerFixture.updated.mockReset();
+  ledgerFixture.sendToFrame.mockReset();
   ledgerFixture.window.mockReset();
   ledgerFixture.recordActivity
     .mockReset()
@@ -123,6 +125,7 @@ beforeEach(async () => {
       query: async () => [],
       onActivated: { addListener: ledgerFixture.activated },
       onUpdated: { addListener: ledgerFixture.updated },
+      sendMessage: ledgerFixture.sendToFrame,
     },
     windows: {
       get: ledgerFixture.window,
@@ -409,6 +412,74 @@ describe('DEF-016 background message and permission boundary', () => {
     const otherDocument = ledgerFixture.observe.mock.calls.length;
     await watch('page-b');
     expect(ledgerFixture.observe).toHaveBeenCalledTimes(otherDocument);
+  });
+
+  it('authenticates the legacy nonce in the active top frame before parking or resuming playback', async () => {
+    ledgerFixture.enabled = true;
+    const a = 'a'.repeat(32);
+    const b = 'b'.repeat(32);
+    const focus = ledgerFixture.updated.mock.calls[0]![0];
+    const navigate = () => focus(sender.tab.id, { status: 'loading' }, sender.tab);
+    const watch = (id: string) =>
+      receive({ type: 'heartbeat', state, captureDocumentNonce: id }, { ...sender, frameId: 0 });
+
+    ledgerFixture.sendToFrame.mockResolvedValue(b);
+    await watch(a);
+    expect(ledgerFixture.sendToFrame).toHaveBeenCalledExactlyOnceWith(
+      sender.tab.id,
+      { type: 'capture-document-witness' },
+      { frameId: 0 },
+    );
+    expect(ledgerFixture.observe).not.toHaveBeenCalled();
+
+    await watch(b);
+    const bGeneration = ledgerFixture.observe.mock.calls[0]?.[0].documentId;
+    expect(heartbeat.mock.calls[0]?.[1]).toMatchObject({
+      arbitration: { nativeVideoDocument: 'legacy:' + b },
+    });
+    navigate();
+    ledgerFixture.sendToFrame.mockResolvedValue(a);
+    await watch(a);
+    navigate();
+    ledgerFixture.sendToFrame.mockResolvedValue(b);
+    await watch(b);
+    expect(ledgerFixture.observe.mock.calls[2]?.[0].documentId).not.toBe(bGeneration);
+    expect(heartbeat.mock.calls[2]?.[1]).toMatchObject({
+      arbitration: { nativeVideoDocument: 'legacy:' + b },
+    });
+  });
+
+  it('shares a pending legacy proof and cannot authorize it after navigation', async () => {
+    ledgerFixture.enabled = true;
+    let attest!: (id: string) => void;
+    ledgerFixture.sendToFrame.mockReturnValueOnce(
+      new Promise((resolve) => {
+        attest = resolve;
+      }),
+    );
+    const message = { type: 'heartbeat', state, captureDocumentNonce: 'a'.repeat(32) };
+    const first = receive(message, { ...sender, frameId: 0 });
+    const another = receive(message, { ...sender, frameId: 0 });
+    await vi.waitFor(() => expect(ledgerFixture.sendToFrame).toHaveBeenCalledOnce());
+    expect(ledgerFixture.observe).not.toHaveBeenCalled();
+    const navigate = ledgerFixture.updated.mock.calls[0]![0];
+    navigate(sender.tab.id, { status: 'loading' }, sender.tab);
+    attest(message.captureDocumentNonce);
+    await Promise.all([first, another]);
+    expect(ledgerFixture.observe).not.toHaveBeenCalled();
+    expect(heartbeat).not.toHaveBeenCalled();
+  });
+
+  it('prefers authoritative native identity and refuses a legacy subframe claim', async () => {
+    ledgerFixture.enabled = true;
+    const message = { type: 'heartbeat', state, captureDocumentNonce: 'a'.repeat(32) };
+    await receive(message, { ...sender, frameId: 1 });
+    expect(ledgerFixture.observe).not.toHaveBeenCalled();
+    await receive(message, { ...sender, frameId: 0, documentId: 'official-native-id' });
+    expect(ledgerFixture.sendToFrame).not.toHaveBeenCalled();
+    expect(heartbeat.mock.calls[0]?.[1]).toMatchObject({
+      arbitration: { nativeVideoDocument: 'official-native-id' },
+    });
   });
 
   it('rejects a stale native document rather than capturing without arbitration', async () => {

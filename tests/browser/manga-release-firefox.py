@@ -149,6 +149,9 @@ with webdriver.Firefox(
             wait.until(lambda d: "Permission denied for that site." in d.find_element(By.TAG_NAME, "body").text)
 
     if os.environ.get("E2_JOURNEY") == "video-bfcache":
+        missing_identity_defect = os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT") == "1"
+        expect_legacy = os.environ.get("EXPECT_LEGACY_DOCUMENT_IDENTITY") == "1"
+        assert not (missing_identity_defect and expect_legacy)
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
 
@@ -238,6 +241,13 @@ with webdriver.Firefox(
                     first=wait.until(lambda d: watched(1))
                     first_marker=driver.execute_script("return window.fixture.marker")
                     a=first['arb']['sessions'][0]['observation']['documentId']
+                    a_document=next(row for row in first['sessions'] if row['occurrenceId']==first['events'][0]['id']).get('nativeVideoDocument')
+                    if missing_identity_defect:
+                        assert a_document is None
+                    elif expect_legacy:
+                        assert a_document and a_document.startswith('legacy:') and len(a_document)==39
+                    else:
+                        assert a_document and not a_document.startswith('legacy:')
                     assert first['events'][0]['state']['url']==origin+'/a'
                     driver.find_element(By.ID,"pause").send_keys(Keys.ENTER)
                     wait.until(lambda d: d.execute_script("return document.querySelector('video').paused"))
@@ -246,6 +256,14 @@ with webdriver.Firefox(
                     second=wait.until(lambda d: watched(2))
                     b=second['arb']['sessions'][0]['observation']['documentId']
                     b_marker=driver.execute_script("return window.fixture.marker")
+                    b_document=next(row.get('nativeVideoDocument') for row in second['sessions']
+                                    if row['url']==origin+'/b')
+                    if missing_identity_defect:
+                        assert b_document is None
+                    else:
+                        assert b_document and b_document!=a_document
+                    if expect_legacy:
+                        assert b_document.startswith('legacy:') and len(b_document)==39
                     assert a!=b and a in second['arb']['sessions'][0]['superseded']
                     driver.find_element(By.ID,"pause").send_keys(Keys.ENTER)
                     wait.until(lambda d: d.execute_script("return document.querySelector('video').paused"))
@@ -265,6 +283,14 @@ with webdriver.Firefox(
                         if result['at']>at+1.2: break
                         wait.until(lambda d:d.execute_script("return document.querySelector('video').currentTime>arguments[0]",result['at']+0.15))
                     end=snapshot()
+                    if missing_identity_defect:
+                        duplicates=[row for row in end['events'] if row['state']['url']==origin+'/a']
+                        assert len(duplicates)==2 and len(end['events'])==3,end
+                        assert first['events'][0]['id'] in {row['id'] for row in duplicates}
+                        assert end['q']==end['r']==0
+                        print(f"RED installed Firefox {driver.capabilities['browserVersion']} video-bfcache "
+                              "with native sender ID disabled in the lab build: Back duplicated A")
+                        raise SystemExit(0)
                     assert end['q']==end['r']==0 and len(end['events'])==2,end
                     after=end['arb']['sessions'][0]
                     active_a=next(row for row in end['events'] if row['state']['url']==origin+'/a')
@@ -278,6 +304,8 @@ with webdriver.Firefox(
                     original_a=first['events'][0]['id']
                     assert after['observation']['documentId'] not in (a,b), end
                     assert active_a['id']==original_a and active_a['state']['position']>first['events'][0]['state']['position']
+                    assert next(row.get('nativeVideoDocument') for row in end['sessions']
+                                if row['occurrenceId']==original_a)==a_document
                     assert next(row for row in end['events'] if row['state']['url']==origin+'/b')['id'] == next(
                         row for row in second['events'] if row['state']['url']==origin+'/b')['id']
                     # Delete the parked B occurrence through the actual History UI, then
