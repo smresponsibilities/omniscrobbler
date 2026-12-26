@@ -1652,7 +1652,7 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       }
     });
     await check('popup-session-actions', () =>
-      withPopupSiteGrant(async (sessionApp) => {
+      withPopupSiteGrant(async (sessionApp, consent) => {
         const fixture = await fixtureServer();
         const tab = await sessionApp.ctx.newPage();
         const setup = await sessionApp.ctx.newPage();
@@ -1680,10 +1680,12 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
               }),
               pattern,
             );
+          const inactive = { granted: false, intent: false, registered: false };
+          assert(['native', 'pregrant'].includes(consent.kind));
           assert.deepEqual(
             await readSite(origin),
-            { granted: true, intent: false, registered: false },
-            'a native test pregrant alone does not activate tracking',
+            { ...inactive, granted: consent.kind === 'pregrant' },
+            'a fresh profile or provisioned consent alone must not activate tracking',
           );
 
           // Resolve the genuine fixture tab in a disposable profile. A seeded
@@ -1776,8 +1778,19 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
           );
           await popup.close();
           popup = undefined;
+          const submit = setup.getByRole('button', { name: 'Add site', exact: true });
           await site.fill(origin);
-          await setup.getByRole('button', { name: 'Add site', exact: true }).click();
+          let denyReceipt;
+          let allowReceipt;
+          if (consent.kind === 'native') {
+            denyReceipt = await consent.choose(setup, () => submit.click(), 'deny');
+            await setup.getByText('Permission denied for that site.', { exact: true }).waitFor();
+            assert.deepEqual(await readSite(origin), inactive, 'native denial must not track');
+            await site.fill(origin);
+            allowReceipt = await consent.choose(setup, () => submit.click(), 'allow');
+          } else {
+            await submit.click();
+          }
           // This control is published only after inspection sees the native grant,
           // durable intent, and exact browser registration. In Playwright 1.59,
           // waitForFunction with an async predicate can return on its first Promise.
@@ -1845,10 +1858,48 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
           });
           assert(await setup.evaluate((p) => chrome.permissions.remove({ origins: [p] }), origin));
           await popup.getByText('Tracking is off for this site.', { exact: true }).waitFor();
+          await setup.reload();
+          await setup
+            .getByText('Loading site access…', { exact: true })
+            .waitFor({ state: 'hidden' });
+          await setup.getByRole('textbox', { name: 'Custom site URL or pattern' }).waitFor();
+          // The permission event clears durable authorization before unregistering the
+          // script. Wait for both; the popup's hidden session alone does not certify cleanup.
+          let revoked = await readSite(origin);
+          for (
+            let attempt = 0;
+            (revoked.granted || revoked.intent || revoked.registered) && attempt < 80;
+            attempt++
+          ) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            revoked = await readSite(origin);
+          }
+          assert.deepEqual(revoked, inactive, 'revocation must clear registration and intent');
           assert.equal(
             await popup.getByRole('heading', { name: 'CI popup session', exact: true }).count(),
             0,
           );
+          if (consent.kind === 'native') {
+            const build = JSON.parse(await fs.readFile(process.env.E2_BUILD_STAMP, 'utf8'));
+            await fs.writeFile(
+              path.join(evidence, 'windows-native-consent.json'),
+              JSON.stringify(
+                {
+                  sha: build.sha,
+                  digest: build.digest,
+                  scope: 'installed-disposable-loopback',
+                  deny: denyReceipt,
+                  allow: allowReceipt,
+                  revoked: true,
+                  queued: 0,
+                  receipts: 0,
+                },
+                null,
+                2,
+              ) + '\n',
+              { flag: 'wx' },
+            );
+          }
           console.log(
             'PASS Chromium installed popup: consent gate, review, cancel, live revocation, zero jobs/receipts',
           );

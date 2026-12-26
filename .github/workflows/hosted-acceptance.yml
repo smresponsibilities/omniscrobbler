@@ -62,6 +62,13 @@ jobs:
           else
             node "$RUNNER_TEMP/omni-playwright/node_modules/playwright/cli.js" install chromium
           fi
+      - name: Verify native Windows consent harness contracts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./tests/browser/windows-native-consent.ps1 -SelfTest
+          node --test scripts/windows-native-consent.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Native consent contract tests failed.' }
       - name: All options screens and popup UI acceptance
         id: ui
         run: |

@@ -20,14 +20,18 @@ async function until(label, fn, ms = timeout) {
   }
   throw new Error('Timed out: ' + label);
 }
-async function start(dir, publicDemo = null) {
+async function start(dir, publicDemo = null, nativeConsent = false) {
   const { allowPublicRequest } = require('./capture-history-public.cjs');
   const ctx = await chromium.launchPersistentContext(dir, {
     channel: 'chromium',
-    executablePath: process.env.E2_CHROMIUM_EXECUTABLE ?? process.env.E2_CHROMIUM_BINARY,
-    headless: true,
+    executablePath: nativeConsent
+      ? chromium.executablePath()
+      : (process.env.E2_CHROMIUM_EXECUTABLE ?? process.env.E2_CHROMIUM_BINARY),
+    headless: !nativeConsent,
+    ...(nativeConsent ? { chromiumSandbox: true } : {}),
     ignoreDefaultArgs: ['--mute-audio'],
     args: [
+      ...(nativeConsent ? ['--lang=en-US', '--force-renderer-accessibility'] : []),
       '--disable-extensions-except=' + extension,
       '--load-extension=' + extension,
       '--no-proxy-server',
@@ -1878,13 +1882,29 @@ async function withPopupSiteGrant(callback) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'omni-popup-site-'));
   let app;
   try {
+    if (process.platform === 'win32') {
+      assert(
+        process.env.E2_BUILD_STAMP,
+        'Require exact installed build evidence before native consent',
+      );
+      app = await start(dir, null, true);
+      const { chooseNativeConsent } = require('./windows-native-consent.cjs');
+      return await callback(app, {
+        kind: 'native',
+        choose: (page, action, decision) =>
+          chooseNativeConsent(page, action, decision, {
+            browser: chromium.executablePath(),
+            profile: dir,
+          }),
+      });
+    }
     app = await start(dir);
     const id = app.id;
     await app.ctx.close();
     app = undefined;
     await provision(dir, id);
     app = await start(dir);
-    return await callback(app);
+    return await callback(app, { kind: 'pregrant' });
   } finally {
     if (app) await app.ctx.close().catch(() => {});
     await fs.rm(dir, { recursive: true, force: true });
