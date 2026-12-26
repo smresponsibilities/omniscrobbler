@@ -30,6 +30,7 @@ const fixture = () => {
     'Run GeckoDriver temporary add-on journeys',
     'All options screens and popup UI acceptance',
     'Real Linux media capture and Journal import',
+    'Chromium reloads an exact ZIP without dropping the open player',
     'Run isolated installed-extension reader journey (Linux grant setup)',
     'Isolated signed Windows popup and native consent',
     'Real Windows GSMTC fixture and Journal import',
@@ -131,6 +132,15 @@ test('ordinary Chromium UI success cannot substitute for isolated signed Windows
     else windows.steps[i].conclusion = state;
     assert.equal(verdict(sha, runs, jobs).status, 'FAIL', state);
   }
+});
+
+test('a successful Linux UI job cannot replace exact Chromium package-reload evidence', () => {
+  const { runs, jobs } = fixture();
+  const linux = jobs['6:1'].find((row) => row.name.includes('ubuntu-24.04'));
+  const step = linux.steps.find((row) => row.name.startsWith('Chromium reloads an exact ZIP'));
+  assert.equal(verdict(sha, runs, jobs).status, 'PASS');
+  step.conclusion = 'skipped';
+  assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
 });
 
 test('collector uses exact SHA and attempts, does not expose token or response body', async () => {

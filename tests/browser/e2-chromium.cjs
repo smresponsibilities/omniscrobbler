@@ -25,7 +25,7 @@ async function until(label, fn, ms = timeout) {
   }
   throw new Error('Timed out: ' + label);
 }
-async function start(dir, publicDemo = null, nativeConsent = null) {
+async function start(dir, publicDemo = null, nativeConsent = null, extensionDir = extension) {
   const { allowPublicRequest } = require('./capture-history-public.cjs');
   const ctx = await chromium.launchPersistentContext(dir, {
     channel: nativeConsent ? 'chrome' : 'chromium',
@@ -39,7 +39,7 @@ async function start(dir, publicDemo = null, nativeConsent = null) {
     args: [
       ...(nativeConsent
         ? ['--lang=en-US', '--force-renderer-accessibility']
-        : ['--disable-extensions-except=' + extension, '--load-extension=' + extension]),
+        : ['--disable-extensions-except=' + extensionDir, '--load-extension=' + extensionDir]),
       '--no-proxy-server',
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1' +
         (publicDemo ? publicDemo.hosts.map((host) => ', EXCLUDE ' + host).join('') : ''),
@@ -55,7 +55,7 @@ async function start(dir, publicDemo = null, nativeConsent = null) {
         ? route.continue()
         : route.abort(),
     );
-    const installed = nativeConsent ? await nativeConsent.install(ctx, extension) : null;
+    const installed = nativeConsent ? await nativeConsent.install(ctx, extensionDir) : null;
     const expected = (worker) => !installed || new URL(worker.url()).host === installed.id;
     const worker =
       ctx.serviceWorkers().find(expected) ||
@@ -188,9 +188,9 @@ async function diagnose(app, fixture) {
   console.log('E2 LOOPBACK REQUEST EVIDENCE', JSON.stringify(fixture.requests));
 }
 
-async function verifyServedBuild(page) {
-  if (!process.env.E2_BUILD_STAMP) return;
-  const stamp = JSON.parse(await fs.readFile(process.env.E2_BUILD_STAMP, 'utf8'));
+async function verifyServedBuild(page, stampPath = process.env.E2_BUILD_STAMP) {
+  if (!stampPath) return;
+  const stamp = JSON.parse(await fs.readFile(stampPath, 'utf8'));
   const proof = await page.evaluate(
     async (paths) => {
       const files = [];
@@ -2003,6 +2003,14 @@ async function run() {
   else if (journey === 'manga-release-review' || journey === 'episode-conflict')
     await uiJourney(journey);
   else if (journey === 'ui') await uiJourney();
+  else if (journey === 'chromium-package-replacement')
+    await require('./chromium-package-replacement.cjs').runChromiumPackageReplacement({
+      start,
+      provision,
+      verifyServedBuild,
+      snapshot,
+      until,
+    });
   else if (journey === 'capture-history') return captureHistoryJourney(null);
   else if (journey === 'public-video' || journey === 'public-mdn-video') {
     const { publicDemos } = require('./capture-history-public.cjs');

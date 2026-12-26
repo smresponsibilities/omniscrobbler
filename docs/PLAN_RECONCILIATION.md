@@ -54,7 +54,7 @@ matching payload does not make an interrupted run green. Any new commit needs it
 | Native media observation file import | PASS A: generated Linux MPRIS and Windows GSMTC observation import/dedup | Current local exact Firefox ZIP: synthetic mixed-source JSONL, invalid/duplicate checks, cross-tab Clear/import review and no delivery | Actual Firefox native recorder capture and macOS live player session NOT RUN |
 | Configured provider validation, send, denial, retry, cancellation and reconciliation | PASS A for disconnected/local validation; PASS C for loopback transport scenarios, not production network writes | PASS C: loopback transport; exact native Firefox ZIP covers Webhook form data consent, synthetic loopback tests, revocation, and disconnect; A: selected local recovery/review | Live credentials, OAuth and provider send/receipt matrix NOT RUN |
 | Encrypted history sync and privacy boundaries | PASS A: UI checks; PASS C: isolated fixture transport where implemented | PASS C: fixture flows where implemented; native installed full remote integration NOT RUN | Live cloud sync, network sends and external authority NOT RUN |
-| Browser restart, worker termination, upgrade and interrupted restore | PASS C for scripted reload/restart scenarios; target-version-to-target-version upgrade NOT RUN | PASS A installed restore interruption and PASS F exact ZIP/native event-page restart; PASS G exact-ZIP browser process-loss recovery for a manual History entry; PASS local 162.0.2 prior-to-new exact package replacement proving the existing permitted player advances the same occurrence and stops after revoke | Signed store upgrade, a prior semver update, and Chromium live replacement NOT RUN |
+| Browser restart, worker termination, upgrade and interrupted restore | PASS C for scripted reload/restart scenarios; independent exact ZIP same-version Linux developer reload required; store version-to-version upgrade NOT RUN | PASS A installed restore interruption and PASS F exact ZIP/native event-page restart; PASS G exact-ZIP browser process-loss recovery for a manual History entry; PASS local 162.0.2 prior-to-new exact package replacement proving the existing permitted player advances the same occurrence and stops after revoke | Signed store upgrade, a prior semver update and signed Windows replacement NOT RUN |
 | Visual acceptance | FAIL A: 14 of 34 same-run base comparisons exceed unchanged budget; reviewed individually, no blanket override | PASS A installed axe/reflow cases; matched whole-screen Firefox baseline NOT RUN | Visual review does not turn the comparator green |
 | Store packaging and application review | PASS local deterministic Chromium ZIP and SBOM | PASS local deterministic Firefox ZIP, AMO source rebuild and SBOM | Store-signed installation, review and publication NOT RUN |
 
@@ -75,7 +75,12 @@ document and durable occurrence both survive. It is not a browser or signed upgr
 The sibling process-loss fixture saves a real local-only entry through installed History, kills
 only the kernel-attested disposable Firefox process, and reinstalls the same ZIP into the same
 profile. It requires identical History and zero grants, sessions, jobs or receipts. This is
-not a signed store update. A separate test loads two different attested Firefox ZIPs
+not a signed store update. The independent Linux Chromium case stages both complete exact
+ZIP inventories and reloads the fixed unpacked path in the same profile after an explicit Sites
+opt-in. It requires a new background worker, the original media document and History occurrence,
+new progress, and an effective subsequent revoke. Its initial native host grant is fixture
+setup, not a signed permission prompt; the media is synthetic loopback. A hosted receipt is
+required before claiming Chromium reload passed. A separate Firefox test loads two different attested Firefox ZIPs
 with the same 1.0.0 manifest and ID into one running profile, letting Firefox perform the
 temporary package replacement. The old build preserves History and the grant but leaves an
 already-open player unobserved. Update recovery reconciles explicit site scopes and primes

@@ -38,6 +38,7 @@ const nativeSteps = {
     'All options screens and popup UI acceptance',
     'Real Linux media capture and Journal import',
     'Run isolated installed-extension reader journey (Linux grant setup)',
+    'Chromium reloads an exact ZIP without dropping the open player',
   ],
   'Production extension / windows-2025': [
     'All options screens and popup UI acceptance',

@@ -97,6 +97,43 @@ jobs:
         run: |
           export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
           pnpm lab browser chrome --suite manga-spa --expected "$(git rev-parse HEAD)"
+      - name: Chromium reloads an exact ZIP without dropping the open player
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.ui.conclusion != 'skipped' }}
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          candidate="$(git rev-parse HEAD)"
+          prior='f119066108b08a86a9a46f39dd4e4f85781953ef'
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/chromium-package-replacement"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-chrome-replacement.XXXXXXXX")"
+          trap 'git worktree remove "$work/prior" || true; rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          python3 -B tests/browser/chromium-zip-stage-test.py
+          pnpm lab verify chrome --expected "$candidate"
+          node scripts/release-verify.mjs --pack chrome .output/chrome-mv3 "$work/candidate.zip"
+          git fetch --no-tags --depth=1 origin "$prior"
+          git worktree add --detach "$work/prior" "$prior"
+          (
+            cd "$work/prior"
+            pnpm install --frozen-lockfile --offline
+            pnpm lab build chrome --expected "$prior"
+            node scripts/release-verify.mjs --pack chrome .output/chrome-mv3 "$work/prior.zip"
+          )
+          echo '6ffb343e43f289fa0dbbbf0f909edd53e09e33f57a3ddeb9a9bd0f09a535fd61  prior.zip' |
+            (cd "$work" && sha256sum --check --strict)
+          ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=teal:s=160x90:r=5 \
+            -t 80 -an -c:v libvpx-vp9 "$work/fixture.webm"
+          export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
+          chromium="$(node -p 'require("playwright").chromium.executablePath()')"
+          test -x "$chromium"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            E2_CHROMIUM_EXECUTABLE="$chromium" E2_JOURNEY=chromium-package-replacement E2_REPLACEMENT_MEDIA="$work/fixture.webm" \
+            E2_EVIDENCE_DIR="$evidence" E2_PRIOR_CHROME_SHA="$prior" \
+            E2_PRIOR_CHROME_ARCHIVE="$work/prior.zip" \
+            E2_PRIOR_CHROME_STAMP="$work/prior/.output/omni-test/chrome.json" \
+            E2_CANDIDATE_CHROME_SHA="$candidate" E2_CANDIDATE_CHROME_ARCHIVE="$work/candidate.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/chrome.json" \
+            node tests/browser/e2-chromium.cjs
       - name: Real Linux media capture and Journal import
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.ui.conclusion != 'skipped' }}
         run: |
