@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const http = require('node:http');
 const os = require('node:os');
@@ -96,6 +97,80 @@ function requireOne(state, id) {
   return row;
 }
 
+// A Playwright Worker object (and sometimes the browser's CDP target) can survive
+// an MV3 execution-context replacement. Compare the native runtime identity and a
+// marker stored only in the old worker's global realm, not the handle identity.
+function createReloadProbe(workerUrl, extensionId) {
+  const marker = randomUUID();
+  const key = '__omniscrobblerE2ArchiveReloadGeneration';
+  const proof = { key, marker, extensionId };
+  let phase = 'initial';
+
+  return {
+    async arm(worker) {
+      assert.equal(phase, 'initial');
+      assert.equal(worker.url(), workerUrl);
+      assert.equal(
+        await worker.evaluate(({ key, marker, extensionId }) => {
+          if (chrome.runtime.id !== extensionId || Object.hasOwn(globalThis, key)) return false;
+          globalThis[key] = marker;
+          return globalThis[key] === marker;
+        }, proof),
+        true,
+        'The preceding package must own a fresh old-worker marker',
+      );
+      phase = 'armed';
+    },
+
+    async invoke(worker) {
+      assert.equal(phase, 'armed');
+      assert.equal(worker.url(), workerUrl);
+      assert.equal(
+        await worker.evaluate(({ key, marker, extensionId }) => {
+          if (chrome.runtime.id !== extensionId || globalThis[key] !== marker) return false;
+          // Send the evaluation acknowledgement before the browser destroys this realm.
+          setTimeout(() => chrome.runtime.reload(), 100);
+          return true;
+        }, proof),
+        true,
+        'Native reload must be invoked from the same marked old runtime',
+      );
+      phase = 'invoked';
+    },
+
+    async observe(workers) {
+      assert.equal(phase, 'invoked');
+      const exact = workers.filter((worker) => worker.url() === workerUrl);
+      assert(exact.length <= 1, 'Ambiguous extension worker after reload');
+      if (!exact.length) return false;
+      let realm;
+      try {
+        realm = await exact[0].evaluate(
+          (key) => ({
+            extensionId: chrome.runtime.id,
+            hasMarker: Object.hasOwn(globalThis, key),
+            marker: globalThis[key] ?? null,
+          }),
+          key,
+        );
+      } catch (error) {
+        if (/(?:Service worker restarted|Execution context was destroyed)/i.test(error.message)) {
+          return false;
+        }
+        throw error;
+      }
+      assert.equal(realm.extensionId, extensionId, 'Reload returned a different runtime identity');
+      if (realm.hasMarker && realm.marker === marker) return false;
+      assert.deepEqual(
+        { hasMarker: realm.hasMarker, marker: realm.marker },
+        { hasMarker: false, marker: null },
+        'Replacement runtime must not carry a copied or overwritten worker marker',
+      );
+      return true;
+    },
+  };
+}
+
 async function runChromiumPackageReplacement({
   start,
   provision,
@@ -187,27 +262,18 @@ async function runChromiumPackageReplacement({
     });
     const first = requireOne(firstState);
     const oldWorker = app.worker;
-    const priorWorkers = new Set(app.ctx.serviceWorkers());
-    const [worker] = await Promise.all([
-      app.ctx.waitForEvent('serviceworker', {
-        timeout: 20_000,
-        predicate: (candidate) =>
-          !priorWorkers.has(candidate) && candidate.url() === oldWorker.url(),
-      }),
-      (async () => {
-        // Keep the registered unpacked path stable. Never uninstall, regrant, or
-        // open a new profile as a substitute for the existing installation.
-        await fs.rename(extension, path.join(root, 'previous'));
-        await fs.rename(next, extension);
-        assert(
-          await oldWorker.evaluate(() => {
-            setTimeout(() => chrome.runtime.reload(), 100);
-            return true;
-          }),
-        );
-      })(),
-    ]);
-    assert.notEqual(worker, oldWorker);
+    const reload = createReloadProbe(oldWorker.url(), id);
+    await reload.arm(oldWorker);
+    // Keep the registered unpacked path stable. Never uninstall, regrant, or
+    // open a new profile as a substitute for the existing installation.
+    await fs.rename(extension, path.join(root, 'previous'));
+    await fs.rename(next, extension);
+    await reload.invoke(oldWorker);
+    await until(
+      'native reload replaced the marked worker execution context',
+      () => reload.observe(app.ctx.serviceWorkers()),
+      20_000,
+    );
     const reviewed = await app.ctx.newPage();
     await reviewed.goto(app.url + '/options.html#history');
     const runtime = await verifyServedBuild(reviewed, e.E2_BUILD_STAMP);
@@ -279,6 +345,7 @@ async function runChromiumPackageReplacement({
       samePlayerDocument: true,
       sameDurableOccurrence: true,
       workerReplaced: true,
+      workerReplacementMethod: 'same-extension-id-and-fresh-worker-realm',
       freshProgress: true,
       revoked: true,
       jobs: 0,
@@ -298,4 +365,4 @@ async function runChromiumPackageReplacement({
   ]);
 }
 
-module.exports = { runChromiumPackageReplacement };
+module.exports = { createReloadProbe, runChromiumPackageReplacement };

@@ -115,6 +115,7 @@ jobs:
           mkdir -p "$evidence" "$work/home" "$work/tmp"
           command -v ffmpeg
           grep -F 'libvpx-vp9' <<< "$(ffmpeg -hide_banner -encoders)"
+          node --test scripts/chromium-package-replacement.test.mjs
           python3 -B tests/browser/chromium-zip-stage-test.py
           pnpm lab verify chrome --expected "$candidate"
           node scripts/release-verify.mjs --pack chrome .output/chrome-mv3 "$work/candidate.zip"
