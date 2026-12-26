@@ -1,5 +1,5 @@
 import { csvRows } from './netflix-import';
-import { get, update } from './storage';
+import { viewedActivityStore } from './viewing-import-review';
 
 export const PRIME_VIDEO_IMPORT_KEY = 'imports:prime-video';
 export const MAX_PRIME_VIDEO_BYTES = 4 * 1024 * 1024;
@@ -172,26 +172,12 @@ export function mergePrimeVideoActivity(
   return { rows, added: map.size - before };
 }
 
-export async function listPrimeVideoActivity(): Promise<PrimeViewingActivity[]> {
-  const raw = await get(PRIME_VIDEO_IMPORT_KEY);
-  return Array.isArray(raw) ? raw.filter(validActivity) : [];
-}
+const reviewedActivity = viewedActivityStore(
+  PRIME_VIDEO_IMPORT_KEY,
+  validActivity,
+  mergePrimeVideoActivity,
+);
 
-export async function importPrimeVideoActivity(
-  incoming: readonly PrimeViewingActivity[],
-): Promise<number> {
-  let added = 0;
-  await update(PRIME_VIDEO_IMPORT_KEY, (raw) => {
-    const result = mergePrimeVideoActivity(
-      Array.isArray(raw) ? (raw as PrimeViewingActivity[]) : [],
-      incoming,
-    );
-    added = result.added;
-    return result.rows;
-  });
-  return added;
-}
-
-export async function clearPrimeVideoActivity(): Promise<void> {
-  await update(PRIME_VIDEO_IMPORT_KEY, () => null);
-}
+export const reviewPrimeVideoActivity = reviewedActivity.review;
+export const importPrimeVideoActivity = reviewedActivity.apply;
+export const clearPrimeVideoActivity = reviewedActivity.clear;

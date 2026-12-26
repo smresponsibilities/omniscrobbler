@@ -1,3 +1,4 @@
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Backend, MediaKind, ScrobbleEvent } from '../types';
 
@@ -24,6 +25,14 @@ import {
   queueSummary,
   queuedEvents,
 } from './queue';
+
+import { applicationLedger } from './ledger/runtime';
+import {
+  UNIT_NUMBER_REQUIRED,
+  UNIT_REVIEW_REQUIRED,
+  UNIT_RULES_KEY,
+  type UnitRule,
+} from './unit-rules';
 
 let clock = 1_700_000_000_000;
 
@@ -105,6 +114,213 @@ describe('enqueue', () => {
     await enqueue(first);
     await enqueue({ ...first, attempts: 0 });
     expect(await queue()).toHaveLength(1);
+  });
+});
+
+describe('destination episode conflict review', () => {
+  const sourceRule: UnitRule = {
+    hostname: 'example.com',
+    title: 'Some Series',
+    kind: 'show',
+    sourceSeason: 1,
+    targetSeason: 2,
+    first: 40,
+    last: 52,
+    targetFirst: 1,
+    destination: 'simkl',
+    providerId: '456',
+    createdAt: 1,
+  };
+  const show = () => {
+    const row = event({ status: 'pending', resolutionPending: true });
+    return {
+      ...row,
+      state: {
+        ...row.state,
+        kind: 'show' as const,
+        rawTitle: 'Some Series',
+        episode: 42,
+        season: 1,
+      },
+    };
+  };
+
+  it('moves a mismatched capture to durable review and freezes the recovered mapping only after confirmation', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const row = show();
+      store.set('history', [row]);
+      store.set(UNIT_RULES_KEY, [sourceRule]);
+      const ledger = await applicationLedger();
+      const candidate = {
+        ...row,
+        destinationIds: ['simkl'],
+        resolved: {
+          kind: 'show' as const,
+          title: 'Selected series',
+          ids: { simkl: 123 },
+          confidence: 1,
+          source: 'user' as const,
+        },
+      };
+      const required = await enqueue(candidate, 0, true, false, true);
+      expect(required).toMatchObject({
+        id: row.id,
+        state: row.state,
+        resolved: candidate.resolved,
+        status: 'needs-confirmation',
+        lastError: UNIT_REVIEW_REQUIRED,
+        resolutionPending: false,
+      });
+      expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+      expect(await enqueue(candidate, 0, true, false, true)).toBeUndefined();
+      expect((await ledger.getEvent(row.id))?.status).toBe('needs-confirmation');
+
+      store.set(UNIT_RULES_KEY, [{ ...sourceRule, providerId: '123' }]);
+      expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+      const recovered = await enqueue({ ...required!, status: 'queued' }, 0, true, true);
+      expect(recovered).toMatchObject({
+        status: 'queued',
+        state: row.state,
+        destinationUnits: { simkl: { episode: 3, season: 2, providerId: '123' } },
+      });
+      expect(recovered?.lastError).toBeUndefined();
+      expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([
+        expect.objectContaining({ eventId: row.id, backendId: 'simkl' }),
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([6.5, 0, undefined])(
+    'keeps unresolved episode %s local until an explicit destination mapping',
+    async (episode) => {
+      vi.stubGlobal('indexedDB', new IDBFactory());
+      vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+      try {
+        const initial = show();
+        const row = {
+          ...initial,
+          state: { ...initial.state, kind: 'anime' as const, season: 0, episode },
+        };
+        store.set('history', [row]);
+        const ledger = await applicationLedger();
+        const candidate = {
+          ...row,
+          destinationIds: ['anilist'],
+          resolved: {
+            kind: 'anime' as const,
+            title: 'A specific season',
+            ids: { anilist: 7 },
+            confidence: 1,
+            source: 'user' as const,
+          },
+        };
+        const reviewed = await enqueue(candidate, 0, true, false, true);
+        expect(reviewed).toMatchObject({
+          status: 'needs-confirmation',
+          lastError: UNIT_NUMBER_REQUIRED,
+          resolutionPending: false,
+          state: row.state,
+        });
+        expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+        if (episode === undefined) return;
+        store.set(UNIT_RULES_KEY, [
+          {
+            ...sourceRule,
+            kind: 'anime',
+            sourceSeason: 0,
+            targetSeason: undefined,
+            first: episode,
+            last: episode,
+            targetFirst: 7,
+            destination: 'anilist',
+            providerId: '7',
+            createdAt: row.createdAt + 1,
+          },
+        ]);
+        expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+        const accepted = await enqueue({ ...reviewed!, status: 'queued' }, 0, true, true);
+        expect(accepted).toMatchObject({
+          status: 'queued',
+          state: row.state,
+          destinationUnits: { anilist: { episode: 7, providerId: '7' } },
+        });
+        expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toHaveLength(1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it('does not freeze a corrected rule from a stale explicit review snapshot', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const row = show();
+      store.set('history', [row]);
+      store.set(UNIT_RULES_KEY, [sourceRule]);
+      const ledger = await applicationLedger();
+      const candidate = {
+        ...row,
+        destinationIds: ['simkl'],
+        resolved: {
+          kind: 'show' as const,
+          title: 'Specific show',
+          ids: { simkl: 123 },
+          confidence: 1,
+          source: 'user' as const,
+        },
+      };
+      const reviewed = await enqueue(candidate, 0, true, false, true);
+      expect(reviewed?.lastError).toBe(UNIT_REVIEW_REQUIRED);
+      store.set(UNIT_RULES_KEY, [
+        { ...sourceRule, providerId: '123', createdAt: row.createdAt + 1 },
+      ]);
+      await ledger.mutate(row.id, (prior) => ({
+        ...prior,
+        event: { ...prior.event!, corrected: true, state: { ...row.state, episode: 43 } },
+      }));
+      expect(await enqueue({ ...reviewed!, status: 'queued' }, 0, true, true)).toBeUndefined();
+      expect(await ledger.getEvent(row.id)).toMatchObject({
+        status: 'needs-confirmation',
+        corrected: true,
+        state: { episode: 43 },
+      });
+      expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not overwrite a newer observed episode with stale conflict evidence', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const row = show();
+      store.set('history', [row]);
+      store.set(UNIT_RULES_KEY, [sourceRule]);
+      const ledger = await applicationLedger();
+      const old = {
+        ...row,
+        state: { ...row.state, episode: 41 },
+        destinationIds: ['simkl'],
+        resolved: {
+          kind: 'show' as const,
+          title: 'Old selection',
+          ids: { simkl: 123 },
+          confidence: 1,
+          source: 'user' as const,
+        },
+      };
+      expect(await enqueue(old, 0, true, false, true)).toBeUndefined();
+      expect(await ledger.getEvent(row.id)).toMatchObject(row);
+      expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

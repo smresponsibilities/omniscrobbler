@@ -1,7 +1,35 @@
 import type { ScrobbleEvent } from '../types';
 import { get, update } from './storage';
+import { validObservedEpisode } from './episode-evidence';
+import {
+  UNIT_REVIEW_REQUIRED,
+  UNIT_NUMBER_REQUIRED,
+  UNIT_SEASON_REQUIRED,
+  type UnitReviewReason,
+} from './episode-review-identity';
+
+export {
+  UNIT_REVIEW_REQUIRED,
+  UNIT_NUMBER_REQUIRED,
+  UNIT_SEASON_REQUIRED,
+  requiresUnitReview,
+  unitReviewSnapshot,
+  type UnitReviewReason,
+} from './episode-review-identity';
 
 export const UNIT_RULES_KEY = 'unit-mapping-rules';
+export class DestinationUnitConflictError extends Error {
+  constructor(readonly reason: UnitReviewReason = UNIT_REVIEW_REQUIRED) {
+    super(
+      reason === UNIT_NUMBER_REQUIRED
+        ? 'Destination needs an explicitly mapped whole episode number.'
+        : reason === UNIT_SEASON_REQUIRED
+          ? 'Destination needs an explicitly mapped whole season number.'
+          : 'Destination episode mapping conflicts with resolved identity; review the rule before queueing.',
+    );
+    this.name = 'DestinationUnitConflictError';
+  }
+}
 
 export const UNIT_DESTINATIONS = ['trakt', 'simkl', 'anilist', 'mal'] as const;
 export type UnitDestination = (typeof UNIT_DESTINATIONS)[number];
@@ -37,10 +65,13 @@ export function validUnitRule(raw: unknown): raw is UnitRule {
     !rule.title ||
     rule.title.length > 500 ||
     !['anime', 'show'].includes(rule.kind) ||
-    !integer(rule.first, 0) ||
-    !integer(rule.last, rule.first) ||
-    !integer(rule.targetFirst, 0) ||
-    rule.targetFirst + rule.last - rule.first > 100000 ||
+    !validObservedEpisode(rule.first) ||
+    !validObservedEpisode(rule.last) ||
+    rule.last < rule.first ||
+    (!(Number.isSafeInteger(rule.first) && Number.isSafeInteger(rule.last)) &&
+      rule.first !== rule.last) ||
+    !integer(rule.targetFirst, 1) ||
+    rule.targetFirst + (rule.last - rule.first) > 100000 ||
     !Number.isSafeInteger(rule.createdAt) ||
     rule.createdAt < 0
   )
@@ -55,10 +86,20 @@ export function validUnitRule(raw: unknown): raw is UnitRule {
     if (rule.kind === 'show' && !['trakt', 'simkl'].includes(rule.destination)) return false;
     if (rule.kind === 'anime' && rule.destination === 'trakt') return false;
   } else if (rule.providerId !== undefined) return false;
-  return rule.kind === 'show'
-    ? (rule.sourceSeason === undefined || integer(rule.sourceSeason, 0)) &&
-        integer(rule.targetSeason, 0)
-    : rule.sourceSeason === undefined && rule.targetSeason === undefined && rule.targetFirst >= 1;
+  if (rule.sourceSeason !== undefined && !integer(rule.sourceSeason, 0)) return false;
+  return rule.kind === 'show' ? integer(rule.targetSeason, 0) : rule.targetSeason === undefined;
+}
+
+function covers(rule: UnitRule, episode: number): boolean {
+  // A range numbers whole episodes only; a fractional singleton is a distinct source unit.
+  if (!Number.isSafeInteger(episode) || !Number.isSafeInteger(rule.first))
+    return rule.first === episode && rule.last === episode;
+  return episode >= rule.first && episode <= rule.last;
+}
+
+function overlaps(a: UnitRule, b: UnitRule): boolean {
+  if (!Number.isSafeInteger(a.first) || !Number.isSafeInteger(b.first)) return a.first === b.first;
+  return a.first <= b.last && b.first <= a.last;
 }
 
 export function unitRuleKey(rule: UnitRule): string {
@@ -82,7 +123,10 @@ export async function loadUnitRules(): Promise<UnitRule[]> {
 }
 
 export async function saveUnitRule(rule: UnitRule): Promise<void> {
-  if (!validUnitRule(rule)) throw new Error('Invalid episode rule.');
+  if (!validUnitRule(rule))
+    throw new Error(
+      'Use a whole-number range or repeat one exact fractional source. The destination must be a positive whole episode.',
+    );
   await update(UNIT_RULES_KEY, (raw) => {
     const rules = unitRules(raw).filter((row) => unitRuleKey(row) !== unitRuleKey(rule));
     if (
@@ -93,8 +137,7 @@ export async function saveUnitRule(rule: UnitRule): Promise<void> {
           row.title === rule.title &&
           row.kind === rule.kind &&
           row.sourceSeason === rule.sourceSeason &&
-          row.first <= rule.last &&
-          rule.first <= row.last,
+          overlaps(row, rule),
       )
     )
       throw new Error('Overlapping episode rules. Remove the earlier rule first.');
@@ -111,7 +154,7 @@ export async function removeUnitRule(key: string): Promise<void> {
 export function applyUnitRule(event: ScrobbleEvent, rules: readonly UnitRule[]): ScrobbleEvent {
   if (event.startedOnly || event.capturedUnit || event.corrected || event.reviewTitle) return event;
   const state = event.state;
-  if (state.episode === undefined || !Number.isSafeInteger(state.episode)) return event;
+  if (!validObservedEpisode(state.episode)) return event;
   let hostname: string;
   try {
     hostname = new URL(state.url).hostname;
@@ -128,8 +171,7 @@ export function applyUnitRule(event: ScrobbleEvent, rules: readonly UnitRule[]):
       rule.kind === state.kind &&
       rule.title === state.rawTitle &&
       rule.sourceSeason === state.season &&
-      episode >= rule.first &&
-      episode <= rule.last,
+      covers(rule, episode),
   );
   const rule = matching[0];
   if (matching.length !== 1 || !rule) return event;
@@ -138,34 +180,47 @@ export function applyUnitRule(event: ScrobbleEvent, rules: readonly UnitRule[]):
     capturedUnit: { season: state.season, episode: state.episode, chapter: state.chapter },
     state: {
       ...state,
-      episode: rule.targetFirst + episode - rule.first,
+      episode: rule.targetFirst + (episode - rule.first),
       ...(rule.kind === 'show' ? { season: rule.targetSeason } : {}),
     },
     corrected: true,
   };
 }
 
-/** Freeze on ordinary enqueue, not at delivery time. Explicit corrections take precedence. */
-export function freezeDestinationUnits(
+export interface DestinationUnitConflict {
+  destination: UnitDestination;
+  reason: string;
+  ruleProviderId?: string;
+}
+
+export interface DestinationUnitPreview {
+  units: ScrobbleEvent['destinationUnits'];
+  conflicts: DestinationUnitConflict[];
+}
+
+/** Preview mappings without throwing so conflicts can be reviewed before queueing. */
+export function previewDestinationUnits(
   event: ScrobbleEvent,
   rules: readonly UnitRule[],
-): ScrobbleEvent['destinationUnits'] {
+  reviewedAfterCapture = false,
+): DestinationUnitPreview {
+  const conflicts: DestinationUnitConflict[] = [];
+  const units: NonNullable<ScrobbleEvent['destinationUnits']> = {};
+  const source = event.state;
   if (
     event.startedOnly ||
     event.corrected ||
     event.capturedUnit ||
     !event.resolved ||
-    event.resolved.kind !== event.state.kind
+    event.resolved.kind !== source.kind ||
+    !validObservedEpisode(source.episode)
   )
-    return undefined;
-  const units: NonNullable<ScrobbleEvent['destinationUnits']> = {};
-  const source = event.state;
-  if (source.episode === undefined || !Number.isSafeInteger(source.episode)) return undefined;
+    return { units: undefined, conflicts };
   let host: string;
   try {
     host = new URL(source.url).hostname;
   } catch {
-    return undefined;
+    return { units: undefined, conflicts };
   }
   const episode = source.episode;
   for (const destination of UNIT_DESTINATIONS) {
@@ -178,27 +233,121 @@ export function freezeDestinationUnits(
         rule.title === source.rawTitle &&
         rule.kind === source.kind &&
         rule.sourceSeason === source.season &&
-        rule.createdAt <= event.createdAt &&
-        episode >= rule.first &&
-        episode <= rule.last,
+        (reviewedAfterCapture || rule.createdAt <= event.createdAt) &&
+        covers(rule, episode),
     );
     if (!matching.length) continue;
+    if (matching.length !== 1) {
+      conflicts.push({ destination, reason: 'Overlapping destination episode rules.' });
+      continue;
+    }
     const rule = matching[0]!;
-    if (
-      matching.length !== 1 ||
-      String(event.resolved.ids[destination] ?? '') !== rule.providerId
-    ) {
-      throw new Error(
-        'Destination episode mapping conflicts with resolved identity; review the rule before queueing.',
-      );
+    if (String(event.resolved.ids[destination] ?? '') !== rule.providerId) {
+      conflicts.push({
+        destination,
+        reason: 'Mapping provider identity does not match the resolved identity.',
+        ruleProviderId: rule.providerId,
+      });
+      continue;
     }
     units[destination] = {
-      episode: rule.targetFirst + episode - rule.first,
+      episode: rule.targetFirst + (episode - rule.first),
       ...(rule.kind === 'show' ? { season: rule.targetSeason } : {}),
       providerId: rule.providerId!,
     };
   }
-  return Object.keys(units).length ? units : undefined;
+  return { units: Object.keys(units).length ? units : undefined, conflicts };
+}
+
+export interface EpisodePreviewRow {
+  destination: string;
+  episode?: number;
+  season?: number;
+  providerId?: number | string;
+  ruleProviderId?: string;
+  mapped: boolean;
+  reason?: string;
+}
+
+function needsEpisode(kind: ScrobbleEvent['state']['kind'], destination: string): boolean {
+  return kind === 'show'
+    ? destination === 'trakt' || destination === 'simkl'
+    : kind === 'anime' &&
+        (destination === 'simkl' || destination === 'anilist' || destination === 'mal');
+}
+
+/** The UI and the queue use the same exact numbers and conflict precedence. */
+export function inspectEpisodeDelivery(
+  event: ScrobbleEvent,
+  rules: readonly UnitRule[],
+  reviewedAfterCapture = false,
+): {
+  rows: EpisodePreviewRow[];
+  units: DestinationUnitPreview['units'];
+  reason?: UnitReviewReason;
+} {
+  const { units, conflicts } = previewDestinationUnits(event, rules, reviewedAfterCapture);
+  let missing = false;
+  let missingSeason = false;
+  const rows = [...new Set(event.destinationIds)].map<EpisodePreviewRow>((destination) => {
+    const id = destination as UnitDestination;
+    const unit = units?.[id];
+    const conflict = conflicts.find((item) => item.destination === destination);
+    const base = {
+      destination,
+      providerId: unit?.providerId ?? event.resolved?.ids[id],
+      mapped: Boolean(unit),
+    };
+    if (!needsEpisode(event.state.kind, destination)) return base;
+    if (conflict)
+      return {
+        ...base,
+        reason: conflict.reason,
+        ...(conflict.ruleProviderId ? { ruleProviderId: conflict.ruleProviderId } : {}),
+      };
+    const episode = unit?.episode ?? event.state.episode;
+    if (!integer(episode, 1)) {
+      missing = true;
+      return {
+        ...base,
+        reason: 'Needs a whole episode number. Fractional episodes are never rounded.',
+      };
+    }
+    const usesSeason =
+      event.state.kind === 'show' ||
+      (id === 'simkl' &&
+        !event.resolved?.ids.simkl &&
+        !event.resolved?.ids.mal &&
+        !event.resolved?.ids.anilist);
+    const season = usesSeason ? (unit?.season ?? event.state.season) : undefined;
+    if (usesSeason && !integer(season, 0)) {
+      missingSeason = true;
+      return { ...base, episode, reason: 'Needs a whole season number. Season 0 is valid.' };
+    }
+    return { ...base, episode, season };
+  });
+  return {
+    rows,
+    units,
+    reason: conflicts.length
+      ? UNIT_REVIEW_REQUIRED
+      : missing
+        ? UNIT_NUMBER_REQUIRED
+        : missingSeason
+          ? UNIT_SEASON_REQUIRED
+          : undefined,
+  };
+}
+
+/** Freeze on ordinary enqueue, not at delivery time. Explicit corrections take precedence. */
+export function freezeDestinationUnits(
+  event: ScrobbleEvent,
+  rules: readonly UnitRule[],
+  reviewedAfterCapture = false,
+): ScrobbleEvent['destinationUnits'] {
+  const { units, reason } = inspectEpisodeDelivery(event, rules, reviewedAfterCapture);
+  if (reason) throw new DestinationUnitConflictError(reason);
+  return units;
 }
 
 /** Validated, bounded local projection. Unknown data cannot become a provider mutation. */
@@ -217,7 +366,7 @@ export function validatedDestinationUnits(
       !UNIT_DESTINATIONS.includes(id) ||
       !unit ||
       typeof unit !== 'object' ||
-      !integer(unit.episode, kind === 'anime' ? 1 : 0) ||
+      !integer(unit.episode, 1) ||
       typeof unit.providerId !== 'string' ||
       !/^[1-9][0-9]{0,14}$/.test(unit.providerId) ||
       (kind === 'show'

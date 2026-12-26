@@ -8,15 +8,20 @@ import AnilistAccountActions from './AnilistAccountActions.svelte';
 import { nextAiringEpisode, type AiringEpisode } from '../../core/airing-schedule';
 import { applicationLedger } from '../../core/ledger/runtime';
 import {
-  clearPersonalEntries,
+  clearPersonalEntriesReversible,
   collectLibraryTitle,
   libraryKey,
   loadPersonalEntries,
   parseLibraryTags,
-  removePersonalEntry,
-  savePersonalEntry,
+  removePersonalEntryReversible,
+  restorePersonalEntry,
+  savePersonalEntryReversible,
+  undoClearPersonalEntries,
+  undoPersonalEntrySave,
   type LibraryTitle,
   type PersonalEntry,
+  type PersonalEntrySaveChange,
+  type RemovedPersonalEntry,
 } from '../../core/library';
 import {
   eventDisplayTitle,
@@ -44,6 +49,9 @@ const tags = $derived(
 );
 let page = $state(0);
 let selected = $state<PersonalEntry | null>(null);
+let lastRemovedPersonal = $state<RemovedPersonalEntry | null>(null);
+let lastSavedPersonal = $state<PersonalEntrySaveChange | null>(null);
+let lastClearedPersonal = $state<PersonalEntry[] | null>(null);
 let occurrences = $state<ScrobbleEvent[]>([]);
 let detailLoading = $state(false);
 let schedule = $state<AiringEpisode | null>(null);
@@ -134,6 +142,9 @@ async function refresh() {
 
 function openTitle(key: string, title: string, saved?: PersonalEntry) {
   selected = saved ? { ...saved } : { key, title, favourite: false, note: '', reminder: '' };
+  lastSavedPersonal = null;
+  lastRemovedPersonal = null;
+  lastClearedPersonal = null;
   tagDraft = saved?.tags?.join(', ') ?? '';
   scheduleVersion++;
   scheduleBusy = false;
@@ -187,6 +198,7 @@ function closeTitle() {
   scheduleVersion++;
   detailGeneration++;
   selected = null;
+  lastSavedPersonal = null;
   detailLoading = false;
   notice = '';
 }
@@ -197,7 +209,12 @@ async function save() {
   error = '';
   notice = '';
   try {
-    await savePersonalEntry({ ...selected, tags: parseLibraryTags(tagDraft) });
+    lastSavedPersonal = await savePersonalEntryReversible({
+      ...selected,
+      tags: parseLibraryTags(tagDraft),
+    });
+    lastRemovedPersonal = null;
+    lastClearedPersonal = null;
     personal = await loadPersonalEntries();
     notice = 'Saved on this device.';
   } catch {
@@ -207,16 +224,59 @@ async function save() {
   }
 }
 
+async function undoPersonalSave() {
+  const change = lastSavedPersonal;
+  if (!change || saving) return;
+  saving = true;
+  error = '';
+  try {
+    await undoPersonalEntrySave(change);
+    lastSavedPersonal = null;
+    personal = await loadPersonalEntries();
+    if (change.previous) {
+      selected = { ...change.previous.entry };
+      tagDraft = change.previous.entry.tags?.join(', ') ?? '';
+      notice = 'Personal details restored.';
+    } else {
+      notice = 'Personal details change undone.';
+    }
+  } catch (e) {
+    error = e instanceof Error ? e.message : 'Unable to restore personal details.';
+  } finally {
+    saving = false;
+  }
+}
+
 async function remove() {
   if (!selected || !window.confirm('Delete the private details for this title?')) return;
   saving = true;
   try {
-    await removePersonalEntry(selected.key);
+    const removed = await removePersonalEntryReversible(selected.key);
+    lastRemovedPersonal = removed ?? null;
+    lastSavedPersonal = null;
+    lastClearedPersonal = null;
     personal = await loadPersonalEntries();
     tagFilter = '';
     closeTitle();
   } catch {
     error = 'Unable to delete personal details.';
+  } finally {
+    saving = false;
+  }
+}
+
+async function undoRemove() {
+  const removed = lastRemovedPersonal;
+  if (!removed || saving) return;
+  saving = true;
+  error = '';
+  try {
+    await restorePersonalEntry(removed);
+    lastRemovedPersonal = null;
+    personal = await loadPersonalEntries();
+    notice = 'Personal details restored.';
+  } catch (e) {
+    error = e instanceof Error ? e.message : 'Unable to restore personal details.';
   } finally {
     saving = false;
   }
@@ -231,12 +291,32 @@ async function clear() {
     return;
   saving = true;
   try {
-    await clearPersonalEntries();
+    const cleared = await clearPersonalEntriesReversible();
     personal = [];
+    lastRemovedPersonal = null;
+    lastSavedPersonal = null;
     tagFilter = '';
     closeTitle();
+    lastClearedPersonal = cleared.length ? cleared : null;
   } catch {
     error = 'Unable to clear personal details.';
+  } finally {
+    saving = false;
+  }
+}
+
+async function undoClear() {
+  const cleared = lastClearedPersonal;
+  if (!cleared || saving) return;
+  saving = true;
+  error = '';
+  try {
+    await undoClearPersonalEntries(cleared);
+    lastClearedPersonal = null;
+    personal = await loadPersonalEntries();
+    notice = 'Personal details restored.';
+  } catch (e) {
+    error = e instanceof Error ? e.message : 'Unable to restore personal details.';
   } finally {
     saving = false;
   }
@@ -316,6 +396,11 @@ onMount(() => {
       <button class="ghost" disabled={saving} onclick={remove}>Delete personal details</button>
     </div>
     {#if notice}<p role="status">{notice}</p>{/if}
+    {#if lastSavedPersonal}
+      <button class="ghost" disabled={saving} onclick={() => void undoPersonalSave()}
+        >Undo personal detail change</button
+      >
+    {/if}
     {#if typeof animeId === 'number' && titles.find((item) => item.key === selected?.key)?.latest.state.kind === 'anime'}
       <h3>Next episode</h3>
       <p class="muted">
@@ -365,6 +450,21 @@ onMount(() => {
     {#if detailMore}<button disabled={detailLoading} onclick={loadOccurrences}>Load more</button
       >{/if}
   {:else}
+    {#if lastRemovedPersonal}
+      <div class="actions">
+        <span>Personal details deleted.</span>
+        <button class="ghost" disabled={saving} onclick={() => void undoRemove()}
+          >Undo delete</button
+        >
+      </div>
+    {/if}
+    {#if lastClearedPersonal}
+      <div class="actions">
+        <span>Personal details cleared.</span>
+        <button class="ghost" disabled={saving} onclick={() => void undoClear()}>Undo clear</button>
+      </div>
+    {/if}
+    {#if notice}<p role="status">{notice}</p>{/if}
     <div class="actions">
       <input
         type="search"

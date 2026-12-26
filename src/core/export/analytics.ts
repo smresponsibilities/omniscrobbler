@@ -1,4 +1,5 @@
-import { LedgerDatabase, readRequest } from '../ledger/database';
+import { readRequest, type LedgerDatabase } from '../ledger/database';
+import { createScratchRegistry, SCRATCH_TTL, type OwnedScratch } from '../hardening/scratch';
 import { scanHistory, selection, streamRevision } from './reader';
 import type {
   ActivityBucket,
@@ -60,10 +61,12 @@ function compareTitle(left: TitleCount, right: TitleCount): number {
 /** Exact top counts spill to a separate temporary database instead of retaining every title. */
 class TitleTally {
   private readonly batch = new Map<string, number>();
-  private scratch?: LedgerDatabase;
-  private name?: string;
+  private scratch?: OwnedScratch;
 
-  constructor(private readonly signal?: AbortSignal) {}
+  constructor(
+    private readonly database: LedgerDatabase,
+    private readonly signal?: AbortSignal,
+  ) {}
 
   async add(title: string): Promise<void> {
     this.batch.set(title, (this.batch.get(title) ?? 0) + 1);
@@ -73,12 +76,16 @@ class TitleTally {
   private async flush(): Promise<void> {
     this.signal?.throwIfAborted();
     if (!this.batch.size) return;
-    if (!this.scratch) {
-      this.name = 'omniscrobbler-cs101-titles-' + crypto.randomUUID();
-      this.scratch = new LedgerDatabase(indexedDB, this.name);
-    }
+    this.scratch ??= await createScratchRegistry({
+      database: this.database,
+      factory: indexedDB,
+      now: Date.now,
+      leaseMs: SCRATCH_TTL,
+    }).hold();
+    await this.scratch.renew();
+    this.signal?.throwIfAborted();
     const entries = Array.from(this.batch);
-    await this.scratch.transact(['meta'], 'readwrite', (tx, finish) => {
+    await this.scratch.database.transact(['meta'], 'readwrite', (tx, finish) => {
       const store = tx.objectStore('meta');
       for (const [title, count] of entries) {
         readRequest(tx, store.get(title), (prior) => {
@@ -98,7 +105,9 @@ class TitleTally {
         .slice(0, limit);
     }
     await this.flush();
-    return this.scratch.transact(['meta'], 'readonly', (tx, finish) => {
+    await this.scratch.renew();
+    this.signal?.throwIfAborted();
+    return this.scratch.database.transact(['meta'], 'readonly', (tx, finish) => {
       const top: TitleCount[] = [];
       readRequest(tx, tx.objectStore('meta').openCursor(), (cursor) => {
         this.signal?.throwIfAborted();
@@ -117,15 +126,7 @@ class TitleTally {
 
   async close(): Promise<void> {
     this.batch.clear();
-    this.scratch?.close();
-    const name = this.name;
-    if (!name) return;
-    await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.deleteDatabase(name);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(new Error('Analytics scratch cleanup blocked'));
-    });
+    await this.scratch?.dispose();
   }
 }
 
@@ -147,7 +148,7 @@ export async function analyzeHistory(
   const monthly = buckets(months, (offset) => monthKey(asOf, offset));
   const byKind = { movie: 0, show: 0, anime: 0, manga: 0, novel: 0 };
   const byDestination = new Map<string, Record<keyof DeliveryCounts, number>>();
-  const tally = new TitleTally(signal);
+  const tally = new TitleTally(database, signal);
   const revision = await streamRevision(database);
   let totalOccurrences = 0;
   let activeOccurrences = 0;

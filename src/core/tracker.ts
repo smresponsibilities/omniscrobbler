@@ -6,6 +6,7 @@ import { generateOccurrenceId } from './id';
 import { loadSitePolicies, policyFor, restrictThresholds } from './site-policy';
 import { appendHistory } from './history';
 import { cancelEvent, withQueueState } from './queue';
+import { isParkedPlayback, parkedPlaybackKey, trimParkedPlayback } from './session/parked-playback';
 import type { MediaState, NowPlayingTransition, ScrobbleEvent, TrackerSession } from '../types';
 
 export interface ScrobbleThresholds {
@@ -109,6 +110,8 @@ export async function getThresholds(): Promise<ScrobbleThresholds> {
 }
 
 const SESSION_TTL = 24 * 60 * 60 * 1000;
+/** An explicit reading reread starts only near the beginning of the chapter. */
+const REREAD_START_PROGRESS = 0.1;
 
 export function sessionKey(state: Pick<MediaState, 'url' | 'connectorId'>, tabId?: number): string {
   let origin = state.url;
@@ -126,7 +129,9 @@ export function selectSession(
   url?: string,
 ): [string, TrackerSession] | undefined {
   const recent = Object.entries(sessions)
-    .filter(([, session]) => Date.now() - session.lastSeenAt <= SESSION_TTL)
+    .filter(
+      ([key, session]) => !isParkedPlayback(key) && Date.now() - session.lastSeenAt <= SESSION_TTL,
+    )
     .sort((a, b) => b[1].lastSeenAt - a[1].lastSeenAt);
   if (tabId === undefined) return recent[0];
   // A popup on a new or navigated tab must never show another tab's previous media.
@@ -164,6 +169,8 @@ export async function migrateSessions(): Promise<void> {
 export interface CaptureArbitration {
   occurrenceId?: string;
   explicitReplay?: boolean;
+  nativeVideoDocument?: string;
+  attentionInterruptedAt?: number;
 }
 
 function priorState(session: TrackerSession): MediaState {
@@ -222,6 +229,7 @@ export async function trackHeartbeat(
   onDecision?: (decision: { shortPlayback: boolean; thresholdMet: boolean }) => void,
   arbitration?: CaptureArbitration,
   onNowPlaying?: (transition: NowPlayingTransition) => Promise<void> | void,
+  onAdmitted?: (occurrenceId: string) => void,
 ): Promise<ScrobbleEvent | null> {
   await migrateSessions();
   const thresholds = restrictThresholds(
@@ -232,6 +240,7 @@ export async function trackHeartbeat(
   let result: ScrobbleEvent | null = null;
   let transitions: NowPlayingTransition[] = [];
   let applied = false;
+  let admittedOccurrence: string | undefined;
   await withStorageLock('sessions', async () => {
     if (canCapture && !(await canCapture())) return;
     const originalSessions = (await get('sessions')) ?? {};
@@ -240,7 +249,14 @@ export async function trackHeartbeat(
         ([, session]) => state.capturedAt - session.lastSeenAt <= SESSION_TTL,
       ),
     );
-    let previous = sessions[key];
+    const active = sessions[key];
+    let previous = active;
+    const nativeVideo = usesLedger() ? arbitration?.nativeVideoDocument : undefined;
+    const parkedKey = nativeVideo ? parkedPlaybackKey(key, nativeVideo) : undefined;
+    const parked = parkedKey ? sessions[parkedKey] : undefined;
+    const restoring =
+      parked && active?.nativeVideoDocument !== nativeVideo && sameIdentity(parked, state);
+    if (restoring) previous = parked;
     const legacyKey = sessionKey(state);
     if (!previous && tabId !== undefined && sessions[legacyKey]?.tabId === undefined) {
       const legacy = sessions[legacyKey];
@@ -250,11 +266,18 @@ export async function trackHeartbeat(
       }
     }
     if (previous && state.capturedAt < previous.lastSeenAt) return;
-    const ended: TrackerSession[] = [];
+    const ended: TrackerSession[] = restoring && active ? [active] : [];
     let replayedOccurrence: string | undefined;
     let localReread = false;
     if (previous?.rereadRequestedAt !== undefined && sameIdentity(previous, state)) {
-      if (state.capturedAt <= previous.rereadRequestedAt || state.paused) return;
+      // Consume the request only from an active near-start sample; reopening at the end
+      // of a chapter must not start a reread.
+      if (
+        state.capturedAt <= previous.rereadRequestedAt ||
+        state.paused ||
+        !(state.progress <= REREAD_START_PROGRESS)
+      )
+        return;
       localReread = true;
       replayedOccurrence = previous.occurrenceId;
       if (previous.occurrenceId) ended.push(previous);
@@ -279,7 +302,11 @@ export async function trackHeartbeat(
       onDecision?.({ shortPlayback: false, thresholdMet: false });
       return;
     }
-    const next = step(previous, state, thresholds);
+    const attentionInterrupted =
+      previous !== undefined &&
+      arbitration?.attentionInterruptedAt !== undefined &&
+      arbitration.attentionInterruptedAt >= previous.lastSeenAt;
+    const next = step(previous, state, thresholds, attentionInterrupted);
     onDecision?.({
       shortPlayback:
         state.kind !== 'novel' &&
@@ -297,9 +324,18 @@ export async function trackHeartbeat(
         : arbitration?.occurrenceId && arbitration.occurrenceId !== replayedOccurrence
           ? arbitration.occurrenceId
           : generateOccurrenceId(state.capturedAt);
+    if (
+      !state.paused &&
+      next.session &&
+      !next.session.cancelled &&
+      (!next.session.scrobbled || next.event)
+    ) {
+      admittedOccurrence = occurrenceId;
+    }
     if (next.session) {
       next.session.occurrenceId = occurrenceId;
       next.session.tabId = tabId;
+      if (nativeVideo) next.session.nativeVideoDocument = nativeVideo;
       if (localReread) next.session.localReread = true;
     }
     const endedStops: NowPlayingTransition[] = ended.flatMap((session) =>
@@ -335,7 +371,12 @@ export async function trackHeartbeat(
         : started;
       // Refresh incomplete local history without announcing a new capture or enqueuing it.
       const checkpoint =
-        !event && continuing && next.session && !next.session.cancelled && !next.session.scrobbled
+        !event &&
+        continuing &&
+        next.session &&
+        !next.session.cancelled &&
+        !next.session.scrobbled &&
+        (!(state.kind === 'novel' || state.kind === 'manga') || !state.paused)
           ? {
               ...makeEvent(next.session, state),
               id: occurrenceId,
@@ -345,7 +386,23 @@ export async function trackHeartbeat(
           : undefined;
       if (next.session) sessions[key] = next.session;
       else delete sessions[key];
+      if (nativeVideo && tabId !== undefined) {
+        if (parkedKey) delete sessions[parkedKey];
+        if (
+          active?.nativeVideoDocument &&
+          active.nativeVideoDocument !== nativeVideo &&
+          active.occurrenceId &&
+          active.occurrenceId !== next.session?.occurrenceId
+        ) {
+          sessions[parkedPlaybackKey(key, active.nativeVideoDocument)] = {
+            ...active,
+            lastPaused: true,
+          };
+        }
+        trimParkedPlayback(sessions, tabId);
+      }
       const ledger = await applicationLedger();
+      if (canCapture && !(await canCapture())) return;
       const committed = await ledger.changeSessions((current) => {
         if (JSON.stringify(current) !== JSON.stringify(originalSessions)) return null;
         return { sessions, event, checkpoint };
@@ -374,6 +431,7 @@ export async function trackHeartbeat(
     await set('sessions', sessions);
     applied = true;
   });
+  if (applied && admittedOccurrence) onAdmitted?.(admittedOccurrence);
   if (applied && onNowPlaying) {
     for (const transition of transitions) {
       try {
@@ -540,6 +598,7 @@ export function step(
   previous: TrackerSession | undefined,
   state: MediaState,
   thresholds: ScrobbleThresholds = DEFAULT_THRESHOLDS,
+  attentionInterrupted = false,
 ): { session: TrackerSession | null; event: ScrobbleEvent | null } {
   // Video content must have a valid finite duration >= minDurationSeconds; reading has no
   // duration field (progress is scroll depth 0..1).
@@ -589,6 +648,15 @@ export function step(
   }
 
   const prior: TrackerSession = previous && continuing ? previous : freshSession(state);
+  if (isReading && state.paused) {
+    return { session: { ...prior, lastSeenAt: state.capturedAt, lastPaused: true }, event: null };
+  }
+  const pageEvidence = isReading ? validPageEvidence(state) : undefined;
+  // ponytail: bounded page set (512) covers the two-distinct-page gate; count pages only
+  // if a stricter coverage rule is added later.
+  const observedPages = pageEvidence
+    ? addObservedPage(prior.observedPages, pageEvidence.page)
+    : prior.observedPages;
 
   const session: TrackerSession = {
     ...prior,
@@ -599,11 +667,13 @@ export function step(
     ...(state.chapter !== undefined ? { chapter: state.chapter } : {}),
     bestProgress: Math.max(prior.bestProgress, state.progress),
     lastSeenAt: state.capturedAt,
-    ...(!isReading && continuing ? observedPlayback(prior, state) : {}),
+    ...(!isReading && continuing && !attentionInterrupted ? observedPlayback(prior, state) : {}),
     ...(isReading
       ? {
           readingDwellMs:
-            (prior.readingDwellMs ?? 0) + (continuing ? activeReadingInterval(prior, state) : 0),
+            (prior.readingDwellMs ?? 0) +
+            (continuing && !attentionInterrupted ? activeReadingInterval(prior, state) : 0),
+          ...(observedPages?.length ? { observedPages } : {}),
         }
       : {}),
     lastProgress: state.progress,
@@ -642,6 +712,24 @@ function activeReadingInterval(previous: TrackerSession, state: MediaState): num
 }
 
 /** Reading: scrobble on sufficient observed active dwell and progress. */
+function validPageEvidence(
+  state: Pick<MediaState, 'page' | 'pages'>,
+): { page: number; pages: number } | undefined {
+  const { page, pages } = state;
+  if (page === undefined || pages === undefined) return undefined;
+  if (!Number.isSafeInteger(page) || !Number.isSafeInteger(pages)) return undefined;
+  if (page < 1 || pages < page) return undefined;
+  return { page, pages };
+}
+
+const MAX_OBSERVED_PAGES = 512;
+
+function addObservedPage(existing: number[] | undefined, page: number): number[] {
+  const pages = existing ?? [];
+  if (pages.includes(page) || pages.length >= MAX_OBSERVED_PAGES) return pages;
+  return [...pages, page].sort((a, b) => a - b);
+}
+
 function shouldScrobbleForReading(
   session: TrackerSession,
   state: MediaState,
@@ -652,6 +740,12 @@ function shouldScrobbleForReading(
 
   const dwell = session.readingDwellMs ?? 0;
   if (state.paused) return { session, event: null };
+  // Opening a multi-page chapter directly at its last page is not chapter coverage.
+  // A one-page chapter has no second page to observe and keeps the normal dwell rule.
+  const pageEvidence = validPageEvidence(state);
+  if (pageEvidence && pageEvidence.pages > 1 && (session.observedPages?.length ?? 0) < 2) {
+    return { session, event: null };
+  }
   if (
     dwell >= thresholds.readingDwellSeconds * 1000 &&
     state.progress >= thresholds.readingThreshold

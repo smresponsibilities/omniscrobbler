@@ -7,6 +7,7 @@ import {
   tabFromHash,
   type TabId,
 } from '../../ui/navigation';
+import { applyDocumentLocale, localeFromLanguage, translate } from '../../ui/i18n';
 import Sites from './Sites.svelte';
 import History from './History.svelte';
 import Library from './Library.svelte';
@@ -19,8 +20,16 @@ import Preferences from './Preferences.svelte';
 // The hash is the router: a reload, the back button, and a shared link all land on the
 // same tab without any extra state to keep in sync.
 let tab = $state<TabId>(tabFromHash(location.hash));
+const locale = localeFromLanguage(
+  typeof navigator === 'undefined' ? undefined : navigator.language,
+);
+const tabs = OPTIONS_TABS.map((item) => ({
+  ...item,
+  label: translate(locale, `tab.${item.id}` as Parameters<typeof translate>[1]),
+}));
 
 onMount(() => {
+  applyDocumentLocale(locale);
   if (!location.hash) location.hash = hashForTab(DEFAULT_TAB);
   const onHashChange = () => (tab = tabFromHash(location.hash));
   window.addEventListener('hashchange', onHashChange);
@@ -35,15 +44,15 @@ onMount(() => {
     onclick={(e) => {
       e.preventDefault();
       document.getElementById('settings-content')?.focus();
-    }}>Skip to settings content</a
+    }}>{translate(locale, 'skip.link')}</a
   >
   <header class="page-head">
     <h1>OmniScrobbler</h1>
   </header>
 
   <div class="shell">
-    <nav class="rail" aria-label="Settings sections">
-      {#each OPTIONS_TABS as item (item.id)}
+    <nav class="rail" aria-label={translate(locale, 'tabs.label')}>
+      {#each tabs as item (item.id)}
         <a
           href={hashForTab(item.id)}
           class:active={tab === item.id}

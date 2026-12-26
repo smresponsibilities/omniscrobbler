@@ -29,6 +29,7 @@ export interface PortableDelivery {
 export interface PortableOccurrence {
   readonly id: string;
   readonly createdAt: number;
+  readonly manualDate?: string;
   readonly kind: MediaKind;
   readonly title: string;
   readonly url?: string;

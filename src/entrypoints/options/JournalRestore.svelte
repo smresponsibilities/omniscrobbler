@@ -4,8 +4,9 @@ import {
   previewJournalRestore,
   restoreJournal,
 } from '../../core/journal-restore';
+import type { Snippet } from 'svelte';
 import type { Journal } from '../../core/journal';
-let { onrestored }: { onrestored: () => Promise<void> } = $props();
+let { onrestored, children }: { onrestored: () => Promise<void>; children?: Snippet } = $props();
 let raw = '';
 let preview = $state<Journal | null>(null);
 let busy = $state(false);
@@ -56,7 +57,7 @@ async function restore() {
 </script>
 
 <details class="card">
-  <summary>Restore journal JSON</summary>
+  <summary>Import or restore journal data</summary>
   <p class="muted">
     Restore an OmniScrobbler Journal JSON export only into an empty journal. Preview counts before
     restoring. Omitted private notes and activity cannot be recovered from a selective export. JSONL
@@ -84,4 +85,5 @@ async function restore() {
     <button class="primary" disabled={busy} onclick={restore}>Restore previewed journal</button>
   {/if}
   {#if note}<p role="status">{note}</p>{/if}
+  {@render children?.()}
 </details>

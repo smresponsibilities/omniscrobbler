@@ -1,14 +1,14 @@
 <script lang="ts">
 import { consentFetch, requestDataConsent } from '../../core/data-consent';
 import { browser } from 'wxt/browser';
-import { validateEndpointUrl, fetchWithTimeout } from '../../core/net';
+import { fetchWithTimeout } from '../../core/net';
 import { saveWebhookConfig, webhookHeaders, type WebhookConfig } from '../../backends/webhook';
 import { onMount } from 'svelte';
 import {
   buildWebhookTestPayload,
   describeHttpStatus,
   formatHeadersJson,
-  parseHeadersJson,
+  validateWebhookDraft,
 } from '../../backends/webhook-form';
 
 let { onsuccess } = $props<{ onsuccess?: () => void }>();
@@ -40,25 +40,21 @@ onMount(() => {
 
 async function save(e: Event) {
   e.preventDefault();
+  if (loading || testing) return;
   const trimmed = url.trim();
   if (!trimmed) {
     status = 'Please enter a webhook URL.';
     return;
   }
-  const parsedHeaders = parseHeadersJson(headersJson);
-  if (parsedHeaders === null) {
-    status = 'Invalid JSON in headers.';
-    return;
-  }
-
   loading = true;
   status = '';
   try {
+    const draft = validateWebhookDraft(trimmed, headersJson, allowLocalNetwork);
     if (!(await requestDataConsent('webhook'))) throw new Error('Data transmission not allowed.');
     await saveWebhookConfig({
-      url: trimmed,
-      allowLocalNetwork,
-      ...(Object.keys(parsedHeaders).length > 0 ? { headers: parsedHeaders } : {}),
+      url: draft.endpoint.href,
+      allowLocalNetwork: draft.allowLocalNetwork,
+      ...(Object.keys(draft.headers).length > 0 ? { headers: draft.headers } : {}),
     });
     status = 'Saved webhook.';
     if (onsuccess) onsuccess();
@@ -74,25 +70,21 @@ async function save(e: Event) {
  * the queue and never retries; the result line is the exact status or the network error.
  */
 async function testWebhook() {
+  if (loading || testing) return;
   const trimmed = url.trim();
   if (!trimmed) {
     testStatus = 'Enter a webhook URL first.';
-    return;
-  }
-  const parsedHeaders = parseHeadersJson(headersJson);
-  if (parsedHeaders === null) {
-    testStatus = 'Invalid JSON in headers.';
     return;
   }
   testOk = false;
   testing = true;
   testStatus = '';
   try {
+    const draft = validateWebhookDraft(trimmed, headersJson, allowLocalNetwork);
     if (!(await requestDataConsent('webhook'))) throw new Error('Data transmission not allowed.');
-    const endpoint = validateEndpointUrl(trimmed, { allowLocalNetwork });
-    const response = await fetchWithTimeout(consentFetch('webhook'), endpoint, {
+    const response = await fetchWithTimeout(consentFetch('webhook'), draft.endpoint, {
       method: 'POST',
-      headers: webhookHeaders(parsedHeaders, crypto.randomUUID()),
+      headers: webhookHeaders(draft.headers, crypto.randomUUID()),
       body: buildWebhookTestPayload(),
     });
     testOk = response.ok;
@@ -114,7 +106,7 @@ async function testWebhook() {
         bind:value={url}
         placeholder="http://127.0.0.1:8124/hook"
         required
-        disabled={loading}
+        disabled={loading || testing}
       />
     </label>
     <label>
@@ -127,7 +119,7 @@ async function testWebhook() {
         type="text"
         bind:value={headersJson}
         placeholder={'{"Authorization": "Bearer ..."}'}
-        disabled={loading}
+        disabled={loading || testing}
       />
     </label>
     <div class="actions">

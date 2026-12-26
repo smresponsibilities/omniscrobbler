@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MediaKind, ScrobbleEvent } from '../../types';
+import type { MediaKind, ScrobbleEvent, TrackerSession } from '../../types';
 import { archivedReceiptRecord } from '../ledger/backfill-records';
 import { LedgerDatabase } from '../ledger/database';
 import { Ledger, type LedgerJob, type LedgerReceipt } from '../ledger/ledger';
@@ -239,6 +239,127 @@ describe('CS-101 indexed streaming and snapshot integrity', () => {
       expect((await iterator.next()).done).toBe(false);
       await ledger.importHistory([occurrence('new')]);
       await expect(iterator.next()).rejects.toThrow();
+    } finally {
+      await iterator.return?.();
+    }
+  });
+
+  function heartbeat(event: ScrobbleEvent, time: number, paused: boolean): TrackerSession {
+    return {
+      connectorId: event.state.connectorId,
+      kind: event.state.kind,
+      url: event.state.url,
+      rawTitle: event.state.rawTitle,
+      bestProgress: 0.5,
+      startedAt: NOW,
+      lastSeenAt: time,
+      scrobbled: false,
+      occurrenceId: event.id,
+      lastPaused: paused,
+    };
+  }
+
+  function pendingStart(): ScrobbleEvent {
+    const ordinary = occurrence('b');
+    return { ...ordinary, status: 'pending', startedOnly: true, resolutionPending: false };
+  }
+
+  it('keeps a slow stream consistent across routine committed and sub-threshold checkpoints', async () => {
+    const start = pendingStart();
+    await seed([occurrence('a'), start]);
+    const iterator = implementation()
+      .streamOccurrences(database, { pageSize: 1 })
+      [Symbol.asyncIterator]();
+    try {
+      expect((await iterator.next()).value).toMatchObject({
+        type: 'occurrence',
+        value: { id: 'a' },
+      });
+      expect(
+        await ledger.changeSessions((sessions) => ({
+          sessions: { ...sessions, active: heartbeat(start, NOW + 500, false) },
+        })),
+      ).toBe(true);
+      expect(
+        await ledger.changeSessions((sessions) => ({
+          sessions: { ...sessions, active: heartbeat(start, NOW + 1000, false) },
+          checkpoint: {
+            ...start,
+            state: { ...start.state, progress: 0.5, capturedAt: NOW + 1000 },
+          },
+        })),
+      ).toBe(true);
+      expect((await iterator.next()).value).toMatchObject({
+        type: 'occurrence',
+        value: { id: 'b', progress: 1, startedOnly: true },
+      });
+      expect((await iterator.next()).value).toMatchObject({
+        type: 'complete',
+        manifest: { occurrenceCount: 2 },
+      });
+      expect((await iterator.next()).done).toBe(true);
+      expect((await ledger.sessionSnapshot()).active?.lastSeenAt).toBe(NOW + 1000);
+      expect(await ledger.getEvent('b')).toEqual(start);
+    } finally {
+      await iterator.return?.();
+    }
+  });
+
+  it('rejects a visible checkpoint change even if followed by another session-only commit', async () => {
+    const start = pendingStart();
+    await seed([occurrence('a'), start]);
+    const iterator = implementation()
+      .streamOccurrences(database, { pageSize: 1 })
+      [Symbol.asyncIterator]();
+    try {
+      expect((await iterator.next()).done).toBe(false);
+      await ledger.changeSessions((sessions) => ({
+        sessions: { ...sessions, active: heartbeat(start, NOW + 1000, false) },
+      }));
+      await ledger.changeSessions((sessions) => ({
+        sessions: { ...sessions, active: heartbeat(start, NOW + 2000, true) },
+        checkpoint: { ...start, state: { ...start.state, capturedAt: NOW + 2000, paused: true } },
+      }));
+      await ledger.changeSessions((sessions) => ({
+        sessions: { ...sessions, active: heartbeat(start, NOW + 3000, true) },
+      }));
+      await expect(iterator.next()).rejects.toThrow('History changed');
+      expect((await ledger.getEvent('b'))?.state.paused).toBe(true);
+    } finally {
+      await iterator.return?.();
+    }
+  });
+
+  it('does not trust a session hint after a legacy writer changed the global revision or delivery data', async () => {
+    const start = pendingStart();
+    const queued = occurrence('queued');
+    await seed(
+      [occurrence('a'), start, { ...queued, status: 'queued' }],
+      [],
+      [job('queued', 'trakt')],
+    );
+    const hint = () =>
+      ledger.changeSessions((sessions) => ({
+        sessions: {
+          ...sessions,
+          active: heartbeat(start, (sessions.active?.lastSeenAt ?? NOW) + 500, false),
+        },
+      }));
+    await hint();
+    const iterator = implementation()
+      .streamOccurrences(database, { pageSize: 1 })
+      [Symbol.asyncIterator]();
+    try {
+      expect((await iterator.next()).done).toBe(false);
+      expect(
+        await ledger.claim('queued', 'trakt', 'fixture-claim', NOW, false, 'private-account-a'),
+      ).toBe(true);
+      await hint();
+      await expect(iterator.next()).rejects.toThrow('History changed');
+      const later = await collect({ filter: { destinationId: 'trakt' } });
+      expect(later.rows).toMatchObject([
+        { id: 'queued', deliveries: [{ destinationId: 'trakt', status: 'uncertain' }] },
+      ]);
     } finally {
       await iterator.return?.();
     }
@@ -538,6 +659,30 @@ describe('CS-101 single-pass exact analytics', () => {
       { title: 'Zebra', count: 2 },
       { title: 'Alpha', count: 1 },
     ]);
+  });
+
+  it('registers overflow scratch for crash recovery without weakening deterministic counts', async () => {
+    await seed(
+      Array.from({ length: 540 }, (_, i) =>
+        occurrence(String(i), 'movie', NOW, i < 8 ? 'Overflow favourite' : 'Other title ' + i),
+      ),
+    );
+    const deleteDatabase = vi.spyOn(indexedDB, 'deleteDatabase');
+    const schemaWrites = vi.spyOn(IDBObjectStore.prototype, 'put');
+    const result = await analytics({ pageSize: 100 });
+    expect(result.topTitles[0]).toEqual({ title: 'Overflow favourite', count: 8 });
+    const deletions = deleteDatabase.mock.calls.map(([name]) => name);
+    expect(deletions).toHaveLength(1);
+    expect(deletions[0]).toMatch(/^omniscrobbler-cs104-scratch-[a-f0-9-]{36}$/);
+    const lease = 'cs-104:scratch:' + deletions[0];
+    expect(schemaWrites.mock.calls.some(([row]) => row.key === lease && row.deleting)).toBe(true);
+    expect((await indexedDB.databases()).some(({ name }) => name === deletions[0])).toBe(false);
+    await database
+      .transact(['meta'], 'readonly', (tx, finish) => {
+        const req = tx.objectStore('meta').get(lease);
+        req.onsuccess = () => finish(req.result);
+      })
+      .then((row) => expect(row).toBeUndefined());
   });
 
   it('counts beyond 25,000 without calling the legacy statistics sample', async () => {

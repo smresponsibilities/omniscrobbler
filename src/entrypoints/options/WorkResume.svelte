@@ -5,21 +5,45 @@ import {
   BOOKMARK_UNITS,
   JOURNAL_KEY,
   changeJournal,
-  deleteListenedChapter,
-  deleteReadingBookmark,
+  removeListenedChapter,
+  restoreListenedChapter,
+  removeReadingBookmark,
+  restoreReadingBookmark,
   readJournal,
-  saveReadingBookmark,
+  saveReadingBookmarkReversible,
+  undoReadingBookmarkChanges,
+  readingBookmark,
+  BookmarkReviewChanged,
   type Journal,
+  type ReadingBookmarkChange,
   type ReadingBookmark,
+  type RemovedReadingBookmark,
+  type RemovedListenedChapter,
 } from '../../core/journal';
 import {
-  markAudiobookChapterListened,
+  markAudiobookChapterListenedReversible,
   recordObservedAudiobookChapter,
-  saveAudiobookBookmark,
+  saveAudiobookBookmarkReversible,
+  undoAudiobookBookmark,
+  undoAudiobookListened,
+  type AudiobookBookmarkChange,
+  type AudiobookBookmarkReview,
+  type ListenedChapterChange,
 } from '../../core/audiobook-progress';
 import { onLocalChange } from '../../core/storage';
+import {
+  ALTERNATE_RESUME_KEY,
+  ALTERNATE_UNITS,
+  alternateResumeUrl,
+  readAlternateResumes,
+  removeAlternateResume,
+  saveAlternateResume,
+  type AlternateResumeMap,
+  type AlternateUnit,
+} from '../../core/alternate-resume';
 import { collectResumeSource, type WorkResumeSource } from '../../core/work-resume';
 import { mediaLabel } from '../../ui/format';
+import type { MediaKind } from '../../types';
 
 let { workId }: { workId: string } = $props();
 let data = $state<Journal>({ version: 1, works: [], occurrences: [], edges: [] });
@@ -38,6 +62,23 @@ let busy = $state(false);
 let loading = $state(false);
 let note = $state('');
 let sourceNote = $state('');
+// Undo records are immutable and go back to browser storage, which cannot clone Svelte proxies.
+let lastRemovedBookmark = $state.raw<RemovedReadingBookmark | null>(null);
+let lastRemovedListened = $state<RemovedListenedChapter | null>(null);
+let lastEditedBookmark = $state.raw<ReadingBookmarkChange | null>(null);
+let readingReview:
+  | { editionId: string; unit: ReadingBookmark['unit']; expected: ReadingBookmark | undefined }
+  | undefined;
+let audioReview: { editionId: string; expected: AudiobookBookmarkReview } | undefined;
+let lastListenedChange = $state<ListenedChapterChange | null>(null);
+let lastBookmarkChange = $state.raw<AudiobookBookmarkChange | null>(null);
+let listenedChanged = $state(false);
+let alternates = $state<AlternateResumeMap[]>([]);
+let alternateLabel = $state('');
+let alternateKind = $state<MediaKind>('movie');
+let alternateUrl = $state('');
+let alternateUnit = $state<AlternateUnit>('none');
+let alternateNote = $state('');
 let disposed = false;
 let version = 0;
 const editions = $derived((data.editions ?? []).filter((row) => row.workId === workId));
@@ -45,6 +86,15 @@ const audioEditions = $derived(editions.filter((row) => row.format === 'audioboo
 const bookmarks = $derived((data.readingBookmarks ?? []).filter((row) => row.workId === workId));
 const listened = $derived((data.listenedChapters ?? []).filter((row) => row.workId === workId));
 const linkCount = $derived((data.libraryLinks ?? []).filter((row) => row.workId === workId).length);
+
+function clearUndo() {
+  lastRemovedBookmark = null;
+  lastEditedBookmark = null;
+  lastRemovedListened = null;
+  lastListenedChange = null;
+  lastBookmarkChange = null;
+  listenedChanged = false;
+}
 
 async function refresh() {
   try {
@@ -62,8 +112,20 @@ async function refresh() {
   }
 }
 
+const MEDIA_KINDS: readonly MediaKind[] = ['movie', 'show', 'anime', 'manga', 'novel'];
+
+async function loadAlternates() {
+  try {
+    const rows = await readAlternateResumes(workId);
+    if (!disposed) alternates = rows;
+  } catch {
+    if (!disposed) alternateNote = 'Unable to read alternate sources.';
+  }
+}
+
 onMount(() => {
   void refresh();
+  void loadAlternates();
   const off = onLocalChange(
     () => {
       version++;
@@ -74,12 +136,61 @@ onMount(() => {
     },
     (key) => key === JOURNAL_KEY,
   );
+  const offAlternates = onLocalChange(
+    () => void loadAlternates(),
+    (key) => key === ALTERNATE_RESUME_KEY,
+  );
   return () => {
     disposed = true;
     version++;
     off();
+    offAlternates();
   };
 });
+
+async function saveAlternate(event: SubmitEvent) {
+  event.preventDefault();
+  if (busy) return;
+  busy = true;
+  alternateNote = '';
+  try {
+    await saveAlternateResume({
+      workId,
+      kind: alternateKind,
+      label: alternateLabel,
+      url: alternateUrl,
+      unit: alternateUnit,
+    });
+    alternateLabel = '';
+    alternateUrl = '';
+    await loadAlternates();
+    alternateNote = 'Alternate source saved.';
+  } catch (error) {
+    alternateNote = error instanceof Error ? error.message : 'Unable to save alternate source.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function removeAlternate(id: string) {
+  if (busy || !window.confirm('Remove this alternate source?')) return;
+  busy = true;
+  alternateNote = '';
+  try {
+    await removeAlternateResume(id);
+    await loadAlternates();
+    alternateNote = 'Alternate source removed.';
+  } catch (error) {
+    alternateNote = error instanceof Error ? error.message : 'Unable to remove alternate source.';
+  } finally {
+    busy = false;
+  }
+}
+
+function alternateHref(row: AlternateResumeMap): string {
+  const latest = sources[0]?.event;
+  return (latest ? alternateResumeUrl(row, latest) : undefined) ?? row.url;
+}
 
 async function loadSources() {
   const current = ++version;
@@ -119,7 +230,27 @@ async function loadSources() {
   }
 }
 
+function reviewReadingDraft() {
+  if (readingReview?.editionId === editionId && readingReview.unit === unit) return;
+  const row = readingBookmark(data, editionId, unit);
+  readingReview = { editionId, unit, expected: row ? { ...row } : undefined };
+}
+
+function reviewAudioDraft() {
+  if (audioReview?.editionId === audioEditionId) return;
+  const chapter = readingBookmark(data, audioEditionId, 'chapter');
+  const seconds = readingBookmark(data, audioEditionId, 'seconds');
+  audioReview = {
+    editionId: audioEditionId,
+    expected: {
+      chapter: chapter ? { ...chapter } : undefined,
+      seconds: seconds ? { ...seconds } : undefined,
+    },
+  };
+}
+
 function edit(row: ReadingBookmark) {
+  readingReview = { editionId: row.editionId, unit: row.unit, expected: { ...row } };
   editionId = row.editionId;
   unit = row.unit;
   position = row.position;
@@ -130,27 +261,92 @@ async function save(event: SubmitEvent) {
   event.preventDefault();
   if (!editionId || position === undefined || busy) return;
   const fields = { workId, editionId, unit, position, total };
+  reviewReadingDraft();
+  const review = readingReview!;
   busy = true;
+  note = '';
   try {
-    await changeJournal((value) => saveReadingBookmark(value, fields));
+    let change: ReadingBookmarkChange | undefined;
+    await changeJournal((value) => {
+      const result = saveReadingBookmarkReversible(value, fields, Date.now(), review);
+      change = result.change.previous ? result.change : undefined;
+      return result.data;
+    });
+    clearUndo();
+    lastEditedBookmark = change ?? null;
+    readingReview = undefined;
     await refresh();
     note = 'Manual bookmark saved.';
   } catch (error) {
+    if (error instanceof BookmarkReviewChanged) {
+      await refresh();
+      const current = readingBookmark(data, fields.editionId, fields.unit);
+      position = current?.position;
+      total = current?.total;
+      readingReview = undefined;
+    }
     note = error instanceof Error ? error.message : 'Unable to save bookmark.';
   } finally {
     busy = false;
   }
 }
 
-async function remove(id: string) {
+async function undoBookmarkEdit() {
+  const change = lastEditedBookmark;
+  if (!change || busy) return;
+  busy = true;
+  note = '';
+  try {
+    await changeJournal((value) => undoReadingBookmarkChanges(value, [change]));
+    lastEditedBookmark = null;
+    await refresh();
+    note = 'Bookmark restored.';
+  } catch (error) {
+    if (error instanceof BookmarkReviewChanged) {
+      lastEditedBookmark = null;
+      await refresh();
+    }
+    note = error instanceof Error ? error.message : 'Unable to restore bookmark.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function remove(row: ReadingBookmark) {
+  if (busy) return;
+  const reviewed = { ...row };
   if (!window.confirm('Remove this manual bookmark?')) return;
   busy = true;
   try {
-    await changeJournal((value) => deleteReadingBookmark(value, id));
+    let removed: RemovedReadingBookmark | undefined;
+    await changeJournal((value) => {
+      const result = removeReadingBookmark(value, reviewed.id, reviewed);
+      removed = result.removed;
+      return result.data;
+    });
+    clearUndo();
+    lastRemovedBookmark = removed ?? null;
     await refresh();
-    note = 'Bookmark removed.';
-  } catch {
-    note = 'Unable to remove bookmark.';
+    note = '';
+  } catch (error) {
+    if (error instanceof BookmarkReviewChanged) await refresh();
+    note = error instanceof Error ? error.message : 'Unable to remove bookmark.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function undoRemoveBookmark() {
+  const removed = lastRemovedBookmark;
+  if (!removed || busy) return;
+  busy = true;
+  try {
+    await changeJournal((value) => restoreReadingBookmark(value, removed));
+    lastRemovedBookmark = null;
+    await refresh();
+    note = 'Bookmark restored.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to restore bookmark.';
   } finally {
     busy = false;
   }
@@ -159,23 +355,63 @@ async function remove(id: string) {
 async function saveAudio(event: SubmitEvent) {
   event.preventDefault();
   if (!audioEditionId || audioChapter === undefined || busy) return;
+  reviewAudioDraft();
+  const review = audioReview!.expected;
   const chapter = audioChapter;
   const seconds = audioSeconds;
   busy = true;
   note = '';
   try {
-    await changeJournal((value) =>
-      saveAudiobookBookmark(value, {
-        workId,
-        editionId: audioEditionId,
-        chapter,
-        ...(seconds !== undefined ? { seconds } : {}),
-      }),
-    );
+    let change: AudiobookBookmarkChange | undefined;
+    await changeJournal((value) => {
+      const result = saveAudiobookBookmarkReversible(
+        value,
+        {
+          workId,
+          editionId: audioEditionId,
+          chapter,
+          ...(seconds !== undefined ? { seconds } : {}),
+        },
+        Date.now(),
+        review,
+      );
+      change = result.change;
+      return result.data;
+    });
+    clearUndo();
+    lastBookmarkChange = change ?? null;
+    audioReview = undefined;
     await refresh();
     note = 'Audiobook bookmark saved.';
   } catch (error) {
+    if (error instanceof BookmarkReviewChanged) {
+      await refresh();
+      audioChapter = readingBookmark(data, audioEditionId, 'chapter')?.position;
+      audioSeconds = readingBookmark(data, audioEditionId, 'seconds')?.position;
+      audioReview = undefined;
+    }
     note = error instanceof Error ? error.message : 'Unable to save audiobook bookmark.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function undoBookmarkSave() {
+  const change = lastBookmarkChange;
+  if (!change || busy) return;
+  busy = true;
+  note = '';
+  try {
+    await changeJournal((value) => undoAudiobookBookmark(value, change));
+    lastBookmarkChange = null;
+    await refresh();
+    note = 'Audiobook bookmark restored.';
+  } catch (error) {
+    if (error instanceof BookmarkReviewChanged) {
+      lastBookmarkChange = null;
+      await refresh();
+    }
+    note = error instanceof Error ? error.message : 'Unable to restore audiobook bookmark.';
   } finally {
     busy = false;
   }
@@ -187,13 +423,19 @@ async function markListened() {
   busy = true;
   note = '';
   try {
-    await changeJournal((value) =>
-      markAudiobookChapterListened(value, {
+    let change: ListenedChapterChange | undefined;
+    await changeJournal((value) => {
+      const result = markAudiobookChapterListenedReversible(value, {
         workId,
         editionId: audioEditionId,
         chapter,
-      }),
-    );
+      });
+      change = result.change;
+      return result.data;
+    });
+    clearUndo();
+    lastListenedChange = change ?? null;
+    listenedChanged = Boolean(change);
     await refresh();
     note = 'Chapter marked listened.';
   } catch (error) {
@@ -231,6 +473,7 @@ async function recordObserved(event: SubmitEvent) {
         chapterSeconds: length,
       }),
     );
+    clearUndo();
     await refresh();
     if (before?.evidence === 'user-confirmed') note = 'Chapter already marked listened.';
     else if (heard >= length) note = 'Observed chapter recorded.';
@@ -242,16 +485,58 @@ async function recordObserved(event: SubmitEvent) {
   }
 }
 
+async function undoListened() {
+  if (!listenedChanged || busy) return;
+  const change = lastListenedChange;
+  busy = true;
+  note = '';
+  try {
+    await changeJournal((value) => undoAudiobookListened(value, change ?? undefined));
+    lastListenedChange = null;
+    listenedChanged = false;
+    await refresh();
+    note = 'Listened chapter restored.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to restore listened chapter.';
+  } finally {
+    busy = false;
+  }
+}
+
 async function removeListened(id: string) {
   if (!window.confirm('Remove this listened chapter?')) return;
   busy = true;
   note = '';
   try {
-    await changeJournal((value) => deleteListenedChapter(value, id));
+    let removed: RemovedListenedChapter | undefined;
+    await changeJournal((value) => {
+      const result = removeListenedChapter(value, id);
+      removed = result.removed;
+      return result.data;
+    });
+    clearUndo();
+    lastRemovedListened = removed ?? null;
     await refresh();
-    note = 'Listened chapter removed.';
+    note = '';
   } catch {
     note = 'Unable to remove listened chapter.';
+  } finally {
+    busy = false;
+  }
+}
+
+async function undoRemoveListened() {
+  const removed = lastRemovedListened;
+  if (!removed || busy) return;
+  busy = true;
+  note = '';
+  try {
+    await changeJournal((value) => restoreListenedChapter(value, removed));
+    lastRemovedListened = null;
+    await refresh();
+    note = 'Listened chapter restored.';
+  } catch (error) {
+    note = error instanceof Error ? error.message : 'Unable to restore listened chapter.';
   } finally {
     busy = false;
   }
@@ -283,6 +568,58 @@ async function removeListened(id: string) {
     </p>
     <a href={row.url} target="_blank" rel="noopener noreferrer">Reopen original source</a>
   {/each}
+  <h3>Alternate sources</h3>
+  <p class="muted">
+    Save an explicit alternate URL for this work. Resume time is added only when you choose an
+    explicit seconds equivalence and the URL supports a timestamp. Links with unknown query
+    parameters or fragments are rejected.
+  </p>
+  <form class="stack" onsubmit={saveAlternate}>
+    <label class="field"
+      >Alternate source label <input
+        type="text"
+        maxlength="100"
+        required
+        bind:value={alternateLabel}
+        disabled={busy}
+      /></label
+    >
+    <label class="field"
+      >Alternate source kind <select bind:value={alternateKind} disabled={busy}
+        >{#each MEDIA_KINDS as item (item)}<option value={item}>{item}</option>{/each}</select
+      ></label
+    >
+    <label class="field"
+      >Alternate source URL <input
+        type="url"
+        maxlength="2048"
+        required
+        bind:value={alternateUrl}
+        disabled={busy}
+      /></label
+    >
+    <label class="field"
+      >Resume time equivalence <select bind:value={alternateUnit} disabled={busy}
+        >{#each ALTERNATE_UNITS as item (item)}<option value={item}>{item}</option>{/each}</select
+      ></label
+    >
+    <button class="primary" type="submit" disabled={busy}>Save alternate source</button>
+  </form>
+  {#if alternateNote}<p role="status">{alternateNote}</p>{/if}
+  {#each alternates as row (row.id)}
+    <p>
+      {row.label} · {row.kind} · {row.unit === 'seconds'
+        ? 'Explicit seconds equivalence'
+        : 'No position conversion'}
+    </p>
+    <div class="split">
+      <a href={alternateHref(row)} target="_blank" rel="noopener noreferrer"
+        >Open alternate source</a
+      ><button type="button" disabled={busy} onclick={() => void removeAlternate(row.id)}
+        >Remove alternate source</button
+      >
+    </div>
+  {/each}
   {#if editions.length}
     <h3>Edition-specific bookmarks</h3>
     <p class="muted">
@@ -309,6 +646,8 @@ async function removeListened(id: string) {
           step={unit === 'chapter' ? 'any' : '1'}
           required
           bind:value={position}
+          onfocus={reviewReadingDraft}
+          oninput={reviewReadingDraft}
           disabled={busy}
         /></label
       >
@@ -318,11 +657,21 @@ async function removeListened(id: string) {
           min="0"
           step={unit === 'chapter' ? 'any' : '1'}
           bind:value={total}
+          onfocus={reviewReadingDraft}
+          oninput={reviewReadingDraft}
           disabled={busy}
         /></label
       >
       <button class="primary" type="submit" disabled={busy}>Save reading bookmark</button>
     </form>
+    {#if lastEditedBookmark}
+      <div class="split undo">
+        <span>Bookmark updated.</span>
+        <button class="ghost" disabled={busy} onclick={() => void undoBookmarkEdit()}
+          >Undo bookmark edit</button
+        >
+      </div>
+    {/if}
     {#each bookmarks as row (row.id)}
       <p>
         {editions.find((item) => item.id === row.editionId)?.label} · {row.unit}
@@ -331,10 +680,17 @@ async function removeListened(id: string) {
       <div class="split">
         <button disabled={busy} onclick={() => edit(row)}>Edit bookmark</button><button
           disabled={busy}
-          onclick={() => remove(row.id)}>Remove bookmark</button
+          onclick={() => remove(row)}>Remove bookmark</button
         >
       </div>
     {/each}
+    {#if lastRemovedBookmark}
+      <div class="split undo">
+        <span>Bookmark removed.</span>
+        <button class="ghost" disabled={busy} onclick={() => void undoRemoveBookmark()}>Undo</button
+        >
+      </div>
+    {/if}
     {#if audioEditions.length}
       <h3>Audiobook chapters</h3>
       <p class="muted">
@@ -357,6 +713,8 @@ async function removeListened(id: string) {
             step="any"
             required
             bind:value={audioChapter}
+            onfocus={reviewAudioDraft}
+            oninput={reviewAudioDraft}
             disabled={busy}
           /></label
         >
@@ -366,6 +724,8 @@ async function removeListened(id: string) {
             min="0"
             step="1"
             bind:value={audioSeconds}
+            onfocus={reviewAudioDraft}
+            oninput={reviewAudioDraft}
             disabled={busy}
           /></label
         >
@@ -376,6 +736,14 @@ async function removeListened(id: string) {
           >
         </div>
       </form>
+      {#if lastBookmarkChange}
+        <div class="split undo">
+          <span>Audiobook bookmark changed.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoBookmarkSave()}
+            >Undo bookmark change</button
+          >
+        </div>
+      {/if}
       <form class="stack" onsubmit={recordObserved}>
         <label class="field"
           >Observed chapter <input
@@ -409,6 +777,14 @@ async function removeListened(id: string) {
         >
         <button class="primary" type="submit" disabled={busy}>Record observed chapter</button>
       </form>
+      {#if listenedChanged}
+        <div class="split undo">
+          <span>Listened chapter changed.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoListened()}
+            >Undo listened change</button
+          >
+        </div>
+      {/if}
       {#each listened as row (row.id)}
         <div class="split">
           <span
@@ -419,6 +795,14 @@ async function removeListened(id: string) {
           >
         </div>
       {/each}
+      {#if lastRemovedListened}
+        <div class="split undo">
+          <span>Listened chapter removed.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoRemoveListened()}
+            >Undo</button
+          >
+        </div>
+      {/if}
     {/if}
   {/if}
   {#if note}<p role="status">{note}</p>{/if}
@@ -427,5 +811,17 @@ async function removeListened(id: string) {
 <style>
 p {
   overflow-wrap: anywhere;
+}
+
+.split {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 480px) {
+  .undo {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+  }
 }
 </style>

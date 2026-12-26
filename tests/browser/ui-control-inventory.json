@@ -3,7 +3,7 @@
   "scope": "static component review; not behavioral certification",
   "components": {
     "src/entrypoints/options/Accounts.svelte": {
-      "source": "1eafb8f079df843263157b5e1a85d75fb1a6d2fe",
+      "source": "dfd63662410beeedb28e4d064ae0f5e4aa6ac4ca",
       "journeys": ["account-form-cancel"],
       "status": "partial"
     },
@@ -23,7 +23,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/App.svelte": {
-      "source": "517692a59ee69309dd415108ec28db79729215ad",
+      "source": "333dbacecc0ce34e801e416819b14e6813676c53",
       "journeys": ["navigation-keyboard-reload-back"],
       "status": "partial"
     },
@@ -33,8 +33,13 @@
       "status": "partial"
     },
     "src/entrypoints/options/Backup.svelte": {
-      "source": "1287b2453f3a4c3be0eadb3fa4a0245df72f03e7",
-      "journeys": ["corrupt-backup-preserves-history"],
+      "source": "fe6e2abdc485b3e3c562203f16efcc60195c4cd1",
+      "journeys": [
+        "corrupt-backup-preserves-history",
+        "single-file-backup-review",
+        "firefox:multipart-backup-download",
+        "firefox:multipart-backup-rollback"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/ChapterWatches.svelte": {
@@ -43,8 +48,8 @@
       "status": "partial"
     },
     "src/entrypoints/options/CustomVideoWizard.svelte": {
-      "source": "af6a712d9bfcd0b329bd25d4b921055ae02aeb99",
-      "journeys": ["custom-wizard-preview-guard"],
+      "source": "7f5380309de856cf3cc4096c71017b5d9f91535c",
+      "journeys": ["custom-wizard-preview-guard", "firefox:article-fence"],
       "status": "partial"
     },
     "src/entrypoints/options/DigestPreferences.svelte": {
@@ -57,9 +62,14 @@
       "journeys": ["encrypted-credential-boundary"],
       "status": "partial"
     },
+    "src/entrypoints/options/EpisodeReviewPreview.svelte": {
+      "source": "bd9abf1df252954459505486b69c5e5449c49f99",
+      "journeys": ["firefox:episode-delivery-preview"],
+      "status": "partial"
+    },
     "src/entrypoints/options/EpisodeRules.svelte": {
-      "source": "11b47d971c650681bff0258d623b3c5f3e295e28",
-      "journeys": ["episode-rule-conflict-reload-and-remove"],
+      "source": "f991588370beef70e45773e98a40572b83f2b9d9",
+      "journeys": ["episode-rule-conflict-reload-and-remove", "popup-episode-conflict-review"],
       "status": "partial"
     },
     "src/entrypoints/options/GameImport.svelte": {
@@ -78,12 +88,19 @@
       "status": "partial"
     },
     "src/entrypoints/options/History.svelte": {
-      "source": "5db101c7c1989c4b68ea67b39edce20f9db077e7",
+      "source": "1ec0245ce85958ed9a151146cd466ac6a593396d",
       "journeys": [
         "history-pagination-filters",
         "history-edit-persist-cancel",
-        "history-clear-confirmation"
+        "history-clear-confirmation",
+        "firefox:history-query",
+        "firefox:manual-history"
       ],
+      "status": "partial"
+    },
+    "src/entrypoints/options/HistoryRetryReview.svelte": {
+      "source": "b593ba19927b73cd1cbd9fe3d9b28aa8a9cb0f7f",
+      "journeys": ["firefox:history-destination-retry"],
       "status": "partial"
     },
     "src/entrypoints/options/ImportRetention.svelte": {
@@ -92,12 +109,16 @@
       "status": "partial"
     },
     "src/entrypoints/options/Journal.svelte": {
-      "source": "1dea3b6a871c48c03fef84cd69787a04bc28191a",
-      "journeys": ["journal-create-reload", "audiobook-chapter-progress"],
+      "source": "75dc35ce2b67318260a512c58b4247f731451393",
+      "journeys": [
+        "journal-create-reload",
+        "audiobook-chapter-progress",
+        "mal-import-preview-rollback"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/JournalRestore.svelte": {
-      "source": "cf6366b6fd9faf0cace98ed5c483472185caf8c5",
+      "source": "be97d15339de6da2746afeed55304dbba18a194b",
       "journeys": ["journal-and-game-invalid-imports"],
       "status": "partial"
     },
@@ -126,12 +147,12 @@
       "status": "partial"
     },
     "src/entrypoints/options/Library.svelte": {
-      "source": "fcf92c712ad6b1acb31fa3a47c8e649547ddb1cc",
+      "source": "8bddd7c21563a78ce9b0878dd75783fedd5d4ed4",
       "journeys": ["library-private-details"],
       "status": "partial"
     },
     "src/entrypoints/options/LibraryWorkLink.svelte": {
-      "source": "340fb4546603acdf4e633e50ae597c76de35dc90",
+      "source": "20776e18e02ad41599b1148183614118bbba689d",
       "journeys": ["library-private-details"],
       "status": "partial"
     },
@@ -140,9 +161,19 @@
       "journeys": ["music-unauthorized-actions"],
       "status": "partial"
     },
+    "src/entrypoints/options/LocalHistoryRetention.svelte": {
+      "source": "62de86d7639cc0e2668db9424a25d4354b6bbebd",
+      "journeys": ["firefox:history-retention"],
+      "status": "partial"
+    },
     "src/entrypoints/options/LongformActivity.svelte": {
       "source": "672935e37d6e7e62682417194e7d196b0ca1550d",
       "journeys": ["observation-empty-keyboard", "podcast-feed-tracking"],
+      "status": "partial"
+    },
+    "src/entrypoints/options/ManualHistoryForm.svelte": {
+      "source": "93ba5a0e80b2de06240beb7d6e81bde937a5d4cd",
+      "journeys": ["firefox:manual-history"],
       "status": "partial"
     },
     "src/entrypoints/options/MusicAutoSession.svelte": {
@@ -161,7 +192,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/NativeMediaImport.svelte": {
-      "source": "3f65b45edc282a2bd785ac9f5d28c92e51dbf9a9",
+      "source": "04d42a92c8d8d32c2c92165db44f84085243640b",
       "journeys": ["native-import-invalid-and-valid-recovery"],
       "status": "partial"
     },
@@ -171,7 +202,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/NetflixImport.svelte": {
-      "source": "46516bd404c7e7332802ea3551e7f4824498d2de",
+      "source": "e0c92284d885960b886f7af6da25a7f580028780",
       "journeys": ["viewing-import-lifecycle"],
       "status": "partial"
     },
@@ -191,7 +222,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/PodcastFeeds.svelte": {
-      "source": "3b9aa8133e6c01ad481964ae0b56eafa94c2f26e",
+      "source": "550ef4859ee6efe43f1ffad47802ab26a278142b",
       "journeys": [
         "podcast-feed-tracking",
         "opml-podcast-import",
@@ -202,12 +233,16 @@
       "status": "partial"
     },
     "src/entrypoints/options/Preferences.svelte": {
-      "source": "413fe4524d2b18a2aa2f7fc29ae837e83a4e2661",
-      "journeys": ["preferences-save-reload", "preferences-disclosure-keyboard"],
+      "source": "5ba01de3b2f940f3a8a31778e6f7bb4812acb786",
+      "journeys": [
+        "preferences-save-reload",
+        "preferences-disclosure-keyboard",
+        "firefox:history-retention"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/PrimeVideoImport.svelte": {
-      "source": "2e955742937303987523476b316f97a2802bb70a",
+      "source": "9853c738a3d33a92e15dea85725d33bd81f34b1d",
       "journeys": ["viewing-import-lifecycle"],
       "status": "partial"
     },
@@ -237,12 +272,16 @@
       "status": "partial"
     },
     "src/entrypoints/options/Sites.svelte": {
-      "source": "11e5601439e8b19ee091d7d51963a6afdf34be8a",
+      "source": "ec0aff72311c8d54ef3d0fbd707b42762e15cc8e",
       "journeys": [
+        "narrow-site-onboarding-history-link",
         "sites-search",
         "invalid-site-and-empty-search",
         "forced-colors-native-site-checkbox",
-        "rtl-narrow-sites-navigation"
+        "rtl-narrow-sites-navigation",
+        "firefox:custom-site-scope",
+        "firefox:site-recovery-forget",
+        "firefox:video-registration-drift"
       ],
       "status": "partial"
     },
@@ -251,28 +290,33 @@
       "journeys": ["stats-populated"],
       "status": "partial"
     },
+    "src/entrypoints/options/TrackerImport.svelte": {
+      "source": "5ddf521c3ead3e918f511a87df356e73fff28ceb",
+      "journeys": ["mal-import-preview-rollback"],
+      "status": "partial"
+    },
     "src/entrypoints/options/TraktDeviceCode.svelte": {
       "source": "c2d775652ad2ed08aa16d352a7ead05ffc70057a",
       "journeys": ["trakt-device-transport-fixture"],
       "status": "partial"
     },
     "src/entrypoints/options/WebhookConnect.svelte": {
-      "source": "367fd3681e57cb2f2ea7de208f3430f0dcb3711d",
+      "source": "ba51d60e2dd8b97c5bfd3ba4eb65dd1b265f7da0",
       "journeys": ["account-form-cancel"],
       "status": "partial"
     },
     "src/entrypoints/options/WorkResume.svelte": {
-      "source": "a504eaed79087c9b8e77c936b370e0451329ed03",
+      "source": "8b291a02447c80090112d5d0866a33fc8bb2eb30",
       "journeys": ["work-resume-bookmark-lifecycle", "audiobook-chapter-progress"],
       "status": "partial"
     },
     "src/entrypoints/options/YouTubeImport.svelte": {
-      "source": "7c03a3d79a678db2396e74a491ab110139f08e9c",
+      "source": "ba6edf5421e51646c80d3f9ec46a659a6faf19c5",
       "journeys": ["viewing-import-lifecycle"],
       "status": "partial"
     },
     "src/entrypoints/popup/App.svelte": {
-      "source": "dfefbb79458a009c1a26749cab8d82a18edd2279",
+      "source": "d8a3a5a6d639824eed22a4aef3966871bd570353",
       "journeys": [
         "popup-diagnostic-navigation",
         "popup-active-tab-handoff",
@@ -281,12 +325,19 @@
       "status": "partial"
     },
     "src/entrypoints/popup/Confirm.svelte": {
-      "source": "b02958aa697a87f42c5c8acc4a0c31b603f11091",
-      "journeys": ["popup-diagnostic-navigation"],
+      "source": "00a8c85f4f91375e8d4af514ddb71f0ed835fa8a",
+      "journeys": [
+        "popup-diagnostic-navigation",
+        "popup-manga-release-review",
+        "popup-episode-conflict-review",
+        "firefox:episode-conflict",
+        "firefox:episode-delivery-preview",
+        "firefox:manga-release-review"
+      ],
       "status": "partial"
     },
     "src/entrypoints/popup/PopupView.svelte": {
-      "source": "cfbb27af3f2d50083bcc352bffa91aca75e23cbb",
+      "source": "0d8b2161a9d0d022d0dbf1ee74b94ac47dae43ee",
       "journeys": [
         "popup-diagnostic-navigation",
         "popup-active-tab-handoff",

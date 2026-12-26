@@ -1,7 +1,9 @@
+import { isManualHistoryRecord } from '../manual-history-record';
 import type { MediaKind, ScrobbleEvent } from '../../types';
 import { eventDisplayTitle } from '../../ui/format';
 import { archivedReceiptRange } from '../ledger/backfill-records';
 import { readRequest, type LedgerDatabase } from '../ledger/database';
+import { readProjectionRevision } from '../ledger/projection-revision';
 import type { LedgerJob, LedgerReceipt } from '../ledger/ledger';
 import type {
   DeliveryStatus,
@@ -132,6 +134,7 @@ function project(
   return {
     id: safeText(event.id),
     createdAt: event.createdAt,
+    ...(isManualHistoryRecord(event) && event.manualDate ? { manualDate: event.manualDate } : {}),
     kind: state.kind,
     title: safeText(eventDisplayTitle(event)),
     url: safeUrl(state.url),
@@ -142,7 +145,7 @@ function project(
     volume: finitePositive(state.volume),
     progress: Math.min(1, state.progress),
     ...(event.startedOnly ? { startedOnly: true } : {}),
-    deliveries,
+    deliveries: isManualHistoryRecord(event) ? [] : deliveries,
   };
 }
 
@@ -221,11 +224,7 @@ function readFence(tx: IDBTransaction, finish: (revision: number) => void): void
   const meta = tx.objectStore('meta');
   readRequest(tx, meta.get('migrationVersion'), (marker) => {
     if (marker?.value !== 1) throw new Error('Ledger migration not committed');
-    readRequest(tx, meta.get('revision'), (revision) => {
-      if (!Number.isSafeInteger(revision?.value) || revision.value < 1)
-        throw new Error('Invalid ledger revision');
-      finish(revision.value as number);
-    });
+    readProjectionRevision(tx, finish);
   });
 }
 

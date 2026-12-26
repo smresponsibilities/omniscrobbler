@@ -24,7 +24,8 @@ export const RELATIONS = [
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
 export type Relation = (typeof RELATIONS)[number];
-export type WorkStatus = 'planned' | 'active' | 'finished';
+export const WORK_STATUSES = ['planned', 'wishlist', 'active', 'finished'] as const;
+export type WorkStatus = (typeof WORK_STATUSES)[number];
 
 export interface Work {
   id: string;
@@ -121,10 +122,32 @@ export function addWork(data: Journal, fields: Omit<Work, 'id'>): Journal {
     fields.edition.length > 200 ||
     fields.note.length > 2000 ||
     !CATEGORIES.includes(fields.category) ||
-    !['planned', 'active', 'finished'].includes(fields.status)
+    !WORK_STATUSES.includes(fields.status)
   )
     throw new Error('Invalid work details.');
   return { ...data, works: [...data.works, { ...fields, title, id: crypto.randomUUID() }] };
+}
+
+export function addWorkReversible(
+  data: Journal,
+  fields: Omit<Work, 'id'>,
+): { data: Journal; added: string } {
+  const next = addWork(data, fields);
+  return { data: next, added: next.works.at(-1)!.id };
+}
+
+export function undoWorkAdd(data: Journal, id: string): Journal {
+  if (!data.works.some((work) => work.id === id)) return data;
+  if (
+    data.edges.some((edge) => edge.from === id || edge.to === id) ||
+    data.occurrences.some((row) => row.workId === id) ||
+    (data.editions ?? []).some((row) => row.workId === id) ||
+    (data.libraryLinks ?? []).some((row) => row.workId === id) ||
+    (data.readingBookmarks ?? []).some((row) => row.workId === id) ||
+    (data.listenedChapters ?? []).some((row) => row.workId === id)
+  )
+    throw new Error('Work has dependent records.');
+  return { ...data, works: data.works.filter((work) => work.id !== id) };
 }
 
 export function addOccurrence(
@@ -169,6 +192,24 @@ export function linkWorks(data: Journal, from: string, to: string, relation: Rel
     return data;
   if (data.edges.length >= 2000) throw new Error('At most 2,000 relationships.');
   return { ...data, edges: [...data.edges, { id: crypto.randomUUID(), from, to, relation }] };
+}
+
+export function linkWorksReversible(
+  data: Journal,
+  from: string,
+  to: string,
+  relation: Relation,
+): { data: Journal; added?: string } {
+  const duplicate = data.edges.some(
+    (edge) => edge.from === from && edge.to === to && edge.relation === relation,
+  );
+  const next = linkWorks(data, from, to, relation);
+  return { data: next, ...(duplicate ? {} : { added: next.edges.at(-1)!.id }) };
+}
+
+export function undoLinkWorks(data: Journal, id: string): Journal {
+  if (!data.edges.some((edge) => edge.id === id)) return data;
+  return { ...data, edges: data.edges.filter((edge) => edge.id !== id) };
 }
 
 export function deleteWork(data: Journal, id: string): Journal {
@@ -232,6 +273,141 @@ export function journalJsonl(data: Journal, includeActivity = false, includeNote
       ...(exported.occurrences ?? []).map((row) => JSON.stringify({ type: 'occurrence', ...row })),
     ].join('\n') + '\n'
   );
+}
+
+const JOURNAL_CSV_COLUMNS = [
+  'record_type',
+  'id',
+  'work_id',
+  'title',
+  'category',
+  'creator',
+  'status',
+  'note',
+  'edition_id',
+  'label',
+  'format',
+  'isbn',
+  'relation',
+  'from',
+  'to',
+  'date',
+  'minutes',
+  'completed',
+  'provenance',
+  'unit',
+  'position',
+  'total',
+  'chapter',
+  'evidence',
+  'key',
+  'kind',
+] as const;
+
+function journalCsvCell(value: string | number | boolean | undefined): string {
+  if (value === undefined) return '';
+  let text = String(value);
+  if (typeof value === 'string' && /^\s*[=+\-@]|^[\t\r\n]/.test(text)) text = "'" + text;
+  return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+}
+
+function journalCsvRow(values: Record<string, string | number | boolean | undefined>): string {
+  return JOURNAL_CSV_COLUMNS.map((column) => journalCsvCell(values[column])).join(',') + '\r\n';
+}
+
+/** Selective local CSV export with formula-injection guards and optional private activity. */
+export function journalCsv(data: Journal, includeActivity = false, includeNotes = false): string {
+  const exported = journalExport(data, includeActivity, includeNotes);
+  const rows: string[] = [JOURNAL_CSV_COLUMNS.join(',') + '\r\n'];
+  for (const work of exported.works) {
+    rows.push(
+      journalCsvRow({
+        record_type: 'work',
+        id: work.id,
+        title: work.title,
+        category: work.category,
+        creator: work.creator,
+        status: work.status,
+        note: includeNotes ? ((work as { note?: string }).note ?? '') : '',
+      }),
+    );
+  }
+  for (const edition of exported.editions ?? []) {
+    rows.push(
+      journalCsvRow({
+        record_type: 'edition',
+        id: edition.id,
+        work_id: edition.workId,
+        label: edition.label,
+        format: edition.format,
+        isbn: edition.isbn,
+      }),
+    );
+  }
+  for (const edge of exported.edges) {
+    rows.push(
+      journalCsvRow({
+        record_type: 'relationship',
+        id: edge.id,
+        relation: edge.relation,
+        from: edge.from,
+        to: edge.to,
+      }),
+    );
+  }
+  if (includeActivity) {
+    for (const link of exported.libraryLinks ?? []) {
+      rows.push(
+        journalCsvRow({
+          record_type: 'library-link',
+          work_id: link.workId,
+          edition_id: link.editionId,
+          key: link.key,
+          kind: link.kind,
+        }),
+      );
+    }
+    for (const bookmark of exported.readingBookmarks ?? []) {
+      rows.push(
+        journalCsvRow({
+          record_type: 'reading-bookmark',
+          id: bookmark.id,
+          work_id: bookmark.workId,
+          edition_id: bookmark.editionId,
+          unit: bookmark.unit,
+          position: bookmark.position,
+          total: bookmark.total,
+        }),
+      );
+    }
+    for (const chapter of exported.listenedChapters ?? []) {
+      rows.push(
+        journalCsvRow({
+          record_type: 'listened-chapter',
+          id: chapter.id,
+          work_id: chapter.workId,
+          edition_id: chapter.editionId,
+          chapter: chapter.chapter,
+          evidence: chapter.evidence,
+        }),
+      );
+    }
+    for (const occurrence of exported.occurrences ?? []) {
+      rows.push(
+        journalCsvRow({
+          record_type: 'occurrence',
+          id: occurrence.id,
+          work_id: occurrence.workId,
+          edition_id: occurrence.editionId,
+          date: occurrence.date,
+          minutes: occurrence.minutes,
+          completed: occurrence.completed ? 1 : 0,
+          provenance: occurrence.provenance,
+        }),
+      );
+    }
+  }
+  return rows.join('');
 }
 
 export async function readJournal(): Promise<Journal> {
@@ -323,7 +499,32 @@ export function saveEdition(
   return next;
 }
 
-export function removeEdition(data: Journal, id: string): Journal {
+export function saveEditionReversible(
+  data: Journal,
+  fields: Omit<WorkEdition, 'id'>,
+  id?: string,
+): { data: Journal; previous?: RemovedEdition } {
+  validateEditions(data);
+  const rows = data.editions ?? [];
+  const index = id ? rows.findIndex((row) => row.id === id) : -1;
+  const previous = index >= 0 ? { edition: rows[index]!, index } : undefined;
+  return { data: saveEdition(data, fields, id), previous };
+}
+
+export function undoEditionSave(data: Journal, removed: RemovedEdition): Journal {
+  validateEditions(data);
+  if (!(data.editions ?? []).some((row) => row.id === removed.edition.id))
+    throw new Error('Edition no longer exists.');
+  const rows = (data.editions ?? []).filter((row) => row.id !== removed.edition.id);
+  const next = {
+    ...data,
+    editions: reinsertRows(rows, [{ row: removed.edition, index: removed.index }]),
+  };
+  validateEditions(next);
+  return next;
+}
+
+function assertEditionUnreferenced(data: Journal, id: string): void {
   if (
     data.occurrences.some((row) => row.editionId === id) ||
     data.libraryLinks?.some((link) => link.editionId === id) ||
@@ -333,7 +534,44 @@ export function removeEdition(data: Journal, id: string): Journal {
     throw new Error(
       'Unlink associated Library identities and remove associated sessions, bookmarks and listened chapters before deleting this edition.',
     );
+}
+
+export function removeEdition(data: Journal, id: string): Journal {
+  assertEditionUnreferenced(data, id);
   return { ...data, editions: (data.editions ?? []).filter((row) => row.id !== id) };
+}
+
+export interface RemovedEdition {
+  edition: WorkEdition;
+  index: number;
+}
+
+export function removeEditionReversible(
+  data: Journal,
+  id: string,
+): { data: Journal; removed?: RemovedEdition } {
+  const index = (data.editions ?? []).findIndex((row) => row.id === id);
+  if (index < 0) return { data };
+  assertEditionUnreferenced(data, id);
+  const edition = data.editions![index]!;
+  return {
+    data: { ...data, editions: (data.editions ?? []).filter((row) => row.id !== id) },
+    removed: { edition, index },
+  };
+}
+
+export function restoreEdition(data: Journal, removed: RemovedEdition): Journal {
+  const { edition, index } = removed;
+  if ((data.editions ?? []).some((row) => row.id === edition.id))
+    throw new Error('Edition already exists.');
+  if (!data.works.some((work) => work.id === edition.workId && work.category === 'book'))
+    throw new Error('Edition work no longer exists.');
+  const next = {
+    ...data,
+    editions: reinsertRows(data.editions ?? [], [{ row: edition, index }]),
+  };
+  validateEditions(next);
+  return next;
 }
 
 export function compatibleWork(kind: MediaKind, category: Category): boolean {
@@ -380,6 +618,66 @@ export function linkLibraryWork(data: Journal, link: LibraryWorkLink): Journal {
 export function unlinkLibraryWork(data: Journal, key: string): Journal {
   validateLibraryLinks(data);
   return { ...data, libraryLinks: (data.libraryLinks ?? []).filter((row) => row.key !== key) };
+}
+
+export interface RemovedLibraryLink {
+  link: LibraryWorkLink;
+  index: number;
+}
+
+export function removeLibraryLink(
+  data: Journal,
+  key: string,
+): { data: Journal; removed?: RemovedLibraryLink } {
+  validateLibraryLinks(data);
+  const rows = data.libraryLinks ?? [];
+  const index = rows.findIndex((row) => row.key === key);
+  if (index < 0) return { data };
+  const link = rows[index]!;
+  return {
+    data: { ...data, libraryLinks: rows.filter((row) => row.key !== key) },
+    removed: { link, index },
+  };
+}
+
+export function restoreLibraryLink(data: Journal, removed: RemovedLibraryLink): Journal {
+  validateLibraryLinks(data);
+  if ((data.libraryLinks ?? []).some((row) => row.key === removed.link.key))
+    throw new Error('Library link already exists.');
+  const next = {
+    ...data,
+    libraryLinks: reinsertRows(data.libraryLinks ?? [], [
+      { row: removed.link, index: removed.index },
+    ]),
+  };
+  validateLibraryLinks(next);
+  return next;
+}
+
+export function saveLibraryLinkReversible(
+  data: Journal,
+  link: LibraryWorkLink,
+): { data: Journal; previous?: RemovedLibraryLink } {
+  validateLibraryLinks(data);
+  const rows = data.libraryLinks ?? [];
+  const index = rows.findIndex((row) => row.key === link.key);
+  const previous = index >= 0 ? { link: rows[index]!, index } : undefined;
+  return { data: linkLibraryWork(data, link), previous };
+}
+
+export function undoLibraryLinkSave(data: Journal, removed: RemovedLibraryLink): Journal {
+  validateLibraryLinks(data);
+  if (!(data.libraryLinks ?? []).some((row) => row.key === removed.link.key))
+    throw new Error('Library link no longer exists.');
+  const next = {
+    ...data,
+    libraryLinks: reinsertRows(
+      (data.libraryLinks ?? []).filter((row) => row.key !== removed.link.key),
+      [{ row: removed.link, index: removed.index }],
+    ),
+  };
+  validateLibraryLinks(next);
+  return next;
 }
 
 export const BOOKMARK_UNITS = ['page', 'chapter', 'percent', 'seconds'] as const;
@@ -452,6 +750,120 @@ export function deleteReadingBookmark(data: Journal, id: string): Journal {
   };
 }
 
+export interface RemovedReadingBookmark {
+  bookmark: ReadingBookmark;
+  index: number;
+}
+
+export class BookmarkReviewChanged extends Error {
+  constructor() {
+    super('Bookmark changed in another tab. Review the current position before trying again.');
+  }
+}
+
+export function readingBookmark(
+  data: Journal,
+  editionId: string,
+  unit: ReadingBookmark['unit'],
+): ReadingBookmark | undefined {
+  return data.readingBookmarks?.find((row) => row.editionId === editionId && row.unit === unit);
+}
+
+export function sameReadingBookmark(
+  current: ReadingBookmark | undefined,
+  reviewed: ReadingBookmark | undefined,
+): boolean {
+  return (
+    current === reviewed ||
+    (!!current &&
+      !!reviewed &&
+      current.id === reviewed.id &&
+      current.workId === reviewed.workId &&
+      current.editionId === reviewed.editionId &&
+      current.unit === reviewed.unit &&
+      current.position === reviewed.position &&
+      current.total === reviewed.total &&
+      current.updatedAt === reviewed.updatedAt)
+  );
+}
+
+export function removeReadingBookmark(
+  data: Journal,
+  id: string,
+  reviewed?: ReadingBookmark,
+): { data: Journal; removed?: RemovedReadingBookmark } {
+  const rows = data.readingBookmarks ?? [];
+  const index = rows.findIndex((row) => row.id === id);
+  if (reviewed && !sameReadingBookmark(rows[index], reviewed)) throw new BookmarkReviewChanged();
+  if (index < 0) return { data };
+  const bookmark = rows[index]!;
+  return {
+    data: { ...data, readingBookmarks: rows.filter((row) => row.id !== id) },
+    removed: { bookmark, index },
+  };
+}
+
+export function restoreReadingBookmark(data: Journal, removed: RemovedReadingBookmark): Journal {
+  const { bookmark, index } = removed;
+  if ((data.readingBookmarks ?? []).some((row) => row.id === bookmark.id))
+    throw new Error('Bookmark already exists.');
+  const next = {
+    ...data,
+    readingBookmarks: reinsertRows(data.readingBookmarks ?? [], [{ row: bookmark, index }]),
+  };
+  validateReadingBookmarks(next);
+  return next;
+}
+
+export interface ReadingBookmarkChange {
+  written: ReadingBookmark;
+  previous?: RemovedReadingBookmark;
+}
+
+export function saveReadingBookmarkReversible(
+  data: Journal,
+  fields: Omit<ReadingBookmark, 'id' | 'updatedAt'>,
+  now = Date.now(),
+  review?: { expected: ReadingBookmark | undefined },
+): { data: Journal; change: ReadingBookmarkChange } {
+  validateReadingBookmarks(data);
+  const rows = data.readingBookmarks ?? [];
+  const index = rows.findIndex(
+    (row) => row.editionId === fields.editionId && row.unit === fields.unit,
+  );
+  if (review && !sameReadingBookmark(rows[index], review.expected))
+    throw new BookmarkReviewChanged();
+  const next = saveReadingBookmark(data, fields, now);
+  return {
+    data: next,
+    change: {
+      written: next.readingBookmarks!.at(-1)!,
+      ...(index >= 0 ? { previous: { bookmark: rows[index]!, index } } : {}),
+    },
+  };
+}
+
+/** Undo owns only the records actually written by that operation, never a newer version. */
+export function undoReadingBookmarkChanges(
+  data: Journal,
+  changes: readonly ReadingBookmarkChange[],
+): Journal {
+  validateReadingBookmarks(data);
+  const current = changes.map(({ written }) =>
+    readingBookmark(data, written.editionId, written.unit),
+  );
+  if (changes.every((change, i) => !change.previous && !current[i])) return data;
+  if (changes.some(({ written }, i) => !sameReadingBookmark(current[i], written)))
+    throw new BookmarkReviewChanged();
+  const writtenIds = new Set(changes.map(({ written }) => written.id));
+  const rows = (data.readingBookmarks ?? []).filter((row) => !writtenIds.has(row.id));
+  const previous = changes.flatMap(({ previous }) =>
+    previous ? [{ row: previous.bookmark, index: previous.index }] : [],
+  );
+  const next = { ...data, readingBookmarks: reinsertRows(rows, previous) };
+  validateReadingBookmarks(next);
+  return next;
+}
 export const LISTENED_CHAPTER_EVIDENCE = ['user-confirmed', 'observed'] as const;
 
 function validateListenedChapters(data: Journal): void {
@@ -494,7 +906,321 @@ export function deleteListenedChapter(data: Journal, id: string): Journal {
   };
 }
 
+export interface RemovedListenedChapter {
+  chapter: ListenedChapter;
+  index: number;
+}
+
+export function removeListenedChapter(
+  data: Journal,
+  id: string,
+): { data: Journal; removed?: RemovedListenedChapter } {
+  const rows = data.listenedChapters ?? [];
+  const index = rows.findIndex((row) => row.id === id);
+  if (index < 0) return { data };
+  const chapter = rows[index]!;
+  return {
+    data: { ...data, listenedChapters: rows.filter((row) => row.id !== id) },
+    removed: { chapter, index },
+  };
+}
+
+export function restoreListenedChapter(data: Journal, removed: RemovedListenedChapter): Journal {
+  const { chapter, index } = removed;
+  if ((data.listenedChapters ?? []).some((row) => row.id === chapter.id))
+    throw new Error('Listened chapter already exists.');
+  const next = {
+    ...data,
+    listenedChapters: reinsertRows(data.listenedChapters ?? [], [{ row: chapter, index }]),
+  };
+  validateListenedChapters(next);
+  return next;
+}
+
+export interface BulkOccurrenceInput {
+  date: string;
+  minutes: number;
+  completed: boolean;
+  editionId?: string;
+}
+
+export interface BulkOccurrencePreview {
+  valid: BulkOccurrenceInput[];
+  invalid: { index: number; reason: string }[];
+}
+
+export function previewBulkOccurrences(
+  data: Journal,
+  workId: string,
+  inputs: BulkOccurrenceInput[],
+): BulkOccurrencePreview {
+  const valid: BulkOccurrenceInput[] = [];
+  const invalid: { index: number; reason: string }[] = [];
+  if (!data.works.some((work) => work.id === workId)) {
+    inputs.forEach((_, index) => invalid.push({ index, reason: 'Unknown work.' }));
+    return { valid, invalid };
+  }
+  inputs.forEach((input, index) => {
+    const date = new Date(input.date + 'T00:00:00Z');
+    if (
+      input.editionId !== undefined &&
+      !(data.editions ?? []).some(
+        (edition) => edition.id === input.editionId && edition.workId === workId,
+      )
+    ) {
+      invalid.push({ index, reason: 'Unknown edition.' });
+      return;
+    }
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(input.date) ||
+      !Number.isFinite(date.getTime()) ||
+      date.toISOString().slice(0, 10) !== input.date
+    ) {
+      invalid.push({ index, reason: 'Invalid date.' });
+      return;
+    }
+    if (!Number.isInteger(input.minutes) || input.minutes < 0 || input.minutes > 1440) {
+      invalid.push({ index, reason: 'Invalid minutes.' });
+      return;
+    }
+    if (typeof input.completed !== 'boolean') {
+      invalid.push({ index, reason: 'Invalid completion flag.' });
+      return;
+    }
+    if (data.occurrences.length + valid.length >= 5000) {
+      invalid.push({ index, reason: 'At most 5,000 manually reported sessions.' });
+      return;
+    }
+    valid.push(input);
+  });
+  return { valid, invalid };
+}
+
+export function addOccurrencesBulkReversible(
+  data: Journal,
+  workId: string,
+  inputs: BulkOccurrenceInput[],
+): { data: Journal; added: string[] } {
+  const preview = previewBulkOccurrences(data, workId, inputs);
+  if (preview.invalid.length) throw new Error(preview.invalid[0]!.reason);
+  let next = data;
+  const added: string[] = [];
+  for (const input of preview.valid) {
+    next = addOccurrence(next, {
+      workId,
+      date: input.date,
+      minutes: input.minutes,
+      completed: input.completed,
+      ...(input.editionId ? { editionId: input.editionId } : {}),
+    });
+    added.push(next.occurrences.at(-1)!.id);
+  }
+  return { data: next, added };
+}
+
+export function addOccurrencesBulk(
+  data: Journal,
+  workId: string,
+  inputs: BulkOccurrenceInput[],
+): Journal {
+  return addOccurrencesBulkReversible(data, workId, inputs).data;
+}
+
+export function undoBulkOccurrences(data: Journal, ids: string[]): Journal {
+  const set = new Set(ids);
+  if (!set.size) return data;
+  return { ...data, occurrences: data.occurrences.filter((row) => !set.has(row.id)) };
+}
+
+export function addOccurrenceReversible(
+  data: Journal,
+  input: Omit<ManualOccurrence, 'id' | 'provenance'>,
+): { data: Journal; added: string } {
+  const next = addOccurrence(data, input);
+  return { data: next, added: next.occurrences.at(-1)!.id };
+}
+
+export function undoOccurrenceAdd(data: Journal, id: string): Journal {
+  if (!data.occurrences.some((row) => row.id === id)) return data;
+  return { ...data, occurrences: data.occurrences.filter((row) => row.id !== id) };
+}
+
+export interface RemovedOccurrence {
+  occurrence: ManualOccurrence;
+  index: number;
+}
+
+export function removeOccurrence(
+  data: Journal,
+  id: string,
+): { data: Journal; removed?: RemovedOccurrence } {
+  const index = data.occurrences.findIndex((row) => row.id === id);
+  if (index < 0) return { data };
+  const occurrence = data.occurrences[index]!;
+  return {
+    data: { ...data, occurrences: data.occurrences.filter((row) => row.id !== id) },
+    removed: { occurrence, index },
+  };
+}
+
+export function restoreOccurrence(data: Journal, removed: RemovedOccurrence): Journal {
+  const { occurrence, index } = removed;
+  if (data.occurrences.some((row) => row.id === occurrence.id))
+    throw new Error('Session already exists.');
+  if (
+    !data.works.some((work) => work.id === occurrence.workId) ||
+    (occurrence.editionId !== undefined &&
+      !(data.editions ?? []).some(
+        (edition) => edition.id === occurrence.editionId && edition.workId === occurrence.workId,
+      ))
+  )
+    throw new Error('Invalid session.');
+  if (data.occurrences.length >= 5000) throw new Error('At most 5,000 manually reported sessions.');
+  return {
+    ...data,
+    occurrences: reinsertRows(data.occurrences, [{ row: occurrence, index }]),
+  };
+}
+
+interface IndexedRow<T> {
+  row: T;
+  index: number;
+}
+
+export interface RemovedWork {
+  work: Work;
+  workIndex: number;
+  editions: IndexedRow<WorkEdition>[];
+  libraryLinks: IndexedRow<LibraryWorkLink>[];
+  readingBookmarks: IndexedRow<ReadingBookmark>[];
+  listenedChapters: IndexedRow<ListenedChapter>[];
+  occurrences: IndexedRow<ManualOccurrence>[];
+  edges: IndexedRow<Edge>[];
+}
+
+export interface RemovedEdge {
+  edge: Edge;
+  index: number;
+}
+
+function splitRows<T>(rows: T[] | undefined, keep: (row: T) => boolean) {
+  const kept: T[] = [];
+  const removed: IndexedRow<T>[] = [];
+  (rows ?? []).forEach((row, index) => {
+    if (keep(row)) kept.push(row);
+    else removed.push({ row, index });
+  });
+  return { kept, removed };
+}
+
+function reinsertRows<T>(rows: T[], items: IndexedRow<T>[]): T[] {
+  const next = [...rows];
+  for (const item of [...items].sort((left, right) => left.index - right.index))
+    next.splice(Math.min(Math.max(item.index, 0), next.length), 0, item.row);
+  return next;
+}
+
+function collides<T>(
+  current: T[] | undefined,
+  removed: IndexedRow<T>[],
+  key: (row: T) => string,
+): boolean {
+  const existing = new Set((current ?? []).map(key));
+  return removed.some((item) => existing.has(key(item.row)));
+}
+
+export function removeWork(data: Journal, id: string): { data: Journal; removed?: RemovedWork } {
+  const workIndex = data.works.findIndex((work) => work.id === id);
+  if (workIndex < 0) return { data };
+  const work = data.works[workIndex]!;
+  const editions = splitRows(data.editions, (row) => row.workId !== id);
+  const libraryLinks = splitRows(data.libraryLinks, (row) => row.workId !== id);
+  const readingBookmarks = splitRows(data.readingBookmarks, (row) => row.workId !== id);
+  const listenedChapters = splitRows(data.listenedChapters, (row) => row.workId !== id);
+  const occurrences = splitRows(data.occurrences, (row) => row.workId !== id);
+  const edges = splitRows(data.edges, (row) => row.from !== id && row.to !== id);
+  const next: Journal = {
+    ...data,
+    works: data.works.filter((row) => row.id !== id),
+    occurrences: occurrences.kept,
+    edges: edges.kept,
+    ...(data.editions ? { editions: editions.kept } : {}),
+    ...(data.libraryLinks ? { libraryLinks: libraryLinks.kept } : {}),
+    ...(data.readingBookmarks ? { readingBookmarks: readingBookmarks.kept } : {}),
+    ...(data.listenedChapters ? { listenedChapters: listenedChapters.kept } : {}),
+  };
+  return {
+    data: next,
+    removed: {
+      work,
+      workIndex,
+      editions: editions.removed,
+      libraryLinks: libraryLinks.removed,
+      readingBookmarks: readingBookmarks.removed,
+      listenedChapters: listenedChapters.removed,
+      occurrences: occurrences.removed,
+      edges: edges.removed,
+    },
+  };
+}
+
+export function restoreWork(data: Journal, removed: RemovedWork): Journal {
+  const { work } = removed;
+  if (
+    collides(data.works, [{ row: work, index: removed.workIndex }], (row) => row.id) ||
+    collides(data.editions, removed.editions, (row) => row.id) ||
+    collides(data.libraryLinks, removed.libraryLinks, (row) => row.key) ||
+    collides(data.readingBookmarks, removed.readingBookmarks, (row) => row.id) ||
+    collides(data.listenedChapters, removed.listenedChapters, (row) => row.id) ||
+    collides(data.occurrences, removed.occurrences, (row) => row.id) ||
+    collides(data.edges, removed.edges, (row) => row.id)
+  )
+    throw new Error('Removed records conflict with current journal data.');
+  const candidate: Journal = {
+    ...data,
+    works: reinsertRows(data.works, [{ row: work, index: removed.workIndex }]),
+    occurrences: reinsertRows(data.occurrences, removed.occurrences),
+    edges: reinsertRows(data.edges, removed.edges),
+    ...(removed.editions.length || data.editions
+      ? { editions: reinsertRows(data.editions ?? [], removed.editions) }
+      : {}),
+    ...(removed.libraryLinks.length || data.libraryLinks
+      ? { libraryLinks: reinsertRows(data.libraryLinks ?? [], removed.libraryLinks) }
+      : {}),
+    ...(removed.readingBookmarks.length || data.readingBookmarks
+      ? { readingBookmarks: reinsertRows(data.readingBookmarks ?? [], removed.readingBookmarks) }
+      : {}),
+    ...(removed.listenedChapters.length || data.listenedChapters
+      ? { listenedChapters: reinsertRows(data.listenedChapters ?? [], removed.listenedChapters) }
+      : {}),
+  };
+  if (candidate.works.length > 500) throw new Error('Journal has reached 500 works.');
+  if (candidate.occurrences.length > 5000)
+    throw new Error('At most 5,000 manually reported sessions.');
+  if (candidate.edges.length > 2000) throw new Error('At most 2,000 relationships.');
+  journal(candidate);
+  return candidate;
+}
+
+export function unlinkEdge(data: Journal, id: string): { data: Journal; removed?: RemovedEdge } {
+  const index = data.edges.findIndex((edge) => edge.id === id);
+  if (index < 0) return { data };
+  const edge = data.edges[index]!;
+  return {
+    data: { ...data, edges: data.edges.filter((row) => row.id !== id) },
+    removed: { edge, index },
+  };
+}
+
+export function restoreEdge(data: Journal, removed: RemovedEdge): Journal {
+  const { edge, index } = removed;
+  if (data.edges.some((row) => row.id === edge.id)) throw new Error('Relationship already exists.');
+  if (data.edges.length >= 2000) throw new Error('At most 2,000 relationships.');
+  return { ...data, edges: reinsertRows(data.edges, [{ row: edge, index }]) };
+}
+
 /** Preserve identity/category and all dependent references when correcting metadata. */
+
 export function editWork(
   data: Journal,
   id: string,
@@ -519,4 +1245,45 @@ export function editWork(
         : row,
     ),
   };
+}
+
+export type WorkDetails = Pick<Work, 'title' | 'creator' | 'edition' | 'note'>;
+
+export function editWorkReversible(
+  data: Journal,
+  id: string,
+  fields: WorkDetails,
+): { data: Journal; previous?: WorkDetails } {
+  const work = data.works.find((row) => row.id === id);
+  if (!work) throw new Error('Work no longer exists.');
+  const previous = {
+    title: work.title,
+    creator: work.creator,
+    edition: work.edition,
+    note: work.note,
+  };
+  return { data: editWork(data, id, fields), previous };
+}
+
+export function undoWorkEdit(data: Journal, id: string, previous: WorkDetails): Journal {
+  return editWork(data, id, previous);
+}
+
+export function setWorkStatus(data: Journal, id: string, status: WorkStatus): Journal {
+  if (!WORK_STATUSES.includes(status)) throw new Error('Invalid work status.');
+  if (!data.works.some((row) => row.id === id)) throw new Error('Work no longer exists.');
+  return {
+    ...data,
+    works: data.works.map((row) => (row.id === id ? { ...row, status } : row)),
+  };
+}
+
+export function setWorkStatusReversible(
+  data: Journal,
+  id: string,
+  status: WorkStatus,
+): { data: Journal; previous?: WorkStatus } {
+  const work = data.works.find((row) => row.id === id);
+  if (!work) throw new Error('Work no longer exists.');
+  return { data: setWorkStatus(data, id, status), previous: work.status };
 }

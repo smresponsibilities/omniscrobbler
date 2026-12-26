@@ -1,15 +1,19 @@
 <script lang="ts">
-import { onMount } from 'svelte';
+import { onMount, tick } from 'svelte';
 import SitePolicies from './SitePolicies.svelte';
 import CustomVideoWizard from './CustomVideoWizard.svelte';
 import { browser } from 'wxt/browser';
 import { onLocalChange } from '../../core/storage';
-import { reconcileSiteRegistrations, sitesNeedingAccess } from '../../core/site-registration';
+import {
+  forgetLostSiteAccess,
+  reconcileSiteRegistrations,
+  sitesNeedingAccess,
+} from '../../core/site-registration';
 import {
   buildGrantBannerPattern,
   disableSite,
   enableSites,
-  listGrantedSites,
+  inspectSiteAccess,
   normalizeCustomSitePattern,
   permissionPattern,
   type GrantedSite,
@@ -26,6 +30,7 @@ const allGroups = groupSiteCatalog();
 
 let sites = $state<GrantedSite[]>([]);
 let registered = $state<string[]>([]);
+let needsRepair = $state<string[]>([]);
 let recovery = $state<string[]>([]);
 let recoveryOpen = $state(false);
 let loading = $state(true);
@@ -37,6 +42,10 @@ let searchQuery = $state('');
 let activeCategory = $state<SiteCategoryId | 'all'>('all');
 let expandedGroup = $state<SiteCategoryId | null>(null);
 let trackedOpen = $state(false);
+let manageTrackedButton = $state<HTMLButtonElement>();
+let recoveryButton = $state<HTMLButtonElement>();
+let websiteAddress = $state<HTMLInputElement>();
+let disposed = false;
 const PAGE_SIZE = 12;
 let trackedLimit = $state(PAGE_SIZE);
 let groupLimits = $state<Partial<Record<SiteCategoryId, number>>>({});
@@ -51,6 +60,22 @@ const grantLabel = $derived.by(() =>
 
 let customSite = $state('');
 let customSiteError = $state('');
+let customSiteInvalid = $state(false);
+const customSitePattern = $derived(normalizeCustomSitePattern(customSite));
+const customSiteDescription = $derived(
+  [
+    'custom-site-scope',
+    customSitePattern ? 'custom-site-preview' : '',
+    customSiteError ? 'custom-site-error' : '',
+  ]
+    .filter(Boolean)
+    .join(' '),
+);
+
+function clearCustomSiteFeedback() {
+  customSiteError = '';
+  customSiteInvalid = false;
+}
 
 const visibleGroups = $derived(
   filterSiteCatalog(allGroups, searchQuery, searchQuery.trim() ? 'all' : activeCategory),
@@ -74,11 +99,12 @@ function displayHost(pattern: string): string {
 async function refresh() {
   const version = ++accessVersion;
   try {
-    const [current, missing] = await Promise.all([listGrantedSites(), sitesNeedingAccess()]);
+    const [current, missing] = await Promise.all([inspectSiteAccess(), sitesNeedingAccess()]);
     if (version !== accessVersion) return;
-    sites = current;
+    sites = current.sites;
+    needsRepair = current.needsRepair;
     recovery = missing;
-    registered = current.map((site) => site.pattern);
+    registered = current.sites.map((site) => site.pattern);
     accessReady = true;
     accessError = '';
   } catch {
@@ -139,39 +165,104 @@ async function enableCategory(categoryId: SiteCategoryId, patterns: readonly str
   }
 }
 
-async function revoke(pattern: string) {
+async function returnScopeFocus(
+  opener: HTMLButtonElement | undefined,
+  removed: boolean,
+  disclosure: () => HTMLButtonElement | undefined,
+) {
+  if (!opener) return;
+  await tick();
+  if (disposed || (document.activeElement !== document.body && document.activeElement !== opener))
+    return;
+  // Storage notifications can replace this row after the action's refresh returns.
+  // Target a non-destructive control after success even if the old row is still visible.
+  const destination = !removed && opener.isConnected ? opener : (disclosure() ?? websiteAddress);
+  destination?.focus();
+}
+
+async function revoke(pattern: string, control: HTMLButtonElement) {
   if (!accessReady || busy || grantWorking) return;
+  const opener = document.activeElement === control ? control : undefined;
   busy = pattern;
   actionError = '';
+  let removed = false;
   try {
     await disableSite(pattern);
+    removed = true;
   } catch {
     actionError = 'Could not revoke site access. Try again.';
   } finally {
     await refresh();
     busy = null;
+    await returnScopeFocus(opener, removed, () =>
+      sites.some((site) => site.pattern !== pattern) ? manageTrackedButton : undefined,
+    );
   }
 }
 
-async function restoreAccess(pattern: string) {
+async function forgetRecoverySuggestion(pattern: string, control: HTMLButtonElement) {
   if (!accessReady || busy || grantWorking) return;
+  const opener = document.activeElement === control ? control : undefined;
   busy = pattern;
   actionError = '';
+  let removed = false;
   try {
-    if (!(await enableSites([pattern]))) actionError = 'Access was not restored.';
+    await forgetLostSiteAccess(pattern);
+    removed = true;
+  } catch {
+    actionError = 'Could not dismiss the access reminder. Try again.';
+  } finally {
+    await refresh();
+    busy = null;
+    await returnScopeFocus(opener, removed, () =>
+      recovery.some((origin) => origin !== pattern) ? recoveryButton : undefined,
+    );
+  }
+}
+
+async function repairTracking() {
+  if (!accessReady || busy || grantWorking || needsRepair.length === 0) return;
+  busy = 'site-registration-repair';
+  actionError = '';
+  try {
+    await reconcileSiteRegistrations();
+    await refresh();
+    if (accessReady && needsRepair.length > 0)
+      actionError = 'Some browser registrations are still missing or outdated. Try again.';
+  } catch {
+    actionError = 'Could not repair tracking. Existing History has not changed.';
+  } finally {
+    busy = null;
+  }
+}
+
+async function restoreAccess(pattern: string, control: HTMLButtonElement) {
+  if (!accessReady || busy || grantWorking) return;
+  const opener = document.activeElement === control ? control : undefined;
+  busy = pattern;
+  actionError = '';
+  let restored = false;
+  try {
+    restored = await enableSites([pattern]);
+    if (!restored) actionError = 'Access was not restored.';
   } catch {
     actionError = 'Unable to restore access. Try again.';
   } finally {
     await refresh().finally(() => (busy = null));
+    await returnScopeFocus(opener, restored, () =>
+      recovery.some((origin) => origin !== pattern) ? recoveryButton : manageTrackedButton,
+    );
   }
 }
 
 async function addCustomSite(event: SubmitEvent) {
   event.preventDefault();
   if (!accessReady || busy || grantWorking) return;
-  customSiteError = '';
-  const pattern = normalizeCustomSitePattern(customSite);
+  clearCustomSiteFeedback();
+  // The same normalized value is shown to the user and sent to the browser.
+  const pattern = customSitePattern;
   if (!pattern) {
+    customSiteInvalid = true;
     customSiteError = 'Enter a valid host, URL, or match pattern (e.g. https://example.com).';
     return;
   }
@@ -230,7 +321,7 @@ onMount(() => {
   void reloadSiteAccess();
   // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
   const unsubscribe = onLocalChange(() => {
-    if (!loading) void refresh();
+    if (!loading && accessReady) void refresh();
   });
   const onRemoved = () =>
     void reconcileSiteRegistrations()
@@ -239,8 +330,14 @@ onMount(() => {
         accessReady = false;
         accessError = 'Unable to reconcile site access. Reload before changing permissions.';
       });
+  const onVisible = () => {
+    if (document.visibilityState === 'visible' && !loading && accessReady) void refresh();
+  };
+  document.addEventListener('visibilitychange', onVisible);
   browser.permissions.onRemoved.addListener(onRemoved);
   return () => {
+    disposed = true;
+    document.removeEventListener('visibilitychange', onVisible);
     unsubscribe();
     browser.permissions.onRemoved.removeListener(onRemoved);
   };
@@ -251,13 +348,14 @@ onMount(() => {
   <section class="card grant-banner" aria-label="Grant site permission">
     <div class="grant-copy">
       <h2>Allow permission</h2>
-      <p class="muted mono pattern" title={pendingGrant}>{displayHost(pendingGrant)}</p>
+      <p class="scope-pattern" title={pendingGrant}>{pendingGrant}</p>
       <p class="muted">
-        Granting access lets this site be tracked immediately, without reloading the page.
+        Allow access in the browser, then return to the site and start playback or open a chapter.
+        Reload that page if activity does not appear.
       </p>
     </div>
     <button
-      class="primary"
+      class="primary grant-action"
       disabled={!accessReady || busy !== null || grantWorking}
       onclick={allowGrant}>{grantLabel}</button
     >
@@ -273,14 +371,25 @@ onMount(() => {
     <span class="muted">{loading ? '…' : sites.length}</span>
   </div>
 
+  {#if accessReady && needsRepair.length > 0}
+    <p class="alert" role="status">
+      {needsRepair.length === 1 ? 'One enabled site is' : `${needsRepair.length} enabled sites are`}
+      missing a browser registration or using an outdated one. Repair tracking without granting new access.
+    </p>
+    <button class="ghost" disabled={busy !== null || grantWorking} onclick={repairTracking}
+      >Repair tracking</button
+    >
+  {/if}
+
   {#if recovery.length > 0}
     <p class="alert" role="status">
-      {recovery.length} previously enabled origin(s) lost browser permission. Tracking is off for those
-      origins until you grant access again.
+      {recovery.length} previously enabled origin(s) lost browser permission. Use Restore access below
+      to enable tracking again. Forget dismisses only the reminder; it does not change browser permissions.
     </p>
     <button
       class="ghost"
       aria-expanded={recoveryOpen}
+      bind:this={recoveryButton}
       onclick={() => (recoveryOpen = !recoveryOpen)}
     >
       {recoveryOpen ? 'Hide access recovery' : 'Review lost access'}
@@ -288,18 +397,20 @@ onMount(() => {
     {#if recoveryOpen}
       <ul>
         {#each recovery.slice(0, PAGE_SIZE) as origin (origin)}
-          <li>
-            <span class="pattern" title={origin}>{displayHost(origin)}</span>
+          <li class="scope-row">
+            <span class="scope-pattern" title={origin}>{origin}</span>
             <button
               disabled={!accessReady || busy !== null || grantWorking}
-              onclick={() => restoreAccess(origin)}
+              aria-label={`Restore access for ${origin}`}
+              onclick={(event) => restoreAccess(origin, event.currentTarget)}
             >
               Restore access
             </button>
             <button
               class="ghost"
               disabled={!accessReady || busy !== null || grantWorking}
-              onclick={() => revoke(origin)}
+              aria-label={`Forget recovery for ${origin}`}
+              onclick={(event) => forgetRecoverySuggestion(origin, event.currentTarget)}
             >
               Forget
             </button>
@@ -317,15 +428,23 @@ onMount(() => {
   {:else if !accessReady}
     <p role="alert">{accessError}</p>
     <button class="ghost" onclick={reloadSiteAccess}>Retry loading site access</button>
-  {:else if sites.length === 0}
-    <p class="empty">
-      No sites tracked yet. Enable sites from the preloaded lists below or flip “Track this site” in
-      the popup.
-    </p>
-  {:else}
+  {:else if sites.length === 0 && needsRepair.length === 0}
+    <div class="empty">
+      <p>No sites tracked yet.</p>
+      <ol>
+        <li>Choose a site below or add one by URL.</li>
+        <li>Allow access when your browser asks.</li>
+        <li>
+          Start a video or open a chapter on that site, then check <a href="#history">History</a>.
+        </li>
+      </ol>
+      <p>Keeping a local history does not require connecting an account.</p>
+    </div>
+  {:else if sites.length > 0}
     <button
       class="ghost"
       aria-expanded={trackedOpen}
+      bind:this={manageTrackedButton}
       onclick={() => {
         trackedOpen = !trackedOpen;
         trackedLimit = PAGE_SIZE;
@@ -336,17 +455,18 @@ onMount(() => {
     {#if trackedOpen}
       <ul>
         {#each sites.slice(0, trackedLimit) as site (site.pattern)}
-          <li>
-            <span class="pattern" title={site.pattern}>{displayHost(site.pattern)}</span>
+          <li class="scope-row">
+            <span class="scope-pattern" title={site.pattern}>{site.pattern}</span>
             <span class="muted">
-              {site.lastRead
-                ? `last activity ${formatRelativeTime(site.lastRead)}`
-                : 'No activity yet'}
+              {site.lastActivity
+                ? `last recorded activity ${formatRelativeTime(site.lastActivity)}`
+                : 'No recorded activity yet'}
             </span>
             <button
               class="danger"
               disabled={!accessReady || busy !== null || grantWorking}
-              onclick={() => revoke(site.pattern)}
+              aria-label={`Revoke ${site.pattern}`}
+              onclick={(event) => revoke(site.pattern, event.currentTarget)}
             >
               Revoke
             </button>
@@ -362,18 +482,40 @@ onMount(() => {
     {/if}
   {/if}
 
-  <form class="repo-actions" onsubmit={addCustomSite}>
-    <input
-      type="text"
-      aria-label="Custom site URL or pattern"
-      placeholder="Add custom site (e.g. http://127.0.0.1/* or example.com)"
-      bind:value={customSite}
-      disabled={!accessReady || busy !== null || grantWorking}
-      style="flex:1"
-    />
-    <button type="submit" disabled={!accessReady || busy !== null || grantWorking}>Add site</button>
+  <form class="custom-site-form" onsubmit={addCustomSite}>
+    <label for="custom-site-address">Website address</label>
+    <p class="muted" id="custom-site-scope">
+      Access applies to every page and port on the matching site, not just the link you paste.
+    </p>
+    <div class="custom-site-entry">
+      <input
+        id="custom-site-address"
+        bind:this={websiteAddress}
+        type="text"
+        inputmode="url"
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck={false}
+        aria-describedby={customSiteDescription}
+        aria-invalid={customSiteInvalid || undefined}
+        placeholder="example.com"
+        bind:value={customSite}
+        oninput={clearCustomSiteFeedback}
+        disabled={!accessReady || busy !== null || grantWorking}
+      />
+      <button type="submit" disabled={!accessReady || busy !== null || grantWorking}
+        >Add site</button
+      >
+    </div>
+    {#if customSitePattern}
+      <p class="request-scope" id="custom-site-preview">
+        Browser request: <code>{customSitePattern}</code>
+      </p>
+    {/if}
+    {#if customSiteError}
+      <p class="error" id="custom-site-error" role="alert">{customSiteError}</p>
+    {/if}
   </form>
-  {#if customSiteError}<p class="error" role="alert">{customSiteError}</p>{/if}
   {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
 </section>
 
@@ -530,8 +672,8 @@ p {
   color: var(--accent);
 }
 
-.grant-banner .pattern {
-  font-size: 0.7rem;
+.grant-action {
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
 
@@ -648,7 +790,7 @@ ul {
   gap: 0.35rem;
 }
 
-li {
+ul > li {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -670,29 +812,54 @@ li {
   font-weight: 550;
 }
 
-.pattern,
+ul > .scope-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%) auto;
+}
+
+.scope-pattern {
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
 .patterns {
   font-family: var(--mono);
   font-size: 0.75rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.pattern {
-  flex: 1;
-  max-width: 18rem;
-}
-
-.patterns {
   margin-inline-start: auto;
   max-width: 18rem;
 }
 
-.repo-actions {
-  display: flex;
-  align-items: center;
+.custom-site-form {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.7rem;
+}
+
+.custom-site-form label {
+  font-weight: 600;
+}
+
+.custom-site-form p {
+  margin: 0;
+}
+
+.custom-site-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.5rem;
+}
+
+.custom-site-entry input {
+  min-width: 0;
+}
+
+.request-scope {
+  overflow-wrap: anywhere;
 }
 @media (forced-colors: active) {
   .toggle input {
@@ -711,9 +878,30 @@ li {
   }
 }
 
+@media (max-width: 680px) {
+  ul > .scope-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .scope-row .scope-pattern {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 440px) {
+  .group-toggle {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+  }
+
+  .group-toggle .muted {
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 340px) {
   li,
-  .repo-actions,
   .group-head {
     flex-wrap: wrap;
   }

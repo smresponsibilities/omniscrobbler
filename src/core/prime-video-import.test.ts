@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { store } = vi.hoisted(() => ({ store: new Map<string, unknown>() }));
 
@@ -9,7 +9,7 @@ vi.mock('wxt/browser', async () => ({
 import {
   clearPrimeVideoActivity,
   importPrimeVideoActivity,
-  listPrimeVideoActivity,
+  reviewPrimeVideoActivity,
   mergePrimeVideoActivity,
   parsePrimeVideoActivity,
   primeVideoActivityKey,
@@ -34,7 +34,13 @@ const header = line(columns);
 const csvFile = (rows: readonly (readonly string[])[], headerLine = header) =>
   [headerLine, ...rows.map(line)].join('\n');
 
-beforeEach(() => store.clear());
+beforeEach(() => {
+  store.clear();
+  vi.stubGlobal('navigator', {
+    locks: { request: (_name: string, run: () => Promise<void>) => run() },
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
 
 describe('Prime Video watch-history CSV', () => {
   it('parses the nine documented columns, escaped quotes, BOM and UTC timestamps', () => {
@@ -171,17 +177,20 @@ describe('local Prime Video activity storage', () => {
     };
     store.set('history', [{ id: 'history-row' }]);
     store.set('queue', [{ id: 'queue-job' }]);
-    expect(await importPrimeVideoActivity([row])).toBe(1);
-    expect(await listPrimeVideoActivity()).toEqual([row]);
+    expect(await importPrimeVideoActivity([row], await reviewPrimeVideoActivity())).toBe(1);
+    expect((await reviewPrimeVideoActivity()).rows).toEqual([row]);
     expect(store.get('history')).toEqual([{ id: 'history-row' }]);
     expect(store.get('queue')).toEqual([{ id: 'queue-job' }]);
-    expect(await importPrimeVideoActivity([row])).toBe(0);
+    expect(await importPrimeVideoActivity([row], await reviewPrimeVideoActivity())).toBe(0);
     await expect(
-      importPrimeVideoActivity([{ ...row, time: '2026-02-30T10:00:00.000Z' }]),
+      importPrimeVideoActivity(
+        [{ ...row, time: '2026-02-30T10:00:00.000Z' }],
+        await reviewPrimeVideoActivity(),
+      ),
     ).rejects.toThrow(/Prime Video/);
-    expect(await listPrimeVideoActivity()).toEqual([row]);
-    await clearPrimeVideoActivity();
-    expect(await listPrimeVideoActivity()).toEqual([]);
+    expect((await reviewPrimeVideoActivity()).rows).toEqual([row]);
+    await clearPrimeVideoActivity(await reviewPrimeVideoActivity());
+    expect((await reviewPrimeVideoActivity()).rows).toEqual([]);
     expect(store.get('history')).toEqual([{ id: 'history-row' }]);
     expect(store.get('queue')).toEqual([{ id: 'queue-job' }]);
   });

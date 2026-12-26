@@ -1,3 +1,4 @@
+import { isManualHistoryRecord } from '../manual-history-record';
 import type {
   BackfillCheckpoint,
   BackfillDependencies,
@@ -296,7 +297,8 @@ export function createBackfillEngine(dependencies: BackfillDependencies): Backfi
             }
             const events = tx.objectStore('events');
             readRequest(tx, events.get(event.id), (original) => {
-              if (!original) throw new Error('Backfill occurrence disappeared');
+              if (!original || isManualHistoryRecord(original))
+                throw new Error('Backfill occurrence no longer eligible');
               const backendId = checkpoint.request.target.destinationId;
               const job: LedgerJob = {
                 eventId: event.id,

@@ -1,4 +1,11 @@
-import { JOURNAL_KEY, CATEGORIES, RELATIONS, journal, type Journal } from './journal';
+import {
+  JOURNAL_KEY,
+  CATEGORIES,
+  RELATIONS,
+  WORK_STATUSES,
+  journal,
+  type Journal,
+} from './journal';
 import { get, update } from './storage';
 
 export const JOURNAL_RESTORE_LIMIT = 1024 * 1024;
@@ -54,7 +61,7 @@ export function parseJournalRestore(raw: string): Journal {
       !text(r.creator, 200) ||
       !text(r.edition, 200) ||
       !CATEGORIES.some((item) => item === r.category) ||
-      !['planned', 'active', 'finished'].some((item) => item === r.status) ||
+      !WORK_STATUSES.some((item) => item === r.status) ||
       (r.note !== undefined && !text(r.note, 2000))
     )
       throw new Error('Invalid work.');

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Backend, MediaKind, MediaState, ResolvedMedia, ScrobbleEvent } from '../types';
 
 const { store } = vi.hoisted(() => ({
@@ -12,6 +12,9 @@ vi.mock('wxt/browser', async () => ({
 }));
 
 import { handleHeartbeat } from './messages';
+import { LONGFORM_KEY } from './longform';
+import { MUSIC_KEY } from './music-capture';
+import { decisionKey } from './resolver/cache';
 import { addCourse, addLesson, learning, readLearning, LEARNING_KEY } from './learning';
 
 /** A connected backend whose search returns a scripted candidate list. */
@@ -62,6 +65,100 @@ async function history(): Promise<ScrobbleEvent[]> {
 beforeEach(() => {
   store.clear();
   clock = 0;
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function holdUntil(key: string, change: () => void) {
+  const blocked = vi.fn(change);
+  vi.stubGlobal('navigator', {
+    locks: {
+      request: async (requested: string, action: () => Promise<void>) => {
+        if (requested === 'omni:storage:' + key && !blocked.mock.calls.length) blocked();
+        return action();
+      },
+    },
+  });
+  return blocked;
+}
+
+describe('capture policy after queued local writes', () => {
+  it('does not start ordinary tracking when a site exclusion is saved during the session lock wait', async () => {
+    const pending = beat();
+    const reached = holdUntil('sessions', () =>
+      store.set('settings', { blocklist: { titles: [], sites: ['https://example.com/watch'] } }),
+    );
+    expect(await handleHeartbeat(pending, { canCapture: async () => true })).toEqual([]);
+    expect(reached).toHaveBeenCalledOnce();
+    expect(Object.keys(store.get('sessions') ?? {})).toHaveLength(0);
+    expect(await history()).toEqual([]);
+  });
+
+  it('uses a newly marked not-media decision at the Journal writer without opening provider work', async () => {
+    const pending = beat({
+      connectorId: 'custom-article',
+      duration: undefined,
+    });
+    const reached = holdUntil(LONGFORM_KEY, () =>
+      store.set(decisionKey('not-media', pending), true),
+    );
+    expect(
+      await handleHeartbeat(pending, {
+        longformOwner: 'fixture-native-document',
+        canCapture: async () => true,
+      }),
+    ).toEqual([]);
+    expect(reached).toHaveBeenCalledOnce();
+    expect(store.get(LONGFORM_KEY)).toBeUndefined();
+    expect(store.get('queue')).toBeUndefined();
+  });
+
+  it('checks a title block inside the exact learning store writer', async () => {
+    let data = addCourse(learning(undefined), 'Course', '');
+    data = addLesson(data, data.courses[0]!.id, 'Lesson', 'https://youtu.be/abcdefghijk');
+    store.set(LEARNING_KEY, data);
+    const reached = holdUntil(LEARNING_KEY, () =>
+      store.set('settings', { blocklist: { titles: ['Some Movie'], sites: [] } }),
+    );
+    expect(
+      await handleHeartbeat(
+        beat({
+          connectorId: 'youtube',
+          url: 'https://www.youtube.com/watch?v=abcdefghijk',
+          position: 50,
+        }),
+        { arbitration: { occurrenceId: 'lesson' }, canCapture: async () => true },
+      ),
+    ).toEqual([]);
+    expect(reached).toHaveBeenCalledOnce();
+    expect(await readLearning()).toEqual(data);
+    expect(store.get('queue')).toBeUndefined();
+  });
+
+  it('checks a title block inside the exact music store writer while preserving the prior local data', async () => {
+    store.set('settings', { musicCapture: true });
+    const prev = { version: 1, sessions: {}, listens: [] };
+    store.set(MUSIC_KEY, prev);
+    const reached = holdUntil(MUSIC_KEY, () =>
+      store.set('settings', {
+        musicCapture: true,
+        blocklist: { titles: ['Some Movie'], sites: [] },
+      }),
+    );
+    expect(
+      await handleHeartbeat(
+        beat({
+          connectorId: 'youtube-music',
+          creator: 'Synthetic artist',
+          url: 'https://music.youtube.com/watch?v=abcdefghijk',
+          position: 50,
+        }),
+        { arbitration: { occurrenceId: 'music' }, canCapture: async () => true },
+      ),
+    ).toEqual([]);
+    expect(reached).toHaveBeenCalledOnce();
+    expect(store.get(MUSIC_KEY)).toEqual(prev);
+    expect(store.get('queue')).toBeUndefined();
+  });
 });
 
 describe('learning routing boundary', () => {
@@ -213,16 +310,30 @@ describe('handleHeartbeat delivery wiring', () => {
   it('keeps the local log entry and queues nothing when no backend can name the title', async () => {
     await handleHeartbeat(beat({ progress: 0.5 }));
     const events = await handleHeartbeat(beat({ progress: 0.85 }));
-    expect(events[0]?.status).toBe('pending');
-    expect((await history()).map((entry) => entry.status)).toEqual(['pending']);
+    expect(events[0]).toMatchObject({ status: 'pending', resolutionPending: false });
+    expect(events).toEqual(await history());
     expect(store.get('queue')).toBeUndefined();
   });
 
   it('holds a low-confidence title for confirmation instead of sending it', async () => {
     const candidates = [fakeBackend([{ ...CANDIDATE, title: 'Something Unrelated Entirely' }])];
     await handleHeartbeat(beat({ progress: 0.5 }), { candidates });
-    await handleHeartbeat(beat({ progress: 0.85 }), { candidates });
-    expect((await history()).map((entry) => entry.status)).toEqual(['needs-confirmation']);
+    const events = await handleHeartbeat(beat({ progress: 0.85 }), { candidates });
+    expect(events[0]).toMatchObject({ status: 'needs-confirmation', resolutionPending: false });
+    expect(events).toEqual(await history());
+    expect(store.get('queue')).toBeUndefined();
+  });
+
+  it('does not acknowledge local completion if that pending capture disappeared while resolving', async () => {
+    const backend = fakeBackend([CANDIDATE], ['novel']);
+    vi.spyOn(backend, 'isConnected').mockImplementation(async () => {
+      store.set('history', []);
+      return true;
+    });
+    const candidates = [backend];
+    await handleHeartbeat(beat({ progress: 0.5 }), { candidates });
+    await expect(handleHeartbeat(beat({ progress: 0.85 }), { candidates })).resolves.toEqual([]);
+    expect(await history()).toEqual([]);
     expect(store.get('queue')).toBeUndefined();
   });
 

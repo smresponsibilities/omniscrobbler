@@ -1,11 +1,23 @@
 <script lang="ts">
 import { browser } from 'wxt/browser';
+import EpisodeReviewPreview from './EpisodeReviewPreview.svelte';
+import HistoryRetryReview from './HistoryRetryReview.svelte';
+import { requiresUnitReview } from '../../core/unit-rules';
 import NetflixImport from './NetflixImport.svelte';
 import PrimeVideoImport from './PrimeVideoImport.svelte';
 import YouTubeImport from './YouTubeImport.svelte';
-import { onMount } from 'svelte';
+import { onMount, tick } from 'svelte';
 import { debounce } from '../../core/debounce';
+import ManualHistoryForm from './ManualHistoryForm.svelte';
+import { isManualHistoryRecord } from '../../core/manual-history-record';
+import {
+  deleteManualHistory,
+  MANUAL_HISTORY_UNDO_MS,
+  undoManualHistoryDeletion,
+  type ManualHistoryUndo,
+} from '../../core/manual-history';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
+import type { HistoryClearReview } from '../../core/ledger/ledger';
 import { get, onLocalChange } from '../../core/storage';
 import {
   matchesHistory,
@@ -19,7 +31,9 @@ import {
   correctHistoryEntry,
   correctLocalMetadata,
   deleteHistoryEntry,
+  hasQueuedEpisodeMapping,
   newestFirst,
+  previewHistoryClear,
 } from '../../core/history';
 import { hasUncertainDelivery, isCancelledEvent, retryEvent } from '../../core/queue';
 import { connectorLabel } from '../../ui/connector-groups';
@@ -54,13 +68,78 @@ let sourceFilter = $state('');
 let appliedSource = $state('');
 let statusFilter = $state<HistoryStatus | ''>('');
 let page = $state(0);
+let readState = $state<'loading' | 'ready' | 'error'>('loading');
+let historyHeading = $state<HTMLHeadingElement>();
+let titleSearch = $state<HTMLInputElement>();
 let confirmingClear = $state(false);
+let clearReview = $state<HistoryClearReview>();
+let clearLoading = $state(false);
+let clearBusy = $state(false);
+let clearNotice = $state('');
+let clearTrigger = $state<HTMLButtonElement>();
+let clearCancel = $state<HTMLButtonElement>();
+let clearVersion = 0;
 let actionError = $state<string | null>(null);
-let loadError = $state<string | null>(null);
+let manualEdit = $state<ScrobbleEvent | 'new' | null>(null);
+let manualNotice = $state('');
+let manualTrigger = $state<HTMLButtonElement>();
+let manualEditorOpener: HTMLButtonElement | undefined;
+let manualUndo = $state<ManualHistoryUndo>();
+let undoButton = $state<HTMLButtonElement>();
+let undoTimer: ReturnType<typeof setTimeout> | undefined;
+
+function dismissManualUndo() {
+  const returnFocus = !disposed && document.activeElement === undoButton;
+  manualUndo = undefined;
+  if (undoTimer !== undefined) clearTimeout(undoTimer);
+  undoTimer = undefined;
+  if (returnFocus) void tick().then(() => manualTrigger?.focus());
+}
+
+async function restoreManual() {
+  const receipt = manualUndo;
+  if (!receipt) return;
+  dismissManualUndo();
+  try {
+    if (!(await undoManualHistoryDeletion(receipt))) {
+      manualNotice = 'Undo expired or History changed. The entry was not restored.';
+      return;
+    }
+    manualNotice = 'Manual entry restored locally.';
+    await refresh();
+  } catch {
+    actionError = 'Unable to restore this manual entry.';
+  }
+}
+
+function openManual(edit: ScrobbleEvent | 'new', opener: HTMLButtonElement) {
+  manualNotice = '';
+  manualEditorOpener = opener;
+  manualEdit = edit;
+}
+
+async function closeManual(saved: boolean) {
+  const existing = manualEdit !== 'new';
+  const opener = manualEditorOpener;
+  manualEditorOpener = undefined;
+  manualEdit = null;
+  if (saved) {
+    manualNotice = existing ? 'Manual entry updated locally.' : 'Manual entry saved locally.';
+    await refresh();
+  }
+  await tick();
+  if (disposed || manualEdit !== null || document.activeElement !== document.body) return;
+  // An edit can move outside the active filters or page after it is saved. When its
+  // button is no longer in the results, let the user continue from the current search.
+  const fallback = existing ? (titleSearch ?? historyHeading) : manualTrigger;
+  (opener?.isConnected ? opener : fallback)?.focus();
+}
 let refreshVersion = 0;
 let disposed = false;
 
 let editingId = $state<string | null>(null);
+let reviewId = $state<string | null>(null);
+let retryReviewId = $state<string | null>(null);
 let editSeason = $state<number | undefined>();
 let editEpisode = $state<number | undefined>();
 let editChapter = $state<number | undefined>();
@@ -120,7 +199,8 @@ async function saveEdit(id: string) {
           : undefined,
     });
     if (!corrected) {
-      actionError = 'This occurrence is no longer editable. Refresh and try again.';
+      actionError =
+        'This occurrence cannot be edited, or the new numbers are not valid for its queued destinations.';
       return;
     }
     editingId = null;
@@ -132,12 +212,23 @@ async function saveEdit(id: string) {
 
 // Typing fires a ledger query per keystroke on the indexed path; collapse the
 // burst into one filter application after the user stops typing.
-const applySearch = debounce(() => {
-  if (appliedQuery === query && appliedSource === sourceFilter) return;
+function applyTextFilters() {
   appliedQuery = query;
   appliedSource = sourceFilter;
+}
+
+const applySearch = debounce(() => {
+  applyTextFilters();
   resetPage();
 }, 250);
+
+function scheduleSearch() {
+  // Hide obsolete result controls as soon as the input changes. A queued or
+  // already running read must not publish old results during the debounce.
+  refreshVersion++;
+  readState = 'loading';
+  applySearch();
+}
 
 const filters = $derived<HistoryFilters>({
   query: appliedQuery,
@@ -160,38 +251,63 @@ const pageCount = $derived(
 // Only the visible slice is rendered, so a few thousand entries never stall the DOM.
 const shown = $derived(indexed ? all : filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE));
 
-async function refresh() {
+const readStatus = $derived(
+  readState === 'loading'
+    ? 'Loading History…'
+    : readState === 'error'
+      ? ''
+      : indexed
+        ? `${shown.length} on page · ${total} total`
+        : `${filtered.length}${hasFilters() ? ` of ${all.length}` : ''} entries`,
+);
+
+async function refresh(navigation = false) {
+  if (disposed || applySearch.pending) return;
   const version = ++refreshVersion;
+  if (navigation || readState !== 'ready') readState = 'loading';
   try {
     if (indexed) {
+      // Event handlers run before Svelte's value binding. Snapshot the completed
+      // input and its corresponding cursor together, not after opening the ledger.
+      await tick();
+      if (disposed || version !== refreshVersion) return;
+      const requestedPage = page;
+      const cursor = cursors[requestedPage];
+      const requestedFilters = filters;
       const ledger = await applicationLedger();
+      if (disposed || version !== refreshVersion) return;
       const [rows, count, recent] = await Promise.all([
-        ledger.historyPage(PAGE_SIZE + 1, cursors[page], filters),
+        ledger.historyPage(PAGE_SIZE + 1, cursor, requestedFilters),
         ledger.historyCount(),
         ledger.historyPage(200),
       ]);
       if (disposed || version !== refreshVersion) return;
-      loadError = null;
+      if (!rows.length && requestedPage > 0) {
+        page = 0;
+        cursors = [undefined];
+        await refresh(true);
+        return;
+      }
       all = rows.slice(0, PAGE_SIZE);
       unfinished = continueItems(recent);
       total = count;
       more = rows.length > PAGE_SIZE;
-      if (!all.length && page > 0) {
-        page = 0;
-        cursors = [undefined];
-        await refresh();
-      }
-      return;
+    } else {
+      const rows = (await get('history')) ?? [];
+      if (disposed || version !== refreshVersion) return;
+      all = rows;
+      unfinished = continueItems(rows);
+      page = Math.min(page, pageCount - 1);
     }
-    const rows = (await get('history')) ?? [];
-    if (disposed || version !== refreshVersion) return;
-    loadError = null;
-    all = rows;
-    unfinished = continueItems(rows);
-    page = Math.min(page, pageCount - 1);
+    readState = 'ready';
   } catch {
-    if (!disposed && version === refreshVersion) loadError = 'Unable to load history.';
+    if (!disposed && version === refreshVersion) readState = 'error';
   }
+}
+
+function retryHistory() {
+  historyHeading?.focus();
+  void refresh(true);
 }
 
 async function retryOne(id: string) {
@@ -214,25 +330,105 @@ async function retryOne(id: string) {
   await refresh();
 }
 
-async function removeOne(id: string) {
+async function removeOne(entry: ScrobbleEvent) {
   actionError = null;
+  manualNotice = '';
+  dismissManualUndo();
   try {
-    await deleteHistoryEntry(id);
+    if (indexed && isManualHistoryRecord(entry)) {
+      const receipt = await deleteManualHistory(entry);
+      if (!receipt) {
+        actionError = 'This manual entry changed or was already deleted.';
+        await refresh();
+        return;
+      }
+      if (disposed) return;
+      const remaining = MANUAL_HISTORY_UNDO_MS - (Date.now() - receipt.removedAt);
+      manualNotice = 'Manual entry deleted.';
+      if (remaining > 0 && remaining <= MANUAL_HISTORY_UNDO_MS) {
+        manualUndo = receipt;
+        undoTimer = setTimeout(dismissManualUndo, remaining);
+      }
+    } else {
+      await deleteHistoryEntry(entry.id);
+    }
     await refresh();
+    if (manualUndo) {
+      await tick();
+      undoButton?.focus();
+    }
   } catch {
     actionError = 'Unable to delete this occurrence.';
   }
 }
 
+async function reviewClear() {
+  if (confirmingClear || clearBusy) return;
+  const version = ++clearVersion;
+  confirmingClear = true;
+  clearReview = undefined;
+  clearNotice = '';
+  actionError = null;
+  clearLoading = indexed;
+  await tick();
+  if (version !== clearVersion) return;
+  // Start on the least destructive action. This is an inline confirmation, not a modal.
+  clearCancel?.focus();
+  if (!indexed) return;
+  try {
+    const snapshot = await previewHistoryClear();
+    if (version === clearVersion) clearReview = snapshot;
+  } catch {
+    if (version === clearVersion)
+      actionError = 'Could not review History and delivery records. Nothing was deleted.';
+  } finally {
+    if (version === clearVersion) clearLoading = false;
+  }
+}
+
+function closeClear() {
+  clearVersion++;
+  confirmingClear = false;
+  clearLoading = false;
+  clearReview = undefined;
+  if (!disposed) void tick().then(() => clearTrigger?.focus());
+}
+
 async function removeAll() {
+  const reviewed = clearReview;
+  if (
+    !confirmingClear ||
+    clearBusy ||
+    clearLoading ||
+    (indexed && (!reviewed || reviewed.inFlight || reviewed.eventCount < 1))
+  )
+    return;
+  clearBusy = true;
   actionError = null;
   try {
-    await clearHistory();
-    confirmingClear = false;
+    const removed = await clearHistory(reviewed);
+    closeClear();
+    if (!removed) {
+      actionError =
+        'History or delivery changed. Nothing was deleted. Review the current scope again.';
+      await refresh();
+      return;
+    }
+    manualNotice = '';
+    dismissManualUndo();
     page = 0;
+    cursors = [undefined];
+    clearNotice = reviewed
+      ? 'Deleted ' + reviewed.eventCount + ' History entries from this browser.'
+      : 'Cleared local History.';
     await refresh();
+    await tick();
+    manualTrigger?.focus();
   } catch {
-    actionError = 'Unable to clear history.';
+    closeClear();
+    actionError = 'Could not clear History safely. Review again before retrying.';
+  } finally {
+    clearBusy = false;
   }
 }
 
@@ -256,23 +452,33 @@ function hasFilters(): boolean {
 }
 
 function resetPage() {
+  // Discrete filters apply immediately, together with any just-typed text.
+  if (applySearch.pending) {
+    applySearch.cancel();
+    applyTextFilters();
+  }
   page = 0;
   cursors = [undefined];
-  if (indexed) void refresh();
+  if (indexed || readState !== 'ready') void refresh(true);
 }
 function nextPage() {
+  if (readState !== 'ready') return;
   if (indexed) {
     const last = all.at(-1);
     if (!last || !more) return;
     cursors[page + 1] = [last.createdAt, last.id];
     page++;
-    void refresh();
+    historyHeading?.focus();
+    void refresh(true);
   } else page++;
 }
 function prevPage() {
-  if (page === 0) return;
+  if (page === 0 || readState !== 'ready') return;
   page--;
-  if (indexed) void refresh();
+  if (indexed) {
+    historyHeading?.focus();
+    void refresh(true);
+  }
 }
 function clearFilters() {
   applySearch.cancel();
@@ -285,6 +491,7 @@ function clearFilters() {
   sourceFilter = '';
   statusFilter = '';
   resetPage();
+  titleSearch?.focus();
 }
 
 onMount(() => {
@@ -297,6 +504,9 @@ onMount(() => {
   return () => {
     disposed = true;
     refreshVersion++;
+    clearVersion++;
+    dismissManualUndo();
+    applySearch.cancel();
     unsubscribe();
   };
 });
@@ -304,23 +514,46 @@ onMount(() => {
 
 <section class="card">
   <div class="split">
-    <h2>History</h2>
-    <span class="muted">
-      {indexed
-        ? `${shown.length} on page · ${total} total`
-        : `${filtered.length}${hasFilters() ? ` of ${all.length}` : ''} entries`}
-    </span>
+    <h2 tabindex="-1" bind:this={historyHeading}>History</h2>
+    <span class="muted" role="status" aria-atomic="true">{readStatus}</span>
   </div>
 
-  {#if actionError || loadError}
-    <p class="alert" role="alert">{actionError ?? loadError}</p>
+  {#if actionError}
+    <p class="alert" role="alert">{actionError}</p>
+  {/if}
+  {#if clearNotice}<p class="muted" role="status">{clearNotice}</p>{/if}
+  {#if indexed}
+    <button
+      class="ghost"
+      bind:this={manualTrigger}
+      aria-expanded={manualEdit === 'new'}
+      onclick={(event) => openManual('new', event.currentTarget)}>Add manual entry</button
+    >
+    {#if manualEdit}
+      {#key manualEdit === 'new' ? manualEdit : manualEdit.id}
+        <ManualHistoryForm
+          entry={manualEdit === 'new' ? undefined : manualEdit}
+          onDone={() => void closeManual(true)}
+          onCancel={() => void closeManual(false)}
+        />
+      {/key}
+    {/if}
+    {#if manualNotice}<p class="muted" role="status">{manualNotice}</p>{/if}
+    {#if manualUndo}
+      <div class="manual-undo">
+        <button class="ghost" bind:this={undoButton} onclick={() => void restoreManual()}
+          >Undo manual deletion</button
+        >
+        <button class="ghost" onclick={dismissManualUndo}>Dismiss undo</button>
+      </div>
+    {/if}
   {/if}
   <p class="alert">
     Deleting stops queued delivery, but cannot undo a request already sent or in progress. Edits to
     delivered records change local history only.
   </p>
 
-  {#if unfinished.length}
+  {#if readState === 'ready' && unfinished.length}
     <details bind:open={showContinue} class="continue">
       <summary>Continue watching and reading ({unfinished.length})</summary>
       <p class="muted">
@@ -356,16 +589,18 @@ onMount(() => {
     </details>
   {/if}
 
-  <div class="filters">
+  <div class="filters" role="group" aria-label="History filters">
     <input
+      class="filter-search"
       type="search"
       placeholder="Filter by title, author or artist…"
       aria-label="Filter history by title"
+      bind:this={titleSearch}
       bind:value={query}
-      oninput={() => applySearch()}
+      oninput={scheduleSearch}
     />
-    <label class="date-filter">
-      From
+    <label class="filter-field">
+      <span>From</span>
       <input
         type="date"
         aria-label="Filter history from date"
@@ -373,8 +608,8 @@ onMount(() => {
         oninput={resetPage}
       />
     </label>
-    <label class="date-filter">
-      To
+    <label class="filter-field">
+      <span>To</span>
       <input
         type="date"
         aria-label="Filter history to date"
@@ -382,11 +617,8 @@ onMount(() => {
         oninput={resetPage}
       />
     </label>
-  </div>
-
-  <div class="filters">
-    <label class="date-filter">
-      Media type
+    <label class="filter-field">
+      <span>Media type</span>
       <select aria-label="Media type" bind:value={kindFilter} onchange={resetPage}>
         <option value="">All types</option>
         {#each mediaKinds as kind (kind)}
@@ -394,12 +626,13 @@ onMount(() => {
         {/each}
       </select>
     </label>
-    <label class="date-filter">
-      Status
+    <label class="filter-field">
+      <span>Status</span>
       <select aria-label="Status" bind:value={statusFilter} onchange={resetPage}>
         <option value="">All statuses</option>
         <option value="started">Started</option>
         <option value="completed">Completed locally</option>
+        <option value="manual">Manual entries</option>
         <option value="review">Needs review</option>
         <option value="queued">Queued</option>
         <option value="sent">Sent</option>
@@ -408,23 +641,26 @@ onMount(() => {
       </select>
     </label>
     <input
+      class="filter-search"
       type="search"
       placeholder="Source hostname or connector…"
       aria-label="Filter history by source"
       bind:value={sourceFilter}
-      oninput={() => applySearch()}
+      oninput={scheduleSearch}
     />
-    {#if hasFilters() && filtered.length}
-      <button class="ghost" onclick={clearFilters}>Clear filters</button>
+    {#if hasFilters()}
+      <button class="ghost filter-clear" onclick={clearFilters}>Clear filters</button>
     {/if}
   </div>
 
-  {#if filtered.length === 0}
-    <p class="empty">{hasFilters() ? 'Nothing matches that filter.' : 'No scrobbles yet.'}</p>
-    {#if hasFilters()}
-      <button class="ghost" onclick={clearFilters}>Clear filters</button>
-    {/if}
-  {:else}
+  {#if readState === 'error'}
+    <p class="alert" role="alert">Could not load History. Your entries have not been changed.</p>
+    <button class="ghost" onclick={retryHistory}>Retry loading History</button>
+  {:else if readState === 'ready' && filtered.length === 0}
+    <p class="empty" role="status">
+      {hasFilters() ? 'Nothing matches that filter.' : 'No scrobbles yet.'}
+    </p>
+  {:else if readState === 'ready'}
     <ul>
       {#each shown as entry (entry.id)}
         <li>
@@ -439,8 +675,12 @@ onMount(() => {
               {#if entry.state.creator}{entry.state.creator} ·{/if}
               {#if mediaLabel(entry.state)}{mediaLabel(entry.state)} ·
               {/if}
-              {connectorLabel(entry.state.connectorId, entry.state.url)} ·
-              {formatRelativeTime(entry.createdAt)}
+              {#if isManualHistoryRecord(entry) && entry.manualDate}
+                Manual entry · <time datetime={entry.manualDate}>{entry.manualDate}</time>
+              {:else}
+                {connectorLabel(entry.state.connectorId, entry.state.url)} ·
+                {formatRelativeTime(entry.createdAt)}
+              {/if}
             </span>
             {#if entry.startedOnly && !isCancelledEvent(entry)}
               <span class="muted">
@@ -501,7 +741,28 @@ onMount(() => {
             {#if entry.corrected}
               <span class="muted">Edited</span>
             {/if}
-            {#if entry.status === 'failed' && !isCancelledEvent(entry)}
+            {#if indexed && entry.status === 'needs-confirmation' && requiresUnitReview(entry.lastError)}
+              <button
+                class="ghost"
+                aria-label="Review episode delivery for {entry.state.rawTitle}"
+                aria-expanded={reviewId === entry.id}
+                onclick={() => (reviewId = reviewId === entry.id ? null : entry.id)}
+                >{reviewId === entry.id
+                  ? 'Hide delivery preview'
+                  : 'Review episode delivery'}</button
+              >
+            {/if}
+            {#if indexed && !isCancelledEvent(entry) && (retryReviewId === entry.id || ((entry.status === 'failed' || entry.status === 'queued') && Object.values(entry.delivered).some((state) => state === 'failed' || state === 'uncertain')))}
+              <button
+                class="ghost retry-btn"
+                aria-label="Review delivery retries for {entry.state.rawTitle}"
+                aria-expanded={retryReviewId === entry.id}
+                onclick={() => (retryReviewId = retryReviewId === entry.id ? null : entry.id)}
+                >{retryReviewId === entry.id
+                  ? 'Hide delivery retry review'
+                  : 'Review delivery retries'}</button
+              >
+            {:else if !indexed && entry.status === 'failed' && !isCancelledEvent(entry)}
               <button
                 class="ghost retry-btn"
                 aria-label="Retry delivery for {entry.state.rawTitle}"
@@ -514,7 +775,17 @@ onMount(() => {
               <button class="ghost" onclick={() => startMetadataEdit(entry)}>Edit title/type</button
               >
             {/if}
-            {#if !entry.startedOnly}
+            {#if indexed && isManualHistoryRecord(entry)}
+              <button
+                class="ghost"
+                aria-label="Edit manual entry for {entry.state.rawTitle}"
+                aria-expanded={manualEdit !== 'new' && manualEdit?.id === entry.id}
+                onclick={(event) => openManual(entry, event.currentTarget)}
+                >Edit manual entry</button
+              >
+            {:else if hasQueuedEpisodeMapping(entry)}
+              <span class="muted">Destination episode numbers are fixed while queued.</span>
+            {:else if !entry.startedOnly}
               <button
                 class="ghost edit-btn"
                 aria-label="Edit position for {entry.state.rawTitle}"
@@ -526,7 +797,7 @@ onMount(() => {
             <button
               class="ghost icon-btn"
               aria-label="Delete {entry.state.rawTitle}"
-              onclick={() => removeOne(entry.id)}
+              onclick={() => removeOne(entry)}
             >
               <svg viewBox="0 0 14 14" aria-hidden="true">
                 <path
@@ -539,6 +810,18 @@ onMount(() => {
               </svg>
             </button>
           {/if}
+          {#if retryReviewId === entry.id}
+            <HistoryRetryReview id={entry.id} />
+          {/if}
+          {#if reviewId === entry.id}
+            <div class="episode-review-row">
+              <EpisodeReviewPreview {entry} />
+              <a href="?open=episode-numbering#preferences">Open episode rules</a>
+              <p class="muted">
+                Confirm the title and queue from the extension popup after reviewing the numbers.
+              </p>
+            </div>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -550,16 +833,48 @@ onMount(() => {
         <button disabled={indexed ? !more : page >= pageCount - 1} onclick={nextPage}>Next</button>
       </nav>
     {/if}
+  {/if}
 
+  {#if confirmingClear || (readState === 'ready' && (indexed ? total > 0 : all.length > 0))}
     <div class="danger-zone">
       {#if confirmingClear}
-        <span class="muted"
-          >Delete all {indexed ? total : all.length} local entries? This cannot be undone.</span
-        >
-        <button class="danger" onclick={removeAll}>Yes, delete all</button>
-        <button class="ghost" onclick={() => (confirmingClear = false)}>Cancel</button>
+        <section class="clear-review" aria-label="Confirm clearing History">
+          {#if clearLoading}
+            <p role="status">Checking what would be deleted…</p>
+          {:else if clearReview}
+            <p>
+              Delete all {clearReview.eventCount} History entries in this browser, including entries hidden
+              by filters? This cannot be undone.
+            </p>
+            <p class="muted">
+              {clearReview.queueCount}
+              {clearReview.queueCount === 1 ? 'pending delivery' : 'delivery jobs'} ·
+              {clearReview.receiptCount}
+              {clearReview.receiptCount === 1 ? 'current receipt' : 'current receipts'}. This
+              removes local History and delivery records, not activity already saved by a service.
+            </p>
+            {#if clearReview.inFlight}
+              <p role="status">
+                Wait for in-progress deliveries to finish or recover before clearing History.
+              </p>
+            {/if}
+          {:else if !indexed}
+            <p>Delete all {all.length} local entries? This cannot be undone.</p>
+          {/if}
+          <button class="ghost" bind:this={clearCancel} onclick={closeClear} disabled={clearBusy}
+            >Cancel</button
+          >
+          <button
+            class="danger"
+            onclick={removeAll}
+            disabled={clearBusy ||
+              clearLoading ||
+              (indexed && (!clearReview || clearReview.inFlight > 0 || clearReview.eventCount < 1))}
+            >Yes, delete all</button
+          >
+        </section>
       {:else}
-        <button class="danger" onclick={() => (confirmingClear = true)}>Delete all…</button>
+        <button class="danger" bind:this={clearTrigger} onclick={reviewClear}>Delete all…</button>
       {/if}
     </div>
   {/if}
@@ -570,6 +885,16 @@ onMount(() => {
 <PrimeVideoImport />
 
 <style>
+.manual-undo {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.episode-review-row {
+  flex: 1 0 100%;
+  min-width: 0;
+}
 .continue {
   margin-bottom: 1rem;
 }
@@ -593,29 +918,52 @@ p {
 }
 
 .filters {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.5rem;
-  align-items: center;
-  margin: 0.2rem 0 0.5rem;
+  align-items: end;
+  margin: 0.2rem 0 0.65rem;
 }
 
-.filters input[type='search'] {
-  flex: 1;
-  min-width: 140px;
+.filter-search,
+.filter-clear {
+  grid-column: 1 / -1;
 }
 
-.date-filter {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
+.filter-clear {
+  justify-self: start;
+}
+
+.filter-field {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
   font-size: 0.85rem;
   color: var(--muted);
 }
 
-.date-filter input {
-  font-size: 0.8rem;
-  padding: 0.2rem 0.4rem;
+.filter-field input[type='date'] {
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.32rem 0.5rem;
+}
+
+@media (max-width: 680px) {
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 344px) {
+  .filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 ul {
@@ -680,6 +1028,29 @@ li {
   white-space: nowrap;
 }
 
+@media (max-width: 560px) {
+  li {
+    align-items: flex-start;
+  }
+
+  /* The thumbnail and identity occupy their own line. No action can squeeze the
+     title down to a few characters when the window is narrow or zoomed. */
+  .main {
+    flex: 1 1 calc(100% - 44px);
+    overflow-wrap: anywhere;
+  }
+
+  .title,
+  .inline {
+    white-space: normal;
+  }
+
+  .edit-inputs {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+}
+
 .error {
   color: var(--danger);
 }
@@ -737,6 +1108,10 @@ li {
   align-items: center;
   gap: 0.75rem;
   margin-top: 0.75rem;
+}
+
+.clear-review p {
+  margin: 0 0 0.45rem;
 }
 
 .danger-zone {

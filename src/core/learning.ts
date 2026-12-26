@@ -1,5 +1,5 @@
 import type { MediaState, TrackerSession } from '../types';
-import { get, update, withStorageLock } from './storage';
+import { get, set, withStorageLock } from './storage';
 import { step, getThresholds } from './tracker';
 
 import {
@@ -200,13 +200,16 @@ export async function changeLearning(edit: (data: Learning) => Learning): Promis
   await withStorageLock(LOCK, () => writeLearning(edit));
 }
 
-async function writeLearning(edit: (data: Learning) => Learning): Promise<void> {
-  await update(LEARNING_KEY, (raw) => {
-    const next = edit(learning(raw));
+async function writeLearning(
+  edit: (data: Learning) => Learning,
+  canCapture?: () => Promise<boolean>,
+): Promise<void> {
+  await withStorageLock(LEARNING_KEY, async () => {
+    const next = edit(learning(await get(LEARNING_KEY)));
     if (new TextEncoder().encode(JSON.stringify(next)).length > LIMIT) {
       throw new Error('Learning storage limit reached. Export and remove old courses.');
     }
-    return next;
+    if (!canCapture || (await canCapture())) await set(LEARNING_KEY, next);
   });
 }
 
@@ -298,16 +301,20 @@ export async function routeLearning(
       await getThresholds(),
       policyFor(state.url, await loadSitePolicies()),
     );
-    if (canCapture && !(await canCapture())) return;
-    await writeLearning((current) => ({
-      ...current,
-      courses: current.courses.map((course) => ({
-        ...course,
-        lessons: course.lessons.map((lesson) =>
-          lessonKey(lesson) === key ? observeLesson(lesson, state, occurrence, thresholds) : lesson,
-        ),
-      })),
-    }));
+    await writeLearning(
+      (current) => ({
+        ...current,
+        courses: current.courses.map((course) => ({
+          ...course,
+          lessons: course.lessons.map((lesson) =>
+            lessonKey(lesson) === key
+              ? observeLesson(lesson, state, occurrence, thresholds)
+              : lesson,
+          ),
+        })),
+      }),
+      canCapture,
+    );
   });
   return routed;
 }

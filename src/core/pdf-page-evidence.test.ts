@@ -30,6 +30,14 @@ describe('local PDF page evidence', () => {
     ).toBeUndefined();
     expect(choosePdfPage([{ page: 1, area: 0 }])).toBeUndefined();
   });
+  it('restarts same-page dwell after an interruption without losing the stable page bookmark', () => {
+    const first = pdfObservation(undefined, base, 'one')!;
+    const prior = pdfObservation(first, { ...base, capturedAt: 11000 }, 'one')!;
+    const next = pdfObservation(prior, { ...base, capturedAt: 21000 }, 'one', 17000)!;
+    expect(next).toMatchObject({ id: first.id, page: 2, dwellMs: 0, lastPageAt: first.lastPageAt });
+    expect(pdfObservation(next, { ...base, capturedAt: 31000 }, 'one', 17000)?.dwellMs).toBe(10000);
+  });
+
   it('keeps only current page evidence and never infers completion', () => {
     const row = pdfObservation(undefined, base, 'one')!;
     const next = pdfObservation(row, { ...base, capturedAt: 11000 }, 'one')!;

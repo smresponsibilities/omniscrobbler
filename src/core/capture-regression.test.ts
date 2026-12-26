@@ -180,13 +180,45 @@ async function crashAfterHistory(): Promise<ScrobbleEvent> {
 }
 
 describe('DEF-014 pending capture restart boundaries', () => {
+  it('preserves completed local History without a lookup or queue when source access is revoked', async () => {
+    const captured = await crashAfterHistory();
+    const search = vi.fn(async () => [candidate]);
+    const scope = vi.fn(async () => false);
+    const deps = { candidates: [backend(search)] };
+    await resumePendingCaptures(scope, deps);
+    expect(scope).toHaveBeenCalledWith(captured.state.url);
+    expect(history()).toEqual([{ ...captured, resolutionPending: false, destinationIds: [] }]);
+    expect(store.get('queue') ?? []).toEqual([]);
+    expect(search).not.toHaveBeenCalled();
+    scope.mockResolvedValue(true);
+    await resumePendingCaptures(scope, deps);
+    expect(search).not.toHaveBeenCalled();
+    expect(store.get('queue') ?? []).toEqual([]);
+  });
+
+  it('does not create a new delivery job if site access goes away during a recovery lookup', async () => {
+    const captured = await crashAfterHistory();
+    let granted = true;
+    const search = vi.fn(async () => {
+      granted = false;
+      return [candidate];
+    });
+    await resumePendingCaptures(async () => granted, { candidates: [backend(search)] });
+    expect(search).toHaveBeenCalledOnce();
+    expect(history()).toEqual([{ ...captured, resolutionPending: false, destinationIds: [] }]);
+    expect(store.get('queue') ?? []).toEqual([]);
+  });
+
   it('recovers a persisted capture once across two concurrent sweeps and another heartbeat', async () => {
     const captured = await crashAfterHistory();
     const search = vi.fn(async () => [candidate]);
     const deps = { tabId: 11, candidates: [backend(search)] };
-    await Promise.all([resumePendingCaptures(deps), resumePendingCaptures(deps)]);
+    await Promise.all([
+      resumePendingCaptures(async () => true, deps),
+      resumePendingCaptures(async () => true, deps),
+    ]);
     await handleHeartbeat(beat('Fixture Film', 0.95), deps);
-    await resumePendingCaptures(deps);
+    await resumePendingCaptures(async () => true, deps);
     expect(search).toHaveBeenCalledTimes(1);
     expect(store.get('queue')).toEqual([
       expect.objectContaining({ id: captured.id, status: 'queued', resolutionPending: false }),
@@ -207,7 +239,10 @@ describe('DEF-014 pending capture restart boundaries', () => {
       }
       const search = vi.fn(async () => [candidate]);
       const deps = { tabId: 11, candidates: [backend(search)] };
-      await Promise.all([resumePendingCaptures(deps), resumePendingCaptures(deps)]);
+      await Promise.all([
+        resumePendingCaptures(async () => true, deps),
+        resumePendingCaptures(async () => true, deps),
+      ]);
       await handleHeartbeat(beat('Fixture Film', 0.95), deps);
       expect(search).not.toHaveBeenCalled();
       expect(store.get('queue') ?? []).toEqual([]);
@@ -229,7 +264,7 @@ describe('DEF-014 pending capture restart boundaries', () => {
         else await deleteHistoryEntry(captured.id);
         return [candidate];
       });
-      await resumePendingCaptures({ candidates: [backend(search)] });
+      await resumePendingCaptures(async () => true, { candidates: [backend(search)] });
       expect(search).toHaveBeenCalledTimes(1);
       expect(store.get('queue') ?? []).toEqual([]);
       if (action === 'cancel') {
@@ -252,7 +287,7 @@ describe('DEF-014 pending capture restart boundaries', () => {
       })),
     ]);
     const search = vi.fn(async () => [candidate]);
-    await resumePendingCaptures({ candidates: [backend(search)] });
+    await resumePendingCaptures(async () => true, { candidates: [backend(search)] });
     expect(search).not.toHaveBeenCalled();
     expect(store.get('queue') ?? []).toEqual([]);
     expect(history()).toHaveLength(5);

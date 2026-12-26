@@ -10,16 +10,38 @@ import PdfBookmarks from './PdfBookmarks.svelte';
 import PdfObservations from './PdfObservations.svelte';
 import WorkResume from './WorkResume.svelte';
 import JournalRestore from './JournalRestore.svelte';
+import TrackerImport from './TrackerImport.svelte';
 import {
-  addWork,
-  editWork,
-  addOccurrence,
-  saveEdition,
-  removeEdition,
+  addWorkReversible,
+  undoWorkAdd,
+  editWorkReversible,
+  undoWorkEdit,
+  setWorkStatus,
+  setWorkStatusReversible,
+  type WorkDetails,
+  addOccurrenceReversible,
+  undoOccurrenceAdd,
+  previewBulkOccurrences,
+  addOccurrencesBulkReversible,
+  undoBulkOccurrences,
+  removeOccurrence,
+  restoreOccurrence,
+  type RemovedOccurrence,
+  removeWork,
+  restoreWork,
+  type RemovedWork,
+  unlinkEdge,
+  restoreEdge,
+  type RemovedEdge,
+  saveEditionReversible,
+  undoEditionSave,
+  removeEditionReversible,
+  restoreEdition,
+  type RemovedEdition,
   EDITION_FORMATS,
   type WorkEdition,
-  linkWorks,
-  deleteWork,
+  linkWorksReversible,
+  undoLinkWorks,
   journalExport,
   journalJsonl,
   readJournal,
@@ -46,6 +68,19 @@ let date = $state(new Date().toISOString().slice(0, 10));
 let minutes = $state<number | undefined>(0);
 let completed = $state(false);
 let sessionEdition = $state('');
+let bulkText = $state('');
+let bulkPreview = $state<ReturnType<typeof previewBulkOccurrences> | null>(null);
+let lastRemoved = $state<RemovedOccurrence | null>(null);
+let lastAddedSession = $state<string | null>(null);
+let lastRemovedWork = $state<RemovedWork | null>(null);
+let lastAddedWork = $state<string | null>(null);
+let lastRemovedEdge = $state<RemovedEdge | null>(null);
+let lastAddedEdge = $state<string | null>(null);
+let lastRemovedEdition = $state<RemovedEdition | null>(null);
+let lastBulkAdded = $state<string[]>([]);
+let lastWorkEdit = $state<{ id: string; previous: WorkDetails } | null>(null);
+let lastEditedEdition = $state<RemovedEdition | null>(null);
+let lastStatusChange = $state<{ id: string; previous: WorkStatus } | null>(null);
 let editionLabel = $state('');
 let editionIsbn = $state('');
 let editionFormat = $state<WorkEdition['format']>('print');
@@ -75,7 +110,7 @@ function editEdition(row: WorkEdition) {
   editionIsbn = row.isbn ?? '';
   editionFormat = row.format;
 }
-function submitEdition(event: SubmitEvent) {
+async function submitEdition(event: SubmitEvent) {
   event.preventDefault();
   const fields = {
     workId: selected,
@@ -84,7 +119,19 @@ function submitEdition(event: SubmitEvent) {
     format: editionFormat,
   };
   const id = editEditionId || undefined;
-  void run((value) => saveEdition(value, fields, id), 'Edition saved locally.');
+  let previous: RemovedEdition | undefined;
+  await run((value) => {
+    const result = saveEditionReversible(value, fields, id);
+    previous = result.previous;
+    return result.data;
+  }, 'Edition saved locally.');
+  lastEditedEdition = previous ?? null;
+}
+async function undoEditionEdit() {
+  const removed = lastEditedEdition;
+  if (!removed) return;
+  await run((value) => undoEditionSave(value, removed), 'Edition restored.');
+  lastEditedEdition = null;
 }
 const visible = $derived(
   data.works.filter((item) => item.title.toLowerCase().includes(query.trim().toLowerCase())),
@@ -117,13 +164,19 @@ async function run(edit: (value: Journal) => Journal, message: string) {
     busy = false;
   }
 }
-function create(event: SubmitEvent) {
+async function create(event: SubmitEvent) {
   event.preventDefault();
   if (busy) return;
   if (editing) {
     const id = editing;
     const fields = { title, creator, edition, note };
-    void run((value) => editWork(value, id, fields), 'Work metadata updated.');
+    let previous: WorkDetails | undefined;
+    await run((value) => {
+      const result = editWorkReversible(value, id, fields);
+      previous = result.previous;
+      return result.data;
+    }, 'Work metadata updated.');
+    if (previous) lastWorkEdit = { id, previous };
     editing = '';
     title = '';
     creator = '';
@@ -131,27 +184,183 @@ function create(event: SubmitEvent) {
     note = '';
     return;
   }
-  void run(
-    (value) => addWork(value, { title, category, creator, edition, status, note }),
-    'Work saved locally.',
-  );
+  let added: string | undefined;
+  await run((value) => {
+    const result = addWorkReversible(value, {
+      title,
+      category,
+      creator,
+      edition,
+      status,
+      note,
+    });
+    added = result.added;
+    return result.data;
+  }, 'Work saved locally.');
+  lastAddedWork = added ?? null;
 }
-function addSession(event: SubmitEvent) {
+async function undoAddWork() {
+  if (!lastAddedWork) return;
+  const id = lastAddedWork;
+  await run((value) => undoWorkAdd(value, id), 'Work add undone.');
+  lastAddedWork = null;
+}
+async function changeStatus(id: string, status: WorkStatus) {
+  let previous: WorkStatus | undefined;
+  await run((value) => {
+    const result = setWorkStatusReversible(value, id, status);
+    previous = result.previous;
+    return result.data;
+  }, 'Status saved.');
+  lastStatusChange = previous ? { id, previous } : null;
+}
+async function undoStatus() {
+  const change = lastStatusChange;
+  if (!change) return;
+  await run((value) => setWorkStatus(value, change.id, change.previous), 'Status restored.');
+  lastStatusChange = null;
+}
+async function undoEdit() {
+  const edit = lastWorkEdit;
+  if (!edit) return;
+  await run((value) => undoWorkEdit(value, edit.id, edit.previous), 'Work metadata restored.');
+  lastWorkEdit = null;
+}
+async function addSession(event: SubmitEvent) {
   event.preventDefault();
   if (minutes === undefined) return;
   const duration = minutes;
-  void run(
-    (value) =>
-      addOccurrence(value, {
-        workId: selected,
-        date,
-        minutes: duration,
-        completed,
-        ...(sessionEdition ? { editionId: sessionEdition } : {}),
-      }),
-    'Self-reported session added.',
-  );
+  let added: string | undefined;
+  await run((value) => {
+    const result = addOccurrenceReversible(value, {
+      workId: selected,
+      date,
+      minutes: duration,
+      completed,
+      ...(sessionEdition ? { editionId: sessionEdition } : {}),
+    });
+    added = result.added;
+    return result.data;
+  }, 'Self-reported session added.');
+  lastAddedSession = added ?? null;
 }
+async function undoAddSession() {
+  if (!lastAddedSession) return;
+  const id = lastAddedSession;
+  await run((value) => undoOccurrenceAdd(value, id), 'Session add undone.');
+  lastAddedSession = null;
+}
+function parseBulkLines(text: string) {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [date, minutes, completed] = line.split(',').map((part) => part.trim());
+      return {
+        date: date ?? '',
+        minutes: Number(minutes),
+        completed: completed === 'true' || completed === '1',
+      };
+    });
+}
+function previewBulk() {
+  if (!selected) return;
+  bulkPreview = previewBulkOccurrences(data, selected, parseBulkLines(bulkText));
+}
+async function commitBulk() {
+  if (!selected || !bulkPreview || bulkPreview.invalid.length) return;
+  let added: string[] = [];
+  await run((value) => {
+    const result = addOccurrencesBulkReversible(value, selected, bulkPreview!.valid);
+    added = result.added;
+    return result.data;
+  }, bulkPreview.valid.length + ' session(s) added.');
+  lastBulkAdded = added;
+  bulkText = '';
+  bulkPreview = null;
+}
+async function undoBulk() {
+  if (!lastBulkAdded.length) return;
+  const ids = lastBulkAdded;
+  await run((value) => undoBulkOccurrences(value, ids), 'Bulk sessions removed.');
+  lastBulkAdded = [];
+}
+
+function removeSession(id: string) {
+  void run((value) => {
+    const result = removeOccurrence(value, id);
+    lastRemoved = result.removed ?? null;
+    return result.data;
+  }, 'Session removed. Undo is available.');
+}
+async function undoRemoveSession() {
+  if (!lastRemoved) return;
+  const removed = lastRemoved;
+  await run((value) => restoreOccurrence(value, removed), 'Session restored.');
+  lastRemoved = null;
+}
+
+function removeWorkAction() {
+  if (!selected) return;
+  void run((value) => {
+    const result = removeWork(value, selected);
+    lastRemovedWork = result.removed ?? null;
+    return result.data;
+  }, 'Work deleted. Undo is available.');
+}
+async function undoRemoveWork() {
+  if (!lastRemovedWork) return;
+  const removed = lastRemovedWork;
+  await run((value) => restoreWork(value, removed), 'Work restored.');
+  selected = removed.work.id;
+  lastRemovedWork = null;
+}
+async function linkRelationship() {
+  if (!selected || !target) return;
+  let added: string | undefined;
+  await run((value) => {
+    const result = linkWorksReversible(value, selected, target, relation);
+    added = result.added;
+    return result.data;
+  }, 'Relationship saved.');
+  lastAddedEdge = added ?? null;
+}
+async function undoLinkRelationship() {
+  if (!lastAddedEdge) return;
+  const id = lastAddedEdge;
+  await run((value) => undoLinkWorks(value, id), 'Relationship add undone.');
+  lastAddedEdge = null;
+}
+function unlinkRelationship(id: string) {
+  void run((value) => {
+    const result = unlinkEdge(value, id);
+    lastRemovedEdge = result.removed ?? null;
+    lastAddedEdge = null;
+    return result.data;
+  }, 'Relationship removed. Undo is available.');
+}
+async function undoUnlinkRelationship() {
+  if (!lastRemovedEdge) return;
+  const removed = lastRemovedEdge;
+  await run((value) => restoreEdge(value, removed), 'Relationship restored.');
+  lastRemovedEdge = null;
+}
+
+function removeEditionAction(id: string) {
+  void run((value) => {
+    const result = removeEditionReversible(value, id);
+    lastRemovedEdition = result.removed ?? null;
+    return result.data;
+  }, 'Edition removed. Undo is available.');
+}
+async function undoRemoveEdition() {
+  if (!lastRemovedEdition) return;
+  const removed = lastRemovedEdition;
+  await run((value) => restoreEdition(value, removed), 'Edition restored.');
+  lastRemovedEdition = null;
+}
+
 async function searchCatalog() {
   if (busy || catalogSearching) return;
   catalogSearching = true;
@@ -232,9 +441,9 @@ function download(format: 'json' | 'jsonl') {
     >
     <label class="field"
       >Status <select bind:value={status} disabled={!!editing}
-        ><option value="planned">Planned</option><option value="active">In progress</option><option
-          value="finished">Finished (self-reported)</option
-        ></select
+        ><option value="planned">Planned</option><option value="wishlist">Wishlist</option><option
+          value="active">In progress</option
+        ><option value="finished">Finished (self-reported)</option></select
       ></label
     >
     <label class="field"
@@ -281,6 +490,10 @@ function download(format: 'json' | 'jsonl') {
   </form>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
+  {#if lastWorkEdit}
+    <button class="ghost" disabled={busy} onclick={() => void undoEdit()}>Undo metadata edit</button
+    >
+  {/if}
 </section>
 
 {#if data.works.length}
@@ -310,20 +523,18 @@ function download(format: 'json' | 'jsonl') {
           disabled={busy}
           onchange={(event) => {
             const next = event.currentTarget.value as WorkStatus;
-            void run(
-              (value) => ({
-                ...value,
-                works: value.works.map((item) =>
-                  item.id === selected ? { ...item, status: next } : item,
-                ),
-              }),
-              'Status saved.',
-            );
+            void changeStatus(selected, next);
           }}
-          ><option value="planned">Planned</option><option value="active">In progress</option
+          ><option value="planned">Planned</option><option value="wishlist">Wishlist</option><option
+            value="active">In progress</option
           ><option value="finished">Finished (self-reported)</option></select
         ></label
       >
+      {#if lastStatusChange}
+        <button class="ghost" disabled={busy} onclick={() => void undoStatus()}
+          >Undo status change</button
+        >
+      {/if}
       <p>{work.note}</p>
       <button
         disabled={busy}
@@ -377,11 +588,26 @@ function download(format: 'json' | 'jsonl') {
           <div class="split">
             <button disabled={busy} onclick={() => editEdition(item)}>Edit edition</button><button
               disabled={busy || data.occurrences.some((row) => row.editionId === item.id)}
-              onclick={() => run((value) => removeEdition(value, item.id), 'Edition removed.')}
-              >Remove edition</button
+              onclick={() => removeEditionAction(item.id)}>Remove edition</button
             >
           </div>
         {/each}
+        {#if lastRemovedEdition}
+          <div class="split">
+            <span>Edition removed.</span>
+            <button class="ghost" disabled={busy} onclick={() => void undoRemoveEdition()}
+              >Undo</button
+            >
+          </div>
+        {/if}
+        {#if lastEditedEdition}
+          <div class="split">
+            <span>Edition updated.</span>
+            <button class="ghost" disabled={busy} onclick={() => void undoEditionEdit()}
+              >Undo edition edit</button
+            >
+          </div>
+        {/if}
       {/if}
       {#key selected}
         <WorkResume workId={selected} />
@@ -416,20 +642,55 @@ function download(format: 'json' | 'jsonl') {
             >{row.date} · {row.minutes} min{row.completed ? ' · completed' : ''} · self-reported{row.editionId
               ? ' · ' + (workEditions.find((item) => item.id === row.editionId)?.label ?? 'edition')
               : ''}</span
-          ><button
-            class="ghost"
-            disabled={busy}
-            onclick={() =>
-              run(
-                (value) => ({
-                  ...value,
-                  occurrences: value.occurrences.filter((item) => item.id !== row.id),
-                }),
-                'Session removed.',
-              )}>Remove</button
+          ><button class="ghost" disabled={busy} onclick={() => removeSession(row.id)}
+            >Remove</button
           >
         </div>
       {/each}
+      {#if lastAddedSession}
+        <div class="split">
+          <span>Session added.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoAddSession()}>Undo</button>
+        </div>
+      {/if}
+      {#if lastRemoved}
+        <div class="split">
+          <span>Session removed.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoRemoveSession()}
+            >Undo</button
+          >
+        </div>
+      {/if}
+      <h2>Bulk sessions (preview before commit)</h2>
+      <p class="muted">One line per session: date,minutes,completed (true or false).</p>
+      <textarea aria-label="Bulk session lines" bind:value={bulkText} rows="6" disabled={busy}
+      ></textarea>
+      <div class="split">
+        <button type="button" disabled={busy || !bulkText.trim()} onclick={previewBulk}
+          >Preview</button
+        >
+        <button
+          type="button"
+          disabled={busy ||
+            !bulkPreview ||
+            bulkPreview.invalid.length > 0 ||
+            bulkPreview.valid.length === 0}
+          onclick={() => void commitBulk()}>Commit valid sessions</button
+        >
+      </div>
+      {#if bulkPreview}
+        <p role="status">{bulkPreview.valid.length} valid, {bulkPreview.invalid.length} invalid.</p>
+        {#each bulkPreview.invalid as problem (problem.index)}
+          <p role="alert">Line {problem.index + 1}: {problem.reason}</p>
+        {/each}
+      {/if}
+      {#if lastBulkAdded.length}
+        <div class="split">
+          <span>{lastBulkAdded.length} bulk session(s) added.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoBulk()}>Undo bulk</button>
+        </div>
+      {/if}
+
       <h2>Relationships</h2>
       <label class="field"
         >Related work <select bind:value={target}
@@ -444,26 +705,31 @@ function download(format: 'json' | 'jsonl') {
           >{#each RELATIONS as item (item)}<option value={item}>{item}</option>{/each}</select
         ></label
       >
-      <button
-        disabled={busy || !target}
-        onclick={() =>
-          run((value) => linkWorks(value, selected, target, relation), 'Relationship saved.')}
-        >Link works</button
-      >
+      <button disabled={busy || !target} onclick={() => void linkRelationship()}>Link works</button>
+      {#if lastAddedEdge}
+        <div class="split">
+          <span>Relationship saved.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoLinkRelationship()}
+            >Undo</button
+          >
+        </div>
+      {/if}
+      {#if lastRemovedEdge}
+        <div class="split">
+          <span>Relationship removed.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoUnlinkRelationship()}
+            >Undo</button
+          >
+        </div>
+      {/if}
       {#each data.edges.filter((edge) => edge.from === selected || edge.to === selected) as edge (edge.id)}
         <div class="split">
           <span
             >{data.works.find((item) => item.id === edge.from)?.title} → {edge.relation} → {data.works.find(
               (item) => item.id === edge.to,
             )?.title}</span
-          ><button
-            class="ghost"
-            disabled={busy}
-            onclick={() =>
-              run(
-                (value) => ({ ...value, edges: value.edges.filter((item) => item.id !== edge.id) }),
-                'Relationship removed.',
-              )}>Unlink</button
+          ><button class="ghost" disabled={busy} onclick={() => unlinkRelationship(edge.id)}
+            >Unlink</button
           >
         </div>
       {/each}
@@ -476,9 +742,21 @@ function download(format: 'json' | 'jsonl') {
               'Delete this work, its editions, bookmarks, listened chapters, identity links, sessions and all its relationships? Ordinary capture history stays unchanged.',
             )
           )
-            void run((value) => deleteWork(value, selected), 'Work deleted.');
+            removeWorkAction();
         }}>Delete work</button
       >
+      {#if lastAddedWork}
+        <div class="split">
+          <span>Work saved.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoAddWork()}>Undo</button>
+        </div>
+      {/if}
+      {#if lastRemovedWork}
+        <div class="split">
+          <span>Work deleted.</span>
+          <button class="ghost" disabled={busy} onclick={() => void undoRemoveWork()}>Undo</button>
+        </div>
+      {/if}
     {/if}
   </section>
   <section class="card stack">
@@ -499,7 +777,9 @@ function download(format: 'json' | 'jsonl') {
     </div>
   </section>
 {/if}
-<JournalRestore onrestored={refresh} />
+<JournalRestore onrestored={refresh}>
+  <TrackerImport onrestored={refresh} />
+</JournalRestore>
 <LongformActivity />
 <PdfBookmarks />
 <PdfObservations />

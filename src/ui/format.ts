@@ -119,9 +119,14 @@ export function statusLabel(status: ScrobbleEvent['status']): string {
 
 /** Pending is a storage status, not necessarily an outstanding remote delivery. */
 export function localRecordStatus(
-  event: Pick<ScrobbleEvent, 'status' | 'startedOnly' | 'resolutionPending'>,
+  event: Pick<
+    ScrobbleEvent,
+    'status' | 'startedOnly' | 'resolutionPending' | 'releaseReview' | 'alternateRelease'
+  >,
 ): string {
   if (event.startedOnly) return 'Started';
+  if (event.status === 'pending' && event.alternateRelease) return 'Alternate release · local';
+  if (event.status === 'pending' && event.releaseReview === 'kept-local') return 'Kept local';
   if (event.status === 'pending') return event.resolutionPending ? 'Processing' : 'Local';
   return statusLabel(event.status);
 }
@@ -186,6 +191,12 @@ export function resumeSource(event: ScrobbleEvent): string | undefined {
 /** Raw errors remain in local diagnostics; expose a concise next action in History. */
 export function deliveryHelp(error: string): string {
   if (error === 'ambiguous-id') return 'More than one match. Review the title in the popup.';
+  if (error === 'destination-unit-conflict')
+    return 'Episode numbering needs review. No delivery was queued.';
+  if (error === 'destination-unit-season-unmapped')
+    return 'A destination needs a whole season number. Review the captured episode before sending.';
+  if (error === 'destination-unit-unmapped')
+    return 'Map the captured episode to a positive whole number before delivery.';
   if (/consent|data transmission|permission/i.test(error)) {
     return 'Check the required permissions in Accounts or Sites.';
   }

@@ -2,10 +2,10 @@ import { applicationLedger, usesLedger } from './ledger/runtime';
 import { trackHeartbeat, type CaptureArbitration } from './tracker';
 import { enqueue, isCancelledEvent, withQueueState } from './queue';
 import { resolveEvent, hasUsableId } from './resolver';
-import { isNotMedia } from './resolver/cache';
+import { capturePolicyAllows, captureStillAllowed } from './capture-policy';
 import { connectedBackends, registry } from '../backends';
 import { siteCandidates } from './site-policy';
-import { blocklist, eventBlocked, isBlocked, parseBlocklist } from './blocklist';
+import { blocklist, eventBlocked } from './blocklist';
 import { get, update, withStorageLock } from './storage';
 import { applyUnitRule, loadUnitRules } from './unit-rules';
 import { routeLearning } from './learning';
@@ -23,45 +23,73 @@ export interface HeartbeatDeps {
   candidates?: readonly Backend[];
   tabId?: number;
   longformOwner?: string;
+  /** Native window/tab interruption; never supplied by the content script. */
+  longformAttentionInterruptedAt?: number;
   onAmbiguous?: () => void;
+  onAdmitted?: (occurrenceId: string) => void;
   arbitration?: CaptureArbitration;
   canCapture?: () => Promise<boolean>;
   onDecision?: (decision: { shortPlayback: boolean; thresholdMet: boolean }) => void;
   onNowPlaying?: (transition: NowPlayingTransition) => Promise<void> | void;
 }
 
-async function finishLocal(event: ScrobbleEvent, resolved?: ResolvedMedia): Promise<void> {
+/** Return the finalized row from the successful write, never the pre-resolution draft. */
+async function finishLocal(
+  event: ScrobbleEvent,
+  resolved?: ResolvedMedia,
+  discardDestinations = false,
+): Promise<ScrobbleEvent | undefined> {
+  let finalized: ScrobbleEvent | undefined;
+  const settle = (row: ScrobbleEvent | undefined) =>
+    row?.status === 'pending' && row.resolutionPending && !row.startedOnly
+      ? {
+          ...row,
+          resolutionPending: false,
+          ...(discardDestinations ? { destinationIds: [] } : {}),
+          ...(resolved ? { resolved } : {}),
+        }
+      : undefined;
   if (usesLedger()) {
-    await (
+    const saved = await (
       await applicationLedger()
-    ).mutate(event.id, (prior) =>
-      prior.event?.status === 'pending' && !isCancelledEvent(prior.event)
-        ? {
-            ...prior,
-            event: { ...prior.event, resolutionPending: false, ...(resolved ? { resolved } : {}) },
-          }
-        : null,
-    );
-    return;
+    ).mutate(event.id, (prior) => {
+      finalized = prior.jobs.length || prior.receipts.length ? undefined : settle(prior.event);
+      return finalized ? { ...prior, event: finalized } : null;
+    });
+    return saved ? finalized : undefined;
   }
   await withQueueState(async () => {
+    if (((await get('queue')) ?? []).some((row) => row.id === event.id)) return;
     await update('history', (current) =>
-      (current ?? []).map((row) =>
-        row.id === event.id && row.status === 'pending' && !isCancelledEvent(row)
-          ? { ...row, resolutionPending: false, ...(resolved ? { resolved } : {}) }
-          : row,
-      ),
+      (current ?? []).map((row) => {
+        if (row.id !== event.id) return row;
+        finalized = settle(row);
+        return finalized ?? row;
+      }),
     );
   });
+  return finalized;
 }
 
-async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promise<ScrobbleEvent[]> {
+type RecoveryScope = (sourceUrl: string) => Promise<boolean>;
+
+async function resolvePending(
+  event: ScrobbleEvent,
+  deps: HeartbeatDeps,
+  recoveryScope?: RecoveryScope,
+): Promise<ScrobbleEvent[]> {
   const result: { events: ScrobbleEvent[] } = { events: [] };
   await withStorageLock(`resolve-occurrence:${event.id}`, async () => {
     const ledger = usesLedger() ? await applicationLedger() : undefined;
-    const captured = ledger
-      ? await ledger.getEvent(event.id)
-      : ((await get('history')) ?? []).find((row) => row.id === event.id);
+    const readCaptured = async () =>
+      ledger
+        ? ledger.getEvent(event.id)
+        : ((await get('history')) ?? []).find((row) => row.id === event.id);
+    const captured = await readCaptured();
+    const receiptForReview = async () => {
+      const row = await readCaptured();
+      return row?.status === 'needs-confirmation' && !row.resolutionPending ? [row] : [];
+    };
     if (
       !captured ||
       captured.status !== 'pending' ||
@@ -72,6 +100,16 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       return;
     // A durable queue row may precede its history projection after a storage interruption.
     if (!ledger && ((await get('queue')) ?? []).some((row) => row.id === event.id)) return;
+    const keepRevokedCaptureLocal = async () => {
+      if (!recoveryScope || (await recoveryScope(captured.state.url).catch(() => false)))
+        return false;
+      // The completed local observation survives. It does not carry permission to
+      // restart a provider lookup or create a new delivery job after site access is lost.
+      const saved = await finishLocal(captured, undefined, true);
+      if (saved) result.events = [saved];
+      return true;
+    };
+    if (recoveryScope && (await keepRevokedCaptureLocal())) return;
     const current = ledger ? applyUnitRule(captured, await loadUnitRules()) : captured;
     if (ledger && current !== captured) {
       const saved = await ledger.mutate(current.id, (prior) =>
@@ -94,20 +132,21 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
     }
     const eligible = await siteCandidates(current, deps.candidates ?? registry);
     if (!eligible.length) {
-      await finishLocal(current);
-      result.events = [current];
+      const saved = await finishLocal(current);
+      if (saved) result.events = [saved];
       return;
     }
     const candidates = await connectedBackends(eligible);
     const supporting = candidates.filter((backend) =>
       backend.supports.includes(current.state.kind),
     );
+    if (recoveryScope && (await keepRevokedCaptureLocal())) return;
     if (ledger && current.reviewTitle) {
       // Explicit user correction requires review, even if a previous automatic match exists.
       // With no connected target, retain the title as a local correction instead.
       if (!supporting.length) {
-        await finishLocal(current);
-        result.events = [current];
+        const saved = await finishLocal(current);
+        if (saved) result.events = [saved];
         return;
       }
       const saved = await ledger.mutate(current.id, (prior) =>
@@ -125,13 +164,14 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
             }
           : null,
       );
-      if (saved) result.events = [{ ...current, status: 'needs-confirmation' }];
+      if (saved) result.events = await receiptForReview();
       return;
     }
     const resolution = await resolveEvent(current, {
       candidates: supporting,
       requirePending: true,
     });
+    if (recoveryScope && (await keepRevokedCaptureLocal())) return;
     if (
       resolution.notMedia ||
       eventBlocked({ ...current, resolved: resolution.resolved }, await blocklist())
@@ -161,7 +201,7 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
     }
     if (resolution.ambiguous) deps.onAmbiguous?.();
     if (resolution.needsConfirmation || resolution.ambiguous) {
-      result.events = [current];
+      result.events = await receiptForReview();
       return;
     }
     const targets = (await siteCandidates(current, supporting)).filter(
@@ -172,8 +212,8 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
     if (!targets.length) {
       // A previously captured local-only row must not become an unsolicited send
       // when a new backend is connected in the future.
-      await finishLocal(current, resolution.resolved);
-      result.events = [current];
+      const saved = await finishLocal(current, resolution.resolved);
+      if (saved) result.events = [saved];
       return;
     }
     const queued: ScrobbleEvent = {
@@ -183,14 +223,25 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       resolutionPending: false,
       destinationIds: targets.map((backend) => backend.id),
     };
-    const persisted = await enqueue(queued, undefined, true, false, true);
+    if (recoveryScope && (await keepRevokedCaptureLocal())) return;
+    const persisted = await enqueue(
+      queued,
+      undefined,
+      true,
+      false,
+      true,
+      recoveryScope ? { canCommit: async () => !(await keepRevokedCaptureLocal()) } : undefined,
+    );
     if (persisted) result.events = [persisted];
   });
   return result.events;
 }
 
-/** Resume only interrupted captures from this version, never legacy local-only history. */
-export async function resumePendingCaptures(deps: HeartbeatDeps = {}): Promise<void> {
+/** Resume only interrupted captures with currently authorized source tracking. */
+export async function resumePendingCaptures(
+  recoveryScope: RecoveryScope,
+  deps: HeartbeatDeps = {},
+): Promise<void> {
   if (usesLedger()) {
     const ledger = await applicationLedger();
     let after: [number, string] | undefined;
@@ -198,7 +249,7 @@ export async function resumePendingCaptures(deps: HeartbeatDeps = {}): Promise<v
       const page = await ledger.eventsByStatus('pending', 100, after);
       for (const row of page)
         if (row.resolutionPending && !isCancelledEvent(row))
-          await resolvePending(row, deps).catch(() => {});
+          await resolvePending(row, deps, recoveryScope).catch(() => {});
       if (page.length < 100) return;
       const tail = page.at(-1)!;
       after = [tail.createdAt, tail.id];
@@ -206,7 +257,7 @@ export async function resumePendingCaptures(deps: HeartbeatDeps = {}): Promise<v
   }
   for (const event of (await get('history')) ?? []) {
     if (event.status !== 'pending' || !event.resolutionPending || isCancelledEvent(event)) continue;
-    await resolvePending(event, deps).catch(() => {});
+    await resolvePending(event, deps, recoveryScope).catch(() => {});
   }
 }
 
@@ -214,18 +265,27 @@ export async function handleHeartbeat(
   state: MediaState,
   deps: HeartbeatDeps = {},
 ): Promise<ScrobbleEvent[]> {
-  const settings = await get('settings');
-  if (isBlocked(state, parseBlocklist(settings?.blocklist)) || (await isNotMedia(state))) return [];
-  if (await routeLongform(state, deps.longformOwner, deps.canCapture)) return [];
-  if (await routeMusic(state, deps.arbitration?.occurrenceId, deps.canCapture)) return [];
-  if (await routeLearning(state, deps.arbitration?.occurrenceId, deps.canCapture)) return [];
+  if (!(await capturePolicyAllows(state))) return [];
+  const canCapture = () => captureStillAllowed(state, deps.canCapture);
+  if (
+    await routeLongform(
+      state,
+      deps.longformOwner,
+      deps.canCapture ? canCapture : undefined,
+      deps.longformAttentionInterruptedAt,
+    )
+  )
+    return [];
+  if (await routeMusic(state, deps.arbitration?.occurrenceId, canCapture)) return [];
+  if (await routeLearning(state, deps.arbitration?.occurrenceId, canCapture)) return [];
   const event = await trackHeartbeat(
     state,
     deps.tabId,
-    deps.canCapture,
+    canCapture,
     deps.onDecision,
     deps.arbitration,
     deps.onNowPlaying,
+    deps.onAdmitted,
   );
   if (!event) return [];
   return event.startedOnly ||

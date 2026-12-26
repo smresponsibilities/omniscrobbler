@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { sourceId, verifyControls } from './ui-control-gate.mjs';
 
 test('control inventory detects new components, same-count edits and missing journeys', () => {
@@ -36,4 +37,26 @@ test('control inventory detects new components, same-count edits and missing jou
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('the checked-in inventory binds executable Firefox controls without weakening source or Chromium checks', () => {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const manifest = JSON.parse(
+    readFileSync(join(root, 'tests/browser/ui-control-inventory.json'), 'utf8'),
+  );
+  const harness = readFileSync(join(root, 'tests/browser/ui-acceptance.cjs'), 'utf8');
+  const manual = manifest.components['src/entrypoints/options/ManualHistoryForm.svelte'];
+  assert(verifyControls(root, manifest, harness) > 0);
+  manual.journeys = ['firefox:history-query'];
+  assert.throws(
+    () => verifyControls(root, manifest, harness),
+    /missing required installed journey firefox:manual-history/,
+  );
+  manual.journeys = ['firefox:manual-history', 'firefox:history-query'];
+  assert.throws(
+    () => verifyControls(root, manifest, harness),
+    /unknown journey firefox:history-query/,
+  );
+  manual.journeys = ['firefox:manual-history'];
+  assert.throws(() => verifyControls(root, manifest, ''), /unknown journey account-form-cancel/);
 });

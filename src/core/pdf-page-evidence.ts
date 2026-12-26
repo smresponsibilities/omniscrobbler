@@ -1,5 +1,5 @@
 import type { MediaState } from '../types';
-import { get, update } from './storage';
+import { get, set, update, withStorageLock } from './storage';
 
 export const PDF_OBSERVATIONS_KEY = 'pdf-observations:v1';
 export interface PdfPageEvidence {
@@ -81,6 +81,7 @@ export function pdfObservation(
   prior: PdfObservation | undefined,
   state: MediaState,
   owner: string,
+  attentionInterruptedAt?: number,
 ): PdfObservation | undefined {
   if (
     state.connectorId !== 'custom-pdf' ||
@@ -143,7 +144,10 @@ export function pdfObservation(
     at: state.capturedAt,
     lastPageAt: prior.page === page ? prior.lastPageAt : state.capturedAt,
     dwellMs:
-      prior.page === page && owner === prior.owner && elapsed <= 15000
+      prior.page === page &&
+      owner === prior.owner &&
+      elapsed <= 15000 &&
+      (attentionInterruptedAt === undefined || attentionInterruptedAt < prior.at)
         ? Math.min(86400000, prior.dwellMs + elapsed)
         : 0,
   };
@@ -176,20 +180,25 @@ export async function listPdfObservations() {
 export async function removePdfObservation(id: string) {
   await update(PDF_OBSERVATIONS_KEY, (raw) => read(raw).filter((r) => r.id !== id));
 }
-export async function recordPdfObservation(state: MediaState, owner: string) {
-  await update(PDF_OBSERVATIONS_KEY, (raw) => {
-    const rows = read(raw);
+export async function recordPdfObservation(
+  state: MediaState,
+  owner: string,
+  canCapture: () => Promise<boolean>,
+  attentionInterruptedAt?: number,
+) {
+  await withStorageLock(PDF_OBSERVATIONS_KEY, async () => {
+    const rows = read(await get(PDF_OBSERVATIONS_KEY));
     const prior = rows.find(
       (r) => r.url === state.url && r.title === state.rawTitle && r.pages === state.duration,
     );
-    const next = pdfObservation(prior, state, owner);
-    if (!next || next === prior) return rows;
+    const next = pdfObservation(prior, state, owner, attentionInterruptedAt);
+    if (!next || next === prior) return;
     const result = [next, ...rows.filter((r) => r.id !== next.id)];
     if (
       result.length > 500 ||
       new TextEncoder().encode(JSON.stringify(result)).length > 1024 * 1024
     )
       throw new Error('PDF observation limit reached.');
-    return result;
+    if (await canCapture()) await set(PDF_OBSERVATIONS_KEY, result);
   });
 }

@@ -1,6 +1,6 @@
 import type { MediaState } from '../types';
 import { recordPdfObservation } from './pdf-page-evidence';
-import { get, update } from './storage';
+import { get, set, update, withStorageLock } from './storage';
 import { isLongformConnector } from './custom-video';
 
 export const LONGFORM_KEY = 'longform:v1';
@@ -24,6 +24,7 @@ export function longformStep(
   prior: LongformRecord | undefined,
   state: MediaState,
   owner: string,
+  attentionInterruptedAt?: number,
 ): LongformRecord | undefined {
   if (
     !isLongformConnector(state.connectorId) ||
@@ -98,10 +99,22 @@ export function longformStep(
       qualified: false,
     };
   }
+  if (state.paused) {
+    // A pause can end only this owner's active interval. Do not use media
+    // position or document scroll reported while the owner is in the background.
+    return owner !== prior.owner || prior.paused
+      ? prior
+      : { ...prior, updatedAt: state.capturedAt, paused: true };
+  }
   const elapsed = state.capturedAt - prior.updatedAt;
   if (owner !== prior.owner && elapsed < 30000) return prior;
   const continuous =
-    owner === prior.owner && !prior.paused && !state.paused && elapsed > 0 && elapsed <= 15000;
+    owner === prior.owner &&
+    !prior.paused &&
+    !state.paused &&
+    elapsed > 0 &&
+    elapsed <= 15000 &&
+    (attentionInterruptedAt === undefined || attentionInterruptedAt < prior.updatedAt);
   const intervals = prior.intervals.map(([a, b]): [number, number] => [a, b]);
   if (
     audio &&
@@ -168,17 +181,18 @@ export async function routeLongform(
   state: MediaState,
   owner?: string,
   canCapture?: () => Promise<boolean>,
+  attentionInterruptedAt?: number,
 ): Promise<boolean> {
   if (!isLongformConnector(state.connectorId)) return false;
   if (!owner || !canCapture || !(await canCapture())) return true;
   if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
     return true;
   if (state.connectorId === 'custom-pdf') {
-    await recordPdfObservation(state, owner);
+    await recordPdfObservation(state, owner, canCapture, attentionInterruptedAt);
     return true;
   }
-  await update(LONGFORM_KEY, (raw) => {
-    const rows = read(raw);
+  await withStorageLock(LONGFORM_KEY, async () => {
+    const rows = read(await get(LONGFORM_KEY));
     const prior = rows.find(
       (row) =>
         row.url === state.url &&
@@ -186,15 +200,16 @@ export async function routeLongform(
         'custom-' + row.category === state.connectorId &&
         row.duration === state.duration,
     );
-    const next = longformStep(prior, state, owner);
-    if (!next || next === prior) return rows;
+    const next = longformStep(prior, state, owner, attentionInterruptedAt);
+    if (!next || next === prior) return;
     const result = [next, ...rows.filter((row) => row.id !== prior?.id)];
     if (
       result.length > 500 ||
       new TextEncoder().encode(JSON.stringify(result)).length > 1024 * 1024
     )
       throw new Error('Long-form activity limit reached.');
-    return result;
+    // The old grant/focus check may be stale after waiting for the writer lock.
+    if (await canCapture()) await set(LONGFORM_KEY, result);
   });
   return true;
 }

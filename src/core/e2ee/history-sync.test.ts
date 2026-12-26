@@ -79,6 +79,37 @@ describe('CS-107 inert history projection', () => {
     expect(ledger.importHistory).toHaveBeenCalledTimes(1);
   });
 
+  it('omits manually entered occurrences from the existing encrypted History transport', async () => {
+    const manual: ScrobbleEvent = {
+      ...row,
+      id: 'manual-history-12345678-1234-4234-8234-123456789abc',
+      manualDate: '2024-02-29',
+      state: {
+        ...row.state,
+        connectorId: 'manual-history',
+        url: '',
+        rawTitle: 'Private manual title',
+      },
+      status: 'pending',
+      attempts: 0,
+      delivered: {},
+    };
+    let remote = await encrypt(passphrase, [], 1);
+    const transport = {
+      pull: async () => remote,
+      push: vi.fn(async (value: Envelope) => {
+        remote = value;
+      }),
+    };
+    const ledger = {
+      historySnapshot: vi.fn(async () => [manual, row]),
+      importHistory: vi.fn(async (_records: readonly ScrobbleEvent[]) => 1),
+    };
+    await expect(syncHistory(ledger, transport, passphrase, false)).resolves.toBe(1);
+    expect(JSON.stringify(await decrypt(passphrase, remote))).not.toContain(manual.state.rawTitle);
+    expect(ledger.importHistory).toHaveBeenCalledWith([expect.objectContaining({ id: row.id })]);
+  });
+
   it('rejects a wrong passphrase without remote or local writes', async () => {
     const transport = {
       pull: async () => encrypt('fixture original passphrase', [], 1),

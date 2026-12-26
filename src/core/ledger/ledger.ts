@@ -1,13 +1,30 @@
+import { isManualHistoryRecord, portableManualHistoryRecord } from '../manual-history-record';
+import { requiresUnitReview, unitReviewSnapshot } from '../episode-review-identity';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 import { matchesHistory, type HistoryFilters } from '../history-filters';
-import { canonicalMangaChapterKey, mangaChapterNumberKey, sourceMediaKey } from '../media-identity';
+import {
+  canonicalMangaChapterKey,
+  isLocalOnlyOccurrence,
+  mangaChapterNumberKey,
+  sourceMediaKey,
+} from '../media-identity';
 import { LedgerDatabase, readRequest, scan } from './database';
+import { advanceSessionOnlyRevision, readProjectionRevision } from './projection-revision';
 import { triageAuditRange, triageMetadataRange } from '../triage/records';
 import {
   archivedReceiptRange,
   archivedReceiptRecord,
   BACKFILL_RECORD_RANGE,
 } from './backfill-records';
+
+import {
+  CIVIL_LOOKAHEAD_MS,
+  LOCAL_HISTORY_BATCH,
+  localHistoryCutoff,
+  localHistoryItem,
+  type LocalHistoryPreview,
+  type RetentionItem,
+} from '../local-history-retention';
 
 export interface LedgerJob {
   eventId: string;
@@ -36,6 +53,8 @@ export interface LedgerReceipt {
   attempts: number;
   lastError?: string;
   claimToken?: string;
+  /** An ordinary, account-bound terminal attempt; absence does not mean replay is safe. */
+  retrySource?: 'ordinary';
 }
 
 export interface LedgerSession extends TrackerSession {
@@ -61,6 +80,33 @@ export type Occurrence = {
 };
 
 const MUTATION_STORES = ['events', 'queue', 'receipts', 'sessions', 'revisions', 'meta'] as const;
+export interface HistoryClearReview {
+  revision: number;
+  eventCount: number;
+  queueCount: number;
+  receiptCount: number;
+  inFlight: number;
+}
+
+function readHistoryClearReview(
+  tx: IDBTransaction,
+  finish: (review: HistoryClearReview) => void,
+): void {
+  const queue = tx.objectStore('queue');
+  const active = IDBKeyRange.bound(['inflight', 0], ['inflight', Number.MAX_SAFE_INTEGER, []]);
+  readProjectionRevision(tx, (revision) => {
+    readRequest(tx, tx.objectStore('events').count(), (eventCount) => {
+      readRequest(tx, queue.count(), (queueCount) => {
+        readRequest(tx, tx.objectStore('receipts').count(), (receiptCount) => {
+          readRequest(tx, queue.index('byDue').count(active), (inFlight) => {
+            finish({ revision, eventCount, queueCount, receiptCount, inFlight });
+          });
+        });
+      });
+    });
+  });
+}
+
 const INTERRUPTED = 'Delivery interrupted before confirmation; outcome uncertain';
 const CANONICAL_PREFIX = 'manga-canonical:';
 
@@ -76,6 +122,23 @@ function validEvent(row: ScrobbleEvent): boolean {
     typeof row.delivered === 'object' &&
     ['pending', 'queued', 'failed', 'sent', 'needs-confirmation'].includes(row.status),
   );
+}
+
+/** Completed, non-reread MangaDex occurrences eligible as canonical witnesses. */
+function mangaCanonicalMarkers(event: ScrobbleEvent): Array<{ key: string; eventId: string }> {
+  if (event.startedOnly || isLocalOnlyOccurrence(event) || event.releaseReview || cancelled(event))
+    return [];
+  const broad = mangaChapterNumberKey(event.state);
+  if (!broad) return [];
+  const canonical = canonicalMangaChapterKey(event.state);
+  const markers = [
+    {
+      key: CANONICAL_PREFIX + 'number:' + broad + (canonical ? ':known' : ':unknown'),
+      eventId: event.id,
+    },
+  ];
+  if (canonical) markers.unshift({ key: CANONICAL_PREFIX + canonical, eventId: event.id });
+  return markers;
 }
 
 function validBackend(id: string): boolean {
@@ -111,6 +174,12 @@ export function prepareMigration(input: LegacyLedgerSnapshot) {
   for (const raw of [...(input.history ?? []), ...(input.queue ?? [])]) {
     if (!validEvent(raw))
       throw new Error('Invalid legacy ledger event; preserve original snapshot');
+    if (isManualHistoryRecord(raw)) {
+      const manual = portableManualHistoryRecord(raw);
+      if (!manual) throw new Error('Invalid manual History record; preserve original snapshot');
+      events.set(manual.id, manual);
+      continue;
+    }
     const event = structuredClone(raw);
     const prior = events.get(event.id);
     if (!prior || !cancelled(prior)) events.set(event.id, { ...prior, ...event });
@@ -131,8 +200,9 @@ export function prepareMigration(input: LegacyLedgerSnapshot) {
       });
     }
   }
-  for (const row of input.queue ?? []) queued.set(row.id, row);
+  for (const row of input.queue ?? []) if (!isManualHistoryRecord(row)) queued.set(row.id, row);
   for (const receipt of input.receipts ?? []) {
+    if (isManualHistoryRecord(events.get(receipt.eventId))) continue;
     if (
       !events.has(receipt.eventId) ||
       !validBackend(receipt.backendId) ||
@@ -256,6 +326,20 @@ export class Ledger {
 
   /** Atomically modify exactly one occurrence and its indexed dependent records. */
   async mutate(id: string, transition: (prior: Occurrence) => Occurrence | null): Promise<boolean> {
+    return (await this.mutateWithRevision(id, transition)) !== null;
+  }
+
+  /** Optional fence is checked in the same transaction as the occurrence write. */
+  async mutateWithRevision(
+    id: string,
+    transition: (prior: Occurrence) => Occurrence | null,
+    expectedRevision?: number,
+  ): Promise<number | null> {
+    if (
+      expectedRevision !== undefined &&
+      (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)
+    )
+      return null;
     const revision = await this.db.transact<number | null>(
       MUTATION_STORES,
       'readwrite',
@@ -267,80 +351,134 @@ export class Ledger {
         const meta = tx.objectStore('meta');
         readRequest(tx, meta.get('migrationVersion'), (marker) => {
           if (marker?.value !== 1) throw new Error('Ledger migration not committed');
-          readRequest(tx, events.get(id), (event: ScrobbleEvent | undefined) => {
-            scan<LedgerJob>(
-              tx,
-              queue.index('byEventId'),
-              IDBKeyRange.only(id),
-              'next',
-              Infinity,
-              (jobs) => {
-                scan<LedgerReceipt>(
-                  tx,
-                  receipts.index('byEventId'),
-                  IDBKeyRange.only(id),
-                  'next',
-                  Infinity,
-                  (outcomes) => {
-                    scan<LedgerSession>(
-                      tx,
-                      sessions.index('byOccurrence'),
-                      IDBKeyRange.only(id),
-                      'next',
-                      Infinity,
-                      (checkpoints) => {
-                        const next = transition({
-                          event,
-                          jobs,
-                          receipts: outcomes,
-                          sessions: checkpoints,
-                        });
-                        if (!next) {
-                          finish(null);
-                          return;
-                        }
-                        if (next.event && (!validEvent(next.event) || next.event.id !== id))
-                          throw new Error('Invalid occurrence transition');
-                        if (
-                          [...next.jobs, ...next.receipts].some(
-                            (row) => row.eventId !== id || !validBackend(row.backendId),
+          const readOccurrence = () =>
+            readRequest(tx, events.get(id), (event: ScrobbleEvent | undefined) => {
+              scan<LedgerJob>(
+                tx,
+                queue.index('byEventId'),
+                IDBKeyRange.only(id),
+                'next',
+                Infinity,
+                (jobs) => {
+                  scan<LedgerReceipt>(
+                    tx,
+                    receipts.index('byEventId'),
+                    IDBKeyRange.only(id),
+                    'next',
+                    Infinity,
+                    (outcomes) => {
+                      scan<LedgerSession>(
+                        tx,
+                        sessions.index('byOccurrence'),
+                        IDBKeyRange.only(id),
+                        'next',
+                        Infinity,
+                        (checkpoints) => {
+                          const next = transition({
+                            event,
+                            jobs,
+                            receipts: outcomes,
+                            sessions: checkpoints,
+                          });
+                          if (!next) {
+                            finish(null);
+                            return;
+                          }
+                          if (next.event && (!validEvent(next.event) || next.event.id !== id))
+                            throw new Error('Invalid occurrence transition');
+                          if (isManualHistoryRecord(event) || isManualHistoryRecord(next.event)) {
+                            if (
+                              next.jobs.length ||
+                              next.receipts.length ||
+                              next.archiveReceipts?.length ||
+                              next.sessions.length ||
+                              (next.event &&
+                                (!portableManualHistoryRecord(next.event) ||
+                                  next.event.status !== 'pending' ||
+                                  next.event.state.url !== '' ||
+                                  next.event.startedOnly ||
+                                  next.event.resolutionPending ||
+                                  next.event.resolved ||
+                                  next.event.undoUntil !== undefined ||
+                                  next.event.nextAttemptAt !== undefined ||
+                                  next.event.destinationIds?.length ||
+                                  Object.keys(next.event.delivered).length))
+                            )
+                              throw new Error('Manual History is local only');
+                          }
+                          if (
+                            [...next.jobs, ...next.receipts].some(
+                              (row) => row.eventId !== id || !validBackend(row.backendId),
+                            )
                           )
-                        )
-                          throw new Error('Cross-occurrence transition');
-                        if (next.sessions.some((row) => row.occurrenceId !== id))
-                          throw new Error('Cross-occurrence checkpoint');
-                        if (next.event) events.put(next.event);
-                        else {
-                          events.delete(id);
-                          meta.delete(archivedReceiptRange(id));
-                          meta.delete(triageAuditRange(id));
-                        }
-                        for (const receipt of next.archiveReceipts ?? [])
-                          meta.add(archivedReceiptRecord(receipt));
-                        for (const row of jobs) queue.delete([id, row.backendId]);
-                        for (const row of outcomes) receipts.delete([id, row.backendId]);
-                        for (const row of checkpoints) sessions.delete(row.key);
-                        for (const row of next.jobs) queue.add(row);
-                        for (const row of next.receipts) receipts.add(row);
-                        for (const row of next.sessions) sessions.put(row);
-                        readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
-                          const revision = (current?.value ?? 0) + 1;
-                          meta.put({ key: 'revision', value: revision });
-                          finish(revision);
-                        });
-                      },
-                    );
-                  },
-                );
-              },
-            );
-          });
+                            throw new Error('Cross-occurrence transition');
+                          if (next.sessions.some((row) => row.occurrenceId !== id))
+                            throw new Error('Cross-occurrence checkpoint');
+                          if (next.event) events.put(next.event);
+                          else {
+                            events.delete(id);
+                            meta.delete(archivedReceiptRange(id));
+                            meta.delete(triageAuditRange(id));
+                          }
+                          for (const receipt of next.archiveReceipts ?? [])
+                            meta.add(archivedReceiptRecord(receipt));
+                          for (const row of jobs) queue.delete([id, row.backendId]);
+                          for (const row of outcomes) receipts.delete([id, row.backendId]);
+                          for (const row of checkpoints) sessions.delete(row.key);
+                          for (const row of next.jobs) queue.add(row);
+                          for (const row of next.receipts) receipts.add(row);
+                          for (const row of next.sessions) sessions.put(row);
+                          readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
+                            const revision = (current?.value ?? 0) + 1;
+                            meta.put({ key: 'revision', value: revision });
+                            finish(revision);
+                          });
+                        },
+                      );
+                    },
+                  );
+                },
+              );
+            });
+          if (expectedRevision === undefined) readOccurrence();
+          else
+            readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
+              if (current?.value !== expectedRevision) finish(null);
+              else readOccurrence();
+            });
         });
       },
     );
-    if (revision === null) return false;
-    await this.notify(revision);
-    return true;
+    if (revision !== null) await this.notify(revision);
+    return revision;
+  }
+
+  /** Resolve only the local release ambiguity. Neither choice schedules a delivery or a resolver. */
+  reviewMangaRelease(id: string, decision: 'keep-local' | 'review-match'): Promise<boolean> {
+    if (decision !== 'keep-local' && decision !== 'review-match') return Promise.resolve(false);
+    return this.mutate(id, (prior) => {
+      const row = prior.event;
+      if (
+        !row ||
+        row.status !== 'needs-confirmation' ||
+        (row.releaseReview !== 'unreviewed' &&
+          !(row.releaseReview === 'review-match' && decision === 'keep-local')) ||
+        !mangaChapterNumberKey(row.state) ||
+        row.startedOnly ||
+        row.localReread ||
+        row.alternateRelease ||
+        prior.jobs.length ||
+        prior.receipts.length ||
+        prior.archiveReceipts?.length ||
+        Object.values(row.delivered).some(Boolean)
+      )
+        return null;
+      const event = { ...row, resolutionPending: false };
+      // A title match allows explicit confirmation, not use as chapter identity evidence.
+      event.releaseReview = decision === 'keep-local' ? 'kept-local' : 'review-match';
+      if (decision === 'keep-local') event.status = 'pending';
+      return { ...prior, event };
+    });
   }
 
   /** Never enqueue an absent, cancelled or already-delivered occurrence. */
@@ -350,9 +488,20 @@ export class Ledger {
     options: {
       requireConfirmation?: boolean;
       requirePending?: boolean;
+      forbidUnitReview?: boolean;
       accountIds?: Readonly<Record<string, string>>;
+      unitReview?: Pick<
+        ScrobbleEvent['state'],
+        'season' | 'episode' | 'url' | 'kind' | 'rawTitle'
+      > & {
+        reason: string;
+        snapshot?: string;
+        reviewTitle?: string;
+        corrected?: boolean;
+      };
     } = {},
   ): Promise<boolean> {
+    if (isManualHistoryRecord(event)) return Promise.resolve(false);
     if (
       !validEvent(event) ||
       !Number.isSafeInteger(now) ||
@@ -369,6 +518,7 @@ export class Ledger {
       if (
         !prior.event ||
         prior.event.startedOnly ||
+        isLocalOnlyOccurrence(prior.event) ||
         cancelled(prior.event) ||
         prior.event.status === 'sent' ||
         prior.jobs.length ||
@@ -380,8 +530,24 @@ export class Ledger {
         return null;
       if (
         (options.requireConfirmation && prior.event.status !== 'needs-confirmation') ||
+        (options.forbidUnitReview && requiresUnitReview(prior.event.lastError)) ||
         (options.requirePending &&
           (prior.event.status !== 'pending' || !prior.event.resolutionPending))
+      )
+        return null;
+      const review = options.unitReview;
+      if (
+        review &&
+        ((review.snapshot !== undefined &&
+          (unitReviewSnapshot(prior.event) !== review.snapshot || prior.receipts.length > 0)) ||
+          prior.event.lastError !== review.reason ||
+          prior.event.state.season !== review.season ||
+          prior.event.state.episode !== review.episode ||
+          prior.event.state.url !== review.url ||
+          prior.event.state.kind !== review.kind ||
+          prior.event.state.rawTitle !== review.rawTitle ||
+          prior.event.reviewTitle !== review.reviewTitle ||
+          prior.event.corrected !== review.corrected)
       )
         return null;
       if (prior.event.status !== 'pending' && prior.event.status !== 'needs-confirmation')
@@ -391,6 +557,7 @@ export class Ledger {
         resolved: event.resolved,
         status: 'queued',
         resolutionPending: false,
+        lastError: prior.event.status === 'needs-confirmation' ? undefined : prior.event.lastError,
         destinationIds: [...new Set(event.destinationIds)],
         ...(event.destinationUnits ? { destinationUnits: event.destinationUnits } : {}),
         undoUntil: event.undoUntil,
@@ -427,6 +594,7 @@ export class Ledger {
       const job = prior.jobs.find((row) => row.backendId === backendId);
       if (
         !prior.event ||
+        isManualHistoryRecord(prior.event) ||
         cancelled(prior.event) ||
         prior.event.status !== 'queued' ||
         !job ||
@@ -541,6 +709,12 @@ export class Ledger {
           attempts: job.attempts,
           lastError: result.lastError,
           claimToken: token,
+          ...(result.outcome === 'failed' &&
+          job.accountId &&
+          !job.backfill &&
+          !token.startsWith('cs-102:')
+            ? { retrySource: 'ordinary' as const }
+            : {}),
         });
         delivered[backendId] = result.outcome;
         backendRetry[backendId] = {
@@ -680,6 +854,67 @@ export class Ledger {
     return true;
   }
 
+  /**
+   * Build missing canonical MangaDex markers from existing completed history.
+   * Idempotent; preserves valid markers and repairs stale pointers without editing rows or jobs.
+   */
+  async backfillMangaMarkers(): Promise<number> {
+    let added = 0;
+    const revision = await this.db.transact<number | null>(
+      ['events', 'meta'],
+      'readwrite',
+      (tx, finish) => {
+        const events = tx.objectStore('events');
+        const meta = tx.objectStore('meta');
+        readRequest(tx, meta.get('migrationVersion'), (marker) => {
+          if (marker?.value !== 1) throw new Error('Ledger migration not committed');
+          scan<ScrobbleEvent>(tx, events.index('byCreatedAt'), null, 'next', Infinity, (rows) => {
+            const written = new Set<string>();
+            const eligible = new Map(rows.map((event) => [event.id, mangaCanonicalMarkers(event)]));
+            const candidates = [...eligible.values()].flat();
+            let index = 0;
+            const next = () => {
+              const marker = candidates[index++];
+              if (!marker) {
+                if (!added) {
+                  finish(null);
+                  return;
+                }
+                readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
+                  const revision = (current?.value ?? 0) + 1;
+                  meta.put({ key: 'revision', value: revision });
+                  finish(revision);
+                });
+                return;
+              }
+              readRequest(
+                tx,
+                meta.get(marker.key),
+                (existing: { eventId?: string } | undefined) => {
+                  const valid =
+                    existing?.eventId &&
+                    eligible
+                      .get(existing.eventId)
+                      ?.some((candidate) => candidate.key === marker.key);
+                  if (!valid || written.has(marker.key)) {
+                    meta.put(marker);
+                    written.add(marker.key);
+                    added++;
+                  }
+                  next();
+                },
+              );
+            };
+            next();
+          });
+        });
+      },
+    );
+    if (revision === null) return 0;
+    await this.notify(revision);
+    return added;
+  }
+
   /** Local deletion closes active checkpoints, preventing late capture resurrection. */
   delete(id: string): Promise<boolean> {
     return this.mutate(id, (prior) => {
@@ -693,8 +928,35 @@ export class Ledger {
     });
   }
 
+  /** The file preview counts only the exact IDs it will later try to merge. */
+  reviewImportPresence(ids: readonly string[]): Promise<ReadonlySet<string>> {
+    return this.db.transact(['events', 'meta'], 'readonly', (tx, finish) => {
+      const present = new Set<string>();
+      const events = tx.objectStore('events');
+      let index = 0;
+      const next = () => {
+        const id = ids[index++];
+        if (id === undefined) {
+          finish(present);
+          return;
+        }
+        readRequest(tx, events.getKey(id), (key) => {
+          if (key !== undefined) present.add(id);
+          next();
+        });
+      };
+      readRequest(tx, tx.objectStore('meta').get('migrationVersion'), (marker) => {
+        if (marker?.value !== 1) throw new Error('Ledger migration not committed');
+        next();
+      });
+    });
+  }
+
   /** Import already-sanitized portable rows, never runnable jobs or volatile state. */
-  async importHistory(records: readonly ScrobbleEvent[]): Promise<number> {
+  async importHistory(
+    records: readonly ScrobbleEvent[],
+    reviewedPresence?: ReadonlySet<string>,
+  ): Promise<number> {
     const prepared = prepareMigration({ history: [...records] });
     const result = await this.db.transact<{ added: number; revision: number } | null>(
       MUTATION_STORES,
@@ -726,6 +988,9 @@ export class Ledger {
             return;
           }
           readRequest(tx, events.get(row.id), (existing) => {
+            if (reviewedPresence && Boolean(existing) !== reviewedPresence.has(row.id)) {
+              throw new Error('History changed since the file preview. Nothing was restored.');
+            }
             if (!existing) {
               const {
                 destinationIds: _targets,
@@ -735,15 +1000,32 @@ export class Ledger {
                 resolutionPending: _pending,
                 ...portable
               } = row;
-              events.add({
+              const stored: ScrobbleEvent = {
                 ...portable,
+                ...(isManualHistoryRecord(row) ? { resolutionPending: false } : {}),
                 status:
                   row.status === 'queued' || row.status === 'needs-confirmation'
                     ? 'pending'
                     : row.status,
-              });
+              };
+              events.add(stored);
               for (const receipt of outcomes.get(row.id) ?? []) receipts.add(receipt);
-              added++;
+              const markers = mangaCanonicalMarkers(stored);
+              let markerIndex = 0;
+              const writeMarkers = () => {
+                const marker = markers[markerIndex++];
+                if (!marker) {
+                  added++;
+                  next();
+                  return;
+                }
+                readRequest(tx, meta.get(marker.key), (existing) => {
+                  if (!existing) meta.put(marker);
+                  writeMarkers();
+                });
+              };
+              writeMarkers();
+              return;
             }
             next();
           });
@@ -825,7 +1107,7 @@ export class Ledger {
               finish(null);
               return;
             }
-            const commit = () => {
+            const commit = (historyChanged: boolean) => {
               for (const row of rows)
                 if (!Object.hasOwn(next.sessions, row.key)) sessions.delete(row.key);
               for (const [key, row] of Object.entries(next.sessions)) {
@@ -833,7 +1115,12 @@ export class Ledger {
                   sessions.put({ ...row, key });
               }
               readRequest(tx, meta.get('revision'), (prior: Revision | undefined) => {
-                const revision = (prior?.value ?? 0) + 1;
+                const previous = prior?.value ?? 0;
+                if (!historyChanged) {
+                  advanceSessionOnlyRevision(tx, previous, finish);
+                  return;
+                }
+                const revision = previous + 1;
                 meta.put({ key: 'revision', value: revision });
                 finish(revision);
               });
@@ -841,7 +1128,7 @@ export class Ledger {
             if (!next.event) {
               const checkpoint = next.checkpoint;
               if (!checkpoint) {
-                commit();
+                commit(false);
                 return;
               }
               readRequest(tx, events.get(checkpoint.id), (existing: ScrobbleEvent | undefined) => {
@@ -854,8 +1141,8 @@ export class Ledger {
                     checkpoint.state.capturedAt - existing.state.capturedAt >= 15_000)
                 ) {
                   events.put({ ...existing, state: checkpoint.state });
-                }
-                commit();
+                  commit(true);
+                } else commit(false);
               });
               return;
             }
@@ -890,7 +1177,7 @@ export class Ledger {
                     ...(existing.reviewTitle ? { reviewTitle: existing.reviewTitle } : {}),
                   });
                 } else events.add(row);
-                commit();
+                commit(true);
               };
               const broad =
                 event.startedOnly || event.localReread
@@ -904,11 +1191,7 @@ export class Ledger {
               const broadKey = CANONICAL_PREFIX + 'number:' + broad;
               const exactKey = canonical ? CANONICAL_PREFIX + canonical : undefined;
               const differentRelease = (prior: ScrobbleEvent | undefined) =>
-                !!prior &&
-                !prior.startedOnly &&
-                !cancelled(prior) &&
-                mangaChapterNumberKey(prior.state) === broad &&
-                sourceMediaKey(prior.state) !== sourceMediaKey(event.state);
+                !!prior && sourceMediaKey(prior.state) !== sourceMediaKey(event.state);
               const remember = (row: ScrobbleEvent) => {
                 // Keep an unknown-volume witness independently of the latest known-volume row.
                 meta.put({
@@ -920,12 +1203,27 @@ export class Ledger {
               };
               const compare = (key: string, callback: (prior?: ScrobbleEvent) => void) => {
                 readRequest(tx, meta.get(key), (record: { eventId?: string } | undefined) => {
-                  if (record?.eventId) readRequest(tx, events.get(record.eventId), callback);
+                  if (record?.eventId)
+                    readRequest(
+                      tx,
+                      events.get(record.eventId),
+                      (prior: ScrobbleEvent | undefined) =>
+                        callback(
+                          prior && mangaCanonicalMarkers(prior).some((marker) => marker.key === key)
+                            ? prior
+                            : undefined,
+                        ),
+                    );
                   else callback();
                 });
               };
               const review = () =>
-                remember({ ...event, status: 'needs-confirmation', resolutionPending: false });
+                save({
+                  ...event,
+                  status: 'needs-confirmation',
+                  resolutionPending: false,
+                  releaseReview: 'unreviewed',
+                });
               const checkBroad = () => {
                 compare(broadKey + ':unknown', (prior) => {
                   if (differentRelease(prior)) {
@@ -961,44 +1259,83 @@ export class Ledger {
     return true;
   }
 
-  /** Clear all history and delivery metadata atomically, retaining closed active checkpoints. */
+  /** Read one exact removal scope, not the currently visible page or filters. */
+  previewHistoryClear(): Promise<HistoryClearReview> {
+    return this.db.transact(
+      ['events', 'queue', 'receipts', 'meta'],
+      'readonly',
+      readHistoryClearReview,
+    );
+  }
+
+  /** User-confirmed action: never clear unseen changes or erase an in-progress delivery claim. */
+  clearReviewedHistory(review: HistoryClearReview): Promise<boolean> {
+    if (!review || review.eventCount < 1 || review.inFlight !== 0) return Promise.resolve(false);
+    return this.clearHistoryRecords(review);
+  }
+
+  /** Internal total clear, retaining closed active checkpoints. User actions require review. */
   async clear(): Promise<void> {
-    const revision = await this.db.transact<number>(MUTATION_STORES, 'readwrite', (tx, finish) => {
-      const events = tx.objectStore('events');
-      const sessions = tx.objectStore('sessions');
-      const meta = tx.objectStore('meta');
-      scan<LedgerSession>(tx, sessions, null, 'next', Infinity, (rows) => {
-        let index = 0;
-        const next = () => {
-          const row = rows[index++];
-          if (!row) {
-            events.clear();
-            tx.objectStore('queue').clear();
-            tx.objectStore('receipts').clear();
-            tx.objectStore('revisions').clear();
-            meta.delete(BACKFILL_RECORD_RANGE());
-            meta.delete(triageMetadataRange());
-            meta.delete(IDBKeyRange.bound(CANONICAL_PREFIX, 'manga-canonical;', false, true));
-            readRequest(tx, meta.get('revision'), (prior: Revision | undefined) => {
-              const revision = (prior?.value ?? 0) + 1;
-              meta.put({ key: 'revision', value: revision });
-              finish(revision);
-            });
-            return;
-          }
-          if (!row.occurrenceId || row.scrobbled) {
-            next();
-            return;
-          }
-          readRequest(tx, events.get(row.occurrenceId), (event) => {
-            if (event) sessions.put({ ...row, scrobbled: true });
+    await this.clearHistoryRecords();
+  }
+
+  private async clearHistoryRecords(review?: HistoryClearReview): Promise<boolean> {
+    const revision = await this.db.transact<number | null>(
+      MUTATION_STORES,
+      'readwrite',
+      (tx, finish) => {
+        const events = tx.objectStore('events');
+        const sessions = tx.objectStore('sessions');
+        const meta = tx.objectStore('meta');
+        const remove = () =>
+          scan<LedgerSession>(tx, sessions, null, 'next', Infinity, (rows) => {
+            let index = 0;
+            const next = () => {
+              const row = rows[index++];
+              if (!row) {
+                events.clear();
+                tx.objectStore('queue').clear();
+                tx.objectStore('receipts').clear();
+                tx.objectStore('revisions').clear();
+                meta.delete(BACKFILL_RECORD_RANGE());
+                meta.delete(triageMetadataRange());
+                meta.delete(IDBKeyRange.bound(CANONICAL_PREFIX, 'manga-canonical;', false, true));
+                readRequest(tx, meta.get('revision'), (prior: Revision | undefined) => {
+                  const revision = (prior?.value ?? 0) + 1;
+                  meta.put({ key: 'revision', value: revision });
+                  finish(revision);
+                });
+                return;
+              }
+              if (!row.occurrenceId || row.scrobbled) {
+                next();
+                return;
+              }
+              readRequest(tx, events.get(row.occurrenceId), (event) => {
+                if (event) sessions.put({ ...row, scrobbled: true });
+                next();
+              });
+            };
             next();
           });
-        };
-        next();
-      });
-    });
+        if (!review) remove();
+        else
+          readHistoryClearReview(tx, (current) => {
+            if (
+              current.revision !== review.revision ||
+              current.eventCount !== review.eventCount ||
+              current.queueCount !== review.queueCount ||
+              current.receiptCount !== review.receiptCount ||
+              current.inFlight !== 0
+            )
+              finish(null);
+            else remove();
+          });
+      },
+    );
+    if (revision === null) return false;
     await this.notify(revision);
+    return true;
   }
 
   /** Read the latest terminal outcomes and active retry errors by destination, not all history. */
@@ -1059,6 +1396,122 @@ export class Ledger {
       };
       next();
     });
+  }
+
+  /** A consistent, read-only list of at most one explicit batch, oldest first. */
+  async previewLocalHistoryRetention(day: string): Promise<LocalHistoryPreview> {
+    const cutoff = localHistoryCutoff(day);
+    return this.db.transact(MUTATION_STORES, 'readonly', (tx, finish) => {
+      const events = tx.objectStore('events');
+      readRequest(tx, events.count(), (total) => {
+        const items: RetentionItem[] = [];
+        const req = events
+          .index('byStatus')
+          .openCursor(
+            IDBKeyRange.bound(
+              ['pending', 0],
+              ['pending', cutoff + CIVIL_LOOKAHEAD_MS],
+              false,
+              true,
+            ),
+          );
+        const close = (more: boolean) => {
+          const encoder = new TextEncoder();
+          const bytes = items.reduce((sum, item) => sum + encoder.encode(item.snapshot).length, 0);
+          finish({ day, items, total, bytes, more });
+        };
+        readRequest(tx, req, (cursor: IDBCursorWithValue | null) => {
+          if (!cursor) return close(false);
+          const item = localHistoryItem(cursor.value as ScrobbleEvent, day, cutoff);
+          if (!item) return cursor.continue();
+          this.hasRetentionDependencies(tx, item.id, (protectedRow) => {
+            if (!protectedRow) {
+              if (items.length === LOCAL_HISTORY_BATCH) return close(true);
+              items.push(item);
+            }
+            cursor.continue();
+          });
+        });
+      });
+    });
+  }
+
+  /** Remove exactly the reviewed records, or none if one changed or acquired delivery evidence. */
+  async commitLocalHistoryRetention(preview: LocalHistoryPreview): Promise<number | null> {
+    const { day } = preview;
+    const cutoff = localHistoryCutoff(day);
+    // Take a private copy before awaiting the IDB connection.
+    const items = preview.items.map(({ id, snapshot }) => ({ id, snapshot }));
+    if (
+      !items.length ||
+      items.length > LOCAL_HISTORY_BATCH ||
+      items.some(
+        ({ id, snapshot }) =>
+          typeof id !== 'string' || !id || typeof snapshot !== 'string' || !snapshot,
+      ) ||
+      new Set(items.map(({ id }) => id)).size !== items.length
+    )
+      return null;
+    const revision = await this.db.transact<number | null>(
+      MUTATION_STORES,
+      'readwrite',
+      (tx, finish) => {
+        const events = tx.objectStore('events');
+        const meta = tx.objectStore('meta');
+        const verify = (i: number) => {
+          const item = items[i];
+          if (!item) {
+            for (const { id } of items) events.delete(id);
+            readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
+              const revision = (current?.value ?? 0) + 1;
+              meta.put({ key: 'revision', value: revision });
+              finish(revision);
+            });
+            return;
+          }
+          readRequest(tx, events.get(item.id), (row: ScrobbleEvent | undefined) => {
+            const current = row && localHistoryItem(row, day, cutoff);
+            if (!current || current.snapshot !== item.snapshot) {
+              finish(null);
+              return;
+            }
+            this.hasRetentionDependencies(tx, item.id, (protectedRow) => {
+              if (protectedRow) finish(null);
+              else verify(i + 1);
+            });
+          });
+        };
+        verify(0);
+      },
+    );
+    if (revision === null) return null;
+    await this.notify(revision);
+    return items.length;
+  }
+
+  /** Query authoritative stores even if a History projection contains no delivery or session flags. */
+  private hasRetentionDependencies(
+    tx: IDBTransaction,
+    id: string,
+    finish: (protectedRow: boolean) => void,
+  ): void {
+    const meta = tx.objectStore('meta');
+    const requests = [
+      tx.objectStore('queue').index('byEventId').getKey(id),
+      tx.objectStore('receipts').index('byEventId').getKey(id),
+      tx.objectStore('sessions').index('byOccurrence').getKey(id),
+      tx.objectStore('revisions').getKey(IDBKeyRange.bound([id], [id, []], false, true)),
+      meta.getKey(archivedReceiptRange(id)),
+      meta.getKey(triageAuditRange(id)),
+    ];
+    let left = requests.length;
+    let protectedRow = false;
+    for (const request of requests) {
+      readRequest(tx, request, (key) => {
+        protectedRow ||= key !== undefined;
+        if (--left === 0) finish(protectedRow);
+      });
+    }
   }
 
   historySnapshot(max: number): Promise<ScrobbleEvent[]> {

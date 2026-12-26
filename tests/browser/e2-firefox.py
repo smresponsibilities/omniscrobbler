@@ -3,21 +3,30 @@ import hashlib
 import json
 import os
 import tempfile
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
+from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select, WebDriverWait
+from firefox_bidi import MainRealm
 
 ADDON = "omniscrobbler@shivammahajan.com"
 UUID = "7ecfca80-529c-41f9-a21e-305a1718f052"
 ORIGIN = "http://127.0.0.1:18765"
 PATTERN = "http://127.0.0.1/*"
+journey = os.environ.get("E2_FIREFOX_JOURNEY", "all")
+if journey not in ("all", "foreground-capture", "library-delete", "multipart-restore"):
+    raise SystemExit(f"Unknown Firefox journey: {journey}")
 download_dir = tempfile.TemporaryDirectory(prefix='cs101-firefox-')
 options = Options()
 options.add_argument("-headless")
+options.set_capability("webSocketUrl", True)
+# Keep real browser prompts open for explicit assertion and resolution.
+options.set_capability("unhandledPromptBehavior", "ignore")
 options.set_preference("extensions.webextensions.uuids", json.dumps({ADDON: UUID}))
 options.set_preference("network.proxy.type", 1)
 options.set_preference("network.proxy.http", "127.0.0.1")
@@ -49,8 +58,7 @@ def script(source, *args):
         raise AssertionError(result["error"])
     return result.get("value")
 
-def snapshot():
-    return script("""
+SNAPSHOT = """
       const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('omniscrobbler-ledger');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
       try{return await new Promise((resolve,reject)=>{
         const tx=db.transaction(['events','sessions','meta','queue']);
@@ -58,7 +66,112 @@ def snapshot():
         tx.oncomplete=()=>resolve(Object.fromEntries(Object.entries(reads).map(([name,req])=>[name,req.result])));
         tx.onabort=()=>reject(tx.error);
       });}finally{db.close();}
-    """)
+"""
+
+
+def snapshot(realm=None):
+    if realm is None:
+        return script(SNAPSHOT)
+    # Inspect the owning extension tab without selecting it and invalidating the
+    # real browser attention used to admit the muted media fixture.
+    return json.loads(realm.evaluate("(async()=>{" + SNAPSHOT + "})().then(value=>JSON.stringify(value))"))
+
+
+def multipart_restore_journey():
+    archive_seed = Path("tests/browser/cs104-archive.js").read_text().strip().removesuffix(";")
+    def archive_call(mode):
+        return script("return await (" + archive_seed + ")(arguments[0]);", mode)
+    archive_count = 1150
+    baseline = {row["id"]: row for row in snapshot()["events"]}
+    assert baseline, "Restore verification must preserve pre-existing History"
+    assert archive_call("count") == 0
+    archive_call("seed")
+    assert archive_call("count") == archive_count
+    try:
+        driver.find_element(By.XPATH, "//button[normalize-space()='Export restorable backup']").click()
+        def save_part(name):
+            button = driver.find_element(By.XPATH, "//button[normalize-space()='" + name + "']")
+            filename = button.get_attribute("title") if name == "Download manifest" else name
+            assert filename.endswith(".json")
+            button.click()
+            path = Path(download_dir.name) / filename
+            WebDriverWait(driver, 180).until(lambda d: path.exists() and not list(Path(download_dir.name).glob("*.part")))
+            return path
+        WebDriverWait(driver, 180).until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Download manifest']"))
+        manifest_path = save_part("Download manifest")
+        manifest = json.loads(manifest_path.read_text())
+        assert manifest["format"] == "portable-backup-v2-chain"
+        assert len(manifest["parts"]) > 1
+        assert sum(part["bytes"] for part in manifest["parts"]) > 8 * 1024 * 1024
+        part_paths = []
+        exported_ids = []
+        for part in manifest["parts"]:
+            path = save_part(part["filename"])
+            content = path.read_bytes()
+            assert len(content) == part["bytes"] and hashlib.sha256(content).hexdigest() == part["sha256"]
+            rows = json.loads(content)["store"]["history"]
+            assert len(rows) == part["occurrenceCount"]
+            exported_ids.extend(row["id"] for row in rows)
+            part_paths.append(path)
+        assert len(exported_ids) == len(set(exported_ids)) == manifest["occurrenceCount"]
+        archive_ids = {key for key in exported_ids if key.startswith("cs104-archive:")}
+        existing_ids = set(exported_ids) - archive_ids
+        assert len(archive_ids) == archive_count
+        assert existing_ids and existing_ids <= baseline.keys()
+        existing = len(existing_ids)
+        archive_call("cleanup")
+        assert archive_call("count") == 0
+        manifest_selector = "//label[contains(.,'Multipart manifest')]//input"
+        parts_selector = "//label[contains(.,'All numbered backup parts')]//input"
+        verify_selector = "//button[normalize-space()='Verify backup and preview']"
+        restore_selector = "//button[normalize-space()='Restore verified backup']"
+        driver.find_element(By.XPATH, manifest_selector).send_keys(str(manifest_path))
+        driver.find_element(By.XPATH, parts_selector).send_keys(str(part_paths[0]))
+        driver.find_element(By.XPATH, verify_selector).click()
+        wait.until(lambda d: "Missing or extra archive parts" in d.find_element(By.TAG_NAME, "body").text)
+        assert archive_call("count") == 0
+        driver.refresh()
+        wait.until(lambda d: d.find_element(By.XPATH, manifest_selector)).send_keys(str(manifest_path))
+        driver.find_element(By.XPATH, parts_selector).send_keys("\n".join(str(path) for path in reversed(part_paths)))
+        driver.find_element(By.XPATH, verify_selector).click()
+        def archive_message(prefix):
+            def read(d):
+                card = d.find_element(By.XPATH, "//section[h2[normalize-space()='Backup']]")
+                errors = card.find_elements(By.CSS_SELECTOR, "[role='alert']")
+                assert not any(e.is_displayed() for e in errors), [e.text for e in errors]
+                return next(
+                    (" ".join(e.text.split()) for e in card.find_elements(By.CSS_SELECTOR, "[role='status']")
+                     if e.text.startswith(prefix)),
+                    False,
+                )
+            return WebDriverWait(driver, 180).until(read, f"No visible backup message starting with {prefix!r}")
+        assert archive_message("Verified ") == (
+            f"Verified {len(part_paths)} backup parts. {archive_count} new entries; "
+            f"{existing} already present. Nothing has been restored."
+        )
+        assert archive_call("count") == 0
+        persisted_before = snapshot()
+        assert {row["id"]: row for row in persisted_before["events"]} == baseline
+        driver.find_element(By.XPATH, restore_selector).click()
+        assert archive_message("Restored ") == (
+            f"Restored {archive_count} entries; {existing} already present. No delivery was queued."
+        )
+        assert archive_call("count") == archive_count
+        driver.refresh()
+        wait.until(lambda d: d.find_element(By.XPATH, manifest_selector))
+        persisted = snapshot()
+        by_id = {row["id"]: row for row in persisted["events"]}
+        assert set(by_id) == set(baseline) | archive_ids
+        assert {key: by_id[key] for key in baseline} == baseline
+        assert not any(row["eventId"] in archive_ids for row in persisted["queue"])
+        print(json.dumps({
+            "browser": driver.capabilities["browserVersion"], "scope": "disposable-loopback",
+            "multipartRestore": "PASS", "parts": len(part_paths), "added": archive_count,
+            "duplicates": existing, "preserved": len(baseline), "archiveQueue": 0,
+        }), flush=True)
+    finally:
+        archive_call("cleanup")
+
 
 def encrypted_sync_journey():
     seed = Path("tests/browser/cs107-state.js").read_text().strip().removesuffix(";")
@@ -159,7 +272,18 @@ try:
     print("FIREFOX", driver.capabilities.get("browserVersion"), flush=True)
     addon = driver.install_addon(str(Path(".output/firefox-mv3").resolve()), temporary=True)
     assert addon == ADDON, addon
+    driver.set_context("chrome")
+    try:
+        base = wait.until(lambda d: d.execute_script("""
+          const policy = WebExtensionPolicy.getByID(arguments[0]);
+          return policy?.active ? policy.getURL('') : null;
+        """, ADDON)).rstrip("/")
+    finally:
+        driver.set_context("content")
+    target = urlsplit(base)
+    assert target.scheme == "moz-extension" and target.netloc and not target.path
     driver.get(base + "/options.html#history")
+    assert driver.execute_script("return browser.runtime.id") == ADDON
     wait.until(lambda d: "No scrobbles yet." in d.find_element(By.TAG_NAME, "body").text)
     # The empty-history placeholder can render before onMount finishes. Do not
     # create a database from the test before the application initializes it.
@@ -167,6 +291,15 @@ try:
     wait.until(lambda d: any(row["key"] == "migrationVersion" and row["value"] == 1 for row in snapshot()["meta"]))
     assert script("return await browser.runtime.sendMessage({type:'sync-now'});") is None
     print("PASS FIREFOX temporary install, real options boot, background message and authoritative IDB", flush=True)
+    driver.get(base + "/options.html#sites")
+    onboarding = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, ".empty ol li:last-child")))
+    layout = driver.execute_script("""
+      const item = arguments[0];
+      const link = item.querySelector('a');
+      return [getComputedStyle(item).display, getComputedStyle(link).display, link.hash];
+    """, onboarding)
+    assert layout == ["list-item", "inline", "#history"], layout
+
     # Privileged disposable-profile setup, not native dialog automation. The actual grant
     # is checked via the public extension API before the app's real Add site UI is used.
     driver.set_context("chrome")
@@ -232,21 +365,36 @@ try:
     driver.save_screenshot(str(screen_dir / "popup.png"))
     driver.get(base + "/options.html#sites")
     wait.until(lambda d: next((element for element in d.find_elements(
-        By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")
+        By.CSS_SELECTOR, "#custom-site-address")
         if element.is_displayed() and element.is_enabled()), False)).send_keys(PATTERN)
     driver.find_element(By.XPATH, "//button[normalize-space()='Add site']").click()
     wait.until(lambda d: script("return (await browser.scripting.getRegisteredContentScripts()).some(row=>row.id==='http://127.0.0.1/*');"))
     history = driver.current_window_handle
+    history_realm = MainRealm(driver, route="/options.html#sites")
     driver.switch_to.new_window("tab")
     media = driver.current_window_handle
     driver.get(ORIGIN + "/deliver")
     driver.find_element(By.ID, "play").click()
-    driver.switch_to.window(history)
-    wait.until(lambda d: any(row["state"]["rawTitle"] == "Fixture Delivery Film" and row.get("startedOnly") is True for row in snapshot()["events"]))
-    started = next(row for row in snapshot()["events"] if row["state"]["rawTitle"] == "Fixture Delivery Film")
-    assert not any(job["eventId"] == started["id"] for job in snapshot()["queue"])
-    driver.switch_to.window(media)
-    wait.until(lambda d: d.execute_script("return document.querySelector('video').currentTime >= 14"))
+    try:
+        assert driver.execute_script("return document.visibilityState") == "visible"
+        def started_fixture(_):
+            state = snapshot(history_realm)
+            row = next((row for row in state["events"]
+                        if row["state"]["rawTitle"] == "Fixture Delivery Film"
+                        and row.get("startedOnly") is True), None)
+            if row is not None:
+                assert not any(job["eventId"] == row["id"] for job in state["queue"])
+            return row
+        started = wait.until(started_fixture)
+        wait.until(lambda d: d.execute_script("return document.querySelector('video').currentTime >= 14"))
+        durability = wait.until(lambda _: next(
+            (row for row in snapshot(history_realm)["events"]
+             if row["id"] == started["id"] and row.get("startedOnly") is False), False))
+        assert durability["status"] == "pending"
+        assert driver.current_window_handle == media
+        assert driver.execute_script("return document.visibilityState") == "visible"
+    finally:
+        history_realm.close()
     driver.switch_to.window(history)
     driver.get(base + "/options.html#history")
     wait.until(lambda d: "Fixture Delivery Film" in d.find_element(By.TAG_NAME, "body").text)
@@ -260,6 +408,15 @@ try:
     wait.until(lambda d: "Fixture Delivery Film" in d.find_element(By.TAG_NAME, "body").text)
     assert len([row for row in snapshot()["events"] if row["id"] == rows[0]["id"]]) == 1
     print("PASS FIREFOX actual local media capture, durable checkpoint, History render/reload", flush=True)
+    if journey == "foreground-capture":
+        with urlopen(ORIGIN + "/evidence", timeout=5) as response:
+            assert json.load(response) == [], "production capture must stay offline without a connected destination"
+        assert not snapshot()["queue"]
+        print(json.dumps({
+            "browser": driver.capabilities["browserVersion"], "scope": "disposable-loopback",
+            "foregroundCapture": "PASS", "rows": 1, "queued": 0, "fixtureRequests": 0,
+        }), flush=True)
+        raise SystemExit(0)
     driver.get(base + "/options.html#library")
     wait.until(lambda d: d.find_element(By.XPATH, "//button[contains(., 'Fixture Delivery Film')]")).click()
     driver.find_element(By.XPATH, "//label[normalize-space()='Favourite']/input").click()
@@ -272,10 +429,42 @@ try:
     assert driver.find_element(By.CSS_SELECTOR, "textarea").get_attribute("value") == "Local fixture note"
     assert driver.find_element(By.CSS_SELECTOR, "input[type='number']").get_attribute("value") == "8"
     driver.save_full_page_screenshot(str(screen_dir / "library-detail.png"))
-    driver.find_element(By.XPATH, "//button[normalize-space()='Delete personal details']").click()
-    wait.until(lambda d: d.switch_to.alert).accept()
-    wait.until(lambda d: d.find_element(By.XPATH, "//button[contains(., 'Fixture Delivery Film')]"))
-    print("PASS FIREFOX personal library persistence and local deletion", flush=True)
+    delete_details = (By.XPATH, "//button[normalize-space()='Delete personal details']")
+    private_note = (By.CSS_SELECTOR, "textarea")
+    for selected in ("dismiss", "accept"):
+        wait.until(EC.element_to_be_clickable(delete_details)).click()
+        alert = wait.until(EC.alert_is_present(), "Expected Firefox's native Library confirmation")
+        assert alert.text == "Delete the private details for this title?"
+        if selected == "dismiss":
+            alert.dismiss()
+            assert driver.find_element(*private_note).get_property("value") == "Local fixture note"
+            assert driver.find_element(By.CSS_SELECTOR, "input[type='number']").get_property("value") == "8"
+        else:
+            alert.accept()
+            wait.until(EC.invisibility_of_element_located(delete_details))
+    driver.refresh()
+    wait.until(EC.element_to_be_clickable((By.XPATH, "//button[contains(., 'Fixture Delivery Film')]"))).click()
+    assert driver.find_element(*private_note).get_property("value") == ""
+    assert driver.find_element(By.CSS_SELECTOR, "input[type='number']").get_property("value") == ""
+    assert [row["id"] for row in snapshot()["events"]] == [started["id"]]
+    assert not snapshot()["queue"]
+    print("PASS FIREFOX native Library confirmation: cancel preserved details; accept cleared only private details after reload", flush=True)
+    if journey == "library-delete":
+        with urlopen(ORIGIN + "/evidence", timeout=5) as response:
+            assert json.load(response) == []
+        print(json.dumps({
+            "browser": driver.capabilities["browserVersion"], "scope": "disposable-loopback",
+            "libraryDelete": "PASS", "nativeCancel": True, "nativeAccept": True,
+            "retainedHistory": 1, "queued": 0, "fixtureRequests": 0,
+        }), flush=True)
+        raise SystemExit(0)
+    if journey == "multipart-restore":
+        driver.get(base + "/options.html#preferences")
+        driver.set_script_timeout(120)
+        multipart_restore_journey()
+        with urlopen(ORIGIN + "/evidence", timeout=5) as response:
+            assert json.load(response) == []
+        raise SystemExit(0)
     print("E2 FIREFOX SUMMARY 2/2; native prompt and provider-consent delivery not certified", flush=True)
     # CS-102: real local capture diagnostics and receipt actions. Firefox has no
     # provider consent in this fixture, so retry must fail closed without I/O.
@@ -363,7 +552,9 @@ try:
     action("cs102-fixture-dismiss", "Dismiss")
     wait.until(lambda d: "Receipt dismissed; original uncertainty retained." in triage.text)
     action("cs102-fixture-blocked", "Retry Once")
-    wait.until(lambda d: d.switch_to.alert).accept()
+    retry_alert = wait.until(EC.alert_is_present(), "Expected Firefox's native retry confirmation")
+    assert retry_alert.text == "Check the destination first. Delivery may already have succeeded; retrying once may duplicate it. Continue?"
+    retry_alert.accept()
     wait.until(lambda d: "Action blocked or stale; no retry scheduled." in triage.text)
     outcomes = script("return await (" + seed_triage + ")('outcomes');")
     assert outcomes == {"cs102-fixture-confirm": "ok", "cs102-fixture-dismiss": "uncertain", "cs102-fixture-blocked": "uncertain"}, outcomes
@@ -373,13 +564,21 @@ try:
     graph_seed = Path("tests/browser/cs105-graph.js").read_text().strip().removesuffix(";")
     script("return await (" + graph_seed + ")(arguments[0]);", ORIGIN)
     for route, title, status in [("cs105Pin", "Zircon Mountain", "pending"), ("cs105Ambiguous", "Quasar Voyage", "needs-confirmation")]:
+        resolution_realm = MainRealm(driver, route="/options.html#accounts")
         driver.switch_to.window(media)
         driver.get(ORIGIN + "/" + route)
         driver.find_element(By.ID, "play").click()
         wait.until(lambda d: d.execute_script("return document.querySelector('video').currentTime >= 14"))
+        # The 5s processing cadence is independent of the video's currentTime.
+        # Wait on actual committed resolution while the muted source stays visible.
+        try:
+            event = wait.until(lambda _: next(
+                (row for row in snapshot(resolution_realm)["events"]
+                 if row["state"]["rawTitle"] == title and row["status"] == status
+                 and not row.get("startedOnly") and not row.get("resolutionPending")), False))
+        finally:
+            resolution_realm.close()
         driver.switch_to.window(history)
-        wait.until(lambda d: any(row["state"]["rawTitle"] == title and row["status"] == status and not row.get("startedOnly") and not row.get("resolutionPending") for row in snapshot()["events"]))
-        event = next(row for row in snapshot()["events"] if row["state"]["rawTitle"] == title)
         if route == "cs105Pin":
             assert event["resolved"]["ids"]["trakt"] == 7105
         else:
@@ -461,7 +660,9 @@ try:
     category_call("retry")
     triage.find_element(By.XPATH, ".//button[normalize-space()='Refresh receipts']").click()
     action("cs104-webhook", "Retry Once")
-    wait.until(lambda d: d.switch_to.alert).accept()
+    retry_alert = wait.until(EC.alert_is_present(), "Expected Firefox's native retry confirmation")
+    assert retry_alert.text == "Check the destination first. Delivery may already have succeeded; retrying once may duplicate it. Continue?"
+    retry_alert.accept()
     WebDriverWait(driver, 60).until(lambda d: category_call("outcomes").get("webhook") == "ok")
     assert category_count("webhook") == 2
     category_call("cleanup")
@@ -511,48 +712,7 @@ try:
     driver.switch_to.window(history)
     driver.get(base + "/options.html#preferences")
     driver.set_script_timeout(120)
-    archive_seed = Path("tests/browser/cs104-archive.js").read_text().strip().removesuffix(";")
-    def archive_call(mode):
-        return script("return await (" + archive_seed + ")(arguments[0]);", mode)
-    archive_call("seed")
-    try:
-        driver.find_element(By.XPATH, "//button[normalize-space()='Export restorable backup']").click()
-        def save_part(name):
-            driver.find_element(By.XPATH, "//button[normalize-space()='" + name + "']").click()
-            filename = "omniscrobbler-export-manifest.json" if name == "Download manifest" else name
-            path = Path(download_dir.name) / filename
-            WebDriverWait(driver, 180).until(lambda d: path.exists() and not list(Path(download_dir.name).glob("*.part")))
-            return path
-        WebDriverWait(driver, 180).until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Download manifest']"))
-        manifest_path = save_part("Download manifest")
-        manifest = json.loads(manifest_path.read_text())
-        assert manifest["format"] == "portable-backup-v2-chain"
-        assert len(manifest["parts"]) > 1
-        assert sum(part["bytes"] for part in manifest["parts"]) > 8 * 1024 * 1024
-        part_paths = []
-        for part in manifest["parts"]:
-            path = save_part(part["filename"])
-            content = path.read_bytes()
-            assert len(content) == part["bytes"] and hashlib.sha256(content).hexdigest() == part["sha256"]
-            part_paths.append(path)
-        archive_call("cleanup")
-        assert archive_call("count") == 0
-        manifest_input = driver.find_element(By.XPATH, "//label[contains(.,'Multipart manifest')]//input")
-        manifest_input.send_keys(str(manifest_path))
-        parts_input = driver.find_element(By.XPATH, "//label[contains(.,'Ordered backup parts')]//input")
-        parts_input.send_keys("\n".join(str(path) for path in reversed(part_paths)))
-        driver.find_element(By.XPATH, "//button[normalize-space()='Restore multipart backup']").click()
-        wait.until(lambda d: "Archive part order, name or length mismatch" in d.find_element(By.TAG_NAME, "body").text)
-        assert archive_call("count") == 0
-        driver.refresh()
-        wait.until(lambda d: d.find_element(By.XPATH, "//label[contains(.,'Multipart manifest')]//input")).send_keys(str(manifest_path))
-        driver.find_element(By.XPATH, "//label[contains(.,'Ordered backup parts')]//input").send_keys("\n".join(str(path) for path in part_paths))
-        driver.find_element(By.XPATH, "//button[normalize-space()='Restore multipart backup']").click()
-        WebDriverWait(driver, 180).until(lambda d: "Restored 1150 entries;" in d.find_element(By.TAG_NAME, "body").text)
-        assert archive_call("count") == 1150
-        print("PASS CS-104 FIREFOX multipart download, reversed rejection and atomic restore", flush=True)
-    finally:
-        archive_call("cleanup")
+    multipart_restore_journey()
     total = script("return await " + Path("tests/browser/cs101-seed.js").read_text())
     assert total > 25000
     export_button = wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Export as JSON']"))

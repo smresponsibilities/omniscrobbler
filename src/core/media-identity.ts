@@ -1,4 +1,5 @@
-import type { MediaState, TrackerSession } from '../types';
+import { isManualHistoryRecord } from './manual-history-record';
+import type { MediaState, ScrobbleEvent, TrackerSession } from '../types';
 
 type SourceMedia = Pick<MediaState | TrackerSession, 'connectorId' | 'url' | 'kind'>;
 
@@ -119,4 +120,19 @@ export function canonicalMangaChapterKey(state: MediaState): string | undefined 
   )
     return undefined;
   return broad + ':volume:' + state.volume;
+}
+
+/** A reader-only record, or one still waiting for a release decision, must never reach delivery. */
+export function isLocalMangaOccurrence(event: ScrobbleEvent): boolean {
+  return (
+    event.localReread === true ||
+    event.alternateRelease === true ||
+    event.releaseReview === 'unreviewed' ||
+    event.releaseReview === 'kept-local'
+  );
+}
+
+/** A manually entered or restricted reader occurrence has no provider delivery intent. */
+export function isLocalOnlyOccurrence(event: ScrobbleEvent): boolean {
+  return isManualHistoryRecord(event) || isLocalMangaOccurrence(event);
 }

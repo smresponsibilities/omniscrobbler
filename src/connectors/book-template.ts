@@ -97,7 +97,9 @@ export function readBookState(
     ...(metadata.author ? { creator: metadata.author } : {}),
     ...(metadata.year ? { year: metadata.year } : {}),
     ...(reading?.chapter !== undefined ? { chapter: reading.chapter } : {}),
-    progress,
+    ...(reading?.page !== undefined ? { page: reading.page } : {}),
+    ...(reading?.pages !== undefined ? { pages: reading.pages } : {}),
+    progress: reading?.progress ?? progress,
     paused: false,
     capturedAt: now,
   };

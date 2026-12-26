@@ -15,7 +15,7 @@ const rule: CustomVideoRule = {
   titleSelector: 'h1',
   playerSelector: 'video',
 };
-function documentFixture(count = 1, duration = 100, seeking = false): Document {
+function documentFixture(count = 1, duration = 100, seeking = false, rendered?: boolean): Document {
   const player = {
     tagName: 'VIDEO',
     duration,
@@ -25,6 +25,7 @@ function documentFixture(count = 1, duration = 100, seeking = false): Document {
     ended: false,
     readyState: 4,
     getBoundingClientRect: () => ({ width: 500, height: 250 }),
+    checkVisibility: rendered === undefined ? undefined : () => rendered,
   };
   return {
     querySelectorAll: (selector: string) =>
@@ -52,13 +53,21 @@ describe('custom video connector', () => {
     expect(readCustomVideo(documentFixture(1, Infinity), url, rule, 1000)).toBeNull();
     expect(readCustomVideo(documentFixture(1, 100, true), url, rule, 1000)?.paused).toBe(true);
   });
+  it('does not track an explicit selector while the selected player is not rendered', () => {
+    const url = rule.origin + '/watch/1';
+    expect(readCustomVideo(documentFixture(1, 100, false, false), url, rule, 1000)).toBeNull();
+    expect(readCustomVideo(documentFixture(1, 100, false, true), url, rule, 1000)?.paused).toBe(
+      false,
+    );
+  });
 });
 
 describe('custom reader boundaries', () => {
   const readerRule: CustomVideoRule = { ...rule, kind: 'novel', chapterSelector: '.chapter' };
-  function readerFixture(hidden = false, count = 1): Document {
+  function readerFixture(hidden = false, count = 1, rendered = true): Document {
     const reader = {
       textContent: 'Chapter body '.repeat(20),
+      checkVisibility: () => rendered,
       getBoundingClientRect: () => ({ top: -100, bottom: 900, height: 1000, width: 400 }),
       closest: () => null,
     };
@@ -101,6 +110,10 @@ describe('custom reader boundaries', () => {
       false,
     );
     expect(readCustomReader(readerFixture(true), url, readerRule, 1000)?.paused).toBe(true);
+    expect(readCustomReader(readerFixture(false, 1, false), url, readerRule, 1000)).toMatchObject({
+      paused: true,
+      progress: 0,
+    });
     expect(readCustomReader(readerFixture(false, 2), url, readerRule, 1000)).toBeNull();
   });
 });

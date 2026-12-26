@@ -17,7 +17,7 @@ export interface MediaState {
   url: string;
   rawTitle: string; // exactly what the page said, never cleaned here
   season?: number;
-  episode?: number;
+  episode?: number; // source numbering may be fractional; provider mappings must be explicit
   chapter?: number; // reading: may be fractional, e.g. 12.5
   volume?: number;
   /** MangaDex series UUID from the reader's own title link. */
@@ -30,6 +30,10 @@ export interface MediaState {
   duration?: number;
   /** A recognized live player; no finite duration or completion fraction exists. */
   live?: boolean;
+  /** Explicit paged-reader position; never inferred from scroll depth. */
+  page?: number;
+  /** Total pages in the current chapter when the reader shows a counter. */
+  pages?: number;
   /** 0..1. video: position/duration. reading: scroll depth or page/pages. */
   progress: number;
   paused: boolean;
@@ -67,10 +71,14 @@ export interface ScrobbleEvent {
   corrected?: boolean;
   /** True only for a captured occurrence awaiting the resolver, not historical local-only rows. */
   resolutionPending?: boolean;
+  /** Civil date typed into the local-only manual History form, not an observed timestamp. */
+  manualDate?: string;
   /** Explicit local reread, never automatically resolved or delivered. */
   localReread?: boolean;
   /** Completed alternate release of a known canonical chapter, kept locally. */
   alternateRelease?: boolean;
+  /** Missing-volume MangaDex match: ask about this occurrence before any title lookup. */
+  releaseReview?: 'unreviewed' | 'kept-local' | 'review-match';
   /** Local playback/reading start, not a completed item or delivery request. */
   startedOnly?: boolean;
   /** User-entered title for explicit pre-delivery review; never treated as a provider ID. */
@@ -151,9 +159,13 @@ export interface TrackerSession {
   watchedSeconds?: number;
   /** A trusted popup requested a fresh local reading occurrence. */
   rereadRequestedAt?: number;
+  /** Browser identity or attested top-frame nonce; never a new permission. */
+  nativeVideoDocument?: string;
   localReread?: boolean;
   /** Observed active reading time, excluding hidden/paused or missing heartbeats. */
   readingDwellMs?: number;
+  /** Distinct paged-reader pages seen in this reading session, bounded. */
+  observedPages?: number[];
   observedIntervals?: Array<[number, number]>;
 }
 

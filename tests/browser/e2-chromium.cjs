@@ -6,6 +6,11 @@ const path = require('node:path');
 const os = require('node:os');
 const { createHash } = require('node:crypto');
 const { startFixture, titles, ids } = require('./e2-fixture.cjs');
+const {
+  finishWithoutMasking,
+  removeFixtureProfile,
+  uiExecutionLane,
+} = require('./ui-run-lifecycle.cjs');
 const pattern = 'http://127.0.0.1/*';
 const extension = path.resolve('.output/chrome-mv3');
 const profile = process.env.E2_PROFILE;
@@ -20,37 +25,52 @@ async function until(label, fn, ms = timeout) {
   }
   throw new Error('Timed out: ' + label);
 }
-async function start(dir, publicDemo = null) {
+async function start(dir, publicDemo = null, nativeConsent = null, extensionDir = extension) {
   const { allowPublicRequest } = require('./capture-history-public.cjs');
   const ctx = await chromium.launchPersistentContext(dir, {
-    channel: 'chromium',
-    executablePath: process.env.E2_CHROMIUM_EXECUTABLE,
-    headless: true,
-    ignoreDefaultArgs: ['--mute-audio'],
+    channel: nativeConsent ? 'chrome' : 'chromium',
+    executablePath:
+      nativeConsent?.browser ??
+      process.env.E2_CHROMIUM_EXECUTABLE ??
+      process.env.E2_CHROMIUM_BINARY,
+    headless: !nativeConsent,
+    ...(nativeConsent ? { chromiumSandbox: true } : {}),
+    ignoreDefaultArgs: ['--mute-audio', ...(nativeConsent ? ['--disable-extensions'] : [])],
     args: [
-      '--disable-extensions-except=' + extension,
-      '--load-extension=' + extension,
+      ...(nativeConsent
+        ? ['--lang=en-US', '--force-renderer-accessibility']
+        : ['--disable-extensions-except=' + extensionDir, '--load-extension=' + extensionDir]),
       '--no-proxy-server',
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1' +
         (publicDemo ? publicDemo.hosts.map((host) => ', EXCLUDE ' + host).join('') : ''),
     ],
   });
-  await ctx.route(/^https?:\/\//, (route) =>
-    (
-      publicDemo
-        ? allowPublicRequest(publicDemo, route.request())
-        : new URL(route.request().url()).hostname === '127.0.0.1'
-    )
-      ? route.continue()
-      : route.abort(),
-  );
-  const worker = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker', { timeout }));
-  return {
-    ctx,
-    worker,
-    id: new URL(worker.url()).host,
-    url: 'chrome-extension://' + new URL(worker.url()).host,
-  };
+  try {
+    await ctx.route(/^https?:\/\//, (route) =>
+      (
+        publicDemo
+          ? allowPublicRequest(publicDemo, route.request())
+          : new URL(route.request().url()).hostname === '127.0.0.1'
+      )
+        ? route.continue()
+        : route.abort(),
+    );
+    const installed = nativeConsent ? await nativeConsent.install(ctx, extensionDir) : null;
+    const expected = (worker) => !installed || new URL(worker.url()).host === installed.id;
+    const worker =
+      ctx.serviceWorkers().find(expected) ||
+      (await ctx.waitForEvent('serviceworker', { timeout, predicate: expected }));
+    return {
+      ctx,
+      worker,
+      id: new URL(worker.url()).host,
+      url: 'chrome-extension://' + new URL(worker.url()).host,
+      installed,
+    };
+  } catch (error) {
+    await ctx.close().catch(() => {});
+    throw error;
+  }
 }
 // Browser profile grant provisioning is a setup seam, not permission-dialog coverage.
 // Only a disposable profile is modified, while Chrome is closed.
@@ -156,7 +176,7 @@ async function diagnose(app, fixture) {
           granted: await chrome.permissions.contains({ origins: [p] }),
           registered: await chrome.scripting.getRegisteredContentScripts(),
           settings: (await chrome.storage.local.get('settings')).settings,
-          lastRead: (await chrome.storage.local.get('lastRead:' + p))['lastRead:' + p],
+          lastActivity: (await chrome.storage.local.get('lastActivity:' + p))['lastActivity:' + p],
         }),
         pattern,
       );
@@ -168,9 +188,9 @@ async function diagnose(app, fixture) {
   console.log('E2 LOOPBACK REQUEST EVIDENCE', JSON.stringify(fixture.requests));
 }
 
-async function verifyServedBuild(page) {
-  if (!process.env.E2_BUILD_STAMP) return;
-  const stamp = JSON.parse(await fs.readFile(process.env.E2_BUILD_STAMP, 'utf8'));
+async function verifyServedBuild(page, stampPath = process.env.E2_BUILD_STAMP) {
+  if (!stampPath) return;
+  const stamp = JSON.parse(await fs.readFile(stampPath, 'utf8'));
   const proof = await page.evaluate(
     async (paths) => {
       const files = [];
@@ -205,6 +225,7 @@ async function verifyServedBuild(page) {
     );
   }
   console.log('PASS installed extension asset bytes', JSON.stringify(evidence));
+  return evidence;
 }
 
 // A separate disposable profile and synthetic reader DOM at the real origin, with
@@ -231,7 +252,7 @@ async function readerSpaJourney() {
       await settings.evaluate((p) => chrome.permissions.contains({ origins: [p] }), grant),
       true,
     );
-    const customSite = settings.getByRole('textbox', { name: 'Custom site URL or pattern' });
+    const customSite = settings.getByRole('textbox', { name: 'Website address' });
     await customSite.waitFor({ timeout });
     await settings.getByText('Loading site access…', { exact: true }).waitFor({
       state: 'hidden',
@@ -471,6 +492,17 @@ async function encryptedSyncJourney(fixture) {
   }
 }
 
+// Playwright can click an element in a background page without activating it.
+async function playForeground(page) {
+  await page.bringToFront();
+  await until(
+    'fixture media has foreground visibility',
+    () => page.evaluate(() => document.visibilityState === 'visible' && document.hasFocus()),
+    5000,
+  );
+  await page.getByRole('button', { name: 'Play fixture' }).click();
+}
+
 async function main() {
   const dir = profile || (await fs.mkdtemp(path.join(os.tmpdir(), 'e2-chromium-')));
   const fixture = await startFixture(18765, process.env.E2_MEDIA);
@@ -614,7 +646,7 @@ async function main() {
       }),
     );
     // Actual application enableSite path; no native permission modal is claimed because host is pre-granted.
-    await settings.getByRole('textbox', { name: 'Custom site URL or pattern' }).fill(pattern);
+    await settings.getByRole('textbox', { name: 'Website address' }).fill(pattern);
     await settings.getByRole('button', { name: 'Add site', exact: true }).click();
     await until('application dynamic registration', () =>
       settings.evaluate(
@@ -643,7 +675,7 @@ async function main() {
     });
     const started = entry(await snapshot(history), titles.cancel);
     assert(started?.id);
-    await toast(media).getByText('Scrobbling', { exact: true }).waitFor({ timeout: 40000 });
+    await toast(media).getByText('Queued to send', { exact: true }).waitFor({ timeout: 40000 });
     const queued = await snapshot(history);
     const cancelled = entry(queued, titles.cancel);
     assert.equal(cancelled?.id, started.id);
@@ -687,8 +719,8 @@ async function main() {
     );
     // Same tab, new identity, natural real playback, actual resolver and queued ID.
     await media.goto(fixture.origin + '/deliver');
-    await media.getByRole('button', { name: 'Play fixture' }).click();
-    await toast(media).getByText('Scrobbling', { exact: true }).waitFor({ timeout: 40000 });
+    await playForeground(media);
+    await toast(media).getByText('Queued to send', { exact: true }).waitFor({ timeout: 40000 });
     const delivery = entry(await snapshot(history), titles.deliver);
     assert(delivery?.status === 'queued' && delivery.resolved?.ids?.trakt === ids[titles.deliver]);
     assert(
@@ -821,7 +853,7 @@ async function main() {
       .first()
       .waitFor({ timeout });
     await media.goto(fixture.origin + '/deliver');
-    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await playForeground(media);
     await until(
       'reentry playback observed',
       () => media.locator('video').evaluate((v) => v.currentTime >= 14),
@@ -1061,8 +1093,8 @@ async function main() {
     // E2-04: the destination receives a POST, but never returns its acknowledgement
     // before the actual MV3 worker is terminated. No injected ledger rows.
     await media.goto(fixture.origin + '/uncertain');
-    await media.getByRole('button', { name: 'Play fixture' }).click();
-    await toast(media).getByText('Scrobbling', { exact: true }).waitFor({ timeout: 40000 });
+    await playForeground(media);
+    await toast(media).getByText('Queued to send', { exact: true }).waitFor({ timeout: 40000 });
     const uncertain = entry(await snapshot(history), titles.uncertain);
     assert(uncertain?.status === 'queued');
     const releaseMutation = fixture.hold('mutation:' + ids[titles.uncertain]);
@@ -1223,7 +1255,7 @@ async function main() {
     const releaseSearch = fixture.hold('search:' + titles.spaOld);
     let oldOccurrence;
     try {
-      await media.getByRole('button', { name: 'Play fixture' }).click();
+      await playForeground(media);
       await until(
         'old route resolver request held',
         () => fixture.requests.some((req) => req.type === 'search' && req.query === titles.spaOld),
@@ -1231,6 +1263,8 @@ async function main() {
       );
       oldOccurrence = entry(await snapshot(history), titles.spaOld);
       assert(oldOccurrence?.status === 'pending' && oldOccurrence.resolutionPending);
+      const oldSource = await media.locator('video').evaluate((video) => video.currentSrc);
+      assert.equal(oldSource, fixture.origin + '/fixture.webm');
       await media.evaluate(
         ({ title }) => {
           globalThis.__e2SpaDocument = 'same-document';
@@ -1264,8 +1298,54 @@ async function main() {
         },
         { title: titles.spaNew },
       );
-      await media.getByRole('button', { name: 'Play fixture' }).click();
-      await toast(media).getByText(titles.spaNew, { exact: true }).waitFor({ timeout: 8000 });
+      const expectHeldHandoff = async (label, source) => {
+        await until(
+          label + ': fixture actually playing',
+          () =>
+            media
+              .locator('video')
+              .evaluate(
+                (video, expected) =>
+                  video.currentSrc === expected && video.currentTime > 0.5 && !video.paused,
+                source,
+              ),
+          10000,
+        );
+        await media
+          .locator('#omniscrobbler-toast-root[data-visible="true"]')
+          .waitFor({ state: 'hidden', timeout: 5000 });
+        const held = await snapshot(history);
+        assert(!entry(held, titles.spaNew), label + ' cannot allocate a new occurrence');
+        assert.equal(entry(held, titles.spaOld)?.id, oldOccurrence.id);
+        assert.equal(entry(held, titles.spaOld)?.resolutionPending, true);
+        assert(
+          !fixture.requests.some((req) => req.type === 'search' && req.query === titles.spaNew),
+          label + ' cannot reach the next resolver',
+        );
+      };
+      await playForeground(media);
+      await expectHeldHandoff('new metadata with the old media source', oldSource);
+
+      const nextSource = fixture.origin + '/fixture.webm?occurrence=next';
+      await media.evaluate(
+        ({ title, source }) => {
+          document.title = title;
+          document.querySelector('meta[property="og:title"]').content = title;
+          document.querySelector('h1').textContent = title;
+          // Real same-document media reload. Both resources are synthetic loopback fixtures.
+          document.querySelector('video').src = source;
+        },
+        { title: titles.spaOld, source: nextSource },
+      );
+      await playForeground(media);
+      await expectHeldHandoff('new media source with the old metadata', nextSource);
+      await media.evaluate((title) => {
+        document.title = title;
+        document.querySelector('meta[property="og:title"]').content = title;
+        document.querySelector('h1').textContent = title;
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }, titles.spaNew);
+      await toast(media).getByText(titles.spaNew, { exact: true }).waitFor({ timeout: 10000 });
       assert.equal(await media.evaluate(() => globalThis.__e2SpaDocument), 'same-document');
       releaseSearch();
       await until(
@@ -1274,7 +1354,7 @@ async function main() {
         10000,
       );
       // The previous response really completed; the next real occurrence must own Cancel.
-      await toast(media).getByText('Scrobbling', { exact: true }).waitFor({ timeout: 40000 });
+      await toast(media).getByText('Queued to send', { exact: true }).waitFor({ timeout: 40000 });
       await toast(media).getByText(titles.spaNew, { exact: true }).waitFor({ timeout });
       const newOccurrence = entry(await snapshot(history), titles.spaNew);
       assert(newOccurrence?.status === 'queued' && newOccurrence.id !== oldOccurrence.id);
@@ -1308,7 +1388,7 @@ async function main() {
         0,
       );
       console.log(
-        'PASS E2-05 same-document late response suppressed; Cancel binds only new occurrence',
+        'PASS E2-05 stale title/source rejected separately; late response suppressed and Cancel bound to new occurrence',
         oldOccurrence.id,
         newOccurrence.id,
       );
@@ -1397,7 +1477,7 @@ async function main() {
       .replace(/;$/, '');
     await history.evaluate('(' + graphSeed + ')(' + JSON.stringify(fixture.origin) + ')');
     await media.goto(fixture.origin + '/cs105Pin');
-    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await playForeground(media);
     await until(
       'CS-105 offline pin',
       async () => entry(await snapshot(history), titles.cs105Pin)?.resolved?.ids?.trakt === 7105,
@@ -1412,7 +1492,7 @@ async function main() {
       true,
     );
     await media.goto(fixture.origin + '/cs105Ambiguous');
-    await media.getByRole('button', { name: 'Play fixture' }).click();
+    await playForeground(media);
     await until(
       'CS-105 ambiguous confirmation',
       async () =>
@@ -1612,8 +1692,13 @@ async function main() {
       .replace(/;$/, '');
     const archiveCall = (mode) =>
       exportPage.evaluate('(' + archiveSeed + ')(' + JSON.stringify(mode) + ')');
+    const archiveCount = 1150;
+    const beforeArchive = await snapshot(exportPage);
+    const baseline = new Map(beforeArchive.events.map((row) => [row.id, row]));
+    assert(baseline.size > 0, 'Restore verification must preserve pre-existing History');
+    assert.equal(await archiveCall('count'), 0);
     await archiveCall('seed');
-    assert.equal(await archiveCall('count'), 1150);
+    assert.equal(await archiveCall('count'), archiveCount);
     const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cs104-archive-'));
     try {
       const save = async (button, filename) => {
@@ -1628,15 +1713,17 @@ async function main() {
         return file;
       };
       await exportPage.getByRole('button', { name: 'Export restorable backup' }).click();
-      const manifestPath = await save(
-        exportPage.getByRole('button', { name: 'Download manifest' }),
-        'omniscrobbler-export-manifest.json',
-      );
+      const manifestButton = exportPage.getByRole('button', { name: 'Download manifest' });
+      await manifestButton.waitFor();
+      const manifestName = await manifestButton.getAttribute('title');
+      assert.match(manifestName, /^omniscrobbler-backup-.*-manifest\.json$/);
+      const manifestPath = await save(manifestButton, manifestName);
       const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
       assert.equal(manifest.format, 'portable-backup-v2-chain');
       assert(manifest.parts.length > 1);
       assert(manifest.parts.reduce((sum, part) => sum + part.bytes, 0) > 8 * 1024 * 1024);
       const partPaths = [];
+      const exportedIds = [];
       for (const part of manifest.parts) {
         const file = await save(
           exportPage.getByRole('button', { name: part.filename, exact: true }),
@@ -1645,23 +1732,71 @@ async function main() {
         const bytes = await fs.readFile(file);
         assert.equal(bytes.length, part.bytes);
         assert.equal(createHash('sha256').update(bytes).digest('hex'), part.sha256);
+        const rows = JSON.parse(bytes.toString('utf8')).store.history;
+        assert.equal(rows.length, part.occurrenceCount);
+        exportedIds.push(...rows.map((row) => row.id));
         partPaths.push(file);
       }
+      assert.equal(exportedIds.length, manifest.occurrenceCount);
+      assert.equal(new Set(exportedIds).size, manifest.occurrenceCount);
+      const archiveIds = new Set(exportedIds.filter((id) => id.startsWith('cs104-archive:')));
+      const existingIds = exportedIds.filter((id) => !archiveIds.has(id));
+      assert.equal(archiveIds.size, archiveCount);
+      assert(existingIds.length > 0 && existingIds.every((id) => baseline.has(id)));
+      const existing = existingIds.length;
+      const backup = exportPage.locator('section').filter({
+        has: exportPage.getByRole('heading', { name: 'Backup', exact: true }),
+      });
+      const expectArchiveMessage = async (prefix, expected) => {
+        const matching = backup.getByRole('status').filter({ hasText: new RegExp('^' + prefix) });
+        const failure = backup.getByRole('alert');
+        await matching.or(failure).first().waitFor({ timeout: 180000 });
+        assert.equal(await failure.count(), 0, await failure.allTextContents());
+        assert.equal((await matching.innerText()).replace(/\s+/g, ' ').trim(), expected);
+      };
       await archiveCall('cleanup');
       assert.equal(await archiveCall('count'), 0);
       await exportPage.getByLabel('Multipart manifest').setInputFiles(manifestPath);
-      const reversed = partPaths.slice().reverse();
-      await exportPage.getByLabel('Ordered backup parts').setInputFiles(reversed);
-      await exportPage.getByRole('button', { name: 'Restore multipart backup' }).click();
-      await exportPage.getByText('Archive part order, name or length mismatch').waitFor();
+      const parts = exportPage.getByLabel('All numbered backup parts');
+      const verify = exportPage.getByRole('button', { name: 'Verify backup and preview' });
+      await parts.setInputFiles(partPaths[0]);
+      await verify.click();
+      await exportPage.getByText('Missing or extra archive parts').waitFor();
       assert.equal(await archiveCall('count'), 0);
-      await exportPage.getByLabel('Ordered backup parts').setInputFiles(partPaths);
-      await exportPage.getByRole('button', { name: 'Restore multipart backup' }).click();
-      await exportPage.getByText(/Restored 1150 entries;/).waitFor({ timeout: 180000 });
-      assert.equal(await archiveCall('count'), 1150);
+      await parts.setInputFiles(partPaths.slice().reverse());
+      await verify.click();
+      await expectArchiveMessage(
+        'Verified ',
+        `Verified ${partPaths.length} backup parts. ${archiveCount} new entries; ${existing} already present. Nothing has been restored.`,
+      );
+      assert.equal(await archiveCall('count'), 0);
+      assert.deepEqual(
+        new Map((await snapshot(exportPage)).events.map((row) => [row.id, row])),
+        baseline,
+      );
+      await exportPage.getByRole('button', { name: 'Restore verified backup' }).click();
+      await expectArchiveMessage(
+        'Restored ',
+        `Restored ${archiveCount} entries; ${existing} already present. No delivery was queued.`,
+      );
+      assert.equal(await archiveCall('count'), archiveCount);
+      await exportPage.reload();
+      await verify.waitFor();
       const restored = await snapshot(exportPage);
-      assert(!restored.queue.some((row) => row.eventId.startsWith('cs104-archive:')));
-      console.log('PASS CS-104 CHROMIUM multipart download, reversed rejection and atomic restore');
+      assert.deepEqual(
+        new Set(restored.events.map((row) => row.id)),
+        new Set([...baseline.keys(), ...archiveIds]),
+      );
+      assert.deepEqual(
+        new Map(restored.events.filter((row) => baseline.has(row.id)).map((row) => [row.id, row])),
+        baseline,
+      );
+      assert(!restored.queue.some((row) => archiveIds.has(row.eventId)));
+      console.log('PASS CS-104 CHROMIUM preview and restore preserved existing History', {
+        added: archiveCount,
+        duplicates: existing,
+        preserved: baseline.size,
+      });
     } finally {
       await archiveCall('cleanup');
       await fs.rm(archiveDir, { recursive: true, force: true });
@@ -1759,16 +1894,77 @@ async function nativeImportJourney() {
   }
 }
 
-async function uiJourney() {
+// A profile pregrant is intentionally not a native consent-dialog result.
+async function withPopupSiteGrant(callback) {
+  const native = process.platform === 'win32';
+  const profileRoot = native ? process.env.RUNNER_TEMP : os.tmpdir();
+  assert(profileRoot, 'Require the disposable runner profile root');
+  const dir = await fs.mkdtemp(path.join(profileRoot, 'omni-popup-site-'));
+  let app;
+  return finishWithoutMasking(async () => {
+    if (native) {
+      assert(
+        process.env.E2_BUILD_STAMP,
+        'Require exact installed build evidence before native consent',
+      );
+      const { prepareNativeConsent } = require('./windows-native-consent.cjs');
+      const nativeConsent = await prepareNativeConsent(dir);
+      app = await start(dir, null, nativeConsent);
+      return await callback(app, { kind: 'native', choose: nativeConsent.choose });
+    }
+    app = await start(dir);
+    const id = app.id;
+    await app.ctx.close();
+    app = undefined;
+    await provision(dir, id);
+    app = await start(dir);
+    return await callback(app, { kind: 'pregrant' });
+  }, [
+    ['context', () => app?.ctx.close()],
+    ['profile', () => removeFixtureProfile(dir)],
+  ]);
+}
+
+async function nativePopupJourney() {
+  const evidence = process.env.E2_EVIDENCE_DIR;
+  assert(evidence && process.env.E2_BUILD_STAMP, 'Native prompt requires exact isolated evidence');
+  await fs.mkdir(evidence, { recursive: true });
+  await withPopupSiteGrant((app, consent) => {
+    assert.equal(consent.kind, 'native');
+    return require('./ui-acceptance.cjs').runPopupSessionActions(
+      app,
+      consent,
+      evidence,
+      verifyServedBuild,
+    );
+  });
+}
+
+async function uiJourney(focused) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'omni-ui-'));
   let app;
-  try {
+  return finishWithoutMasking(async () => {
     app = await start(dir);
-    await require('./ui-acceptance.cjs').runUi(app, verifyServedBuild);
-  } finally {
-    if (app) await app.ctx.close().catch(() => {});
-    await fs.rm(dir, { recursive: true, force: true });
-  }
+    if (focused) {
+      const page = await app.ctx.newPage();
+      await page.goto(app.url + '/popup.html');
+      await verifyServedBuild(page);
+      const review = require('./manga-release-review.cjs');
+      await (focused === 'manga-release-review'
+        ? review.reviewMangaReleases(page, app.url)
+        : review.reviewEpisodeConflict(page, app.url));
+    } else {
+      const lane = uiExecutionLane('ui', process.platform);
+      await require('./ui-acceptance.cjs').runUi(
+        app,
+        verifyServedBuild,
+        lane.fixtureConsent ? withPopupSiteGrant : undefined,
+      );
+    }
+  }, [
+    ['context', () => app?.ctx.close()],
+    ['profile', () => removeFixtureProfile(dir)],
+  ]);
 }
 
 async function captureHistoryJourney(publicDemo) {
@@ -1799,9 +1995,22 @@ async function run() {
   const journey = process.env.E2_JOURNEY ?? 'all';
   if (journey === 'all') return main();
   if (profile) throw new Error('Focused journeys require a fresh disposable profile.');
-  if (journey === 'manga-spa') await readerSpaJourney();
+  if (journey === 'windows-native-popup') {
+    assert(uiExecutionLane(journey, process.platform).nativeConsent);
+    await nativePopupJourney();
+  } else if (journey === 'manga-spa') await readerSpaJourney();
   else if (journey === 'native-import') await nativeImportJourney();
+  else if (journey === 'manga-release-review' || journey === 'episode-conflict')
+    await uiJourney(journey);
   else if (journey === 'ui') await uiJourney();
+  else if (journey === 'chromium-package-replacement')
+    await require('./chromium-package-replacement.cjs').runChromiumPackageReplacement({
+      start,
+      provision,
+      verifyServedBuild,
+      snapshot,
+      until,
+    });
   else if (journey === 'capture-history') return captureHistoryJourney(null);
   else if (journey === 'public-video' || journey === 'public-mdn-video') {
     const { publicDemos } = require('./capture-history-public.cjs');

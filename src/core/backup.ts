@@ -1,3 +1,4 @@
+import { isManualHistoryRecord, portableManualHistoryRecord } from './manual-history-record';
 import { applicationLedger, historySnapshot, usesLedger } from './ledger/runtime';
 import { capHistory } from './history';
 import { validatedDestinationUnits } from './unit-rules';
@@ -175,6 +176,7 @@ function portableResolution(value: unknown): ResolvedMedia | undefined {
 }
 
 export function portableEvent(value: unknown): ScrobbleEvent | undefined {
+  if (isManualHistoryRecord(value)) return portableManualHistoryRecord(value);
   if (!isRecord(value) || !textField(value.id, 256) || !timestamp(value.createdAt)) {
     return undefined;
   }
@@ -215,6 +217,13 @@ export function portableEvent(value: unknown): ScrobbleEvent | undefined {
   if (value.startedOnly === true) event.startedOnly = true;
   if (value.localReread === true) event.localReread = true;
   if (value.alternateRelease === true) event.alternateRelease = true;
+  // Imported history is inert. Never recreate a pending review or lookup from a backup.
+  if (
+    value.releaseReview === 'unreviewed' ||
+    value.releaseReview === 'kept-local' ||
+    value.releaseReview === 'review-match'
+  )
+    event.releaseReview = 'kept-local';
   if (isRecord(value.capturedUnit)) {
     const unit: NonNullable<ScrobbleEvent['capturedUnit']> = {};
     for (const field of ['season', 'episode', 'chapter'] as const) {
@@ -250,7 +259,7 @@ function mergePortable(store: Record<string, unknown>) {
         continue;
       }
       const prior = records.get(event.id);
-      if (prior) {
+      if (prior && !isManualHistoryRecord(event)) {
         for (const [backend, result] of Object.entries(prior.delivered)) {
           if (
             result === 'ok' ||
@@ -343,8 +352,7 @@ export interface ImportResult {
   outsideLimit: number;
 }
 
-/** Import history only. Legacy settings, credentials, aliases and live queue state are ignored. */
-export async function importStore(backup: BackupFile): Promise<ImportResult> {
+function prepareBackup(backup: unknown) {
   if (!isRecord(backup) || (backup.version !== 1 && backup.version !== BACKUP_VERSION)) {
     throw new Error('Unsupported backup version');
   }
@@ -358,7 +366,41 @@ export async function importStore(backup: BackupFile): Promise<ImportResult> {
   if (jsonBytes(backup) > MAX_IMPORT_BYTES) {
     throw new Error('Backup exceeds the 64 MiB import limit.');
   }
-  const { records, skipped } = mergePortable(portable);
+  return mergePortable(portable);
+}
+
+export interface BackupFileReview {
+  readonly newEntries: number;
+  readonly existing: number;
+  readonly skipped: number;
+  commit(): Promise<number>;
+}
+
+/** File selection reads and validates; only a single explicit confirmation can write. */
+export async function reviewBackupFile(backup: unknown): Promise<BackupFileReview> {
+  const { records, skipped } = prepareBackup(backup);
+  const ledger = await applicationLedger();
+  const present = await ledger.reviewImportPresence(records.map((row) => row.id));
+  let used = false;
+  return {
+    newEntries: records.length - present.size,
+    existing: present.size,
+    skipped,
+    async commit() {
+      if (used) throw new Error('File preview is no longer available.');
+      used = true;
+      try {
+        return await ledger.importHistory(records, present);
+      } catch (cause) {
+        throw restoreFailure(cause);
+      }
+    },
+  };
+}
+
+/** Import history only. Legacy settings, credentials, aliases and live queue state are ignored. */
+export async function importStore(backup: BackupFile): Promise<ImportResult> {
+  const { records, skipped } = prepareBackup(backup);
   const result: ImportResult = { added: 0, skipped, outsideLimit: 0 };
   if (records.length === 0) return result;
   try {
@@ -386,18 +428,22 @@ export async function importStore(backup: BackupFile): Promise<ImportResult> {
       return retained;
     });
   } catch (cause) {
-    const name = isRecord(cause) && typeof cause.name === 'string' ? cause.name : '';
-    const message =
-      typeof cause === 'string'
-        ? cause
-        : isRecord(cause) && typeof cause.message === 'string'
-          ? cause.message
-          : '';
-    const quotaError = /quota/i.test(name) || /quota/i.test(message);
-    if (quotaError) {
-      throw new Error('Not enough storage to import this backup. Keep the original file.');
-    }
-    throw cause;
+    throw restoreFailure(cause);
   }
   return result;
+}
+
+function restoreFailure(cause: unknown): unknown {
+  const name = isRecord(cause) && typeof cause.name === 'string' ? cause.name : '';
+  const message =
+    typeof cause === 'string'
+      ? cause
+      : isRecord(cause) && typeof cause.message === 'string'
+        ? cause.message
+        : '';
+  const quotaError = /quota/i.test(name) || /quota/i.test(message);
+  if (quotaError) {
+    return new Error('Not enough storage to import this backup. Keep the original file.');
+  }
+  return cause;
 }

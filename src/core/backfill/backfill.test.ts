@@ -446,6 +446,21 @@ describe('CS-100 durable bounded execution', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('never backfills a reread, alternate chapter, or release under review', async () => {
+    await configure();
+    await seed([
+      { ...occurrence('local'), releaseReview: 'kept-local' },
+      { ...occurrence('undecided'), status: 'needs-confirmation', releaseReview: 'unreviewed' },
+      { ...occurrence('reread'), localReread: true },
+      { ...occurrence('canonical-alt'), alternateRelease: true },
+      { ...occurrence('explicit-review'), releaseReview: 'review-match' },
+      occurrence('ordinary'),
+    ]);
+    const { counts } = await engine().preview(request());
+    expect(counts.eligible).toBe(1);
+    expect(counts.skippedDisabledOrUnauthorized).toBe(5);
+  });
+
   it('preserves another account receipt when explicitly backfilling to the new account', async () => {
     await configure();
     const old = receipt('one', 'webhook', OTHER_ACCOUNT);

@@ -97,7 +97,7 @@ export function previewConnector(
   }
   const marker =
     explicitCustomEpisode(rawTitle) ?? explicitCustomEpisode(urlPath(evidence.url) ?? '');
-  return { rawTitle, cleanedTitle, ...(marker ?? {}) };
+  return { rawTitle, cleanedTitle, ...marker };
 }
 
 /**

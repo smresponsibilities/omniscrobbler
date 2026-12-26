@@ -16,6 +16,9 @@ vi.mock('wxt/browser', async () => ({
   browser: {
     storage: (await import('../test/fake-storage')).fakeStorage(store),
     tabs: {
+      async get(id: number) {
+        return openTabs.find((tab) => tab.id === id);
+      },
       async query(queryInfo: { url?: string | string[] }) {
         const patterns = Array.isArray(queryInfo.url)
           ? queryInfo.url
@@ -33,7 +36,13 @@ vi.mock('wxt/browser', async () => ({
     },
     permissions: {
       async contains(req: { origins: string[] }) {
-        return req.origins.every((origin) => granted.has(origin));
+        const { matchesSite } = await import('./site-pattern');
+        return req.origins.every(
+          (origin) =>
+            granted.has(origin) ||
+            (/^https?:\/\/[^*]+\/\*$/.test(origin) &&
+              [...granted].some((pattern) => matchesSite(pattern, origin.slice(0, -1)))),
+        );
       },
       async getAll() {
         return { origins: [...granted] };
@@ -67,7 +76,11 @@ vi.mock('wxt/browser', async () => ({
         }
       },
       async getRegisteredContentScripts() {
-        return [...registered].map((id) => ({ id, matches: [id], js: [] }));
+        return [...registered].map((id) => ({
+          id,
+          matches: [id],
+          js: ['content-scripts/scrobbler.js'],
+        }));
       },
       async executeScript(opts: { target: { tabId: number }; files: string[] }) {
         executeCalls.push({ tabId: opts.target.tabId, files: opts.files });
@@ -172,7 +185,80 @@ describe('enableSite', () => {
   it('injects immediately into already-open matching tabs', async () => {
     openTabs.push({ id: 7, url: 'https://example.com/watch/1' });
     expect(await enableSite('https://example.com/*')).toBe(true);
-    expect(executeCalls).toEqual([{ tabId: 7, files: ['/content-scripts/scrobbler.js'] }]);
+    await vi.waitFor(() =>
+      expect(executeCalls).toEqual([{ tabId: 7, files: ['/content-scripts/scrobbler.js'] }]),
+    );
+  });
+
+  it('finishes consent and can revoke while an already-open tab is stalled', async () => {
+    const pattern = 'https://example.com/*';
+    const player = 'https://example.com/watch/1';
+    openTabs.push({ id: 7, url: player }, { id: 8, url: 'https://example.com/watch/2' });
+    const { promise: pending, resolve } = Promise.withResolvers<unknown[]>();
+    // Exercise the promise overload used by production, not the callback overload.
+    const scripting = browser.scripting as unknown as {
+      executeScript(input: { target: { tabId: number }; files: string[] }): Promise<unknown[]>;
+    };
+    const execute = vi
+      .spyOn(scripting, 'executeScript')
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce([]);
+    const enable = enableSite(pattern);
+    try {
+      await vi.waitFor(() => expect(execute).toHaveBeenCalled());
+      let enabled = false;
+      void enable.then((granted) => {
+        enabled = granted;
+      });
+      await vi.waitFor(() => expect(enabled).toBe(true), { timeout: 250 });
+      await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(2));
+      await disableSite(pattern);
+      expect(await isTrackingAllowed(player)).toBe(false);
+      expect(granted.has(pattern)).toBe(false);
+      expect(registered.has(pattern)).toBe(false);
+      expect(await listGrantedSites()).toEqual([]);
+    } finally {
+      resolve([]);
+      await enable;
+      execute.mockRestore();
+    }
+  });
+
+  it('does not prime a pending lookup after the user revokes its grant', async () => {
+    const pattern = 'https://example.com/*';
+    const tab = { id: 7, url: 'https://example.com/watch/1' };
+    openTabs.push(tab);
+    const { promise, resolve } = Promise.withResolvers<typeof tab>();
+    const tabs = browser.tabs as unknown as { get(id: number): Promise<typeof tab> };
+    const lookup = vi.spyOn(tabs, 'get').mockReturnValueOnce(promise);
+    try {
+      await expect(enableSite(pattern)).resolves.toBe(true);
+      await vi.waitFor(() => expect(lookup).toHaveBeenCalledExactlyOnceWith(7));
+      await disableSite(pattern);
+      resolve(tab);
+      await new Promise((done) => setTimeout(done, 0));
+      expect(executeCalls).toEqual([]);
+      expect(await isTrackingAllowed(tab.url)).toBe(false);
+      expect(granted.has(pattern)).toBe(false);
+    } finally {
+      resolve(tab);
+      lookup.mockRestore();
+    }
+  });
+
+  it('does not inject into a tab that navigated after it was listed', async () => {
+    openTabs.push({ id: 7, url: 'https://example.com/watch/1' });
+    const tab = vi.spyOn(browser.tabs, 'get').mockResolvedValueOnce({
+      id: 7,
+      url: 'https://other.example/watch/2',
+    } as never);
+    try {
+      expect(await enableSite('https://example.com/*')).toBe(true);
+      await vi.waitFor(() => expect(tab).toHaveBeenCalledExactlyOnceWith(7));
+      expect(executeCalls).toEqual([]);
+    } finally {
+      tab.mockRestore();
+    }
   });
 });
 
@@ -195,6 +281,7 @@ describe('listGrantedSites', () => {
     // A permission granted without a registration (or vice versa) must not show up.
     granted.add('https://orphan-permission.com/*');
     registered.add('https://orphan-registration.com/*');
+    granted.add('https://orphan-registration.com/*'); // both, but no explicit tracking intent
     const sites = await listGrantedSites();
     expect(sites.map((site) => site.pattern)).toEqual(['https://example.com/*']);
   });
@@ -202,21 +289,21 @@ describe('listGrantedSites', () => {
   it('shows the latest matching concrete origin activity for wildcard grants', async () => {
     await enableSite('*://*.example.com/*');
     await enableSite('https://other.com/*');
-    store.set('lastRead:https://www.example.com/*', 42_000);
-    store.set('lastRead:http://example.com/*', 43_000);
-    store.set('lastRead:https://example.com.evil.com/*', 99_000);
+    store.set('lastActivity:https://www.example.com/*', 42_000);
+    store.set('lastActivity:http://example.com/*', 43_000);
+    store.set('lastActivity:https://example.com.evil.com/*', 99_000);
     expect(await listGrantedSites()).toEqual([
-      { pattern: '*://*.example.com/*', lastRead: 43_000 },
-      { pattern: 'https://other.com/*', lastRead: undefined },
+      { pattern: '*://*.example.com/*', lastActivity: 43_000 },
+      { pattern: 'https://other.com/*', lastActivity: undefined },
     ]);
   });
 
   it('attaches the connector-written last-read timestamp when one exists', async () => {
     const pattern = 'https://example.com/*';
     await enableSite(pattern);
-    store.set(`lastRead:${pattern}`, 42_000);
+    store.set(`lastActivity:${pattern}`, 42_000);
     const [site] = await listGrantedSites();
-    expect(site?.lastRead).toBe(42_000);
+    expect(site?.lastActivity).toBe(42_000);
   });
 });
 
@@ -228,6 +315,23 @@ describe('disableSite', () => {
     expect(unregisterCalls).toContain(pattern);
     expect(registered.has(pattern)).toBe(false);
     expect(granted.has(pattern)).toBe(false);
+  });
+
+  it('requests browser revocation even when native script cleanup throws', async () => {
+    const pattern = 'https://example.com/*';
+    await enableSite(pattern);
+    const native = vi
+      .spyOn(browser.scripting, 'unregisterContentScripts')
+      .mockRejectedValueOnce(new Error('native cleanup unavailable'));
+    try {
+      await expect(disableSite(pattern)).rejects.toThrow('native cleanup unavailable');
+      expect(granted.has(pattern)).toBe(false);
+      expect(registered.has(pattern)).toBe(true);
+      expect(await isTrackingAllowed('https://example.com/any')).toBe(false);
+      expect(await listGrantedSites()).toEqual([]);
+    } finally {
+      native.mockRestore();
+    }
   });
 
   it('is safe to call on a site that was never enabled', async () => {
@@ -279,6 +383,67 @@ describe('DEF-016 permission and session boundaries', () => {
     expect(store.has('session')).toBe(false);
   });
 
+  it('stops already injected tracking when its registration is gone, and resumes on repair', async () => {
+    const pattern = 'https://video.example/*';
+    const page = 'https://video.example/watch';
+    await enableSite(pattern);
+    expect(await isTrackingAllowed(page)).toBe(true);
+
+    registered.delete(pattern);
+    expect(granted.has(pattern)).toBe(true);
+    expect(store.get('trackedSiteIntent')).toEqual([pattern]);
+    expect(await listGrantedSites()).toEqual([]);
+    expect(await isTrackingAllowed(page)).toBe(false);
+
+    await reconcileSiteRegistrations();
+    expect(await isTrackingAllowed(page)).toBe(true);
+  });
+
+  it('does not substitute an incidental narrower grant for the registered tracking scope', async () => {
+    const pattern = '*://*.video.example/*';
+    const separate = 'https://channel.video.example/*';
+    const page = 'https://channel.video.example/watch';
+    await enableSite(pattern);
+    granted.delete(pattern);
+    granted.add(separate);
+    expect(await listGrantedSites()).toEqual([]);
+    expect(await isTrackingAllowed(page)).toBe(false);
+
+    await enableSite(separate);
+    expect(await isTrackingAllowed(page)).toBe(true);
+  });
+
+  it('cannot admit a sample when another page removed tracking intent during the native lookup', async () => {
+    const pattern = 'https://video.example/*';
+    await enableSite(pattern);
+    const native = vi
+      .spyOn(browser.scripting, 'getRegisteredContentScripts')
+      .mockImplementationOnce(async () => {
+        store.set('trackedSiteIntent', []);
+        return [{ id: pattern }];
+      });
+    try {
+      expect(await isTrackingAllowed('https://video.example/watch')).toBe(false);
+    } finally {
+      native.mockRestore();
+    }
+  });
+
+  it('fails closed when the browser cannot read its registrations', async () => {
+    const pattern = 'https://video.example/*';
+    await enableSite(pattern);
+    const native = vi
+      .spyOn(browser.scripting, 'getRegisteredContentScripts')
+      .mockRejectedValueOnce(new Error('Registration service unavailable'));
+    try {
+      expect(await isTrackingAllowed('https://video.example/watch')).toBe(false);
+      expect(granted.has(pattern)).toBe(true);
+      expect(store.get('trackedSiteIntent')).toEqual([pattern]);
+    } finally {
+      native.mockRestore();
+    }
+  });
+
   it('preserves intent and registrations when a permission lookup rejects', async () => {
     const a = 'https://a.example.com/*';
     const b = 'https://b.example.com/*';
@@ -299,8 +464,8 @@ describe('DEF-016 permission and session boundaries', () => {
     }
     await reconcileSiteRegistrations();
     expect(await listGrantedSites()).toEqual([
-      { pattern: a, lastRead: undefined },
-      { pattern: b, lastRead: undefined },
+      { pattern: a, lastActivity: undefined },
+      { pattern: b, lastActivity: undefined },
     ]);
   });
 
@@ -341,7 +506,7 @@ describe('DEF-024 registration boundaries and races', () => {
       { id: 11, url: 'https://example.com.unrelated.test/watch' },
     );
     await enableSite(pattern);
-    expect(executeCalls.map((entry) => entry.tabId)).toEqual([10]);
+    await vi.waitFor(() => expect(executeCalls.map((entry) => entry.tabId)).toEqual([10]));
   });
 });
 

@@ -1,11 +1,16 @@
+import { createDocumentNonce, DOCUMENT_WITNESS } from '../core/session/capture-document';
 import { sourceMediaKey } from '../core/media-identity';
+import {
+  createPlaybackRouteGuard,
+  markPlaybackLoad,
+  selectedPlayerIsPictureInPicture,
+} from '../core/playback-route';
 import { browser } from 'wxt/browser';
 import { pickConnector, type DocumentLike } from '../connectors';
 import { pageGlobals } from '../connectors/cms-globals';
 import { getExtraction } from '../core/extractors/provenance';
-import { originPattern } from '../core/site-toggle';
-import { markLastRead } from '../core/last-read';
-import { createPageToast } from '../core/page-toast';
+import { HEARTBEAT_RECEIPT_VERSION, parseHeartbeatReceipt } from '../core/heartbeat-receipt';
+import { createPageToast, type PageToastOptions } from '../core/page-toast';
 import { createPageAccessGate } from '../core/page-access-gate';
 import { notificationModeFromSettings, type NotificationMode } from '../core/notification-mode';
 import { LEARNING_KEY, selectedLearningVideos, learningVideoKey } from '../core/learning-selection';
@@ -24,7 +29,7 @@ import {
 } from '../core/custom-video';
 import { coverPalette } from '../ui/cover-tint';
 import { coverStamp } from '../ui/format';
-import type { Connector, MediaState, ScrobbleEvent } from '../types';
+import type { Connector, MediaState } from '../types';
 
 function musicOptIn(value: unknown): boolean {
   return (
@@ -213,11 +218,20 @@ export default defineContentScript({
     hostGlobals[CONTENT_GUARD_KEY] = true;
 
     const toast = createPageToast(document);
+    let showingTracking = false;
+    let nextReceipt = 0;
+    let latestReceipt = 0;
+    let latestAdmittedOccurrence: string | null = null;
+    let latestMediaKey: string | null = null;
+    const hideNotice = () => {
+      showingTracking = false;
+      toast.hide();
+    };
     const cancelledKeys = new Set<string>();
     const dismissedKeys = new Set<string>();
     const shownTrackingKeys = new Set<string>();
     const shownStartedIds = new Set<string>();
-    const shownScrobblingIds = new Set<string>();
+    const shownCompletionIds = new Set<string>();
     const activeEventByKey = new Map<string, string>();
 
     const access = createPageAccessGate();
@@ -248,7 +262,9 @@ export default defineContentScript({
         intentChanged = true;
         if (access.update(changes.trackedSiteIntent.newValue, location.href)) {
           if (!access.allowed) {
-            toast.hide();
+            hideNotice();
+            latestAdmittedOccurrence = null;
+            latestMediaKey = null;
             shownTrackingKeys.clear();
           } else {
             document.dispatchEvent(new Event('visibilitychange'));
@@ -299,11 +315,15 @@ export default defineContentScript({
     let disposed = false;
     let route = location.href;
     let generation = 0;
+    const playbackRoute = createPlaybackRouteGuard();
     const connector = createDynamicConnector(() => {
       if (location.href !== route) {
         route = location.href;
         generation++;
-        toast.hide();
+        replayRequested = false;
+        hideNotice();
+        latestAdmittedOccurrence = null;
+        latestMediaKey = null;
       }
       if (!access.allowed) return null;
       if (musicOrigin(location.href) && !musicEnabled) return null;
@@ -328,10 +348,28 @@ export default defineContentScript({
         pageGlobals(),
       );
     });
+    const captureDocumentNonce = createDocumentNonce();
+    let parked = false;
+    const onWitness: Parameters<typeof browser.runtime.onMessage.addListener>[0] = (
+      message,
+      sender,
+      respond,
+    ) => {
+      if (
+        !parked &&
+        !disposed &&
+        !sender.tab &&
+        sender.id === browser.runtime.id &&
+        (message as { type?: unknown } | null)?.type === DOCUMENT_WITNESS
+      )
+        respond(captureDocumentNonce);
+    };
+    browser.runtime.onMessage?.addListener(onWitness);
     const stop = startHeartbeats({
       connector,
       immediate: true,
       send: (state) => {
+        if (parked || !playbackRoute.accept(state)) return;
         const explicitReplay = replayRequested && !state.paused && state.progress <= 0.1;
         if (explicitReplay) {
           replayGeneration++;
@@ -343,18 +381,22 @@ export default defineContentScript({
         const accessEpoch = access.epoch;
         if (!access.allowed || cancelledKeys.has(key)) return;
 
+        if (latestMediaKey !== key) {
+          if (showingTracking) hideNotice();
+          latestMediaKey = key;
+          latestAdmittedOccurrence = null;
+        }
         const onCancel = (): boolean | Promise<boolean> => {
-          if (disposed || !access.accepts(accessEpoch)) return false;
+          if (
+            disposed ||
+            !access.accepts(accessEpoch) ||
+            latestMediaKey !== key ||
+            readGeneration !== generation ||
+            route !== location.href
+          )
+            return false;
           const id = activeEventByKey.get(key);
-          if (!id) {
-            return browser.runtime.sendMessage({ type: 'cancel-tracking', state }).then(
-              (accepted) => {
-                if (accepted === true) cancelledKeys.add(key);
-                return accepted === true;
-              },
-              () => false,
-            );
-          }
+          if (!id) return false;
           return browser.runtime.sendMessage({ type: 'cancel-scrobble', id }).then(
             (accepted) => {
               if (accepted === true) cancelledKeys.add(key);
@@ -371,7 +413,7 @@ export default defineContentScript({
           cardTop: palette.cardTop,
           cardBot: palette.cardBot,
         };
-        const toastOpts = (mode: 'tracking' | 'started' | 'scrobbling', title: string) => ({
+        const toastOpts = (mode: PageToastOptions['mode'], title: string): PageToastOptions => ({
           mode,
           title,
           detail: positionLabel(state) ?? undefined,
@@ -380,116 +422,155 @@ export default defineContentScript({
           onCancel,
         });
 
-        const learningVideo = learningVideos.has(learningVideoKey(state.url) ?? '');
-        const musicVideo =
-          state.connectorId === 'youtube-music' || isLongformConnector(state.connectorId);
-        if (learningVideo || musicVideo) toast.hide();
-        if (
-          !learningVideo &&
-          !musicVideo &&
-          notificationMode === 'all' &&
-          !state.paused &&
-          !shownTrackingKeys.has(key) &&
-          !dismissedKeys.has(key)
-        ) {
-          shownTrackingKeys.add(key);
-          toast.show({
-            ...toastOpts('tracking', state.rawTitle),
-            onDismiss: () => dismissedKeys.add(key),
-          });
-        }
+        const inSpecialView = () =>
+          learningVideos.has(learningVideoKey(state.url) ?? '') ||
+          state.connectorId === 'youtube-music' ||
+          isLongformConnector(state.connectorId);
+        if (inSpecialView()) hideNotice();
+        const sequence = ++nextReceipt;
 
-        // Fire-and-forget heartbeat; an absent or restarting worker must not throw here.
+        const onReceipt = (raw: unknown) => {
+          if (
+            disposed ||
+            !access.accepts(accessEpoch) ||
+            readGeneration !== generation ||
+            latestMediaKey !== key ||
+            route !== location.href ||
+            inSpecialView()
+          )
+            return;
+          const receipt = parseHeartbeatReceipt(raw);
+          const id = receipt?.occurrenceId ?? null;
+          const event = receipt?.events[0];
+          if (sequence < latestReceipt && (!id || id !== latestAdmittedOccurrence || !event))
+            return;
+          if (sequence >= latestReceipt) {
+            latestReceipt = sequence;
+            latestAdmittedOccurrence = id;
+          }
+          if (!id) {
+            if (showingTracking) {
+              hideNotice();
+              shownTrackingKeys.delete(key);
+            }
+            return;
+          }
+          activeEventByKey.set(key, id);
+          if (cancelledKeys.has(key)) {
+            if (event)
+              void browser.runtime.sendMessage({ type: 'cancel-scrobble', id }).catch(() => {});
+            return;
+          }
+          if (!event) {
+            if (
+              notificationMode === 'all' &&
+              !state.paused &&
+              !shownTrackingKeys.has(key) &&
+              !dismissedKeys.has(key)
+            ) {
+              shownTrackingKeys.add(key);
+              showingTracking = true;
+              toast.show({
+                ...toastOpts('tracking', state.rawTitle),
+                eventId: id,
+                onDismiss: () => {
+                  showingTracking = false;
+                  dismissedKeys.add(key);
+                },
+              });
+            }
+            return;
+          }
+          if (event.startedOnly) {
+            if (
+              notificationMode === 'all' &&
+              !dismissedKeys.has(key) &&
+              !shownStartedIds.has(event.id)
+            ) {
+              shownStartedIds.add(event.id);
+              shownTrackingKeys.add(key);
+              showingTracking = false;
+              toast.show({
+                ...toastOpts('started', event.state.rawTitle),
+                eventId: event.id,
+                onDismiss: () => dismissedKeys.add(key),
+                onBlockTitle: async () => {
+                  if (
+                    disposed ||
+                    !access.accepts(accessEpoch) ||
+                    readGeneration !== generation ||
+                    route !== location.href
+                  ) {
+                    return false;
+                  }
+                  return (
+                    (await browser.runtime.sendMessage({
+                      type: 'block-start-title',
+                      id: event.id,
+                    })) === true
+                  );
+                },
+                onReviewTitle: async (title) => {
+                  if (
+                    disposed ||
+                    !access.accepts(accessEpoch) ||
+                    readGeneration !== generation ||
+                    route !== location.href
+                  ) {
+                    return false;
+                  }
+                  return (
+                    (await browser.runtime.sendMessage({
+                      type: 'review-start-title',
+                      id: event.id,
+                      title,
+                    })) === true
+                  );
+                },
+              });
+            }
+            return;
+          }
+          if (event.resolutionPending || shownCompletionIds.has(event.id)) return;
+          const mode =
+            event.status === 'queued'
+              ? 'scrobbling'
+              : event.status === 'needs-confirmation'
+                ? 'needs-review'
+                : 'saved-local';
+          shownCompletionIds.add(event.id);
+          shownTrackingKeys.add(key);
+          showingTracking = false;
+          toast.show({
+            ...toastOpts(
+              mode,
+              mode === 'needs-review'
+                ? event.state.rawTitle
+                : (event.resolved?.title ?? state.rawTitle),
+            ),
+            eventId: event.id,
+            ...(mode === 'scrobbling' && Number.isFinite(event.undoUntil)
+              ? { undoUntil: event.undoUntil }
+              : {}),
+          });
+        };
+
+        // A silent/restarting/mismatched worker cannot authorize a page notice.
         const extraction = getExtraction(state);
         void browser.runtime
           .sendMessage({
             type: 'heartbeat',
+            receiptVersion: HEARTBEAT_RECEIPT_VERSION,
+            captureDocumentNonce,
             state,
             ...(extraction ? { extraction } : {}),
-            ...(document.pictureInPictureElement ? { pip: true } : {}),
+            ...(selectedPlayerIsPictureInPicture(state, document.pictureInPictureElement)
+              ? { pip: true }
+              : {}),
             ...(explicitReplay ? { explicitReplay: true } : {}),
           })
-          .then((res) => {
-            if (disposed || !access.accepts(accessEpoch)) return;
-            if (!Array.isArray(res) || res.length === 0) return;
-            const event = res.find(
-              (item): item is ScrobbleEvent =>
-                typeof item === 'object' &&
-                item !== null &&
-                typeof (item as ScrobbleEvent).id === 'string' &&
-                ((item as ScrobbleEvent).status === 'queued' ||
-                  (item as ScrobbleEvent).status === 'pending'),
-            );
-            if (!event) return;
-            activeEventByKey.set(key, event.id);
-            if (cancelledKeys.has(key)) {
-              void browser.runtime
-                .sendMessage({ type: 'cancel-scrobble', id: event.id })
-                .catch(() => {});
-              return;
-            }
-            if (disposed || readGeneration !== generation || route !== location.href) return;
-            if (learningVideos.has(learningVideoKey(state.url) ?? '')) return;
-            if (event.startedOnly) {
-              if (
-                notificationMode === 'all' &&
-                !dismissedKeys.has(key) &&
-                !shownStartedIds.has(event.id)
-              ) {
-                shownStartedIds.add(event.id);
-                toast.show({
-                  ...toastOpts('started', event.state.rawTitle),
-                  eventId: event.id,
-                  onDismiss: () => dismissedKeys.add(key),
-                  onBlockTitle: async () => {
-                    if (
-                      disposed ||
-                      !access.accepts(accessEpoch) ||
-                      readGeneration !== generation ||
-                      route !== location.href
-                    ) {
-                      return false;
-                    }
-                    return (
-                      (await browser.runtime.sendMessage({
-                        type: 'block-start-title',
-                        id: event.id,
-                      })) === true
-                    );
-                  },
-                  onReviewTitle: async (title) => {
-                    if (
-                      disposed ||
-                      !access.accepts(accessEpoch) ||
-                      readGeneration !== generation ||
-                      route !== location.href
-                    ) {
-                      return false;
-                    }
-                    return (
-                      (await browser.runtime.sendMessage({
-                        type: 'review-start-title',
-                        id: event.id,
-                        title,
-                      })) === true
-                    );
-                  },
-                });
-              }
-              return;
-            }
-            if (!shownScrobblingIds.has(event.id)) {
-              shownScrobblingIds.add(event.id);
-              toast.show({
-                ...toastOpts('scrobbling', event.resolved?.title ?? state.rawTitle),
-                eventId: event.id,
-                ...(event.status === 'queued' ? { undoUntil: event.undoUntil ?? Date.now() } : {}),
-              });
-            }
-          })
+          .then(onReceipt, () => onReceipt(undefined))
           .catch(() => {});
-        // Written by this page itself so the options page sees breakage without asking it.
-        void markLastRead(originPattern(location.href), Date.now()).catch(() => {});
       },
       isHidden: () => document.visibilityState === 'hidden',
       onScroll: (handler) => {
@@ -504,11 +585,19 @@ export default defineContentScript({
         document.addEventListener('playing', handler, true);
         document.addEventListener('pause', handler, true);
         document.addEventListener('ended', handler, true);
+        document.addEventListener('enterpictureinpicture', handler, true);
+        document.addEventListener('leavepictureinpicture', handler, true);
         document.addEventListener('seeking', handler, true);
         document.addEventListener('seeked', handler, true);
         document.addEventListener('waiting', handler, true);
         document.addEventListener('stalled', handler, true);
-        document.addEventListener('loadedmetadata', handler, true);
+        const onMetadata = (event: Event) => {
+          if (event.isTrusted && event.target instanceof HTMLVideoElement) {
+            markPlaybackLoad(event.target);
+          }
+          handler();
+        };
+        document.addEventListener('loadedmetadata', onMetadata, true);
         return () => {
           document.removeEventListener('visibilitychange', handler);
           window.removeEventListener('popstate', handler);
@@ -517,11 +606,13 @@ export default defineContentScript({
           document.removeEventListener('playing', handler, true);
           document.removeEventListener('pause', handler, true);
           document.removeEventListener('ended', handler, true);
+          document.removeEventListener('enterpictureinpicture', handler, true);
+          document.removeEventListener('leavepictureinpicture', handler, true);
           document.removeEventListener('seeking', handler, true);
           document.removeEventListener('seeked', handler, true);
           document.removeEventListener('waiting', handler, true);
           document.removeEventListener('stalled', handler, true);
-          document.removeEventListener('loadedmetadata', handler, true);
+          document.removeEventListener('loadedmetadata', onMetadata, true);
         };
       },
     });
@@ -563,20 +654,27 @@ export default defineContentScript({
       if (readerWake !== undefined) clearTimeout(readerWake);
       document.removeEventListener('click', onReplayClick, true);
       browser.storage.onChanged.removeListener(onSettingsChanged);
-      toast.hide();
+      browser.runtime.onMessage?.removeListener(onWitness);
+      hideNotice();
       window.removeEventListener('pageshow', resumeCachedPage);
       window.removeEventListener('pagehide', onPageHide);
       delete hostGlobals[CONTENT_GUARD_KEY];
     };
     const onPageHide = (event: PageTransitionEvent) => {
       if (event.persisted) {
-        toast.hide();
+        // Already-sent responses belong to the activation we are leaving.
+        parked = true;
+        generation++;
+        hideNotice();
         return;
       }
       teardown();
     };
     const resumeCachedPage = (event: PageTransitionEvent) => {
-      if (event.persisted) document.dispatchEvent(new Event('visibilitychange'));
+      if (event.persisted) {
+        parked = false;
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
     };
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', resumeCachedPage);

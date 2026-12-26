@@ -336,7 +336,7 @@ describe('CS-098 ledger behavioral contract', () => {
       search,
       scrobble,
     };
-    await resumePendingCaptures({ candidates: [backend] });
+    await resumePendingCaptures(async () => true, { candidates: [backend] });
     expect(await rows('events')).toEqual([
       expect.objectContaining({
         id: started?.id,

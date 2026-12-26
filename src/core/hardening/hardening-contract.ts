@@ -33,6 +33,21 @@ export interface StagedArchive {
   dispose(): Promise<void>;
 }
 
+export interface RestoreSummary {
+  readonly inserted: number;
+  readonly existing: number;
+}
+
+export interface RestorePreview {
+  readonly summary: {
+    readonly parts: number;
+    readonly newEntries: number;
+    readonly existing: number;
+  };
+  commit(signal: AbortSignal): Promise<RestoreSummary>;
+  dispose(): Promise<void>;
+}
+
 export type DestinationEvidence =
   | {
       readonly stage: 'preflight';
@@ -68,11 +83,16 @@ export interface HardeningEngine {
   releaseScratch(lease: ScratchLease): Promise<boolean>;
   sweepScratch(): Promise<readonly string[]>;
   exportArchive(signal: AbortSignal): Promise<StagedArchive>;
+  previewArchiveRestore(
+    manifest: ArchiveManifest,
+    files: readonly ArchiveFile[],
+    signal: AbortSignal,
+  ): Promise<RestorePreview>;
   restoreArchive(
     manifest: ArchiveManifest,
     files: readonly ArchiveFile[],
     signal: AbortSignal,
-  ): Promise<{ readonly inserted: number; readonly existing: number }>;
+  ): Promise<RestoreSummary>;
   beginDocument(tabId: number, documentId: string): Promise<void>;
   recordDestination(input: DestinationInput): Promise<boolean>;
   inspectDestination(tabId: number): Promise<readonly DestinationTrace[]>;

@@ -47,6 +47,7 @@ export async function applicationLedger(): Promise<Ledger> {
       if (Object.keys(remaining).length) {
         throw new Error('Ledger migrated, but legacy storage cleanup is incomplete');
       }
+      await ledger.backfillMangaMarkers();
     };
     const opening =
       typeof navigator !== 'undefined' && typeof navigator.locks?.request === 'function'

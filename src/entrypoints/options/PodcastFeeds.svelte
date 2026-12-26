@@ -16,6 +16,7 @@ import {
   fetchPodcastFeed,
   finishPodcastEpisode,
   listPodcastFeeds,
+  podcastFeedPermissionPattern,
   podcastFeedUrl,
   podcastProgressExport,
   previewOpmlImport,
@@ -133,8 +134,11 @@ async function allowHost() {
   if (busy || !feedUrl.trim()) return;
   note = '';
   try {
-    const url = podcastFeedUrl(feedUrl);
-    note = (await browser.permissions.request({ origins: [url.origin + '/*'] }))
+    // Chromium accepts a port constraint; keep that narrower permission where supported.
+    const origin = import.meta.env.FIREFOX
+      ? podcastFeedPermissionPattern(feedUrl)
+      : podcastFeedUrl(feedUrl).origin + '/*';
+    note = (await browser.permissions.request({ origins: [origin] }))
       ? 'Podcast feed host access granted.'
       : 'Podcast feed host access not granted.';
   } catch {

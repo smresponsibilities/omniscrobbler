@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseHTML } from 'linkedom';
+import { validMediaState } from '../core/message-boundary';
+import { hasLongVideo } from './index';
 import {
   readStreamingVideoState,
   readVideoState,
@@ -82,6 +84,37 @@ describe('generic-video fixtures', () => {
     });
   });
 
+  it.each([
+    ['6.25', 6.25],
+    ['0', 0],
+    ['6½', undefined],
+    ['6.2501', undefined],
+    ['0x10', undefined],
+    ['1e2', undefined],
+  ])(
+    'preserves only explicit bounded decimal source episode %s and season zero',
+    (observation, expected) => {
+      const { doc, videos } = loadFixture('episode-jsonld.html');
+      playing(videos[0], { duration: 2400, currentTime: 600 });
+      doc.querySelectorAll('script[type="application/ld+json"]')[0]!.textContent = JSON.stringify({
+        '@type': 'TVEpisode',
+        name: 'Special',
+        episodeNumber: observation,
+        seasonNumber: '0',
+      });
+      const state = readStreamingVideoState(
+        'crunchyroll',
+        'anime',
+        doc,
+        'https://stream.example/special',
+        1200,
+      );
+      expect(state).toMatchObject({ kind: 'anime', season: 0, rawTitle: 'Special' });
+      expect(state?.episode).toBe(expected);
+      expect(validMediaState(state)).toBe(true);
+    },
+  );
+
   it('prefers JSON-LD over the og:title decoy on the episode page', () => {
     const { doc, videos } = loadFixture('episode-jsonld.html');
     playing(videos[0], { duration: 2400 });
@@ -147,6 +180,26 @@ describe('generic-video fixtures', () => {
       rect: { width: 1920, height: 1080 },
     });
     expect(readVideoState(doc, '', 0)?.position).toBe(20);
+  });
+
+  it('rejects layout-preserving hidden previews but keeps the smaller real feature', () => {
+    const { doc, videos } = loadFixture('two-videos.html');
+    const [preview, feature] = videos;
+    playing(preview, { duration: 1800, currentTime: 950, rect: { width: 1280, height: 720 } });
+    playing(feature, { duration: 1800, currentTime: 20, rect: { width: 480, height: 270 } });
+    preview!.checkVisibility = (options) =>
+      !options?.opacityProperty || !options.visibilityProperty || !options.contentVisibilityAuto;
+    expect(readVideoState(doc, '', 0)?.position).toBe(20);
+    feature!.checkVisibility = () => false;
+    expect(hasLongVideo(doc)).toBe(false);
+    expect(readVideoState(doc, '', 0)).toBeNull();
+  });
+
+  it.each([Number.NaN, Infinity, -1, 0])('refuses non-renderable media geometry %d', (width) => {
+    const { doc, videos } = loadFixture('bare-video.html');
+    playing(videos[0], { duration: 120, currentTime: 20, rect: { width, height: 200 } });
+    expect(hasLongVideo(doc)).toBe(false);
+    expect(readVideoState(doc, '', 0)).toBeNull();
   });
 
   it('prefers active playback over an equally large paused player, not a tiny preview', () => {

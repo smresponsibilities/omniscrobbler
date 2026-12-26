@@ -146,6 +146,11 @@ export class LocalExportStage implements ExportSink {
     return structuredClone(this.chained);
   }
 
+  manifestFilename(): string {
+    if (!this.completed || this.closed) throw new Error('Export has not completed');
+    return this.archive ? this.filename + '-manifest.json' : 'omniscrobbler-export-manifest.json';
+  }
+
   manifestFile(): Blob {
     if (!this.completed || this.closed) throw new Error('Export has not completed');
     return new Blob(

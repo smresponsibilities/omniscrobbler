@@ -1,3 +1,4 @@
+import { isManualHistoryRecord } from './manual-history-record';
 import { get, update } from './storage';
 import type { Backend, ScrobbleEvent } from '../types';
 import type { ScrobbleThresholds } from './tracker';
@@ -96,6 +97,7 @@ export function allowedCandidates<T extends Pick<Backend, 'id'>>(
   rules: readonly SitePolicy[],
 ): T[] {
   if (
+    isManualHistoryRecord(event) ||
     [
       'custom-video',
       'custom-reader',

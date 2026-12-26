@@ -1,3 +1,4 @@
+import { isManualHistoryRecord } from '../manual-history-record';
 import { portableEvent } from '../backup';
 import type { ScrobbleEvent } from '../../types';
 import type { Ledger } from '../ledger/ledger';
@@ -8,7 +9,7 @@ import { decrypt, encrypt, merge, SyncObjectMissing } from './sync-engine';
 
 function portable(value: unknown): ScrobbleEvent {
   const row = portableEvent(value);
-  if (!row) throw new Error('Invalid portable occurrence');
+  if (!row || isManualHistoryRecord(row)) throw new Error('Invalid synchronized occurrence');
   const url = new URL(row.state.url);
   url.search = '';
   url.hash = '';
@@ -58,7 +59,7 @@ export async function syncHistory(
   );
   const local: Operation[] = [];
   for (const value of await ledger.historySnapshot(5000)) {
-    if (value.startedOnly) continue; // Append-only sync cannot promote an incomplete row later.
+    if (value.startedOnly || isManualHistoryRecord(value)) continue; // Neither incomplete nor local-only records can travel.
     const row = portable(value);
     if (known.has(row.id)) continue;
     known.add(row.id);
