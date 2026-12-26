@@ -582,6 +582,117 @@ with webdriver.Firefox(
             finally:
                 server.shutdown()
 
+    if os.environ.get("E2_JOURNEY") == "history-destination-retry":
+        navigate("/options.html#history")
+        wait.until(lambda d: state("ready"))
+        record = "fixture-selective-retry"
+        assert driver.execute_async_script("""
+            const id=arguments[0], done=arguments[arguments.length-1], now=Date.now();
+            const open=indexedDB.open('omniscrobbler-ledger');
+            open.onerror=()=>done(false);
+            open.onsuccess=()=>{
+              const db=open.result;
+              const tx=db.transaction(['events','receipts'],'readwrite');
+              const statuses={simkl:'failed',trakt:'failed',anilist:'ok'};
+              tx.objectStore('events').add({
+                id,createdAt:now,attempts:2,status:'failed',destinationIds:Object.keys(statuses),
+                delivered:statuses,backendRetry:{simkl:{attempts:2},trakt:{attempts:1}},
+                state:{kind:'show',connectorId:'generic-video',rawTitle:'Fixture retry by destination',
+                  url:'https://example.invalid/retry',season:1,episode:4,progress:1,paused:false,capturedAt:now},
+                resolved:{kind:'show',title:'Fixture retry by destination',ids:{simkl:42,trakt:43},
+                  confidence:1,source:'user'},
+              });
+              for(const [backendId,outcome] of Object.entries(statuses))
+                tx.objectStore('receipts').add({eventId:id,backendId,outcome,outcomeAt:now,attempts:1,
+                  accountId:'synthetic-original-'+backendId,claimToken:'fixture-claim-'+backendId,
+                  ...(outcome==='failed'?{retrySource:'ordinary'}:{})});
+              tx.onabort=()=>{db.close();done(false);};
+              tx.oncomplete=()=>{db.close();done(true);};
+            };
+        """, record) is True
+        driver.refresh()
+        entry = wait.until(lambda d: next(
+            (li for li in d.find_elements(By.CSS_SELECTOR, "li")
+             if li.find_elements(By.XPATH, ".//span[normalize-space()='Fixture retry by destination']")), False))
+
+        def retry_state(d):
+            return d.execute_async_script("""
+                const id=arguments[0],done=arguments[arguments.length-1];
+                const open=indexedDB.open('omniscrobbler-ledger');
+                open.onsuccess=()=>{
+                  const db=open.result;
+                  const tx=db.transaction(['events','queue','receipts'],'readonly');
+                  const row=tx.objectStore('events').get(id);
+                  const jobs=tx.objectStore('queue').index('byEventId').getAll(id);
+                  const receipts=tx.objectStore('receipts').index('byEventId').getAll(id);
+                  tx.onabort=()=>{db.close();done(null);};
+                  tx.oncomplete=()=>{db.close();done({row:row.result,jobs:jobs.result,receipts:receipts.result});};
+                };
+            """, record)
+
+        before = retry_state(driver)
+        assert before and before["jobs"] == [] and len(before["receipts"]) == 3
+        if os.environ.get("EXPECT_OLD_MULTI_DESTINATION_RETRY") == "1":
+            entry.find_element(By.XPATH, ".//button[normalize-space()='Retry']").send_keys(Keys.ENTER)
+            after = wait.until(lambda d: (result := retry_state(d)) and len(result["jobs"]) == 2 and result)
+            assert [job["backendId"] for job in after["jobs"]] == ["simkl", "trakt"], after
+            assert [(row["backendId"], row["outcome"]) for row in after["receipts"]] == [("anilist", "ok")]
+            print(f"RED installed Firefox {driver.capabilities['browserVersion']} history-destination-retry: "
+                  "one undifferentiated History Retry queued both failed destinations and cleared both receipts")
+            raise SystemExit(0)
+
+        entry.find_element(By.XPATH, ".//button[normalize-space()='Review delivery retries']").send_keys(Keys.ENTER)
+        region = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, 'section[aria-label="Delivery retry review"]'))
+        button = wait.until(lambda d: region.find_element(By.XPATH, ".//button[normalize-space()='Queue retry for Simkl']"))
+        assert region.find_elements(By.XPATH, ".//button[normalize-space()='Queue retry for Trakt']")
+        assert not region.find_elements(By.XPATH, ".//button[contains(.,'AniList')]")
+        assert retry_state(driver) == before, "opening review queued or rewrote a receipt"
+        # Update only Trakt's reviewed evidence in a second extension document.
+        history_url = driver.current_url
+        history_tab = driver.current_window_handle
+        navigate("/options.html#history")
+        other_tab = driver.current_window_handle
+        assert other_tab != history_tab and driver.current_url == history_url
+        assert driver.execute_async_script("""
+            const id=arguments[0], done=arguments[arguments.length-1];
+            const open=indexedDB.open('omniscrobbler-ledger');
+            open.onsuccess=()=>{
+              const db=open.result;
+              const tx=db.transaction(['receipts'],'readwrite');
+              const receipts=tx.objectStore('receipts');
+              const request=receipts.get([id,'trakt']);
+              request.onsuccess=()=>receipts.put({...request.result,outcomeAt:request.result.outcomeAt+1});
+              tx.onabort=()=>{db.close();done(false);};
+              tx.oncomplete=()=>{db.close();done(true);};
+            };
+        """, record) is True
+        driver.close()
+        driver.switch_to.window(history_tab)
+        changed = retry_state(driver)
+        region.find_element(By.XPATH, ".//button[normalize-space()='Queue retry for Trakt']").send_keys(Keys.ENTER)
+        wait.until(lambda d: "That receipt or History entry changed. Nothing was queued." in region.text)
+        assert retry_state(driver) == changed, "stale receipt review wrote delivery work"
+        wait.until(lambda d: region.find_element(By.XPATH,
+            ".//button[normalize-space()='Queue retry for Simkl']")).send_keys(Keys.ENTER)
+        wait.until(lambda d: "Retry queued for Simkl" in region.text)
+        before = changed
+        after = retry_state(driver)
+        assert [(job["backendId"], job["accountId"], job["status"]) for job in after["jobs"]] == [
+            ("simkl", "synthetic-original-simkl", "pending"),
+        ], after
+        assert after["receipts"] == [row for row in before["receipts"] if row["backendId"] != "simkl"]
+        assert after["row"]["delivered"] == {"anilist": "ok", "trakt": "failed"}
+        assert driver.execute_async_script("""
+            const done=arguments[arguments.length-1];
+            browser.storage.local.get(['backends:simkl','backends:trakt','backends:anilist']).then(value=>done(Object.keys(value)));
+        """) == []
+        driver.refresh()
+        assert retry_state(driver) == after, "exact destination or retained receipts changed after reload"
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} history-destination-retry: "
+              "keyboard review wrote nothing and rejected a stale receipt; Simkl queued with its original account, "
+              "Trakt failure and AniList success preserved byte-for-byte; no connected providers")
+        raise SystemExit(0)
+
     if os.environ.get("E2_JOURNEY") == "site-recovery-forget":
         # Native host consent establishes real tracking. The independent regrant is
         # a disposable profile fixture, not a second tracking consent.

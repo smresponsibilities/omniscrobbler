@@ -53,6 +53,8 @@ export interface LedgerReceipt {
   attempts: number;
   lastError?: string;
   claimToken?: string;
+  /** An ordinary, account-bound terminal attempt; absence does not mean replay is safe. */
+  retrySource?: 'ordinary';
 }
 
 export interface LedgerSession extends TrackerSession {
@@ -680,6 +682,12 @@ export class Ledger {
           attempts: job.attempts,
           lastError: result.lastError,
           claimToken: token,
+          ...(result.outcome === 'failed' &&
+          job.accountId &&
+          !job.backfill &&
+          !token.startsWith('cs-102:')
+            ? { retrySource: 'ordinary' as const }
+            : {}),
         });
         delivered[backendId] = result.outcome;
         backendRetry[backendId] = {

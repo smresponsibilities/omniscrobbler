@@ -214,6 +214,19 @@ already mapped or identity-bound backfill jobs untouched during position edits; 
 submission does not renew undo. An ordinary queued edit or an explicit retry keeps the account
 binding recorded on the original job or failed receipt, never the currently selected account.
 
+History **Review delivery retries** checks one saved occurrence and its receipts without writing.
+Select one failed destination to queue it for its original account and exact episode mapping.
+A single [IndexedDB transaction](https://developer.mozilla.org/en-US/docs/Web/API/IDBTransaction)
+rechecks the selected receipt and capture identity. A stale review queues nothing; other jobs,
+successful receipts and uncertain outcomes are unchanged. This button does not force a global
+sync or bypass account, consent and rate checks. The existing queue check handles dispatch.
+Only new account-bound ordinary terminal failures carry explicit retry provenance; older,
+backfill and uncertain-triage retry receipts are held rather than replayed with guessed scope.
+Uncertain outcomes remain in Accounts for explicit review. The installed Firefox
+`E2_JOURNEY=history-destination-retry` uses disconnected synthetic destinations and checks
+that selecting one service never requeues a second service or rewrites its receipt.
+
+
 Installed Firefox `E2_JOURNEY=episode-delivery-preview` opens the real History and popup with a
 synthetic episode and accounts, checks the native source permission prompt and revocation, and
 asserts nothing is queued while reviewing. It does not verify a live provider account or delivery.

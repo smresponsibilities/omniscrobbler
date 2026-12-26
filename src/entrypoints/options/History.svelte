@@ -1,6 +1,7 @@
 <script lang="ts">
 import { browser } from 'wxt/browser';
 import EpisodeReviewPreview from './EpisodeReviewPreview.svelte';
+import HistoryRetryReview from './HistoryRetryReview.svelte';
 import { requiresUnitReview } from '../../core/unit-rules';
 import NetflixImport from './NetflixImport.svelte';
 import PrimeVideoImport from './PrimeVideoImport.svelte';
@@ -110,6 +111,7 @@ let disposed = false;
 
 let editingId = $state<string | null>(null);
 let reviewId = $state<string | null>(null);
+let retryReviewId = $state<string | null>(null);
 let editSeason = $state<number | undefined>();
 let editEpisode = $state<number | undefined>();
 let editChapter = $state<number | undefined>();
@@ -607,7 +609,17 @@ onMount(() => {
                   : 'Review episode delivery'}</button
               >
             {/if}
-            {#if entry.status === 'failed' && !isCancelledEvent(entry)}
+            {#if indexed && !isCancelledEvent(entry) && (retryReviewId === entry.id || ((entry.status === 'failed' || entry.status === 'queued') && Object.values(entry.delivered).some((state) => state === 'failed' || state === 'uncertain')))}
+              <button
+                class="ghost retry-btn"
+                aria-label="Review delivery retries for {entry.state.rawTitle}"
+                aria-expanded={retryReviewId === entry.id}
+                onclick={() => (retryReviewId = retryReviewId === entry.id ? null : entry.id)}
+                >{retryReviewId === entry.id
+                  ? 'Hide delivery retry review'
+                  : 'Review delivery retries'}</button
+              >
+            {:else if !indexed && entry.status === 'failed' && !isCancelledEvent(entry)}
               <button
                 class="ghost retry-btn"
                 aria-label="Retry delivery for {entry.state.rawTitle}"
@@ -655,6 +667,9 @@ onMount(() => {
                 />
               </svg>
             </button>
+          {/if}
+          {#if retryReviewId === entry.id}
+            <HistoryRetryReview id={entry.id} />
           {/if}
           {#if reviewId === entry.id}
             <div class="episode-review-row">
