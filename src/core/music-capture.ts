@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import type { MediaState } from '../types';
-import { get, update } from './storage';
+import { get, set, update, withStorageLock } from './storage';
 import {
   musicOrigin,
   musicSample,
@@ -58,14 +58,11 @@ export async function routeMusic(
   )
     return true;
   const sample = musicSample(state);
-  if (
-    !sample ||
-    (canCapture && !(await canCapture())) ||
-    (await get('settings'))?.musicCapture !== true
-  )
-    return true;
-  await update(MUSIC_KEY, (raw) => {
-    const data = read(raw);
+  if (!sample) return true;
+  await withStorageLock(MUSIC_KEY, async () => {
+    const data = read(await get(MUSIC_KEY));
+    if ((canCapture && !(await canCapture())) || (await get('settings'))?.musicCapture !== true)
+      return;
     const prior = Object.hasOwn(data.sessions, occurrence) ? data.sessions[occurrence] : undefined;
     const next = musicStep(prior, sample, occurrence);
     const sessions = Object.fromEntries(
@@ -86,7 +83,7 @@ export async function routeMusic(
       new TextEncoder().encode(JSON.stringify(result)).length > 2 * 1024 * 1024
     )
       throw new Error('Local music storage limit reached. Export or clear existing records.');
-    return result;
+    await set(MUSIC_KEY, result);
   });
   return true;
 }

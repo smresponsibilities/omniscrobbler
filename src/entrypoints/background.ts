@@ -43,6 +43,7 @@ import { tabHasBrowserFocus, tabIsAudible } from '../core/browser-attention';
 import { HEARTBEAT_RECEIPT_VERSION, type HeartbeatReceipt } from '../core/heartbeat-receipt';
 import { originPattern } from '../core/site-pattern';
 import { recordSiteActivity } from '../core/site-activity';
+import { capturePolicyAllows, captureStillAllowed } from '../core/capture-policy';
 
 const DRAIN_ALARM = 'queue-drain';
 const UNDO_ALARM = 'queue-undo-drain';
@@ -255,7 +256,12 @@ export default defineBackground(() => {
         documents.set(tabId, documentId);
       return (async () => {
         if (usesLedger()) await applicationLedger();
-        if (!(await isTrackingAllowed(state.url)) || !(await currentPlaybackRoute())) return [];
+        if (
+          !(await isTrackingAllowed(state.url)) ||
+          !(await currentPlaybackRoute()) ||
+          !(await capturePolicyAllows(state))
+        )
+          return [];
         const custom = matchingCustomRule(state.url, await loadCustomRules());
         if (!customCaptureMatches(state, custom)) return [];
         if (longformAttention) {
@@ -469,15 +475,15 @@ export default defineBackground(() => {
         }
         if (
           admittedOccurrence &&
-          (await recordSiteActivity(originPattern(state.url), observedAt, canCapture).catch(
-            () => false,
-          ))
+          (await recordSiteActivity(originPattern(state.url), observedAt, () =>
+            captureStillAllowed(state, canCapture),
+          ).catch(() => false))
         ) {
           activeOccurrence = admittedOccurrence;
         } else if (
           !admittedOccurrence &&
           events.length > 0 &&
-          (await canCapture().catch(() => false))
+          (await captureStillAllowed(state, canCapture).catch(() => false))
         ) {
           // A valid completed/paused event may still need its undo UI without renewing activity.
           activeOccurrence = events[0]!.id;

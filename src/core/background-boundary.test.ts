@@ -25,7 +25,10 @@ vi.mock('./session/arbitration-engine', () => ({
   createArbitration: () => ({ observe: ledgerFixture.observe }),
 }));
 vi.mock('./site-activity', () => ({ recordSiteActivity: ledgerFixture.recordActivity }));
-vi.mock('./blocklist', () => ({ blockTitle: ledgerFixture.block }));
+vi.mock('./blocklist', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./blocklist')>()),
+  blockTitle: ledgerFixture.block,
+}));
 
 const { heartbeat, drain, reconcile, removed, listener, cancel, get, allowed } = vi.hoisted(() => ({
   heartbeat: vi.fn(async (_state: unknown, _deps: unknown) => []),
@@ -174,6 +177,23 @@ describe('DEF-016 background message and permission boundary', () => {
       expect.any(Function),
     );
     expect(ledgerFixture.recordActivity.mock.calls[0]?.[1]).not.toBe(state.capturedAt);
+  });
+
+  it('does not emit a capture receipt or stamp activity if policy changes after ledger admission', async () => {
+    heartbeat.mockImplementationOnce(async (_value, deps) => {
+      (deps as { onAdmitted: (id: string) => void }).onAdmitted('persisted-event');
+      get.mockImplementation(async (key) =>
+        key === 'settings' ? { blocklist: { titles: [state.rawTitle], sites: [] } } : undefined,
+      );
+      return [{ id: 'persisted-event', status: 'pending' }] as never[];
+    });
+    expect(await receive({ type: 'heartbeat', receiptVersion: 1, state }, sender)).toEqual({
+      version: 1,
+      occurrenceId: null,
+      events: [],
+    });
+    expect(ledgerFixture.recordActivity).toHaveBeenCalledOnce();
+    expect(await ledgerFixture.recordActivity.mock.results[0]?.value).toBe(false);
   });
 
   it('does not publish an admitted sample after host permission is lost', async () => {

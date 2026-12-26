@@ -2,10 +2,10 @@ import { applicationLedger, usesLedger } from './ledger/runtime';
 import { trackHeartbeat, type CaptureArbitration } from './tracker';
 import { enqueue, isCancelledEvent, withQueueState } from './queue';
 import { resolveEvent, hasUsableId } from './resolver';
-import { isNotMedia } from './resolver/cache';
+import { capturePolicyAllows, captureStillAllowed } from './capture-policy';
 import { connectedBackends, registry } from '../backends';
 import { siteCandidates } from './site-policy';
-import { blocklist, eventBlocked, isBlocked, parseBlocklist } from './blocklist';
+import { blocklist, eventBlocked } from './blocklist';
 import { get, update, withStorageLock } from './storage';
 import { applyUnitRule, loadUnitRules } from './unit-rules';
 import { routeLearning } from './learning';
@@ -230,23 +230,23 @@ export async function handleHeartbeat(
   state: MediaState,
   deps: HeartbeatDeps = {},
 ): Promise<ScrobbleEvent[]> {
-  const settings = await get('settings');
-  if (isBlocked(state, parseBlocklist(settings?.blocklist)) || (await isNotMedia(state))) return [];
+  if (!(await capturePolicyAllows(state))) return [];
+  const canCapture = () => captureStillAllowed(state, deps.canCapture);
   if (
     await routeLongform(
       state,
       deps.longformOwner,
-      deps.canCapture,
+      deps.canCapture ? canCapture : undefined,
       deps.longformAttentionInterruptedAt,
     )
   )
     return [];
-  if (await routeMusic(state, deps.arbitration?.occurrenceId, deps.canCapture)) return [];
-  if (await routeLearning(state, deps.arbitration?.occurrenceId, deps.canCapture)) return [];
+  if (await routeMusic(state, deps.arbitration?.occurrenceId, canCapture)) return [];
+  if (await routeLearning(state, deps.arbitration?.occurrenceId, canCapture)) return [];
   const event = await trackHeartbeat(
     state,
     deps.tabId,
-    deps.canCapture,
+    canCapture,
     deps.onDecision,
     deps.arbitration,
     deps.onNowPlaying,

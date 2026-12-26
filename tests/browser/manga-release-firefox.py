@@ -27,7 +27,8 @@ options.add_argument("-headless")
 export_heartbeat = os.environ.get("E2_JOURNEY") == "video-export-heartbeat"
 registration_drift = os.environ.get("E2_JOURNEY") == "video-registration-drift"
 article_attention = os.environ.get("E2_JOURNEY") == "article-attention"
-if export_heartbeat or article_attention:
+blocklist_pending = os.environ.get("E2_JOURNEY") == "blocklist-pending"
+if export_heartbeat or article_attention or blocklist_pending:
     options.set_capability("webSocketUrl", True)
 if os.environ.get("FIREFOX_BINARY"):
     options.binary_location = os.environ["FIREFOX_BINARY"]
@@ -36,7 +37,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if export_heartbeat or registration_drift or article_attention or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered") else "")
+                       "127.0.0.1,localhost" if export_heartbeat or registration_drift or article_attention or blocklist_pending or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -817,7 +818,7 @@ with webdriver.Firefox(
               f"keyboard Popup → Sites → add/revoke; setup state updates without reload; viewport {width}px")
         raise SystemExit(0)
 
-    if export_heartbeat or registration_drift or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration"):
+    if export_heartbeat or registration_drift or blocklist_pending or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration"):
         import subprocess
         import tempfile
         import time
@@ -901,7 +902,7 @@ with webdriver.Firefox(
                 try:
                     origin = f"http://127.0.0.1:{server.server_port}"
                     pattern = "http://127.0.0.1/*"
-                    if export_heartbeat or registration_drift or os.environ.get("E2_JOURNEY") in ("video-rendered", "video-focus", "video-local-completion", "video-registration"):
+                    if export_heartbeat or registration_drift or blocklist_pending or os.environ.get("E2_JOURNEY") in ("video-rendered", "video-focus", "video-local-completion", "video-registration"):
                         if os.environ.get("E2_JOURNEY") == "video-rendered":
                             decide_native_host_prompt(pattern, allow=False)
                         decide_native_host_prompt(pattern, allow=True)
@@ -921,6 +922,100 @@ with webdriver.Firefox(
                             const done=arguments[arguments.length-1];
                             browser.scripting.getRegisteredContentScripts().then(v=>done(v.some(r=>r.id===arguments[0])));
                         """, pattern))
+                    if blocklist_pending:
+                        navigate("/options.html#preferences")
+                        pane = MainRealm(driver)
+                        try:
+                            assert driver.current_url.endswith("/options.html#preferences")
+                            driver.switch_to.new_window("tab")
+                            driver.get(origin + "/old")
+                            wait.until(lambda d: d.execute_script(
+                                "return document.hasFocus() && document.querySelector('video')?.readyState>=2"))
+                            assert pane.evaluate("""navigator.locks.request('omni:storage:sessions',()=>true)""") is True
+                            assert pane.evaluate("""new Promise(resolve=>{
+                                navigator.locks.request('omni:storage:sessions',()=>new Promise(release=>{
+                                  window.releaseBlockFixture=release;resolve(true);
+                                }));
+                            })""") is True
+
+                            def snapshot():
+                                return json.loads(pane.evaluate("""
+                                  (async()=>{
+                                    const activity=(await browser.storage.local.get('lastActivity:http://127.0.0.1/*'))
+                                      ['lastActivity:http://127.0.0.1/*']??null;
+                                    const db=await new Promise((ok,bad)=>{
+                                      const request=indexedDB.open('omniscrobbler-ledger');
+                                      request.onsuccess=()=>ok(request.result);request.onerror=()=>bad(request.error);
+                                    });
+                                    return new Promise((ok,bad)=>{
+                                      const stores=['events','sessions','queue','receipts'];
+                                      const tx=db.transaction(stores,'readonly');
+                                      const results=stores.map(key=>tx.objectStore(key).getAll());
+                                      tx.onabort=()=>{db.close();bad(tx.error)};
+                                      tx.oncomplete=()=>{db.close();ok(JSON.stringify({
+                                        ...Object.fromEntries(stores.map((key,i)=>[key,results[i].result])),
+                                        activity,
+                                      }))};
+                                    });
+                                  })()
+                                """))
+
+                            try:
+                                driver.find_element(By.ID, "play").send_keys(Keys.ENTER)
+                                wait.until(lambda d: d.execute_script("""
+                                    const player=document.querySelector('video');
+                                    return document.hasFocus() && !player.paused && player.currentTime>0.35;
+                                """))
+                                wait.until(lambda d: pane.evaluate("""navigator.locks.query().then(({pending})=>
+                                    pending.some(row=>row.name==='omni:storage:sessions'))"""))
+                                before = snapshot()
+                                assert before == {"events": [], "sessions": [], "queue": [],
+                                                  "receipts": [], "activity": None}, before
+                                # Save the current title block in the real extension settings
+                                # context without changing active player focus or permission.
+                                assert pane.evaluate("""navigator.locks.request('omni:storage:settings',async()=>{
+                                    const {settings}=await browser.storage.local.get('settings');
+                                    await browser.storage.local.set({settings:{...settings,
+                                      blocklist:{titles:['Original episode'],sites:[]}}});
+                                    return true;
+                                })""") is True
+                                assert driver.execute_script("return document.hasFocus()")
+                            finally:
+                                pane.evaluate("window.releaseBlockFixture()")
+                            assert pane.evaluate("""navigator.locks.request('omni:storage:sessions',()=>true)""") is True
+                            if os.environ.get("EXPECT_OLD_BLOCKLIST_PENDING_DEFECT") == "1":
+                                old = wait.until(lambda d: (got:=snapshot())["events"] and got)
+                                assert len(old["events"]) == 1 and old["events"][0]["startedOnly"]
+                                assert old["sessions"] and not old["queue"] and not old["receipts"]
+                                print(f"RED installed Firefox {driver.capabilities['browserVersion']} blocklist-pending: "
+                                      "a started row and resume session landed after the title block was saved")
+                                raise SystemExit(0)
+
+                            assert snapshot() == before, "an excluded sample reached durable capture"
+                            driver.execute_script("window.dispatchEvent(new Event('scroll'));")
+                            time.sleep(0.65)
+                            assert snapshot() == before, "blocked playback created capture or activity"
+                            assert not driver.execute_script("""
+                                return !!document.querySelector('#omniscrobbler-toast-root[data-visible=true]');
+                            """)
+                            assert pane.evaluate("""browser.permissions.contains({origins:['http://127.0.0.1/*']})""") is True
+                            # Keep the exact native grant and player. Remove only the fixture exclusion.
+                            assert pane.evaluate("""navigator.locks.request('omni:storage:settings',async()=>{
+                                const {settings}=await browser.storage.local.get('settings');
+                                await browser.storage.local.set({settings:{...settings,
+                                  blocklist:{titles:[],sites:[]}}});
+                                return true;
+                            })""") is True
+                            driver.execute_script("window.dispatchEvent(new Event('scroll'));")
+                            recovered = wait.until(lambda d: (got:=snapshot())["events"] and got["activity"] and got)
+                            assert len(recovered["events"]) == 1 and recovered["events"][0]["startedOnly"]
+                            assert recovered["sessions"] and not recovered["queue"] and not recovered["receipts"]
+                            print(f"PASS installed Firefox {driver.capabilities['browserVersion']} blocklist-pending: "
+                                  "title blocked after native session lock wait; zero History/session/activity/notice; "
+                                  "removing only the exclusion resumed one local Started with no jobs or receipts")
+                            raise SystemExit(0)
+                        finally:
+                            pane.close()
                     if local_completion:
                         assert driver.execute_async_script("""
                           const done=arguments[arguments.length-1];

@@ -26,6 +26,12 @@ advertising any of those categories. This is a source-level reconciliation, not 
 - No store publishing, signing, tag, owner credential use or actual provider write is authorized
   by fixture results. No claim of 183 live verified sites.
 
+Exact local ZIP/build checks and disposable Firefox journeys are not a release certificate.
+The remaining independent evidence is an installed Chromium journey on a supported host,
+representative authorized public provider-site playback/reading (not just fixture markup),
+connected provider delivery with owner approval, and the signed store/reviewer release gates.
+No new hosted results or provider writes are implied by a local branch checkpoint.
+
 ## R0: release blockers and correctness
 
 | Work | Status | Acceptance |
@@ -38,6 +44,17 @@ advertising any of those categories. This is a source-level reconciliation, not 
 | Retention and quota management | Local cleanup implemented | Explicit old local completions/manual history and separate import cleanup; native quota pressure and real process-kill recovery remain |
 
 ### Site permission and active tracking
+
+A title or site exclusion saved while a sample waits must win over that sample. The worker
+rereads current exclusion and not-media policy before attribution and at the guarded local
+writer, after its [Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API)
+wait. Journal, lesson and music capture share this check; a late exclusion also prevents the
+advisory site-activity stamp and new capture notice. This does not delete previously accepted
+History or recall a request already sent to a service. Installed Firefox
+`E2_JOURNEY=blocklist-pending` proves the guard with generated silent loopback video, a real
+native host grant, and a title exclusion saved from a second extension context while the
+session writer waits. Removing the exclusion without reloading or asking again permits a fresh
+local observation; no provider send is part of this journey.
 
 The Sites list and popup require all three independently: a user-enabled site, an installed
 content-script registration and current browser host permission. A failed multi-site registration
