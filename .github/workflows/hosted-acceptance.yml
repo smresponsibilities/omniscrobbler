@@ -200,6 +200,7 @@ jobs:
           grep -F 'libvpx-vp9' <<< "$(ffmpeg -hide_banner -encoders)"
           node scripts/ui-control-firefox.mjs
       - name: Native background restart on the exact Firefox ZIP
+        if: ${{ !cancelled() }}
         timeout-minutes: 3
         run: |
           set -euo pipefail
@@ -293,7 +294,8 @@ jobs:
             "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py
           jq -e --arg sha "$sha" --arg archive "$archive_sha" --arg url "$archive_url" \
             'if .sha == $sha and .status == "PASS" and .browserVersion == "140.0" and
-                .documentIdentity == "legacy-attested" and .queueRows == 0 and .deliveryReceipts == 0
+                .documentIdentity == "legacy-attested" and .noCaptureBeforeConsent == true and
+                .sameDocumentAfterConsent == true and .queueRows == 0 and .deliveryReceipts == 0
              then . + {browserArchiveSha512: $archive, browserArchive: $url, network: "loopback-only"}
              else error("Missing stock Firefox legacy-identity evidence") end' \
             "$evidence/stock-140-bfcache.json" > "$work/receipt.json"

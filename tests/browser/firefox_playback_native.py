@@ -43,7 +43,7 @@ class FirefoxPlaybackNative:
                     // Never retain diagnostic message text, origins, stacks, or local filesystem paths.
                     if (error.sourceName!==registeredBase+'content-scripts/scrobbler.js' ||
                         contentErrors.length>=8 || (error.flags & Ci.nsIScriptError.warningFlag)) return;
-                    const kind=/^(SyntaxError|ReferenceError|TypeError|RangeError|SecurityError)/
+                    const kind=/^(SyntaxError|ReferenceError|TypeError|RangeError|SecurityError)\b/
                       .exec(error.errorMessage??'')?.[1]??'script-error';
                     contentErrors.push({kind,line:Math.min(error.lineNumber,1000000),
                       column:Math.min(error.columnNumber,1000000)});

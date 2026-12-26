@@ -232,15 +232,34 @@ with webdriver.Firefox(
         assert field.get_property("value") == address
         assert field.get_attribute("aria-invalid") in (None, "false")
         decide_native_host_prompt(pattern, allow=True, custom_form=True)
-        assert field.get_property("value") == ""
-        assert not driver.find_elements(By.ID, "custom-site-preview")
+        # Durable consent can commit before Svelte finishes the form transaction.
+        wait.until(lambda d: field.is_enabled() and field.get_property("value") == ""
+                   and not d.find_elements(By.ID, "custom-site-preview"),
+                   "Custom site form did not finish after native Allow")
+        assert not driver.find_elements(By.ID, "custom-site-error")
         assert driver.execute_async_script("""
             const done=arguments[arguments.length-1];
             browser.permissions.getAll().then(p=>done(p.origins));
         """) == [pattern]
+        manage = wait.until(lambda d: d.find_element(By.XPATH,
+            "//button[normalize-space()='Manage tracked sites (1)']"))
+        manage.send_keys(Keys.ENTER)
+        revoke = wait.until(lambda d: d.find_element(By.XPATH,
+            "//li[span[@title='" + pattern + "']]/button[normalize-space()='Revoke']"))
+        assert revoke.is_enabled()
+        revoke.send_keys(Keys.ENTER)
+        wait.until(lambda d: d.execute_async_script("""
+            const p=arguments[0],done=arguments[arguments.length-1];
+            Promise.all([browser.permissions.getAll(), browser.scripting.getRegisteredContentScripts(),
+              browser.storage.local.get('trackedSiteIntent')]).then(([grants,scripts,stores])=>done(
+                !grants.origins.length && !scripts.some(s=>s.id===p) &&
+                !(stores.trackedSiteIntent??[]).includes(p)),()=>done(false));
+        """,pattern), "Revoked custom site remained authorized")
+        wait.until(lambda d: "No sites tracked yet." in d.find_element(By.TAG_NAME, "body").text)
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} custom-site-scope: "
               "320px installed options; invalid input linked to alert; exact whole-host preview; "
-              "native Deny left no grant or intent; Allow stored only the shown site")
+              "native Deny left no grant or intent; Allow stored only the shown site; "
+              "UI Revoke removed exact grant, registration and intent")
         raise SystemExit(0)
 
     if playback_journey:
@@ -290,7 +309,8 @@ with webdriver.Firefox(
             with ThreadingHTTPServer(('127.0.0.1',0),Page) as server:
                 Thread(target=server.serve_forever,daemon=True).start()
                 origin=f'http://127.0.0.1:{server.server_port}'
-                decide_native_host_prompt("http://127.0.0.1/*", allow=True)
+                if not archive:
+                    navigate("/options.html#history")
                 opt=driver.current_window_handle
                 driver.switch_to.new_window("tab")
                 target=driver.current_window_handle
@@ -365,8 +385,19 @@ with webdriver.Firefox(
                     if archive:
                         trace_active=native.begin_trace()
                     driver.get(origin+'/a')
+                    # Observe real playback on an already-open page before first-run consent.
+                    # The exact add-on's own priming must start it without reload. Opening B
+                    # later still requires Firefox's automatic registered-script injection.
                     play()
-                    first=wait_for_capture(wait.until,snapshot,1,"first-play")
+                    before_grant=snapshot()
+                    assert before_grant and not before_grant['events'] and not before_grant['sessions']
+                    assert not before_grant['arb'] and before_grant['q']==before_grant['r']==0
+                    same_initial=driver.execute_script("return window.fixture.marker")
+                    decide_native_host_prompt("http://127.0.0.1/*", allow=True)
+                    driver.switch_to.window(target)
+                    assert driver.execute_script("return window.fixture.marker")==same_initial
+                    play()
+                    first=wait_for_capture(wait.until,snapshot,1,"first-play-on-open-tab")
                     first_marker=driver.execute_script("return window.fixture.marker")
                     a=first['arb']['sessions'][0]['observation']['documentId']
                     a_document=next(row for row in first['sessions'] if row['occurrenceId']==first['events'][0]['id']).get('nativeVideoDocument')
@@ -423,7 +454,8 @@ with webdriver.Firefox(
                                 json.dump({"schema":1, "status":"PASS",
                                     "scope":"exact-firefox-zip-synthetic-background-restart",
                                     **package_proof, "browserVersion":driver.capabilities["browserVersion"],
-                                    "nativeAllow":True, "nativeBackgroundStopped":True,
+                                    "nativeAllow":True, "noCaptureBeforeConsent":True,
+                                    "sameDocumentAfterConsent":True, "nativeBackgroundStopped":True,
                                     "differentBackgroundContext":True, "samePlayerDocument":True,
                                     "sameOccurrenceAdvanced":True, "queueRows":resumed['q'],
                                     "deliveryReceipts":resumed['r']},out,indent=2)
@@ -521,7 +553,8 @@ with webdriver.Firefox(
                             "scope": "exact-firefox-zip-installed-synthetic-bfcache",
                             **package_proof, "browserVersion": driver.capabilities["browserVersion"],
                             "documentIdentity": "legacy-attested" if expect_legacy else "native",
-                            "nativeAllow": True, "actualBackRestored": True,
+                            "nativeAllow":True, "noCaptureBeforeConsent":True,
+                                  "sameDocumentAfterConsent":True, "actualBackRestored": True,
                             "actualForwardRestored": True, "originalOccurrenceRetained": True,
                             "deletedOccurrenceStayedDeleted": True,
                             "queueRows": forwarded_epoch["q"], "deliveryReceipts": forwarded_epoch["r"],

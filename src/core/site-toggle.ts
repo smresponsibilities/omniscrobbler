@@ -40,13 +40,10 @@ async function injectIntoOpenTabs(origin: string): Promise<void> {
     for (const tab of tabs) {
       if (tab.id === undefined || !tab.url || !matchesSite(origin, tab.url)) continue;
       const current = await browser.tabs.get(tab.id).catch(() => undefined);
-      if (
-        !current?.url ||
-        !matchesSite(origin, current.url) ||
-        !(await isTrackingAllowed(current.url))
-      )
-        continue;
-      await browser.scripting
+      if (current?.url !== tab.url || !(await isTrackingAllowed(current.url))) continue;
+      // A suspended or navigating frame may not settle its browser injection call.
+      // Prime other matching tabs independently; the content and worker still gate capture.
+      void browser.scripting
         .executeScript({ target: { tabId: tab.id }, files: [CONTENT_SCRIPT_PATH] })
         .catch(() => {});
     }
@@ -57,7 +54,7 @@ async function injectIntoOpenTabs(origin: string): Promise<void> {
 
 /**
  * Ask for host permission and only register the content script once it is granted.
- * Also injects immediately into already-open matching tabs so tracking starts without reload.
+ * Also attempts to prime already-open matching tabs without blocking permission changes.
  * Returns false when the user denies; nothing is registered in that case.
  */
 export async function enableSite(pattern: string): Promise<boolean> {
@@ -85,9 +82,11 @@ export async function enableSites(patterns: readonly string[]): Promise<boolean>
     for (const origin of origins)
       if (!(await browser.permissions.contains({ origins: [origin] }))) return;
     await registerSites(origins);
-    for (const origin of origins) await injectIntoOpenTabs(origin);
     enabled = true;
   });
+  // The grant and explicit intent are durable. Do not retain the revocation lock while
+  // a browser waits on already-open documents, and do not make later tabs wait for them.
+  if (enabled) for (const origin of origins) void injectIntoOpenTabs(origin);
   return enabled;
 }
 

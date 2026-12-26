@@ -185,7 +185,65 @@ describe('enableSite', () => {
   it('injects immediately into already-open matching tabs', async () => {
     openTabs.push({ id: 7, url: 'https://example.com/watch/1' });
     expect(await enableSite('https://example.com/*')).toBe(true);
-    expect(executeCalls).toEqual([{ tabId: 7, files: ['/content-scripts/scrobbler.js'] }]);
+    await vi.waitFor(() =>
+      expect(executeCalls).toEqual([{ tabId: 7, files: ['/content-scripts/scrobbler.js'] }]),
+    );
+  });
+
+  it('finishes consent and can revoke while an already-open tab is stalled', async () => {
+    const pattern = 'https://example.com/*';
+    const player = 'https://example.com/watch/1';
+    openTabs.push({ id: 7, url: player }, { id: 8, url: 'https://example.com/watch/2' });
+    const { promise: pending, resolve } = Promise.withResolvers<unknown[]>();
+    // Exercise the promise overload used by production, not the callback overload.
+    const scripting = browser.scripting as unknown as {
+      executeScript(input: { target: { tabId: number }; files: string[] }): Promise<unknown[]>;
+    };
+    const execute = vi
+      .spyOn(scripting, 'executeScript')
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce([]);
+    const enable = enableSite(pattern);
+    try {
+      await vi.waitFor(() => expect(execute).toHaveBeenCalled());
+      let enabled = false;
+      void enable.then((granted) => {
+        enabled = granted;
+      });
+      await vi.waitFor(() => expect(enabled).toBe(true), { timeout: 250 });
+      await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(2));
+      await disableSite(pattern);
+      expect(await isTrackingAllowed(player)).toBe(false);
+      expect(granted.has(pattern)).toBe(false);
+      expect(registered.has(pattern)).toBe(false);
+      expect(await listGrantedSites()).toEqual([]);
+    } finally {
+      resolve([]);
+      await enable;
+      execute.mockRestore();
+    }
+  });
+
+  it('does not prime a pending lookup after the user revokes its grant', async () => {
+    const pattern = 'https://example.com/*';
+    const tab = { id: 7, url: 'https://example.com/watch/1' };
+    openTabs.push(tab);
+    const { promise, resolve } = Promise.withResolvers<typeof tab>();
+    const tabs = browser.tabs as unknown as { get(id: number): Promise<typeof tab> };
+    const lookup = vi.spyOn(tabs, 'get').mockReturnValueOnce(promise);
+    try {
+      await expect(enableSite(pattern)).resolves.toBe(true);
+      await vi.waitFor(() => expect(lookup).toHaveBeenCalledExactlyOnceWith(7));
+      await disableSite(pattern);
+      resolve(tab);
+      await new Promise((done) => setTimeout(done, 0));
+      expect(executeCalls).toEqual([]);
+      expect(await isTrackingAllowed(tab.url)).toBe(false);
+      expect(granted.has(pattern)).toBe(false);
+    } finally {
+      resolve(tab);
+      lookup.mockRestore();
+    }
   });
 
   it('does not inject into a tab that navigated after it was listed', async () => {
@@ -196,6 +254,7 @@ describe('enableSite', () => {
     } as never);
     try {
       expect(await enableSite('https://example.com/*')).toBe(true);
+      await vi.waitFor(() => expect(tab).toHaveBeenCalledExactlyOnceWith(7));
       expect(executeCalls).toEqual([]);
     } finally {
       tab.mockRestore();
@@ -447,7 +506,7 @@ describe('DEF-024 registration boundaries and races', () => {
       { id: 11, url: 'https://example.com.unrelated.test/watch' },
     );
     await enableSite(pattern);
-    expect(executeCalls.map((entry) => entry.tabId)).toEqual([10]);
+    await vi.waitFor(() => expect(executeCalls.map((entry) => entry.tabId)).toEqual([10]));
   });
 });
 

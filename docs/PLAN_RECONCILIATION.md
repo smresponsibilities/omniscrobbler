@@ -30,7 +30,8 @@ These are evidence statuses, not feature claims. Receipt anchors:
 **D** = [`d5a89be` interrupted Chromium and Firefox acceptance attempt](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51969461565);
 **E** = [`7cd90cd` Windows and Ubuntu Chromium passed; stock Firefox 140 failed](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51972099206).
 **F** = [`31d2674` Windows, Ubuntu Chromium and Firefox 161 background recovery passed; stock Firefox 140 first playback still failed](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51974171633).
-A–F identify their own checked-out commits; C is not an exact production payload receipt.
+**G** = [`7bc0e63` exact packaged Firefox process recovery passed; stock 140 and two UI checks failed](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51977043031).
+A–G identify their own checked-out commits; C is not an exact production payload receipt.
 The verified Chromium and Firefox member digests were respectively `481a2e5e…` and `7ce3d5c9…`;
 matching payload does not make an interrupted run green. Any new commit needs its own receipts.
 
@@ -39,7 +40,7 @@ matching payload does not make an interrupted run green. Any new commit needs it
 | Install and first-use local mode; Sites, popup and options keyboard/reflow | PASS A: exact installed assets and light/dark, narrow/wide controls | PASS A: exact production UI and selected controls | Store-signed install/auto-update NOT RUN |
 | Site scope preview; enable, Deny/Allow, revoke, repair and regrant | PASS A: exact UI scope; signed Windows owned picker and native Deny/Allow/revoke, no queue | PASS A: installed case for native custom-scope Deny/Allow, registration drift, recovery/Forget | Ubuntu pregrant is not a native Chromium prompt |
 | Video and reading capture; focus, false starts and local feedback | PASS B: exact installed loopback video; A: synthetic MangaDex capture | PASS B: exact loopback video; A: native Firefox local attention and registration controls | Every supported real streaming/reading service NOT RUN |
-| Back/Forward, dedup and stale checkpoint rejection | PASS C: independent fixture journeys only; exact production Chromium native BFCache NOT RUN | PASS local exact ZIP on 162, original checkpoint and no duplicate/deleted-row revival; FAIL F on stock 140: playback, exact registration and permission were present, but there was no content heartbeat, arbitration or durable start | Stock 140 needs a passing native legacy-identity receipt; unchanged UI package alone cannot prove it |
+| Back/Forward, dedup and stale checkpoint rejection | PASS C: independent fixture journeys only; exact production Chromium native BFCache NOT RUN | PASS local exact ZIP on 162, original checkpoint and no duplicate/deleted-row revival; FAIL G on stock 140: exact registered script parses and fixture plays, but no content startup, heartbeat, or durable start was observed; runtime root not yet proved | Stock 140 needs a passing native legacy-identity receipt; unchanged UI package alone cannot prove it |
 | Representative public playback | PASS B: unmodified public MDN page through durable local History and revocation; NOT RUN W3C playback (403/redirect before media) | NOT RUN public playback in this workflow | MDN does not certify a commercial connector, delivery or completion |
 | History search, filters, pagination, edit, delete, explicit local-only entry/review | PASS A: production UI controls and durable reloads | PASS A: selected installed History, local entry and occurrence/retry review | Every History action on every browser is not inferred from selected cases |
 | Local backups, export, verify, import, restore and rollback | PASS A: corrupt restore preserves the installed ledger; PASS C download/import/large-export paths | PASS A: installed multipart download and before-/during-write rollback controls; PASS C fixture journeys | Real user data or cross-version backup interchange NOT RUN |
@@ -49,7 +50,7 @@ matching payload does not make an interrupted run green. Any new commit needs it
 | Native media observation file import | PASS A: generated Linux MPRIS and Windows GSMTC observation import/dedup | NOT RUN installed Firefox native observation lane | macOS live player session NOT RUN |
 | Configured provider validation, send, denial, retry, cancellation and reconciliation | PASS A for disconnected/local validation; PASS C for loopback transport scenarios, not production network writes | PASS C: loopback transport; A: selected local recovery/review | Live credentials, OAuth and provider send/receipt matrix NOT RUN |
 | Encrypted history sync and privacy boundaries | PASS A: UI checks; PASS C: isolated fixture transport where implemented | PASS C: fixture flows where implemented; native installed full remote integration NOT RUN | Live cloud sync, network sends and external authority NOT RUN |
-| Browser restart, worker termination, upgrade and interrupted restore | PASS C for scripted reload/restart scenarios; target-version-to-target-version upgrade NOT RUN | PASS A installed restore interruption and PASS F exact ZIP/native event-page restart; actual local exact-ZIP browser process-loss recovery for a manual History entry; normal browser update and upgrade NOT RUN | Do not equate a reload, fresh install, worker restart and signed browser upgrade |
+| Browser restart, worker termination, upgrade and interrupted restore | PASS C for scripted reload/restart scenarios; target-version-to-target-version upgrade NOT RUN | PASS A installed restore interruption and PASS F exact ZIP/native event-page restart; PASS G exact-ZIP browser process-loss recovery for a manual History entry; normal browser update and upgrade NOT RUN | Do not equate a reload, fresh install, worker restart and signed browser upgrade |
 | Visual acceptance | FAIL A: 14 of 34 same-run base comparisons exceed unchanged budget; reviewed individually, no blanket override | PASS A installed axe/reflow cases; matched whole-screen Firefox baseline NOT RUN | Visual review does not turn the comparator green |
 | Store packaging and application review | PASS local deterministic Chromium ZIP and SBOM | PASS local deterministic Firefox ZIP, AMO source rebuild and SBOM | Store-signed installation, review and publication NOT RUN |
 
@@ -79,6 +80,16 @@ The subsequent ordinary run A is newer exact evidence and preserves the one-off 
 ## R0: release blockers and correctness
 
 ### Site permission and active tracking
+
+Site consent commits the native host grant, exact registration and explicit local intent
+before best-effort startup on already-open tabs. A stalled renderer must not keep the
+permission-change lock, block another tab, or delay a user's Revoke action. Deferred priming
+rechecks the enumerated exact URL and current grant/intent; admission still happens in the
+content and background guards. The installed first-use playback test plays the silent
+fixture before Allow (zero durable activity), verifies capture on the same document after
+Allow, then navigates to a new page that still requires native registered-script startup.
+The new sequence does not certify the previous stock Firefox 140 failure until its exact
+fixture passes.
 
 A title or site exclusion saved while a sample waits must win over that sample. The worker
 rereads current exclusion and not-media policy before attribution and at the guarded local
