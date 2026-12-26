@@ -1671,8 +1671,13 @@ async function main() {
       .replace(/;$/, '');
     const archiveCall = (mode) =>
       exportPage.evaluate('(' + archiveSeed + ')(' + JSON.stringify(mode) + ')');
+    const archiveCount = 1150;
+    const beforeArchive = await snapshot(exportPage);
+    const baseline = new Map(beforeArchive.events.map((row) => [row.id, row]));
+    assert(baseline.size > 0, 'Restore verification must preserve pre-existing History');
+    assert.equal(await archiveCall('count'), 0);
     await archiveCall('seed');
-    assert.equal(await archiveCall('count'), 1150);
+    assert.equal(await archiveCall('count'), archiveCount);
     const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cs104-archive-'));
     try {
       const save = async (button, filename) => {
@@ -1697,6 +1702,7 @@ async function main() {
       assert(manifest.parts.length > 1);
       assert(manifest.parts.reduce((sum, part) => sum + part.bytes, 0) > 8 * 1024 * 1024);
       const partPaths = [];
+      const exportedIds = [];
       for (const part of manifest.parts) {
         const file = await save(
           exportPage.getByRole('button', { name: part.filename, exact: true }),
@@ -1705,8 +1711,28 @@ async function main() {
         const bytes = await fs.readFile(file);
         assert.equal(bytes.length, part.bytes);
         assert.equal(createHash('sha256').update(bytes).digest('hex'), part.sha256);
+        const rows = JSON.parse(bytes.toString('utf8')).store.history;
+        assert.equal(rows.length, part.occurrenceCount);
+        exportedIds.push(...rows.map((row) => row.id));
         partPaths.push(file);
       }
+      assert.equal(exportedIds.length, manifest.occurrenceCount);
+      assert.equal(new Set(exportedIds).size, manifest.occurrenceCount);
+      const archiveIds = new Set(exportedIds.filter((id) => id.startsWith('cs104-archive:')));
+      const existingIds = exportedIds.filter((id) => !archiveIds.has(id));
+      assert.equal(archiveIds.size, archiveCount);
+      assert(existingIds.length > 0 && existingIds.every((id) => baseline.has(id)));
+      const existing = existingIds.length;
+      const backup = exportPage.locator('section').filter({
+        has: exportPage.getByRole('heading', { name: 'Backup', exact: true }),
+      });
+      const expectArchiveMessage = async (prefix, expected) => {
+        const matching = backup.getByRole('status').filter({ hasText: new RegExp('^' + prefix) });
+        const failure = backup.getByRole('alert');
+        await matching.or(failure).first().waitFor({ timeout: 180000 });
+        assert.equal(await failure.count(), 0, await failure.allTextContents());
+        assert.equal((await matching.innerText()).replace(/\s+/g, ' ').trim(), expected);
+      };
       await archiveCall('cleanup');
       assert.equal(await archiveCall('count'), 0);
       await exportPage.getByLabel('Multipart manifest').setInputFiles(manifestPath);
@@ -1718,18 +1744,38 @@ async function main() {
       assert.equal(await archiveCall('count'), 0);
       await parts.setInputFiles(partPaths.slice().reverse());
       await verify.click();
-      await exportPage
-        .getByText(/1150 new entries; 0 already present/)
-        .waitFor({ timeout: 180000 });
-      assert.equal(await archiveCall('count'), 0);
-      await exportPage.getByRole('button', { name: 'Restore verified backup' }).click();
-      await exportPage.getByText(/Restored 1150 entries;/).waitFor({ timeout: 180000 });
-      assert.equal(await archiveCall('count'), 1150);
-      const restored = await snapshot(exportPage);
-      assert(!restored.queue.some((row) => row.eventId.startsWith('cs104-archive:')));
-      console.log(
-        'PASS CS-104 CHROMIUM multipart download, missing-part rejection, reverse pick verification and atomic restore',
+      await expectArchiveMessage(
+        'Verified ',
+        `Verified ${partPaths.length} backup parts. ${archiveCount} new entries; ${existing} already present. Nothing has been restored.`,
       );
+      assert.equal(await archiveCall('count'), 0);
+      assert.deepEqual(
+        new Map((await snapshot(exportPage)).events.map((row) => [row.id, row])),
+        baseline,
+      );
+      await exportPage.getByRole('button', { name: 'Restore verified backup' }).click();
+      await expectArchiveMessage(
+        'Restored ',
+        `Restored ${archiveCount} entries; ${existing} already present. No delivery was queued.`,
+      );
+      assert.equal(await archiveCall('count'), archiveCount);
+      await exportPage.reload();
+      await verify.waitFor();
+      const restored = await snapshot(exportPage);
+      assert.deepEqual(
+        new Set(restored.events.map((row) => row.id)),
+        new Set([...baseline.keys(), ...archiveIds]),
+      );
+      assert.deepEqual(
+        new Map(restored.events.filter((row) => baseline.has(row.id)).map((row) => [row.id, row])),
+        baseline,
+      );
+      assert(!restored.queue.some((row) => archiveIds.has(row.eventId)));
+      console.log('PASS CS-104 CHROMIUM preview and restore preserved existing History', {
+        added: archiveCount,
+        duplicates: existing,
+        preserved: baseline.size,
+      });
     } finally {
       await archiveCall('cleanup');
       await fs.rm(archiveDir, { recursive: true, force: true });

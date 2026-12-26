@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import tempfile
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from pathlib import Path
 from selenium import webdriver
@@ -18,7 +19,7 @@ UUID = "7ecfca80-529c-41f9-a21e-305a1718f052"
 ORIGIN = "http://127.0.0.1:18765"
 PATTERN = "http://127.0.0.1/*"
 journey = os.environ.get("E2_FIREFOX_JOURNEY", "all")
-if journey not in ("all", "foreground-capture", "library-delete"):
+if journey not in ("all", "foreground-capture", "library-delete", "multipart-restore"):
     raise SystemExit(f"Unknown Firefox journey: {journey}")
 download_dir = tempfile.TemporaryDirectory(prefix='cs101-firefox-')
 options = Options()
@@ -74,6 +75,102 @@ def snapshot(realm=None):
     # Inspect the owning extension tab without selecting it and invalidating the
     # real browser attention used to admit the muted media fixture.
     return json.loads(realm.evaluate("(async()=>{" + SNAPSHOT + "})().then(value=>JSON.stringify(value))"))
+
+
+def multipart_restore_journey():
+    archive_seed = Path("tests/browser/cs104-archive.js").read_text().strip().removesuffix(";")
+    def archive_call(mode):
+        return script("return await (" + archive_seed + ")(arguments[0]);", mode)
+    archive_count = 1150
+    baseline = {row["id"]: row for row in snapshot()["events"]}
+    assert baseline, "Restore verification must preserve pre-existing History"
+    assert archive_call("count") == 0
+    archive_call("seed")
+    assert archive_call("count") == archive_count
+    try:
+        driver.find_element(By.XPATH, "//button[normalize-space()='Export restorable backup']").click()
+        def save_part(name):
+            button = driver.find_element(By.XPATH, "//button[normalize-space()='" + name + "']")
+            filename = button.get_attribute("title") if name == "Download manifest" else name
+            assert filename.endswith(".json")
+            button.click()
+            path = Path(download_dir.name) / filename
+            WebDriverWait(driver, 180).until(lambda d: path.exists() and not list(Path(download_dir.name).glob("*.part")))
+            return path
+        WebDriverWait(driver, 180).until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Download manifest']"))
+        manifest_path = save_part("Download manifest")
+        manifest = json.loads(manifest_path.read_text())
+        assert manifest["format"] == "portable-backup-v2-chain"
+        assert len(manifest["parts"]) > 1
+        assert sum(part["bytes"] for part in manifest["parts"]) > 8 * 1024 * 1024
+        part_paths = []
+        exported_ids = []
+        for part in manifest["parts"]:
+            path = save_part(part["filename"])
+            content = path.read_bytes()
+            assert len(content) == part["bytes"] and hashlib.sha256(content).hexdigest() == part["sha256"]
+            rows = json.loads(content)["store"]["history"]
+            assert len(rows) == part["occurrenceCount"]
+            exported_ids.extend(row["id"] for row in rows)
+            part_paths.append(path)
+        assert len(exported_ids) == len(set(exported_ids)) == manifest["occurrenceCount"]
+        archive_ids = {key for key in exported_ids if key.startswith("cs104-archive:")}
+        existing_ids = set(exported_ids) - archive_ids
+        assert len(archive_ids) == archive_count
+        assert existing_ids and existing_ids <= baseline.keys()
+        existing = len(existing_ids)
+        archive_call("cleanup")
+        assert archive_call("count") == 0
+        manifest_selector = "//label[contains(.,'Multipart manifest')]//input"
+        parts_selector = "//label[contains(.,'All numbered backup parts')]//input"
+        verify_selector = "//button[normalize-space()='Verify backup and preview']"
+        restore_selector = "//button[normalize-space()='Restore verified backup']"
+        driver.find_element(By.XPATH, manifest_selector).send_keys(str(manifest_path))
+        driver.find_element(By.XPATH, parts_selector).send_keys(str(part_paths[0]))
+        driver.find_element(By.XPATH, verify_selector).click()
+        wait.until(lambda d: "Missing or extra archive parts" in d.find_element(By.TAG_NAME, "body").text)
+        assert archive_call("count") == 0
+        driver.refresh()
+        wait.until(lambda d: d.find_element(By.XPATH, manifest_selector)).send_keys(str(manifest_path))
+        driver.find_element(By.XPATH, parts_selector).send_keys("\n".join(str(path) for path in reversed(part_paths)))
+        driver.find_element(By.XPATH, verify_selector).click()
+        def archive_message(prefix):
+            def read(d):
+                card = d.find_element(By.XPATH, "//section[h2[normalize-space()='Backup']]")
+                errors = card.find_elements(By.CSS_SELECTOR, "[role='alert']")
+                assert not any(e.is_displayed() for e in errors), [e.text for e in errors]
+                return next(
+                    (" ".join(e.text.split()) for e in card.find_elements(By.CSS_SELECTOR, "[role='status']")
+                     if e.text.startswith(prefix)),
+                    False,
+                )
+            return WebDriverWait(driver, 180).until(read, f"No visible backup message starting with {prefix!r}")
+        assert archive_message("Verified ") == (
+            f"Verified {len(part_paths)} backup parts. {archive_count} new entries; "
+            f"{existing} already present. Nothing has been restored."
+        )
+        assert archive_call("count") == 0
+        persisted_before = snapshot()
+        assert {row["id"]: row for row in persisted_before["events"]} == baseline
+        driver.find_element(By.XPATH, restore_selector).click()
+        assert archive_message("Restored ") == (
+            f"Restored {archive_count} entries; {existing} already present. No delivery was queued."
+        )
+        assert archive_call("count") == archive_count
+        driver.refresh()
+        wait.until(lambda d: d.find_element(By.XPATH, manifest_selector))
+        persisted = snapshot()
+        by_id = {row["id"]: row for row in persisted["events"]}
+        assert set(by_id) == set(baseline) | archive_ids
+        assert {key: by_id[key] for key in baseline} == baseline
+        assert not any(row["eventId"] in archive_ids for row in persisted["queue"])
+        print(json.dumps({
+            "browser": driver.capabilities["browserVersion"], "scope": "disposable-loopback",
+            "multipartRestore": "PASS", "parts": len(part_paths), "added": archive_count,
+            "duplicates": existing, "preserved": len(baseline), "archiveQueue": 0,
+        }), flush=True)
+    finally:
+        archive_call("cleanup")
 
 
 def encrypted_sync_journey():
@@ -175,7 +272,18 @@ try:
     print("FIREFOX", driver.capabilities.get("browserVersion"), flush=True)
     addon = driver.install_addon(str(Path(".output/firefox-mv3").resolve()), temporary=True)
     assert addon == ADDON, addon
+    driver.set_context("chrome")
+    try:
+        base = wait.until(lambda d: d.execute_script("""
+          const policy = WebExtensionPolicy.getByID(arguments[0]);
+          return policy?.active ? policy.getURL('') : null;
+        """, ADDON)).rstrip("/")
+    finally:
+        driver.set_context("content")
+    target = urlsplit(base)
+    assert target.scheme == "moz-extension" and target.netloc and not target.path
     driver.get(base + "/options.html#history")
+    assert driver.execute_script("return browser.runtime.id") == ADDON
     wait.until(lambda d: "No scrobbles yet." in d.find_element(By.TAG_NAME, "body").text)
     # The empty-history placeholder can render before onMount finishes. Do not
     # create a database from the test before the application initializes it.
@@ -183,6 +291,15 @@ try:
     wait.until(lambda d: any(row["key"] == "migrationVersion" and row["value"] == 1 for row in snapshot()["meta"]))
     assert script("return await browser.runtime.sendMessage({type:'sync-now'});") is None
     print("PASS FIREFOX temporary install, real options boot, background message and authoritative IDB", flush=True)
+    driver.get(base + "/options.html#sites")
+    onboarding = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, ".empty ol li:last-child")))
+    layout = driver.execute_script("""
+      const item = arguments[0];
+      const link = item.querySelector('a');
+      return [getComputedStyle(item).display, getComputedStyle(link).display, link.hash];
+    """, onboarding)
+    assert layout == ["list-item", "inline", "#history"], layout
+
     # Privileged disposable-profile setup, not native dialog automation. The actual grant
     # is checked via the public extension API before the app's real Add site UI is used.
     driver.set_context("chrome")
@@ -340,6 +457,13 @@ try:
             "libraryDelete": "PASS", "nativeCancel": True, "nativeAccept": True,
             "retainedHistory": 1, "queued": 0, "fixtureRequests": 0,
         }), flush=True)
+        raise SystemExit(0)
+    if journey == "multipart-restore":
+        driver.get(base + "/options.html#preferences")
+        driver.set_script_timeout(120)
+        multipart_restore_journey()
+        with urlopen(ORIGIN + "/evidence", timeout=5) as response:
+            assert json.load(response) == []
         raise SystemExit(0)
     print("E2 FIREFOX SUMMARY 2/2; native prompt and provider-consent delivery not certified", flush=True)
     # CS-102: real local capture diagnostics and receipt actions. Firefox has no
@@ -588,55 +712,7 @@ try:
     driver.switch_to.window(history)
     driver.get(base + "/options.html#preferences")
     driver.set_script_timeout(120)
-    archive_seed = Path("tests/browser/cs104-archive.js").read_text().strip().removesuffix(";")
-    def archive_call(mode):
-        return script("return await (" + archive_seed + ")(arguments[0]);", mode)
-    archive_call("seed")
-    try:
-        driver.find_element(By.XPATH, "//button[normalize-space()='Export restorable backup']").click()
-        def save_part(name):
-            button = driver.find_element(By.XPATH, "//button[normalize-space()='" + name + "']")
-            filename = button.get_attribute("title") if name == "Download manifest" else name
-            assert filename.endswith(".json")
-            button.click()
-            path = Path(download_dir.name) / filename
-            WebDriverWait(driver, 180).until(lambda d: path.exists() and not list(Path(download_dir.name).glob("*.part")))
-            return path
-        WebDriverWait(driver, 180).until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Download manifest']"))
-        manifest_path = save_part("Download manifest")
-        manifest = json.loads(manifest_path.read_text())
-        assert manifest["format"] == "portable-backup-v2-chain"
-        assert len(manifest["parts"]) > 1
-        assert sum(part["bytes"] for part in manifest["parts"]) > 8 * 1024 * 1024
-        part_paths = []
-        for part in manifest["parts"]:
-            path = save_part(part["filename"])
-            content = path.read_bytes()
-            assert len(content) == part["bytes"] and hashlib.sha256(content).hexdigest() == part["sha256"]
-            part_paths.append(path)
-        archive_call("cleanup")
-        assert archive_call("count") == 0
-        manifest_selector = "//label[contains(.,'Multipart manifest')]//input"
-        parts_selector = "//label[contains(.,'All numbered backup parts')]//input"
-        verify_selector = "//button[normalize-space()='Verify backup and preview']"
-        restore_selector = "//button[normalize-space()='Restore verified backup']"
-        driver.find_element(By.XPATH, manifest_selector).send_keys(str(manifest_path))
-        driver.find_element(By.XPATH, parts_selector).send_keys(str(part_paths[0]))
-        driver.find_element(By.XPATH, verify_selector).click()
-        wait.until(lambda d: "Missing or extra archive parts" in d.find_element(By.TAG_NAME, "body").text)
-        assert archive_call("count") == 0
-        driver.refresh()
-        wait.until(lambda d: d.find_element(By.XPATH, manifest_selector)).send_keys(str(manifest_path))
-        driver.find_element(By.XPATH, parts_selector).send_keys("\n".join(str(path) for path in reversed(part_paths)))
-        driver.find_element(By.XPATH, verify_selector).click()
-        WebDriverWait(driver, 180).until(lambda d: "1150 new entries; 0 already present" in d.find_element(By.TAG_NAME, "body").text)
-        assert archive_call("count") == 0
-        driver.find_element(By.XPATH, restore_selector).click()
-        WebDriverWait(driver, 180).until(lambda d: "Restored 1150 entries;" in d.find_element(By.TAG_NAME, "body").text)
-        assert archive_call("count") == 1150
-        print("PASS CS-104 FIREFOX multipart download, missing-part rejection, reverse pick verification and atomic restore", flush=True)
-    finally:
-        archive_call("cleanup")
+    multipart_restore_journey()
     total = script("return await " + Path("tests/browser/cs101-seed.js").read_text())
     assert total > 25000
     export_button = wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='Export as JSON']"))

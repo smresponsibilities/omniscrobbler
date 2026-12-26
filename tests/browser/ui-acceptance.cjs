@@ -198,6 +198,36 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
         await screen('reflow-320-' + tab[0], true);
       });
     }
+    await check('narrow-site-onboarding-history-link', async () => {
+      await page.setViewportSize({ width: 360, height: 900 });
+      try {
+        await go(...tabs[0]);
+        const link = page.locator('.empty ol').getByRole('link', { name: 'History', exact: true });
+        await link.waitFor();
+        const flow = await link.evaluate((a) => {
+          const item = a.closest('li');
+          const preceding = document.createRange();
+          preceding.selectNodeContents(a.previousSibling);
+          const lastLine = Array.from(preceding.getClientRects()).at(-1);
+          return {
+            itemDisplay: getComputedStyle(item).display,
+            linkDisplay: getComputedStyle(a).display,
+            copyUsesFullLine: (lastLine?.width ?? 0) > 0 && item.scrollWidth <= item.clientWidth,
+          };
+        });
+        assert.deepEqual(flow, {
+          itemDisplay: 'list-item',
+          linkDisplay: 'inline',
+          copyUsesFullLine: true,
+        });
+        await screen('site-onboarding-360', true);
+        await link.click();
+        await page.getByRole('heading', { name: 'History', exact: true }).waitFor();
+        assert.equal(new URL(page.url()).hash, '#history');
+      } finally {
+        await page.setViewportSize({ width: 320, height: 900 });
+      }
+    });
     await check('forced-colors-native-site-checkbox', async () => {
       await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
       try {

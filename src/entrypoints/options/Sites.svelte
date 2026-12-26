@@ -708,7 +708,7 @@ ul {
   gap: 0.35rem;
 }
 
-li {
+ul > li {
   display: flex;
   align-items: center;
   gap: 0.5rem;

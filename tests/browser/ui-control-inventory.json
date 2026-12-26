@@ -270,8 +270,9 @@
       "status": "partial"
     },
     "src/entrypoints/options/Sites.svelte": {
-      "source": "37daebdee3c5728402b0e5a784c200c06adbc9b9",
+      "source": "5cfd8cb29ae25ef4f64608170578c88ede8a8eb7",
       "journeys": [
+        "narrow-site-onboarding-history-link",
         "sites-search",
         "invalid-site-and-empty-search",
         "forced-colors-native-site-checkbox",
