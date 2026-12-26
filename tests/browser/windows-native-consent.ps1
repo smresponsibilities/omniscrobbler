@@ -3,13 +3,24 @@ param(
     [ValidateSet('Allow', 'Deny')][string] $Decision,
     [string] $Browser,
     [string] $Profile,
+    [string] $ExpectedSha256,
+    [switch] $Attest,
+    [switch] $DesktopPreflight,
     [switch] $SelfTest
 )
 $ErrorActionPreference = 'Stop'
+$stage = 'arguments'
+$diagnostics = $null
+trap {
+    $report = [ordered]@{ kind = 'windows-native-consent-error'; stage = $stage }
+    if ($diagnostics) { $report.details = $diagnostics }
+    [Console]::Error.WriteLine(($report | ConvertTo-Json -Compress))
+    exit 1
+}
 
 function Get-PromptBucket([string] $Name) {
-    $text = $Name.Trim() -replace '^[\s•]+', ''
-    if ($text -match '^[“"]OmniScrobbler[”"] has requested additional permissions\.?$') { return 'title' }
+    $text = $Name.Trim() -replace '^[\s\u2022]+', ''
+    if ($text -match '^[\u201c"]OmniScrobbler[\u201d"] has requested additional permissions\.?$') { return 'title' }
     if ($text -match '^Read and change (?:all )?your data on (?:https?://)?127[.]0[.]0[.]1/?\.?$') { return 'scope' }
     if ($text -ceq 'Allow' -or $text -ceq 'Deny') { return $text }
     return 'other'
@@ -24,7 +35,7 @@ function Test-ProfileCommand([string] $Command, [string] $Expected) {
 
 if ($SelfTest) {
     if ((Get-PromptBucket '"OmniScrobbler" has requested additional permissions.') -ne 'title' -or
-        (Get-PromptBucket '• Read and change your data on 127.0.0.1') -ne 'scope' -or
+        (Get-PromptBucket ([char]0x2022 + ' Read and change your data on 127.0.0.1')) -ne 'scope' -or
         (Get-PromptBucket 'Read and change your data on 127.0.0.12') -ne 'other' -or
         (Get-PromptBucket 'Read and change all your data on all websites') -ne 'other' -or
         (Get-PromptBucket '"Other" has requested additional permissions.') -ne 'other' -or
@@ -40,25 +51,65 @@ if ($SelfTest) {
     return
 }
 
-if (-not $env:GITHUB_ACTIONS -or $env:RUNNER_OS -ne 'Windows' -or
-    -not $Decision -or -not $Browser -or -not $Profile) { throw 'A Windows GitHub Actions fixture is required' }
-$Profile = [IO.Path]::GetFullPath($Profile)
-$Browser = [IO.Path]::GetFullPath($Browser)
-$temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([IO.Path]::DirectorySeparatorChar)
-if ([IO.Path]::GetDirectoryName($Profile) -ine $temp -or
-    [IO.Path]::GetFileName($Profile) -notmatch '^omni-popup-site-[A-Za-z0-9]+$' -or
-    [IO.Path]::GetFileName($Browser) -ine 'chrome.exe') {
-    throw 'Invalid browser or disposable profile identity'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
+    throw 'A Windows GitHub Actions fixture is required'
+}
+if ($Attest) {
+    $stage = 'signature'
+    if ($PSEdition -ne 'Core' -or -not $Browser -or $Decision -or $Profile -or $DesktopPreflight) {
+        throw 'Use PowerShell 7 for binary attestation only'
+    }
+    $Browser = [IO.Path]::GetFullPath($Browser)
+    if ([IO.Path]::GetFileName($Browser) -ine 'chrome.exe') { throw 'Invalid Chromium executable' }
+    $signature = Get-AuthenticodeSignature -LiteralPath $Browser
+    if ($signature.Status -ne 'Valid' -or
+        $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)CN=Google LLC(?:,|$)') {
+        throw 'The pinned Chrome for Testing binary is not attested by Google LLC'
+    }
+    [ordered]@{
+        kind = 'windows-native-consent-binary'
+        signedGoogle = $true
+        sha256 = (Get-FileHash -LiteralPath $Browser -Algorithm SHA256).Hash.ToLowerInvariant()
+    } | ConvertTo-Json -Compress
+    return
 }
 
+$stage = 'desktop-engine'
+if ($PSEdition -ne 'Desktop' -or [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
+    throw 'UI Automation requires Windows PowerShell Desktop in STA'
+}
+$stage = 'desktop-session'
 $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
 if ($session -eq 0 -or -not [Environment]::UserInteractive) { throw 'No interactive Windows desktop' }
-$signature = Get-AuthenticodeSignature -LiteralPath $Browser
-if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)CN=Google LLC(?:,|$)') {
-    throw 'The pinned Chrome for Testing binary is not attested by Google LLC'
+
+$stage = 'automation-loader'
+Add-Type -AssemblyName UIAutomationTypes, UIAutomationClient
+if (-not [System.Windows.Automation.AutomationElement]::RootElement) { throw 'UI Automation desktop unavailable' }
+if ($DesktopPreflight) {
+    [ordered]@{ kind = 'windows-native-consent-desktop'; engine = 'windows-powershell-sta' } |
+        ConvertTo-Json -Compress
+    return
 }
 
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$stage = 'fixture-profile'
+if (-not $Decision -or -not $Browser -or -not $Profile -or -not $env:RUNNER_TEMP -or
+    $ExpectedSha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'A signed binary and disposable profile are required' }
+$Profile = [IO.Path]::GetFullPath($Profile)
+$Browser = [IO.Path]::GetFullPath($Browser)
+$temp = [IO.Path]::GetFullPath($env:RUNNER_TEMP).TrimEnd([IO.Path]::DirectorySeparatorChar)
+$profileItem = Get-Item -LiteralPath $Profile
+if ([IO.Path]::GetDirectoryName($Profile) -ine $temp -or
+    [IO.Path]::GetFileName($Profile) -notmatch '^omni-popup-site-[A-Za-z0-9]+$' -or
+    [IO.Path]::GetFileName($Browser) -ine 'chrome.exe' -or -not $profileItem.PSIsContainer -or
+    ($profileItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Invalid browser or disposable profile identity'
+}
+$stage = 'binary-parity'
+if ((Get-FileHash -LiteralPath $Browser -Algorithm SHA256).Hash -ine $ExpectedSha256) {
+    throw 'The launched Chromium binary does not match the signed binary'
+}
+
+$stage = 'interop-loader'
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -76,24 +127,26 @@ function Get-WindowPid([IntPtr] $Handle) {
 }
 
 function Test-NativePath($Element, $Root, [uint32] $Owner) {
-    $walker = [Windows.Automation.TreeWalker]::RawViewWalker
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
     for ($i = 0; $Element -and $i -lt 48; $i++) {
         if ($Element.Current.ProcessId -ne $Owner -or
-            $Element.Current.ControlType -eq [Windows.Automation.ControlType]::Document) { return $false }
-        if ([Windows.Automation.Automation]::Compare($Element, $Root)) { return $true }
+            $Element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Document) { return $false }
+        if ([System.Windows.Automation.Automation]::Compare($Element, $Root)) { return $true }
         $Element = $walker.GetParent($Element)
     }
     return $false
 }
 
+$stage = 'profile-process'
 $fixturePids = @(Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe'" | Where-Object {
     $_.ExecutablePath -ieq $Browser -and $_.SessionId -eq $session -and
         (Test-ProfileCommand $_.CommandLine $Profile)
 })
 if ($fixturePids.Count -ne 1) { throw 'Expected exactly one signed browser process for the disposable profile' }
 [uint32] $owner = $fixturePids[0].ProcessId
-$condition = [Windows.Automation.Condition]::TrueCondition
+$condition = [System.Windows.Automation.Condition]::TrueCondition
 $diagnostics = [ordered]@{ foregroundOwner = $false; title = 0; scope = 0; allow = 0; deny = 0; ambiguous = $false }
+$stage = 'prompt-discovery'
 $clock = [Diagnostics.Stopwatch]::StartNew()
 while ($clock.Elapsed.TotalSeconds -lt 20) {
     $foreground = [OmniConsentWindow]::GetForegroundWindow()
@@ -105,8 +158,8 @@ while ($clock.Elapsed.TotalSeconds -lt 20) {
     $prompt = $null
     foreach ($handle in (@($foreground, $ownerWindow) | Select-Object -Unique)) {
         try {
-            $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
-            $nodes = $root.FindAll([Windows.Automation.TreeScope]::Subtree, $condition)
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+            $nodes = $root.FindAll([System.Windows.Automation.TreeScope]::Subtree, $condition)
             if ($nodes.Count -gt 1400) { continue }
             $candidate = @{ title = @(); scope = @(); Allow = @(); Deny = @() }
             foreach ($node in $nodes) {
@@ -115,7 +168,7 @@ while ($clock.Elapsed.TotalSeconds -lt 20) {
                 if ($bucket -eq 'other' -or $current.IsOffscreen -or
                     -not (Test-NativePath $node $root $owner)) { continue }
                 if ($bucket -in @('Allow', 'Deny') -and
-                    ($current.ControlType -ne [Windows.Automation.ControlType]::Button -or
+                    ($current.ControlType -ne [System.Windows.Automation.ControlType]::Button -or
                         -not $current.IsEnabled -or $current.BoundingRectangle.IsEmpty)) { continue }
                 $candidate[$bucket] += $node
             }
@@ -132,7 +185,7 @@ while ($clock.Elapsed.TotalSeconds -lt 20) {
                 # The two choices, title, and scope must belong to the same Chromium widget,
                 # not independent prompts elsewhere in the foreground browser.
                 $anchor = $candidate.Allow[0]
-                $walker = [Windows.Automation.TreeWalker]::RawViewWalker
+                $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
                 for ($depth = 0; $anchor -and $depth -lt 24; $depth++) {
                     if ((Test-NativePath $candidate.Deny[0] $anchor $owner) -and
                         (Test-NativePath $candidate.title[0] $anchor $owner) -and
@@ -147,7 +200,7 @@ while ($clock.Elapsed.TotalSeconds -lt 20) {
                 $prompt = $candidate
                 break
             }
-        } catch [Windows.Automation.ElementNotAvailableException] {
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
             continue
         }
     }
@@ -155,9 +208,10 @@ while ($clock.Elapsed.TotalSeconds -lt 20) {
 
     # A real accessibility action on the browser's prompt. No page input, profile edits,
     # permissions overrides, DevTools dialog dismissal, or blind/global key presses.
+    $stage = 'prompt-action'
     $button = $prompt[$Decision][0]
     $nativeAction = $null
-    if (-not $button.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref] $nativeAction)) {
+    if (-not $button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref] $nativeAction)) {
         throw 'Native consent button did not expose an accessible Invoke action'
     }
     if ([OmniConsentWindow]::GetForegroundWindow() -ne $foreground -or
@@ -166,17 +220,17 @@ while ($clock.Elapsed.TotalSeconds -lt 20) {
         $button.Current.ProcessId -ne $owner -or
         (Get-PromptBucket $button.Current.Name) -cne $Decision -or
         -not (Test-NativePath $button $root $owner)) { throw 'Permission prompt changed before the native action' }
-    ([Windows.Automation.InvokePattern] $nativeAction).Invoke()
+    ([System.Windows.Automation.InvokePattern] $nativeAction).Invoke()
     [ordered]@{
         kind = 'windows-native-extension-permission'
         decision = $Decision.ToLowerInvariant()
         scope = 'loopback-only'
         action = 'native-uia-invoke'
+        engine = 'windows-powershell-sta'
         signedGoogle = $true
         exactProfileOwner = $true
         visibleAllowAndDeny = $true
     } | ConvertTo-Json -Compress
     return
 }
-[Console]::Error.WriteLine(($diagnostics | ConvertTo-Json -Compress))
 throw 'No unique foreground native OmniScrobbler loopback permission prompt'

@@ -1879,24 +1879,21 @@ async function nativeImportJourney() {
 
 // A profile pregrant is intentionally not a native consent-dialog result.
 async function withPopupSiteGrant(callback) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'omni-popup-site-'));
+  const native = process.platform === 'win32';
+  const profileRoot = native ? process.env.RUNNER_TEMP : os.tmpdir();
+  assert(profileRoot, 'Require the disposable runner profile root');
+  const dir = await fs.mkdtemp(path.join(profileRoot, 'omni-popup-site-'));
   let app;
   try {
-    if (process.platform === 'win32') {
+    if (native) {
       assert(
         process.env.E2_BUILD_STAMP,
         'Require exact installed build evidence before native consent',
       );
+      const { prepareNativeConsent } = require('./windows-native-consent.cjs');
+      const choose = await prepareNativeConsent(chromium.executablePath(), dir);
       app = await start(dir, null, true);
-      const { chooseNativeConsent } = require('./windows-native-consent.cjs');
-      return await callback(app, {
-        kind: 'native',
-        choose: (page, action, decision) =>
-          chooseNativeConsent(page, action, decision, {
-            browser: chromium.executablePath(),
-            profile: dir,
-          }),
-      });
+      return await callback(app, { kind: 'native', choose });
     }
     app = await start(dir);
     const id = app.id;
