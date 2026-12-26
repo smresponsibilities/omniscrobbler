@@ -173,8 +173,12 @@ export default defineBackground(() => {
   purgeLegacyFeed();
   // Startup probe + restore: Chrome wipes dynamic content scripts on extension reload/update
   // while keeping granted host permissions. Reconcile on every worker start, install, and startup.
-  void reconcileSiteRegistrations()
-    .then(() => logRegisteredSites())
+  const startupSiteAccess = reconcileSiteRegistrations().then(
+    () => true,
+    () => false,
+  );
+  void startupSiteAccess
+    .then((ready) => (ready ? logRegisteredSites() : undefined))
     .catch(() => {});
   browser.permissions.onRemoved?.addListener((removed) => {
     void reconcileSiteRegistrations(removed.origins).catch(() => {});
@@ -218,7 +222,11 @@ export default defineBackground(() => {
   });
 
   void migrateSessions()
-    .then(() => resumePendingCaptures())
+    .then(async () => {
+      // Chrome can clear native registrations at an update. First restore the
+      // registrations for still-approved sources before classifying their pending rows.
+      if (await startupSiteAccess) await resumePendingCaptures(isTrackingAllowed);
+    })
     .then(() => drainQueue())
     .catch(() => {});
   void scheduleUndoDrain().catch(() => {});

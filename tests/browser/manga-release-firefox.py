@@ -532,6 +532,157 @@ with webdriver.Firefox(
                         after=snapshot()
                         assert next(row.get('nativeVideoDocument') for row in after['sessions']
                                     if row['occurrenceId']==saved['id'])==a_document
+
+                        # Real native grants establish two independent source scopes. Remove HTTP
+                        # outside Settings, then let the browser regrant it without an
+                        # explicit tracking grant. This must not revive an interrupted resolution.
+                        lost_scope = "http://127.0.0.1/*"
+                        retained_scope = "https://127.0.0.1/*"
+                        decide_native_host_prompt(retained_scope, allow=True)
+                        driver.switch_to.window(opt)
+
+                        def tracking_snapshot(d):
+                            return d.execute_async_script("""
+                              const [lost,kept,done]=arguments;
+                              Promise.all([browser.permissions.contains({origins:[lost]}),
+                                browser.permissions.contains({origins:[kept]}),
+                                browser.scripting.getRegisteredContentScripts(),
+                                browser.storage.local.get(['trackedSiteIntent','siteAccessRecovery'])])
+                              .then(([grant,peer,scripts,stored])=>done({
+                                grant,peer,registered:scripts.map(x=>x.id).sort(),
+                                tracked:(stored.trackedSiteIntent??[]).slice().sort(),
+                                recoverable:(stored.siteAccessRecovery??[]).includes(lost)
+                              }),()=>done(null));
+                            """, lost_scope, retained_scope)
+
+                        assert driver.execute_async_script("""
+                          const [source,done]=arguments;
+                          browser.permissions.remove({origins:[source]}).then(done);
+                        """, lost_scope) is True
+                        denied_site = {"grant":False,"peer":True,"registered":[retained_scope],
+                                       "tracked":[retained_scope],"recoverable":True}
+                        wait.until(lambda d: tracking_snapshot(d) == denied_site)
+                        grant_fixture_permission(lost_scope)
+                        untracked_grant = {**denied_site, "grant":True}
+                        wait.until(lambda d: tracking_snapshot(d) == untracked_grant)
+
+                        # No real service or delivery consent: the reserved endpoint is ungranted,
+                        # the proxy rejects external requests and all fixture jobs have five minutes
+                        # of undo time. A hypothetical regression can create a local job only.
+                        blocked_destination = "https://never-send-restart.invalid/*"
+                        assert driver.execute_async_script("""
+                          const [scope,done]=arguments;
+                          (async()=>{
+                            if(await browser.permissions.contains({origins:[scope]}))return false;
+                            const permissions=await browser.permissions.getAll();
+                            if(permissions.data_collection?.length)return false;
+                            const original=(await browser.storage.local.get('settings')).settings??{};
+                            await browser.storage.local.set({
+                              'backends:webhook':{url:'https://never-send-restart.invalid/hook'},
+                              settings:{...original,undoWindowSeconds:300},
+                            });
+                            return true;
+                          })().then(done,()=>done(false));
+                        """, blocked_destination)
+
+                        def wake_for_read():
+                            return driver.execute_async_script("""
+                              const done=arguments[arguments.length-1];
+                              browser.runtime.sendMessage({type:'triage-list'}).then(
+                                value=>done(!!value),()=>done(false));
+                            """)
+
+                        assert wake_for_read()
+                        previous_worker = native.background()["context"]
+                        assert previous_worker and native.unload_background() and not native.background()["context"]
+                        # A granted peer without a native script must be repaired before startup
+                        # decides whether its captured item can safely resume.
+                        assert driver.execute_async_script("""
+                          const [source,done]=arguments;
+                          browser.scripting.unregisterContentScripts({ids:[source]}).then(
+                            async()=>done(!(await browser.scripting.getRegisteredContentScripts())
+                              .some(script=>script.id===source)),()=>done(false));
+                        """, retained_scope)
+                        assert tracking_snapshot(driver) == {**untracked_grant, "registered":[]}
+
+                        # Reproduce the durable boundary after capture committed but before its resolver
+                        # ran. Synthetic pending rows are deliberate, not claimed as real completed
+                        # playback. The original observed History row above is a genuine capture.
+                        assert driver.execute_async_script("""
+                          const [origin,done]=arguments;
+                          const open=indexedDB.open('omniscrobbler-ledger');
+                          open.onerror=()=>done(false);
+                          open.onsuccess=()=>{
+                            const db=open.result, tx=db.transaction('events','readwrite');
+                            const at=Date.now(), store=tx.objectStore('events');
+                            for(const [id,url] of [
+                              ['restart-no-longer-tracked',origin+'/after-revoke'],
+                              ['restart-still-tracked','https://127.0.0.1/offline-fixture'],
+                            ])store.add({
+                              id,createdAt:at,status:'pending',attempts:0,delivered:{},
+                              resolutionPending:true,destinationIds:['webhook'],
+                              state:{connectorId:'generic-video',kind:'movie',rawTitle:id,
+                                progress:.91,paused:true,url,capturedAt:at}
+                            });
+                            tx.oncomplete=()=>{db.close();done(true);};
+                            tx.onabort=()=>{db.close();done(false);};
+                          };
+                        """, origin)
+                        assert not native.background()["context"], "Fixture setup itself woke the background"
+                        assert wake_for_read(), "A real read did not wake the native worker"
+                        assert native.background()["context"] not in (None, previous_worker)
+                        wait.until(lambda d: tracking_snapshot(d)==untracked_grant,
+                                   "Restart inferred tracking intent from incidental browser access")
+
+                        def completion_snapshot():
+                            return driver.execute_async_script("""
+                              const done=arguments[arguments.length-1];
+                              const open=indexedDB.open('omniscrobbler-ledger');
+                              open.onerror=()=>done(null);
+                              open.onsuccess=()=>{
+                                const db=open.result, tx=db.transaction(['events','queue','receipts']);
+                                const events=tx.objectStore('events').getAll(),
+                                  queue=tx.objectStore('queue').getAll(),
+                                  receipts=tx.objectStore('receipts').count();
+                                tx.oncomplete=()=>{db.close();done({
+                                  events:events.result,queue:queue.result,receipts:receipts.result,
+                                });};
+                                tx.onabort=()=>{db.close();done(null);};
+                              };
+                            """)
+
+                        def recovered_rows(d):
+                            snapshot = completion_snapshot()
+                            if not snapshot or len(snapshot["events"])!=3:
+                                return False
+                            return snapshot if all(not event.get("resolutionPending")
+                                                   for event in snapshot["events"]) else False
+                        recovered = wait.until(recovered_rows, "Startup did not settle the two pending captures")
+                        events = {row["id"]:row for row in recovered["events"]}
+                        revoked_row = events["restart-no-longer-tracked"]
+                        assert revoked_row["status"]=="pending" and not revoked_row.get("destinationIds"), (
+                            "Revoked source silently became deliverable after native restart: " +
+                            revoked_row["status"]
+                        )
+                        assert events["restart-still-tracked"]["status"]=="queued", (
+                            "The independently tracked control did not recover"
+                        )
+                        assert len(recovered["queue"])==1 and recovered["queue"][0]["eventId"]=="restart-still-tracked"
+                        assert recovered["queue"][0]["attempts"]==0 and recovered["receipts"]==0
+                        assert events[saved["id"]]==saved, "Revocation changed original accepted History"
+
+                        driver.switch_to.window(target)
+                        assert driver.execute_script("return window.fixture.marker")==first_marker
+                        play()
+                        last=driver.execute_script("return document.querySelector('video').currentTime")
+                        wait.until(lambda d: d.execute_script("""
+                          return document.querySelector('video').currentTime>arguments[0]+1;
+                        """,last))
+                        driver.find_element(By.ID,"pause").send_keys(Keys.ENTER)
+                        wait.until(lambda d: d.execute_script("return document.querySelector('video').paused"))
+                        driver.switch_to.window(opt)
+                        assert completion_snapshot()==recovered, "Regranted but untracked playback changed the ledger"
+                        assert tracking_snapshot(driver)==untracked_grant
                         if archive:
                             driver.switch_to.window(opt)
                             verify_served_package(driver,package_stamp["files"])
@@ -543,12 +694,20 @@ with webdriver.Firefox(
                                     "nativeAllow":True, "noCaptureBeforeConsent":True,
                                     "sameDocumentAfterConsent":True, "nativeBackgroundStopped":True,
                                     "differentBackgroundContext":True, "samePlayerDocument":True,
-                                    "sameOccurrenceAdvanced":True, "queueRows":resumed['q'],
-                                    "deliveryReceipts":resumed['r']},out,indent=2)
+                                    "sameOccurrenceAdvanced":True, "originalPlaybackQueueRows":resumed['q'],
+                                    "nativeSourceRevoked":True,"incidentalRegrantNotTracked":True,
+                                    "secondBackgroundContextReplaced":True,"revokedPendingKeptLocal":True,
+                                    "retainedSiteRegistrationRepaired":True,
+                                    "attachedPlaybackDidNotResumeTracking":True,"originalHistoryUnchanged":True,
+                                    "authorizedFixtureQueueRows":len(recovered["queue"]),
+                                    "syntheticDeliveryAttempts":recovered["queue"][0]["attempts"],
+                                    "deliveryReceipts":recovered["receipts"]},out,indent=2)
                                 out.write("\n")
                         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} "
-                              "video-background-restart: native event page replaced; original local occurrence "
-                              "advanced from the same player document; zero jobs or receipts")
+                              "video-background-restart: approved playback resumed in the original document; "
+                              "after permission withdrawal and incidental regrant, a second real restart kept "
+                              "revoked pending History local, queued only the independently tracked synthetic "
+                              "control, left old History unchanged and produced zero delivery attempts or receipts")
                         raise SystemExit(0)
                     driver.find_element(By.ID,"pause").send_keys(Keys.ENTER)
                     wait.until(lambda d: d.execute_script("return document.querySelector('video').paused"))

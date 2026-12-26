@@ -37,11 +37,17 @@ export interface HeartbeatDeps {
 async function finishLocal(
   event: ScrobbleEvent,
   resolved?: ResolvedMedia,
+  discardDestinations = false,
 ): Promise<ScrobbleEvent | undefined> {
   let finalized: ScrobbleEvent | undefined;
   const settle = (row: ScrobbleEvent | undefined) =>
     row?.status === 'pending' && row.resolutionPending && !row.startedOnly
-      ? { ...row, resolutionPending: false, ...(resolved ? { resolved } : {}) }
+      ? {
+          ...row,
+          resolutionPending: false,
+          ...(discardDestinations ? { destinationIds: [] } : {}),
+          ...(resolved ? { resolved } : {}),
+        }
       : undefined;
   if (usesLedger()) {
     const saved = await (
@@ -65,7 +71,13 @@ async function finishLocal(
   return finalized;
 }
 
-async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promise<ScrobbleEvent[]> {
+type RecoveryScope = (sourceUrl: string) => Promise<boolean>;
+
+async function resolvePending(
+  event: ScrobbleEvent,
+  deps: HeartbeatDeps,
+  recoveryScope?: RecoveryScope,
+): Promise<ScrobbleEvent[]> {
   const result: { events: ScrobbleEvent[] } = { events: [] };
   await withStorageLock(`resolve-occurrence:${event.id}`, async () => {
     const ledger = usesLedger() ? await applicationLedger() : undefined;
@@ -88,6 +100,16 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       return;
     // A durable queue row may precede its history projection after a storage interruption.
     if (!ledger && ((await get('queue')) ?? []).some((row) => row.id === event.id)) return;
+    const keepRevokedCaptureLocal = async () => {
+      if (!recoveryScope || (await recoveryScope(captured.state.url).catch(() => false)))
+        return false;
+      // The completed local observation survives. It does not carry permission to
+      // restart a provider lookup or create a new delivery job after site access is lost.
+      const saved = await finishLocal(captured, undefined, true);
+      if (saved) result.events = [saved];
+      return true;
+    };
+    if (recoveryScope && (await keepRevokedCaptureLocal())) return;
     const current = ledger ? applyUnitRule(captured, await loadUnitRules()) : captured;
     if (ledger && current !== captured) {
       const saved = await ledger.mutate(current.id, (prior) =>
@@ -118,6 +140,7 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
     const supporting = candidates.filter((backend) =>
       backend.supports.includes(current.state.kind),
     );
+    if (recoveryScope && (await keepRevokedCaptureLocal())) return;
     if (ledger && current.reviewTitle) {
       // Explicit user correction requires review, even if a previous automatic match exists.
       // With no connected target, retain the title as a local correction instead.
@@ -148,6 +171,7 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       candidates: supporting,
       requirePending: true,
     });
+    if (recoveryScope && (await keepRevokedCaptureLocal())) return;
     if (
       resolution.notMedia ||
       eventBlocked({ ...current, resolved: resolution.resolved }, await blocklist())
@@ -199,14 +223,25 @@ async function resolvePending(event: ScrobbleEvent, deps: HeartbeatDeps): Promis
       resolutionPending: false,
       destinationIds: targets.map((backend) => backend.id),
     };
-    const persisted = await enqueue(queued, undefined, true, false, true);
+    if (recoveryScope && (await keepRevokedCaptureLocal())) return;
+    const persisted = await enqueue(
+      queued,
+      undefined,
+      true,
+      false,
+      true,
+      recoveryScope ? { canCommit: async () => !(await keepRevokedCaptureLocal()) } : undefined,
+    );
     if (persisted) result.events = [persisted];
   });
   return result.events;
 }
 
-/** Resume only interrupted captures from this version, never legacy local-only history. */
-export async function resumePendingCaptures(deps: HeartbeatDeps = {}): Promise<void> {
+/** Resume only interrupted captures with currently authorized source tracking. */
+export async function resumePendingCaptures(
+  recoveryScope: RecoveryScope,
+  deps: HeartbeatDeps = {},
+): Promise<void> {
   if (usesLedger()) {
     const ledger = await applicationLedger();
     let after: [number, string] | undefined;
@@ -214,7 +249,7 @@ export async function resumePendingCaptures(deps: HeartbeatDeps = {}): Promise<v
       const page = await ledger.eventsByStatus('pending', 100, after);
       for (const row of page)
         if (row.resolutionPending && !isCancelledEvent(row))
-          await resolvePending(row, deps).catch(() => {});
+          await resolvePending(row, deps, recoveryScope).catch(() => {});
       if (page.length < 100) return;
       const tail = page.at(-1)!;
       after = [tail.createdAt, tail.id];
@@ -222,7 +257,7 @@ export async function resumePendingCaptures(deps: HeartbeatDeps = {}): Promise<v
   }
   for (const event of (await get('history')) ?? []) {
     if (event.status !== 'pending' || !event.resolutionPending || isCancelledEvent(event)) continue;
-    await resolvePending(event, deps).catch(() => {});
+    await resolvePending(event, deps, recoveryScope).catch(() => {});
   }
 }
 

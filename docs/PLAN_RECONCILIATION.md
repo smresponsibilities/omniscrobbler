@@ -194,6 +194,16 @@ media and a fixture-only grant, then exercises the actual browser permission-rem
 checks that regrant alone does not capture or send. This does not certify the native permission
 prompt, a live streaming service, or a connected provider account.
 
+A background restart may recover a completed, interrupted capture only while its source
+is still tracked. If the browser grant or the corresponding tracking intent was withdrawn,
+keep the existing History row local and clear its outstanding destination selection. Do not
+restart provider lookup or create a new job merely because the browser restored a grant.
+Startup repairs registrations for still-approved sites before deciding whether their
+pending captures can resume. Committed jobs and previous delivery receipts are not rewritten. The exact Firefox ZIP
+restart fixture removes one native host grant, independently regrants it without tracking
+intent, and restarts the real background page. The untracked source stays local; only a
+separately tracked synthetic control recovers to the queue, with no provider calls or receipts.
+
 The capture worker rechecks the browser's installed registration alongside current site intent
 and permission, including at History admission. A narrower incidental host grant cannot stand in
 for an enabled wildcard registration. Sites shows **Repair tracking** when consent still exists
