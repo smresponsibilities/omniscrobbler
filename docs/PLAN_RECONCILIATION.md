@@ -34,7 +34,8 @@ These are evidence statuses, not feature claims. Receipt anchors:
 **H** = [`ca6ef61` exact-base Firefox 161 controls, background and process recovery passed; stock 140 playback still failed](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51983076515).
 **I** = [`453c4ad` Firefox 161 exact ZIP podcast, background and process recovery passed; stock Firefox 140 red](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51985404152).
 **J** = [`00546e9` exact package: Ubuntu accepted, Windows browser closed during the Resume screenshot, and stock Firefox 140 could not capture after Allow](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51987854602).
-A–J identify their own checked-out commits; C is not an exact production payload receipt.
+**K** = [`28f0b81` exact package: Ubuntu Chromium and Firefox cross-tab Resume passed](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51989988035).
+A–K identify their own checked-out commits; C is not an exact production payload receipt.
 The verified Chromium and Firefox member digests were respectively `481a2e5e…` and `7ce3d5c9…`;
 matching payload does not make an interrupted run green. Any new commit needs its own receipts.
 
@@ -51,7 +52,7 @@ matching payload does not make an interrupted run green. Any new commit needs it
 | Audio, books, podcasts and feed import/export | PASS E incl. podcast and OPML flows; D previously closed during `podcast-feed-tracking` | Current local exact-ZIP podcast/OPML loopback journey: native consent, preview/one import, GUID-preserving refresh and durable progress. Fully installed audio playback matrix still NOT RUN | Real RSS hosts and authenticated audiobook providers NOT RUN |
 | Library, Learning, Journal, Stats and generic import previews | PASS A: exact installed UI controls and fixture imports | PASS A: installed screen/render audit; exact Firefox ZIP checks cross-tab book and audiobook resume changes and Undo. Complete stateful Chromium parity NOT RUN | Live learning/reporting and real libraries NOT RUN |
 | Native media observation file import | PASS A: generated Linux MPRIS and Windows GSMTC observation import/dedup | Current local exact Firefox ZIP: synthetic mixed-source JSONL, invalid/duplicate checks, cross-tab Clear/import review and no delivery | Actual Firefox native recorder capture and macOS live player session NOT RUN |
-| Configured provider validation, send, denial, retry, cancellation and reconciliation | PASS A for disconnected/local validation; PASS C for loopback transport scenarios, not production network writes | PASS C: loopback transport; A: selected local recovery/review | Live credentials, OAuth and provider send/receipt matrix NOT RUN |
+| Configured provider validation, send, denial, retry, cancellation and reconciliation | PASS A for disconnected/local validation; PASS C for loopback transport scenarios, not production network writes | PASS C: loopback transport; exact native Firefox ZIP covers Webhook form data consent, synthetic loopback tests, revocation, and disconnect; A: selected local recovery/review | Live credentials, OAuth and provider send/receipt matrix NOT RUN |
 | Encrypted history sync and privacy boundaries | PASS A: UI checks; PASS C: isolated fixture transport where implemented | PASS C: fixture flows where implemented; native installed full remote integration NOT RUN | Live cloud sync, network sends and external authority NOT RUN |
 | Browser restart, worker termination, upgrade and interrupted restore | PASS C for scripted reload/restart scenarios; target-version-to-target-version upgrade NOT RUN | PASS A installed restore interruption and PASS F exact ZIP/native event-page restart; PASS G exact-ZIP browser process-loss recovery for a manual History entry; normal browser update and upgrade NOT RUN | Do not equate a reload, fresh install, worker restart and signed browser upgrade |
 | Visual acceptance | FAIL A: 14 of 34 same-run base comparisons exceed unchanged budget; reviewed individually, no blanket override | PASS A installed axe/reflow cases; matched whole-screen Firefox baseline NOT RUN | Visual review does not turn the comparator green |
@@ -116,6 +117,14 @@ The exact Firefox ZIP journey creates both editions through Journal, rejects sta
 edits and Undo, checks the newer audiobook pair survives stale Undo, and proves fresh Undo
 still works. Undo snapshots stay plain so the browser can store them without cloning UI
 proxies. Reload keeps the newer positions. No session, site grant or provider job is created.
+
+Webhook setup checks the endpoint and headers before requesting optional Firefox data access.
+The exact Firefox ZIP test uses native Allow/Deny and browser permission revocation. Only
+explicit Test clicks can send a synthetic POST, only to the test's loopback URL. Saving,
+disconnecting, invalid drafts and denied consent do not send. Disconnect also closes the
+editor and discards its in-memory URL and headers. A non-2xx result is not retried and redirects
+are not followed. The test neither records History nor places a delivery in
+the queue; it is not an authenticated provider test.
 
 A title or site exclusion saved while a sample waits must win over that sample. The worker
 rereads current exclusion and not-media policy before attribution and at the guarded local

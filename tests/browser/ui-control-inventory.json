@@ -3,7 +3,7 @@
   "scope": "static component review; not behavioral certification",
   "components": {
     "src/entrypoints/options/Accounts.svelte": {
-      "source": "1eafb8f079df843263157b5e1a85d75fb1a6d2fe",
+      "source": "dfd63662410beeedb28e4d064ae0f5e4aa6ac4ca",
       "journeys": ["account-form-cancel"],
       "status": "partial"
     },
@@ -299,7 +299,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/WebhookConnect.svelte": {
-      "source": "367fd3681e57cb2f2ea7de208f3430f0dcb3711d",
+      "source": "ba51d60e2dd8b97c5bfd3ba4eb65dd1b265f7da0",
       "journeys": ["account-form-cancel"],
       "status": "partial"
     },

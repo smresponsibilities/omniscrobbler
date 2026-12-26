@@ -132,6 +132,7 @@ async function disconnect(id: string) {
   connectionError = '';
   try {
     await registry.find((backend) => backend.id === id)?.disconnect();
+    if (openForm === id) openForm = null;
   } catch {
     connectionError = 'Could not disconnect the account. Check its status before retrying.';
   } finally {
