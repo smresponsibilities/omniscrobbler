@@ -692,6 +692,117 @@ describe('CS-098 explicit statistics and archive limits', () => {
   });
 });
 
+describe('reviewed all-History deletion', () => {
+  async function withDelivery() {
+    await ledger.migrate(async () => ({ history: [row('local')] }));
+    const sending = row('outbox', { status: 'queued', destinationIds: ['simkl'] });
+    await ledger.mutate(sending.id, (prior) => ({
+      ...prior,
+      event: sending,
+      jobs: [
+        {
+          eventId: sending.id,
+          backendId: 'simkl',
+          accountId: 'fixture-account',
+          status: 'pending',
+          attempts: 0,
+          nextAttemptAt: 100,
+        },
+      ],
+    }));
+  }
+
+  it.each(['new entry', 'same-count edit'] as const)(
+    'keeps the entire original and changed scope after a %s invalidates the review',
+    async (change) => {
+      await withDelivery();
+      const review = await ledger.previewHistoryClear();
+      expect(review).toMatchObject({ eventCount: 2, queueCount: 1, receiptCount: 0, inFlight: 0 });
+      if (change === 'new entry')
+        await ledger.mutate('late', (prior) => ({ ...prior, event: row('late') }));
+      else
+        await ledger.mutate('local', (prior) => ({
+          ...prior,
+          event: row('local', { corrected: true }),
+        }));
+      const before = await ledger.historySnapshot(20);
+      const jobs = await ledger.dueJobs(100);
+      const notifications = publish.mock.calls.length;
+      expect(await ledger.clearReviewedHistory(review)).toBe(false);
+      expect(await ledger.historySnapshot(20)).toEqual(before);
+      expect(await ledger.dueJobs(100)).toEqual(jobs);
+      expect(publish).toHaveBeenCalledTimes(notifications);
+    },
+  );
+
+  it('rejects an existing in-flight delivery and a job claimed after review', async () => {
+    await withDelivery();
+    const original = await ledger.previewHistoryClear();
+    expect(
+      await ledger.claim('outbox', 'simkl', 'fixture-claim', 100, false, 'fixture-account'),
+    ).toBe(true);
+    const active = await ledger.previewHistoryClear();
+    expect(active).toMatchObject({ eventCount: 2, queueCount: 1, inFlight: 1 });
+    expect(await ledger.clearReviewedHistory(original)).toBe(false);
+    expect(await ledger.clearReviewedHistory(active)).toBe(false);
+    expect(await ledger.clearReviewedHistory({ ...active, inFlight: 0 })).toBe(false);
+    expect(await ledger.jobPage('inflight', 100)).toEqual([
+      expect.objectContaining({ eventId: 'outbox', claimToken: 'fixture-claim' }),
+    ]);
+    expect(await ledger.historyCount()).toBe(2);
+  });
+
+  it('allows session-only changes and closes only the matching playback checkpoint', async () => {
+    await withDelivery();
+    const review = await ledger.previewHistoryClear();
+    const checkpoint = {
+      ...row('local').state,
+      bestProgress: 0.5,
+      startedAt: 50,
+      lastSeenAt: 100,
+      scrobbled: false,
+      occurrenceId: 'local',
+    };
+    expect(
+      await ledger.changeSessions(() => ({
+        sessions: { old: checkpoint, unrelated: { ...checkpoint, occurrenceId: 'other' } },
+      })),
+    ).toBe(true);
+    expect(await ledger.previewHistoryClear()).toEqual(review);
+    expect(
+      await Promise.all([ledger.clearReviewedHistory(review), ledger.clearReviewedHistory(review)]),
+    ).toEqual([true, false]);
+    expect(await ledger.historyCount()).toBe(0);
+    expect(await ledger.dueJobs(100)).toEqual([]);
+    expect(await ledger.sessionSnapshot()).toMatchObject({
+      old: { scrobbled: true },
+      unrelated: { scrobbled: false },
+    });
+  });
+
+  it('rolls back a fault after the History clear is issued without publishing a change', async () => {
+    await withDelivery();
+    const review = await ledger.previewHistoryClear();
+    const original = IDBObjectStore.prototype.clear;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'clear').mockImplementation(function (
+      this: IDBObjectStore,
+    ) {
+      if (this.name === 'receipts')
+        throw new DOMException('Injected clear fault', 'QuotaExceededError');
+      return original.call(this);
+    });
+    const notices = publish.mock.calls.length;
+    await expect(ledger.clearReviewedHistory(review)).rejects.toMatchObject({
+      name: 'QuotaExceededError',
+    });
+    spy.mockRestore();
+    expect(await ledger.previewHistoryClear()).toEqual(review);
+    expect(await ledger.historyCount()).toBe(2);
+    expect(await ledger.dueJobs(100)).toHaveLength(1);
+    expect(publish).toHaveBeenCalledTimes(notices);
+  });
+});
+
 describe('History storage and retention', () => {
   const older = Date.parse('2025-02-28T23:59:59Z');
   const day = '2025-03-01';

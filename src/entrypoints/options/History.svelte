@@ -16,6 +16,7 @@ import {
   type ManualHistoryUndo,
 } from '../../core/manual-history';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
+import type { HistoryClearReview } from '../../core/ledger/ledger';
 import { get, onLocalChange } from '../../core/storage';
 import {
   matchesHistory,
@@ -31,6 +32,7 @@ import {
   deleteHistoryEntry,
   hasQueuedEpisodeMapping,
   newestFirst,
+  previewHistoryClear,
 } from '../../core/history';
 import { hasUncertainDelivery, isCancelledEvent, retryEvent } from '../../core/queue';
 import { connectorLabel } from '../../ui/connector-groups';
@@ -64,6 +66,13 @@ let sourceFilter = $state('');
 let statusFilter = $state<HistoryStatus | ''>('');
 let page = $state(0);
 let confirmingClear = $state(false);
+let clearReview = $state<HistoryClearReview>();
+let clearLoading = $state(false);
+let clearBusy = $state(false);
+let clearNotice = $state('');
+let clearTrigger = $state<HTMLButtonElement>();
+let clearCancel = $state<HTMLButtonElement>();
+let clearVersion = 0;
 let actionError = $state<string | null>(null);
 let manualEdit = $state<ScrobbleEvent | 'new' | null>(null);
 let manualNotice = $state('');
@@ -287,17 +296,73 @@ async function removeOne(entry: ScrobbleEvent) {
   }
 }
 
-async function removeAll() {
+async function reviewClear() {
+  if (confirmingClear || clearBusy) return;
+  const version = ++clearVersion;
+  confirmingClear = true;
+  clearReview = undefined;
+  clearNotice = '';
   actionError = null;
-  manualNotice = '';
-  dismissManualUndo();
+  clearLoading = indexed;
+  await tick();
+  if (version !== clearVersion) return;
+  // Start on the least destructive action. This is an inline confirmation, not a modal.
+  clearCancel?.focus();
+  if (!indexed) return;
   try {
-    await clearHistory();
-    confirmingClear = false;
-    page = 0;
-    await refresh();
+    const snapshot = await previewHistoryClear();
+    if (version === clearVersion) clearReview = snapshot;
   } catch {
-    actionError = 'Unable to clear history.';
+    if (version === clearVersion)
+      actionError = 'Could not review History and delivery records. Nothing was deleted.';
+  } finally {
+    if (version === clearVersion) clearLoading = false;
+  }
+}
+
+function closeClear() {
+  clearVersion++;
+  confirmingClear = false;
+  clearLoading = false;
+  clearReview = undefined;
+  if (!disposed) void tick().then(() => clearTrigger?.focus());
+}
+
+async function removeAll() {
+  const reviewed = clearReview;
+  if (
+    !confirmingClear ||
+    clearBusy ||
+    clearLoading ||
+    (indexed && (!reviewed || reviewed.inFlight || reviewed.eventCount < 1))
+  )
+    return;
+  clearBusy = true;
+  actionError = null;
+  try {
+    const removed = await clearHistory(reviewed);
+    closeClear();
+    if (!removed) {
+      actionError =
+        'History or delivery changed. Nothing was deleted. Review the current scope again.';
+      await refresh();
+      return;
+    }
+    manualNotice = '';
+    dismissManualUndo();
+    page = 0;
+    cursors = [undefined];
+    clearNotice = reviewed
+      ? 'Deleted ' + reviewed.eventCount + ' History entries from this browser.'
+      : 'Cleared local History.';
+    await refresh();
+    await tick();
+    manualTrigger?.focus();
+  } catch {
+    closeClear();
+    actionError = 'Could not clear History safely. Review again before retrying.';
+  } finally {
+    clearBusy = false;
   }
 }
 
@@ -359,6 +424,7 @@ onMount(() => {
   return () => {
     disposed = true;
     refreshVersion++;
+    clearVersion++;
     dismissManualUndo();
     unsubscribe();
   };
@@ -378,6 +444,7 @@ onMount(() => {
   {#if actionError}
     <p class="alert" role="alert">{actionError}</p>
   {/if}
+  {#if clearNotice}<p class="muted" role="status">{clearNotice}</p>{/if}
   {#if indexed}
     <button
       class="ghost"
@@ -694,13 +761,43 @@ onMount(() => {
 
     <div class="danger-zone">
       {#if confirmingClear}
-        <span class="muted"
-          >Delete all {indexed ? total : all.length} local entries? This cannot be undone.</span
-        >
-        <button class="danger" onclick={removeAll}>Yes, delete all</button>
-        <button class="ghost" onclick={() => (confirmingClear = false)}>Cancel</button>
+        <section class="clear-review" aria-label="Confirm clearing History">
+          {#if clearLoading}
+            <p role="status">Checking what would be deleted…</p>
+          {:else if clearReview}
+            <p>
+              Delete all {clearReview.eventCount} History entries in this browser, including entries hidden
+              by filters? This cannot be undone.
+            </p>
+            <p class="muted">
+              {clearReview.queueCount}
+              {clearReview.queueCount === 1 ? 'pending delivery' : 'delivery jobs'} ·
+              {clearReview.receiptCount}
+              {clearReview.receiptCount === 1 ? 'current receipt' : 'current receipts'}. This
+              removes local History and delivery records, not activity already saved by a service.
+            </p>
+            {#if clearReview.inFlight}
+              <p role="status">
+                Wait for in-progress deliveries to finish or recover before clearing History.
+              </p>
+            {/if}
+          {:else if !indexed}
+            <p>Delete all {all.length} local entries? This cannot be undone.</p>
+          {/if}
+          <button class="ghost" bind:this={clearCancel} onclick={closeClear} disabled={clearBusy}
+            >Cancel</button
+          >
+          <button
+            class="danger"
+            onclick={removeAll}
+            disabled={clearBusy ||
+              clearLoading ||
+              (indexed && (!clearReview || clearReview.inFlight > 0 || clearReview.eventCount < 1))}
+            >Yes, delete all</button
+          >
+        </section>
       {:else}
-        <button class="danger" onclick={() => (confirmingClear = true)}>Delete all…</button>
+        <button class="danger" bind:this={clearTrigger} onclick={reviewClear}>Delete all…</button>
       {/if}
     </div>
   {/if}
@@ -888,6 +985,10 @@ li {
   align-items: center;
   gap: 0.75rem;
   margin-top: 0.75rem;
+}
+
+.clear-review p {
+  margin: 0 0 0.45rem;
 }
 
 .danger-zone {

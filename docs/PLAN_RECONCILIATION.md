@@ -191,6 +191,16 @@ remote deletion are performed. The installed Firefox `E2_JOURNEY=history-retenti
 real preferences UI, a stale preview across two extension documents, and precise deletion against
 a synthetic disposable profile; it is not a quota-pressure or live/provider test.
 
+History's **Delete all…** confirms a fixed count of all entries, even when a filter is active.
+Opening the review writes nothing. Clearing rechecks that review and the absence of in-progress
+delivery claims inside the same [IndexedDB transaction](https://developer.mozilla.org/en-US/docs/Web/API/IDBTransaction)
+that removes local History and delivery metadata. A new entry, same-count edit or delivery change
+invalidates confirmation; unrelated playback-only checkpoint updates do not. The user must review
+again, and a delivery already in flight must finish or recover first. The inline confirmation
+starts focus on Cancel and makes no remote delete request. Installed Firefox
+`E2_JOURNEY=history-clear-confirmation` uses two actual History tabs, a synthetic queued job and
+receipt, and the real manual entry form to verify the stale confirmation and fresh authorization.
+
 ## R1: daily-use engineering remaining
 
 | Slice | Current baseline | Next concrete implementation |

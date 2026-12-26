@@ -9,7 +9,7 @@ import {
   sourceMediaKey,
 } from '../media-identity';
 import { LedgerDatabase, readRequest, scan } from './database';
-import { advanceSessionOnlyRevision } from './projection-revision';
+import { advanceSessionOnlyRevision, readProjectionRevision } from './projection-revision';
 import { triageAuditRange, triageMetadataRange } from '../triage/records';
 import {
   archivedReceiptRange,
@@ -80,6 +80,33 @@ export type Occurrence = {
 };
 
 const MUTATION_STORES = ['events', 'queue', 'receipts', 'sessions', 'revisions', 'meta'] as const;
+export interface HistoryClearReview {
+  revision: number;
+  eventCount: number;
+  queueCount: number;
+  receiptCount: number;
+  inFlight: number;
+}
+
+function readHistoryClearReview(
+  tx: IDBTransaction,
+  finish: (review: HistoryClearReview) => void,
+): void {
+  const queue = tx.objectStore('queue');
+  const active = IDBKeyRange.bound(['inflight', 0], ['inflight', Number.MAX_SAFE_INTEGER, []]);
+  readProjectionRevision(tx, (revision) => {
+    readRequest(tx, tx.objectStore('events').count(), (eventCount) => {
+      readRequest(tx, queue.count(), (queueCount) => {
+        readRequest(tx, tx.objectStore('receipts').count(), (receiptCount) => {
+          readRequest(tx, queue.index('byDue').count(active), (inFlight) => {
+            finish({ revision, eventCount, queueCount, receiptCount, inFlight });
+          });
+        });
+      });
+    });
+  });
+}
+
 const INTERRUPTED = 'Delivery interrupted before confirmation; outcome uncertain';
 const CANONICAL_PREFIX = 'manga-canonical:';
 
@@ -1202,44 +1229,83 @@ export class Ledger {
     return true;
   }
 
-  /** Clear all history and delivery metadata atomically, retaining closed active checkpoints. */
+  /** Read one exact removal scope, not the currently visible page or filters. */
+  previewHistoryClear(): Promise<HistoryClearReview> {
+    return this.db.transact(
+      ['events', 'queue', 'receipts', 'meta'],
+      'readonly',
+      readHistoryClearReview,
+    );
+  }
+
+  /** User-confirmed action: never clear unseen changes or erase an in-progress delivery claim. */
+  clearReviewedHistory(review: HistoryClearReview): Promise<boolean> {
+    if (!review || review.eventCount < 1 || review.inFlight !== 0) return Promise.resolve(false);
+    return this.clearHistoryRecords(review);
+  }
+
+  /** Internal total clear, retaining closed active checkpoints. User actions require review. */
   async clear(): Promise<void> {
-    const revision = await this.db.transact<number>(MUTATION_STORES, 'readwrite', (tx, finish) => {
-      const events = tx.objectStore('events');
-      const sessions = tx.objectStore('sessions');
-      const meta = tx.objectStore('meta');
-      scan<LedgerSession>(tx, sessions, null, 'next', Infinity, (rows) => {
-        let index = 0;
-        const next = () => {
-          const row = rows[index++];
-          if (!row) {
-            events.clear();
-            tx.objectStore('queue').clear();
-            tx.objectStore('receipts').clear();
-            tx.objectStore('revisions').clear();
-            meta.delete(BACKFILL_RECORD_RANGE());
-            meta.delete(triageMetadataRange());
-            meta.delete(IDBKeyRange.bound(CANONICAL_PREFIX, 'manga-canonical;', false, true));
-            readRequest(tx, meta.get('revision'), (prior: Revision | undefined) => {
-              const revision = (prior?.value ?? 0) + 1;
-              meta.put({ key: 'revision', value: revision });
-              finish(revision);
-            });
-            return;
-          }
-          if (!row.occurrenceId || row.scrobbled) {
-            next();
-            return;
-          }
-          readRequest(tx, events.get(row.occurrenceId), (event) => {
-            if (event) sessions.put({ ...row, scrobbled: true });
+    await this.clearHistoryRecords();
+  }
+
+  private async clearHistoryRecords(review?: HistoryClearReview): Promise<boolean> {
+    const revision = await this.db.transact<number | null>(
+      MUTATION_STORES,
+      'readwrite',
+      (tx, finish) => {
+        const events = tx.objectStore('events');
+        const sessions = tx.objectStore('sessions');
+        const meta = tx.objectStore('meta');
+        const remove = () =>
+          scan<LedgerSession>(tx, sessions, null, 'next', Infinity, (rows) => {
+            let index = 0;
+            const next = () => {
+              const row = rows[index++];
+              if (!row) {
+                events.clear();
+                tx.objectStore('queue').clear();
+                tx.objectStore('receipts').clear();
+                tx.objectStore('revisions').clear();
+                meta.delete(BACKFILL_RECORD_RANGE());
+                meta.delete(triageMetadataRange());
+                meta.delete(IDBKeyRange.bound(CANONICAL_PREFIX, 'manga-canonical;', false, true));
+                readRequest(tx, meta.get('revision'), (prior: Revision | undefined) => {
+                  const revision = (prior?.value ?? 0) + 1;
+                  meta.put({ key: 'revision', value: revision });
+                  finish(revision);
+                });
+                return;
+              }
+              if (!row.occurrenceId || row.scrobbled) {
+                next();
+                return;
+              }
+              readRequest(tx, events.get(row.occurrenceId), (event) => {
+                if (event) sessions.put({ ...row, scrobbled: true });
+                next();
+              });
+            };
             next();
           });
-        };
-        next();
-      });
-    });
+        if (!review) remove();
+        else
+          readHistoryClearReview(tx, (current) => {
+            if (
+              current.revision !== review.revision ||
+              current.eventCount !== review.eventCount ||
+              current.queueCount !== review.queueCount ||
+              current.receiptCount !== review.receiptCount ||
+              current.inFlight !== 0
+            )
+              finish(null);
+            else remove();
+          });
+      },
+    );
+    if (revision === null) return false;
     await this.notify(revision);
+    return true;
   }
 
   /** Read the latest terminal outcomes and active retry errors by destination, not all history. */

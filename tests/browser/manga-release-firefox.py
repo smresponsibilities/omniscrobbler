@@ -1664,6 +1664,116 @@ with webdriver.Firefox(
               "only two reviewed local rows removed; cutoff, Started, queue, active and archived receipts unchanged after reload")
         raise SystemExit(0)
 
+    if os.environ.get("E2_JOURNEY") == "history-clear-confirmation":
+        old = os.environ.get("EXPECT_OLD_UNFENCED_CLEAR") == "1"
+        navigate("/options.html#history")
+        wait.until(lambda d: state("ready"))
+        clearing = driver.current_window_handle
+        assert driver.execute_async_script("""
+          const done=arguments[arguments.length-1], now=Date.now();
+          const open=indexedDB.open('omniscrobbler-ledger');
+          open.onerror=()=>done(false);
+          open.onsuccess=()=>{
+            const db=open.result, tx=db.transaction(['events','queue','receipts','sessions','meta'],'readwrite');
+            const events=tx.objectStore('events'), meta=tx.objectStore('meta');
+            const row=(id,title,status,delivered)=>({
+              id,createdAt:now,attempts:0,status,delivered,destinationIds:['simkl'],
+              state:{connectorId:'generic-video',kind:'movie',rawTitle:title,
+                url:'https://example.invalid/'+id,progress:1,paused:false,capturedAt:now},
+            });
+            events.add(row('clear-queued','Fixture queued before clear','queued',{}));
+            events.add(row('clear-accepted','Fixture accepted before clear','sent',{simkl:'ok'}));
+            tx.objectStore('queue').add({eventId:'clear-queued',backendId:'simkl',
+              status:'pending',nextAttemptAt:now+86400000,attempts:0,accountId:'synthetic-disconnected'});
+            tx.objectStore('receipts').add({eventId:'clear-accepted',backendId:'simkl',
+              outcome:'ok',attempts:1,outcomeAt:now,accountId:'synthetic-disconnected'});
+            tx.objectStore('sessions').add({key:'clear-session',occurrenceId:'clear-queued',
+              scrobbled:false,lastSeenAt:now});
+            tx.objectStore('sessions').add({key:'unrelated-session',occurrenceId:'unrelated',
+              scrobbled:false,lastSeenAt:now});
+            const revision=meta.get('revision');
+            revision.onsuccess=()=>meta.put({key:'revision',value:revision.result.value+1});
+            tx.onabort=()=>{db.close();done(false);};
+            tx.oncomplete=()=>{db.close();done(true);};
+          };
+        """) is True
+        assert driver.execute_async_script("""
+          const done=arguments[arguments.length-1];
+          browser.storage.local.set({'fixture-journal-sentinel':true}).then(()=>done(true));
+        """) is True
+        driver.refresh()
+
+        def control(name):
+            return wait.until(lambda d: d.find_element(By.XPATH, "//button[normalize-space()='" + name + "']"))
+
+        def snapshot():
+            return driver.execute_async_script("""
+              const done=arguments[arguments.length-1], open=indexedDB.open('omniscrobbler-ledger');
+              open.onerror=()=>done(null);
+              open.onsuccess=()=>{
+                const db=open.result, stores=['events','queue','receipts','sessions'];
+                const tx=db.transaction(stores);
+                const rows=stores.map(name=>tx.objectStore(name).getAll());
+                tx.onabort=()=>{db.close();done(null);};
+                tx.oncomplete=()=>{db.close();done(Object.fromEntries(stores.map((name,i)=>[name,rows[i].result])));};
+              };
+            """)
+
+        def text():
+            return driver.find_element(By.TAG_NAME, "body").text
+
+        control("Delete all…").send_keys(Keys.ENTER)
+        wait.until(lambda d: "Delete all 2" in text())
+        before = snapshot()
+        assert [len(before[name]) for name in ("events", "queue", "receipts", "sessions")] == [2, 1, 1, 2]
+        if not old:
+            assert "1 pending delivery" in text() and "1 current receipt" in text()
+            assert driver.switch_to.active_element.text == "Cancel"
+        navigate("/options.html#history")
+        editor = driver.current_window_handle
+        assert editor != clearing
+        control("Add manual entry").send_keys(Keys.ENTER)
+        wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[aria-label="Manual title"]')).send_keys(
+            "Fixture newly saved in another tab")
+        control("Save manual entry").send_keys(Keys.ENTER)
+        wait.until(lambda d: "Manual entry saved locally." in text())
+        added = snapshot()
+        assert len(added["events"]) == 3
+        assert all(added[name] == before[name] for name in ("queue", "receipts", "sessions"))
+        driver.switch_to.window(clearing)
+        if not old:
+            assert "Delete all 2" in text(), "live count must not replace confirmed scope"
+        control("Yes, delete all").send_keys(Keys.ENTER)
+        if old:
+            wait.until(lambda d: not snapshot()["events"])
+            print(f"RED installed Firefox {driver.capabilities['browserVersion']} history-clear-confirmation: "
+                  "an open two-row confirmation also deleted a later entry saved in another History tab")
+            raise SystemExit(0)
+
+        wait.until(lambda d: "History or delivery changed. Nothing was deleted." in text())
+        assert snapshot() == added, "stale clear rewrote History or delivery evidence"
+        wait.until(lambda d: d.switch_to.active_element.text == "Delete all…")
+        control("Delete all…").send_keys(Keys.ENTER)
+        wait.until(lambda d: "Delete all 3" in text())
+        assert driver.switch_to.active_element.text == "Cancel"
+        control("Yes, delete all").send_keys(Keys.ENTER)
+        wait.until(lambda d: "Deleted 3 History entries from this browser." in text())
+        cleared = snapshot()
+        assert not cleared["events"] and not cleared["queue"] and not cleared["receipts"]
+        sessions = {row["key"]:row for row in cleared["sessions"]}
+        assert sessions["clear-session"]["scrobbled"] and not sessions["unrelated-session"]["scrobbled"]
+        assert driver.execute_async_script("""
+          const done=arguments[arguments.length-1];
+          browser.storage.local.get('fixture-journal-sentinel').then(value=>done(value['fixture-journal-sentinel']));
+        """) is True
+        driver.refresh()
+        wait.until(lambda d: "No scrobbles yet" in text())
+        assert snapshot() == cleared
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} history-clear-confirmation: "
+              "two-tab stale confirmation deleted nothing and kept original scope; fresh keyboard authorization "
+              "cleared exactly three History entries, queued job and current receipt, preserved unrelated state")
+        raise SystemExit(0)
+
     if os.environ.get("E2_JOURNEY") in ("manual-history", "manual-history-undo"):
         exercise_undo = os.environ.get("E2_JOURNEY") == "manual-history-undo"
         navigate("/options.html#history")

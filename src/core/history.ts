@@ -2,6 +2,7 @@ import { isManualHistoryRecord } from './manual-history-record';
 import { sourceMediaKey } from './media-identity';
 import { inspectEpisodeDelivery } from './unit-rules';
 import { applicationLedger, usesLedger } from './ledger/runtime';
+import type { HistoryClearReview } from './ledger/ledger';
 import { get, set, update, withStorageLock } from './storage';
 import { getUndoWindowMs, hasTakenDelivery, isCancelledEvent, withQueueState } from './queue';
 import type { PositionCorrection } from './confirmation';
@@ -100,11 +101,14 @@ export async function deleteHistoryEntry(id: string): Promise<void> {
   });
 }
 
-/** Local-only wipe into a valid empty array, so readers never see a missing key. */
-export async function clearHistory(): Promise<void> {
+export async function previewHistoryClear(): Promise<HistoryClearReview> {
+  return (await applicationLedger()).previewHistoryClear();
+}
+
+/** Local-only wipe with reviewed scope; the legacy in-memory harness keeps its old API. */
+export async function clearHistory(review?: HistoryClearReview): Promise<boolean> {
   if (usesLedger()) {
-    await (await applicationLedger()).clear();
-    return;
+    return review ? (await applicationLedger()).clearReviewedHistory(review) : false;
   }
   await withStorageLock('sessions', async () => {
     await withQueueState(async () => {
@@ -113,6 +117,7 @@ export async function clearHistory(): Promise<void> {
       await update('history', () => []);
     });
   });
+  return true;
 }
 
 /** Both locks are held. Persist closure before deleting a captured occurrence. */
