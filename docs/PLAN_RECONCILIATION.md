@@ -77,6 +77,15 @@ parse the installed script without executing it. It does not record titles, URLs
 A missing exact receipt is not PASS. Never conflate test transport, real public playback,
 native consent and real delivery.
 
+The installed Journal import now accepts the direct anime and manga row layout described by
+[the MAL exporter format analysis](https://github.com/meta-monad/mal-export-for-anilist/blob/main/mal-standard.md),
+including the download's `.xml.gz` wrapper. It keeps the 2 MiB limit after decompression and never
+reads accounts or transmits the file. An exact Firefox ZIP reproduced the old empty preview for a
+valid-shaped anime row and loss of a second tab's status edit on rollback. The newer browser test
+uses synthetic provider-shaped exports and checks that a changed result must be reviewed again,
+that rollback preserves later edits, and that untouched local imports are still reversible. It is
+not an authenticated export or provider-delivery receipt.
+
 The [previous approved one-off](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51930921060)
 matched all 16 installed Chromium members but failed two UI fixtures. It was not replayed.
 The subsequent ordinary run A is newer exact evidence and preserves the one-off result.
@@ -123,7 +132,9 @@ Confirming checks only the reviewed occurrence IDs in the same transaction as in
 context adding or deleting one of those IDs invalidates the entire restore; review the file again.
 A matching local row is never replaced. The unmodified Firefox ZIP journey covers synthetic v1 and
 v2 files, cancel, invalid JSON, competing restore tabs, and duplicate-only review with no provider
-work or credentials. It does not certify sign-in, store upgrade or real user backups.
+work or credentials. It does not certify sign-in, store upgrade or real user backups. The separate Chromium journey finds the
+restored old occurrence through History title search: its original date intentionally places it
+beyond the seeded newest page, so absence on page one is not evidence that the restore failed.
 
 Webhook setup checks the endpoint and headers before requesting optional Firefox data access.
 The exact Firefox ZIP test uses native Allow/Deny and browser permission revocation. Only

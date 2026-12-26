@@ -1,3 +1,4 @@
+const { gzipSync } = require('node:zlib');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -433,15 +434,15 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       await disclosure(/^Import or restore journal data$/);
       const tracker = await disclosure(/^Import MyAnimeList XML export$/);
       const xml =
-        '<?xml version="1.0"?><myanimelist><anime><entry>' +
+        '<?xml version="1.0"?><myanimelist><myinfo/><anime>' +
         '<series_animedb_id>9001</series_animedb_id><series_title>CI MAL import anime</series_title>' +
         '<series_episodes>12</series_episodes><my_watched_episodes>3</my_watched_episodes>' +
-        '<my_status>Watching</my_status></entry></anime></myanimelist>';
+        '<my_status>Watching</my_status></anime></myanimelist>';
       const input = tracker.getByLabel('MyAnimeList export XML');
       await input.setInputFiles({
-        name: 'mal.xml',
-        mimeType: 'application/xml',
-        buffer: Buffer.from(xml),
+        name: 'mal.xml.gz',
+        mimeType: 'application/gzip',
+        buffer: gzipSync(xml),
       });
       await tracker.getByText('1 new work(s) · 0 skipped', { exact: true }).waitFor();
       page.once('dialog', (dialog) => void dialog.accept());
@@ -1651,7 +1652,9 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
         .waitFor();
       await backup.getByRole('button', { name: 'Discard file preview', exact: true }).click();
       await go(...tabs[1]);
-      assert.equal(await page.getByText(title, { exact: true }).count(), 0);
+      const titleFilter = page.getByRole('searchbox', { name: 'Filter history by title' });
+      await titleFilter.fill(title);
+      await page.getByText('Nothing matches that filter.', { exact: true }).waitFor();
       await go(...tabs[7]);
       await input.setInputFiles(file);
       await backup
@@ -1659,7 +1662,12 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
         .press('Enter');
       await backup.getByRole('status').filter({ hasText: 'Restored 1 entry locally.' }).waitFor();
       await go(...tabs[1]);
+      // Restored occurrences keep their original timestamps. The test backup is older than
+      // the already seeded pages; look it up through the actual title filter.
+      await titleFilter.fill(title);
       await page.getByText(title, { exact: true }).first().waitFor();
+      await titleFilter.fill('');
+      await page.getByText('CI fractional chapter', { exact: true }).first().waitFor();
       await go(...tabs[7]);
       await input.setInputFiles(file);
       await backup

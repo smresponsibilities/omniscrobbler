@@ -1,9 +1,12 @@
+import { gzipSync } from 'node:zlib';
 import { DOMParser } from 'linkedom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { addWork, journal } from './journal';
+import { addWork, journal, setWorkStatus } from './journal';
 import {
   applyTrackerImport,
   parseMalExport,
+  readMalExport,
+  TRACKER_IMPORT_LIMIT,
   previewTrackerImport,
   rollbackTrackerImport,
 } from './tracker-import';
@@ -101,11 +104,105 @@ describe('tracker import dry run and rollback', () => {
   it('applies only the previewed works and rolls them back', () => {
     const original = addWork(journal(undefined), fields);
     const rows = parseMalExport(exportXml(anime(), manga()));
-    const result = applyTrackerImport(original, rows);
+    const result = applyTrackerImport(original, rows, previewTrackerImport(original, rows));
     expect(result.data.works).toHaveLength(3);
     expect(result.data.works[0]!.id).toBe(original.works[0]!.id);
     expect(result.added).toHaveLength(2);
     expect(rollbackTrackerImport(result.data, result.added)).toEqual(original);
-    expect(() => applyTrackerImport(original, rows)).not.toThrow();
+    expect(() =>
+      applyTrackerImport(original, rows, previewTrackerImport(original, rows)),
+    ).not.toThrow();
+  });
+});
+
+const unwrapped = (kind: 'anime' | 'manga', wrapped: string) =>
+  `<${kind}>${wrapped.replace(/^<entry>|<\/entry>$/g, '')}</${kind}>`;
+const officialManga = `<manga><manga_mangadb_id>2400123</manga_mangadb_id>
+  <manga_title><![CDATA[A Study & A Sequel]]></manga_title><manga_chapters>0</manga_chapters>
+  <my_read_chapters>12</my_read_chapters><my_status>On-Hold</my_status></manga>`;
+const file = (raw: string) => `<myanimelist><myinfo/>${raw}</myanimelist>`;
+
+describe('MyAnimeList export interoperability', () => {
+  it('reads real export-shaped direct anime and manga rows instead of returning a blank preview', async () => {
+    const xml = file(unwrapped('anime', anime()) + officialManga);
+    const expected = [
+      expect.objectContaining({
+        title: 'Series One',
+        kind: 'anime',
+        status: 'active',
+        progress: 5,
+        total: 12,
+      }),
+      expect.objectContaining({
+        title: 'A Study & A Sequel',
+        kind: 'manga',
+        status: 'planned',
+        providerId: 2400123,
+        progress: 12,
+        total: 0,
+      }),
+    ];
+    expect(parseMalExport(xml)).toEqual(expected);
+    expect(await readMalExport(new Blob([xml]))).toEqual(expected);
+    expect(await readMalExport(new Blob([new Uint8Array(gzipSync(xml))]))).toEqual(expected);
+  });
+
+  it('rejects ambiguous identifiers, nested fields, document types and inherited status names', () => {
+    const animeXml = unwrapped('anime', anime());
+    expect(() =>
+      parseMalExport(
+        file(animeXml.replace('<anime>', '<anime><series_animedb_id>3</series_animedb_id>')),
+      ),
+    ).toThrow();
+    expect(() =>
+      parseMalExport(
+        file(
+          animeXml
+            .replace('<series_title>', '<nested><series_title>')
+            .replace('</series_title>', '</series_title></nested>'),
+        ),
+      ),
+    ).toThrow();
+    expect(() => parseMalExport('<!DOCTYPE myanimelist>' + file(animeXml))).toThrow(
+      /document type/,
+    );
+    expect(() =>
+      parseMalExport(file(unwrapped('anime', anime({ my_status: 'constructor' })))),
+    ).toThrow();
+  });
+
+  it('limits the decompressed UTF-8 file, and never previews corrupt gzip as zero works', async () => {
+    const compressed = new Uint8Array(gzipSync(' '.repeat(TRACKER_IMPORT_LIMIT + 1)));
+    expect(compressed.length).toBeLessThan(TRACKER_IMPORT_LIMIT);
+    await expect(readMalExport(new Blob([compressed]))).rejects.toThrow(/exceeds 2 MiB/);
+    await expect(readMalExport(new Blob([new Uint8Array([0x1f, 0x8b, 0])]))).rejects.toThrow(
+      /Invalid gzip/,
+    );
+  });
+});
+
+describe('MyAnimeList apply and roll back boundaries', () => {
+  it('refuses to add a previously skipped title after another tab deletes its local duplicate', () => {
+    const existing = addWork(journal(undefined), { ...fields, title: 'Manga One' });
+    const rows = parseMalExport(exportXml(anime(), manga()));
+    const reviewed = previewTrackerImport(existing, rows);
+    expect(reviewed.add.map((entry) => entry.title)).toEqual(['Series One']);
+    const next = journal(undefined);
+    expect(() => applyTrackerImport(next, rows, reviewed)).toThrow(
+      'Journal changed since this import preview.',
+    );
+    expect(next.works).toEqual([]);
+  });
+
+  it('does not remove any of the imported works after one was edited, and permits a clean rollback', () => {
+    const original = addWork(journal(undefined), fields);
+    const rows = parseMalExport(exportXml(anime(), manga()));
+    const imported = applyTrackerImport(original, rows, previewTrackerImport(original, rows));
+    const newer = setWorkStatus(imported.data, imported.added[0]!.id, 'finished');
+    expect(() => rollbackTrackerImport(newer, imported.added)).toThrow(
+      'Imported works changed after import. Nothing was removed.',
+    );
+    expect(newer.works.map((work) => work.status)).toEqual(['planned', 'finished', 'finished']);
+    expect(rollbackTrackerImport(imported.data, imported.added)).toEqual(original);
   });
 });

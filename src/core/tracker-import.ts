@@ -1,4 +1,4 @@
-import { addWork, type Category, type Journal, type WorkStatus } from './journal';
+import { addWork, type Category, type Journal, type Work, type WorkStatus } from './journal';
 
 export const TRACKER_IMPORT_LIMIT = 2 * 1024 * 1024;
 
@@ -23,42 +23,97 @@ const STATUS: Record<string, WorkStatus> = {
   'plan to read': 'wishlist',
 };
 
+/** Require each field to be a single, direct text element. CDATA in real exports is text too. */
 function text(row: Element, tag: string): string {
-  return row.querySelector(tag)?.textContent?.trim() ?? '';
+  const fields = Array.from(row.children).filter((field) => field.tagName === tag);
+  return fields.length === 1 && !fields[0]!.children.length
+    ? (fields[0]!.textContent?.trim() ?? '')
+    : '';
 }
 
-function count(raw: string): number {
-  if (!/^\d{1,6}$/.test(raw)) throw new Error('Invalid tracker entry.');
+function count(raw: string, digits = 6): number {
+  if (raw.length > digits || !/^\d+$/.test(raw)) throw new Error('Invalid tracker entry.');
   return Number(raw);
 }
 
-/** Parse a MyAnimeList XML list export. Local only; nothing is uploaded. */
+function parseEntry(row: Element, kind: TrackerEntry['kind'], wrapped: boolean): TrackerEntry {
+  const anime = kind === 'anime';
+  const mangaPrefix = wrapped && text(row, 'series_mangadb_id') ? 'series' : 'manga';
+  const providerId = count(
+    text(row, anime ? 'series_animedb_id' : `${mangaPrefix}_mangadb_id`),
+    10,
+  );
+  if (providerId < 1 || providerId > 2_147_483_647) throw new Error('Invalid tracker entry.');
+  const title = text(row, anime ? 'series_title' : `${mangaPrefix}_title`);
+  if (!title || title.length > 200) throw new Error('Invalid tracker entry.');
+  const rawStatus = text(row, 'my_status')
+    .toLowerCase()
+    .replace(/\s*-\s*/g, ' ');
+  const status = Object.hasOwn(STATUS, rawStatus) ? STATUS[rawStatus] : undefined;
+  if (!status) throw new Error('Invalid tracker entry.');
+  const progress = count(text(row, anime ? 'my_watched_episodes' : 'my_read_chapters'));
+  const total = count(text(row, anime ? 'series_episodes' : `${mangaPrefix}_chapters`));
+  return { provider: 'mal', providerId, kind, title, status, progress, total };
+}
+
+/** Public export layout: myanimelist contains one direct anime or manga element per work. */
 export function parseMalExport(raw: string): TrackerEntry[] {
   if (new TextEncoder().encode(raw).length > TRACKER_IMPORT_LIMIT)
     throw new Error('Tracker export exceeds 2 MiB.');
+  if (/<!DOCTYPE\b/i.test(raw)) throw new Error('Tracker export must not contain a document type.');
   const doc = new DOMParser().parseFromString(raw, 'application/xml');
-  if (doc.querySelector('parsererror') || doc.documentElement?.tagName !== 'myanimelist')
+  const root = doc.documentElement;
+  if (doc.querySelector('parsererror') || root?.tagName !== 'myanimelist')
     throw new Error('Unsupported tracker export.');
   const entries: TrackerEntry[] = [];
-  for (const kind of ['anime', 'manga'] as const) {
-    for (const row of doc.querySelectorAll(`${kind} > entry`)) {
+  for (const row of Array.from(root.children)) {
+    const kind = row.tagName;
+    if (kind === 'myinfo') continue;
+    if (kind !== 'anime' && kind !== 'manga') throw new Error('Unsupported tracker export.');
+    const children = Array.from(row.children);
+    const wrapped = children.some((child) => child.tagName === 'entry');
+    // Retain compatibility with the older grouped format without treating nested metadata as data.
+    if (wrapped && children.some((child) => child.tagName !== 'entry'))
+      throw new Error('Invalid tracker entry.');
+    for (const entry of wrapped ? children : children.length ? [row] : []) {
       if (entries.length >= 5000) throw new Error('Tracker export has more than 5,000 entries.');
-      const idText = text(row, kind === 'anime' ? 'series_animedb_id' : 'series_mangadb_id');
-      const providerId = count(idText);
-      if (providerId < 1 || providerId > 2147483647) throw new Error('Invalid tracker entry.');
-      const title = text(row, 'series_title');
-      if (!title || title.length > 200) throw new Error('Invalid tracker entry.');
-      const rawStatus = text(row, 'my_status').toLowerCase();
-      const status = STATUS[rawStatus];
-      if (!status) throw new Error('Invalid tracker entry.');
-      const progress = count(
-        text(row, kind === 'anime' ? 'my_watched_episodes' : 'my_read_chapters'),
-      );
-      const total = count(text(row, kind === 'anime' ? 'series_episodes' : 'series_chapters'));
-      entries.push({ provider: 'mal', providerId, kind, title, status, progress, total });
+      entries.push(parseEntry(entry, kind, wrapped));
     }
   }
   return entries;
+}
+
+/** Read plain UTF-8 or the gzip file supplied by the exporter without buffering oversized output. */
+export async function readMalExport(file: Blob): Promise<TrackerEntry[]> {
+  if (file.size > TRACKER_IMPORT_LIMIT) throw new Error('Tracker export exceeds 2 MiB.');
+  const signature = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+  const gzip = signature[0] === 0x1f && signature[1] === 0x8b;
+  const stream = gzip ? file.stream().pipeThrough(new DecompressionStream('gzip')) : file.stream();
+  const reader = stream.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let byteCount = 0;
+  let complete = false;
+  const chunks: string[] = [];
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        complete = true;
+        break;
+      }
+      byteCount += value.byteLength;
+      if (byteCount > TRACKER_IMPORT_LIMIT) throw new RangeError('Tracker export exceeds 2 MiB.');
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+  } catch (cause) {
+    if (cause instanceof RangeError) throw cause;
+    throw new Error(gzip ? 'Invalid gzip tracker export.' : 'Invalid UTF-8 tracker export.');
+  } finally {
+    if (!complete) await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  return parseMalExport(chunks.join(''));
 }
 
 function category(entry: TrackerEntry): Category {
@@ -80,10 +135,15 @@ function importKey(entry: TrackerEntry): string {
   return JSON.stringify([category(entry), entry.title.trim().toLowerCase()]);
 }
 
+export interface TrackerPreview {
+  add: TrackerEntry[];
+  skipped: number;
+}
+
 export function previewTrackerImport(
   data: Journal,
-  entries: TrackerEntry[],
-): { add: TrackerEntry[]; skipped: number } {
+  entries: readonly TrackerEntry[],
+): TrackerPreview {
   const seen = new Set(
     data.works.map((work) => JSON.stringify([work.category, work.title.trim().toLowerCase()])),
   );
@@ -101,26 +161,48 @@ export function previewTrackerImport(
   return { add, skipped };
 }
 
-/** Apply only the previewed rows. The returned IDs let the caller undo this import. */
+/** Recompute conflicts under the Journal lock and require the exact reviewed applicable rows. */
 export function applyTrackerImport(
   data: Journal,
-  entries: TrackerEntry[],
-): { data: Journal; add: TrackerEntry[]; skipped: number; added: string[] } {
+  entries: readonly TrackerEntry[],
+  reviewed: TrackerPreview,
+): { data: Journal; added: Work[] } {
   const preview = previewTrackerImport(data, entries);
-  let next = data;
-  const added: string[] = [];
-  for (const entry of preview.add) {
-    const before = next;
-    next = addWork(next, workFields(entry));
-    const work = next.works.find((row) => !before.works.some((old) => old.id === row.id));
-    if (work) added.push(work.id);
+  if (
+    preview.add.length !== reviewed.add.length ||
+    preview.add.some((entry, i) => JSON.stringify(entry) !== JSON.stringify(reviewed.add[i]))
+  ) {
+    throw new Error('Journal changed since this import preview. Select the file again.');
   }
-  return { ...preview, data: next, added };
+  let next = data;
+  const added: Work[] = [];
+  for (const entry of preview.add) {
+    next = addWork(next, workFields(entry));
+    added.push({ ...next.works.at(-1)! });
+  }
+  return { data: next, added };
 }
 
-export function rollbackTrackerImport(data: Journal, added: string[]): Journal {
-  const ids = new Set(added);
+export function rollbackTrackerImport(data: Journal, imported: readonly Work[]): Journal {
+  const ids = new Set(imported.map((work) => work.id));
   if (!ids.size) return data;
+  const current = new Map(data.works.map((work) => [work.id, work]));
+  if (
+    imported.some((work) => {
+      const live = current.get(work.id);
+      return (
+        !live ||
+        live.title !== work.title ||
+        live.category !== work.category ||
+        live.creator !== work.creator ||
+        live.edition !== work.edition ||
+        live.note !== work.note ||
+        live.status !== work.status
+      );
+    })
+  ) {
+    throw new Error('Imported works changed after import. Nothing was removed.');
+  }
   const referenced =
     data.edges.some((row) => ids.has(row.from) || ids.has(row.to)) ||
     data.occurrences.some((row) => ids.has(row.workId)) ||

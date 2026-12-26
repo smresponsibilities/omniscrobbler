@@ -1,17 +1,17 @@
 <script lang="ts">
-import { changeJournal, readJournal } from '../../core/journal';
+import { changeJournal, readJournal, type Work } from '../../core/journal';
 import {
-  TRACKER_IMPORT_LIMIT,
   applyTrackerImport,
-  parseMalExport,
+  readMalExport,
   previewTrackerImport,
   rollbackTrackerImport,
   type TrackerEntry,
+  type TrackerPreview,
 } from '../../core/tracker-import';
 let { onrestored }: { onrestored: () => Promise<void> } = $props();
-let rows = $state<TrackerEntry[]>([]);
-let preview = $state<{ add: TrackerEntry[]; skipped: number } | null>(null);
-let added = $state<string[]>([]);
+let rows = $state.raw<TrackerEntry[]>([]);
+let preview = $state.raw<TrackerPreview | null>(null);
+let added = $state.raw<Work[]>([]);
 let busy = $state(false);
 let note = $state('');
 let revision = 0;
@@ -23,8 +23,7 @@ async function choose(file?: File) {
   if (!file) return;
   busy = true;
   try {
-    if (file.size > TRACKER_IMPORT_LIMIT) throw new Error('Tracker export exceeds 2 MiB.');
-    const entries = parseMalExport(await file.text());
+    const entries = await readMalExport(file);
     const currentData = previewTrackerImport(await readJournal(), entries);
     if (current !== revision) return;
     rows = entries;
@@ -36,21 +35,26 @@ async function choose(file?: File) {
   }
 }
 async function apply() {
-  if (!preview || busy || !window.confirm('Import these MyAnimeList entries as local works?'))
+  const reviewed = preview;
+  if (
+    !reviewed?.add.length ||
+    busy ||
+    !window.confirm('Import these MyAnimeList entries as local works?')
+  )
     return;
   busy = true;
-  const ids: string[] = [];
+  let imported: Work[] = [];
   try {
     await changeJournal((value) => {
-      const result = applyTrackerImport(value, rows);
-      ids.push(...result.added);
+      const result = applyTrackerImport(value, rows, reviewed);
+      imported = result.added;
       return result.data;
     });
-    added = ids;
+    added = imported;
     preview = null;
     rows = [];
     await onrestored();
-    note = `${ids.length} work(s) imported locally. No provider delivery.`;
+    note = `${imported.length} work(s) imported locally. No provider delivery.`;
   } catch (error) {
     note = error instanceof Error ? error.message : 'Import failed.';
     preview = null;
@@ -78,14 +82,14 @@ async function rollback() {
 <details class="card">
   <summary>Import MyAnimeList XML export</summary>
   <p class="muted">
-    Dry run shows new works before writing. Existing works with the same title and category are
-    skipped. Import creates local works only, with no sessions and no provider delivery. Roll back
-    removes only the works added by the last import.
+    Choose the anime or manga export as .xml.gz or .xml. Review shows new works before writing.
+    Existing works with the same title and category are skipped. Nothing is sent to MyAnimeList.
+    Rollback removes the last import only if its works have not been changed or used.
   </p>
   <label class="field"
     >MyAnimeList export XML <input
       type="file"
-      accept=".xml,application/xml"
+      accept=".xml,.xml.gz,.gz,application/xml,application/gzip"
       disabled={busy}
       onchange={(event) => {
         const file = event.currentTarget.files?.[0];
@@ -98,7 +102,17 @@ async function rollback() {
     <p>
       {preview.add.length} new work(s) · {preview.skipped} skipped
     </p>
-    <button class="primary" disabled={busy} onclick={apply}>Import previewed works</button>
+    {#if preview.add.length}
+      <details>
+        <summary>Review new titles and progress</summary>
+        <ul>
+          {#each preview.add as entry}
+            <li>{entry.title} ({entry.kind}) · {entry.progress}/{entry.total || '?'}</li>
+          {/each}
+        </ul>
+      </details>
+      <button class="primary" disabled={busy} onclick={apply}>Import previewed works</button>
+    {/if}
   {/if}
   {#if added.length}
     <button class="ghost" disabled={busy} onclick={() => void rollback()}>Roll back import</button>
