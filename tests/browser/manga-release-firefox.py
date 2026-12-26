@@ -37,7 +37,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if export_heartbeat or registration_drift or article_attention or blocklist_pending or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered") else "")
+                       "127.0.0.1,localhost" if export_heartbeat or registration_drift or article_attention or blocklist_pending or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered", "video-bfcache") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -147,6 +147,165 @@ with webdriver.Firefox(
         """, pattern) == want)
         if not allow:
             wait.until(lambda d: "Permission denied for that site." in d.find_element(By.TAG_NAME, "body").text)
+
+    if os.environ.get("E2_JOURNEY") == "video-bfcache":
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from threading import Thread
+
+
+        import subprocess
+        import tempfile
+
+        with tempfile.TemporaryDirectory(prefix="omni-bfcache-video-") as scratch:
+            clip=Path(scratch)/"silent.webm"
+            subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                            "-i", "color=c=teal:s=160x90:r=5", "-t", "80", "-an",
+                            "-c:v", "libvpx-vp9", str(clip)], check=True, timeout=25)
+            clip=clip.read_bytes()
+
+            class Page(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    if self.path=='/fixture.webm':
+                        html,kind=clip,'video/webm'
+                    elif self.path in ('/a','/b'):
+                        title='Cache fixture alpha' if self.path=='/a' else 'Cache fixture beta'
+                        html=f"""<!doctype html><title>{title}</title><meta property="og:title" content="{title}">
+                           <video width="480" height="270" muted controls src="/fixture.webm"></video>
+                           <button id="play" onclick="document.querySelector('video').play()">Play</button>
+                           <button id="pause" onclick="document.querySelector('video').pause()">Pause</button>
+                           <script>
+                             window.fixture={{marker:crypto.randomUUID(),persisted:null}};
+                             addEventListener('pageshow',e=>window.fixture.persisted=e.persisted);
+                           </script>""".encode()
+                        kind='text/html'
+                    else:
+                        self.send_error(404)
+                        return
+                    self.send_response(200)
+                    self.send_header('Content-Type',kind)
+                    self.send_header('Content-Length',str(len(html)))
+                    self.send_header('Cache-Control','private, max-age=360')
+                    self.end_headers()
+                    self.wfile.write(html)
+                def log_message(self,*args): pass
+
+            with ThreadingHTTPServer(('127.0.0.1',0),Page) as server:
+                Thread(target=server.serve_forever,daemon=True).start()
+                origin=f'http://127.0.0.1:{server.server_port}'
+                decide_native_host_prompt("http://127.0.0.1/*", allow=True)
+                opt=driver.current_window_handle
+                driver.switch_to.new_window("tab")
+                target=driver.current_window_handle
+
+                def snapshot():
+                    driver.switch_to.window(opt)
+                    try:
+                        return driver.execute_async_script("""
+                          const done=arguments[arguments.length-1], op=indexedDB.open('omniscrobbler-ledger');
+                          op.onerror=()=>done(null);
+                          op.onsuccess=()=>{
+                            const db=op.result, tx=db.transaction(['events','sessions','meta','queue','receipts']);
+                            const events=tx.objectStore('events').getAll();
+                            const sessions=tx.objectStore('sessions').getAll();
+                            const arb=tx.objectStore('meta').get('cs-109:arbitration');
+                            const q=tx.objectStore('queue').count(), r=tx.objectStore('receipts').count();
+                            tx.oncomplete=()=>{db.close();done({
+                              events:events.result,sessions:sessions.result,arb:arb.result,q:q.result,r:r.result
+                            });};
+                            tx.onabort=()=>{db.close();done(null);};
+                          };
+                        """)
+                    finally:
+                        driver.switch_to.window(target)
+
+                def play():
+                    wait.until(lambda d: d.execute_script(
+                      "return document.hasFocus() && document.querySelector('video')?.readyState>=2"))
+                    driver.find_element(By.ID,"play").send_keys(Keys.ENTER)
+                    wait.until(lambda d: d.execute_script(
+                      "return document.hasFocus() && !document.querySelector('video').paused && document.querySelector('video').currentTime>0.4"))
+                    driver.execute_script("window.dispatchEvent(new Event('scroll'))")
+
+                def watched(count):
+                    value=snapshot()
+                    assert value and value['q']==value['r']==0
+                    result=value.get('arb',{}).get('sessions',[])
+                    return value if len(value['events'])==count and len(result)==1 else False
+
+                try:
+                    driver.get(origin+'/a')
+                    play()
+                    first=wait.until(lambda d: watched(1))
+                    first_marker=driver.execute_script("return window.fixture.marker")
+                    a=first['arb']['sessions'][0]['observation']['documentId']
+                    assert first['events'][0]['state']['url']==origin+'/a'
+                    driver.find_element(By.ID,"pause").send_keys(Keys.ENTER)
+                    wait.until(lambda d: d.execute_script("return document.querySelector('video').paused"))
+                    driver.get(origin+'/b')
+                    play()
+                    second=wait.until(lambda d: watched(2))
+                    b=second['arb']['sessions'][0]['observation']['documentId']
+                    b_marker=driver.execute_script("return window.fixture.marker")
+                    assert a!=b and a in second['arb']['sessions'][0]['superseded']
+                    driver.find_element(By.ID,"pause").send_keys(Keys.ENTER)
+                    wait.until(lambda d: d.execute_script("return document.querySelector('video').paused"))
+                    driver.back()
+                    wait.until(lambda d: d.current_url==origin+'/a')
+                    witness=wait.until(lambda d:d.execute_script("return window.fixture?.persisted!==null ? window.fixture : null"))
+                    assert witness=={'marker':first_marker,'persisted':True},f"native BFCache unavailable: {witness!r}"
+                    play()
+                    at=driver.execute_script("return document.querySelector('video').currentTime")
+                    while True:
+                        result=driver.execute_script("""
+                          const e=document.querySelector('video');
+                          window.dispatchEvent(new Event('scroll'));
+                          return {at:e.currentTime,playing:!e.paused,focus:document.hasFocus()};
+                        """)
+                        assert result['playing'] and result['focus']
+                        if result['at']>at+1.2: break
+                        wait.until(lambda d:d.execute_script("return document.querySelector('video').currentTime>arguments[0]",result['at']+0.15))
+                    end=snapshot()
+                    assert end['q']==end['r']==0 and len(end['events'])==2,end
+                    after=end['arb']['sessions'][0]
+                    active_a=next(row for row in end['events'] if row['state']['url']==origin+'/a')
+                    if os.environ.get("EXPECT_OLD_VIDEO_BFCACHE") == "1":
+                        assert after['observation']['documentId']==b and a in after['superseded']
+                        assert active_a==first['events'][0], "restored document unexpectedly advanced"
+                        print(f"RED installed Firefox {driver.capabilities['browserVersion']} video-bfcache: "
+                              "native Back restored playing A, but arbitration stayed on B and A did not advance")
+                        raise SystemExit(0)
+
+                    original_a=first['events'][0]['id']
+                    assert after['observation']['documentId'] not in (a,b), end
+                    assert active_a['id']==original_a and active_a['state']['position']>first['events'][0]['state']['position']
+                    assert next(row for row in end['events'] if row['state']['url']==origin+'/b')['id'] == next(
+                        row for row in second['events'] if row['state']['url']==origin+'/b')['id']
+                    # Delete the parked B occurrence through the actual History UI, then
+                    # restore B with the browser's Forward command. It must stay deleted.
+                    driver.find_element(By.ID,"pause").send_keys(Keys.ENTER)
+                    wait.until(lambda d: d.execute_script("return document.querySelector('video').paused"))
+                    navigate("/options.html#history")
+                    button=wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[aria-label="Delete Cache fixture beta"]'))
+                    button.send_keys(Keys.ENTER)
+                    wait.until(lambda d: not d.find_elements(By.CSS_SELECTOR, '[aria-label="Delete Cache fixture beta"]'))
+                    driver.switch_to.window(target)
+                    driver.forward()
+                    wait.until(lambda d: d.current_url==origin+'/b')
+                    forwarded=wait.until(lambda d:d.execute_script(
+                        "return window.fixture?.persisted!==null ? window.fixture : null"))
+                    assert forwarded=={'marker':b_marker,'persisted':True},forwarded
+                    play()
+                    forwarded_epoch=wait.until(lambda d: (value if
+                        (value:=snapshot())['arb']['sessions'][0]['observation']['documentId']
+                        !=after['observation']['documentId'] else False))
+                    assert [row['id'] for row in forwarded_epoch['events']]==[original_a]
+                    assert forwarded_epoch['q']==forwarded_epoch['r']==0
+                    print(f"PASS installed Firefox {driver.capabilities['browserVersion']} video-bfcache: "
+                          "native Allow; actual Back resumed the original History checkpoint, and "
+                          "Forward did not revive the row deleted from History; no duplicate, jobs or receipts")
+                    raise SystemExit(0)
+                finally:
+                    server.shutdown()
 
     if os.environ.get("E2_JOURNEY") in ("reader-focus", "reader-rendered"):
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

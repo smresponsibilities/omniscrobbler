@@ -44,6 +44,7 @@ import { HEARTBEAT_RECEIPT_VERSION, type HeartbeatReceipt } from '../core/heartb
 import { originPattern } from '../core/site-pattern';
 import { recordSiteActivity } from '../core/site-activity';
 import { capturePolicyAllows, captureStillAllowed } from '../core/capture-policy';
+import { isParkedPlayback } from '../core/session/parked-playback';
 
 const DRAIN_ALARM = 'queue-drain';
 const UNDO_ALARM = 'queue-undo-drain';
@@ -110,7 +111,7 @@ async function triage() {
 }
 
 export default defineBackground(() => {
-  const documents = new Map<number, string>();
+  const documents = new Map<number, { epoch: string; nativeId?: string; beganAt: number }>();
   // Window focus transitions can fall entirely between two sampled pages. Treat
   // a cold worker start as an unobserved interval, too.
   let windowAttention = { at: Date.now() };
@@ -237,13 +238,30 @@ export default defineBackground(() => {
       const selectedPlayerPip = video && (message as { pip?: unknown }).pip === true;
       const browserFocus = (tab: Parameters<typeof tabHasBrowserFocus>[0]) =>
         tabHasBrowserFocus(tab, (id) => browser.windows.get(id, { populate: true }));
-      const nativeDocument = (sender as { documentId?: unknown }).documentId;
-      const documentId = validId(nativeDocument)
-        ? nativeDocument
-        : tabId === undefined
-          ? undefined
-          : (documents.get(tabId) ?? crypto.randomUUID());
+      const browserDocument = sender as { documentId?: unknown; documentLifecycle?: unknown };
+      if (
+        typeof browserDocument.documentLifecycle === 'string' &&
+        browserDocument.documentLifecycle !== 'active'
+      )
+        return undefined;
+      const nativeDocument = validId(browserDocument.documentId)
+        ? browserDocument.documentId
+        : undefined;
       const observedAt = Date.now();
+      const priorDocument = tabId === undefined ? undefined : documents.get(tabId);
+      if (priorDocument && priorDocument.nativeId !== nativeDocument) return Promise.resolve([]);
+      // Back/Forward reuses a document ID, but the browser has begun a new run of
+      // active observations. Never let a callback from the prior run authorize it.
+      const document =
+        tabId === undefined
+          ? undefined
+          : (priorDocument ?? {
+              epoch: crypto.randomUUID(),
+              nativeId: nativeDocument,
+              beganAt: observedAt,
+            });
+      const documentId = document?.epoch;
+      const stillThisDocument = () => tabId === undefined || documents.get(tabId) === document;
       const sourceWindow = sender.tab?.windowId;
       const longformAttention = isLongformConnector(state.connectorId)
         ? foregroundAttention(sourceWindow)
@@ -252,8 +270,7 @@ export default defineBackground(() => {
         (message as { receiptVersion?: unknown }).receiptVersion === HEARTBEAT_RECEIPT_VERSION;
       let activeOccurrence: string | null = null;
       const extraction = projectExtraction((message as { extraction?: unknown }).extraction);
-      if (tabId !== undefined && documentId !== undefined && !documents.has(tabId))
-        documents.set(tabId, documentId);
+      if (tabId !== undefined && document && !priorDocument) documents.set(tabId, document);
       return (async () => {
         if (usesLedger()) await applicationLedger();
         if (
@@ -269,7 +286,7 @@ export default defineBackground(() => {
             return [];
           const currentSourceTab = async () => {
             const tab = await browser.tabs.get(tabId).catch(() => undefined);
-            return tab?.url === state.url && documents.get(tabId) === documentId ? tab : undefined;
+            return tab?.url === state.url && stillThisDocument() ? tab : undefined;
           };
           const requiresAudio = !['custom-article', 'custom-pdf'].includes(state.connectorId);
           const inForeground = async (tab: Parameters<typeof tabHasBrowserFocus>[0]) =>
@@ -287,7 +304,7 @@ export default defineBackground(() => {
             onNowPlaying: publishNowPlaying,
             canCapture: async () => {
               if (
-                documents.get(tabId) !== documentId ||
+                !stillThisDocument() ||
                 !(await isTrackingAllowed(sample.url)) ||
                 !customCaptureMatches(
                   sample,
@@ -297,9 +314,7 @@ export default defineBackground(() => {
                 return false;
               const current = await currentSourceTab();
               return Boolean(
-                current &&
-                (sample.paused || (await inForeground(current))) &&
-                documents.get(tabId) === documentId,
+                current && (sample.paused || (await inForeground(current))) && stillThisDocument(),
               );
             },
           });
@@ -313,7 +328,7 @@ export default defineBackground(() => {
         if (usesLedger() && tabId !== undefined && documentId !== undefined && sender.tab) {
           const tab = await browser.tabs.get(tabId).catch(() => undefined);
           // A navigation or tab lookup failure must not bypass arbitration and create a start.
-          if (!tab || documents.get(tabId) !== documentId) return [];
+          if (!tab || !stillThisDocument()) return [];
           if (state.connectorId === 'youtube-music' && !tabIsAudible(tab)) state.paused = true;
           {
             const focused = await browserFocus(tab);
@@ -365,9 +380,9 @@ export default defineBackground(() => {
               preview: !reading && state.duration !== undefined && state.duration < 5,
               unit: reading ? state.chapter : undefined,
             };
-            if (documents.get(tabId) !== documentId) return [];
+            if (!stillThisDocument()) return [];
             const outcome = await arbitration.observe(observation, audibleTabs);
-            if (documents.get(tabId) !== documentId) return [];
+            if (!stillThisDocument()) return [];
             // Delay unstable reading units until the persisted quiet deadline is met.
             // Paused beats still reach the tracker to stop dwell accumulation.
             if (reading && !state.paused && outcome.readingReady === false) return [];
@@ -378,13 +393,18 @@ export default defineBackground(() => {
                 attentionInterruptedAt: Math.max(
                   outcome.attentionInterruptedAt ?? 0,
                   readerAttentionAt(tab.windowId),
+                  document?.beganAt ?? 0,
                 ),
               };
             } else {
               captureArbitration = {
                 occurrenceId: outcome.occurrenceId,
                 explicitReplay: explicitReplay && outcome.reason !== 'scrub-back',
-                attentionInterruptedAt: outcome.attentionInterruptedAt,
+                attentionInterruptedAt: Math.max(
+                  outcome.attentionInterruptedAt ?? 0,
+                  document?.beganAt ?? 0,
+                ),
+                nativeVideoDocument: nativeDocument,
               };
             }
             if (
@@ -394,7 +414,7 @@ export default defineBackground(() => {
             ) {
               const reason = outcome.reason;
               await withStorageLock('cs-102:tab:' + tabId, async () => {
-                if (documents.get(tabId) !== documentId) return;
+                if (!stillThisDocument()) return;
                 const engine = await triage();
                 await engine.beginDocument(tabId, documentId);
                 await engine.recordDecision({
@@ -423,12 +443,12 @@ export default defineBackground(() => {
         let ambiguousIdentity = false;
         let admittedOccurrence: string | undefined;
         const canCapture = async () =>
-          (tabId === undefined || documents.get(tabId) === documentId) &&
+          stillThisDocument() &&
           (await isTrackingAllowed(state.url)) &&
           customCaptureMatches(state, matchingCustomRule(state.url, await loadCustomRules())) &&
           (!musicOrigin(state.url) || (await get('settings'))?.musicCapture === true) &&
           (await playbackStillAuthorized()) &&
-          (tabId === undefined || documents.get(tabId) === documentId);
+          stillThisDocument();
         const events = await handleHeartbeat(state, {
           tabId,
           onNowPlaying: publishNowPlaying,
@@ -447,7 +467,7 @@ export default defineBackground(() => {
         if (usesLedger() && tabId !== undefined && documentId !== undefined && decision) {
           const evidence = decision as { shortPlayback: boolean; thresholdMet: boolean };
           await withStorageLock('cs-102:tab:' + tabId, async () => {
-            if (documents.get(tabId) !== documentId) return;
+            if (!stillThisDocument()) return;
             const engine = await triage();
             await engine.beginDocument(tabId, documentId);
             await createInspector(await applicationLedgerDatabase(), Date.now).bindEvents(
@@ -556,8 +576,11 @@ export default defineBackground(() => {
         }
         const sessions = (await get('sessions')) ?? {};
         if (
-          !Object.values(sessions).some(
-            (session) => session.tabId === sender.tab?.id && session.occurrenceId === id,
+          !Object.entries(sessions).some(
+            ([key, session]) =>
+              !isParkedPlayback(key) &&
+              session.tabId === sender.tab?.id &&
+              session.occurrenceId === id,
           )
         ) {
           return false;
@@ -589,8 +612,11 @@ export default defineBackground(() => {
           return false;
         const sessions = (await get('sessions')) ?? {};
         if (
-          !Object.values(sessions).some(
-            (session) => session.tabId === sender.tab?.id && session.occurrenceId === id,
+          !Object.entries(sessions).some(
+            ([key, session]) =>
+              !isParkedPlayback(key) &&
+              session.tabId === sender.tab?.id &&
+              session.occurrenceId === id,
           )
         )
           return false;

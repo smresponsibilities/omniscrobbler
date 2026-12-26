@@ -1,4 +1,4 @@
-# Plan reconciliation — 2026-12-09
+# OmniScrobbler release plan and evidence
 
 ## Decision
 
@@ -7,41 +7,28 @@ The latter also contains learning, spoken audio, articles, PDFs and music, follo
 desktop and broader interoperability. Finish release reliability and daily-use parity before
 advertising any of those categories. This is a source-level reconciliation, not a new live audit.
 
-## Evidence and current gates
+## Release evidence and next gates
 
-- PRs #35–#43 are closed and merged: CS-104, 105, 109, 106, 108, 107, 110 and SBOM fixes.
-  The historical ticket entries still say draft/open in places; their detailed results are
-  retained as historical evidence, not the current PR status. Do not redo these tickets.
-- PR #44 remains draft, unmerged. At `29c6644b`, diagnostic CI passed 2,045 tests (110 files),
-  zero Svelte errors/warnings, both builds, and the Trakt probe; Firefox passed. Chromium failed
-  at the collection-filter locator; the release audit rejected optional notification permission.
-- `94297944` applies the exact formatter patch, restores CI, and changes the strict manifest
-  contract to exactly one optional API permission (notifications), with disclosure tests.
-  Explicit control labels address the Chromium locator failure. Certification remains pending.
-- Last fully green checkpoint for all four workflows: `8ff9c64c` (2,028 tests). Do not label the
-  later commit fully certified until its own four workflows pass.
-- Manual E4 remains: representative dated live-site playback/reading, native permission/consent
-  prompts, real provider acceptance, real process-kill scratch recovery, AMO identity/reviewer
-  disclosure and owner-authorized store policy/preflight. See COMPETITOR_PARITY_HANDOFF.md.
-- No store publishing, signing, tag, owner credential use or actual provider write is authorized
-  by fixture results. No claim of 183 live verified sites.
+The current engineering line is [PR #80](https://github.com/smresponsibilities/omniscrobbler/pull/80).
+This is not a release or a fresh live-provider audit. Earlier #35–#44 and full workflow
+receipts elsewhere in this file are historical evidence only; a green older tree cannot
+certify its successor.
 
-Exact local ZIP/build checks and disposable Firefox journeys are not a release certificate.
-The remaining independent evidence is an installed Chromium journey on a supported host,
-representative authorized public provider-site playback/reading (not just fixture markup),
-connected provider delivery with owner approval, and the signed store/reviewer release gates.
-No new hosted results or provider writes are implied by a local branch checkpoint.
+| Order | Verified locally in the PR #80 line | Evidence still required |
+| --- | --- | --- |
+| R0.1 Capture and durable recovery | Disposable installed Firefox with generated media: site grants/revocation, registration repair, focus, blockers, recording, History and local storage; atomic restore with rollback. | Installed Firefox Back/Forward below covers resume on one exact package. Native restart, quota and process-loss cases and Chromium navigation remain outside that receipt. |
+| R0.2 Installed package and first-run consent | Byte-rebuilt Chrome/Firefox archives, AMO reviewer-source rebuild, local profile and native Firefox host prompt journeys. | Installed exact Chromium on a supported host; Firefox and Chromium consent cases not exercised in those receipts. Keep installation, permission decisions and network behavior separate. |
+| R0.3 Representative sites and account delivery | Synthetic fixture capture and synthetic delivery failure/retry/receipt controls. | Dated read-only representative live playback/reading with source permission; independently approved disposable-provider completion, denial, retry and uncertain-result receipts. No live send proceeds on fixture approval. |
+| R0.4 Store readiness | Reproducible archives, SBOM, bundle audit and reviewer-source input. | Owner-reviewed listings, signed/store identity and external store policy/preflight on the exact artifacts. These receipts do not authorize a release. |
+
+Use local checks for development rather than waiting on hosted queues. Keep the scope of
+[a browser's tab state](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onUpdated)
+and the scope of a user's grant separate. A cached document can be reactivated with its
+[original browser document ID](https://developer.chrome.com/blog/extension-instantnav);
+that ID is not a navigation epoch. The exact Firefox fixture observes actual cached Back
+navigation, distinct original document IDs, and no provider traffic.
 
 ## R0: release blockers and correctness
-
-| Work | Status | Acceptance |
-| --- | --- | --- |
-| IndexedDB ledger, stable occurrence/outbox, retries and uncertainty | Merged | Preserve existing tests and receipts; run real restart and offline flows |
-| Portable backup, scratch cleanup, multipart restore, migration preview | Merged | Real OS termination and large-profile recovery still manual |
-| Resolver graph, offline cache, arbitration, extractor canary | Merged | Actual live selector quality, cache benchmarks and scheduled canary remain |
-| Capture/reading safety, short and live YouTube | PR #44 | Actual ad, route, short/live, rewatch, chapter and multi-tab checks |
-| Optional notifications permission, disclosures and reproducible bundles | PR #44 | Exact-head release audit plus native permission tests |
-| Retention and quota management | Local cleanup implemented | Explicit old local completions/manual history and separate import cleanup; native quota pressure and real process-kill recovery remain |
 
 ### Site permission and active tracking
 
@@ -297,17 +284,15 @@ explicit per-app consent, user-restricted IPC, no double writer. No desktop app 
 
 ## Execution order
 
-1. Repair exact-head CI and release gate; finish E4 manual certification in parallel.
-2. R1-A/B/E local identity and journal semantics, then R1-C/G source-aware resume/authoring.
-3. R1-F/H/I opt-in discovery/import/polish. R1-D/J only after provider contract and disposable
-   account evidence; never layer Trakt stop over sync/history.
-4. Ship the extension when owner release gates pass, without claiming optional category parity.
-5. Introduce category schema and pilot R2, R3 and R4 in separate reviewed PRs; desktop D0 is
-   independent, not a prerequisite to extension release.
+1. Close R0.1–R0.4 above in order of dependency. Advance independent local verification while
+   access or owner gates are pending; do not interpret a synthetic result as closing a live gate.
+2. When R0 is stable, prioritize R1 local identity, journal and source-aware resume/authoring.
+   Provider-specific mutations require their own reviewed contract and disposable account proof.
+3. Keep R2–R4 opt-in categories and desktop separate from browser-extension release claims.
 
-Sources of truth: PLAN.md, COMPETITIVE_ROADMAP.md, LOCAL_LEDGER_AND_GRAPH.md, DESKTOP_SCROBBLER.md,
-TICKETS.md, SITE_COMPATIBILITY.md and COMPETITOR_PARITY_HANDOFF.md. Historical claims are not
-automatically recertified by this reconciliation.
+Scope sources: [competitive roadmap](COMPETITIVE_ROADMAP.md),
+[local ledger](LOCAL_LEDGER_AND_GRAPH.md), [site compatibility](SITE_COMPATIBILITY.md) and
+[historical acceptance](COMPETITOR_PARITY_HANDOFF.md).
 
 ## R2/R4 follow-up status
 
@@ -524,3 +509,24 @@ same-document route, and checks raw local starts and zero queue/receipts.
 Setup grants only loopback in a disposable profile; it is not a test of the
 native permission prompt, a genuine streaming site's DOM, completed provider
 delivery, or a universal claim for connectors without player evidence.
+
+### Browser Back/Forward does not start a second watch
+
+Firefox and Chromium can restore the original native document instead of loading
+a new one. The worker uses a fresh opaque activation for admission checks. A
+response sent before page suspension cannot update the restored page's notice.
+An interrupted active tab cannot credit time between activations.
+
+The session writer separately parks at most eight recent displaced video
+checkpoints per tab, behind the existing local session TTL, so an attested
+return to that native document can continue the original occurrence. Parked
+checkpoints are never popup playback or authorization evidence for page actions.
+They still obey the current host permission and local capture policy; deleting
+the underlying occurrence closes its parked checkpoint rather than reviving it.
+
+`E2_JOURNEY=video-bfcache` uses a real Firefox native host Allow, generated silent
+loopback video, and actual browser Back and Forward. Old behavior leaves the
+first video stale in History. The corrected package resumes that occurrence;
+Forward does not revive the other one after it is deleted in History. The synthetic
+test does not certify a real
+media service, connected provider, installed Chromium, or signed store.

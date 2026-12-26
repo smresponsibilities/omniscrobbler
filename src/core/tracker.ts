@@ -6,6 +6,7 @@ import { generateOccurrenceId } from './id';
 import { loadSitePolicies, policyFor, restrictThresholds } from './site-policy';
 import { appendHistory } from './history';
 import { cancelEvent, withQueueState } from './queue';
+import { isParkedPlayback, parkedPlaybackKey, trimParkedPlayback } from './session/parked-playback';
 import type { MediaState, NowPlayingTransition, ScrobbleEvent, TrackerSession } from '../types';
 
 export interface ScrobbleThresholds {
@@ -128,7 +129,9 @@ export function selectSession(
   url?: string,
 ): [string, TrackerSession] | undefined {
   const recent = Object.entries(sessions)
-    .filter(([, session]) => Date.now() - session.lastSeenAt <= SESSION_TTL)
+    .filter(
+      ([key, session]) => !isParkedPlayback(key) && Date.now() - session.lastSeenAt <= SESSION_TTL,
+    )
     .sort((a, b) => b[1].lastSeenAt - a[1].lastSeenAt);
   if (tabId === undefined) return recent[0];
   // A popup on a new or navigated tab must never show another tab's previous media.
@@ -166,6 +169,7 @@ export async function migrateSessions(): Promise<void> {
 export interface CaptureArbitration {
   occurrenceId?: string;
   explicitReplay?: boolean;
+  nativeVideoDocument?: string;
   attentionInterruptedAt?: number;
 }
 
@@ -245,7 +249,14 @@ export async function trackHeartbeat(
         ([, session]) => state.capturedAt - session.lastSeenAt <= SESSION_TTL,
       ),
     );
-    let previous = sessions[key];
+    const active = sessions[key];
+    let previous = active;
+    const nativeVideo = usesLedger() ? arbitration?.nativeVideoDocument : undefined;
+    const parkedKey = nativeVideo ? parkedPlaybackKey(key, nativeVideo) : undefined;
+    const parked = parkedKey ? sessions[parkedKey] : undefined;
+    const restoring =
+      parked && active?.nativeVideoDocument !== nativeVideo && sameIdentity(parked, state);
+    if (restoring) previous = parked;
     const legacyKey = sessionKey(state);
     if (!previous && tabId !== undefined && sessions[legacyKey]?.tabId === undefined) {
       const legacy = sessions[legacyKey];
@@ -255,7 +266,7 @@ export async function trackHeartbeat(
       }
     }
     if (previous && state.capturedAt < previous.lastSeenAt) return;
-    const ended: TrackerSession[] = [];
+    const ended: TrackerSession[] = restoring && active ? [active] : [];
     let replayedOccurrence: string | undefined;
     let localReread = false;
     if (previous?.rereadRequestedAt !== undefined && sameIdentity(previous, state)) {
@@ -324,6 +335,7 @@ export async function trackHeartbeat(
     if (next.session) {
       next.session.occurrenceId = occurrenceId;
       next.session.tabId = tabId;
+      if (nativeVideo) next.session.nativeVideoDocument = nativeVideo;
       if (localReread) next.session.localReread = true;
     }
     const endedStops: NowPlayingTransition[] = ended.flatMap((session) =>
@@ -374,6 +386,21 @@ export async function trackHeartbeat(
           : undefined;
       if (next.session) sessions[key] = next.session;
       else delete sessions[key];
+      if (nativeVideo && tabId !== undefined) {
+        if (parkedKey) delete sessions[parkedKey];
+        if (
+          active?.nativeVideoDocument &&
+          active.nativeVideoDocument !== nativeVideo &&
+          active.occurrenceId &&
+          active.occurrenceId !== next.session?.occurrenceId
+        ) {
+          sessions[parkedPlaybackKey(key, active.nativeVideoDocument)] = {
+            ...active,
+            lastPaused: true,
+          };
+        }
+        trimParkedPlayback(sessions, tabId);
+      }
       const ledger = await applicationLedger();
       if (canCapture && !(await canCapture())) return;
       const committed = await ledger.changeSessions((current) => {

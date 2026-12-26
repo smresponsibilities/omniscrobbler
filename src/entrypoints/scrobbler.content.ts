@@ -642,6 +642,8 @@ export default defineContentScript({
     };
     const onPageHide = (event: PageTransitionEvent) => {
       if (event.persisted) {
+        // Already-sent responses belong to the activation we are leaving.
+        generation++;
         hideNotice();
         return;
       }

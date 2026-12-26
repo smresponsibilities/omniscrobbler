@@ -160,6 +160,23 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('ignores a pre-suspension receipt after the same page is restored', async () => {
+    const h = host();
+    let deliver!: (result: unknown) => void;
+    sendMessage.mockReturnValueOnce(
+      new Promise((resolve) => {
+        deliver = resolve;
+      }),
+    );
+    await h.start();
+    h.window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+    h.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    deliver(admission([{ ...queued(sample('A')), status: 'pending', startedOnly: true }]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show).not.toHaveBeenCalled();
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+  });
+
   it('stops timers and navigation callbacks when the page is unloaded', async () => {
     const h = host();
     await h.start();

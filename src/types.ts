@@ -159,6 +159,8 @@ export interface TrackerSession {
   watchedSeconds?: number;
   /** A trusted popup requested a fresh local reading occurrence. */
   rereadRequestedAt?: number;
+  /** Opaque browser identity for resuming a parked video; never a new permission. */
+  nativeVideoDocument?: string;
   localReread?: boolean;
   /** Observed active reading time, excluding hidden/paused or missing heartbeats. */
   readingDwellMs?: number;

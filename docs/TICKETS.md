@@ -1969,3 +1969,8 @@ permanent CI, independent verification, and an authorized merge.
 
 - [x] **Acceptance:** While the ledger is pending, do not announce an empty History or expose an older query's row actions. Distinguish committed empty results from unreadable storage. Allow the same request to be retried without touching History or delivery state.
 - **Verification:** First-render component test and installed Firefox `E2_JOURNEY=history-query`, including a blocked native IndexedDB read, keyboard filtering/paging, and recovery after an actual transaction abort.
+
+### CS-112 — Resume local video after browser Back
+
+- [x] **Acceptance:** An attested Back/Forward cache restoration resumes the original local occurrence after playing a different video in the same tab, excludes unobserved time and cannot revive a deleted entry. Pending replies and parked rows do not authorize current capture or page actions.
+- **Verification:** Tracker/worker regressions, plus `E2_JOURNEY=video-bfcache` using native Firefox host consent and decoded silent loopback video. Chromium, live-site and provider checks remain separate.

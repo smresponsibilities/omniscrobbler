@@ -13,6 +13,7 @@ const ledgerFixture = vi.hoisted(() => ({
   block: vi.fn(),
   focusChanged: vi.fn(),
   activated: vi.fn(),
+  updated: vi.fn(),
 }));
 
 vi.mock('./ledger/runtime', async (importOriginal) => ({
@@ -90,6 +91,7 @@ beforeEach(async () => {
   ledgerFixture.tab.mockReset().mockResolvedValue(sender.tab);
   ledgerFixture.focusChanged.mockReset();
   ledgerFixture.activated.mockReset();
+  ledgerFixture.updated.mockReset();
   ledgerFixture.window.mockReset();
   ledgerFixture.recordActivity
     .mockReset()
@@ -120,6 +122,7 @@ beforeEach(async () => {
       get: ledgerFixture.tab,
       query: async () => [],
       onActivated: { addListener: ledgerFixture.activated },
+      onUpdated: { addListener: ledgerFixture.updated },
     },
     windows: {
       get: ledgerFixture.window,
@@ -383,6 +386,29 @@ describe('DEF-016 background message and permission boundary', () => {
     });
     await expect(receive({ type: 'heartbeat', state: reading }, author)).resolves.toEqual([]);
     expect(heartbeat).toHaveBeenCalledOnce();
+  });
+
+  it('gives a restored native document a new guarded playback generation', async () => {
+    ledgerFixture.enabled = true;
+    const watch = (id: string) =>
+      receive({ type: 'heartbeat', state }, { ...sender, documentId: id });
+    const change = ledgerFixture.updated.mock.calls[0]![0] as (
+      tab: number,
+      changes: { status: 'loading' },
+      current: typeof sender.tab,
+    ) => void;
+    const navigate = () => change(sender.tab.id, { status: 'loading' }, sender.tab);
+    await watch('page-a');
+    navigate();
+    await watch('page-b');
+    navigate();
+    await watch('page-a');
+    const ids = ledgerFixture.observe.mock.calls.map(([observation]) => observation.documentId);
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(3);
+    const otherDocument = ledgerFixture.observe.mock.calls.length;
+    await watch('page-b');
+    expect(ledgerFixture.observe).toHaveBeenCalledTimes(otherDocument);
   });
 
   it('rejects a stale native document rather than capturing without arbitration', async () => {

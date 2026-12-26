@@ -302,6 +302,46 @@ describe('tracker: scrobble decisions', () => {
   });
 });
 
+describe('back and forward across actual video document activations', () => {
+  it('resumes the parked local occurrence without duplicate, unobserved coverage, or deleted-row revival', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const aMedia = { url: 'https://example.com/a', rawTitle: 'First navigation fixture' };
+      const bMedia = { url: 'https://example.com/b', rawTitle: 'Second navigation fixture' };
+      const a = beat({ ...aMedia, progress: 0.2 });
+      await trackHeartbeat(a, 17, undefined, undefined, { nativeVideoDocument: 'doc-a' });
+      const db = await applicationLedger();
+      const [original] = await db.historyPage(10);
+      expect(original?.state.rawTitle).toBe(aMedia.rawTitle);
+      const first = beat({ ...bMedia, progress: 0.3 });
+      await trackHeartbeat(first, 17, undefined, undefined, { nativeVideoDocument: 'doc-b' });
+      const b = (await db.historyPage(10)).find((row) => row.state.rawTitle === bMedia.rawTitle)!;
+      clock += 60_000;
+      const resumed = beat({ ...aMedia, progress: 0.5 });
+      await trackHeartbeat(resumed, 17, undefined, undefined, {
+        nativeVideoDocument: 'doc-a',
+        attentionInterruptedAt: resumed.capturedAt,
+      });
+      const reread = await db.historyPage(10);
+      expect(reread.map((row) => row.id).sort()).toEqual([b.id, original!.id].sort());
+      expect(reread.find((row) => row.id === original!.id)?.state.position).toBe(50);
+      const sessions = Object.values(await db.sessionSnapshot());
+      expect(sessions.find((row) => row.occurrenceId === original!.id)?.watchedSeconds ?? 0).toBe(
+        0,
+      );
+
+      await db.delete(b.id);
+      await trackHeartbeat(beat({ ...bMedia, progress: 0.6 }), 17, undefined, undefined, {
+        nativeVideoDocument: 'doc-b',
+      });
+      expect((await db.historyPage(10)).map((row) => row.id)).toEqual([original!.id]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('explicit local manga reread', () => {
   it('requires fresh active dwell, retains the old record and never resolves the reread', async () => {
     clock = Date.now() - 40_000;
