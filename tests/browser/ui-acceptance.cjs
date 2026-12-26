@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const http = require('node:http');
+const { assertPopupFixtureTab } = require('./popup-fixture-tab.cjs');
 
 const tabs = [
   ['sites', 'Sites', 'Tracked sites'],
@@ -1688,17 +1689,45 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
             'a fresh profile or provisioned consent alone must not activate tracking',
           );
 
-          // Resolve the genuine fixture tab in a disposable profile. A seeded
-          // session is not proof of either native grant or explicit site intent.
+          // Bind the disposable tab ID and window while it still shows an
+          // extension page. Once it navigates, Chromium deliberately hides the
+          // foreign page's URL until host permission is granted.
           await tab.goto(sessionOptions + '#history');
           await tab.getByText('No scrobbles yet.').waitFor();
-          const fixtureTabId = await tab.evaluate(async () => (await chrome.tabs.getCurrent())?.id);
-          assert(Number.isSafeInteger(fixtureTabId));
-          await tab.goto(fixture.url);
+          const fixtureOwner = await tab.evaluate(async () => {
+            const { id, windowId } = await chrome.tabs.getCurrent();
+            return { id, windowId };
+          });
+          const fixtureTabId = fixtureOwner.id;
+          const fixtureBinding = { ...fixtureOwner, url: fixture.url };
+          const response = await tab.goto(fixture.url);
+          assert.equal(response?.url(), fixture.url, 'Fixture must not redirect');
+          assert.equal(response.status(), 200, 'Fixture did not serve its own page');
+          let stable = true;
+          tab.on('framenavigated', (frame) => {
+            if (frame === tab.mainFrame()) stable = false;
+          });
+          const readBoundTab = async (granted) => {
+            const browserTab = await setup.evaluate((id) => chrome.tabs.get(id), fixtureTabId);
+            const actualUrl = await tab.evaluate(() => location.href);
+            const title = await tab.title();
+            return assertPopupFixtureTab(
+              fixtureBinding,
+              browserTab,
+              { url: actualUrl, title, stable: stable && tab.url() === fixture.url },
+              granted,
+            );
+          };
+          const initialIdentity = await readBoundTab(consent.kind === 'pregrant');
           const seeded = await setup.evaluate(
-            async ({ url, rawTitle, id, tabId }) => {
-              if ((await chrome.tabs.get(tabId)).url !== url)
-                throw new Error('Fixture tab navigated');
+            async ({ url, rawTitle, id, tabId, fixtureWindowId }) => {
+              const owner = await chrome.tabs.get(tabId);
+              if (
+                owner.id !== tabId ||
+                owner.windowId !== fixtureWindowId ||
+                (owner.url && owner.url !== url)
+              )
+                throw new Error('Fixture tab identity changed before seeding');
               const now = Date.now();
               const state = {
                 connectorId: 'fixture',
@@ -1762,9 +1791,11 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
               rawTitle: 'CI popup session',
               id: 'ci-popup-occurrence',
               tabId: fixtureTabId,
+              fixtureWindowId: fixtureOwner.windowId,
             },
           );
           assert.equal(seeded, fixtureTabId);
+          assert.equal(await readBoundTab(consent.kind === 'pregrant'), initialIdentity);
           const fixtureTab = { id: fixtureTabId, url: fixture.url };
           popup = await openPopup(fixtureTab, sessionApp);
           await popup.getByText('Tracking is off for this site.', { exact: true }).waitFor();
@@ -1782,10 +1813,12 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
           await site.fill(origin);
           let denyReceipt;
           let allowReceipt;
+          let deniedIdentity;
           if (consent.kind === 'native') {
             denyReceipt = await consent.choose(setup, () => submit.click(), 'deny');
             await setup.getByText('Permission denied for that site.', { exact: true }).waitFor();
             assert.deepEqual(await readSite(origin), inactive, 'native denial must not track');
+            deniedIdentity = await readBoundTab(false);
             await site.fill(origin);
             allowReceipt = await consent.choose(setup, () => submit.click(), 'allow');
           } else {
@@ -1802,6 +1835,7 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
             { granted: true, intent: true, registered: true },
             'explicit Sites opt-in must register the permitted scope',
           );
+          const allowedIdentity = await readBoundTab(true);
           popup = await openPopup(fixtureTab, sessionApp);
           await popup.getByRole('heading', { name: 'CI popup session', exact: true }).waitFor();
           await popup.getByText('Tracking', { exact: true }).waitFor();
@@ -1875,6 +1909,7 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
             revoked = await readSite(origin);
           }
           assert.deepEqual(revoked, inactive, 'revocation must clear registration and intent');
+          const revokedIdentity = await readBoundTab(false);
           assert.equal(
             await popup.getByRole('heading', { name: 'CI popup session', exact: true }).count(),
             0,
@@ -1890,6 +1925,12 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
                   scope: 'installed-disposable-loopback',
                   deny: denyReceipt,
                   allow: allowReceipt,
+                  fixtureTabUrlVisibility: {
+                    initial: initialIdentity,
+                    denied: deniedIdentity,
+                    allowed: allowedIdentity,
+                    revoked: revokedIdentity,
+                  },
                   revoked: true,
                   queued: 0,
                   receipts: 0,

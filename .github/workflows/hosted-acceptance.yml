@@ -67,7 +67,7 @@ jobs:
         shell: pwsh
         run: |
           ./tests/browser/windows-native-consent.ps1 -SelfTest
-          node --test scripts/windows-native-consent.test.mjs
+          node --test scripts/windows-native-consent.test.mjs scripts/popup-fixture-tab.test.mjs
           if ($LASTEXITCODE -ne 0) { throw 'Native consent contract tests failed.' }
       - name: All options screens and popup UI acceptance
         id: ui
