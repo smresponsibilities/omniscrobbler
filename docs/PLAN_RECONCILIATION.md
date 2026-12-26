@@ -345,7 +345,7 @@ synthetic local records, not a live site or connected provider.
 | R1-F discovery | Explicit AniList schedule lookup | Opt-in bounded polling by confirmed ID, release notifications, chapter-source discovery and stale/rate-limit rules |
 | R1-G connector authoring | Catalog, templates, diagnostics | Guided connector wizard, selector test/preview, safe fixture export, per-site thresholds/routing |
 | R1-H interoperability | Backup, Netflix, Prime Video and YouTube imports | Additional documented export formats, tracker import dry-run and rollback, CSV/JSONL |
-| R1-I interface | Filters, library, theme, digests, skip link | Native fullscreen/PiP validation, accessibility, localization, 200% zoom, all loading/error/empty states |
+| R1-I interface | Filters, library, theme, digests, skip link, trusted keyboard and pointer title review + dismiss in real Firefox container fullscreen (exact ZIP and synthetic loopback) | Raw-video fullscreen overlays and native PiP not verified; accessibility, localization, 200% zoom, all loading/error/empty states |
 | R1-J account features | Local rating/favourite | Explicit provider-specific rating/favourite operations with independent receipts and no silent upload |
 
 History's **Add manual entry** records a completed item without a site URL, account or provider

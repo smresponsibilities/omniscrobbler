@@ -269,13 +269,20 @@ jobs:
           command -v ffmpeg
           pnpm lab verify firefox --expected "$sha"
           node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
-          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
-            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
-            E2_JOURNEY=video-background-restart E2_RELEASE_SOURCE_SHA="$sha" \
-            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
-            E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
-            E2_FIREFOX_RELEASE_REPORT="$evidence/background-restart.json" \
-            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py
+          export HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1
+          export MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true E2_RELEASE_SOURCE_SHA="$sha"
+          export E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json"
+          export E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip"
+          background_status=0
+          E2_JOURNEY=video-background-restart E2_FIREFOX_RELEASE_REPORT="$evidence/background-restart.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py || background_status=$?
+          gestures_status=0
+          E2_JOURNEY=video-toast-gestures E2_FIREFOX_RELEASE_REPORT="$evidence/fullscreen-toast-gestures.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py || gestures_status=$?
+          if (( background_status || gestures_status )); then
+            echo "Firefox background restart exited $background_status; fullscreen notice gestures exited $gestures_status." >&2
+            exit 1
+          fi
       - name: Native Firefox process-loss recovery of local History
         if: ${{ !cancelled() }}
         timeout-minutes: 3

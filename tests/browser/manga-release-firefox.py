@@ -36,7 +36,8 @@ if export_heartbeat or article_attention or blocklist_pending:
     options.set_capability("webSocketUrl", True)
 if os.environ.get("FIREFOX_BINARY"):
     options.binary_location = os.environ["FIREFOX_BINARY"]
-playback_journey = os.environ.get("E2_JOURNEY") in ("video-bfcache", "video-background-restart")
+toast_gestures = os.environ.get("E2_JOURNEY") == "video-toast-gestures"
+playback_journey = toast_gestures or os.environ.get("E2_JOURNEY") in ("video-bfcache", "video-background-restart")
 background_restart = os.environ.get("E2_JOURNEY") == "video-background-restart"
 archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
@@ -288,11 +289,14 @@ with webdriver.Firefox(
                     elif self.path in ('/a','/b','/after-revoke'):
                         title={'/a':'Cache fixture alpha','/b':'Cache fixture beta',
                                '/after-revoke':'Must not capture after revoke'}[self.path]
+                        wrap_start = '<section id="fixture-player">' if toast_gestures else ''
+                        wrap_end = ("""<button id="enter-fullscreen" onclick="document.getElementById('fixture-player').requestFullscreen()">Enter full screen</button>
+                           <button id="exit-fullscreen" onclick="document.exitFullscreen()">Exit full screen</button></section>""" if toast_gestures else '')
                         html=f"""<!doctype html><title>{title}</title><meta property="og:title" content="{title}">
-                           <video width="480" height="270" muted controls src="/fixture.webm"></video>
+                           {wrap_start}<video width="480" height="270" muted controls src="/fixture.webm"></video>
                            <button id="play" onclick="document.querySelector('video').play()">Play</button>
                            <button id="pause" onclick="document.querySelector('video').pause()">Pause</button>
-                           <script>
+                           {wrap_end}<script>
                              window.fixture={{marker:crypto.randomUUID(),persisted:null}};
                              addEventListener('pageshow',e=>window.fixture.persisted=e.persisted);
                            </script>""".encode()
@@ -410,6 +414,20 @@ with webdriver.Firefox(
                     else:
                         assert a_document and not a_document.startswith('legacy:')
                     assert first['events'][0]['state']['url']==origin+'/a'
+                    if toast_gestures:
+                        from firefox_toast_gestures import prove_fullscreen_toast
+                        metrics = prove_fullscreen_toast(driver, wait, snapshot, first, first_marker)
+                        driver.switch_to.window(opt)
+                        verify_served_package(driver, package_stamp["files"])
+                        assert verify_archive(archive, package_stamp, package_proof["sha"]) == package_proof
+                        with Path(os.environ["E2_FIREFOX_RELEASE_REPORT"]).open("x") as out:
+                            json.dump({"schema":1, "status":"PASS",
+                                "scope":"exact-firefox-zip-synthetic-fullscreen-toast-gestures",
+                                **package_proof, "browserVersion":driver.capabilities["browserVersion"],
+                                "nativeAllow":True, "noCaptureBeforeConsent":True, **metrics},out,indent=2)
+                            out.write("\n")
+                        print("PASS exact Firefox installed fullscreen notice accepted trusted keyboard and pointer review")
+                        raise SystemExit(0)
                     if background_restart:
                         driver.find_element(By.ID,"pause").send_keys(Keys.ENTER)
                         wait.until(lambda d: d.execute_script("return document.querySelector('video').paused"))
