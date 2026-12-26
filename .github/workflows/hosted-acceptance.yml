@@ -97,6 +97,11 @@ jobs:
         run: |
           export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
           pnpm lab browser chrome --suite manga-spa --expected "$(git rev-parse HEAD)"
+      - name: Install Linux native and browser media fixture tools
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.ui.conclusion != 'skipped' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mpv mpv-mpris playerctl dbus ffmpeg xvfb xauth
       - name: Chromium reloads an exact ZIP without dropping the open player
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.ui.conclusion != 'skipped' }}
         timeout-minutes: 4
@@ -108,6 +113,8 @@ jobs:
           work="$(mktemp -d "$RUNNER_TEMP/omni-chrome-replacement.XXXXXXXX")"
           trap 'git worktree remove "$work/prior" || true; rm -rf -- "$work"' EXIT
           mkdir -p "$evidence" "$work/home" "$work/tmp"
+          command -v ffmpeg
+          grep -F 'libvpx-vp9' <<< "$(ffmpeg -hide_banner -encoders)"
           python3 -B tests/browser/chromium-zip-stage-test.py
           pnpm lab verify chrome --expected "$candidate"
           node scripts/release-verify.mjs --pack chrome .output/chrome-mv3 "$work/candidate.zip"
@@ -137,8 +144,6 @@ jobs:
       - name: Real Linux media capture and Journal import
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.ui.conclusion != 'skipped' }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mpv mpv-mpris playerctl dbus ffmpeg xvfb xauth
           evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/linux-mpris"
           dbus-run-session -- xvfb-run -a bash tests/browser/native-mpris-ci.sh "$evidence"
           export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
