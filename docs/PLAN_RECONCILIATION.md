@@ -17,7 +17,7 @@ certify its successor.
 | Order | Minimum release evidence | Remaining boundary |
 | --- | --- | --- |
 | R0.1 | Exact packaged first use, current consent, capture, durable local History and restore on the claimed browsers. | Stock Firefox 140 native navigation, browser-kill and old-to-new upgrade are separately tracked. |
-| R0.2 | Current hosted Linux and signed Windows browser acceptance, reproducible packages, reviewed visual comparisons. | Earlier byte-identical Windows payload passed; the latest recorded Windows attempt interrupted its suite. Visual budget is still red, not silently rebased. |
+| R0.2 | Current hosted Linux and signed Windows browser acceptance, reproducible packages, reviewed visual comparisons. | Byte-identical Windows payload passed in E after D's interrupted session. Visual budget is still red, not silently rebased. |
 | R0.3 | Separate local-stub delivery controls and approved read-only representative public sources. | An untested live site or real connected account is not certified by fixtures. |
 | R0.4 | Reviewer-source reproducibility, store signing, listings and exact hosted store install. | No store publishing or real provider send is authorized by the development checks. |
 
@@ -27,27 +27,28 @@ These are evidence statuses, not feature claims. Receipt anchors:
 **A** = [`1b2bb43` exact member Chromium/Firefox hosted acceptance](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51967208861);
 **B** = [`1b2bb43` installed capture and public playback](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51967208805);
 **C** = [`1b2bb43` browser journeys with disposable fixture transport](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51967208800);
-**D** = [`d5a89be` current Chromium/Firefox acceptance attempt](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51969461565).
-A–D identify their own checked-out commits; C is not an exact production payload receipt. A and D
-Chromium and Firefox member digests were respectively `481a2e5e…` and `7ce3d5c9…`; matching payload
-does not make a later interrupted run green. Any new commit needs its own receipts.
+**D** = [`d5a89be` interrupted Chromium and Firefox acceptance attempt](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51969461565);
+**E** = [`7cd90cd` Windows and Ubuntu Chromium passed; stock Firefox 140 failed](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51972099206).
+A–E identify their own checked-out commits; C is not an exact production payload receipt.
+The verified Chromium and Firefox member digests were respectively `481a2e5e…` and `7ce3d5c9…`;
+matching payload does not make an interrupted run green. Any new commit needs its own receipts.
 
 | Shipped flow | Chromium evidence | Firefox evidence | Explicitly not covered |
 | --- | --- | --- | --- |
 | Install and first-use local mode; Sites, popup and options keyboard/reflow | PASS A: exact installed assets and light/dark, narrow/wide controls | PASS A: exact production UI and selected controls | Store-signed install/auto-update NOT RUN |
 | Site scope preview; enable, Deny/Allow, revoke, repair and regrant | PASS A: exact UI scope; signed Windows owned picker and native Deny/Allow/revoke, no queue | PASS A: installed case for native custom-scope Deny/Allow, registration drift, recovery/Forget | Ubuntu pregrant is not a native Chromium prompt |
 | Video and reading capture; focus, false starts and local feedback | PASS B: exact installed loopback video; A: synthetic MangaDex capture | PASS B: exact loopback video; A: native Firefox local attention and registration controls | Every supported real streaming/reading service NOT RUN |
-| Back/Forward, dedup and stale checkpoint rejection | PASS C: independent fixture journeys only; exact production Chromium native BFCache NOT RUN | PASS local exact ZIP on 162, original checkpoint and no duplicate/deleted-row revival; FAIL D on stock 140 due to the test treating its first absent record as an error | Stock 140 needs a passing native legacy-identity receipt; unchanged UI package alone cannot prove it |
+| Back/Forward, dedup and stale checkpoint rejection | PASS C: independent fixture journeys only; exact production Chromium native BFCache NOT RUN | PASS local exact ZIP on 162, original checkpoint and no duplicate/deleted-row revival; FAIL E on stock 140: native setup and exact ZIP reached playback, but no arbitration or durable start appeared | Stock 140 needs a passing native legacy-identity receipt; unchanged UI package alone cannot prove it |
 | Representative public playback | PASS B: unmodified public MDN page through durable local History and revocation; NOT RUN W3C playback (403/redirect before media) | NOT RUN public playback in this workflow | MDN does not certify a commercial connector, delivery or completion |
 | History search, filters, pagination, edit, delete, explicit local-only entry/review | PASS A: production UI controls and durable reloads | PASS A: selected installed History, local entry and occurrence/retry review | Every History action on every browser is not inferred from selected cases |
 | Local backups, export, verify, import, restore and rollback | PASS A: corrupt restore preserves the installed ledger; PASS C download/import/large-export paths | PASS A: installed multipart download and before-/during-write rollback controls; PASS C fixture journeys | Real user data or cross-version backup interchange NOT RUN |
 | Local retention, cleanup, exclusions, notification settings and credentials | PASS A: production controls, no secrets in fixture export, invalid writes recover | PASS A: installed retention and blocklist/registration tests in their fixture scopes | Real secret/account migration and quota exhaustion NOT RUN |
-| Audio, books, podcasts and feed import/export | PASS A: installed fixture cases; FAIL D Windows at `podcast-feed-tracking` when the browser closed, following four podcast cases were not executed meaningfully | NOT RUN full podcast/OPML/audio suite on installed Firefox | Real RSS hosts and authenticated audiobook providers NOT RUN |
+| Audio, books, podcasts and feed import/export | PASS E incl. podcast and OPML flows; D previously closed during `podcast-feed-tracking` | NOT RUN full podcast/OPML/audio suite on installed Firefox | Real RSS hosts and authenticated audiobook providers NOT RUN |
 | Library, Learning, Journal, Stats and generic import previews | PASS A: exact installed UI controls and fixture imports | PASS A: installed screen/render audit; complete parity for stateful Chromium-only controls NOT RUN | Live learning/reporting and real libraries NOT RUN |
 | Native media observation file import | PASS A: generated Linux MPRIS and Windows GSMTC observation import/dedup | NOT RUN installed Firefox native observation lane | macOS live player session NOT RUN |
 | Configured provider validation, send, denial, retry, cancellation and reconciliation | PASS A for disconnected/local validation; PASS C for loopback transport scenarios, not production network writes | PASS C: loopback transport; A: selected local recovery/review | Live credentials, OAuth and provider send/receipt matrix NOT RUN |
 | Encrypted history sync and privacy boundaries | PASS A: UI checks; PASS C: isolated fixture transport where implemented | PASS C: fixture flows where implemented; native installed full remote integration NOT RUN | Live cloud sync, network sends and external authority NOT RUN |
-| Browser restart, worker termination, upgrade and interrupted restore | PASS C for scripted reload/restart scenarios; target-version-to-target-version upgrade NOT RUN | PASS A: installed process-loss restore control; normal browser update and upgrade NOT RUN | Do not equate a reload, fresh install, worker restart and signed browser upgrade |
+| Browser restart, worker termination, upgrade and interrupted restore | PASS C for scripted reload/restart scenarios; target-version-to-target-version upgrade NOT RUN | PASS A: installed process-loss restore control; exact local ZIP/native event-page restart coverage added; normal browser update and upgrade NOT RUN | Do not equate a reload, fresh install, worker restart and signed browser upgrade |
 | Visual acceptance | FAIL A: 14 of 34 same-run base comparisons exceed unchanged budget; reviewed individually, no blanket override | PASS A installed axe/reflow cases; matched whole-screen Firefox baseline NOT RUN | Visual review does not turn the comparator green |
 | Store packaging and application review | PASS local deterministic Chromium ZIP and SBOM | PASS local deterministic Firefox ZIP, AMO source rebuild and SBOM | Store-signed installation, review and publication NOT RUN |
 
@@ -56,7 +57,13 @@ version, proof of exact runtime-served members, and individual `PASS`, `FAIL` or
 Unrelated assertion failures do not stop independent cases. Losing the browser records the first
 affected case and marks the dependent cases `NOT RUN`; trace or profile cleanup cannot replace the
 first failure. Firefox pairs its hosted runtime proof with named UI, control and stock-version
-receipts. A missing exact receipt is not PASS. Never conflate test transport, real public playback,
+receipts. The exact ZIP event-page restart uses Firefox's own developer test shutdown path;
+the browser must return a different extension background context while the original player
+document and durable occurrence both survive. It is not a browser or signed upgrade test.
+If the stock Firefox fixture cannot record its first local watch, it keeps the result failed
+and emits only exact-package identity, fixture media/grant booleans, and bounded browser-native
+heartbeat/witness counts. It does not record titles, URLs, IDs or raw browser messages.
+A missing exact receipt is not PASS. Never conflate test transport, real public playback,
 native consent and real delivery.
 
 The [previous approved one-off](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51930921060)

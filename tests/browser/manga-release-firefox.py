@@ -16,6 +16,7 @@ from selenium.webdriver.support.ui import Select, WebDriverWait
 from firefox_bidi import MainRealm
 from firefox_bfcache_proof import wait_for_capture
 from firefox_package_proof import verify_archive, verify_served_package
+from firefox_playback_native import FirefoxPlaybackNative
 
 ADDON = "omniscrobbler@shivammahajan.com"
 SOURCE = Path(__file__).with_name("manga-release-state.cjs").read_text().strip()
@@ -34,10 +35,12 @@ if export_heartbeat or article_attention or blocklist_pending:
     options.set_capability("webSocketUrl", True)
 if os.environ.get("FIREFOX_BINARY"):
     options.binary_location = os.environ["FIREFOX_BINARY"]
+playback_journey = os.environ.get("E2_JOURNEY") in ("video-bfcache", "video-background-restart")
+background_restart = os.environ.get("E2_JOURNEY") == "video-background-restart"
 archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
 if archive:
-    assert os.environ.get("E2_JOURNEY") == "video-bfcache"
+    assert playback_journey
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE"))
     archive = Path(archive).resolve(strict=True)
@@ -49,7 +52,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if export_heartbeat or registration_drift or article_attention or blocklist_pending or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered", "video-bfcache") else "")
+                       "127.0.0.1,localhost" if playback_journey or export_heartbeat or registration_drift or article_attention or blocklist_pending or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered", "video-bfcache") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -240,7 +243,7 @@ with webdriver.Firefox(
               "native Deny left no grant or intent; Allow stored only the shown site")
         raise SystemExit(0)
 
-    if os.environ.get("E2_JOURNEY") == "video-bfcache":
+    if playback_journey:
         missing_identity_defect = os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT") == "1"
         expect_legacy = os.environ.get("EXPECT_LEGACY_DOCUMENT_IDENTITY") == "1"
         assert not (missing_identity_defect and expect_legacy)
@@ -291,6 +294,42 @@ with webdriver.Firefox(
                 opt=driver.current_window_handle
                 driver.switch_to.new_window("tab")
                 target=driver.current_window_handle
+                native=FirefoxPlaybackNative(driver, ADDON)
+                trace_active=False
+
+                def diagnose_playback_failure():
+                    page=driver.execute_script("""
+                        const v=document.querySelector('video');
+                        const growth=v?.currentTime;
+                        return {focused:document.hasFocus(),visible:!document.hidden,
+                          validFixture:location.origin===arguments[0] && ['/a','/b'].includes(location.pathname),
+                          rendered:v?.checkVisibility({opacityProperty:true,
+                            visibilityProperty:true,contentVisibilityAuto:true})===true,
+                          decoded:Boolean(v&&!v.paused&&!v.seeking&&v.readyState>=3&&growth>0.4),
+                          finiteDuration:Number.isFinite(v?.duration)};
+                    """,origin)
+                    driver.switch_to.window(opt)
+                    try:
+                        scope=driver.execute_async_script("""
+                          const pattern=arguments[0],done=arguments[arguments.length-1];
+                          Promise.all([browser.permissions.contains({origins:[pattern]}),
+                            browser.scripting.getRegisteredContentScripts(),
+                            browser.storage.local.get('trackedSiteIntent')]).then(([granted,scripts,stores])=>{
+                              const matches=scripts.filter(s=>s.id===pattern);
+                              const s=matches[0];
+                              done({granted,intent:(stores.trackedSiteIntent??[]).includes(pattern),
+                                registered:matches.length===1, exactScope:s?.matches?.length===1 &&
+                                  s.matches[0]===pattern, expectedScript:s?.js?.length===1 &&
+                                  (s.js[0]==='content-scripts/scrobbler.js' || s.js[0]==='/content-scripts/scrobbler.js')});
+                            },()=>done(null));
+                        ""","http://127.0.0.1/*")
+                    finally:
+                        driver.switch_to.window(target)
+                    return {"schema":1, "status":"FAIL", "scope":"disposable-loopback-only",
+                            "browserVersion":driver.capabilities["browserVersion"], "video":page,
+                            "site":scope, "activity":native.finish_trace() if trace_active else None,
+                            "backgroundPresent":bool(native.background()["context"]),
+                            **(package_proof or {})}
 
                 def snapshot():
                     driver.switch_to.window(opt)
@@ -322,6 +361,8 @@ with webdriver.Firefox(
                     driver.execute_script("window.dispatchEvent(new Event('scroll'))")
 
                 try:
+                    if archive:
+                        trace_active=native.begin_trace()
                     driver.get(origin+'/a')
                     play()
                     first=wait_for_capture(wait.until,snapshot,1,"first-play")
@@ -335,6 +376,61 @@ with webdriver.Firefox(
                     else:
                         assert a_document and not a_document.startswith('legacy:')
                     assert first['events'][0]['state']['url']==origin+'/a'
+                    if background_restart:
+                        driver.find_element(By.ID,"pause").send_keys(Keys.ENTER)
+                        wait.until(lambda d: d.execute_script("return document.querySelector('video').paused"))
+                        def paused_checkpoint(current):
+                            row=snapshot()
+                            assert row and row['q']==row['r']==0
+                            assert len(row['events'])==1
+                            event=row['events'][0]
+                            assert event['id']==first['events'][0]['id']
+                            return event if event['state']['paused'] and event['state']['position']>current else False
+
+                        initial_position=first['events'][0]['state']['position']
+                        wait.until(lambda d: paused_checkpoint(initial_position-0.001), "Pause did not checkpoint")
+                        stopped_at=driver.execute_script("return document.querySelector('video').currentTime")
+                        context_before=native.background()["context"]
+                        assert context_before, "No running native background context before restart"
+                        assert native.unload_background() and not native.background()["context"], (
+                            "Native Firefox event page did not stop"
+                        )
+                        play()
+                        resumed=wait_for_capture(wait.until,snapshot,1,"native-background-restart",
+                                                 different_from=a)
+                        context_after=native.background()["context"]
+                        assert context_after and context_after!=context_before
+                        assert driver.execute_script("return window.fixture.marker")==first_marker
+                        previous=resumed['events'][0]
+                        assert previous['id']==first['events'][0]['id']
+                        # Routine playing checkpoints are throttled. A real pause flushes the latest
+                        # observed position without waiting for the 15-second playing-write budget.
+                        wait.until(lambda d: d.execute_script(
+                            "const v=document.querySelector('video');return !v.paused&&v.currentTime>arguments[0]+1;",
+                            stopped_at), "Original video did not advance after native unload")
+                        driver.find_element(By.ID,"pause").send_keys(Keys.ENTER)
+                        saved=wait.until(lambda d: paused_checkpoint(stopped_at), "Resumed pause did not checkpoint")
+                        assert saved['id']==previous['id']
+                        after=snapshot()
+                        assert next(row.get('nativeVideoDocument') for row in after['sessions']
+                                    if row['occurrenceId']==saved['id'])==a_document
+                        if archive:
+                            driver.switch_to.window(opt)
+                            verify_served_package(driver,package_stamp["files"])
+                            assert verify_archive(archive,package_stamp,package_proof["sha"])==package_proof
+                            with Path(os.environ["E2_FIREFOX_RELEASE_REPORT"]).open("x") as out:
+                                json.dump({"schema":1, "status":"PASS",
+                                    "scope":"exact-firefox-zip-synthetic-background-restart",
+                                    **package_proof, "browserVersion":driver.capabilities["browserVersion"],
+                                    "nativeAllow":True, "nativeBackgroundStopped":True,
+                                    "differentBackgroundContext":True, "samePlayerDocument":True,
+                                    "sameOccurrenceAdvanced":True, "queueRows":resumed['q'],
+                                    "deliveryReceipts":resumed['r']},out,indent=2)
+                                out.write("\n")
+                        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} "
+                              "video-background-restart: native event page replaced; original local occurrence "
+                              "advanced from the same player document; zero jobs or receipts")
+                        raise SystemExit(0)
                     driver.find_element(By.ID,"pause").send_keys(Keys.ENTER)
                     wait.until(lambda d: d.execute_script("return document.querySelector('video').paused"))
                     driver.get(origin+'/b')
@@ -436,7 +532,23 @@ with webdriver.Firefox(
                           "native Allow; actual Back resumed the original History checkpoint, and "
                           "Forward did not revive the row deleted from History; no duplicate, jobs or receipts")
                     raise SystemExit(0)
+                except (TimeoutException, AssertionError) as failure:
+                    if archive:
+                        try:
+                            details=diagnose_playback_failure()
+                            print(json.dumps(details))
+                            output=Path(os.environ["E2_FIREFOX_RELEASE_REPORT"])
+                            output.with_suffix(".failure.json").write_text(json.dumps(details,indent=2)+"\n")
+                        except Exception as diagnostic_error:
+                            failure.add_note("Firefox playback diagnostics unavailable: "+
+                                             type(diagnostic_error).__name__)
+                    raise
                 finally:
+                    if trace_active:
+                        try:
+                            native.finish_trace()
+                        except Exception:
+                            pass
                     server.shutdown()
 
     if os.environ.get("E2_JOURNEY") in ("reader-focus", "reader-rendered"):

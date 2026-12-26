@@ -199,7 +199,32 @@ jobs:
           fi
           grep -F 'libvpx-vp9' <<< "$(ffmpeg -hide_banner -encoders)"
           node scripts/ui-control-firefox.mjs
+      - name: Native background restart on the exact Firefox ZIP
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-restart.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          command -v ffmpeg
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_JOURNEY=video-background-restart E2_RELEASE_SOURCE_SHA="$sha" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/background-restart.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py
       - name: Exact Firefox ZIP on stock Firefox 140.0 ESR
+        if: ${{ !cancelled() }}
         timeout-minutes: 4
         run: |
           set -euo pipefail
