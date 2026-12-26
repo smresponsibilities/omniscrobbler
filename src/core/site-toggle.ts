@@ -1,9 +1,8 @@
 import { browser } from 'wxt/browser';
 import {
   authorizedRegisteredSites,
-  CONTENT_SCRIPT_PATH,
-  isTrackingAllowed,
   registerSites,
+  restoreOpenSiteDocuments,
   siteRegistrationStatus,
   unregisterSite,
 } from './site-registration';
@@ -31,25 +30,6 @@ export function buildGrantBannerPattern(search: string): string | null {
 
 export async function trackedSites(): Promise<string[]> {
   return authorizedRegisteredSites();
-}
-
-async function injectIntoOpenTabs(origin: string): Promise<void> {
-  if (!browser.tabs?.query || !browser.tabs.get || !browser.scripting?.executeScript) return;
-  try {
-    const tabs = await browser.tabs.query({ url: origin });
-    for (const tab of tabs) {
-      if (tab.id === undefined || !tab.url || !matchesSite(origin, tab.url)) continue;
-      const current = await browser.tabs.get(tab.id).catch(() => undefined);
-      if (current?.url !== tab.url || !(await isTrackingAllowed(current.url))) continue;
-      // A suspended or navigating frame may not settle its browser injection call.
-      // Prime other matching tabs independently; the content and worker still gate capture.
-      void browser.scripting
-        .executeScript({ target: { tabId: tab.id }, files: [CONTENT_SCRIPT_PATH] })
-        .catch(() => {});
-    }
-  } catch {
-    // Querying or injecting open tabs is best-effort; future loads still get registerSite().
-  }
 }
 
 /**
@@ -86,7 +66,7 @@ export async function enableSites(patterns: readonly string[]): Promise<boolean>
   });
   // The grant and explicit intent are durable. Do not retain the revocation lock while
   // a browser waits on already-open documents, and do not make later tabs wait for them.
-  if (enabled) for (const origin of origins) void injectIntoOpenTabs(origin);
+  if (enabled) void restoreOpenSiteDocuments(origins);
   return enabled;
 }
 

@@ -408,6 +408,43 @@ jobs:
             E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
             E2_FIREFOX_RELEASE_REPORT="$evidence/viewing-activity-review.json" \
             "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-viewing-activity-review.py
+      - name: Firefox replaces an exact installed ZIP without dropping the open player
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          candidate="$(git rev-parse HEAD)"
+          prior='f119066108b08a86a9a46f39dd4e4f85781953ef'
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-replacement.XXXXXXXX")"
+          trap 'git worktree remove "$work/prior" || true; rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          command -v ffmpeg
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$candidate"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/candidate.zip"
+          git fetch --no-tags --depth=1 origin "$prior"
+          git worktree add --detach "$work/prior" "$prior"
+          (
+            cd "$work/prior"
+            pnpm install --frozen-lockfile --offline
+            pnpm lab build firefox --expected "$prior"
+            node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/prior.zip"
+          )
+          echo 'd0ebc65c8e581a8e622eeccdbe042d24ea1a8ada11b9a094878122532ac06f75  prior.zip' |
+            (cd "$work" && sha256sum --check --strict)
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_PRIOR_FIREFOX_SHA="$prior" E2_PRIOR_FIREFOX_ARCHIVE="$work/prior.zip" \
+            E2_PRIOR_FIREFOX_STAMP="$work/prior/.output/omni-test/firefox.json" \
+            E2_CANDIDATE_FIREFOX_SHA="$candidate" E2_CANDIDATE_FIREFOX_ARCHIVE="$work/candidate.zip" \
+            E2_CANDIDATE_FIREFOX_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/package-replacement.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-package-replacement.py
       - name: Exact Firefox ZIP on stock Firefox 140.0 ESR
         if: ${{ !cancelled() }}
         timeout-minutes: 4

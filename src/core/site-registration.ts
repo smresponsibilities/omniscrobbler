@@ -271,6 +271,40 @@ export async function isTrackingAllowed(href: string): Promise<boolean> {
   }
 }
 
+/** Restore an already approved, unchanged document after an explicit enable or extension update. */
+export async function restoreOpenSiteDocuments(origins: readonly string[]): Promise<void> {
+  const scopes = [...new Set(origins.map(permissionPattern).filter(Boolean))];
+  if (!scopes.length || !browser.tabs?.query || !browser.tabs.get) return;
+  try {
+    const tabs = await browser.tabs.query({ url: scopes });
+    await Promise.all(
+      tabs.map(async (tab) => {
+        const { id, url } = tab;
+        if (id === undefined || !url || !scopes.some((site) => matchesSite(site, url))) return;
+        if (!(await isTrackingAllowed(url))) return;
+        const current = await browser.tabs.get(id).catch(() => undefined);
+        if (
+          !current ||
+          current.url !== url ||
+          current.status === 'loading' ||
+          current.discarded ||
+          current.incognito ||
+          (current.pendingUrl !== undefined && current.pendingUrl !== url)
+        )
+          return;
+        if (!(await isTrackingAllowed(url))) return;
+        // A suspended frame must not hold up another tab or the consent operation.
+        // Both the native host grant and the content/worker gates still apply.
+        void browser.scripting
+          .executeScript({ target: { tabId: id }, files: [CONTENT_SCRIPT_PATH] })
+          .catch(() => {});
+      }),
+    );
+  } catch {
+    // Currently unavailable tabs still gain their normal document_idle script on load.
+  }
+}
+
 /** Re-run the guarded content entry point on an authorized MangaDex chapter transition.
  * A route change can occur after a verification document or a missed idle injection.
  * Never grant access here or inject into unrelated destinations.

@@ -24,6 +24,8 @@ import {
   isTrackingAllowed,
   logRegisteredSites,
   reconcileSiteRegistrations,
+  authorizedRegisteredSites,
+  restoreOpenSiteDocuments,
   recoverMangaDexReader,
 } from '../core/site-registration';
 import { handleHeartbeat, resumePendingCaptures } from '../core/messages';
@@ -185,9 +187,13 @@ export default defineBackground(() => {
     if (oldSettings?.musicCapture === true && newSettings?.musicCapture !== true)
       void revokeBackgroundMusic();
   });
-  browser.runtime.onInstalled?.addListener(() => {
+  browser.runtime.onInstalled?.addListener(({ reason }) => {
     purgeLegacyFeed();
-    void reconcileSiteRegistrations();
+    void reconcileSiteRegistrations()
+      .then(async () => {
+        if (reason === 'update') await restoreOpenSiteDocuments(await authorizedRegisteredSites());
+      })
+      .catch(() => {});
   });
   browser.runtime.onStartup?.addListener(() => {
     purgeLegacyFeed();

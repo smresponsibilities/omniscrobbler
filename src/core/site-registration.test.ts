@@ -7,6 +7,7 @@ const {
   getAllPermissions,
   executeScript,
   getTab,
+  queryTabs,
   store,
   currentScript,
 } = vi.hoisted(() => {
@@ -35,7 +36,20 @@ const {
     getRegisteredContentScripts: vi.fn(async () => [currentScript('*://a.example/*')]),
     getAllPermissions: vi.fn(async () => ({ origins: ['*://a.example/*', '*://b.example/*'] })),
     executeScript: vi.fn(async () => []),
-    getTab: vi.fn(async (_tabId: number) => ({ url: '' })),
+    getTab: vi.fn(
+      async (
+        _tabId: number,
+      ): Promise<{
+        url: string;
+        status?: string;
+        discarded?: boolean;
+        incognito?: boolean;
+        pendingUrl?: string;
+      }> => ({ url: '' }),
+    ),
+    queryTabs: vi.fn(
+      async (_input: { url: string[] }): Promise<{ id?: number; url?: string }[]> => [],
+    ),
     store: new Map<string, unknown>(),
     currentScript,
   };
@@ -52,7 +66,7 @@ vi.mock('wxt/browser', async () => ({
         ),
       getAll: getAllPermissions,
     },
-    tabs: { get: getTab },
+    tabs: { get: getTab, query: queryTabs },
     scripting: {
       executeScript,
       registerContentScripts,
@@ -74,6 +88,7 @@ import {
   isTrackingAllowed,
   unregisterSite,
   recoverMangaDexReader,
+  restoreOpenSiteDocuments,
 } from './site-registration';
 
 beforeEach(() => {
@@ -82,10 +97,58 @@ beforeEach(() => {
   store.set('grants', ['*://a.example/*', '*://b.example/*']);
   registerContentScripts.mockClear();
   unregisterContentScripts.mockClear();
-  getRegisteredContentScripts.mockClear();
+  getRegisteredContentScripts.mockReset().mockResolvedValue([currentScript('*://a.example/*')]);
   getAllPermissions.mockClear();
   executeScript.mockClear();
   getTab.mockReset();
+  queryTabs.mockReset().mockResolvedValue([]);
+});
+
+describe('recover already open documents after extension replacement', () => {
+  const scope = 'https://a.example/*';
+  const href = 'https://a.example/watch';
+  const other = 'https://b.example/watch';
+  beforeEach(() => {
+    store.set('trackedSiteIntent', [scope]);
+    store.set('grants', [scope, 'https://b.example/*']);
+    getRegisteredContentScripts.mockResolvedValue([currentScript(scope)]);
+    queryTabs.mockResolvedValue([
+      { id: 1, url: href },
+      { id: 2, url: href },
+      { id: 3, url: href },
+      { id: 4, url: href },
+      { id: 5, url: href },
+      { id: 6, url: href },
+      { id: 7, url: other },
+      { id: 8, url: 'https://secret@a.example/watch' },
+    ]);
+    getTab.mockImplementation(async (id) => ({
+      url: id === 2 ? other : href,
+      ...(id === 3 ? { pendingUrl: other } : {}),
+      ...(id === 4 ? { discarded: true } : {}),
+      ...(id === 5 ? { incognito: true } : {}),
+      ...(id === 6 ? { status: 'loading' } : {}),
+    }));
+  });
+
+  it('reattaches only the unchanged approved top frame, never querying a blanket scope', async () => {
+    await restoreOpenSiteDocuments([scope, scope, '<all_urls>']);
+    expect(queryTabs).toHaveBeenCalledExactlyOnceWith({ url: [scope] });
+    expect(executeScript).toHaveBeenCalledExactlyOnceWith({
+      target: { tabId: 1 },
+      files: ['/content-scripts/scrobbler.js'],
+    });
+    expect(registerContentScripts).not.toHaveBeenCalled();
+  });
+
+  it('does not reattach when browser consent changes while reading the current tab', async () => {
+    getTab.mockImplementation(async () => {
+      store.set('grants', []);
+      return { url: href };
+    });
+    await restoreOpenSiteDocuments([scope]);
+    expect(executeScript).not.toHaveBeenCalled();
+  });
 });
 
 describe('authorized MangaDex route recovery', () => {
