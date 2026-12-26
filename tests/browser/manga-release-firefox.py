@@ -328,6 +328,7 @@ with webdriver.Firefox(
                     return {"schema":1, "status":"FAIL", "scope":"disposable-loopback-only",
                             "browserVersion":driver.capabilities["browserVersion"], "video":page,
                             "site":scope, "activity":native.finish_trace() if trace_active else None,
+                            "installedScriptParse":native.parse_installed_content_script(),
                             "backgroundPresent":bool(native.background()["context"]),
                             **(package_proof or {})}
 

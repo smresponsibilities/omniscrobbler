@@ -18,18 +18,44 @@ class FirefoxPlaybackNative:
 
     def begin_trace(self):
         with chrome(self.driver):
-            return self.driver.execute_script("""
+            return self.driver.execute_script(r"""
                 const addon=arguments[0];
                 const {ExtensionActivityLog}=ChromeUtils.importESModule(
                   'resource://gre/modules/ExtensionActivityLog.sys.mjs');
                 const host=Services.wm.getMostRecentWindow('navigator:browser');
                 if (host.__omniPlaybackTrace) throw new Error('Duplicate playback trace');
+                const {ExtensionParent}=ChromeUtils.importESModule(
+                  'resource://gre/modules/ExtensionParent.sys.mjs');
+                const extension=ExtensionParent.GlobalManager.getExtension(addon);
+                const registeredBase=extension.baseURI.spec;
+                const fixtureTab=ExtensionParent.apiManager.global.tabTracker.getBrowserData(
+                  host.gBrowser.selectedBrowser).tabId;
+                if (!Number.isInteger(fixtureTab)) throw new Error('Missing fixture tab identity');
                 const counts={contentHeartbeat:0,backgroundHeartbeat:0,ownSender:0,
                   topFrame:0,mediaSourceMatches:0,stableDocument:0,nativeDocument:0,
-                  legacyWitnessSent:0,legacyWitnessReceived:0};
+                  legacyWitnessSent:0,legacyWitnessReceived:0,fixtureContentListener:0,
+                  fixtureStorageRead:0};
+                const contentErrors=[];
+                const consoleListener={
+                  observe(message){
+                    let error;
+                    try { error=message.QueryInterface(Ci.nsIScriptError); } catch { return; }
+                    // Never retain diagnostic message text, origins, stacks, or local filesystem paths.
+                    if (error.sourceName!==registeredBase+'content-scripts/scrobbler.js' ||
+                        contentErrors.length>=8 || (error.flags & Ci.nsIScriptError.warningFlag)) return;
+                    const kind=/^(SyntaxError|ReferenceError|TypeError|RangeError|SecurityError)/
+                      .exec(error.errorMessage??'')?.[1]??'script-error';
+                    contentErrors.push({kind,line:Math.min(error.lineNumber,1000000),
+                      column:Math.min(error.columnNumber,1000000)});
+                  },
+                };
                 const increment=key=>counts[key]=Math.min(counts[key]+1,999);
                 const callback=event=>{
                   const args=event.data?.args;
+                  if (event.type==='api_call' && event.data?.tabId===fixtureTab) {
+                    if (event.name==='runtime.onMessage.addListener') increment('fixtureContentListener');
+                    if (event.name==='storage.local.get') increment('fixtureStorageRead');
+                  }
                   if (event.type==='api_call' && event.name==='runtime.sendMessage' &&
                       args?.some(arg=>arg?.type==='heartbeat')) increment('contentHeartbeat');
                   if (event.type==='api_call' && event.name==='tabs.sendMessage' &&
@@ -50,7 +76,8 @@ class FirefoxPlaybackNative:
                     increment('nativeDocument');
                 };
                 ExtensionActivityLog.addListener(addon,callback);
-                host.__omniPlaybackTrace={counts,callback};
+                Services.console.registerListener(consoleListener);
+                host.__omniPlaybackTrace={counts,callback,contentErrors,consoleListener};
                 return true;
             """, self.addon)
 
@@ -64,8 +91,24 @@ class FirefoxPlaybackNative:
                 const trace=host.__omniPlaybackTrace;
                 if (!trace) return null;
                 ExtensionActivityLog.removeListener(addon,trace.callback);
+                Services.console.unregisterListener(trace.consoleListener);
                 delete host.__omniPlaybackTrace;
-                return trace.counts;
+                return {counts:trace.counts,contentErrors:trace.contentErrors};
+            """, self.addon)
+
+    def parse_installed_content_script(self):
+        with chrome(self.driver):
+            return self.driver.execute_async_script("""
+                const addon=arguments[0],done=arguments[arguments.length-1];
+                const {ExtensionParent}=ChromeUtils.importESModule(
+                  'resource://gre/modules/ExtensionParent.sys.mjs');
+                const extension=ExtensionParent.GlobalManager.getExtension(addon);
+                if (!extension?.temporarilyInstalled) {done('not-disposable');return;}
+                const source=new URL('content-scripts/scrobbler.js',extension.baseURI.spec);
+                // Compile the already-installed file with this Gecko parser, never execute it.
+                ChromeUtils.compileScript(source.href).then(
+                  ()=>done('parsed'),
+                  error=>done(error?.name==='SyntaxError'?'syntax-error':'compile-unavailable'));
             """, self.addon)
 
     def background(self):
