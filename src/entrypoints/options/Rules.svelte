@@ -17,7 +17,6 @@ import {
   saveBlocklist as persistBlocklist,
   type Blocklist,
 } from '../../core/blocklist';
-import { get } from '../../core/storage';
 
 let rules = $state<CleanRule[]>([]);
 // Editor row: raw strings, so an invalid pattern can be shown inline instead of thrown.
@@ -152,53 +151,82 @@ async function saveBlocklist() {
 
 import {
   DEFAULT_THRESHOLDS,
+  getThresholds,
   validateThresholds,
   saveThresholds as persistThresholds,
   type ScrobbleThresholds,
 } from '../../core/tracker';
 
 // Scrobble thresholds (CS-075)
-let videoPercent = $state(80);
-let minDuration = $state(60);
-let readingPercent = $state(90);
-let readingDwell = $state(30);
+const asPercent = (fraction: number) => Number((fraction * 100).toFixed(8));
+let videoPercent = $state<number | undefined>(asPercent(DEFAULT_THRESHOLDS.videoThreshold));
+let minDuration = $state<number | undefined>(DEFAULT_THRESHOLDS.minDurationSeconds);
+let readingPercent = $state<number | undefined>(asPercent(DEFAULT_THRESHOLDS.readingThreshold));
+let readingDwell = $state<number | undefined>(DEFAULT_THRESHOLDS.readingDwellSeconds);
+let thresholdBasis: ScrobbleThresholds | undefined;
+let thresholdsReady = $state(false);
+let thresholdsBusy = $state(false);
+let thresholdsConflict = $state(false);
 let thresholdsError = $state<string | undefined>();
 let thresholdsSaved = $state('');
 
+function showThresholds(latest: ScrobbleThresholds) {
+  thresholdBasis = latest;
+  videoPercent = asPercent(latest.videoThreshold);
+  minDuration = latest.minDurationSeconds;
+  readingPercent = asPercent(latest.readingThreshold);
+  readingDwell = latest.readingDwellSeconds;
+  thresholdsConflict = false;
+  thresholdsReady = true;
+}
+
 async function loadThresholds() {
-  const settings = await get('settings');
-  const t = settings?.thresholds;
-  if (t?.videoThreshold !== undefined) videoPercent = Math.round(t.videoThreshold * 100);
-  if (t?.minDurationSeconds !== undefined) minDuration = t.minDurationSeconds;
-  if (t?.readingThreshold !== undefined) readingPercent = Math.round(t.readingThreshold * 100);
-  if (t?.readingDwellSeconds !== undefined) readingDwell = t.readingDwellSeconds;
+  if (thresholdsBusy) return;
+  thresholdsBusy = true;
+  thresholdsError = undefined;
+  thresholdsSaved = '';
+  try {
+    showThresholds(await getThresholds());
+  } catch {
+    thresholdsError = 'Could not load saved thresholds. No changes were saved.';
+  } finally {
+    thresholdsBusy = false;
+  }
 }
 
 async function saveThresholds() {
+  const reviewed = thresholdBasis;
+  if (!reviewed || thresholdsBusy) return;
   thresholdsSaved = '';
-  const v = Number(videoPercent) / 100;
-  const r = Number(readingPercent) / 100;
-  const validation = validateThresholds({
-    videoThreshold: v,
+  const toFraction = (value: number | undefined, original: number) =>
+    value === asPercent(original) ? original : Number(value) / 100;
+  const draft = {
+    videoThreshold: toFraction(videoPercent, reviewed.videoThreshold),
     minDurationSeconds: Number(minDuration),
-    readingThreshold: r,
+    readingThreshold: toFraction(readingPercent, reviewed.readingThreshold),
     readingDwellSeconds: Number(readingDwell),
-  });
+  };
+  const validation = validateThresholds(draft);
   if (!validation.valid) {
     thresholdsError = validation.error ?? 'Invalid thresholds';
     return;
   }
   thresholdsError = undefined;
+  thresholdsBusy = true;
   try {
-    await persistThresholds({
-      videoThreshold: v,
-      minDurationSeconds: Number(minDuration),
-      readingThreshold: r,
-      readingDwellSeconds: Number(readingDwell),
-    });
+    const result = await persistThresholds(reviewed, draft);
+    if (result.status === 'conflict') {
+      thresholdsConflict = true;
+      thresholdsError =
+        'Thresholds changed in another tab. Nothing saved. Reload saved thresholds to review them, or revise your draft.';
+      return;
+    }
+    showThresholds(result.thresholds);
     thresholdsSaved = 'Saved. Thresholds apply to your next heartbeat without reload.';
   } catch {
-    thresholdsError = 'Could not save thresholds. Try again.';
+    thresholdsError = 'Could not safely save thresholds. Your draft is still here.';
+  } finally {
+    thresholdsBusy = false;
   }
 }
 
@@ -395,26 +423,57 @@ onMount(() => {
   <div class="form">
     <label class="field">
       Video progress (%)
-      <input type="number" min="1" max="100" bind:value={videoPercent} />
+      <input
+        type="number"
+        min="0"
+        max="100"
+        step="any"
+        bind:value={videoPercent}
+        disabled={!thresholdsReady || thresholdsBusy}
+      />
     </label>
     <label class="field">
       Minimum video duration (seconds)
-      <input type="number" min="1" bind:value={minDuration} />
+      <input
+        type="number"
+        min="1"
+        bind:value={minDuration}
+        disabled={!thresholdsReady || thresholdsBusy}
+      />
     </label>
     <label class="field">
       Reading scroll depth (%)
-      <input type="number" min="1" max="100" bind:value={readingPercent} />
+      <input
+        type="number"
+        min="0"
+        max="100"
+        step="any"
+        bind:value={readingPercent}
+        disabled={!thresholdsReady || thresholdsBusy}
+      />
     </label>
     <label class="field">
       Reading dwell time (seconds)
-      <input type="number" min="1" bind:value={readingDwell} />
+      <input
+        type="number"
+        min="1"
+        bind:value={readingDwell}
+        disabled={!thresholdsReady || thresholdsBusy}
+      />
     </label>
   </div>
 
   {#if thresholdsError}
     <p class="error" role="alert">{thresholdsError}</p>
   {/if}
-  <button class="primary" onclick={saveThresholds}>Save thresholds</button>
+  <button class="primary" disabled={!thresholdsReady || thresholdsBusy} onclick={saveThresholds}
+    >Save thresholds</button
+  >
+  {#if (thresholdsConflict || !thresholdsReady) && thresholdsError}
+    <button class="ghost" disabled={thresholdsBusy} onclick={loadThresholds}
+      >Reload saved thresholds</button
+    >
+  {/if}
   {#if thresholdsSaved}
     <p class="alert" role="status">{thresholdsSaved}</p>
   {/if}

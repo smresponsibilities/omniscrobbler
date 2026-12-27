@@ -48,6 +48,7 @@ export const firefoxControlJourneys = [
   installed('saved-matches-cross-tab', [option('SavedMatches')]),
   installed('site-recovery-forget', [option('Sites')]),
   installed('stats-read-state', [option('Stats')]),
+  installed('thresholds-cross-tab', [option('Rules')]),
   installed('video-registration-drift', [option('Sites')]),
 ];
 

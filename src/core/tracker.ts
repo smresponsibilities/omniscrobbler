@@ -815,7 +815,41 @@ function makeEvent(session: TrackerSession, state: MediaState): ScrobbleEvent {
   };
 }
 
-/** Replace thresholds without clobbering other preferences. */
-export async function saveThresholds(thresholds: ScrobbleThresholds): Promise<void> {
-  await update('settings', (current) => ({ ...current, thresholds }));
+/** Save exactly the reviewed changes, not stale values from the rest of the form. */
+export async function saveThresholds(
+  reviewed: ScrobbleThresholds,
+  draft: ScrobbleThresholds,
+): Promise<{ status: 'saved' | 'conflict'; thresholds: ScrobbleThresholds }> {
+  const validation = validateThresholds(draft);
+  if (!validation.valid) throw new Error(validation.error);
+  const keys = [
+    'videoThreshold',
+    'minDurationSeconds',
+    'readingThreshold',
+    'readingDwellSeconds',
+  ] as const;
+  const changes = keys
+    .filter((key) => draft[key] !== reviewed[key])
+    .map((key) => ({ key, expected: reviewed[key], wanted: draft[key] }));
+  if (!changes.length) return { status: 'saved', thresholds: await getThresholds() };
+  // A realm-local fallback cannot protect two independently open Preferences tabs.
+  if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
+    throw new Error('Cross-tab locking is unavailable. No thresholds were saved.');
+  let result: { status: 'saved' | 'conflict'; thresholds: ScrobbleThresholds } | undefined;
+  await update('settings', (current) => {
+    const latest = resolveThresholds(current?.thresholds);
+    if (
+      changes.some(
+        ({ key, expected, wanted }) => latest[key] !== expected && latest[key] !== wanted,
+      )
+    ) {
+      result = { status: 'conflict', thresholds: latest };
+      return current ?? null;
+    }
+    const pending = changes.filter(({ key, wanted }) => latest[key] !== wanted);
+    for (const { key, wanted } of pending) latest[key] = wanted;
+    result = { status: 'saved', thresholds: latest };
+    return pending.length ? { ...current, thresholds: latest } : (current ?? null);
+  });
+  return result!;
 }

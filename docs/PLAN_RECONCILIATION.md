@@ -439,6 +439,14 @@ a locally saved or review-required item has no sending controls. Firefox's
 `E2_JOURNEY=video-local-completion` checks this with browser-native consent, generated video and
 real History in a disposable profile; it does not connect or write to a provider.
 
+In Preferences, saving completion thresholds compares only fields the user edited with
+the saved values, under the shared [Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API).
+A video edit no longer shortens a reading dwell saved in a different tab or rounds an
+untouched threshold. Conflicting edits do not partially write; the draft stays visible
+until revised or the user explicitly reloads the saved form. The exact Firefox ZIP
+uses keyboard actions across two Preferences tabs to verify the persisted policy and
+its recovery. It grants no host permissions, captures no media, and queues no deliveries.
+
 ### Local History storage and retention
 
 Preferences → **Local History storage and cleanup** shows the full ledger row count and

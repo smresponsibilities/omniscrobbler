@@ -53,6 +53,7 @@ test('the installed Firefox map is unique, component-bound, and never substitute
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Rules.svelte'), [
     'firefox:blocklist-cross-tab',
+    'firefox:thresholds-cross-tab',
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Library.svelte'), [
     'firefox:library-history-retire',

@@ -52,6 +52,7 @@ history_civil_date_journey = os.environ.get("E2_JOURNEY") == "history-civil-date
 saved_matches_cross_tab = os.environ.get("E2_JOURNEY") == "saved-matches-cross-tab"
 stats_read_journey = os.environ.get("E2_JOURNEY") == "stats-read-state"
 blocklist_cross_tab = os.environ.get("E2_JOURNEY") == "blocklist-cross-tab"
+thresholds_cross_tab = os.environ.get("E2_JOURNEY") == "thresholds-cross-tab"
 library_private_edit = os.environ.get("E2_JOURNEY") == "library-private-edit"
 library_history_retire = os.environ.get("E2_JOURNEY") == "library-history-retire"
 site_scope_journey = os.environ.get("E2_JOURNEY") in ("custom-site-scope", "site-recovery-forget")
@@ -59,7 +60,7 @@ archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
 if archive:
     assert (playback_journey or manual_history_journey or history_clear_journey or single_history_delete or alternate_resume_journey or site_scope_journey
-            or history_civil_date_journey or blocklist_cross_tab or library_private_edit or library_history_retire
+            or history_civil_date_journey or blocklist_cross_tab or thresholds_cross_tab or library_private_edit or library_history_retire
             or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility)
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE")
@@ -2740,6 +2741,18 @@ with webdriver.Firefox(
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} library-private-edit: "
               "stale Save did not resurrect a native deletion; stale Undo kept the latest note; "
               "valid Undo after Save, Delete and Clear restored it")
+        raise SystemExit(0)
+
+    if thresholds_cross_tab:
+        from firefox_thresholds_concurrency import run
+        result = run(driver, wait, navigate)
+        if result is not None:
+            write_installed_policy_receipt("exact-firefox-zip-synthetic-thresholds-concurrency", **result)
+            print(f"PASS installed Firefox {driver.capabilities['browserVersion']} thresholds-cross-tab: "
+                  "independent edits and exact fractions kept, conflicting save refused atomically, "
+                  "explicit reload and corrected keyboard save persisted without capture or delivery")
+        elif not archive:
+            raise AssertionError("The old behavior must be measured with a verified installed ZIP")
         raise SystemExit(0)
 
     if blocklist_cross_tab:
