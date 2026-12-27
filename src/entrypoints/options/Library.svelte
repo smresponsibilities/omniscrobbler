@@ -7,6 +7,7 @@ import LibraryWorkLink from './LibraryWorkLink.svelte';
 import AnilistAccountActions from './AnilistAccountActions.svelte';
 import { nextAiringEpisode, type AiringEpisode } from '../../core/airing-schedule';
 import { applicationLedger } from '../../core/ledger/runtime';
+import { onLocalChange } from '../../core/storage';
 import {
   clearPersonalEntriesReversible,
   collectLibraryTitle,
@@ -63,6 +64,8 @@ let scheduleNote = $state('');
 let scheduleBusy = $state(false);
 let scheduleVersion = 0;
 const selectedItem = $derived(titles.find((item) => item.key === selected?.key));
+const selectedPersonal = $derived(personal.find((item) => item.key === selected?.key));
+const selectedTitle = $derived(selectedItem ? selected?.title : selectedPersonal?.title);
 const animeId = $derived(
   titles.find((item) => item.key === selected?.key)?.latest.resolved?.ids.anilist,
 );
@@ -90,6 +93,9 @@ let detailMore = $state(false);
 let detailCursor: [number, string] | undefined;
 let generation = 0;
 let detailGeneration = 0;
+let historyNotice = 0;
+let historyRevision: number | undefined;
+let historyStale = $state(false);
 let disposed = false;
 const PAGE_SIZE = 30;
 
@@ -117,12 +123,60 @@ const rows = $derived.by(() => {
 });
 const visible = $derived(rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE));
 
+function resetCapturedDetail() {
+  detailGeneration++;
+  detailCursor = undefined;
+  detailLoading = false;
+  detailMore = false;
+  occurrences = [];
+  scheduleVersion++;
+  schedule = null;
+  scheduleBusy = false;
+  scheduleNote = '';
+}
+
+function invalidateHistory() {
+  generation++;
+  historyRevision = undefined;
+  historyStale = true;
+  titles = [];
+  page = 0;
+  loading = false;
+  // Personal details and drafts are separate from observations in the ledger.
+  resetCapturedDetail();
+}
+
+async function readableHistoryRevision(): Promise<number | undefined> {
+  try {
+    return await (await applicationLedger()).historyProjectionRevision();
+  } catch {
+    // Without a readable History projection we cannot attest the displayed captures.
+    return undefined;
+  }
+}
+
+async function recheckHistory() {
+  const expected = historyRevision;
+  if (expected === undefined) return;
+  const version = generation;
+  const current = await readableHistoryRevision();
+  if (!disposed && generation === version && current !== expected) invalidateHistory();
+}
+
+function recheckVisibleHistory() {
+  if (document.visibilityState === 'visible') void recheckHistory();
+}
+
 async function refresh() {
   const version = ++generation;
+  historyRevision = undefined;
   loading = true;
   error = '';
+  titles = [];
+  resetCapturedDetail();
   try {
     const ledger = await applicationLedger();
+    const revision = await ledger.historyProjectionRevision();
     const stored = await loadPersonalEntries();
     const map = new Map<string, LibraryTitle>();
     let cursor: [number, string] | undefined;
@@ -134,11 +188,27 @@ async function refresh() {
       const tail = batch.at(-1)!;
       cursor = [tail.createdAt, tail.id];
     }
+    const noticed = historyNotice;
+    const finalRevision = await ledger.historyProjectionRevision();
+    if (disposed || version !== generation) return;
+    if (revision !== finalRevision || noticed !== historyNotice) {
+      invalidateHistory();
+      return;
+    }
+    historyRevision = revision;
+    historyStale = false;
     personal = stored;
     titles = [...map.values()];
     page = 0;
+    if (selected && map.has(selected.key)) {
+      detailMore = true;
+      void loadOccurrences();
+    }
   } catch {
-    if (!disposed && version === generation) error = 'Unable to load the library. Try Refresh.';
+    if (!disposed && version === generation) {
+      invalidateHistory();
+      error = 'Unable to load the library. Try Refresh.';
+    }
   } finally {
     if (!disposed && version === generation) loading = false;
   }
@@ -151,20 +221,17 @@ function openTitle(key: string, title: string, saved?: PersonalEntry) {
   lastRemovedPersonal = null;
   lastClearedPersonal = null;
   tagDraft = saved?.tags?.join(', ') ?? '';
-  scheduleVersion++;
-  scheduleBusy = false;
-  schedule = null;
-  scheduleNote = '';
-  detailGeneration++;
-  detailCursor = undefined;
-  occurrences = [];
-  detailMore = true;
+  resetCapturedDetail();
   notice = '';
-  void loadOccurrences();
+  if (historyRevision !== undefined && titles.some((item) => item.key === key)) {
+    detailMore = true;
+    void loadOccurrences();
+  }
 }
 
 async function loadOccurrences() {
-  if (!selected) return;
+  const revision = historyRevision;
+  if (!selected || revision === undefined) return;
   const version = ++detailGeneration;
   const key = selected.key;
   detailLoading = true;
@@ -189,32 +256,55 @@ async function loadOccurrences() {
         }
       }
     }
+    const current = await ledger.historyProjectionRevision();
+    if (disposed || version !== detailGeneration) return;
+    if (current !== revision) {
+      invalidateHistory();
+      return;
+    }
     detailCursor = cursor;
     detailMore = more;
     occurrences = [...occurrences, ...matches];
   } catch {
-    if (!disposed && version === detailGeneration) error = 'Unable to load occurrences.';
+    if (!disposed && version === detailGeneration) {
+      invalidateHistory();
+      error = 'Unable to load occurrences. Try Refresh.';
+    }
   } finally {
     if (!disposed && version === detailGeneration) detailLoading = false;
   }
 }
 
 function closeTitle() {
-  scheduleVersion++;
-  detailGeneration++;
+  resetCapturedDetail();
   selected = null;
   reviewedPersonal = undefined;
   lastSavedPersonal = null;
-  detailLoading = false;
   notice = '';
 }
 
 async function save() {
-  if (!selected) return;
+  if (!selected || (!selectedItem && !selectedPersonal) || loading || saving) return;
+  const captureOnly = !selectedPersonal;
+  const captureRevision = historyRevision;
   saving = true;
   error = '';
   notice = '';
   try {
+    if (captureOnly) {
+      const current = await readableHistoryRevision();
+      if (disposed) return;
+      if (
+        current === undefined ||
+        current !== captureRevision ||
+        historyRevision !== captureRevision
+      ) {
+        invalidateHistory();
+        error = 'Could not confirm this capture. Refresh before saving personal details.';
+        return;
+      }
+    }
+    if (!selected || (!selectedItem && !selectedPersonal)) return;
     lastSavedPersonal = await savePersonalEntryReversible(
       {
         ...selected,
@@ -355,10 +445,22 @@ function today(): string {
 
 onMount(() => {
   void refresh();
+  const unsubscribe = onLocalChange(
+    () => {
+      historyNotice++;
+      void recheckHistory();
+    },
+    (key) => key === 'history',
+  );
+  window.addEventListener('focus', recheckVisibleHistory);
+  document.addEventListener('visibilitychange', recheckVisibleHistory);
   return () => {
     disposed = true;
     generation++;
     detailGeneration++;
+    unsubscribe();
+    window.removeEventListener('focus', recheckVisibleHistory);
+    document.removeEventListener('visibilitychange', recheckVisibleHistory);
   };
 });
 </script>
@@ -370,7 +472,7 @@ onMount(() => {
   titles.find((item) => item.key === selected?.key)?.latest.state.kind === 'anime'
     ? animeId
     : undefined}
-  title={selected?.title}
+  title={selectedTitle}
 />
 
 <section class="card">
@@ -380,9 +482,22 @@ onMount(() => {
     remain separate rather than being guessed from names.
   </p>
   {#if error}<p role="alert">{error}</p>{/if}
+  {#if historyStale}
+    <p role="status">History changed. Refresh Library to look up current captures.</p>
+  {/if}
   {#if selected}
     <button class="ghost" disabled={saving} onclick={closeTitle}>Back to library</button>
-    <h3>{selected.title}</h3>
+    {#if historyStale}
+      <button class="ghost" disabled={saving || loading} onclick={refresh}
+        >Refresh captured History</button
+      >
+    {/if}
+    <h3>{selectedTitle ?? 'Personal details'}</h3>
+    {#if !selectedItem && !selectedPersonal && !loading}
+      <p class="muted">
+        This capture is no longer available. Copy any unsaved details before leaving.
+      </p>
+    {/if}
     <label
       ><input type="checkbox" bind:checked={selected.favourite} disabled={saving} /> Favourite</label
     >
@@ -414,8 +529,14 @@ onMount(() => {
       <input bind:value={tagDraft} maxlength="600" disabled={saving} />
     </label>
     <div class="actions">
-      <button class="primary" disabled={saving} onclick={save}>Save personal details</button>
-      <button class="ghost" disabled={saving} onclick={remove}>Delete personal details</button>
+      <button
+        class="primary"
+        disabled={saving || loading || (!selectedItem && !selectedPersonal)}
+        onclick={save}>Save personal details</button
+      >
+      <button class="ghost" disabled={saving || !selectedPersonal} onclick={remove}
+        >Delete personal details</button
+      >
     </div>
     {#if notice}<p role="status">{notice}</p>{/if}
     {#if lastSavedPersonal}

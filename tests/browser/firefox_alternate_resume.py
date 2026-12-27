@@ -97,7 +97,18 @@ def run(driver, wait, navigate):
     assert len(source_urls()) == 2, "Refocusing an unchanged Journal must not discard its evidence"
     assert (alternate.get_dom_attribute("href") == BASE + "&t=83") == matching_timestamp
     driver.switch_to.window(history)
-    driver.find_element(By.CSS_SELECTOR, delete_selector).send_keys(Keys.ENTER)
+    wait.until(lambda d: d.execute_script("return document.hasFocus()"),
+               "History did not become foreground after the second tab switch")
+    delete_control = driver.find_element(By.CSS_SELECTOR, delete_selector)
+    driver.execute_script("""
+      window.fixtureAlternateDeleteActivated=false;
+      arguments[0].addEventListener('click', event => {
+        window.fixtureAlternateDeleteActivated=event.isTrusted;
+      }, {once:true});
+    """, delete_control)
+    delete_control.send_keys(Keys.ENTER)
+    wait.until(lambda d: d.execute_script("return window.fixtureAlternateDeleteActivated"),
+               "The visible History control did not receive a trusted keyboard click")
     wait.until(lambda d: not d.find_elements(By.CSS_SELECTOR, f'button[aria-label="Delete {SHOW}"]'))
     driver.switch_to.window(journal)
     try:
@@ -135,6 +146,7 @@ def run(driver, wait, navigate):
     """)
     assert payload == {"counts":[2,0,0],"urls":[BASE],"origins":[]}, payload
     return {"matchingKindTimestamp":True, "crossTabDeletionInvalidatedSources":True,
+            "trustedHistoryDeleteActivated":True,
             "incompatibleTimestampRejected":True, "savedAlternateKept":True,
             "noHostGrants":True, "remainingHistoryRows":2}
 

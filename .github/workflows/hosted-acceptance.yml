@@ -593,7 +593,7 @@ jobs:
           zip_sha="$(sha256sum "$work/candidate.zip" | cut -d ' ' -f 1)"
           mkdir -p "$evidence"
           failed=0
-          for journey in pdf-visibility private-capture video-bfcache history-clear-confirmation alternate-resume-cross-tab; do
+          for journey in pdf-visibility private-capture video-bfcache history-clear-confirmation alternate-resume-cross-tab library-history-retire; do
             # Fresh native browser and complete served inventory per journey.
             # No pregrants and no real provider destinations.
             mkdir -p "$work/$journey/home" "$work/$journey/tmp"
@@ -634,8 +634,15 @@ jobs:
                   elif $journey == "alternate-resume-cross-tab" then
                     .scope == "exact-firefox-zip-synthetic-alternate-resume" and
                     .matchingKindTimestamp == true and .crossTabDeletionInvalidatedSources == true and
+                    .trustedHistoryDeleteActivated == true and
                     .incompatibleTimestampRejected == true and .savedAlternateKept == true and
                     .noHostGrants == true and .remainingHistoryRows == 2
+                  elif $journey == "library-history-retire" then
+                    .scope == "exact-firefox-zip-synthetic-library-history-retirement" and
+                    .retiredDeletedLibrarySources == true and .capturedOnlyTitleHidden == true and
+                    .savedPersonalDetailsPreserved == true and .bothUnsavedDraftsPreserved == true and
+                    .staleCaptureCannotBeSaved == true and .personalStorageUnchanged == true and
+                    .noHostGrants == true and .remainingHistoryRows == 0
                   else
                     .scope == "exact-firefox-zip-synthetic-web-pdf" and
                     .hiddenAndClippedPagesExcluded == true and .equalSpreadHeld == true and

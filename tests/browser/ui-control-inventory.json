@@ -147,8 +147,12 @@
       "status": "partial"
     },
     "src/entrypoints/options/Library.svelte": {
-      "source": "09779aa91bd53c4aabd580cb44d56a063053c2d1",
-      "journeys": ["library-private-details", "firefox:library-private-edit"],
+      "source": "048be4eb148675cc222f4a1611331f2af2dd53ac",
+      "journeys": [
+        "library-private-details",
+        "firefox:library-history-retire",
+        "firefox:library-private-edit"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/LibraryWorkLink.svelte": {

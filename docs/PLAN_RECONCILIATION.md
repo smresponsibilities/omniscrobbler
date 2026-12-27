@@ -27,11 +27,12 @@ certify its successor.
 on `59ab530` passed the rendered web-PDF fixture on Firefox 161.0. The following private-window
 and Firefox 140 steps stopped at source verification, before browser launch: the previous
 test had written Python bytecode into the checkout. The verifier still rejects untracked files.
-The current Firefox job prevents those writes and independently checks five fresh installed
+The current Firefox job prevents those writes and independently checks six fresh installed
 journeys on the same exact, stamped ZIP: synthetic PDF visibility and deletion; regular playback
 versus actual private-window playback; native Allow → capture → History/Back/Forward →
 Revoke with no post-revocation capture; cross-tab History clearing with synthetic delivery
-claims; and alternate resume after another tab deletes a History source. Back/Forward
+claims; alternate resume after another tab deletes a History source; and Library retirement
+after a cross-tab History clear. Back/Forward
 uses the modern browser's native document identity and does not certify the separate stock
 Firefox 140 compatibility gate.
 
@@ -136,6 +137,13 @@ does not bring back a private note deleted in another tab. Undo refuses to repla
 saved version of the details. Undo after a current Save, Delete or Clear restores only the expected
 details. These undo snapshots remain plain browser-cloneable records. The fixture uses local
 synthetic notes, native confirmations, and no provider traffic.
+
+A separate exact Firefox ZIP journey clears History from its real confirmation while Library
+has an open title list and two title editors. Captured-only headings, resume links, and linked
+actions retire without replacing unsaved form text. Independently saved personal details stay
+editable; a draft for a deleted capture cannot recreate the title by saving. Refresh remains
+explicit, with no media navigation, host grants, provider delivery, or changes to personal
+storage.
 
 When the ledger cannot open, Accounts reports delivery status as unavailable, not as zero
 deliveries. It pauses connection, editing and transmission controls but still lets the person
