@@ -383,6 +383,42 @@ jobs:
              .notesAndEditionReferencesRestored == true and .identicalAfterReload == true and
              .hostGrants == 0 and .historyRows == 0 and .queueRows == 0 and .deliveryReceipts == 0' \
             "$evidence/journal-restore-roundtrip.json"
+      - name: Firefox exact packaged Journal cross-tab editing, deletion and Undo
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-journal-conflicts.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/journal-work-conflicts.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-journal-work-conflicts.py
+          archive="$(sha256sum "$work/extension.zip" | cut -d ' ' -f 1)"
+          jq -e --arg sha "$sha" --arg archive "$archive" --arg version "$E2_EXPECTED_FIREFOX_VERSION" \
+            --slurpfile build .output/omni-test/firefox.json \
+            '.status == "PASS" and .scope == "exact-firefox-zip-local-journal-work-lifecycle" and
+             .sha == $sha and .archiveSha256 == $archive and .browserVersion == $version and
+             .extensionVersion == $build[0].version and .memberDigest == $build[0].digest and
+             .members == ($build[0].files | length) and
+             .privateNoteDeletionPreserved == true and .conflictingDraftPreserved == true and
+             .fieldScopedUndoPreservedConcurrentNote == true and .staleUndoAddRefused == true and
+             .staleStatusUndoRefused == true and .unreviewedSessionPreserved == true and
+             .lastWorkUndoRestoredAfterReload == true and
+             .hostGrants == 0 and .historyRows == 0 and .queueRows == 0 and .deliveryReceipts == 0' \
+            "$evidence/journal-work-conflicts.json"
       - name: Firefox exact packaged native observation review
         if: ${{ !cancelled() }}
         timeout-minutes: 3

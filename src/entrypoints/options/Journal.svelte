@@ -16,9 +16,13 @@ import {
   undoWorkAdd,
   editWorkReversible,
   undoWorkEdit,
-  setWorkStatus,
+  journalWorkDetails,
+  undoWorkStatus,
   setWorkStatusReversible,
+  type Work,
   type WorkDetails,
+  type WorkDetailEdit,
+  type WorkStatusEdit,
   addOccurrenceReversible,
   undoOccurrenceAdd,
   previewBulkOccurrences,
@@ -27,7 +31,8 @@ import {
   removeOccurrence,
   restoreOccurrence,
   type RemovedOccurrence,
-  removeWork,
+  reviewWorkRemoval,
+  removeReviewedWork,
   restoreWork,
   type RemovedWork,
   unlinkEdge,
@@ -59,6 +64,7 @@ let data = $state<Journal>({ version: 1, works: [], occurrences: [], edges: [] }
 let selected = $state('');
 let title = $state('');
 let editing = $state('');
+let editBaseline = $state<WorkDetails | null>(null);
 let category = $state<Category>('music');
 let creator = $state('');
 let edition = $state('');
@@ -72,15 +78,15 @@ let bulkText = $state('');
 let bulkPreview = $state<ReturnType<typeof previewBulkOccurrences> | null>(null);
 let lastRemoved = $state<RemovedOccurrence | null>(null);
 let lastAddedSession = $state<string | null>(null);
-let lastRemovedWork = $state<RemovedWork | null>(null);
-let lastAddedWork = $state<string | null>(null);
+let lastRemovedWork = $state.raw<RemovedWork | null>(null);
+let lastAddedWork = $state<Work | null>(null);
 let lastRemovedEdge = $state<RemovedEdge | null>(null);
 let lastAddedEdge = $state<string | null>(null);
 let lastRemovedEdition = $state<RemovedEdition | null>(null);
 let lastBulkAdded = $state<string[]>([]);
-let lastWorkEdit = $state<{ id: string; previous: WorkDetails } | null>(null);
+let lastWorkEdit = $state<{ id: string; edit: WorkDetailEdit } | null>(null);
 let lastEditedEdition = $state<RemovedEdition | null>(null);
-let lastStatusChange = $state<{ id: string; previous: WorkStatus } | null>(null);
+let lastStatusChange = $state<{ id: string; edit: WorkStatusEdit } | null>(null);
 let editionLabel = $state('');
 let editionIsbn = $state('');
 let editionFormat = $state<WorkEdition['format']>('print');
@@ -158,8 +164,10 @@ async function run(edit: (value: Journal) => Journal, message: string) {
     await changeJournal(edit);
     await refresh();
     notice = message;
+    return true;
   } catch (cause) {
     error = cause instanceof Error ? cause.message : 'Unable to save.';
+    return false;
   } finally {
     busy = false;
   }
@@ -167,25 +175,33 @@ async function run(edit: (value: Journal) => Journal, message: string) {
 async function create(event: SubmitEvent) {
   event.preventDefault();
   if (busy) return;
-  if (editing) {
+  if (editing && editBaseline) {
     const id = editing;
     const fields = { title, creator, edition, note };
-    let previous: WorkDetails | undefined;
-    await run((value) => {
-      const result = editWorkReversible(value, id, fields);
-      previous = result.previous;
+    const viewed = journalWorkDetails(editBaseline);
+    let edit: WorkDetailEdit | undefined;
+    const saved = await run((value) => {
+      const result = editWorkReversible(value, id, fields, viewed);
+      edit = result.edit;
       return result.data;
     }, 'Work metadata updated.');
-    if (previous) lastWorkEdit = { id, previous };
+    if (!saved) {
+      // Refresh the work list without replacing the unsaved form.
+      await refresh();
+      return;
+    }
+    if (edit) lastWorkEdit = { id, edit };
     editing = '';
+    editBaseline = null;
     title = '';
     creator = '';
     edition = '';
     note = '';
     return;
   }
-  let added: string | undefined;
-  await run((value) => {
+  if (editing) return;
+  let added: Work | undefined;
+  const saved = await run((value) => {
     const result = addWorkReversible(value, {
       title,
       category,
@@ -197,35 +213,39 @@ async function create(event: SubmitEvent) {
     added = result.added;
     return result.data;
   }, 'Work saved locally.');
-  lastAddedWork = added ?? null;
+  if (saved) lastAddedWork = added ?? null;
 }
 async function undoAddWork() {
   if (!lastAddedWork) return;
-  const id = lastAddedWork;
-  await run((value) => undoWorkAdd(value, id), 'Work add undone.');
-  lastAddedWork = null;
+  const added = { ...lastAddedWork };
+  if (await run((value) => undoWorkAdd(value, added), 'Work add undone.')) lastAddedWork = null;
+  else await refresh();
 }
-async function changeStatus(id: string, status: WorkStatus) {
-  let previous: WorkStatus | undefined;
-  await run((value) => {
-    const result = setWorkStatusReversible(value, id, status);
-    previous = result.previous;
+async function changeStatus(id: string, status: WorkStatus, viewed: WorkStatus) {
+  let edit: WorkStatusEdit | undefined;
+  const saved = await run((value) => {
+    const result = setWorkStatusReversible(value, id, status, viewed);
+    edit = result.edit;
     return result.data;
   }, 'Status saved.');
-  lastStatusChange = previous ? { id, previous } : null;
+  if (saved && edit) lastStatusChange = { id, edit };
+  if (!saved) await refresh();
 }
 async function undoStatus() {
   const change = lastStatusChange;
   if (!change) return;
-  await run((value) => setWorkStatus(value, change.id, change.previous), 'Status restored.');
-  lastStatusChange = null;
+  if (await run((value) => undoWorkStatus(value, change.id, change.edit), 'Status restored.'))
+    lastStatusChange = null;
+  else await refresh();
 }
 async function undoEdit() {
-  const edit = lastWorkEdit;
-  if (!edit) return;
-  await run((value) => undoWorkEdit(value, edit.id, edit.previous), 'Work metadata restored.');
-  lastWorkEdit = null;
+  const change = lastWorkEdit;
+  if (!change) return;
+  if (await run((value) => undoWorkEdit(value, change.id, change.edit), 'Work metadata restored.'))
+    lastWorkEdit = null;
+  else await refresh();
 }
+
 async function addSession(event: SubmitEvent) {
   event.preventDefault();
   if (minutes === undefined) return;
@@ -301,21 +321,33 @@ async function undoRemoveSession() {
   lastRemoved = null;
 }
 
-function removeWorkAction() {
-  if (!selected) return;
-  void run((value) => {
-    const result = removeWork(value, selected);
-    lastRemovedWork = result.removed ?? null;
+async function removeWorkAction() {
+  if (busy || !selected) return;
+  const review = reviewWorkRemoval(data, selected);
+  if (
+    !window.confirm(
+      'Delete this work, its editions, bookmarks, listened chapters, identity links, sessions and all its relationships? Ordinary capture history stays unchanged.',
+    )
+  )
+    return;
+  let removed: RemovedWork | undefined;
+  const saved = await run((value) => {
+    const result = removeReviewedWork(value, review);
+    removed = result.removed;
     return result.data;
   }, 'Work deleted. Undo is available.');
+  if (saved && removed) lastRemovedWork = removed;
+  if (!saved) await refresh();
 }
 async function undoRemoveWork() {
   if (!lastRemovedWork) return;
   const removed = lastRemovedWork;
-  await run((value) => restoreWork(value, removed), 'Work restored.');
-  selected = removed.work.id;
-  lastRemovedWork = null;
+  if (await run((value) => restoreWork(value, removed), 'Work restored.')) {
+    selected = removed.work.id;
+    lastRemovedWork = null;
+  }
 }
+
 async function linkRelationship() {
   if (!selected || !target) return;
   let added: string | undefined;
@@ -481,6 +513,7 @@ function download(format: 'json' | 'jsonl') {
         type="button"
         onclick={() => {
           editing = '';
+          editBaseline = null;
           title = '';
           creator = '';
           edition = '';
@@ -523,7 +556,7 @@ function download(format: 'json' | 'jsonl') {
           disabled={busy}
           onchange={(event) => {
             const next = event.currentTarget.value as WorkStatus;
-            void changeStatus(selected, next);
+            if (work) void changeStatus(work.id, next, work.status);
           }}
           ><option value="planned">Planned</option><option value="wishlist">Wishlist</option><option
             value="active">In progress</option
@@ -541,6 +574,7 @@ function download(format: 'json' | 'jsonl') {
         onclick={() => {
           if (!work) return;
           editing = work.id;
+          editBaseline = journalWorkDetails(work);
           title = work.title;
           creator = work.creator;
           edition = work.edition;
@@ -733,28 +767,11 @@ function download(format: 'json' | 'jsonl') {
           >
         </div>
       {/each}
-      <button
-        class="danger"
-        disabled={busy}
-        onclick={() => {
-          if (
-            window.confirm(
-              'Delete this work, its editions, bookmarks, listened chapters, identity links, sessions and all its relationships? Ordinary capture history stays unchanged.',
-            )
-          )
-            removeWorkAction();
-        }}>Delete work</button
-      >
+      <button class="danger" disabled={busy} onclick={removeWorkAction}>Delete work</button>
       {#if lastAddedWork}
         <div class="split">
           <span>Work saved.</span>
           <button class="ghost" disabled={busy} onclick={() => void undoAddWork()}>Undo</button>
-        </div>
-      {/if}
-      {#if lastRemovedWork}
-        <div class="split">
-          <span>Work deleted.</span>
-          <button class="ghost" disabled={busy} onclick={() => void undoRemoveWork()}>Undo</button>
         </div>
       {/if}
     {/if}
@@ -775,6 +792,14 @@ function download(format: 'json' | 'jsonl') {
         onclick={() => download('jsonl')}>Export JSONL</button
       >
     </div>
+  </section>
+{/if}
+{#if lastRemovedWork}
+  <section class="card split" aria-label="Recently deleted work">
+    <span>Work deleted.</span>
+    <button class="ghost" disabled={busy} onclick={() => void undoRemoveWork()}
+      >Undo work deletion</button
+    >
   </section>
 {/if}
 <JournalRestore onrestored={refresh}>

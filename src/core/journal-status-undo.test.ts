@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { addWork, journal, setWorkStatus, setWorkStatusReversible } from './journal';
+import {
+  addWork,
+  journal,
+  setWorkStatus,
+  setWorkStatusReversible,
+  undoWorkStatus,
+} from './journal';
 
 describe('reversible work status change', () => {
   const fields = {
@@ -13,10 +19,10 @@ describe('reversible work status change', () => {
   it('changes status and restores the prior one', () => {
     const data = addWork(journal(undefined), fields);
     const id = data.works[0]!.id;
-    const result = setWorkStatusReversible(data, id, 'wishlist');
-    expect(result.previous).toBe('planned');
+    const result = setWorkStatusReversible(data, id, 'wishlist', 'planned');
+    expect(result.edit?.previous).toBe('planned');
     expect(result.data.works[0]!.status).toBe('wishlist');
-    expect(setWorkStatus(result.data, id, result.previous!)).toEqual(data);
+    expect(undoWorkStatus(result.data, id, result.edit!)).toEqual(data);
   });
   it('rejects unknown statuses and missing works', () => {
     const data = addWork(journal(undefined), fields);

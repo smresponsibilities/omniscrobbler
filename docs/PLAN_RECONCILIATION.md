@@ -230,6 +230,15 @@ private note text. The exact installed Firefox fixture downloads a full backup, 
 it in another profile and checks private-by-default export, Cancel, a concurrent edit,
 corrupt input and an over-budget stored payload. No host access or delivery is involved.
 
+Journal work edits compare changed fields against the form the user opened. A title
+edit cannot resurrect a private note deleted in another tab. A conflicting draft stays
+visible; Undo restores only fields changed by its own edit and refuses newer changes.
+Undo Add protects edited works, and Undo Status protects newer choices. Delete compares
+the work and its actual linked records before committing. A newly logged session is
+not deleted from an older view, and Undo remains available after the last work is gone.
+The exact installed Firefox fixture exercises both tabs and verifies reload persistence
+without any access grants or delivery.
+
 The installed Firefox native-observation fixture replays synthetic MPRIS/GSMTC JSONL. It
 keeps preview read-only, rejects mixed valid/browser-player files and treats existing rows
 as duplicates. Import and Clear now compare the complete reviewed records inside the storage

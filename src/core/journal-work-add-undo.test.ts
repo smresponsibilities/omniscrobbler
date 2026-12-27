@@ -12,7 +12,7 @@ describe('reversible work add', () => {
   };
   it('adds a work and undoes it', () => {
     const data = addWorkReversible(journal(undefined), fields);
-    expect(data.added).toBe(data.data.works[0]!.id);
+    expect(data.added).toEqual(data.data.works[0]);
     expect(undoWorkAdd(data.data, data.added)).toEqual(journal(undefined));
   });
   it('removes only the chosen work and ignores unknown IDs', () => {
@@ -22,7 +22,7 @@ describe('reversible work add', () => {
     const two = addWorkReversible(data, { ...fields, title: 'Other' });
     const undone = undoWorkAdd(two.data, one.added);
     expect(undone.works).toEqual([two.data.works[1]]);
-    expect(undoWorkAdd(undone, 'missing')).toEqual(undone);
+    expect(undoWorkAdd(undone, { ...one.added, id: 'missing' })).toEqual(undone);
   });
   it('still rejects invalid work details', () => {
     expect(() => addWorkReversible(journal(undefined), { ...fields, title: ' ' })).toThrow();
@@ -35,6 +35,12 @@ describe('reversible work add', () => {
     const undone = undoWorkAdd(data, added.added);
     expect(undone.works.map((work) => work.id)).toEqual([kept.id]);
   });
+  it('never removes a work which another tab edited after its addition', () => {
+    const added = addWorkReversible(journal(undefined), fields);
+    const edited = { ...added.data, works: [{ ...added.added, note: 'Later private details' }] };
+    expect(() => undoWorkAdd(edited, added.added)).toThrow('This work changed');
+    expect(edited.works[0]!.note).toBe('Later private details');
+  });
   it('rejects undo when a dependent record references the work', () => {
     const id = addWorkReversible(journal(undefined), fields).added;
     const data = addWork(journal(undefined), fields);
@@ -45,7 +51,7 @@ describe('reversible work add', () => {
       minutes: 5,
       completed: false,
     });
-    expect(() => undoWorkAdd(linked, kept.id)).toThrow();
+    expect(() => undoWorkAdd(linked, kept)).toThrow();
     expect(id).toBeTruthy();
   });
 });

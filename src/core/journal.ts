@@ -135,13 +135,17 @@ export function addWork(data: Journal, fields: Omit<Work, 'id'>): Journal {
 export function addWorkReversible(
   data: Journal,
   fields: Omit<Work, 'id'>,
-): { data: Journal; added: string } {
+): { data: Journal; added: Work } {
   const next = addWork(data, fields);
-  return { data: next, added: next.works.at(-1)!.id };
+  return { data: next, added: { ...next.works.at(-1)! } };
 }
 
-export function undoWorkAdd(data: Journal, id: string): Journal {
-  if (!data.works.some((work) => work.id === id)) return data;
+export function undoWorkAdd(data: Journal, expected: Readonly<Work>): Journal {
+  const id = expected.id;
+  const current = data.works.find((work) => work.id === id);
+  if (!current) return data;
+  if (canonicalJournalRow(current) !== canonicalJournalRow(expected))
+    throw new Error('This work changed after it was added. Nothing was removed.');
   if (
     data.edges.some((edge) => edge.from === id || edge.to === id) ||
     data.occurrences.some((row) => row.workId === id) ||
@@ -1177,6 +1181,46 @@ export function removeWork(data: Journal, id: string): { data: Journal; removed?
   };
 }
 
+function canonicalJournalRow(row: object): string {
+  // Journal records are JSON scalars. Ignore JSON property insertion order.
+  return JSON.stringify(
+    Object.fromEntries(Object.entries(row).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
+  );
+}
+
+function workRemovalFingerprint(removed: RemovedWork): string {
+  const rows = (items: readonly IndexedRow<object>[]) =>
+    items.map(({ row }) => canonicalJournalRow(row)).sort();
+  return JSON.stringify([
+    canonicalJournalRow(removed.work),
+    rows(removed.editions),
+    rows(removed.libraryLinks),
+    rows(removed.readingBookmarks),
+    rows(removed.listenedChapters),
+    rows(removed.occurrences),
+    rows(removed.edges),
+  ]);
+}
+
+export interface WorkRemovalReview {
+  id: string;
+  fingerprint: string;
+}
+
+/** Check the exact related data the user saw, not unrelated positions in the Journal. */
+export function reviewWorkRemoval(data: Journal, id: string): WorkRemovalReview {
+  const { removed } = removeWork(data, id);
+  if (!removed) throw new Error('Work no longer exists.');
+  return { id, fingerprint: workRemovalFingerprint(removed) };
+}
+
+export function removeReviewedWork(data: Journal, review: WorkRemovalReview) {
+  const result = removeWork(data, review.id);
+  if (!result.removed || workRemovalFingerprint(result.removed) !== review.fingerprint)
+    throw new Error('This work or its activity changed. Review it again before deleting.');
+  return { data: result.data, removed: result.removed };
+}
+
 export function restoreWork(data: Journal, removed: RemovedWork): Journal {
   const { work } = removed;
   if (
@@ -1261,25 +1305,49 @@ export function editWork(
 }
 
 export type WorkDetails = Pick<Work, 'title' | 'creator' | 'edition' | 'note'>;
+const WORK_DETAIL_KEYS = ['title', 'creator', 'edition', 'note'] as const;
+
+export function journalWorkDetails(work: Readonly<WorkDetails>): WorkDetails {
+  return { title: work.title, creator: work.creator, edition: work.edition, note: work.note };
+}
+
+export interface WorkDetailEdit {
+  previous: WorkDetails;
+  written: WorkDetails;
+}
 
 export function editWorkReversible(
   data: Journal,
   id: string,
   fields: WorkDetails,
-): { data: Journal; previous?: WorkDetails } {
+  viewed: Readonly<WorkDetails>,
+): { data: Journal; edit?: WorkDetailEdit } {
   const work = data.works.find((row) => row.id === id);
   if (!work) throw new Error('Work no longer exists.');
-  const previous = {
-    title: work.title,
-    creator: work.creator,
-    edition: work.edition,
-    note: work.note,
-  };
-  return { data: editWork(data, id, fields), previous };
+  const previous = journalWorkDetails(work);
+  const requested = { ...fields, title: fields.title.trim() };
+  const written = { ...previous };
+  for (const key of WORK_DETAIL_KEYS) {
+    if (requested[key] === viewed[key]) continue;
+    if (previous[key] !== viewed[key] && previous[key] !== requested[key])
+      throw new Error('These work details changed in another tab. Reopen the work before saving.');
+    written[key] = requested[key];
+  }
+  if (WORK_DETAIL_KEYS.every((key) => previous[key] === written[key])) return { data };
+  return { data: editWork(data, id, written), edit: { previous, written } };
 }
 
-export function undoWorkEdit(data: Journal, id: string, previous: WorkDetails): Journal {
-  return editWork(data, id, previous);
+export function undoWorkEdit(data: Journal, id: string, edit: WorkDetailEdit): Journal {
+  const work = data.works.find((row) => row.id === id);
+  if (!work) throw new Error('Work no longer exists.');
+  const revert = journalWorkDetails(work);
+  for (const key of WORK_DETAIL_KEYS) {
+    if (edit.previous[key] === edit.written[key]) continue;
+    if (revert[key] !== edit.written[key])
+      throw new Error('These work details changed after your edit. Nothing was undone.');
+    revert[key] = edit.previous[key];
+  }
+  return editWork(data, id, revert);
 }
 
 export function setWorkStatus(data: Journal, id: string, status: WorkStatus): Journal {
@@ -1291,12 +1359,32 @@ export function setWorkStatus(data: Journal, id: string, status: WorkStatus): Jo
   };
 }
 
+export interface WorkStatusEdit {
+  previous: WorkStatus;
+  written: WorkStatus;
+}
+
 export function setWorkStatusReversible(
   data: Journal,
   id: string,
   status: WorkStatus,
-): { data: Journal; previous?: WorkStatus } {
+  viewed: WorkStatus,
+): { data: Journal; edit?: WorkStatusEdit } {
   const work = data.works.find((row) => row.id === id);
   if (!work) throw new Error('Work no longer exists.');
-  return { data: setWorkStatus(data, id, status), previous: work.status };
+  if (work.status === status) return { data };
+  if (work.status !== viewed)
+    throw new Error('This work status changed in another tab. Review it before changing it.');
+  return {
+    data: setWorkStatus(data, id, status),
+    edit: { previous: work.status, written: status },
+  };
+}
+
+export function undoWorkStatus(data: Journal, id: string, edit: WorkStatusEdit): Journal {
+  const work = data.works.find((row) => row.id === id);
+  if (!work) throw new Error('Work no longer exists.');
+  if (work.status !== edit.written)
+    throw new Error('This work status changed after your edit. Nothing was undone.');
+  return setWorkStatus(data, id, edit.previous);
 }
