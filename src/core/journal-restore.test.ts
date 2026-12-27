@@ -5,6 +5,9 @@ import {
   editWork,
   journal,
   journalExport,
+  journalJson,
+  JOURNAL_ARCHIVE_LIMIT_BYTES,
+  JOURNAL_STORAGE_LIMIT_BYTES,
   linkWorks,
   saveEdition,
 } from './journal';
@@ -59,6 +62,54 @@ describe('strict local journal restore', () => {
     expect(corrected.works[0]).toMatchObject({ id: a!.id, title: 'Corrected', category: 'book' });
     expect(corrected.occurrences).toEqual(data.occurrences);
   });
+  it('restores its own near-cap formatted backup without changing the stored budget or adding optional arrays', () => {
+    const bytes = (value: string) => new TextEncoder().encode(value).length;
+    let data = journal(undefined);
+    for (let i = 0; i < 500; i++) {
+      const next = addWork(data, { ...fields, title: 'Fixture ' + i, note: 'µ'.repeat(1000) });
+      if (bytes(JSON.stringify(next)) > JOURNAL_STORAGE_LIMIT_BYTES) break;
+      data = next;
+    }
+    while (true) {
+      const next = addOccurrence(data, {
+        workId: data.works[0]!.id,
+        date: '2026-12-01',
+        minutes: 1,
+        completed: false,
+      });
+      if (bytes(JSON.stringify(next)) > JOURNAL_STORAGE_LIMIT_BYTES) break;
+      data = next;
+    }
+    // If compact fits only just under the cap, a pretty file is not corrupt.
+    const portable = journalJson(data, true, true);
+    expect(bytes(portable)).toBeGreaterThan(JOURNAL_STORAGE_LIMIT_BYTES);
+    expect(bytes(portable)).toBeLessThan(JOURNAL_ARCHIVE_LIMIT_BYTES);
+    expect(parseJournalRestore(portable)).toEqual(data);
+    expect(parseJournalRestore(journalJson(data)).occurrences).toEqual([]);
+    const excess = addWork(data, { ...fields, note: 'µ'.repeat(1000) });
+    expect(() => parseJournalRestore(journalJson(excess, true, true))).toThrow(
+      'Journal storage limit exceeded.',
+    );
+    expect(() => parseJournalRestore(' '.repeat(JOURNAL_ARCHIVE_LIMIT_BYTES + 1))).toThrow(
+      'Journal file exceeds 2 MiB.',
+    );
+  });
+
+  it('rejects a corrupt optional collection rather than silently treating null as omitted', () => {
+    const data = journalExport(addWork(journal(undefined), fields));
+    for (const field of [
+      'occurrences',
+      'editions',
+      'readingBookmarks',
+      'listenedChapters',
+      'libraryLinks',
+    ]) {
+      expect(() => parseJournalRestore(JSON.stringify({ ...data, [field]: null }))).toThrow(
+        'Invalid journal array.',
+      );
+    }
+  });
+
   it('rejects unknown fields, duplicates, bad dates and forged provenance', () => {
     const data = addWork(journal(undefined), fields);
     const exported = journalExport(data, true, true);

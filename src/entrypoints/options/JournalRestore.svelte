@@ -1,11 +1,7 @@
 <script lang="ts">
-import {
-  JOURNAL_RESTORE_LIMIT,
-  previewJournalRestore,
-  restoreJournal,
-} from '../../core/journal-restore';
+import { previewJournalRestore, restoreJournal } from '../../core/journal-restore';
 import type { Snippet } from 'svelte';
-import type { Journal } from '../../core/journal';
+import { JOURNAL_ARCHIVE_LIMIT_BYTES, type Journal } from '../../core/journal';
 let { onrestored, children }: { onrestored: () => Promise<void>; children?: Snippet } = $props();
 let raw = '';
 let preview = $state<Journal | null>(null);
@@ -20,7 +16,7 @@ async function choose(file?: File) {
   if (!file) return;
   busy = true;
   try {
-    if (file.size > JOURNAL_RESTORE_LIMIT) throw new Error('Export exceeds 1 MiB.');
+    if (file.size > JOURNAL_ARCHIVE_LIMIT_BYTES) throw new Error('Journal file exceeds 2 MiB.');
     const text = await file.text();
     const data = await previewJournalRestore(text);
     if (current !== revision) return;
@@ -80,7 +76,10 @@ async function restore() {
     <p>
       {preview.works.length} works · {preview.editions?.length ?? 0} editions · {preview.occurrences
         .length} sessions · {preview.edges.length} relationships · {preview.readingBookmarks
-        ?.length ?? 0} bookmarks · {preview.libraryLinks?.length ?? 0} identity links
+        ?.length ?? 0} bookmarks · {preview.libraryLinks?.length ?? 0} identity links · {preview
+        .listenedChapters?.length ?? 0} listened chapters · {preview.works.filter((work) =>
+        work.note.trim(),
+      ).length} private notes
     </p>
     <button class="primary" disabled={busy} onclick={restore}>Restore previewed journal</button>
   {/if}

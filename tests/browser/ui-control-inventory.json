@@ -109,7 +109,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Journal.svelte": {
-      "source": "75dc35ce2b67318260a512c58b4247f731451393",
+      "source": "81688623f9a4788338393e513fc029124d66ef6a",
       "journeys": [
         "journal-create-reload",
         "audiobook-chapter-progress",
@@ -118,7 +118,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/JournalRestore.svelte": {
-      "source": "be97d15339de6da2746afeed55304dbba18a194b",
+      "source": "bcffcda76e7cafced5e214df2f7e29537278fd0d",
       "journeys": ["journal-and-game-invalid-imports"],
       "status": "partial"
     },

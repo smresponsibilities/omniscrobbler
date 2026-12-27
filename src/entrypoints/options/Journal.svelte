@@ -42,7 +42,7 @@ import {
   type WorkEdition,
   linkWorksReversible,
   undoLinkWorks,
-  journalExport,
+  journalJson,
   journalJsonl,
   readJournal,
   changeJournal,
@@ -402,7 +402,7 @@ async function addCatalog(row: ResolvedMedia) {
 function download(format: 'json' | 'jsonl') {
   const text =
     format === 'json'
-      ? JSON.stringify(journalExport(data, includeActivity, includeNotes), null, 2)
+      ? journalJson(data, includeActivity, includeNotes)
       : journalJsonl(data, includeActivity, includeNotes);
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   const link = document.createElement('a');

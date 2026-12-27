@@ -1,5 +1,7 @@
 import {
   JOURNAL_KEY,
+  JOURNAL_ARCHIVE_LIMIT_BYTES,
+  JOURNAL_STORAGE_LIMIT_BYTES,
   CATEGORIES,
   RELATIONS,
   WORK_STATUSES,
@@ -8,7 +10,6 @@ import {
 } from './journal';
 import { get, update } from './storage';
 
-export const JOURNAL_RESTORE_LIMIT = 1024 * 1024;
 type ObjectRow = Record<string, unknown>;
 const isObject = (value: unknown): value is ObjectRow =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -38,8 +39,8 @@ function date(value: unknown): boolean {
 
 /** Restore only the extension's own JSON export. No remote delivery or ledger writes. */
 export function parseJournalRestore(raw: string): Journal {
-  if (new TextEncoder().encode(raw).length > JOURNAL_RESTORE_LIMIT)
-    throw new Error('Journal export exceeds 1 MiB.');
+  if (new TextEncoder().encode(raw).length > JOURNAL_ARCHIVE_LIMIT_BYTES)
+    throw new Error('Journal file exceeds 2 MiB.');
   const root = object(JSON.parse(raw), [
     'version',
     'provenance',
@@ -69,32 +70,34 @@ export function parseJournalRestore(raw: string): Journal {
   });
   unique(works.map((row) => row.id));
   const ids = new Set(works.map((row) => row.id));
-  const occurrences = rows(root.occurrences ?? [], 5000).map((value) => {
-    const r = object(value, [
-      'id',
-      'workId',
-      'editionId',
-      'date',
-      'minutes',
-      'completed',
-      'provenance',
-    ]);
-    if (
-      !id(r.id) ||
-      !id(r.workId) ||
-      !ids.has(r.workId) ||
-      (r.editionId !== undefined && !id(r.editionId)) ||
-      !date(r.date) ||
-      typeof r.minutes !== 'number' ||
-      !Number.isSafeInteger(r.minutes) ||
-      r.minutes < 0 ||
-      r.minutes > 1440 ||
-      typeof r.completed !== 'boolean' ||
-      r.provenance !== 'self-reported'
-    )
-      throw new Error('Invalid self-reported session.');
-    return r as unknown as Journal['occurrences'][number];
-  });
+  const occurrences = rows(root.occurrences === undefined ? [] : root.occurrences, 5000).map(
+    (value) => {
+      const r = object(value, [
+        'id',
+        'workId',
+        'editionId',
+        'date',
+        'minutes',
+        'completed',
+        'provenance',
+      ]);
+      if (
+        !id(r.id) ||
+        !id(r.workId) ||
+        !ids.has(r.workId) ||
+        (r.editionId !== undefined && !id(r.editionId)) ||
+        !date(r.date) ||
+        typeof r.minutes !== 'number' ||
+        !Number.isSafeInteger(r.minutes) ||
+        r.minutes < 0 ||
+        r.minutes > 1440 ||
+        typeof r.completed !== 'boolean' ||
+        r.provenance !== 'self-reported'
+      )
+        throw new Error('Invalid self-reported session.');
+      return r as unknown as Journal['occurrences'][number];
+    },
+  );
   unique(occurrences.map((row) => row.id));
   const edges = rows(root.edges, 2000).map((value) => {
     const r = object(value, ['id', 'from', 'to', 'relation']);
@@ -112,12 +115,15 @@ export function parseJournalRestore(raw: string): Journal {
   });
   unique(edges.map((row) => row.id));
   unique(edges.map((row) => JSON.stringify([row.from, row.to, row.relation])));
-  const editions = rows(root.editions ?? [], 1000).map((value) => {
+  const editions = rows(root.editions === undefined ? [] : root.editions, 1000).map((value) => {
     const r = object(value, ['id', 'workId', 'label', 'format', 'isbn']);
     if (!id(r.id) || !id(r.workId)) throw new Error('Invalid edition identity.');
     return r;
   });
-  const readingBookmarks = rows(root.readingBookmarks ?? [], 1000).map((value) => {
+  const readingBookmarks = rows(
+    root.readingBookmarks === undefined ? [] : root.readingBookmarks,
+    1000,
+  ).map((value) => {
     const r = object(value, [
       'id',
       'workId',
@@ -131,29 +137,34 @@ export function parseJournalRestore(raw: string): Journal {
       throw new Error('Invalid bookmark identity.');
     return r;
   });
-  const listenedChapters = rows(root.listenedChapters ?? [], 5000).map((value) => {
+  const listenedChapters = rows(
+    root.listenedChapters === undefined ? [] : root.listenedChapters,
+    5000,
+  ).map((value) => {
     const r = object(value, ['id', 'workId', 'editionId', 'chapter', 'evidence', 'updatedAt']);
     if (!id(r.id) || !id(r.workId) || !id(r.editionId))
       throw new Error('Invalid listened chapter identity.');
     return r;
   });
-  const libraryLinks = rows(root.libraryLinks ?? [], 2000).map((value) => {
-    const r = object(value, ['key', 'kind', 'workId', 'editionId']);
-    if (!id(r.workId) || (r.editionId !== undefined && !id(r.editionId)))
-      throw new Error('Invalid Library link identity.');
-    return r;
-  });
+  const libraryLinks = rows(root.libraryLinks === undefined ? [] : root.libraryLinks, 2000).map(
+    (value) => {
+      const r = object(value, ['key', 'kind', 'workId', 'editionId']);
+      if (!id(r.workId) || (r.editionId !== undefined && !id(r.editionId)))
+        throw new Error('Invalid Library link identity.');
+      return r;
+    },
+  );
   const result = journal({
     version: 1,
     works,
     occurrences,
     edges,
-    editions,
-    readingBookmarks,
-    listenedChapters,
-    libraryLinks,
+    ...(root.editions === undefined ? {} : { editions }),
+    ...(root.readingBookmarks === undefined ? {} : { readingBookmarks }),
+    ...(root.listenedChapters === undefined ? {} : { listenedChapters }),
+    ...(root.libraryLinks === undefined ? {} : { libraryLinks }),
   });
-  if (new TextEncoder().encode(JSON.stringify(result)).length > JOURNAL_RESTORE_LIMIT)
+  if (new TextEncoder().encode(JSON.stringify(result)).length > JOURNAL_STORAGE_LIMIT_BYTES)
     throw new Error('Journal storage limit exceeded.');
   return result;
 }

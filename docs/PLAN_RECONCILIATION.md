@@ -221,6 +221,15 @@ its narrower port constraint and both browsers use the full original feed URL fo
 creates a content registration. The loopback OPML receipt additionally proves preview does
 not fetch, import only touches the confirmed new endpoint, and refresh preserves progress.
 
+Journal backup and restore uses two independent limits: 2 MiB for portable JSON text,
+including formatting, and the unchanged 1 MiB for validated Journal data. Own exports
+near the storage limit can be restored without stripping notes, session IDs or edition
+references. Optional collections omitted from an export remain optional; explicit null
+collections are rejected rather than silently discarded. Preview reports counts, not
+private note text. The exact installed Firefox fixture downloads a full backup, restores
+it in another profile and checks private-by-default export, Cancel, a concurrent edit,
+corrupt input and an over-budget stored payload. No host access or delivery is involved.
+
 The installed Firefox native-observation fixture replays synthetic MPRIS/GSMTC JSONL. It
 keeps preview read-only, rejects mixed valid/browser-player files and treats existing rows
 as duplicates. Import and Clear now compare the complete reviewed records inside the storage

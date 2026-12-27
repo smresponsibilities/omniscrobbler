@@ -3,6 +3,10 @@ import { canonicalIsbn } from './isbn';
 import type { MediaKind } from '../types';
 
 export const JOURNAL_KEY = 'journal:v1';
+export const JOURNAL_STORAGE_LIMIT_BYTES = 1024 * 1024;
+// Portable JSON may include formatting and a small export envelope. This is a file
+// read/parse bound, not a higher limit on persisted Journal records.
+export const JOURNAL_ARCHIVE_LIMIT_BYTES = 2 * JOURNAL_STORAGE_LIMIT_BYTES;
 export const CATEGORIES = [
   'music',
   'game',
@@ -410,13 +414,22 @@ export function journalCsv(data: Journal, includeActivity = false, includeNotes 
   return rows.join('');
 }
 
+/** Keep readable exports and always stay within the independent restore-file budget. */
+export function journalJson(data: Journal, includeActivity = false, includeNotes = false): string {
+  const snapshot = journalExport(data, includeActivity, includeNotes);
+  const pretty = JSON.stringify(snapshot, null, 2);
+  return new TextEncoder().encode(pretty).length <= JOURNAL_ARCHIVE_LIMIT_BYTES
+    ? pretty
+    : JSON.stringify(snapshot);
+}
+
 export async function readJournal(): Promise<Journal> {
   return journal(await get(JOURNAL_KEY));
 }
 export async function changeJournal(edit: (data: Journal) => Journal): Promise<void> {
   await update(JOURNAL_KEY, (raw) => {
     const next = edit(journal(raw));
-    if (new TextEncoder().encode(JSON.stringify(next)).length > 1024 * 1024)
+    if (new TextEncoder().encode(JSON.stringify(next)).length > JOURNAL_STORAGE_LIMIT_BYTES)
       throw new Error('Journal storage limit reached; export and delete old records.');
     return next;
   });
