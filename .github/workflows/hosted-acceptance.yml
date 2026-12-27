@@ -618,6 +618,39 @@ jobs:
           replacement_status=0
           E2_FIREFOX_RELEASE_REPORT="$evidence/package-replacement.json" \
             "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-package-replacement.py || replacement_status=$?
+          version_upgrade_status=0
+          E2_FIREFOX_VERSIONED_UPGRADE=1 E2_FIREFOX_RELEASE_REPORT="$evidence/package-version-upgrade.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-package-replacement.py || version_upgrade_status=$?
+          if (( version_upgrade_status == 0 )); then
+            prior_archive="$(sha256sum "$work/prior.zip" | cut -d ' ' -f 1)"
+            candidate_archive="$(sha256sum "$work/candidate.zip" | cut -d ' ' -f 1)"
+            jq -e --arg prior "$prior" --arg candidate "$candidate" \
+              --arg prior_archive "$prior_archive" --arg candidate_archive "$candidate_archive" \
+              --arg version "$E2_EXPECTED_FIREFOX_VERSION" \
+              --slurpfile old "$E2_PRIOR_FIREFOX_STAMP" --slurpfile new "$E2_CANDIDATE_FIREFOX_STAMP" \
+              '.status == "PASS" and .scope == "exact-firefox-zip-disposable-version-upgrade" and
+               .previous.sha == $prior and .previous.archiveSha256 == $prior_archive and
+               .previous.memberDigest == $old[0].digest and .previous.extensionVersion == $old[0].version and
+               .previous.members == ($old[0].files | length) and
+               .candidate.sha == $candidate and .candidate.archiveSha256 == $candidate_archive and
+               .candidate.memberDigest == $new[0].digest and .candidate.extensionVersion == $new[0].version and
+               .candidate.members == ($new[0].files | length) and
+               .predecessor.version == "0.9.99" and .predecessor.version != .candidate.extensionVersion and
+               .predecessor.onlyManifestVersionChanged == true and .predecessor.members == .previous.members and
+               (.predecessor.archiveSha256 | test("^[a-f0-9]{64}$")) and
+               (.predecessor.memberDigest | test("^[a-f0-9]{64}$")) and
+               .predecessor.archiveSha256 != .previous.archiveSha256 and
+               .predecessor.memberDigest != .previous.memberDigest and
+               .browserVersion == $version and .storeSigned == false and .syntheticLoopback == true and
+               .sameProfile == true and .sameFirefoxProcess == true and .sameExtensionOrigin == true and
+               .nativeVersionChanged == true and .runtimeVersionChanged == true and .nativeHostAllows == 2 and
+               .samePlayerDocument == true and .sameDurableOccurrence == true and .freshProgress == true and
+               .grantCountAfterReplacement == 2 and .incidentalGrantNeverTracked == true and
+               .incidentalGrantPreservedOnRevoke == true and .revocationStoppedCapture == true and
+               .incidentalPlaybackBeforeSeconds > 11.5 and .incidentalPlaybackAfterSeconds > 11.5 and
+               .playbackAfterRevokeSeconds > 11.5 and .feedFetches == 0 and .realProviderSends == 0 and
+               .jobs == 0 and .receipts == 0' "$evidence/package-version-upgrade.json" || version_upgrade_status=$?
+          fi
           interchange_status=0
           E2_FIREFOX_RELEASE_REPORT="$evidence/package-backup-interchange.json" \
             "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-backup-interchange.py || interchange_status=$?
@@ -653,8 +686,8 @@ jobs:
           E2_JOURNEY=saved-matches-cross-tab E2_RELEASE_SOURCE_SHA="$candidate" \
           E2_FIREFOX_RELEASE_ARCHIVE="$work/candidate.zip" E2_BUILD_STAMP="$E2_CANDIDATE_FIREFOX_STAMP" \
             "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py || matches_status=$?
-          if (( replacement_status || interchange_status || portable_status || legacy_status || date_status || blocklist_status || library_status || account_status || continue_status || stats_status || matches_status )); then
-            echo "Firefox package replacement exited $replacement_status; backup interchange exited $interchange_status; portable media exited $portable_status; legacy recovery exited $legacy_status; History civil date exited $date_status; cross-tab blocklist exited $blocklist_status; Library private edits exited $library_status; blocked History account recovery exited $account_status; Continue after upgrade exited $continue_status; Stats read-state exited $stats_status; saved matches review exited $matches_status." >&2
+          if (( replacement_status || version_upgrade_status || interchange_status || portable_status || legacy_status || date_status || blocklist_status || library_status || account_status || continue_status || stats_status || matches_status )); then
+            echo "Firefox package replacement exited $replacement_status; temporary version upgrade exited $version_upgrade_status; backup interchange exited $interchange_status; portable media exited $portable_status; legacy recovery exited $legacy_status; History civil date exited $date_status; cross-tab blocklist exited $blocklist_status; Library private edits exited $library_status; blocked History account recovery exited $account_status; Continue after upgrade exited $continue_status; Stats read-state exited $stats_status; saved matches review exited $matches_status." >&2
             exit 1
           fi
       - name: Consent, private isolation, PDF and History review on the exact Firefox ZIP

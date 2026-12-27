@@ -1,4 +1,5 @@
-"""Install two different attested Firefox ZIPs into one real disposable profile."""
+"""Exercise exact package replacement and a disposable native version transition."""
+import hashlib
 import json
 import os
 import shutil
@@ -9,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from urllib.parse import quote
+from zipfile import ZipFile, ZipInfo
 
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -18,10 +20,15 @@ from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.support.ui import WebDriverWait
 
 from firefox_bidi import MainRealm
-from firefox_package_proof import ADDON_ID, verify_archive, verify_served_package
+from firefox_package_proof import ADDON_ID, fingerprint, verify_archive, verify_served_package
 
 DRIVER = os.environ.get("GECKODRIVER") or shutil.which("geckodriver")
 PATTERN = "http://127.0.0.1/*"
+INCIDENTAL = "http://localhost/*"
+VERSIONED = os.environ.get("E2_FIREFOX_VERSIONED_UPGRADE") == "1"
+PREDECESSOR_VERSION = "0.9.99"
+# Beyond one 10-second content poll: a brief playback cannot certify no capture.
+NEGATIVE_PLAYBACK_SECONDS = 11.5
 TITLE = "Same profile replacement fixture"
 
 
@@ -35,6 +42,67 @@ def package(prefix):
 old, old_stamp, old_proof = package("E2_PRIOR_FIREFOX")
 new, new_stamp, new_proof = package("E2_CANDIDATE_FIREFOX")
 assert old_proof["sha"] != new_proof["sha"] and old_proof["memberDigest"] != new_proof["memberDigest"]
+
+
+def version_tuple(version):
+    pieces=version.split(".")
+    assert len(pieces)>=2 and all(p.isdecimal() for p in pieces), "Expected numeric release version"
+    return tuple(map(int,pieces))
+
+
+def fixture_predecessor(path):
+    # The reference ZIP stays immutable. Only the disposable fixture's version changes.
+    # It is neither a historical release nor an archive intended for end users.
+    assert version_tuple(PREDECESSOR_VERSION)<version_tuple(new_proof["extensionVersion"])
+    result=[]
+    with ZipFile(old) as source, ZipFile(path,"x") as fixture:
+        for member, expected in old_stamp["files"]:
+            original=source.read(member)
+            assert hashlib.sha256(original).hexdigest()==expected
+            if member=="manifest.json":
+                manifest=json.loads(original)
+                assert manifest["browser_specific_settings"]["gecko"]["id"]==ADDON_ID
+                manifest["version"]=PREDECESSOR_VERSION
+                payload=(json.dumps(manifest,separators=(",",":"))+"\n").encode()
+            else:
+                payload=original
+            digest=hashlib.sha256(payload).hexdigest()
+            assert (digest!=expected)==(member=="manifest.json")
+            result.append([member,digest])
+            fixture.writestr(ZipInfo(member,(1980,1,1,0,0,0)),payload)
+    assert len(result)==old_proof["members"]
+    with ZipFile(path) as fixture, ZipFile(old) as reference:
+        assert set(fixture.namelist())==set(reference.namelist())=={member for member,_ in result}
+        for member,digest in result:
+            assert hashlib.sha256(fixture.read(member)).hexdigest()==digest
+            if member!="manifest.json":
+                assert fixture.read(member)==reference.read(member)
+        synthetic_manifest=json.loads(fixture.read("manifest.json"))
+        original_manifest=json.loads(reference.read("manifest.json"))
+        assert synthetic_manifest.pop("version")==PREDECESSOR_VERSION
+        assert original_manifest.pop("version")==old_proof["extensionVersion"]
+        assert synthetic_manifest==original_manifest
+    with path.open("rb") as handle:
+        stamp={"version":PREDECESSOR_VERSION,"memberDigest":fingerprint(result),
+            "archiveSha256":hashlib.file_digest(handle,"sha256").hexdigest(),
+            "members":len(result),"onlyManifestVersionChanged":True}
+    return result,stamp
+
+
+def addon_state(driver):
+    driver.set_context("chrome")
+    try:
+        return driver.execute_async_script("""
+          const [id,done]=arguments;
+          const {AddonManager}=ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
+          AddonManager.getAddonByID(id).then(addon=>done(addon?{
+            id:addon.id,version:addon.version,temporary:addon.temporarilyInstalled,
+            active:addon.isActive,processId:Services.appinfo.processID,
+            profile:Services.dirsvc.get('ProfD',Ci.nsIFile).path
+          }:null),()=>done(null));
+        """,ADDON_ID)
+    finally:
+        driver.set_context("content")
 
 
 def new_view(driver, route):
@@ -65,8 +133,8 @@ def control(driver, label):
          if el.is_enabled() and el.is_displayed()), False))
 
 
-def native_allow(driver, origin):
-    control(driver, "Allow " + PATTERN).send_keys(Keys.ENTER)
+def native_allow(driver, origin, *, route="?grant=", host="127.0.0.1", label="Allow " + PATTERN):
+    control(driver,label).send_keys(Keys.ENTER)
     driver.set_context("chrome")
     try:
         wait = WebDriverWait(driver, 15)
@@ -76,11 +144,11 @@ def native_allow(driver, origin):
           const nodes=[...panel.children].filter(n=>n.getAttribute('popupid')===id&&!n.hidden);
           const entry=nodes[0];
           return Boolean(prompt?.browser===selected&&panel.state==='open'&&nodes.length===1&&
-            selected.currentURI.spec.startsWith(arguments[0]+'/options.html?grant=')&&
+            selected.currentURI.spec.startsWith(arguments[0]+'/options.html'+arguments[1])&&
             entry.getAttribute('name')==='OmniScrobbler'&&entry.getAttribute('icon')===arguments[0]+'/icon/32.png'&&
             entry.button?.label==='Allow'&&entry.secondaryButton?.label==='Deny'&&
-            entry.querySelector('#addon-webext-perm-list-required')?.textContent.includes('127.0.0.1'));
-        """, origin))
+            entry.querySelector('#addon-webext-perm-list-required')?.textContent.includes(arguments[2]));
+        """, origin,route,host))
         driver.find_element(By.CSS_SELECTOR,
             "#addon-webext-permissions-notification .popup-notification-primary-button").send_keys(Keys.SPACE)
         wait.until(lambda d: d.execute_script("return PopupNotifications.panel.state==='closed'"))
@@ -117,10 +185,13 @@ def read(pane):
 
 class Fixture(BaseHTTPRequestHandler):
     media: bytes
+    requests: list[str] = []
 
     def do_GET(self):
-        if self.path == "/play":
-            body = (f"""<!doctype html><title>{TITLE}</title>
+        self.requests.append(self.path)
+        if self.path in ("/play","/incidental"):
+            title=TITLE if self.path=="/play" else "Incidental host must not be tracked"
+            body = (f"""<!doctype html><title>{title}</title>
                 <video muted controls preload=auto width=480 height=270 src=/video.webm></video>
                 <button onclick="document.querySelector('video').play()">Start test video</button>
                 <script>window.originalDocument=crypto.randomUUID()</script>""").encode()
@@ -159,7 +230,8 @@ def run(root):
     for scheme in ("http", "ssl"):
         opts.set_preference("network.proxy." + scheme, "127.0.0.1")
         opts.set_preference("network.proxy." + scheme + "_port", 1)
-    opts.set_preference("network.proxy.no_proxies_on", "127.0.0.1")
+    opts.set_preference("network.proxy.no_proxies_on", "127.0.0.1,localhost" if VERSIONED else "127.0.0.1")
+    opts.set_preference("network.proxy.failover_direct", False)
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, webdriver.Firefox(
             options=opts,service=Service(executable_path=DRIVER,service_args=["--allow-system-access"])) as driver:
         thread = Thread(target=server.serve_forever,daemon=True)
@@ -168,16 +240,56 @@ def run(root):
             wait = WebDriverWait(driver, 18)
             assert Path(driver.capabilities["moz:profile"]).resolve() == profile
             browser = driver.capabilities["browserVersion"]
+            browser_pid=driver.capabilities.get("moz:processID")
             assert browser == os.environ["E2_EXPECTED_FIREFOX_VERSION"]
-            assert driver.install_addon(str(old),temporary=True) == ADDON_ID
-            _, origin = new_view(driver,"?grant=" + quote(PATTERN,safe="") + "#sites")
-            verify_served_package(driver,old_stamp["files"])
+            old_install=old
+            legacy_bytes=old_stamp["files"]
+            if VERSIONED:
+                old_install=root/"versioned-disposable-fixture.zip"
+                legacy_bytes, fixture_proof=fixture_predecessor(old_install)
+            assert driver.install_addon(str(old_install),temporary=True)==ADDON_ID
+            if VERSIONED:
+                old_state=addon_state(driver)
+                assert isinstance(browser_pid,int) and browser_pid>0
+                assert old_state=={"id":ADDON_ID,"version":PREDECESSOR_VERSION,"temporary":True,
+                    "active":True,"processId":browser_pid,"profile":str(profile)},old_state
+            _,origin=new_view(driver,"?grant="+quote(PATTERN,safe="")+"#sites")
+            verify_served_package(driver,legacy_bytes)
+            if VERSIONED:
+                assert driver.execute_script("return browser.runtime.getManifest().version")==PREDECESSOR_VERSION
             native_allow(driver,origin)
+            expected_grants=[PATTERN]
+            if VERSIONED:
+                new_view(driver,"#journal")
+                panel=wait.until(lambda d:d.find_element(By.XPATH,
+                    "//summary[starts-with(normalize-space(),'Podcasts, audiobook parts and articles')]"))
+                panel.send_keys(Keys.ENTER)
+                field=wait.until(lambda d:d.find_element(By.XPATH,
+                    "//label[starts-with(normalize-space(),'Podcast feed URL')]/input"))
+                field.send_keys(f"http://localhost:{server.server_port}/no-feed-request.xml")
+                native_allow(driver,origin,route="#journal",host="localhost",label="Allow feed host access")
+                wait.until(lambda d:"Podcast feed host access granted." in d.find_element(By.TAG_NAME,"body").text)
+                expected_grants=sorted([PATTERN,INCIDENTAL])
             new_view(driver,"#history")
             with_realm = MainRealm(driver,"/options.html#history")
             try:
                 assert wait.until(lambda _: read(with_realm)["intent"] == [PATTERN])
                 assert not read(with_realm)["events"]
+                if VERSIONED:
+                    assert read(with_realm)["grants"]==expected_grants
+                    assert read(with_realm)["scripts"]==[PATTERN]
+                    driver.switch_to.new_window("tab")
+                    incidental=driver.current_window_handle
+                    driver.get(f"http://localhost:{server.server_port}/incidental")
+                    incidental_document=wait.until(lambda d:d.execute_script("return window.originalDocument"))
+                    control(driver,"Start test video").send_keys(Keys.ENTER)
+                    before_incidental_downstream=wait.until(lambda d:d.execute_script(
+                        "const v=document.querySelector('video'); return v.readyState>=2 && "
+                        "!v.paused && v.currentTime > arguments[0] ? v.currentTime : 0",
+                        NEGATIVE_PLAYBACK_SECONDS))
+                    assert not read(with_realm)["events"] and not read(with_realm)["sessions"]
+                    assert not any("feed" in item for item in Fixture.requests)
+                    driver.execute_script("document.querySelector('video').pause()")
                 driver.switch_to.new_window("tab")
                 play = driver.current_window_handle
                 driver.get(f"http://127.0.0.1:{server.server_port}/play")
@@ -187,20 +299,44 @@ def run(root):
                 row = first["events"][0]
                 assert len(first["events"]) == 1 and row["startedOnly"] is True
                 assert row["state"]["rawTitle"] == TITLE and row["state"]["position"] < 10
-                assert first["intent"] == first["grants"] == first["scripts"] == [PATTERN]
+                assert first["intent"]==first["scripts"]==[PATTERN]
+                assert first["grants"]==expected_grants
             finally:
                 with_realm.close()
             assert driver.current_window_handle == play
-            assert driver.install_addon(str(new),temporary=True) == ADDON_ID
+            assert driver.install_addon(str(new),temporary=True)==ADDON_ID
+            if VERSIONED:
+                new_state=addon_state(driver)
+                assert driver.capabilities.get("moz:processID")==browser_pid
+                assert new_state=={**old_state,"version":new_proof["extensionVersion"]},new_state
+                assert version_tuple(new_state["version"])>version_tuple(old_state["version"])
             _, candidate_origin = new_view(driver,"#history")
             assert candidate_origin == origin
             verify_served_package(driver,new_stamp["files"])
+            if VERSIONED:
+                assert driver.execute_script("return browser.runtime.getManifest().version")==new_proof["extensionVersion"]
             wait.until(lambda d: TITLE in d.find_element(By.TAG_NAME,"body").text)
             candidate = MainRealm(driver,"/options.html#history")
             try:
                 assert wait.until(lambda _: read(candidate)["scripts"] == [PATTERN])
                 after = read(candidate)
-                assert after["events"] == first["events"] and after["intent"] == after["grants"] == [PATTERN]
+                assert after["events"]==first["events"] and after["intent"]==[PATTERN]
+                assert after["grants"]==expected_grants
+                if VERSIONED:
+                    driver.switch_to.window(incidental)
+                    assert driver.execute_script("return window.originalDocument")==incidental_document
+                    previous_position=driver.execute_script("return document.querySelector('video').currentTime")
+                    control(driver,"Start test video").send_keys(Keys.ENTER)
+                    after_incidental_downstream=wait.until(lambda d:d.execute_script(
+                        "const v=document.querySelector('video'); const elapsed=v.currentTime-arguments[0]; "
+                        "return v.readyState>=2 && !v.paused && elapsed>arguments[1] ? elapsed : 0",
+                        previous_position,NEGATIVE_PLAYBACK_SECONDS))
+                    unauthorized=read(candidate)
+                    assert unauthorized["events"]==first["events"]
+                    assert unauthorized["intent"]==unauthorized["scripts"]==[PATTERN]
+                    assert all(str(v.get("url","")).startswith("http://127.0.0.1:")
+                        for v in unauthorized["sessions"])
+                    driver.execute_script("document.querySelector('video').pause()")
                 driver.switch_to.window(play)
                 assert driver.execute_script("return window.originalDocument") == marker
                 # A real same-document player pause/resume is a data-plane heartbeat, not a reload.
@@ -217,17 +353,21 @@ def run(root):
 
                 def revoked(_driver):
                     current = read(candidate)
-                    return (not any(current[key] for key in ("grants","scripts","intent","recovery","sessions"))
-                            and current)
+                    expected_left=[INCIDENTAL] if VERSIONED else []
+                    return (current["grants"]==expected_left and
+                        not any(current[key] for key in ("scripts","intent","recovery","sessions")) and current)
 
                 stopped = wait.until(revoked)
                 assert [v["id"] for v in stopped["events"]] == [row["id"]]
                 driver.switch_to.window(play)
                 position = driver.execute_script("return document.querySelector('video').currentTime")
                 driver.execute_script("dispatchEvent(new Event('scroll'))")
-                wait.until(lambda d: d.execute_script(
-                    "return document.querySelector('video').currentTime") > position + 0.8)
-                time.sleep(0.4)
+                revoked_playback=wait.until(lambda d:d.execute_script(
+                    "const elapsed=document.querySelector('video').currentTime-arguments[0]; "
+                    "return elapsed>arguments[1] ? elapsed : 0",
+                    position,NEGATIVE_PLAYBACK_SECONDS if VERSIONED else 0.8))
+                if not VERSIONED:
+                    time.sleep(0.4)
                 assert read(candidate) == stopped, "Revoked site still changed the real ledger"
                 assert driver.execute_script("return window.originalDocument") == marker
                 assert verify_archive(old,old_stamp,old_proof["sha"]) == old_proof
@@ -237,6 +377,17 @@ def run(root):
                          "samePlayerDocument":True,"sameDurableOccurrence":True,"freshProgress":True,
                          "grantCountAfterReplacement":len(latest["grants"]),"revocationStoppedCapture":True,
                          "jobs":latest["jobs"],"receipts":latest["receipts"],"storeSigned":False}
+                if VERSIONED:
+                    receipt.update({"scope":"exact-firefox-zip-disposable-version-upgrade",
+                        "predecessor":fixture_proof,"nativeVersionChanged":True,
+                        "runtimeVersionChanged":True,"sameFirefoxProcess":True,"nativeHostAllows":2,
+                        "incidentalGrantNeverTracked":True,"incidentalGrantPreservedOnRevoke":True,
+                        "incidentalPlaybackBeforeSeconds":before_incidental_downstream,
+                        "incidentalPlaybackAfterSeconds":after_incidental_downstream,
+                        "playbackAfterRevokeSeconds":revoked_playback,
+                        "syntheticLoopback":True,"feedFetches":0,"realProviderSends":0})
+                    assert not any("feed" in item for item in Fixture.requests)
+                    assert hashlib.sha256(old_install.read_bytes()).hexdigest()==fixture_proof["archiveSha256"]
                 if report:=os.environ.get("E2_FIREFOX_RELEASE_REPORT"):
                     with Path(report).open("x") as handle:
                         json.dump(receipt,handle,indent=2)

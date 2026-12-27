@@ -69,7 +69,7 @@ matching payload does not make an interrupted run green. Any new commit needs it
 | Native media observation file import | PASS A: generated Linux MPRIS and Windows GSMTC observation import/dedup | Current local exact Firefox ZIP: synthetic mixed-source JSONL, invalid/duplicate checks, cross-tab Clear/import review and no delivery | Actual Firefox native recorder capture and macOS live player session NOT RUN |
 | Configured provider validation, send, denial, retry, cancellation and reconciliation | PASS A for disconnected/local validation; PASS C for loopback transport scenarios, not production network writes | PASS C: loopback transport; exact native Firefox ZIP covers Webhook form data consent, synthetic loopback tests, revocation, and disconnect; A: selected local recovery/review | Live credentials, OAuth and provider send/receipt matrix NOT RUN |
 | Encrypted history sync and privacy boundaries | PASS A: UI checks; PASS C: isolated fixture transport | PASS C: fixture round-trip; see the exact installed native data/host consent and revocation receipt in Firefox UI | Live cloud sync and external authority NOT RUN |
-| Browser restart, worker termination, upgrade and interrupted restore | PASS C for scripted reload/restart scenarios; independent exact ZIP same-version Linux developer reload required; store version-to-version upgrade NOT RUN | PASS A installed restore interruption and PASS F exact ZIP/native event-page restart; PASS G exact-ZIP browser process-loss recovery for a manual History entry; PASS local 162.0.2 prior-to-new exact package replacement proving the existing permitted player advances the same occurrence and stops after revoke | Signed store upgrade, a prior semver update and signed Windows replacement NOT RUN |
+| Browser restart, worker termination, upgrade and interrupted restore | PASS C for scripted reload/restart scenarios; independent exact ZIP same-version Linux developer reload required; store version-to-version upgrade NOT RUN | PASS A installed restore interruption and PASS F exact ZIP/native event-page restart; PASS G exact-ZIP browser process-loss recovery for a manual History entry; PASS local 162.0.2 prior-to-new exact package replacement proving the existing permitted player advances the same occurrence and stops after revoke; separate synthetic version upgrade tests that an unrelated feed-only grant does not become capture consent. | Actual prior signed release, signed store auto-update, and signed Windows replacement NOT RUN |
 | Visual acceptance | FAIL A: 14 of 34 same-run base comparisons exceed unchanged budget; reviewed individually, no blanket override | PASS A installed axe/reflow cases; matched whole-screen Firefox baseline NOT RUN | Visual review does not turn the comparator green |
 | Store packaging and application review | PASS local deterministic Chromium ZIP and SBOM | PASS local deterministic Firefox ZIP, AMO source rebuild and SBOM | Store-signed installation, review and publication NOT RUN |
 
@@ -102,6 +102,19 @@ already-open player unobserved. Update recovery reconciles explicit site scopes 
 only unchanged, available, authorized top frames. It retains the same document and occurrence
 through fresh progress, and revoke still stops tracking without deleting prior History. Tests
 use a loopback synthetic player; they prove neither a signed store install nor a version bump.
+The separate version-transition lane derives an explicitly synthetic 0.9.99 Firefox ZIP
+by changing only the version in a byte-verified prior package manifest. It then installs
+the unmodified candidate in the same live Firefox process and checks the version in the
+native Add-on Manager and the extension runtime. The exact tracking grant and History
+occurrence survive the update. A second browser grant from the Journal feed permission
+prompt is never promoted to tracking intent or a content registration; both old and new
+packages play that untracked local fixture for longer than a full capture poll. Revoking
+the explicit tracking grant stops capture without dropping the independent feed permission.
+The receipt binds both exact builds, the synthetic predecessor and both native consent
+prompts; no RSS request or delivery occurred. Firefox
+[temporary installs differ from signed distribution](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/),
+so this is not an AMO version-to-version or store auto-update certificate.
+
 If the stock Firefox fixture cannot record its first local watch, it keeps the result failed
 and emits only exact-package identity, fixture media/grant booleans, and bounded browser-native
 heartbeat/startup/witness counts, script error categories and locations, and whether Gecko can
