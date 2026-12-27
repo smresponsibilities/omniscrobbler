@@ -3,7 +3,12 @@ import { onMount } from 'svelte';
 import ListenBrainzDelivery from './ListenBrainzDelivery.svelte';
 import LastfmDelivery from './LastfmDelivery.svelte';
 import { get, update, onLocalChange } from '../../core/storage';
-import { listObservedListens, clearObservedListens, MUSIC_KEY } from '../../core/music-capture';
+import {
+  listObservedListens,
+  clearObservedListens,
+  MUSIC_KEY,
+  ObservedMusicReviewChangedError,
+} from '../../core/music-capture';
 import { enableSites } from '../../core/site-toggle';
 import type { ObservedListen } from '../../core/music-observation';
 let enabled = $state(false);
@@ -70,19 +75,29 @@ function download() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 async function clear() {
+  if (busy || !rows.length) return;
+  // Copy before opening the dialog; other contexts or capture may add data while it is open.
+  const reviewed = $state.snapshot(rows);
   if (
     !window.confirm(
-      'Clear locally observed music listens? Imported music history remains unchanged.',
+      'Clear ' +
+        reviewed.length +
+        ' locally observed music ' +
+        (reviewed.length === 1 ? 'listen?' : 'listens?') +
+        ' Imported music history remains unchanged.',
     )
   )
     return;
   busy = true;
+  error = '';
+  notice = '';
   try {
-    await clearObservedListens();
+    await clearObservedListens(reviewed);
     await refresh();
     notice = 'Local observed music cleared.';
-  } catch {
-    error = 'Unable to clear local music.';
+  } catch (cause) {
+    if (cause instanceof ObservedMusicReviewChangedError) await refresh();
+    error = cause instanceof Error ? cause.message : 'Unable to clear local music.';
   } finally {
     busy = false;
   }

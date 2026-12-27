@@ -35,7 +35,8 @@ article_attention = os.environ.get("E2_JOURNEY") == "article-attention"
 blocklist_pending = os.environ.get("E2_JOURNEY") == "blocklist-pending"
 private_capture = os.environ.get("E2_JOURNEY") == "private-capture"
 pdf_visibility = os.environ.get("E2_JOURNEY") == "pdf-visibility"
-if pdf_visibility:
+music_clear_review = os.environ.get("E2_JOURNEY") == "music-clear-review"
+if pdf_visibility or music_clear_review:
     options.set_capability("unhandledPromptBehavior", "ignore")
 if export_heartbeat or article_attention or blocklist_pending or private_capture or pdf_visibility:
     options.set_capability("webSocketUrl", True)
@@ -62,7 +63,7 @@ package_proof = None
 if archive:
     assert (playback_journey or manual_history_journey or history_clear_journey or single_history_delete or alternate_resume_journey or site_scope_journey
             or history_civil_date_journey or blocklist_cross_tab or thresholds_cross_tab or site_policy_cross_tab or library_private_edit or library_history_retire
-            or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility)
+            or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility or music_clear_review)
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE")
                 or os.environ.get("EXPECT_OLD_UNFENCED_CLEAR"))
@@ -2742,6 +2743,28 @@ with webdriver.Firefox(
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} library-private-edit: "
               "stale Save did not resurrect a native deletion; stale Undo kept the latest note; "
               "valid Undo after Save, Delete and Clear restored it")
+        raise SystemExit(0)
+
+    if music_clear_review:
+        from firefox_music_clear_review import run
+        result = run(driver, wait, navigate)
+        if result is not None:
+            assert driver.execute_async_script("""
+              const done=arguments[arguments.length-1], open=indexedDB.open('omniscrobbler-ledger');
+              open.onerror=()=>done(false);
+              open.onsuccess=()=>{
+                const db=open.result, names=['events','sessions','queue','receipts'];
+                const tx=db.transaction(names), rows=names.map(name=>tx.objectStore(name).count());
+                tx.oncomplete=()=>{db.close();done(rows.every(row=>row.result===0));};
+                tx.onabort=()=>{db.close();done(false);};
+              };
+            """) is True
+            write_installed_policy_receipt("exact-firefox-zip-synthetic-music-clear-review", **result)
+            print(f"PASS installed Firefox {driver.capabilities['browserVersion']} music-clear-review: "
+                  "late and existing synthetic observations survived stale confirmation and cancel; "
+                  "fresh counted deletion persisted while imported history and capture opt-out stayed intact")
+        elif not archive:
+            raise AssertionError("The old behavior must be measured with a verified installed ZIP")
         raise SystemExit(0)
 
     if site_policy_cross_tab:

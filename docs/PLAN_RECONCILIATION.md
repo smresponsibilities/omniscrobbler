@@ -455,6 +455,14 @@ until revised or the user explicitly reloads the saved form. The exact Firefox Z
 uses keyboard actions across two Preferences tabs to verify the persisted policy and
 its recovery. It grants no host permissions, captures no media, and queues no deliveries.
 
+Local music cleanup in Journal confirms the displayed listen count and rechecks that
+exact list under the existing capture storage lock. A new or changed observation before
+commit invalidates confirmation; review the newer list before deleting. The installed
+Firefox ZIP fixture uses a native confirmation and a competing test-tab write under the
+real lock. It preserves both observed rows on conflict or cancel, then clears the
+freshly reviewed rows without touching imported history or turning capture on. This is
+synthetic local storage evidence, not actual music playback or provider delivery.
+
 ### Local History storage and retention
 
 Preferences → **Local History storage and cleanup** shows the full ledger row count and

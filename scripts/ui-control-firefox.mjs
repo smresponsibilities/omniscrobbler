@@ -30,6 +30,7 @@ export const firefoxControlJourneys = [
   installed('library-private-edit', [option('Library')]),
   installed('manga-release-review', [confirmation], 'release review:'),
   installed('manual-history', [option('ManualHistoryForm'), option('History')]),
+  installed('music-clear-review', [option('MusicCapture')]),
   {
     name: 'multipart-backup-download',
     components: [option('Backup')],

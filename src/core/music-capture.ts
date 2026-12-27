@@ -40,8 +40,23 @@ export async function requireObservedListen(expected: ObservedListen): Promise<v
   )
     throw new Error('Observed listen was removed or changed. Review the history again.');
 }
-export async function clearObservedListens(): Promise<void> {
-  await update(MUSIC_KEY, () => null);
+export class ObservedMusicReviewChangedError extends Error {
+  constructor() {
+    super('Observed music changed. Review the latest listens before clearing.');
+    this.name = 'ObservedMusicReviewChangedError';
+  }
+}
+
+/** The browser prompt reviews a fixed list, not whichever records exist when the lock opens. */
+export async function clearObservedListens(reviewed: readonly ObservedListen[]): Promise<void> {
+  if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
+    throw new Error('Cross-tab locking is unavailable. No local music was cleared.');
+  const snapshot = JSON.stringify(reviewed);
+  await update(MUSIC_KEY, (raw) => {
+    if (!reviewed.length || JSON.stringify(read(raw).listens) !== snapshot)
+      throw new ObservedMusicReviewChangedError();
+    return null;
+  });
 }
 
 /** Always consume this exact music origin instead of falling back to ordinary video delivery. */

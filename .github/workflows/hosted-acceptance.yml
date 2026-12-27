@@ -713,7 +713,7 @@ jobs:
           zip_sha="$(sha256sum "$work/candidate.zip" | cut -d ' ' -f 1)"
           mkdir -p "$evidence"
           failed=0
-          for journey in pdf-visibility private-capture video-bfcache history-clear-confirmation history-delete-claim thresholds-cross-tab site-policy-cross-tab alternate-resume-cross-tab library-history-retire; do
+          for journey in pdf-visibility private-capture video-bfcache history-clear-confirmation history-delete-claim thresholds-cross-tab site-policy-cross-tab music-clear-review alternate-resume-cross-tab library-history-retire; do
             # Fresh native browser and complete served inventory per journey.
             # No pregrants and no real provider destinations.
             mkdir -p "$work/$journey/home" "$work/$journey/tmp"
@@ -768,6 +768,12 @@ jobs:
                     .existingOriginSurvivedDuplicateCreate == true and .staleDraftPreserved == true and
                     .freshReviewPersisted == true and .freshExplicitRemovalPersisted == true and
                     .otherPortPreserved == true and .noHistoryJobsReceiptsOrGrants == true
+                  elif $journey == "music-clear-review" then
+                    .scope == "exact-firefox-zip-synthetic-music-clear-review" and
+                    .lateObservationRetained == true and .originalObservationRetained == true and
+                    .cancelPreservedBoth == true and .freshCountedClearPersisted == true and
+                    .importedDataPreserved == true and .captureStayedDisabled == true and
+                    .noHostGrantsOrScripts == true
                   elif $journey == "alternate-resume-cross-tab" then
                     .scope == "exact-firefox-zip-synthetic-alternate-resume" and
                     .matchingKindTimestamp == true and .crossTabDeletionInvalidatedSources == true and

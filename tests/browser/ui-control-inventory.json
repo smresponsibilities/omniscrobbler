@@ -187,8 +187,8 @@
       "status": "partial"
     },
     "src/entrypoints/options/MusicCapture.svelte": {
-      "source": "42e5c9170d95ae8a98598451240ddd9db0902fb2",
-      "journeys": ["observation-empty-keyboard"],
+      "source": "3f8e12958cbcee4353ab2c6cc7821a34e4301204",
+      "journeys": ["observation-empty-keyboard", "firefox:music-clear-review"],
       "status": "partial"
     },
     "src/entrypoints/options/MusicImport.svelte": {
