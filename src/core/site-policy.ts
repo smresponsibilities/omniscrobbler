@@ -63,18 +63,48 @@ export function sitePolicies(raw: unknown): SitePolicy[] {
 export async function loadSitePolicies(): Promise<SitePolicy[]> {
   return sitePolicies(await get(SITE_POLICY_KEY));
 }
-export async function saveSitePolicy(rule: SitePolicy): Promise<void> {
-  if (!validSitePolicy(rule)) throw new Error('Invalid site policy.');
+export class SitePolicyConflictError extends Error {
+  constructor() {
+    super('Site policy changed in another tab. Nothing was changed.');
+    this.name = 'SitePolicyConflictError';
+  }
+}
+
+function requirePolicyLock(): void {
+  if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
+    throw new Error('Cross-tab locking is unavailable. The site policy was not changed.');
+}
+
+/** Undefined review means create-only. An existing record must be reviewed before replacement. */
+export async function saveSitePolicy(rule: SitePolicy, reviewed?: SitePolicy): Promise<void> {
+  if (
+    !validSitePolicy(rule) ||
+    (reviewed && (!validSitePolicy(reviewed) || reviewed.origin !== rule.origin))
+  )
+    throw new Error('Invalid site policy.');
+  requirePolicyLock();
+  const snapshot = JSON.stringify(reviewed);
   await update(SITE_POLICY_KEY, (raw) => {
-    const rows = sitePolicies(raw).filter((item) => item.origin !== rule.origin);
+    const rows = sitePolicies(raw);
+    const existing = rows.find((item) => item.origin === rule.origin);
+    if (JSON.stringify(existing) !== snapshot) throw new SitePolicyConflictError();
+    if (existing) return rows.map((item) => (item.origin === rule.origin ? rule : item));
     if (rows.length >= 100) throw new Error('At most 100 site policies.');
     return [...rows, rule];
   });
 }
-export async function removeSitePolicy(origin: string): Promise<void> {
-  await update(SITE_POLICY_KEY, (raw) =>
-    sitePolicies(raw).filter((rule) => rule.origin !== origin),
-  );
+
+/** Removal can broaden future routing. It must name the exact reviewed rule, not only its origin. */
+export async function removeSitePolicy(reviewed: SitePolicy): Promise<void> {
+  if (!validSitePolicy(reviewed)) throw new Error('Invalid site policy.');
+  requirePolicyLock();
+  const snapshot = JSON.stringify(reviewed);
+  await update(SITE_POLICY_KEY, (raw) => {
+    const rows = sitePolicies(raw);
+    const existing = rows.find((rule) => rule.origin === reviewed.origin);
+    if (JSON.stringify(existing) !== snapshot) throw new SitePolicyConflictError();
+    return rows.filter((rule) => rule.origin !== reviewed.origin);
+  });
 }
 export function policyFor(url: string, rules: readonly SitePolicy[]): SitePolicy | undefined {
   return rules.find((rule) => rule.origin === siteOrigin(url));

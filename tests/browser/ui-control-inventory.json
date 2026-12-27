@@ -274,8 +274,8 @@
       "status": "partial"
     },
     "src/entrypoints/options/SitePolicies.svelte": {
-      "source": "307d9a476ce749196dddcf6a6325d1dcb3e83ed7",
-      "journeys": ["site-policy-lifecycle"],
+      "source": "63a86ad4cf3d72b3c971ed723ec0270455933760",
+      "journeys": ["site-policy-lifecycle", "firefox:site-policy-cross-tab"],
       "status": "partial"
     },
     "src/entrypoints/options/Sites.svelte": {

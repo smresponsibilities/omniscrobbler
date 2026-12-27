@@ -46,6 +46,7 @@ export const firefoxControlJourneys = [
   },
   installed('custom-site-scope', [option('Sites')]),
   installed('saved-matches-cross-tab', [option('SavedMatches')]),
+  installed('site-policy-cross-tab', [option('SitePolicies')]),
   installed('site-recovery-forget', [option('Sites')]),
   installed('stats-read-state', [option('Stats')]),
   installed('thresholds-cross-tab', [option('Rules')]),

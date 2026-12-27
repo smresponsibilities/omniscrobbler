@@ -439,6 +439,14 @@ a locally saved or review-required item has no sending controls. Firefox's
 `E2_JOURNEY=video-local-completion` checks this with browser-native consent, generated video and
 real History in a disposable profile; it does not connect or write to a provider.
 
+Sites treats changing existing automatic routing as a reviewed action. A new policy
+cannot replace an existing exact origin. Editing or removing an existing policy checks
+the shown rule inside the same storage lock as the write. A stale dwell edit or stale
+Remove button can no longer replace a newer Local only choice with inherited delivery.
+The installed exact Firefox ZIP checks both races, create-only behavior, draft retention,
+intentional changes after fresh review, and isolation of another port. No site is visited,
+no permission granted, and no provider connected or contacted.
+
 In Preferences, saving completion thresholds compares only fields the user edited with
 the saved values, under the shared [Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API).
 A video edit no longer shortens a reading dwell saved in a different tab or rounds an
