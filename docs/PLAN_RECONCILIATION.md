@@ -27,12 +27,13 @@ certify its successor.
 on `59ab530` passed the rendered web-PDF fixture on Firefox 161.0. The following private-window
 and Firefox 140 steps stopped at source verification, before browser launch: the previous
 test had written Python bytecode into the checkout. The verifier still rejects untracked files.
-The current Firefox job prevents those writes and independently checks four fresh installed
+The current Firefox job prevents those writes and independently checks five fresh installed
 journeys on the same exact, stamped ZIP: synthetic PDF visibility and deletion; regular playback
 versus actual private-window playback; native Allow → capture → History/Back/Forward →
-Revoke with no post-revocation capture; and cross-tab History clearing with synthetic delivery
-claims. Back/Forward uses the modern browser's native document identity and does not certify
-the separate stock Firefox 140 compatibility gate.
+Revoke with no post-revocation capture; cross-tab History clearing with synthetic delivery
+claims; and alternate resume after another tab deletes a History source. Back/Forward
+uses the modern browser's native document identity and does not certify the separate stock
+Firefox 140 compatibility gate.
 
 ### Installed flow matrix
 
@@ -697,7 +698,15 @@ Local branch `freebuff/3a2891db6aaaafecbb9ff093` now has reversible local action
 
 `bebfd16` tidies the Library and WorkResume undo UI. Each page keeps one undo row per action, clears stale undo rows on open, save, clear or a new mutating action, removes duplicate notices, and stacks the undo row at narrow widths. The browser check used injected mock `chrome.storage` data on the options page at 1024 px and 360 px, not a loaded extension. At `bebfd16`, lint, type check, both builds and the full suite (177 files, 2,675 tests) passed. This is local evidence only; exact-head CI has not yet run for these commits.
 
-The five remaining R1 gaps now have local slices: explicit alternate-source resume mappings with safe URL validation and optional seconds equivalence (R1-C); explicit Trakt rating and favourite inspection and mutation with durable uncertain-outcome receipts (R1-D/J); selective guarded journal CSV export alongside existing history CSV/NDJSON and journal JSONL (R1-H); English and Spanish navigation locale support with document language and direction (R1-I); and canonical Library work identity across added or removed provider IDs for work resume (R1-E). These are local tests and mock-transport evidence only. Live provider account writes, browser acceptance for the new WorkResume form, fuller translation coverage, and automatic canonical provider resolution remain separate verification gates.
+The five remaining R1 gaps now have local slices: explicit alternate-source resume mappings with safe URL validation and optional seconds equivalence (R1-C); explicit Trakt rating and favourite inspection and mutation with durable uncertain-outcome receipts (R1-D/J); selective guarded journal CSV export alongside existing history CSV/NDJSON and journal JSONL (R1-H); English and Spanish navigation locale support with document language and direction (R1-I); and canonical Library work identity across added or removed provider IDs for work resume (R1-E). Live provider account writes, fuller translation coverage, and automatic canonical provider resolution remain separate verification gates.
+
+The exact installed Firefox WorkResume case creates a Journal series, links synthetic show and
+anime History through Library, and saves an explicit alternate URL without opening it. Only the
+latest linked checkpoint of the matching kind can supply seconds. Deleting that occurrence in
+another History tab invalidates the already-open Journal view, including the generated timestamp,
+without removing the saved alternate mapping. Session-only checkpoints do not invalidate the
+History projection. The test does not visit media hosts or grant access, create jobs, or send to
+providers.
 
 ## DEV-02 local checkpoint (2026-12-25)
 

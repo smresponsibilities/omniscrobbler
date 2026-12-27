@@ -307,8 +307,12 @@
       "status": "partial"
     },
     "src/entrypoints/options/WorkResume.svelte": {
-      "source": "8b291a02447c80090112d5d0866a33fc8bb2eb30",
-      "journeys": ["work-resume-bookmark-lifecycle", "audiobook-chapter-progress"],
+      "source": "c423dd4bec1c8e36ee8aa7ae9791843828fa1e83",
+      "journeys": [
+        "work-resume-bookmark-lifecycle",
+        "audiobook-chapter-progress",
+        "firefox:alternate-resume-cross-tab"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/YouTubeImport.svelte": {

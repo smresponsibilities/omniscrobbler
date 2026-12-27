@@ -81,6 +81,8 @@ let alternateUnit = $state<AlternateUnit>('none');
 let alternateNote = $state('');
 let disposed = false;
 let version = 0;
+let historyNotice = 0;
+let sourcesRevision: number | undefined;
 const editions = $derived((data.editions ?? []).filter((row) => row.workId === workId));
 const audioEditions = $derived(editions.filter((row) => row.format === 'audiobook'));
 const bookmarks = $derived((data.readingBookmarks ?? []).filter((row) => row.workId === workId));
@@ -123,15 +125,38 @@ async function loadAlternates() {
   }
 }
 
+function invalidateSources(message = '') {
+  version++;
+  sources = [];
+  sourcesRevision = undefined;
+  loading = false;
+  sourceNote = message;
+}
+
+async function recheckSources() {
+  const expected = sourcesRevision;
+  if (expected === undefined) return;
+  const generation = version;
+  let current: number | undefined;
+  try {
+    current = await (await applicationLedger()).historyProjectionRevision();
+  } catch {
+    // An unavailable ledger cannot attest that a displayed source still exists.
+  }
+  if (!disposed && version === generation && current !== expected)
+    invalidateSources('History changed or is unavailable. Find linked sources again.');
+}
+
+function checkVisibleSources() {
+  if (document.visibilityState === 'visible') void recheckSources();
+}
+
 onMount(() => {
   void refresh();
   void loadAlternates();
   const off = onLocalChange(
     () => {
-      version++;
-      sources = [];
-      loading = false;
-      sourceNote = '';
+      invalidateSources();
       void refresh();
     },
     (key) => key === JOURNAL_KEY,
@@ -140,11 +165,23 @@ onMount(() => {
     () => void loadAlternates(),
     (key) => key === ALTERNATE_RESUME_KEY,
   );
+  const offHistory = onLocalChange(
+    () => {
+      historyNotice++;
+      void recheckSources();
+    },
+    (key) => key === 'history',
+  );
+  window.addEventListener('focus', checkVisibleSources);
+  document.addEventListener('visibilitychange', checkVisibleSources);
   return () => {
     disposed = true;
     version++;
     off();
     offAlternates();
+    offHistory();
+    window.removeEventListener('focus', checkVisibleSources);
+    document.removeEventListener('visibilitychange', checkVisibleSources);
   };
 });
 
@@ -188,7 +225,7 @@ async function removeAlternate(id: string) {
 }
 
 function alternateHref(row: AlternateResumeMap): string {
-  const latest = sources[0]?.event;
+  const latest = sources.find(({ event }) => event.state.kind === row.kind)?.event;
   return (latest ? alternateResumeUrl(row, latest) : undefined) ?? row.url;
 }
 
@@ -197,6 +234,7 @@ async function loadSources() {
   loading = true;
   sourceNote = '';
   sources = [];
+  sourcesRevision = undefined;
   try {
     const journal = await readJournal();
     const links = new Map(
@@ -205,6 +243,7 @@ async function loadSources() {
         .map((row) => [row.key, row]),
     );
     const ledger = await applicationLedger();
+    const revision = await ledger.historyProjectionRevision();
     const found = new Map<string, WorkResumeSource>();
     let cursor: [number, string] | undefined;
     let count = 0;
@@ -217,7 +256,14 @@ async function loadSources() {
       const tail = batch.at(-1)!;
       cursor = [tail.createdAt, tail.id];
     }
+    const noticed = historyNotice;
+    const finalRevision = await ledger.historyProjectionRevision();
     if (disposed || current !== version) return;
+    if (revision !== finalRevision || noticed !== historyNotice) {
+      invalidateSources('History changed. Find linked sources again.');
+      return;
+    }
+    sourcesRevision = revision;
     sources = [...found.values()].sort((a, b) => b.event.createdAt - a.event.createdAt);
     sourceNote =
       sources.length +

@@ -570,7 +570,7 @@ jobs:
             echo "Firefox package replacement exited $replacement_status; backup interchange exited $interchange_status; portable media exited $portable_status; legacy recovery exited $legacy_status; History civil date exited $date_status; cross-tab blocklist exited $blocklist_status; Library private edits exited $library_status; blocked History account recovery exited $account_status; Continue after upgrade exited $continue_status; Stats read-state exited $stats_status; saved matches review exited $matches_status." >&2
             exit 1
           fi
-      - name: Consent, private isolation, PDF and History clearing on the exact Firefox ZIP
+      - name: Consent, private isolation, PDF and History review on the exact Firefox ZIP
         if: ${{ !cancelled() }}
         timeout-minutes: 5
         run: |
@@ -593,7 +593,7 @@ jobs:
           zip_sha="$(sha256sum "$work/candidate.zip" | cut -d ' ' -f 1)"
           mkdir -p "$evidence"
           failed=0
-          for journey in pdf-visibility private-capture video-bfcache history-clear-confirmation; do
+          for journey in pdf-visibility private-capture video-bfcache history-clear-confirmation alternate-resume-cross-tab; do
             # Fresh native browser and complete served inventory per journey.
             # No pregrants and no real provider destinations.
             mkdir -p "$work/$journey/home" "$work/$journey/tmp"
@@ -631,6 +631,11 @@ jobs:
                     .activeClaimDisabledClear == true and .reviewedEntireFilteredLedger == true and
                     .deletedHistoryRows == 3 and .closedLinkedCheckpoint == true and
                     .unrelatedStatePreserved == true
+                  elif $journey == "alternate-resume-cross-tab" then
+                    .scope == "exact-firefox-zip-synthetic-alternate-resume" and
+                    .matchingKindTimestamp == true and .crossTabDeletionInvalidatedSources == true and
+                    .incompatibleTimestampRejected == true and .savedAlternateKept == true and
+                    .noHostGrants == true and .remainingHistoryRows == 2
                   else
                     .scope == "exact-firefox-zip-synthetic-web-pdf" and
                     .hiddenAndClippedPagesExcluded == true and .equalSpreadHeld == true and

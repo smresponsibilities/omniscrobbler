@@ -1281,6 +1281,11 @@ export class Ledger {
     );
   }
 
+  /** Revision of persisted History/delivery projections, excluding session-only checkpoints. */
+  historyProjectionRevision(): Promise<number> {
+    return this.db.transact(['meta'], 'readonly', readProjectionRevision);
+  }
+
   /** User-confirmed action: never clear unseen changes or erase an in-progress delivery claim. */
   clearReviewedHistory(review: HistoryClearReview): Promise<boolean> {
     if (!review || review.eventCount < 1 || review.inFlight !== 0) return Promise.resolve(false);

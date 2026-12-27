@@ -831,6 +831,7 @@ describe('reviewed all-History deletion', () => {
   it('allows session-only changes and closes only the matching playback checkpoint', async () => {
     await withDelivery();
     const review = await ledger.previewHistoryClear();
+    expect(await ledger.historyProjectionRevision()).toBe(review.revision);
     const checkpoint = {
       ...row('local').state,
       bestProgress: 0.5,
@@ -845,9 +846,11 @@ describe('reviewed all-History deletion', () => {
       })),
     ).toBe(true);
     expect(await ledger.previewHistoryClear()).toEqual(review);
+    expect(await ledger.historyProjectionRevision()).toBe(review.revision);
     expect(
       await Promise.all([ledger.clearReviewedHistory(review), ledger.clearReviewedHistory(review)]),
     ).toEqual([true, false]);
+    expect(await ledger.historyProjectionRevision()).toBeGreaterThan(review.revision);
     expect(await ledger.historyCount()).toBe(0);
     expect(await ledger.dueJobs(100)).toEqual([]);
     expect(await ledger.sessionSnapshot()).toMatchObject({

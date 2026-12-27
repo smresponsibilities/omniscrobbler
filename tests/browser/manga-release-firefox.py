@@ -46,6 +46,7 @@ playback_journey = toast_gestures or os.environ.get("E2_JOURNEY") in ("video-bfc
 background_restart = os.environ.get("E2_JOURNEY") == "video-background-restart"
 manual_history_journey = os.environ.get("E2_JOURNEY") == "manual-history"
 history_clear_journey = os.environ.get("E2_JOURNEY") == "history-clear-confirmation"
+alternate_resume_journey = os.environ.get("E2_JOURNEY") == "alternate-resume-cross-tab"
 history_civil_date_journey = os.environ.get("E2_JOURNEY") == "history-civil-date"
 saved_matches_cross_tab = os.environ.get("E2_JOURNEY") == "saved-matches-cross-tab"
 stats_read_journey = os.environ.get("E2_JOURNEY") == "stats-read-state"
@@ -55,7 +56,7 @@ site_scope_journey = os.environ.get("E2_JOURNEY") in ("custom-site-scope", "site
 archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
 if archive:
-    assert (playback_journey or manual_history_journey or history_clear_journey or site_scope_journey
+    assert (playback_journey or manual_history_journey or history_clear_journey or alternate_resume_journey or site_scope_journey
             or history_civil_date_journey or blocklist_cross_tab or library_private_edit
             or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility)
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
@@ -210,6 +211,15 @@ with webdriver.Firefox(
                     **assertions, "queueRows": 0, "deliveryReceipts": 0,
                 }, report, indent=2)
                 report.write("\n")
+
+    if alternate_resume_journey:
+        from firefox_alternate_resume import run
+        result = run(driver, wait, navigate)
+        write_installed_policy_receipt("exact-firefox-zip-synthetic-alternate-resume", **result)
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} alternate-resume-cross-tab: "
+              "matching-kind checkpoint only; real other-tab deletion retired a loaded source and timestamp, "
+              "kept the explicit sanitized mapping, and did not navigate or request host access")
+        raise SystemExit(0)
 
     if pdf_visibility:
         from firefox_pdf_visibility import run
