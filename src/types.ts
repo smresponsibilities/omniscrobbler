@@ -186,7 +186,8 @@ export interface Backend {
   needsResolution?: boolean;
   isConnected(): Promise<boolean>;
   connect(onUserCode?: (info: DeviceCodeInfo) => void, signal?: AbortSignal): Promise<void>;
-  disconnect(): Promise<void>;
+  /** Local-only recovery must not call a provider even if its stored token is valid. */
+  disconnect(options?: { localOnly?: boolean }): Promise<void>;
   search(query: string, kind: MediaKind): Promise<ResolvedMedia[]>;
   scrobble(event: ScrobbleEvent): Promise<void>; // throws on failure; remote idempotency is not assumed
   /**

@@ -123,6 +123,13 @@ saved version of the details. Undo after a current Save, Delete or Clear restore
 details. These undo snapshots remain plain browser-cloneable records. The fixture uses local
 synthetic notes, native confirmations, and no provider traffic.
 
+When the ledger cannot open, Accounts reports delivery status as unavailable, not as zero
+deliveries. It pauses connection, editing and transmission controls but still lets the person
+remove credentials from this browser without contacting a provider. The exact Firefox recovery
+check uses a cold synthetic legacy profile with an unreviewed queue. It verifies removal of a
+Webhook configuration and expired Simkl credentials/attempt, an unchanged migration fence and
+original queue, and a separate fresh profile with normal Connect controls.
+
 If an upgrade encounters legacy queued rows without confirmed destinations, migration still
 fails closed. History now offers an explicit local recovery download from only the old History
 and queue snapshots, stripping live delivery intent, credentials, settings and provider jobs.

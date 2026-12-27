@@ -489,8 +489,77 @@ def run_legacy_recovery():
     print("PASS exact Firefox ZIP: blocked synthetic upgrade kept source; safe local recovery restored in a separate profile")
 
 
+def run_account_recovery():
+    package = load_package("E2_CANDIDATE_FIREFOX")
+    stalled = portable_fixture("legacy-unreviewed", "Old unreadable queue fixture",
+                              "https://media.invalid/watch", "generic-video", "movie")
+    stalled.pop("destinationIds")
+    stalled["expandDestinations"] = True
+    untouched = {"history": [], "queue": [stalled], "settings": {"fixture": "account-recovery"},
+                 "backends:trakt": {"token": "disconnected-fixture"}}
+    keys = ["backends:webhook", "backends:simkl", "simkl:authorization-attempt"]
+    source = {**untouched, keys[0]: {"url": "https://webhook-recovery.invalid/"},
+              keys[1]: {"accessToken": "expired-synthetic", "expiresAt": 1},
+              keys[2]: "pending-synthetic"}
+    with tempfile.TemporaryDirectory(prefix="omni-firefox-account-recovery-") as folder:
+        root = Path(folder)
+        with installed(package, root/"profile", root/"downloads", legacy=source) as (driver,page):
+            text(driver, "Could not load History. Your entries have not been changed.", "//body")
+            unchanged_migration_source(driver, untouched)
+            driver.get(page + "#accounts")
+            accounts = "//section[h2[normalize-space()='Accounts']]"
+
+            def credential_presence():
+                return driver.execute_async_script("""
+                    const keys=arguments[0], done=arguments[arguments.length-1];
+                    browser.storage.local.get(keys).then(s=>done(keys.map(key=>Object.hasOwn(s,key))));
+                """, keys)
+
+            visible = wait(driver, lambda d: next((phrase for phrase in [
+                "Delivery history is unavailable.", "Unable to load accounts."
+            ] if phrase in d.find_element(By.XPATH, accounts).text), False))
+            assert visible == "Delivery history is unavailable.", (
+                "Ledger failure hid the local account recovery controls", visible)
+            assert credential_presence() == [True, True, True]
+            unavailable = driver.find_element(By.XPATH, accounts).text
+            assert "no deliveries yet" not in unavailable
+            for action in ("Connect", "Edit", "Allow data transmission", "Publish now playing"):
+                assert not driver.find_elements(By.XPATH, accounts+"//*[normalize-space()="+json.dumps(action)+
+                                                " and (self::button or self::label)]"), action
+            for title, present in (("Webhook", [False, True, True]), ("Simkl", [False, False, False])):
+                row = accounts + "//li[.//span[normalize-space()="+json.dumps(title)+"]]"
+                click(driver, "Remove local credentials", row)
+                wait(driver, lambda _: credential_presence() == present)
+                assert not driver.find_elements(By.XPATH, row+"//button[normalize-space()='Connect']")
+            driver.refresh()
+            text(driver, "Delivery history is unavailable.", accounts)
+            assert credential_presence() == [False, False, False]
+            unchanged_migration_source(driver, untouched)
+            driver.find_element(By.XPATH, accounts+"//a[normalize-space()='Open History recovery']").click()
+            text(driver, "Could not load History. Your entries have not been changed.", "//body")
+            unchanged_migration_source(driver, untouched)
+        with installed(package, root/"healthy", root/"healthy-downloads") as (driver,page):
+            driver.get(page + "#accounts")
+            text(driver, "no deliveries yet", accounts)
+            wait(driver, lambda d: any(b.is_enabled() for b in d.find_elements(
+                By.XPATH, accounts+"//button[normalize-space()='Connect']")))
+            assert "Delivery history is unavailable." not in driver.find_element(By.XPATH, accounts).text
+    result = {**package[2], "scope": "installed-account-recovery-with-blocked-history",
+              "browserVersion": os.environ["E2_EXPECTED_FIREFOX_VERSION"], "coldSyntheticUpgrade": True,
+              "status": "PASS", "restoredQueue": False, "providerWork": False, "hostGrants": 0,
+              "healthyConnectControlAvailable": True}
+    with Path(os.environ["E2_FIREFOX_RELEASE_REPORT"]).open("x") as report:
+        json.dump(result, report, indent=2)
+        report.write("\n")
+    print(f"PASS installed Firefox {os.environ['E2_EXPECTED_FIREFOX_VERSION']} account-recovery: "
+          "local Webhook and expired Simkl credentials removed with History still blocked; "
+          "original queue and other data unchanged; no provider work", flush=True)
+
+
 if __name__ == "__main__":
-    if os.environ.get("E2_LEGACY_RECOVERY_ONLY") == "1":
+    if os.environ.get("E2_ACCOUNT_RECOVERY_ONLY") == "1":
+        run_account_recovery()
+    elif os.environ.get("E2_LEGACY_RECOVERY_ONLY") == "1":
         run_legacy_recovery()
     elif os.environ.get("E2_PORTABLE_MEDIA_ONLY") == "1":
         run_portable_media()

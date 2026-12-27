@@ -549,8 +549,11 @@ jobs:
           E2_JOURNEY=library-private-edit E2_RELEASE_SOURCE_SHA="$candidate" \
           E2_FIREFOX_RELEASE_ARCHIVE="$work/candidate.zip" E2_BUILD_STAMP="$E2_CANDIDATE_FIREFOX_STAMP" \
             "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py || library_status=$?
-          if (( replacement_status || interchange_status || portable_status || legacy_status || date_status || blocklist_status || library_status )); then
-            echo "Firefox package replacement exited $replacement_status; backup interchange exited $interchange_status; portable media exited $portable_status; legacy recovery exited $legacy_status; History civil date exited $date_status; cross-tab blocklist exited $blocklist_status; Library private edits exited $library_status." >&2
+          account_status=0
+          E2_ACCOUNT_RECOVERY_ONLY=1 E2_FIREFOX_RELEASE_REPORT="$evidence/account-recovery.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-backup-interchange.py || account_status=$?
+          if (( replacement_status || interchange_status || portable_status || legacy_status || date_status || blocklist_status || library_status || account_status )); then
+            echo "Firefox package replacement exited $replacement_status; backup interchange exited $interchange_status; portable media exited $portable_status; legacy recovery exited $legacy_status; History civil date exited $date_status; cross-tab blocklist exited $blocklist_status; Library private edits exited $library_status; blocked History account recovery exited $account_status." >&2
             exit 1
           fi
       - name: Exact Firefox ZIP on stock Firefox 140.0 ESR

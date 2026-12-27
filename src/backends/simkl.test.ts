@@ -111,6 +111,16 @@ describe('simkl backend', () => {
       expect(await simkl.isConnected()).toBe(false);
       expect(store.has('backends:simkl')).toBe(false);
     });
+
+    it('local-only recovery clears the stored token and pending attempt without any transport', async () => {
+      const deps = makeDeps([]);
+      store.set('backends:simkl', { accessToken: 'synthetic' });
+      store.set('simkl:authorization-attempt', 'pending');
+      await createSimkl(deps).disconnect({ localOnly: true });
+      expect(store.has('backends:simkl')).toBe(false);
+      expect(store.has('simkl:authorization-attempt')).toBe(false);
+      expect(deps.fetchImpl).not.toHaveBeenCalled();
+    });
   });
 
   describe('search', () => {

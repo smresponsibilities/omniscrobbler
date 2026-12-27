@@ -135,10 +135,10 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
         await set(TOKEN_KEY, { ...result, accountId: attempt });
       });
     },
-    async disconnect() {
-      const current = await tokens.read();
+    async disconnect(options?: { localOnly?: boolean }) {
       // Local disconnect must succeed even if consent was withdrawn or revocation fails.
       try {
+        const current = options?.localOnly ? undefined : await tokens.read();
         if (current?.accessToken) {
           await send.preflight(urlFor('/oauth2/revoke').href, {
             method: 'POST',
