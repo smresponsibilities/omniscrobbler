@@ -13,6 +13,11 @@ export function archivedReceiptRange(eventId: string): IDBKeyRange {
   return IDBKeyRange.bound(start, start.slice(0, -1) + ';', false, true);
 }
 
+/** Indexed prefix for all archived delivery evidence, never including other metadata. */
+export function archivedReceiptsRange(): IDBKeyRange {
+  return IDBKeyRange.bound(ARCHIVE_PREFIX, ARCHIVE_PREFIX.slice(0, -1) + ';', false, true);
+}
+
 export function archivedReceiptRecord(receipt: LedgerReceipt) {
   if (!receipt.accountId) throw new Error('Cannot archive an unbound receipt');
   return {

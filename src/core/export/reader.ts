@@ -2,7 +2,7 @@ import { isManualHistoryRecord } from '../manual-history-record';
 import { isPortableOccurrenceId, portableMediaUrl, portableText } from '../portable-history-fields';
 import type { MediaKind, ScrobbleEvent } from '../../types';
 import { eventDisplayTitle } from '../../ui/format';
-import { archivedReceiptRange } from '../ledger/backfill-records';
+import { archivedReceiptRange, archivedReceiptsRange } from '../ledger/backfill-records';
 import { readRequest, type LedgerDatabase } from '../ledger/database';
 import { readProjectionRevision } from '../ledger/projection-revision';
 import type { LedgerJob, LedgerReceipt } from '../ledger/ledger';
@@ -220,6 +220,28 @@ function visit<T>(
   });
 }
 
+/** Check presence in the same revision-fenced transaction, without cloning delivery records. */
+function readDeliverySources(
+  tx: IDBTransaction,
+  signal: AbortSignal | undefined,
+  done: (available: [boolean, boolean, boolean]) => void,
+): void {
+  const probes = [
+    tx.objectStore('receipts').openKeyCursor(),
+    tx.objectStore('meta').openKeyCursor(archivedReceiptsRange()),
+    tx.objectStore('queue').openKeyCursor(),
+  ];
+  const available: [boolean, boolean, boolean] = [false, false, false];
+  let pending = probes.length;
+  for (const [position, request] of probes.entries()) {
+    readRequest(tx, request, (cursor) => {
+      signal?.throwIfAborted();
+      available[position] = cursor !== null;
+      if (--pending === 0) done(available);
+    });
+  }
+}
+
 function readPage(
   database: LedgerDatabase,
   settings: StreamSelection,
@@ -231,71 +253,86 @@ function readPage(
   return database.transact(['events', 'receipts', 'queue', 'meta'], 'readonly', (tx, finish) => {
     readFence(tx, (revision) => {
       assertRevision(expected, revision);
-      const lower = after ?? [filter.since ?? 0];
-      // Array sorts after strings at the same timestamp; no Unicode sentinel is needed.
-      const upper = [filter.until ?? MAX_DATE, []];
-      const page: Page = { records: [], scanned: 0 };
-      const range = IDBKeyRange.bound(lower, upper, after !== undefined);
-      const index = tx.objectStore('events').index('byCreatedAt');
-      readRequest(tx, index.openCursor(range, 'next'), (cursor) => {
-        signal?.throwIfAborted();
-        if (!cursor) {
-          finish(page);
-          return;
-        }
-        const event = cursor.value as ScrobbleEvent;
-        page.cursor = cursor.key as Cursor;
-        page.scanned++;
-        const next = () => {
-          if (page.scanned >= pageSize) finish(page);
-          else cursor.continue();
-        };
-        if (filter.kinds !== undefined && !filter.kinds.includes(event.state?.kind)) {
-          next();
-          return;
-        }
-        const collector = deliveryCollector(filter);
-        const byEvent = IDBKeyRange.only(event.id);
-        visit<LedgerReceipt>(
-          tx,
-          tx.objectStore('receipts').index('byEventId'),
-          byEvent,
-          signal,
-          collector.receipt,
-          () => {
-            visit<{ receipt: LedgerReceipt }>(
+      readDeliverySources(tx, signal, ([hasReceipts, hasArchived, hasQueue]) => {
+        const lower = after ?? [filter.since ?? 0];
+        // Array sorts after strings at the same timestamp; no Unicode sentinel is needed.
+        const upper = [filter.until ?? MAX_DATE, []];
+        const page: Page = { records: [], scanned: 0 };
+        const range = IDBKeyRange.bound(lower, upper, after !== undefined);
+        const index = tx.objectStore('events').index('byCreatedAt');
+        readRequest(tx, index.openCursor(range, 'next'), (cursor) => {
+          signal?.throwIfAborted();
+          if (!cursor) {
+            finish(page);
+            return;
+          }
+          const event = cursor.value as ScrobbleEvent;
+          page.cursor = cursor.key as Cursor;
+          page.scanned++;
+          const next = () => {
+            if (page.scanned >= pageSize) finish(page);
+            else cursor.continue();
+          };
+          if (filter.kinds !== undefined && !filter.kinds.includes(event.state?.kind)) {
+            next();
+            return;
+          }
+          const accept = (deliveries: PortableDelivery[]) => {
+            if (filter.destinationId === undefined || deliveries.length) {
+              const value = project(event, deliveries);
+              if (!value) page.records.push({ kind: 'malformed' });
+              else
+                page.records.push({
+                  kind: 'occurrence',
+                  value,
+                  active: eligibleActivity(event),
+                  source: event,
+                });
+            }
+            next();
+          };
+          if (!hasReceipts && !hasArchived && !hasQueue) {
+            accept([]);
+            return;
+          }
+          const collector = deliveryCollector(filter);
+          const byEvent = IDBKeyRange.only(event.id);
+          const visitQueue = () => {
+            const emit = () => accept(collector.values());
+            if (!hasQueue) emit();
+            else
+              visit<LedgerJob>(
+                tx,
+                tx.objectStore('queue').index('byEventId'),
+                byEvent,
+                signal,
+                collector.job,
+                emit,
+              );
+          };
+          const visitArchived = () => {
+            if (!hasArchived) visitQueue();
+            else
+              visit<{ receipt: LedgerReceipt }>(
+                tx,
+                tx.objectStore('meta'),
+                archivedReceiptRange(event.id),
+                signal,
+                (row) => collector.receipt(row.receipt),
+                visitQueue,
+              );
+          };
+          if (!hasReceipts) visitArchived();
+          else
+            visit<LedgerReceipt>(
               tx,
-              tx.objectStore('meta'),
-              archivedReceiptRange(event.id),
+              tx.objectStore('receipts').index('byEventId'),
+              byEvent,
               signal,
-              (row) => collector.receipt(row.receipt),
-              () => {
-                visit<LedgerJob>(
-                  tx,
-                  tx.objectStore('queue').index('byEventId'),
-                  byEvent,
-                  signal,
-                  collector.job,
-                  () => {
-                    const deliveries = collector.values();
-                    if (filter.destinationId === undefined || deliveries.length) {
-                      const value = project(event, deliveries);
-                      if (!value) page.records.push({ kind: 'malformed' });
-                      else
-                        page.records.push({
-                          kind: 'occurrence',
-                          value,
-                          active: eligibleActivity(event),
-                          source: event,
-                        });
-                    }
-                    next();
-                  },
-                );
-              },
+              collector.receipt,
+              visitArchived,
             );
-          },
-        );
+        });
       });
     });
   });

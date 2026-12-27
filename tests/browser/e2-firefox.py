@@ -13,6 +13,7 @@ from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select, WebDriverWait
 from firefox_bidi import MainRealm
+from firefox_stats_expectations import wait_for_stats_counts
 
 ADDON = "omniscrobbler@shivammahajan.com"
 UUID = "7ecfca80-529c-41f9-a21e-305a1718f052"
@@ -739,8 +740,7 @@ try:
     assert sum(row["id"].startswith("cs101-") for row in archive["occurrences"]) == 25001
     assert "PRIVATE_QUERY" not in content and "PRIVATE_FRAGMENT" not in content
     driver.get(base + "/options.html#stats")
-    WebDriverWait(driver, 180).until(lambda d: d.find_elements(By.CSS_SELECTOR, ".tiles .value")[0].text == str(total))
-    assert driver.find_elements(By.CSS_SELECTOR, ".tiles .value")[2].text == "25001"
+    wait_for_stats_counts(driver, total, 25001)
     print("PASS CS-101 FIREFOX real export download, cancellation and exact Stats total", total, flush=True)
     encrypted_sync_journey()
 finally:

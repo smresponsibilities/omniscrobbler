@@ -217,6 +217,20 @@ describe('CS-101 indexed streaming and snapshot integrity', () => {
     expect(legacy).not.toHaveBeenCalled();
   }, 120_000);
 
+  it('does not issue per-record delivery cursors when the fenced evidence stores are empty', async () => {
+    await seed([occurrence('a'), occurrence('b'), occurrence('c')]);
+    const receiptAndQueueCursors = vi.spyOn(IDBIndex.prototype, 'openCursor');
+    const archivedCursors = vi.spyOn(IDBObjectStore.prototype, 'openCursor');
+    expect((await collect({ pageSize: 2 })).rows.map((row) => [row.id, row.deliveries])).toEqual([
+      ['a', []],
+      ['b', []],
+      ['c', []],
+    ]);
+    expect(receiptAndQueueCursors).toHaveBeenCalledTimes(2); // Event page cursors only.
+    expect(archivedCursors).not.toHaveBeenCalled();
+    expect((await analytics()).activeOccurrences).toBe(3);
+  });
+
   it('releases readonly transactions before yielding to a slow consumer', async () => {
     await seed([occurrence('a'), occurrence('b')]);
     const stream = implementation().streamOccurrences(database, { pageSize: 1 });
