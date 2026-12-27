@@ -18,7 +18,7 @@ FIRST_HELD_AT = []
 RELEASE_FIRST = Event()
 
 
-def configure_proxy(options):
+def configure_proxy(options, direct_hosts=""):
     class ClosedProxy(BaseHTTPRequestHandler):
         def do_CONNECT(self):
             if self.path in (FIRST, SECOND):
@@ -39,7 +39,7 @@ def configure_proxy(options):
     Thread(target=proxy.serve_forever, daemon=True).start()
     atexit.register(proxy.server_close)
     options.set_preference("network.proxy.type", 1)
-    options.set_preference("network.proxy.no_proxies_on", "")
+    options.set_preference("network.proxy.no_proxies_on", direct_hosts)
     options.set_preference("network.proxy.failover_direct", False)
     options.set_preference("network.trr.mode", 5)
     options.set_preference("network.dns.disablePrefetch", True)
@@ -48,8 +48,7 @@ def configure_proxy(options):
         options.set_preference(f"network.proxy.{scheme}_port", proxy.server_port)
 
 
-def run(driver, wait, navigate, addon):
-    navigate("/options.html#history")
+def closed_proxy_accounts(driver, addon):
     driver.set_context("chrome")
     try:
         assert driver.execute_async_script("""
@@ -68,7 +67,8 @@ def run(driver, wait, navigate, addon):
     finally:
         driver.set_context("content")
     assert driver.execute_async_script("""
-      const done=arguments[arguments.length-1], [title,origin]=arguments[0], now=Date.now();
+      const done=arguments[arguments.length-1], now=Date.now();
+
       (async()=>{
         if(!(await browser.permissions.contains({
           origins:['https://api.trakt.tv/*','https://api.simkl.com/*'],
@@ -80,7 +80,19 @@ def run(driver, wait, navigate, addon):
           'backends:simkl':{accessToken:'closed-proxy-fixture-not-a-token',accountId:'test-second',
             expiresAt:now+3600000},
         });
+        return true;
+      })().then(done,()=>done(false));
+    """) is True
+
+
+def run(driver, wait, navigate, addon):
+    navigate("/options.html#history")
+    closed_proxy_accounts(driver, addon)
+    assert driver.execute_async_script("""
+      const done=arguments[arguments.length-1], [title,origin]=arguments[0], now=Date.now();
+      (async()=>{
         return await new Promise((ok,no)=>{
+
           const open=indexedDB.open('omniscrobbler-ledger');
           open.onerror=()=>no(open.error);
           open.onsuccess=()=>{

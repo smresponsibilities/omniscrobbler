@@ -209,6 +209,40 @@ describe('DEF-014 pending capture restart boundaries', () => {
     expect(store.get('queue') ?? []).toEqual([]);
   });
 
+  it.each(['route', 'source', 'delete', 'no-retarget'] as const)(
+    'stops catalog fan-out and discards late metadata after an in-flight %s change',
+    async (changed) => {
+      const captured = await crashAfterHistory();
+      let authorized = true;
+      const first = vi.fn<Backend['search']>(async () => {
+        if (changed === 'route' || changed === 'no-retarget') {
+          store.set('site-policy:v1', [
+            {
+              origin: new URL(captured.state.url).origin,
+              destinations: changed === 'route' ? [] : ['simkl'],
+            },
+          ]);
+        } else if (changed === 'source') {
+          authorized = false;
+        } else {
+          await deleteHistoryEntry(captured.id);
+        }
+        return [candidate];
+      });
+      const second = vi.fn<Backend['search']>(async () => [candidate]);
+      await resumePendingCaptures(async () => authorized, {
+        candidates: [backend(first), { ...backend(second), id: 'simkl' }],
+      });
+      expect(first).toHaveBeenCalledOnce();
+      expect(second).not.toHaveBeenCalled();
+      expect(store.get('queue') ?? []).toEqual([]);
+      expect(history()).toEqual(
+        changed === 'delete' ? [] : [{ ...captured, resolutionPending: false, destinationIds: [] }],
+      );
+      expect(store.get('resolveCache') ?? {}).toEqual({});
+    },
+  );
+
   it('recovers a persisted capture once across two concurrent sweeps and another heartbeat', async () => {
     const captured = await crashAfterHistory();
     const search = vi.fn(async () => [candidate]);

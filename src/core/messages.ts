@@ -29,6 +29,8 @@ export interface HeartbeatDeps {
   onAdmitted?: (occurrenceId: string) => void;
   arbitration?: CaptureArbitration;
   canCapture?: () => Promise<boolean>;
+  /** An already-completed occurrence needs live site access, not continued attention. */
+  canResolveSource?: RecoveryScope;
   onDecision?: (decision: { shortPlayback: boolean; thresholdMet: boolean }) => void;
   onNowPlaying?: (transition: NowPlayingTransition) => Promise<void> | void;
 }
@@ -76,7 +78,7 @@ type RecoveryScope = (sourceUrl: string) => Promise<boolean>;
 async function resolvePending(
   event: ScrobbleEvent,
   deps: HeartbeatDeps,
-  recoveryScope?: RecoveryScope,
+  sourceScope?: RecoveryScope,
 ): Promise<ScrobbleEvent[]> {
   const result: { events: ScrobbleEvent[] } = { events: [] };
   await withStorageLock(`resolve-occurrence:${event.id}`, async () => {
@@ -101,15 +103,14 @@ async function resolvePending(
     // A durable queue row may precede its history projection after a storage interruption.
     if (!ledger && ((await get('queue')) ?? []).some((row) => row.id === event.id)) return;
     const keepRevokedCaptureLocal = async () => {
-      if (!recoveryScope || (await recoveryScope(captured.state.url).catch(() => false)))
-        return false;
+      if (!sourceScope || (await sourceScope(captured.state.url).catch(() => false))) return false;
       // The completed local observation survives. It does not carry permission to
       // restart a provider lookup or create a new delivery job after site access is lost.
       const saved = await finishLocal(captured, undefined, true);
       if (saved) result.events = [saved];
       return true;
     };
-    if (recoveryScope && (await keepRevokedCaptureLocal())) return;
+    if (sourceScope && (await keepRevokedCaptureLocal())) return;
     const current = ledger ? applyUnitRule(captured, await loadUnitRules()) : captured;
     if (ledger && current !== captured) {
       const saved = await ledger.mutate(current.id, (prior) =>
@@ -140,7 +141,7 @@ async function resolvePending(
     const supporting = candidates.filter((backend) =>
       backend.supports.includes(current.state.kind),
     );
-    if (recoveryScope && (await keepRevokedCaptureLocal())) return;
+    if (sourceScope && (await keepRevokedCaptureLocal())) return;
     if (ledger && current.reviewTitle) {
       // Explicit user correction requires review, even if a previous automatic match exists.
       // With no connected target, retain the title as a local correction instead.
@@ -167,11 +168,31 @@ async function resolvePending(
       if (saved) result.events = await receiptForReview();
       return;
     }
+    const reviewedState = JSON.stringify(current.state);
+    const destinationsStillAllowed = async (destinations: readonly Backend[]) => {
+      if (sourceScope && !(await sourceScope(current.state.url).catch(() => false))) return false;
+      const latest = await readCaptured();
+      if (
+        !latest ||
+        latest.status !== 'pending' ||
+        !latest.resolutionPending ||
+        latest.startedOnly ||
+        isCancelledEvent(latest) ||
+        latest.reviewTitle !== current.reviewTitle ||
+        latest.corrected !== current.corrected ||
+        JSON.stringify(latest.state) !== reviewedState ||
+        eventBlocked(latest, await blocklist())
+      )
+        return false;
+      const allowed = await siteCandidates(latest, destinations);
+      return allowed.length === destinations.length;
+    };
     const resolution = await resolveEvent(current, {
       candidates: supporting,
       requirePending: true,
+      allowLookup: destinationsStillAllowed,
     });
-    if (recoveryScope && (await keepRevokedCaptureLocal())) return;
+    if (sourceScope && (await keepRevokedCaptureLocal())) return;
     if (
       resolution.notMedia ||
       eventBlocked({ ...current, resolved: resolution.resolved }, await blocklist())
@@ -199,6 +220,12 @@ async function resolvePending(
       });
       return;
     }
+    if (resolution.authorizationChanged) {
+      // Do not turn a stale result into a usable match, review request, or delivery job.
+      const saved = await finishLocal(current, undefined, true);
+      if (saved) result.events = [saved];
+      return;
+    }
     if (resolution.ambiguous) deps.onAmbiguous?.();
     if (resolution.needsConfirmation || resolution.ambiguous) {
       result.events = await receiptForReview();
@@ -223,16 +250,15 @@ async function resolvePending(
       resolutionPending: false,
       destinationIds: targets.map((backend) => backend.id),
     };
-    if (recoveryScope && (await keepRevokedCaptureLocal())) return;
-    const persisted = await enqueue(
-      queued,
-      undefined,
-      true,
-      false,
-      true,
-      recoveryScope ? { canCommit: async () => !(await keepRevokedCaptureLocal()) } : undefined,
-    );
+    if (sourceScope && (await keepRevokedCaptureLocal())) return;
+    const persisted = await enqueue(queued, undefined, true, false, true, {
+      canCommit: async () => destinationsStillAllowed(targets).catch(() => false),
+    });
     if (persisted) result.events = [persisted];
+    else if (!(await destinationsStillAllowed(targets).catch(() => false))) {
+      const saved = await finishLocal(current, undefined, true);
+      if (saved) result.events = [saved];
+    }
   });
   return result.events;
 }
@@ -293,5 +319,5 @@ export async function handleHeartbeat(
     event.alternateRelease ||
     !event.resolutionPending
     ? [event]
-    : resolvePending(event, deps);
+    : resolvePending(event, deps, deps.canResolveSource);
 }

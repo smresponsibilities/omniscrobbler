@@ -503,6 +503,7 @@ export default defineBackground(() => {
           },
           arbitration: captureArbitration,
           canCapture,
+          canResolveSource: isTrackingAllowed,
           onDecision: (value) => {
             decision = value;
           },

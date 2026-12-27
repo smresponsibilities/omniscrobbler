@@ -24,6 +24,7 @@ export interface ResolveResult {
   needsConfirmation: boolean;
   notMedia?: boolean;
   ambiguous?: boolean;
+  authorizationChanged?: boolean;
 }
 
 export function hasUsableId(backend: Backend, media: ResolvedMedia): boolean {
@@ -79,7 +80,13 @@ function agree(a: ResolvedMedia, b: ResolvedMedia): boolean {
 
 export async function resolveEvent(
   event: ScrobbleEvent,
-  deps: { candidates: readonly Backend[]; rank?: Ranker; requirePending?: boolean },
+  deps: {
+    candidates: readonly Backend[];
+    rank?: Ranker;
+    requirePending?: boolean;
+    /** Fence an automatic occurrence against current policy, source access, and review state. */
+    allowLookup?: (destinations: readonly Backend[]) => Promise<boolean>;
+  },
 ): Promise<ResolveResult> {
   const state = event.state;
   if (await isNotMedia(state)) return { needsConfirmation: false, notMedia: true };
@@ -130,18 +137,37 @@ export async function resolveEvent(
   }
 
   const results: ResolvedMedia[] = [];
+  const attempted = new Set<Backend>();
+  const revoked = { needsConfirmation: false, authorizationChanged: true };
+  async function lookupAllowed(next?: Backend): Promise<boolean> {
+    if (!deps.allowLookup) return true;
+    const scope = next ? [...new Set([...attempted, next])] : [...attempted];
+    // No remote result or next destination can use a now-disallowed prior lookup.
+    return (
+      (!scope.length || (await hasDataConsent('tracker'))) &&
+      (await deps.allowLookup(scope).catch(() => false))
+    );
+  }
   let searched = false;
   let searchAmbiguous = false;
   for (const backend of connected) {
     if (resolved && hasUsableId(backend, resolved)) continue;
-    if (!(await hasDataConsent('tracker'))) continue;
-    let rows: ResolvedMedia[];
-    try {
-      rows = await backend.search(resolved?.title ?? query, state.kind);
-      searched = true;
-    } catch {
+    if (deps.allowLookup) {
+      if (!(await lookupAllowed(backend))) return revoked;
+      attempted.add(backend);
+    } else if (!(await hasDataConsent('tracker'))) {
       continue;
     }
+    let rows: ResolvedMedia[] | undefined;
+    try {
+      rows = await backend.search(resolved?.title ?? query, state.kind);
+    } catch {
+      // Even a failed lookup may overlap a privacy or authorization change.
+    }
+    // An in-flight request cannot be recalled; do not follow up or use its result after revocation.
+    if (deps.allowLookup && !(await lookupAllowed())) return revoked;
+    if (!rows) continue;
+    searched = true;
     const ranked = rows
       .filter((media) => media.kind === state.kind)
       .map((media) => ({
@@ -181,6 +207,7 @@ export async function resolveEvent(
     }
   }
   if (resolved && !searchAmbiguous) {
+    if (deps.allowLookup && attempted.size && !(await lookupAllowed())) return revoked;
     if (!userChoice) {
       await writeCache(state, resolved, Date.now(), revision);
       if (graph && Object.keys(resolved.ids).length) {
@@ -190,8 +217,10 @@ export async function resolveEvent(
     return { resolved, needsConfirmation: false };
   }
   if (!searched && !ambiguous) return { needsConfirmation: false };
+  if (deps.allowLookup && !(await lookupAllowed())) return revoked;
   const suggestion =
     ambiguous || searchAmbiguous ? undefined : await (deps.rank ?? rankCandidate)(query, results);
+  if (deps.allowLookup && !(await lookupAllowed())) return revoked;
   let marked = false;
   if (ledger) {
     marked = await ledger.mutate(event.id, (prior) => {

@@ -171,6 +171,8 @@ export async function enqueue(
       destinationUnits = freezeDestinationUnits(event, rules, reviewingCurrentUnit);
     } catch (error) {
       if (!(error instanceof DestinationUnitConflictError)) throw error;
+      if (requirePending && reviewed?.canCommit && !(await reviewed.canCommit(undefined, {})))
+        return undefined;
       if (reviewed?.snapshot) return undefined; // A stale approval does not rewrite the review row.
       // Move this version of the occurrence into explicit review, with no runnable jobs.
       const deferred = await ledger.mutate(event.id, (prior) => {
@@ -253,6 +255,7 @@ export async function enqueue(
     if (requireConfirmation && history?.status !== 'needs-confirmation') return;
     if (requirePending && (history?.status !== 'pending' || !history.resolutionPending)) return;
     if (history && (history.status === 'sent' || hasTakenDelivery(history))) return;
+    if (reviewed?.canCommit && !(await reviewed.canCommit(event.destinationUnits, {}))) return;
     await update('queue', (current) => {
       const list = current ?? [];
       const existing = list.find((entry) => entry.id === event.id);

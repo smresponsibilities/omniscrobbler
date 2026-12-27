@@ -294,6 +294,16 @@ revocation with the host still granted. A closed proxy proves that only an autho
 request reaches the transport, and forwards nothing; live WebDAV/S3/Gist remain unverified.
 This is separate from the patched two-profile loopback round-trip.
 
+In-flight automatic catalog resolution and popup Search are separate gate cases. If the
+user switches the origin to **Local only**, automatic completion keeps the already
+captured row without another catalog request, late metadata, or a delivery job.
+The completion test uses the installed Plex connector on silent synthetic loopback
+playback, an actual Firefox tracking grant, and keyboard Save in Sites while the first
+catalog connection is held. A distinct later occurrence proves both catalog paths
+remain reachable after deliberately removing the policy. The closed proxy never
+forwards, and the disposable account state is synthetic. A request already sent
+cannot be recalled; neither case certifies live Plex or real provider credentials.
+
 A title or site exclusion saved while a sample waits must win over that sample. The worker
 rereads current exclusion and not-media policy before attribution and at the guarded local
 writer, after its [Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API)
