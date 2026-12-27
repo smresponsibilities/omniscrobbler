@@ -27,6 +27,8 @@ import {
   restorePodcastProgress,
   type OpmlPreview,
   type PodcastFeedState,
+  type PodcastSegment,
+  type PodcastSegmentRef,
 } from '../../core/podcast-feeds';
 
 let data = $state<PodcastFeedState>({ version: 1, feeds: [] });
@@ -36,7 +38,7 @@ let selectedGuid = $state('');
 let position = $state<number | undefined>();
 let segmentStart = $state<number | undefined>();
 let segmentEnd = $state<number | undefined>();
-let editingSegmentIndex = $state<number | null>(null);
+let editingSegment = $state<PodcastSegmentRef | null>(null);
 let editSegmentStart = $state<number | undefined>();
 let editSegmentEnd = $state<number | undefined>();
 let busy = $state(true);
@@ -188,7 +190,7 @@ async function add(event: SubmitEvent) {
 }
 
 function resetSegmentEdit() {
-  editingSegmentIndex = null;
+  editingSegment = null;
   editSegmentStart = undefined;
   editSegmentEnd = undefined;
 }
@@ -261,11 +263,17 @@ async function addSegment(event: SubmitEvent) {
   }
 }
 
-function startSegmentEdit(index: number) {
+function segmentRef(segment: PodcastSegment): PodcastSegmentRef {
+  return {
+    feedId: selectedFeedId,
+    guid: selectedGuid,
+    expected: { start: segment.start, end: segment.end },
+  };
+}
+
+function startSegmentEdit(segment: PodcastSegment) {
   if (busy || !selectedEpisode) return;
-  const segment = selectedEpisode.segments[index];
-  if (!segment) return;
-  editingSegmentIndex = index;
+  editingSegment = segmentRef(segment);
   editSegmentStart = segment.start;
   editSegmentEnd = segment.end;
   note = '';
@@ -279,22 +287,21 @@ async function saveSegmentEdit(event: SubmitEvent) {
   event.preventDefault();
   if (
     busy ||
-    !selectedFeedId ||
-    !selectedGuid ||
-    editingSegmentIndex === null ||
+    !editingSegment ||
+    editingSegment.feedId !== selectedFeedId ||
+    editingSegment.guid !== selectedGuid ||
     editSegmentStart === undefined ||
     editSegmentEnd === undefined
   )
     return;
-  const index = editingSegmentIndex;
+  const { feedId, guid, expected } = editingSegment;
+  const target = { feedId, guid, expected: { start: expected.start, end: expected.end } };
   const start = editSegmentStart;
   const end = editSegmentEnd;
   busy = true;
   note = '';
   try {
-    await changePodcastFeeds((state) =>
-      editPodcastSegment(state, { feedId: selectedFeedId, guid: selectedGuid, index, start, end }),
-    );
+    await changePodcastFeeds((state) => editPodcastSegment(state, { ...target, start, end }));
     await refresh();
     resetSegmentEdit();
     note = 'Listened segment updated.';
@@ -305,14 +312,13 @@ async function saveSegmentEdit(event: SubmitEvent) {
   }
 }
 
-async function removeSegment(index: number) {
+async function removeSegment(segment: PodcastSegment) {
   if (busy || !selectedFeedId || !selectedGuid) return;
+  const target = segmentRef(segment);
   busy = true;
   note = '';
   try {
-    await changePodcastFeeds((state) =>
-      deletePodcastSegment(state, { feedId: selectedFeedId, guid: selectedGuid, index }),
-    );
+    await changePodcastFeeds((state) => deletePodcastSegment(state, target));
     await refresh();
     resetSegmentEdit();
     note = 'Listened segment deleted.';
@@ -627,14 +633,14 @@ async function restoreProgress() {
         onclick={() => void clearResume()}>Clear resume position</button
       >
       {#if selectedEpisode.segments.length}
-        {#each selectedEpisode.segments as segment, index (segment.start + '-' + segment.end)}
+        {#each selectedEpisode.segments as segment (segment.start + '-' + segment.end)}
           <div class="stack">
             <p class="muted">{segment.start}-{segment.end}s</p>
             <button
               type="button"
               disabled={busy}
               aria-label={'Edit segment ' + segment.start + '-' + segment.end + 's'}
-              onclick={() => startSegmentEdit(index)}
+              onclick={() => startSegmentEdit(segment)}
             >
               Edit
             </button>
@@ -642,7 +648,7 @@ async function restoreProgress() {
               type="button"
               disabled={busy}
               aria-label={'Delete segment ' + segment.start + '-' + segment.end + 's'}
-              onclick={() => void removeSegment(index)}
+              onclick={() => void removeSegment(segment)}
             >
               Delete
             </button>
@@ -651,8 +657,11 @@ async function restoreProgress() {
       {:else}
         <p class="muted">No listened segments</p>
       {/if}
-      {#if editingSegmentIndex !== null && selectedEpisode.segments[editingSegmentIndex]}
+      {#if editingSegment && editingSegment.feedId === selectedFeedId && editingSegment.guid === selectedGuid}
         <form class="stack" onsubmit={saveSegmentEdit}>
+          <p class="muted">
+            Editing {editingSegment.expected.start}-{editingSegment.expected.end}s
+          </p>
           <label class="field"
             >Edit segment start (seconds) <input
               type="number"

@@ -220,6 +220,80 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Feed) as server, tempfile.TemporaryDi
         assert episode["segments"]==[{"start":0,"end":10}]
         assert Counter(path for path,_ in requests)=={"/first.xml":2,"/second.xml":1}
         assert not any(secret for _,secret in requests), "A fixture request carried credentials"
+        def add_segment(start, end):
+            for label, value in (("Segment start (seconds)", start), ("Segment end (seconds)", end)):
+                control=field(label)
+                control.clear()
+                control.send_keys(str(value))
+            press("Add listened segment")
+            seen(f"{start}-{end}s")
+
+        def edit_segment(start, end, new_start, new_end):
+            button=enabled(f"//button[@aria-label='Edit segment {start}-{end}s']")
+            button.send_keys(Keys.ENTER)
+            for label, value in (("Edit segment start (seconds)", new_start), ("Edit segment end (seconds)", new_end)):
+                control=field(label)
+                control.clear()
+                control.send_keys(str(value))
+
+        def delete_segment(start, end):
+            enabled(f"//button[@aria-label='Delete segment {start}-{end}s']").send_keys(Keys.ENTER)
+
+        def episode_segments():
+            return local_state()["feeds"][0]["episodes"][0]["segments"]
+
+        add_segment(30,40)
+        add_segment(60,70)
+        original_tab=driver.current_window_handle
+        driver.switch_to.new_window("tab")
+        second_tab=driver.current_window_handle
+        driver.get(target)
+        open_panel()
+        seen("0-10s")
+        driver.switch_to.window(original_tab)
+        edit_segment(30,40,31,42)
+        driver.switch_to.window(second_tab)
+        delete_segment(0,10)
+        wait.until(lambda _: episode_segments()==[{"start":30,"end":40},{"start":60,"end":70}])
+        driver.switch_to.window(original_tab)
+        wait.until(lambda d: "0-10s" not in d.find_element(By.TAG_NAME,"body").text)
+        press("Save segment edit")
+        seen("Listened segment updated.")
+        assert episode_segments()==[{"start":31,"end":42},{"start":60,"end":70}], (
+            "Editing an unchanged segment targeted a different range after an earlier row disappeared",
+            episode_segments())
+
+        edit_segment(31,42,33,44)
+        driver.switch_to.window(second_tab)
+        seen("31-42s")
+        delete_segment(31,42)
+        add_segment(50,55)
+        remaining=[{"start":50,"end":55},{"start":60,"end":70}]
+        wait.until(lambda _: episode_segments()==remaining)
+        driver.switch_to.window(original_tab)
+        seen("50-55s")
+        assert field("Edit segment start (seconds)").get_attribute("value")=="33"
+        assert field("Edit segment end (seconds)").get_attribute("value")=="44"
+        press("Save segment edit")
+        seen("That listened segment changed. Cancel this edit and select it again.")
+        assert episode_segments()==remaining
+        assert field("Edit segment start (seconds)").get_attribute("value")=="33"
+        press("Cancel segment edit")
+        edit_segment(50,55,51,56)
+        press("Save segment edit")
+        seen("51-56s")
+        delete_segment(60,70)
+        wait.until(lambda _: episode_segments()==[{"start":51,"end":56}])
+        driver.refresh()
+        open_panel()
+        seen("51-56s")
+        seen("Resume 25s · Finished (explicit)")
+        persisted=local_state()
+        assert persisted["counts"]==[0,0,0,0] and persisted["intent"]==[] and persisted["scripts"]==0
+        assert persisted["origins"]==[PATTERN] and persisted["feeds"][1]==final["feeds"][1]
+        assert Counter(path for path,_ in requests)=={"/first.xml":2,"/second.xml":1}
+        print("PASS exact installed Firefox podcast segment edit: rearranged range keeps identity, "
+              "removed target refuses stale draft, explicit fresh edit/delete survives reload")
         verify_served_package(driver,STAMP["files"])
         assert verify_archive(ARCHIVE,STAMP,PACKAGE["sha"])==PACKAGE
         with Path(os.environ["E2_FIREFOX_RELEASE_REPORT"]).open("x") as report:
@@ -227,6 +301,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Feed) as server, tempfile.TemporaryDi
                 **PACKAGE,"browserVersion":driver.capabilities["browserVersion"],
                 "nativeDeny":True,"nativeAllow":True,"exactFeedHost":True,"previewRequests":0,
                 "importRequests":1,"refreshPreservedProgress":True,"credentialRequests":0,
+                "trackedSegmentMovedIndex":True,"staleSegmentEditRejected":True,"freshEditAndDeletePersisted":True,
                 "trackingScripts":0,"historyRows":0,"queueRows":0,"deliveryReceipts":0},report,indent=2)
             report.write("\n")
         print("PASS exact installed Firefox podcast/OPML: native Deny/Allow, preview did not fetch, "

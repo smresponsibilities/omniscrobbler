@@ -622,6 +622,12 @@ Manual podcast feed refresh re-fetches one stored feed on explicit action, adds 
 Podcast progress export writes a local JSON file with feed URLs, feed titles, episode GUIDs and titles, resume positions, listened segments and explicit finished state while excluding permissions and credentials; strict restore previews counts and writes only into an empty podcast store with no provider delivery.
 
 Podcast progress editing lets a user edit or delete a recorded listened segment and clear an episode resume position; overlapping segments merge locally, explicit finished state is preserved unless explicitly changed, and partial progress never auto-completes.
+Edits and deletions match the original time range under the podcast-store write lock,
+not its position in the current list. In the installed Firefox Journal fixture, two tabs
+can remove an earlier range without redirecting an in-progress edit to a different range.
+A changed or removed target rejects the stale edit without a write; cancel and reopen the
+current segment to proceed. The synthetic RSS journey checks that subsequent deliberate
+edits survive reload without capture consent, delivery, or another feed request.
 
 Manual PDF page bookmarks implemented as separate self-reported local records with stable IDs, edition and page bounds. Automatic native PDF viewer evidence remains unimplemented; no file access or page-content extraction is claimed.
 

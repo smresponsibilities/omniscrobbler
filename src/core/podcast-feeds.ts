@@ -476,13 +476,24 @@ export interface PodcastSegmentInput {
 }
 
 export interface PodcastSegmentEditInput extends PodcastSegmentInput {
-  index: number;
+  expected: Readonly<PodcastSegment>;
 }
 
 export interface PodcastSegmentRef {
   feedId: string;
   guid: string;
-  index: number;
+  expected: Readonly<PodcastSegment>;
+}
+
+// Ranges are normalized, sorted and non-overlapping. A list position can refer to a
+// different segment after a concurrent edit; require the exact range the caller saw.
+function findPodcastSegment(
+  segments: readonly PodcastSegment[],
+  expected: Readonly<PodcastSegment>,
+) {
+  return segments.findIndex(
+    (segment) => segment.start === expected.start && segment.end === expected.end,
+  );
 }
 
 function mergePodcastSegments(segments: readonly PodcastSegment[]): PodcastSegment[] {
@@ -524,15 +535,12 @@ export function editPodcastSegment(
   if (!secondsValue(input.start) || !secondsValue(input.end) || input.end <= input.start)
     throw new Error('Enter a valid listened segment.');
   return updateEpisode(data, input.feedId, input.guid, (episode) => {
-    if (
-      !Number.isSafeInteger(input.index) ||
-      input.index < 0 ||
-      input.index >= episode.segments.length
-    )
-      throw new Error('Podcast listened segment not found.');
+    const currentIndex = findPodcastSegment(episode.segments, input.expected);
+    if (currentIndex < 0)
+      throw new Error('That listened segment changed. Cancel this edit and select it again.');
     const merged = mergePodcastSegments(
       episode.segments.map((segment, index) =>
-        index === input.index ? { start: input.start, end: input.end } : segment,
+        index === currentIndex ? { start: input.start, end: input.end } : segment,
       ),
     );
     if (merged.length > PODCAST_SEGMENT_LIMIT)
@@ -547,14 +555,11 @@ export function deletePodcastSegment(
   now = Date.now(),
 ): PodcastFeedState {
   return updateEpisode(data, input.feedId, input.guid, (episode) => {
-    if (
-      !Number.isSafeInteger(input.index) ||
-      input.index < 0 ||
-      input.index >= episode.segments.length
-    )
-      throw new Error('Podcast listened segment not found.');
+    const currentIndex = findPodcastSegment(episode.segments, input.expected);
+    if (currentIndex < 0)
+      throw new Error('That listened segment changed. Select it again before deleting.');
     const segments = episode.segments
-      .filter((_, index) => index !== input.index)
+      .filter((_, index) => index !== currentIndex)
       .map((segment) => ({ ...segment }));
     return { ...episode, segments, updatedAt: now };
   });

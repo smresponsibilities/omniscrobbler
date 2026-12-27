@@ -309,7 +309,7 @@ jobs:
             E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
             E2_FIREFOX_RELEASE_REPORT="$evidence/history-process-recovery.json" \
             "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-history-crash.py
-      - name: Firefox exact packaged podcast consent and OPML
+      - name: Firefox exact packaged podcast consent, OPML and cross-tab progress edits
         if: ${{ !cancelled() }}
         timeout-minutes: 3
         run: |
@@ -332,6 +332,19 @@ jobs:
             E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
             E2_FIREFOX_RELEASE_REPORT="$evidence/podcast-opml.json" \
             "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-podcast-opml.py
+          archive="$(sha256sum "$work/extension.zip" | cut -d ' ' -f 1)"
+          jq -e --arg sha "$sha" --arg archive "$archive" --arg version "$E2_EXPECTED_FIREFOX_VERSION" \
+            --slurpfile build .output/omni-test/firefox.json \
+            '.status == "PASS" and .scope == "exact-firefox-zip-synthetic-loopback-rss-opml" and
+             .sha == $sha and .archiveSha256 == $archive and .browserVersion == $version and
+             .extensionVersion == $build[0].version and .memberDigest == $build[0].digest and
+             .members == ($build[0].files | length) and
+             .nativeDeny == true and .nativeAllow == true and .exactFeedHost == true and
+             .previewRequests == 0 and .importRequests == 1 and .refreshPreservedProgress == true and
+             .trackedSegmentMovedIndex == true and .staleSegmentEditRejected == true and
+             .freshEditAndDeletePersisted == true and .credentialRequests == 0 and
+             .trackingScripts == 0 and .historyRows == 0 and .queueRows == 0 and .deliveryReceipts == 0' \
+            "$evidence/podcast-opml.json"
       - name: Firefox exact packaged native observation review
         if: ${{ !cancelled() }}
         timeout-minutes: 3
