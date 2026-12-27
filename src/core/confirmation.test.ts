@@ -1,15 +1,24 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { store } = vi.hoisted(() => ({
+const { store, onConnection } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
+  onConnection: { hook: undefined as (() => Promise<void>) | undefined },
 }));
 
-vi.mock('wxt/browser', async () => ({
-  browser: {
-    storage: (await import('../test/fake-storage')).fakeStorage(store),
-  },
-}));
+vi.mock('wxt/browser', async () => {
+  const storage = (await import('../test/fake-storage')).fakeStorage(store);
+  const get = storage.local.get.bind(storage.local);
+  storage.local.get = async (keys) => {
+    if (keys === 'backends:anilist' && onConnection.hook) {
+      const hook = onConnection.hook;
+      onConnection.hook = undefined;
+      await hook();
+    }
+    return get(keys);
+  };
+  return { browser: { storage } };
+});
 
 import {
   confirmChoice,
@@ -43,7 +52,10 @@ function event(id: string, rawTitle = id): ScrobbleEvent {
   };
 }
 
-beforeEach(() => store.clear());
+beforeEach(() => {
+  store.clear();
+  onConnection.hook = undefined;
+});
 
 describe('listPending', () => {
   it('returns only needs-confirmation events', async () => {
@@ -265,4 +277,68 @@ describe('occurrence-only MangaDex title confirmation', () => {
       vi.unstubAllGlobals();
     }
   });
+});
+
+describe('ordinary confirmation authorization cutover', () => {
+  it.each(['local-only', 'changed-episode', 'fresh'] as const)(
+    'handles %s during the connection read',
+    async (mode) => {
+      vi.stubGlobal('indexedDB', new IDBFactory());
+      vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+      try {
+        const pending = event('ordinary-confirmation');
+        pending.state.url = 'https://fixture-confirmation.invalid/watch';
+        pending.state.episode = 1;
+        store.set('backends:anilist', { accessToken: 'fixture', accountId: 'original-account' });
+        const ledger = await applicationLedger();
+        expect(await ledger.mutate(pending.id, (prior) => ({ ...prior, event: pending }))).toBe(
+          true,
+        );
+        onConnection.hook = async () => {
+          if (mode === 'local-only')
+            store.set('site-policy:v1', [
+              { origin: 'https://fixture-confirmation.invalid', destinations: [] },
+            ]);
+          if (mode === 'changed-episode')
+            await ledger.mutate(pending.id, (prior) => ({
+              ...prior,
+              event: { ...prior.event!, state: { ...prior.event!.state, episode: 2 } },
+            }));
+        };
+        const accept = confirmChoice(pending, {
+          title: 'Reviewed title',
+          kind: 'anime',
+          ids: new Proxy({ anilist: 42 }, {}),
+          synonyms: new Proxy(['Reviewed title'], {}),
+          confidence: 1,
+          source: 'search',
+        });
+        if (mode === 'changed-episode') {
+          await expect(accept).rejects.toThrow('confirmation changed');
+          expect(await ledger.getEvent(pending.id)).toMatchObject({
+            status: 'needs-confirmation',
+            state: { episode: 2 },
+          });
+          expect(store.get(decisionKey('alias', pending.state))).toBeUndefined();
+        } else {
+          await accept;
+          expect(await ledger.getEvent(pending.id)).toMatchObject({
+            status: mode === 'local-only' ? 'pending' : 'queued',
+            destinationIds: mode === 'local-only' ? [] : ['anilist'],
+            state: pending.state,
+            resolved: { ids: { anilist: 42 }, source: 'user' },
+          });
+          expect(store.get(decisionKey('alias', pending.state))).toMatchObject({
+            ids: { anilist: 42 },
+          });
+        }
+        const due = await ledger.dueJobs(Number.MAX_SAFE_INTEGER);
+        if (mode === 'fresh')
+          expect(due).toMatchObject([{ eventId: pending.id, accountId: 'original-account' }]);
+        else expect(due).toEqual([]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 });

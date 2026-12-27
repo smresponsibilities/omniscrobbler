@@ -91,6 +91,27 @@ async function loadReceipts() {
 }
 
 describe('History retry targets stay bound to a single ordinary failed receipt', () => {
+  it('does not consume a reviewed failed receipt after its origin is set to Local only', async () => {
+    const ledger = await applicationLedger();
+    expect(await ledger.mutate(id, (prior) => ({ ...prior, event, receipts }))).toBe(true);
+    const target = (await reviewHistoryDeliveryRetry(id))?.targets.find(
+      (row) => row.destinationId === 'trakt',
+    );
+    expect(target).toBeDefined();
+    const saved = await loadReceipts();
+    settings.set('site-policy:v1', [{ origin: 'https://example.invalid', destinations: [] }]);
+    expect((await reviewHistoryDeliveryRetry(id))?.targets).toEqual([]);
+    expect(await queueHistoryDestinationRetry(id, target!, now)).toBe(false);
+    expect(await loadReceipts()).toEqual(saved);
+    expect(await ledger.getEvent(id)).toEqual(event);
+    expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toEqual([]);
+    settings.delete('site-policy:v1');
+    expect(await queueHistoryDestinationRetry(id, target!, now)).toBe(true);
+    expect(await ledger.dueJobs(Number.MAX_SAFE_INTEGER)).toMatchObject([
+      { backendId: 'trakt', accountId: 'original-trakt' },
+    ]);
+  });
+
   it('queues one selected account and preserves other failed, successful and uncertain receipts', async () => {
     const ledger = await applicationLedger();
     const existing: LedgerJob = {

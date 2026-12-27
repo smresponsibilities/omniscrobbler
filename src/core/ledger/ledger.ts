@@ -1,3 +1,4 @@
+import { confirmationSnapshot } from '../confirmation-snapshot';
 import {
   isManualHistoryRecord,
   MANUAL_HISTORY_CONNECTOR,
@@ -504,6 +505,7 @@ export class Ledger {
       requireConfirmation?: boolean;
       requirePending?: boolean;
       forbidUnitReview?: boolean;
+      confirmationSnapshot?: string;
       accountIds?: Readonly<Record<string, string>>;
       unitReview?: Pick<
         ScrobbleEvent['state'],
@@ -545,6 +547,8 @@ export class Ledger {
         return null;
       if (
         (options.requireConfirmation && prior.event.status !== 'needs-confirmation') ||
+        (options.confirmationSnapshot !== undefined &&
+          confirmationSnapshot(prior.event) !== options.confirmationSnapshot) ||
         (options.forbidUnitReview && requiresUnitReview(prior.event.lastError)) ||
         (options.requirePending &&
           (prior.event.status !== 'pending' || !prior.event.resolutionPending))

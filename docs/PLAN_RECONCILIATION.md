@@ -475,6 +475,19 @@ after saving Local only during the first CONNECT, the second CONNECT is not atte
 Removing the policy and explicitly searching again reaches both positive controls.
 No real provider or account was contacted, and nothing was queued.
 
+The separate popup **Confirm and continue** now persists a plain reviewed candidate,
+not a reactive UI object. The old installed Firefox ZIP reported `DataCloneError`
+before saving; a direct synthetic ledger case separately proved the underlying stale
+route could queue once past serialization. Final confirmation uses the same site-policy
+lock as Sites and the ledger checks the exact reviewed row. If a route narrows during
+the connection read, the match is kept locally without a new job or retargeted account.
+An edited occurrence must be reviewed again. Downloaded or historical rows are not
+silently sent. History targeted retry, occurrence-wide ledger retry, and the uncertain
+single-retry path also check current routing without consuming a blocked receipt.
+The installed test pauses only a real popup storage read while another Sites page saves
+Local only, then checks deliberately allowed confirmation and History retry on a
+disposable account. No proxy forwarding or provider sends occur.
+
 In Preferences, saving completion thresholds compares only fields the user edited with
 the saved values, under the shared [Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API).
 A video edit no longer shortens a reading dwell saved in a different tab or rounds an

@@ -4,6 +4,8 @@ import type { LedgerJob, LedgerReceipt } from './ledger/ledger';
 import { applicationLedger, applicationLedgerDatabase } from './ledger/runtime';
 import { isLocalOnlyOccurrence } from './media-identity';
 import { isCancelledEvent } from './queue';
+import { allowedCandidates, loadSitePolicies, SITE_POLICY_KEY } from './site-policy';
+import { withStorageLock } from './storage';
 
 const MAX_DESTINATIONS = 32;
 
@@ -53,6 +55,8 @@ function eligible(row: ScrobbleEvent, receipt: LedgerReceipt, jobs: LedgerJob[])
 
 /** Read one occurrence and its durable delivery evidence in one snapshot without scheduling it. */
 export async function reviewHistoryDeliveryRetry(id: string): Promise<HistoryRetryReview | null> {
+  const policies = await loadSitePolicies().catch(() => undefined);
+  if (!policies) return null;
   const db = await applicationLedgerDatabase();
   return db.transact(['events', 'queue', 'receipts'], 'readonly', (tx, finish) => {
     const forOccurrence = (name: 'queue' | 'receipts') =>
@@ -67,7 +71,11 @@ export async function reviewHistoryDeliveryRetry(id: string): Promise<HistoryRet
           if (jobs.length > MAX_DESTINATIONS || receipts.length > MAX_DESTINATIONS)
             return finish(null);
           const targets = receipts
-            .filter((receipt) => eligible(row, receipt, jobs))
+            .filter(
+              (receipt) =>
+                eligible(row, receipt, jobs) &&
+                allowedCandidates(row, [{ id: receipt.backendId }], policies).length === 1,
+            )
             .map((receipt) => expectedTarget(row, receipt));
           finish({
             targets,
@@ -89,48 +97,53 @@ export async function queueHistoryDestinationRetry(
 ): Promise<boolean> {
   if (!Number.isSafeInteger(now) || now < 0) return false;
   const ledger = await applicationLedger();
-  return ledger.mutate(id, (prior) => {
-    const row = prior.event;
-    const receipt = prior.receipts.find(({ backendId }) => backendId === request.destinationId);
-    if (
-      !row ||
-      !receipt ||
-      !eligible(row, receipt, prior.jobs) ||
-      expectedTarget(row, receipt).basis !== request.basis
-    )
-      return null;
-    const { backendId, accountId } = receipt;
-    const job: LedgerJob = {
-      eventId: id,
-      backendId,
-      accountId,
-      status: 'pending',
-      nextAttemptAt: Math.max(now, row.undoUntil ?? 0),
-      attempts: 0,
-    };
-    const jobs = [...prior.jobs, job];
-    const receipts = prior.receipts.filter((item) => item.backendId !== backendId);
-    const delivered = { ...row.delivered };
-    const backendRetry = { ...row.backendRetry };
-    delete delivered[backendId];
-    delete backendRetry[backendId];
-    return {
-      ...prior,
-      jobs,
-      receipts,
-      event: {
-        ...row,
-        status: 'queued',
-        delivered,
-        backendRetry,
-        attempts: Math.max(0, ...Object.values(backendRetry).map((item) => item.attempts)),
-        nextAttemptAt: Math.min(...jobs.map((item) => item.nextAttemptAt)),
-        lastError:
-          receipts.find((item) => item.outcome !== 'ok' && item.lastError)?.lastError ??
-          (receipts.some((item) => item.outcome === 'uncertain')
-            ? 'Delivery interrupted before confirmation; outcome uncertain'
-            : undefined),
-      },
-    };
+  return withStorageLock(SITE_POLICY_KEY, async () => {
+    const policies = await loadSitePolicies().catch(() => undefined);
+    if (!policies) return false;
+    return ledger.mutate(id, (prior) => {
+      const row = prior.event;
+      const receipt = prior.receipts.find(({ backendId }) => backendId === request.destinationId);
+      if (
+        !row ||
+        !receipt ||
+        !eligible(row, receipt, prior.jobs) ||
+        allowedCandidates(row, [{ id: receipt.backendId }], policies).length !== 1 ||
+        expectedTarget(row, receipt).basis !== request.basis
+      )
+        return null;
+      const { backendId, accountId } = receipt;
+      const job: LedgerJob = {
+        eventId: id,
+        backendId,
+        accountId,
+        status: 'pending',
+        nextAttemptAt: Math.max(now, row.undoUntil ?? 0),
+        attempts: 0,
+      };
+      const jobs = [...prior.jobs, job];
+      const receipts = prior.receipts.filter((item) => item.backendId !== backendId);
+      const delivered = { ...row.delivered };
+      const backendRetry = { ...row.backendRetry };
+      delete delivered[backendId];
+      delete backendRetry[backendId];
+      return {
+        ...prior,
+        jobs,
+        receipts,
+        event: {
+          ...row,
+          status: 'queued',
+          delivered,
+          backendRetry,
+          attempts: Math.max(0, ...Object.values(backendRetry).map((item) => item.attempts)),
+          nextAttemptAt: Math.min(...jobs.map((item) => item.nextAttemptAt)),
+          lastError:
+            receipts.find((item) => item.outcome !== 'ok' && item.lastError)?.lastError ??
+            (receipts.some((item) => item.outcome === 'uncertain')
+              ? 'Delivery interrupted before confirmation; outcome uncertain'
+              : undefined),
+        },
+      };
+    });
   });
 }

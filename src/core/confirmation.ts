@@ -3,7 +3,9 @@ import { requiresUnitReview } from './unit-rules';
 import { isLocalOnlyOccurrence } from './media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from './ledger/runtime';
 import { connectedBackends, registry } from '../backends';
-import { siteCandidates } from './site-policy';
+import { SITE_POLICY_KEY, siteCandidates } from './site-policy';
+import { confirmationSnapshot } from './confirmation-snapshot';
+import { blocklist, eventBlocked } from './blocklist';
 import { hasUsableId } from './resolver';
 import { enqueue, withQueueState } from './queue';
 import { get, set, update, withStorageLock } from './storage';
@@ -77,23 +79,41 @@ export async function confirmChoice(
   reviewedBasis?: string,
 ): Promise<void> {
   if (choice.kind !== event.state.kind) throw new Error('Media type does not match this record');
-  if (usesLedger()) {
-    const current = await (await applicationLedger()).getEvent(event.id);
-    if (!current || isLocalOnlyOccurrence(current)) return;
-    if (requiresUnitReview(current.lastError)) {
-      const preview = await previewEpisodeReview(current.id, choice);
-      if (!reviewedBasis || !preview?.ready || preview.basis !== reviewedBasis)
-        throw new Error(
-          'Episode review changed or delivery is blocked. Check the current preview.',
-        );
-      const selected = { ...choice, confidence: 1, source: 'user' as const };
-      const requeued: ScrobbleEvent = {
-        ...current,
-        resolved: selected,
-        status: 'queued',
-        destinationIds: Object.keys(preview.accounts),
-      };
-      const result = await enqueue(requeued, undefined, true, true, false, {
+  // Svelte's selected candidate can have reactive nested records. Strip those
+  // wrappers before IndexedDB or WebExtension storage sees the reviewed value.
+  const alias: ResolvedMedia = {
+    ...choice,
+    ids: { ...choice.ids },
+    ...(choice.synonyms ? { synonyms: [...choice.synonyms] } : {}),
+    confidence: 1,
+    source: 'user',
+  };
+  if (!usesLedger()) {
+    const result = await enqueue(
+      { ...event, status: 'queued', resolved: alias },
+      undefined,
+      true,
+      true,
+    );
+    if (result?.status === 'queued' && remember) await rememberMatch(event, alias);
+    return;
+  }
+  const ledger = await applicationLedger();
+  const current = await ledger.getEvent(event.id);
+  if (!current || isLocalOnlyOccurrence(current)) return;
+  if (requiresUnitReview(current.lastError)) {
+    const error = 'Episode review changed or delivery is blocked. Check the current preview.';
+    const preview = await previewEpisodeReview(current.id, choice);
+    if (!reviewedBasis || !preview?.ready || preview.basis !== reviewedBasis)
+      throw new Error(error);
+    const requeued: ScrobbleEvent = {
+      ...current,
+      resolved: alias,
+      status: 'queued',
+      destinationIds: Object.keys(preview.accounts),
+    };
+    const result = await withStorageLock(SITE_POLICY_KEY, () =>
+      enqueue(requeued, undefined, true, true, false, {
         snapshot: preview.snapshot,
         canCommit: async (units, accounts) => {
           const fresh = await previewEpisodeReview(current.id, choice);
@@ -104,64 +124,92 @@ export async function confirmChoice(
             JSON.stringify(fresh.accounts) === JSON.stringify(accounts)
           );
         },
-      });
-      if (result?.status !== 'queued')
-        throw new Error(
-          'Episode review changed or delivery is blocked. Check the current preview.',
-        );
-      return; // A numbering correction is explicit for just this occurrence. Never remember an alias.
-    }
-    if (reviewedBasis !== undefined)
-      throw new Error('This occurrence no longer needs episode review.');
-    // The decision applies to this occurrence only, not to future chapters of the title.
-    if (current.releaseReview === 'review-match') remember = false;
+      }),
+    );
+    if (result?.status !== 'queued') throw new Error(error);
+    return; // A numbering correction is explicit for just this occurrence. Never remember an alias.
   }
-  const alias: ResolvedMedia = { ...choice, confidence: 1, source: 'user' };
-  const destinations = usesLedger()
-    ? (await connectedBackends(await siteCandidates(event, registry)))
-        .filter(
-          (backend) =>
-            backend.supports.includes(event.state.kind) &&
-            (backend.needsResolution === false || hasUsableId(backend, alias)),
-        )
-        .map((backend) => backend.id)
-    : event.destinationIds;
-  const requeued: ScrobbleEvent = {
-    ...event,
-    status: 'queued',
-    resolved: alias,
-    ...(destinations ? { destinationIds: destinations } : {}),
-  };
-  if (usesLedger() && !destinations?.length) {
-    const saved = await (
-      await applicationLedger()
-    ).mutate(event.id, (prior) =>
-      prior.event?.status === 'needs-confirmation' &&
-      !requiresUnitReview(prior.event.lastError) &&
-      !isLocalOnlyOccurrence(prior.event) &&
-      !prior.jobs.length
+  const stale = 'This confirmation changed. Review the current title and routing again.';
+  // A previously opened MangaDex row may acquire the occurrence-only flag.
+  // Preserve its expressly local choice, never promote this stale review to delivery.
+  const localRelease =
+    event.releaseReview === undefined &&
+    current.releaseReview === 'review-match' &&
+    confirmationSnapshot({ ...event, releaseReview: 'review-match' }) ===
+      confirmationSnapshot(current);
+  const reviewed = confirmationSnapshot(localRelease ? current : event);
+  if (
+    reviewedBasis !== undefined ||
+    current.status !== 'needs-confirmation' ||
+    current.releaseReview === 'unreviewed' ||
+    current.releaseReview === 'kept-local' ||
+    confirmationSnapshot(current) !== reviewed
+  )
+    throw new Error(stale);
+
+  // Connection discovery can yield to Sites. It is not durable permission to queue.
+  const supporting = (localRelease ? [] : await siteCandidates(current, registry)).filter(
+    (backend) =>
+      backend.supports.includes(current.state.kind) &&
+      (backend.needsResolution === false || hasUsableId(backend, alias)),
+  );
+  const connected = await connectedBackends(supporting);
+  const matched = await withStorageLock(SITE_POLICY_KEY, async () => {
+    const latest = await ledger.getEvent(current.id);
+    if (!latest || confirmationSnapshot(latest) !== reviewed) throw new Error(stale);
+    const allowed = await siteCandidates(latest, connected);
+    if (
+      allowed.length &&
+      allowed.length === connected.length &&
+      !eventBlocked({ ...latest, resolved: alias }, await blocklist())
+    ) {
+      const saved = await enqueue(
+        {
+          ...latest,
+          status: 'queued',
+          resolved: alias,
+          destinationIds: allowed.map(({ id }) => id),
+        },
+        undefined,
+        true,
+        true,
+        false,
+        {
+          rejectUnitReview: true,
+          confirmationSnapshot: reviewed,
+        },
+      );
+      if (!saved) throw new Error(stale);
+      return saved.status === 'queued';
+    }
+    // Never introduce a destination absent from the original selection. Preserve
+    // the user's match locally if Sites changed or no eligible route remains.
+    const saved = await ledger.mutate(event.id, (prior) => {
+      const row = prior.event;
+      return row &&
+        confirmationSnapshot(row) === reviewed &&
+        !isLocalOnlyOccurrence(row) &&
+        !prior.jobs.length &&
+        !prior.receipts.length &&
+        !prior.archiveReceipts?.length
         ? {
             ...prior,
             event: {
-              ...prior.event,
+              ...row,
               resolved: alias,
               status: 'pending',
               resolutionPending: false,
               lastError: undefined,
-              destinationIds: undefined,
+              destinationIds: [],
             },
           }
-        : null,
-    );
-    if (saved && remember) {
-      await rememberMatch(event, alias);
-    }
-    return;
-  }
-  const result = await enqueue(requeued, undefined, true, true, false, { rejectUnitReview: true });
-  if (result?.status === 'queued' && remember) {
-    await rememberMatch(event, alias);
-  }
+        : null;
+    });
+    if (!saved) throw new Error(stale);
+    return true;
+  });
+  if (matched && remember && current.releaseReview !== 'review-match')
+    await rememberMatch(current, alias);
 }
 
 /**

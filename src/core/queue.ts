@@ -3,6 +3,8 @@ import { applicationLedger, queueProjection, usesLedger } from './ledger/runtime
 import type { Ledger, LedgerJob } from './ledger/ledger';
 import { BeforeMediaMutationError, ConsentRequiredError, hasDataConsent } from './data-consent';
 import { blocklist, eventBlocked } from './blocklist';
+import { confirmationSnapshot } from './confirmation-snapshot';
+import { allowedCandidates, loadSitePolicies, SITE_POLICY_KEY } from './site-policy';
 import { get, update, withStorageLock } from './storage';
 import type { Backend, ScrobbleEvent } from '../types';
 import type { CapabilityDestination } from '../backends/destination-contract';
@@ -135,6 +137,7 @@ export async function enqueue(
   reviewed?: {
     rejectUnitReview?: boolean;
     snapshot?: string;
+    confirmationSnapshot?: string;
     canCommit?: (
       units: ScrobbleEvent['destinationUnits'],
       accounts: Record<string, string>,
@@ -186,6 +189,8 @@ export async function enqueue(
           row.status !== existing.status ||
           (row.status !== 'pending' && row.status !== 'needs-confirmation') ||
           row.resolutionPending !== existing.resolutionPending ||
+          (reviewed?.confirmationSnapshot !== undefined &&
+            confirmationSnapshot(row) !== reviewed.confirmationSnapshot) ||
           row.reviewTitle !== event.reviewTitle ||
           row.corrected !== event.corrected ||
           row.state.url !== event.state.url ||
@@ -223,6 +228,7 @@ export async function enqueue(
         requirePending,
         accountIds,
         forbidUnitReview: reviewed?.rejectUnitReview,
+        confirmationSnapshot: reviewed?.confirmationSnapshot,
         ...(reviewingCurrentUnit && existing
           ? {
               unitReview: {
@@ -1096,56 +1102,69 @@ export async function retryEvent(
   let found = false;
   if (usesLedger()) {
     const ledger = await applicationLedger();
-    return ledger.mutate(id, (prior) => {
-      const row = prior.event;
-      if (
-        !row ||
-        row.startedOnly ||
-        isLocalOnlyOccurrence(row) ||
-        isCancelledEvent(row) ||
-        row.status === 'needs-confirmation' ||
-        prior.jobs.length ||
-        hasUncertainDelivery(row) ||
-        prior.receipts.some(
-          (receipt) => receipt.outcome === 'uncertain' || receipt.claimToken?.startsWith('cs-102:'),
+    return withStorageLock(SITE_POLICY_KEY, async () => {
+      const policies = await loadSitePolicies().catch(() => undefined);
+      if (!policies) return false;
+      return ledger.mutate(id, (prior) => {
+        const row = prior.event;
+        if (
+          !row ||
+          row.startedOnly ||
+          isLocalOnlyOccurrence(row) ||
+          isCancelledEvent(row) ||
+          row.status === 'needs-confirmation' ||
+          prior.jobs.length ||
+          hasUncertainDelivery(row) ||
+          prior.receipts.some(
+            (receipt) =>
+              receipt.outcome === 'uncertain' || receipt.claimToken?.startsWith('cs-102:'),
+          )
         )
-      )
-        return null;
-      const ids = (row.destinationIds ?? Object.keys(row.delivered)).filter(
-        (backendId) => row.delivered[backendId] !== 'ok',
-      );
-      if (!ids.length) return null;
-      const delivered = Object.fromEntries(
-        Object.entries(row.delivered).filter(([, value]) => value === 'ok'),
-      );
-      return {
-        ...prior,
-        receipts: prior.receipts.filter((receipt) => receipt.outcome === 'ok'),
-        event: {
-          ...row,
-          status: 'queued',
-          attempts: 0,
-          delivered,
-          backendRetry: {},
-          undoUntil: undefined,
-          nextAttemptAt: undefined,
-          lastError: undefined,
-        },
-        jobs: ids.map((backendId) => {
-          // A failed receipt is the authority for a retry, not whatever account is connected now.
-          const accountId = prior.receipts.find(
-            (receipt) => receipt.backendId === backendId && receipt.outcome === 'failed',
-          )?.accountId;
-          return {
-            eventId: id,
-            backendId,
-            ...(accountId === undefined ? {} : { accountId }),
-            status: 'pending',
+          return null;
+        const ids = (row.destinationIds ?? Object.keys(row.delivered)).filter(
+          (backendId) => row.delivered[backendId] !== 'ok',
+        );
+        if (
+          !ids.length ||
+          allowedCandidates(
+            row,
+            ids.map((id) => ({ id })),
+            policies,
+          ).length !== ids.length
+        )
+          return null;
+        const delivered = Object.fromEntries(
+          Object.entries(row.delivered).filter(([, value]) => value === 'ok'),
+        );
+        return {
+          ...prior,
+          receipts: prior.receipts.filter((receipt) => receipt.outcome === 'ok'),
+          event: {
+            ...row,
+            status: 'queued',
             attempts: 0,
-            nextAttemptAt: 0,
-          };
-        }),
-      };
+            delivered,
+            backendRetry: {},
+            undoUntil: undefined,
+            nextAttemptAt: undefined,
+            lastError: undefined,
+          },
+          jobs: ids.map((backendId) => {
+            // A failed receipt is the authority for a retry, not whatever account is connected now.
+            const accountId = prior.receipts.find(
+              (receipt) => receipt.backendId === backendId && receipt.outcome === 'failed',
+            )?.accountId;
+            return {
+              eventId: id,
+              backendId,
+              ...(accountId === undefined ? {} : { accountId }),
+              status: 'pending',
+              attempts: 0,
+              nextAttemptAt: 0,
+            };
+          }),
+        };
+      });
     });
   }
   await withQueueState(async () => {
