@@ -263,8 +263,8 @@
       "status": "partial"
     },
     "src/entrypoints/options/SavedMatches.svelte": {
-      "source": "112df3f7b7441207541134eaef49b6d3d6f191c4",
-      "journeys": ["saved-match-forget-cancel-and-reset"],
+      "source": "93c8bd7c2c967b7567aa457227af7089b7d3c0c9",
+      "journeys": ["saved-match-forget-cancel-and-reset", "firefox:saved-matches-cross-tab"],
       "status": "partial"
     },
     "src/entrypoints/options/SitePolicies.svelte": {

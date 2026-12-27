@@ -42,6 +42,7 @@ export const firefoxControlJourneys = [
     receiptLabel: 'reversed picker order, verify-only, real process crash before commit',
   },
   installed('custom-site-scope', [option('Sites')]),
+  installed('saved-matches-cross-tab', [option('SavedMatches')]),
   installed('site-recovery-forget', [option('Sites')]),
   installed('stats-read-state', [option('Stats')]),
   installed('video-registration-drift', [option('Sites')]),

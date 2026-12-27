@@ -42,6 +42,7 @@ playback_journey = toast_gestures or os.environ.get("E2_JOURNEY") in ("video-bfc
 background_restart = os.environ.get("E2_JOURNEY") == "video-background-restart"
 manual_history_journey = os.environ.get("E2_JOURNEY") == "manual-history"
 history_civil_date_journey = os.environ.get("E2_JOURNEY") == "history-civil-date"
+saved_matches_cross_tab = os.environ.get("E2_JOURNEY") == "saved-matches-cross-tab"
 stats_read_journey = os.environ.get("E2_JOURNEY") == "stats-read-state"
 blocklist_cross_tab = os.environ.get("E2_JOURNEY") == "blocklist-cross-tab"
 library_private_edit = os.environ.get("E2_JOURNEY") == "library-private-edit"
@@ -49,7 +50,7 @@ site_scope_journey = os.environ.get("E2_JOURNEY") in ("custom-site-scope", "site
 archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
 if archive:
-    assert playback_journey or manual_history_journey or site_scope_journey or history_civil_date_journey or blocklist_cross_tab or library_private_edit or stats_read_journey
+    assert playback_journey or manual_history_journey or site_scope_journey or history_civil_date_journey or blocklist_cross_tab or library_private_edit or stats_read_journey or saved_matches_cross_tab
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE"))
     archive = Path(archive).resolve(strict=True)
@@ -2420,6 +2421,111 @@ with webdriver.Firefox(
                 "retryCounts":[3,2],"emptyAfterActualClear":True,"hostGrants":0}))
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} stats-read-state: "
               "no false zeros while pending or failed; retry read real counts; empty confirmed only after clear")
+        raise SystemExit(0)
+
+    if saved_matches_cross_tab:
+        navigate("/options.html#preferences")
+        fixture_one = "alias:v2:source%3Ayoutube%3Amovie%3Afixture-one"
+        fixture_two = "not-media:v2:source%3Ayoutube%3Amovie%3Afixture-two"
+        earlier = {"title": "Old fixture match", "kind": "movie", "ids": {"tmdb": 41}}
+        later = {"title": "New fixture match", "kind": "movie", "ids": {"tmdb": 42}}
+
+        def write(records):
+            assert driver.execute_async_script("""
+                const done=arguments[arguments.length-1];
+                browser.storage.local.set(arguments[0]).then(()=>done(true),e=>done(String(e)));
+            """, records) is True
+
+        def pin(title, numeric_id):
+            assert driver.execute_async_script("""
+                const done=arguments[arguments.length-1], [title,id,decisionKey]=arguments;
+                const open=indexedDB.open('omniscrobbler-ledger');
+                open.onerror=()=>done(false);
+                open.onsuccess=()=>{
+                  const db=open.result, tx=db.transaction('meta','readwrite');
+                  tx.objectStore('meta').put({key:'cs-105:graph',entries:[],pins:[{
+                    decisionKey, lookup:{site:'source:youtube:movie:fixture-one',kind:'movie',title:'Fixture source'},
+                    candidate:{key:JSON.stringify(['movie',null,[['tmdb',String(id)]]]),media:{title,kind:'movie',ids:{tmdb:id}}}
+                  }]});
+                  tx.oncomplete=()=>{db.close();done(true);};
+                  tx.onerror=()=>{db.close();done(false);};
+                };
+            """, title, numeric_id, fixture_one) is True
+
+        def stored_pins():
+            return driver.execute_async_script("""
+                const done=arguments[arguments.length-1], open=indexedDB.open('omniscrobbler-ledger');
+                open.onerror=()=>done(null);
+                open.onsuccess=()=>{
+                  const db=open.result, tx=db.transaction('meta');
+                  const op=tx.objectStore('meta').get('cs-105:graph');
+                  tx.oncomplete=()=>{db.close();done((op.result?.pins??[]).map(p=>p.candidate.media.ids.tmdb));};
+                  tx.onerror=()=>{db.close();done(null);};
+                };
+            """)
+
+        def records():
+            return driver.execute_async_script("""
+                const done=arguments[arguments.length-1];
+                browser.storage.local.get(arguments[0]).then(done,e=>done(String(e)));
+            """, [fixture_one, fixture_two])
+
+        def button(label):
+            return wait.until(EC.element_to_be_clickable((By.XPATH, f"//button[normalize-space()='{label}']")))
+
+        def expect_status(*messages):
+            wait.until(lambda d: any(any(message in entry.text for message in messages)
+                                    for entry in d.find_elements(By.CSS_SELECTOR, '[role=status],[role=alert]')))
+
+        old_review = driver.current_window_handle
+        write({fixture_one: earlier})
+        pin("Old fixture graph match", 41)
+        button("Review saved matches").click()
+        wait.until(lambda d: any(b.get_attribute("aria-label") == "Forget Old fixture match"
+                                 for b in d.find_elements(By.CSS_SELECTOR, 'button[aria-label]')))
+        driver.find_element(By.CSS_SELECTOR, 'button[aria-label="Forget Old fixture match"]').click()
+        navigate("/options.html#preferences")
+        write({fixture_one: later})
+        pin("New fixture graph match", 42)
+        driver.switch_to.window(old_review)
+        button("Forget decision").click()
+        expect_status("Decision forgotten.", "Saved decisions changed since review.")
+        assert records() == {fixture_one: later}, "stale Forget deleted the newer matching correction"
+        assert stored_pins() == [42], "stale Forget deleted the linked replacement pin"
+        expect_status("Saved decisions changed since review.")
+        driver.find_element(By.CSS_SELECTOR, 'button[aria-label="Forget New fixture match"]').click()
+        button("Forget decision").click()
+        expect_status("Decision forgotten.")
+        assert records() == {} and stored_pins() == []
+
+        navigate("/options.html#preferences")
+        write({fixture_one: later})
+        button("Review saved matches").click()
+        button("Reset matching decisions…").click()
+        earlier_reset = driver.current_window_handle
+        navigate("/options.html#preferences")
+        write({fixture_two: True})
+        driver.switch_to.window(earlier_reset)
+        button("Clear all matching decisions").click()
+        expect_status("Saved matching decisions cleared.", "Saved decisions changed since review.")
+        assert records() == {fixture_one: later, fixture_two: True}, "stale Reset removed a new unreviewed decision"
+        expect_status("Saved decisions changed since review.")
+        button("Reset matching decisions…").click()
+        button("Clear all matching decisions").click()
+        expect_status("Saved matching decisions cleared.")
+        assert records() == {}
+        assert driver.execute_async_script("""
+          const done=arguments[arguments.length-1], r=indexedDB.open('omniscrobbler-ledger');
+          r.onerror=()=>done(false); r.onsuccess=()=>{
+            const db=r.result, names=['queue','receipts','events'], tx=db.transaction(names), counts={};
+            for(const name of names){const op=tx.objectStore(name).count();op.onsuccess=()=>counts[name]=op.result;}
+            tx.oncomplete=()=>{db.close();browser.permissions.getAll().then(p=>done(names.every(n=>counts[n]===0)&&!(p.origins||[]).length),()=>done(false));};
+          };
+        """) is True
+        if archive:
+            verify_served_package(driver, package_stamp["files"])
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} saved-matches-cross-tab: "
+              "stale single and bulk removals held; precise alias and pin removed after review; zero rows/delivery/grants")
         raise SystemExit(0)
 
     if library_private_edit:

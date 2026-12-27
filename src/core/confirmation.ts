@@ -6,8 +6,8 @@ import { connectedBackends, registry } from '../backends';
 import { siteCandidates } from './site-policy';
 import { hasUsableId } from './resolver';
 import { enqueue, withQueueState } from './queue';
-import { get, set, update } from './storage';
-import { decisionKey, invalidateResolution } from './resolver/cache';
+import { get, set, update, withStorageLock } from './storage';
+import { decisionKey, invalidateResolution, MATCH_DECISIONS_LOCK } from './resolver/cache';
 import { createResolver, identityKey, lookupFor } from './resolver/fuzzy-engine';
 import { cleanTitle } from './resolver/clean';
 import { effectiveRules } from './rules-editor';
@@ -27,6 +27,21 @@ async function rememberPin(event: ScrobbleEvent, alias: ResolvedMedia): Promise<
     decisionKey: decisionKey('alias', event.state),
     lookup: lookupFor(event.state, title),
     candidate: { key: identityKey(alias), media: alias },
+  });
+}
+
+function rememberMatch(event: ScrobbleEvent, alias: ResolvedMedia): Promise<void> {
+  return withStorageLock(MATCH_DECISIONS_LOCK, async () => {
+    await set(decisionKey('alias', event.state), alias);
+    await rememberPin(event, alias);
+    await invalidateResolution(event.state);
+  });
+}
+
+function rememberNotMedia(event: ScrobbleEvent): Promise<void> {
+  return withStorageLock(MATCH_DECISIONS_LOCK, async () => {
+    await set(decisionKey('not-media', event.state), true);
+    await invalidateResolution(event.state);
   });
 }
 
@@ -139,17 +154,13 @@ export async function confirmChoice(
         : null,
     );
     if (saved && remember) {
-      await set(decisionKey('alias', event.state), alias);
-      await rememberPin(event, alias);
-      await invalidateResolution(event.state);
+      await rememberMatch(event, alias);
     }
     return;
   }
   const result = await enqueue(requeued, undefined, true, true, false, { rejectUnitReview: true });
   if (result?.status === 'queued' && remember) {
-    await set(decisionKey('alias', event.state), alias);
-    await rememberPin(event, alias);
-    await invalidateResolution(event.state);
+    await rememberMatch(event, alias);
   }
 }
 
@@ -175,8 +186,7 @@ export async function discardAsNotMedia(event: ScrobbleEvent): Promise<void> {
         : null,
     );
     if (deleted) {
-      await set(decisionKey('not-media', event.state), true);
-      await invalidateResolution(event.state);
+      await rememberNotMedia(event);
     }
     return;
   }
@@ -185,8 +195,7 @@ export async function discardAsNotMedia(event: ScrobbleEvent): Promise<void> {
     if (current?.status !== 'needs-confirmation') return;
     // A confirmation may already have persisted a queue row before projection failed.
     if (((await get('queue')) ?? []).some((row) => row.id === current.id)) return;
-    await set(decisionKey('not-media', current.state), true);
-    await invalidateResolution(current.state);
+    await rememberNotMedia(current);
     await update('history', (history) => (history ?? []).filter((entry) => entry.id !== event.id));
   });
 }
