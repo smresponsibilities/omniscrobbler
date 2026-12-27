@@ -3,7 +3,7 @@ import { portableEvent } from '../backup';
 import { backupFilenameStem } from '../export/backup-filename';
 import { exportBackupParts } from '../export/backup-parts';
 import { LocalExportStage } from '../export/local-stage';
-import { safeText } from '../export/reader';
+import { portableText } from '../portable-history-fields';
 import { archivedReceiptRange } from '../ledger/backfill-records';
 import { readRequest, type LedgerDatabase } from '../ledger/database';
 import { triageAuditRange } from '../triage/records';
@@ -91,10 +91,10 @@ function portableRows(raw: unknown, count: number, prefix: string): PreparedRow[
     throw new Error('Invalid portable multipart backup');
   return raw.store.history.map((value: unknown) => {
     const event = portableEvent(value);
-    if (!event || safeText(event.id) !== event.id) throw new Error('Invalid portable occurrence');
+    if (!event) throw new Error('Invalid portable occurrence');
     const clean = JSON.parse(
       JSON.stringify(event, (_key, field: unknown) =>
-        typeof field === 'string' ? safeText(field) : field,
+        typeof field === 'string' ? portableText(field) : field,
       ),
     ) as ScrobbleEvent;
     clean.attempts = 0;

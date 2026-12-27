@@ -104,6 +104,14 @@ package receipts. This is a cold restart of the same package, not a developer re
 update, native consent prompt, live service, or provider-delivery receipt.
 
 
+Portable History JSON, NDJSON, CSV and restorable backups share the same reviewed URL identity
+allowlist. They preserve single unambiguous YouTube and Webtoons identity parameters without
+retaining credentials, other query keys or fragments. Restore review counts nonportable IDs as
+skipped rather than accepting a row that cannot later be backed up. Analytical exports never
+replace code points in IDs, since rewriting a key can collide with another occurrence. The
+installed Firefox exact-package test uses synthetic files and local downloads, then restores the
+checked restorable archive in an independent profile. It never opens the media URLs or queues a send.
+
 The three offline viewing imports (Netflix, Prime Video and YouTube) keep previews as plain
 browser-storable records. Each import and clear compares the exact reviewed source rows under the
 same cross-tab storage lock as retention. A stale preview cannot restore entries cleared elsewhere,

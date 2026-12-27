@@ -1,4 +1,5 @@
 """Export in one exact Firefox package; review and restore in a separate profile."""
+import csv
 import hashlib
 import json
 import os
@@ -100,7 +101,7 @@ def installed(package, profile, downloads):
     opts.set_preference("browser.download.folderList", 2)
     opts.set_preference("browser.download.dir", str(downloads))
     opts.set_preference("browser.download.useDownloadDir", True)
-    opts.set_preference("browser.helperApps.neverAsk.saveToDisk", "application/json")
+    opts.set_preference("browser.helperApps.neverAsk.saveToDisk", "application/json,text/csv")
     opts.set_preference("browser.download.alwaysOpenPanel", False)
     opts.set_preference("browser.download.always_ask_before_handling_new_types", False)
     service = Service(executable_path=os.environ["GECKODRIVER"], service_args=["--allow-system-access"])
@@ -272,5 +273,99 @@ def run():
     print("PASS real exact Firefox ZIP backup transfer both directions", flush=True)
 
 
+def portable_fixture(id_, title, url, connector, kind):
+    time = 1735689600000
+    return {
+        "id": id_, "createdAt": time, "status": "queued", "attempts": 3, "delivered": {},
+        "destinationIds": ["trakt"],
+        "state": {"connectorId": connector, "kind": kind, "rawTitle": title, "url": url,
+                  "progress": 1, "paused": False, "capturedAt": time},
+    }
+
+
+def portable_download(driver, downloads, button, extension):
+    previous = set(downloads.iterdir())
+    click(driver, button, BACKUP)
+    def downloaded(_):
+        paths = [p for p in set(downloads.iterdir()) - previous if p.suffix == "." + extension]
+        if len(paths) == 1 and not list(downloads.glob("*.part")) and paths[0].stat().st_size:
+            return paths[0]
+        return False
+    return wait(driver, downloaded).read_text(encoding="utf-8")
+
+
+def run_portable_media():
+    package = load_package("E2_CANDIDATE_FIREFOX")
+    canary = "portable-private-fixture"
+    comic = "https://www.webtoons.com/en/fantasy/fixture/ep-2/viewer"
+    video = "https://www.youtube.com/watch"
+    expected = {"chapter-�": comic + "?title_no=12&episode_no=2",
+                "ambiguous-chapter": comic, "fixture-video": video + "?v=abcdefghijk"}
+    fixture = [
+        portable_fixture("chapter-�", "Fixture chapter", comic +
+                "?title_no=0012&episode_no=02&token=" + canary + "#private", "webtoons", "manga"),
+        portable_fixture("ambiguous-chapter", "Ambiguous chapter", comic +
+                "?title_no=12&episode_no=2&episode_no=3", "webtoons", "manga"),
+        portable_fixture("fixture-video", "Fixture video", "https://user:" + canary +
+                "@www.youtube.com/watch?v=abcdefghijk&t=42", "generic-video", "movie"),
+        portable_fixture("chapter-" + chr(0x1FFFF), "Malformed legacy ID", comic,
+                "webtoons", "manga"),
+    ]
+    with tempfile.TemporaryDirectory(prefix="omni-firefox-portable-media-") as folder:
+        root = Path(folder)
+        file = root / "fixture.json"
+        file.write_text(json.dumps({"version": 2, "exportedAt": 1735689601000, "store": {
+            "history": fixture, "backends:trakt": {"token": canary},
+        }}), encoding="utf-8")
+        downloads = root / "downloads"
+        with installed(package, root / "source", downloads) as (driver, page):
+            driver.get(page + "#preferences")
+            verify_file(driver, file)
+            text(driver, "3 new; 0 already present.")
+            text(driver, "Skipped malformed records: 1")
+            assert history(driver) == {}, "Preview must not write History"
+            click(driver, "Restore reviewed file", BACKUP)
+            text(driver, "Restored 3 entries locally.")
+            original = history(driver)
+            assert len(original) == 3
+            raw_json = portable_download(driver, downloads, "Export as JSON", "json")
+            raw_ndjson = portable_download(driver, downloads, "Export as NDJSON", "ndjson")
+            raw_csv = portable_download(driver, downloads, "Export history as CSV", "csv")
+            direct = json.loads(raw_json)
+            ndjson = [json.loads(line) for line in raw_ndjson.splitlines()]
+            spreadsheet = list(csv.DictReader(raw_csv.splitlines()))
+            assert canary not in raw_json + raw_ndjson + raw_csv
+            for records in (direct["occurrences"],
+                            [record["value"] for record in ndjson if record["type"] == "occurrence"],
+                            spreadsheet):
+                assert len(records) == 3 and {r["id"]: r["url"] for r in records} == expected
+            assert direct["manifest"]["occurrenceCount"] == ndjson[-1]["manifest"]["occurrenceCount"] == 3
+            assert direct["manifest"]["skippedMalformed"] == ndjson[-1]["manifest"]["skippedMalformed"] == 0
+            assert history(driver) == original
+            assert not driver.execute_async_script("""
+              const done=arguments[arguments.length-1];
+              browser.storage.local.get(null).then(v=>done(JSON.stringify(v).includes(arguments[0])),
+                ()=>done(true));
+            """, canary), "A portable file restored private settings or credentials"
+            manifest, part, digest = exported(driver, page, downloads, original)
+            assert canary.encode() not in part.read_bytes()
+            assert {i: v["state"]["url"] for i, v in original.items()} == expected
+        with installed(package, root / "target", root / "fresh-downloads") as (driver, page):
+            result = restore(driver, page, manifest, part, original, {})
+            assert {i: v["state"]["url"] for i, v in result.items()} == expected
+    receipt = {**package[2], "schema": 1, "status": "PASS", "scope": "portable-history-media",
+        "browserVersion": os.environ["E2_EXPECTED_FIREFOX_VERSION"], "synthetic": True,
+        "formats": ["json", "ndjson", "csv", "restorable v2 chain"], "profiles": 2,
+        "reviewedAndRestored": 3, "rejectedNonPortableIds": 1, "exportAndRestore": True,
+        "exactSafeUrls": True, "exportedPartSha256": digest, "providerWork": False}
+    with Path(os.environ["E2_FIREFOX_RELEASE_REPORT"]).open("x") as report:
+        json.dump(receipt, report, indent=2)
+        report.write("\n")
+    print("PASS exact Firefox ZIP: three analytical downloads, privacy-safe identities, native backup and fresh-profile restore", flush=True)
+
+
 if __name__ == "__main__":
-    run()
+    if os.environ.get("E2_PORTABLE_MEDIA_ONLY") == "1":
+        run_portable_media()
+    else:
+        run()

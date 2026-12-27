@@ -526,6 +526,39 @@ describe('CS-101 portable UTF-8 exports', () => {
     }
   });
 
+  it.each(['ndjson', 'json', 'csv'] as const)(
+    'keeps reviewed media identity and never coalesces IDs in %s',
+    async (format) => {
+      const stable = 'fixture-' + String.fromCharCode(0xfffd);
+      const invalid = 'fixture-' + String.fromCharCode(0xd800);
+      const base = 'https://www.webtoons.com/en/fantasy/fixture/ep-2/viewer';
+      const comic = occurrence(stable, 'manga');
+      const unknown = occurrence('ambiguous', 'manga');
+      await seed([
+        {
+          ...comic,
+          state: {
+            ...comic.state,
+            url: base + '?title_no=0012&episode_no=02&token=PRIVATE_QUERY#PRIVATE_HASH',
+          },
+        },
+        {
+          ...unknown,
+          state: { ...unknown.state, url: base + '?title_no=12&episode_no=2&episode_no=3' },
+        },
+        occurrence(invalid, 'manga', NOW, 'Must not be published under a different ID'),
+      ]);
+      const result = await exported(format);
+      expect(result.manifest).toMatchObject({ occurrenceCount: 2, skippedMalformed: 1 });
+      expect(result.text()).toContain(base + '?title_no=12&episode_no=2');
+      expect(result.text()).not.toContain('PRIVATE_');
+      expect(result.text()).not.toContain('episode_no=3');
+      expect(result.text()).not.toContain('Must not be published under a different ID');
+      expect(result.text().split(stable)).toHaveLength(2);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(['ndjson', 'json', 'csv'] as const)('scrubs private data from %s', async (format) => {
     const original = occurrence('a');
     await seed(

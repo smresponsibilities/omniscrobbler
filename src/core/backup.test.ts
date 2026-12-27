@@ -368,6 +368,27 @@ describe('CS-092b backup boundaries', () => {
     expect(store.has('queue')).toBe(false);
   });
 
+  it.each([1, 2])(
+    'does not restore an ID the version %i reader cannot export losslessly',
+    async (version) => {
+      const valid = 'occurrence-' + String.fromCharCode(0xfffd);
+      const corrupted = 'occurrence-' + String.fromCharCode(0xd800);
+      const noncharacter = 'occurrence-' + String.fromCodePoint(0x1ffff);
+      const restored = await importStore({
+        version,
+        exportedAt: 1,
+        store: {
+          history: [event({ id: corrupted }), event({ id: noncharacter }), event({ id: valid })],
+        },
+      });
+      expect(restored).toEqual({ added: 1, skipped: 2, outsideLimit: 0 });
+      const backup = await exportStore();
+      expect(backup.store.history).toEqual([expect.objectContaining({ id: valid })]);
+      expect(backup.skippedRecords).toBe(0);
+      expect(store.has('queue')).toBe(false);
+    },
+  );
+
   it('preserves a safe YouTube video id but removes credentials and unknown query keys', async () => {
     const url = 'https://user:pass@www.youtube.com/watch?v=abcdefghijk&token=secret#private';
     store.set('history', [event({ state: { ...event().state, url } })]);

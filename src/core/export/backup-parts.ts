@@ -1,6 +1,7 @@
 import { BACKUP_VERSION, portableEvent } from '../backup';
 import type { LedgerDatabase } from '../ledger/database';
-import { safeText, scanHistory, selection, streamRevision } from './reader';
+import { scanHistory, selection, streamRevision } from './reader';
+import { portableText } from '../portable-history-fields';
 import type { LocalExportStage } from './local-stage';
 import type { StreamManifest } from './streaming-contract';
 
@@ -43,14 +44,14 @@ export async function exportBackupParts(
         continue;
       }
       const portable = portableEvent(row.source);
-      if (!portable || safeText(portable.id) !== portable.id) {
+      if (!portable) {
         skippedMalformed++;
         continue;
       }
       // A portable restore preserves historical labels but never active retry/claim state.
       portable.attempts = 0;
       const text = JSON.stringify(portable, (_key, value: unknown) =>
-        typeof value === 'string' ? safeText(value) : value,
+        typeof value === 'string' ? portableText(value) : value,
       );
       const size = encoder.encode(text).byteLength;
       if (size + overhead > MAX_PART_BYTES) {

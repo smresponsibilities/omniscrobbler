@@ -1,6 +1,7 @@
 import { isManualHistoryRecord, portableManualHistoryRecord } from './manual-history-record';
 import { applicationLedger, historySnapshot, usesLedger } from './ledger/runtime';
 import { capHistory } from './history';
+import { isPortableOccurrenceId, portableMediaUrl } from './portable-history-fields';
 import { validatedDestinationUnits } from './unit-rules';
 import { getMany, update } from './storage';
 import type { MediaKind, MediaState, ResolvedMedia, ScrobbleEvent } from '../types';
@@ -50,50 +51,9 @@ function textField(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= max;
 }
 
-function safeUrl(value: unknown): string | undefined {
-  if (!textField(value, 8192)) return undefined;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
-    // Preserve only reviewed identity parameters, never arbitrary query strings or userinfo.
-    const base = url.origin + url.pathname;
-    const videoId = url.searchParams.get('v');
-    if (
-      ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(
-        url.hostname,
-      ) &&
-      url.pathname === '/watch' &&
-      url.searchParams.getAll('v').length === 1 &&
-      videoId &&
-      /^[A-Za-z0-9_-]{11}$/.test(videoId)
-    ) {
-      return base + '?v=' + videoId;
-    }
-    if (
-      ['webtoons.com', 'www.webtoons.com', 'm.webtoons.com'].includes(url.hostname) &&
-      /\/viewer\/?$/.test(url.pathname)
-    ) {
-      const title = url.searchParams.getAll('title_no');
-      const episode = url.searchParams.getAll('episode_no');
-      const valid = (values: string[]) =>
-        values.length === 1 && /^\d{1,20}$/.test(values[0]!) && !/^0+$/.test(values[0]!);
-      if (valid(title) && valid(episode)) {
-        const params = new URLSearchParams({
-          title_no: title[0]!.replace(/^0+/, ''),
-          episode_no: episode[0]!.replace(/^0+/, ''),
-        });
-        return base + '?' + params.toString();
-      }
-    }
-    return base;
-  } catch {
-    return undefined;
-  }
-}
-
 function portableState(value: unknown): MediaState | undefined {
   if (!isRecord(value)) return undefined;
-  const url = safeUrl(value.url);
+  const url = portableMediaUrl(value.url);
   if (
     !url ||
     !isKind(value.kind) ||
@@ -177,7 +137,7 @@ function portableResolution(value: unknown): ResolvedMedia | undefined {
 
 export function portableEvent(value: unknown): ScrobbleEvent | undefined {
   if (isManualHistoryRecord(value)) return portableManualHistoryRecord(value);
-  if (!isRecord(value) || !textField(value.id, 256) || !timestamp(value.createdAt)) {
+  if (!isRecord(value) || !isPortableOccurrenceId(value.id) || !timestamp(value.createdAt)) {
     return undefined;
   }
   const state = portableState(value.state);
