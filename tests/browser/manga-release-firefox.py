@@ -12,6 +12,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
+from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
 from firefox_bidi import MainRealm
@@ -42,11 +43,12 @@ background_restart = os.environ.get("E2_JOURNEY") == "video-background-restart"
 manual_history_journey = os.environ.get("E2_JOURNEY") == "manual-history"
 history_civil_date_journey = os.environ.get("E2_JOURNEY") == "history-civil-date"
 blocklist_cross_tab = os.environ.get("E2_JOURNEY") == "blocklist-cross-tab"
+library_private_edit = os.environ.get("E2_JOURNEY") == "library-private-edit"
 site_scope_journey = os.environ.get("E2_JOURNEY") in ("custom-site-scope", "site-recovery-forget")
 archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
 if archive:
-    assert playback_journey or manual_history_journey or site_scope_journey or history_civil_date_journey or blocklist_cross_tab
+    assert playback_journey or manual_history_journey or site_scope_journey or history_civil_date_journey or blocklist_cross_tab or library_private_edit
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE"))
     archive = Path(archive).resolve(strict=True)
@@ -2293,6 +2295,110 @@ with webdriver.Firefox(
                 finally:
                     server.shutdown()
                     task.join(timeout=10)
+        raise SystemExit(0)
+
+    if library_private_edit:
+        navigate("/options.html#library")
+        assert driver.execute_async_script("""
+            const done=arguments[arguments.length-1];
+            const base={favourite:false,reminder:''};
+            browser.storage.local.set({'personal-library':[
+                {...base,key:'fixture-one',title:'Fixture One',note:'Private old note'},
+                {...base,key:'fixture-two',title:'Fixture Two',note:'Original other note'},
+            ]}).then(()=>done(true),()=>done(false));
+        """) is True
+
+        def button(name):
+            return wait.until(lambda d: next((e for e in d.find_elements(
+                By.XPATH, "//button[normalize-space()='" + name + "']") if e.is_enabled()), False))
+
+        def edit(title):
+            navigate("/options.html#library")
+            wait.until(lambda d: d.find_element(
+                By.XPATH, "//button[contains(@class,'title-row')]/strong[normalize-space()='" + title + "']")).click()
+            button("Save personal details")
+            return driver.current_window_handle
+
+        def stored():
+            return driver.execute_async_script("""
+                const done=arguments[arguments.length-1];
+                browser.storage.local.get('personal-library').then(s=>done(s['personal-library']??[]));
+            """)
+
+        def expected_notice(message):
+            try:
+                wait.until(lambda d: message in d.find_element(By.TAG_NAME, "body").text)
+            except TimeoutException as error:
+                alerts = [item.text for item in driver.find_elements(By.CSS_SELECTOR, "[role=alert]")]
+                raise AssertionError(("Expected Library action confirmation", message, alerts)) from error
+
+        def replace_note(value):
+            box = driver.find_element(By.CSS_SELECTOR, "textarea[maxlength='2000']")
+            box.send_keys(Keys.CONTROL, "a")
+            box.send_keys(Keys.BACKSPACE)
+            if value:
+                box.send_keys(value)
+            assert box.get_property("value") == value
+
+        stale = edit("Fixture One")
+        edit("Fixture One")
+        button("Delete personal details").click()
+        prompt = wait.until(EC.alert_is_present())
+        assert prompt.text == "Delete the private details for this title?"
+        prompt.accept()
+        expected_notice("Personal details deleted.")
+        assert [entry["key"] for entry in stored()] == ["fixture-two"]
+        driver.switch_to.window(stale)
+        driver.find_element(By.CSS_SELECTOR, "input[type=number][max='10']").send_keys("8")
+        button("Save personal details").click()
+        wait.until(lambda d: any("changed elsewhere" in e.text.lower() or "Saved on this device." in e.text
+                                 for e in d.find_elements(By.CSS_SELECTOR, "[role=alert],[role=status]")))
+        assert [entry["key"] for entry in stored()] == ["fixture-two"], "stale Save resurrected a deleted private note"
+        expected_notice("These details changed elsewhere.")
+
+        earlier = edit("Fixture Two")
+        replace_note("Earlier saved edit")
+        button("Save personal details").click()
+        expected_notice("Saved on this device.")
+        edit("Fixture Two")
+        replace_note("Later kept edit")
+        button("Save personal details").click()
+        expected_notice("Saved on this device.")
+        driver.switch_to.window(earlier)
+        button("Undo personal detail change").click()
+        wait.until(lambda d: any("changed elsewhere" in e.text.lower() or "restored" in e.text.lower()
+                                 for e in d.find_elements(By.CSS_SELECTOR, "[role=alert],[role=status]")))
+        assert stored()[0]["note"] == "Later kept edit", "stale Undo overwrote a newer saved note"
+        expected_notice("These details changed elsewhere.")
+        edit("Fixture Two")
+        replace_note("")
+        button("Save personal details").click()
+        expected_notice("Saved on this device.")
+        assert stored() == [], "clearing the last private detail did not remove it"
+        button("Undo personal detail change").click()
+        expected_notice("Personal details restored.")
+        assert [(entry["key"], entry["note"]) for entry in stored()] == [("fixture-two", "Later kept edit")]
+        button("Delete personal details").click()
+        wait.until(EC.alert_is_present()).accept()
+        expected_notice("Personal details deleted.")
+        assert stored() == []
+        button("Undo delete").click()
+        expected_notice("Personal details restored.")
+        assert [(entry["key"], entry["note"]) for entry in stored()] == [("fixture-two", "Later kept edit")]
+        button("Clear personal details…").click()
+        wait.until(EC.alert_is_present()).accept()
+        expected_notice("Personal details cleared.")
+        assert stored() == []
+        button("Undo clear").click()
+        expected_notice("Personal details restored.")
+        assert [(entry["key"], entry["note"]) for entry in stored()] == [("fixture-two", "Later kept edit")]
+        if archive:
+            verify_served_package(driver, package_stamp["files"])
+            print(json.dumps({"scope": "installed-library-private-edit", "browser": driver.capabilities["browserVersion"],
+                              **package_proof}, sort_keys=True))
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} library-private-edit: "
+              "stale Save did not resurrect a native deletion; stale Undo kept the latest note; "
+              "valid Undo after Save, Delete and Clear restored it")
         raise SystemExit(0)
 
     if blocklist_cross_tab:

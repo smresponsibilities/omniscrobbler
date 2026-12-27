@@ -16,6 +16,7 @@ import {
   removePersonalEntryReversible,
   restorePersonalEntry,
   savePersonalEntryReversible,
+  StalePersonalEntryError,
   undoClearPersonalEntries,
   undoPersonalEntrySave,
   type LibraryTitle,
@@ -49,9 +50,12 @@ const tags = $derived(
 );
 let page = $state(0);
 let selected = $state<PersonalEntry | null>(null);
-let lastRemovedPersonal = $state<RemovedPersonalEntry | null>(null);
-let lastSavedPersonal = $state<PersonalEntrySaveChange | null>(null);
-let lastClearedPersonal = $state<PersonalEntry[] | null>(null);
+let reviewedPersonal: PersonalEntry | undefined;
+// These tokens are replaced whole, never edited. Keep snapshots plain so WebExtension storage
+// can clone their entries when a person explicitly undoes an edit or removal.
+let lastRemovedPersonal = $state.raw<RemovedPersonalEntry | null>(null);
+let lastSavedPersonal = $state.raw<PersonalEntrySaveChange | null>(null);
+let lastClearedPersonal = $state.raw<PersonalEntry[] | null>(null);
 let occurrences = $state<ScrobbleEvent[]>([]);
 let detailLoading = $state(false);
 let schedule = $state<AiringEpisode | null>(null);
@@ -141,6 +145,7 @@ async function refresh() {
 }
 
 function openTitle(key: string, title: string, saved?: PersonalEntry) {
+  reviewedPersonal = saved ? { ...saved } : undefined;
   selected = saved ? { ...saved } : { key, title, favourite: false, note: '', reminder: '' };
   lastSavedPersonal = null;
   lastRemovedPersonal = null;
@@ -198,6 +203,7 @@ function closeTitle() {
   scheduleVersion++;
   detailGeneration++;
   selected = null;
+  reviewedPersonal = undefined;
   lastSavedPersonal = null;
   detailLoading = false;
   notice = '';
@@ -209,16 +215,25 @@ async function save() {
   error = '';
   notice = '';
   try {
-    lastSavedPersonal = await savePersonalEntryReversible({
-      ...selected,
-      tags: parseLibraryTags(tagDraft),
-    });
+    lastSavedPersonal = await savePersonalEntryReversible(
+      {
+        ...selected,
+        tags: parseLibraryTags(tagDraft),
+      },
+      reviewedPersonal,
+    );
+    reviewedPersonal = lastSavedPersonal.applied;
     lastRemovedPersonal = null;
     lastClearedPersonal = null;
     personal = await loadPersonalEntries();
     notice = 'Saved on this device.';
-  } catch {
-    error = 'Could not save. Check the rating, date, tags and storage limit.';
+  } catch (e) {
+    if (e instanceof StalePersonalEntryError) {
+      lastSavedPersonal = null;
+      error = e.message + ' Copy any unsaved edits first.';
+    } else {
+      error = 'Could not save. Check the rating, date, tags and storage limit.';
+    }
   } finally {
     saving = false;
   }
@@ -232,15 +247,22 @@ async function undoPersonalSave() {
   try {
     await undoPersonalEntrySave(change);
     lastSavedPersonal = null;
+    reviewedPersonal = change.previous?.entry;
     personal = await loadPersonalEntries();
     if (change.previous) {
       selected = { ...change.previous.entry };
       tagDraft = change.previous.entry.tags?.join(', ') ?? '';
       notice = 'Personal details restored.';
     } else {
+      if (selected) {
+        const { key, title } = selected;
+        selected = { key, title, favourite: false, note: '', reminder: '' };
+      }
+      tagDraft = '';
       notice = 'Personal details change undone.';
     }
   } catch (e) {
+    if (e instanceof StalePersonalEntryError) lastSavedPersonal = null;
     error = e instanceof Error ? e.message : 'Unable to restore personal details.';
   } finally {
     saving = false;

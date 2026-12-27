@@ -24,6 +24,7 @@ export const firefoxControlJourneys = [
   installed('history-destination-retry', [option('HistoryRetryReview')]),
   installed('history-query', [option('History')]),
   installed('history-retention', [option('LocalHistoryRetention'), option('Preferences')]),
+  installed('library-private-edit', [option('Library')]),
   installed('manga-release-review', [confirmation], 'release review:'),
   installed('manual-history', [option('ManualHistoryForm'), option('History')]),
   {

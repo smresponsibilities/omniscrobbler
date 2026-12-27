@@ -41,9 +41,12 @@ test('the installed Firefox map is unique, component-bound, and never substitute
     new Set(firefoxControlJourneys.map(({ name }) => name)).size,
     firefoxControlJourneys.length,
   );
-  assert.equal(new Set(firefoxControlJourneys.flatMap(({ components }) => components)).size, 11);
+  assert.equal(new Set(firefoxControlJourneys.flatMap(({ components }) => components)).size, 12);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Rules.svelte'), [
     'firefox:blocklist-cross-tab',
+  ]);
+  assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Library.svelte'), [
+    'firefox:library-private-edit',
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/ManualHistoryForm.svelte'), [
     'firefox:manual-history',

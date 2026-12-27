@@ -117,6 +117,12 @@ neither list is written by the stale Save and the unsaved draft remains visible.
 an explicit removal still works. The candidate test checks archive and served member bytes and
 uses synthetic site names without opening those sites or contacting providers.
 
+The exact installed Firefox Library check proves that saving a rating from an older title form
+does not bring back a private note deleted in another tab. Undo refuses to replace a different
+saved version of the details. Undo after a current Save, Delete or Clear restores only the expected
+details. These undo snapshots remain plain browser-cloneable records. The fixture uses local
+synthetic notes, native confirmations, and no provider traffic.
+
 If an upgrade encounters legacy queued rows without confirmed destinations, migration still
 fails closed. History now offers an explicit local recovery download from only the old History
 and queue snapshots, stripping live delivery intent, credentials, settings and provider jobs.
