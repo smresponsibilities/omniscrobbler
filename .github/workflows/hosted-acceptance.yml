@@ -713,7 +713,7 @@ jobs:
           zip_sha="$(sha256sum "$work/candidate.zip" | cut -d ' ' -f 1)"
           mkdir -p "$evidence"
           failed=0
-          for journey in pdf-visibility private-capture video-bfcache history-clear-confirmation alternate-resume-cross-tab library-history-retire; do
+          for journey in pdf-visibility private-capture video-bfcache history-clear-confirmation history-delete-claim alternate-resume-cross-tab library-history-retire; do
             # Fresh native browser and complete served inventory per journey.
             # No pregrants and no real provider destinations.
             mkdir -p "$work/$journey/home" "$work/$journey/tmp"
@@ -733,7 +733,7 @@ jobs:
                 '(.sha == $sha and .archiveSha256 == $archive and .browserVersion == $version and
                   .status == "PASS" and .extensionVersion == $build[0].version and
                   .members == ($build[0].files | length) and .memberDigest == $build[0].digest and
-                  .queueRows == 0 and .deliveryReceipts == 0) and
+                  .queueRows == 0 and .deliveryReceipts == (if $journey == "history-delete-claim" then 1 else 0 end)) and
                   (if $journey == "video-bfcache" then
                     .scope == "exact-firefox-zip-installed-synthetic-bfcache" and
                     .documentIdentity == "native" and .nativeAllow == true and
@@ -751,6 +751,12 @@ jobs:
                     .activeClaimDisabledClear == true and .reviewedEntireFilteredLedger == true and
                     .deletedHistoryRows == 3 and .closedLinkedCheckpoint == true and
                     .unrelatedStatePreserved == true
+                  elif $journey == "history-delete-claim" then
+                    .scope == "exact-firefox-zip-synthetic-single-history-delete" and
+                    .lateActiveClaimPreserved == true and .staleOutcomePreserved == true and
+                    .freshLocalDelete == true and .closedLinkedCheckpoint == true and
+                    .unrelatedReceiptPreserved == true and .syntheticReceiptRows == 1 and
+                    .unrelatedCheckpointPreserved == true and .noHostGrants == true
                   elif $journey == "alternate-resume-cross-tab" then
                     .scope == "exact-firefox-zip-synthetic-alternate-resume" and
                     .matchingKindTimestamp == true and .crossTabDeletionInvalidatedSources == true and

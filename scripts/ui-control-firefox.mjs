@@ -22,6 +22,7 @@ export const firefoxControlJourneys = [
   installed('blocklist-cross-tab', [option('Rules')]),
   installed('episode-conflict', [confirmation], 'episode-conflict recovery:'),
   installed('episode-delivery-preview', [option('EpisodeReviewPreview'), confirmation]),
+  installed('history-delete-claim', [option('History')]),
   installed('history-destination-retry', [option('HistoryRetryReview')]),
   installed('history-query', [option('History')]),
   installed('history-retention', [option('LocalHistoryRetention'), option('Preferences')]),

@@ -481,6 +481,15 @@ confirmation while a claim is active, and then removes exactly the reviewed loca
 filter still active. It preserves unrelated state and ends with zero queue rows or delivery
 receipts. The browser never contacts a provider; the claim transitions are local fixtures.
 
+A single non-manual History delete now uses the same safety boundary for its own row.
+The active delivery claim is checked in IndexedDB, not inferred from a possibly stale
+badge. A newer occurrence or delivery result must be viewed before the user can delete
+it. A fresh delete removes only that local occurrence and its evidence, closes its
+playback checkpoint, and leaves unrelated claims, receipts and checkpoints untouched.
+The installed exact Firefox ZIP journey reproduced the old claim loss and verifies
+the guarded keyboard action across two real History tabs. Delivery records are synthetic;
+no account or provider is contacted.
+
 History distinguishes a pending read, a failed read, and a confirmed empty result. A
 new filter or page hides previous results and row actions while the ledger reads that
 scope. A failed read can be retried with the same filter. The results summary announces

@@ -84,6 +84,8 @@ export type Occurrence = {
   archiveReceipts?: LedgerReceipt[];
 };
 
+export type HistoryDeleteResult = 'deleted' | 'changed' | 'in-flight';
+
 const MUTATION_STORES = ['events', 'queue', 'receipts', 'sessions', 'revisions', 'meta'] as const;
 export interface HistoryClearReview {
   revision: number;
@@ -928,17 +930,37 @@ export class Ledger {
     return added;
   }
 
-  /** Local deletion closes active checkpoints, preventing late capture resurrection. */
+  /** Internal deletion closes active checkpoints, preventing late capture resurrection. */
   delete(id: string): Promise<boolean> {
-    return this.mutate(id, (prior) => {
-      if (!prior.event) return null;
-      return {
-        event: undefined,
-        jobs: [],
-        receipts: [],
-        sessions: prior.sessions.map((row) => ({ ...row, scrobbled: true })),
-      };
+    return this.mutate(id, (prior) =>
+      prior.event ? this.closeOccurrenceForDeletion(prior) : null,
+    );
+  }
+
+  /** A History action applies only to the persisted row the user saw and never to a live claim. */
+  async deleteReviewed(entry: ScrobbleEvent): Promise<HistoryDeleteResult> {
+    const reviewed = JSON.stringify(entry);
+    let blocked: Exclude<HistoryDeleteResult, 'deleted'> = 'changed';
+    const deleted = await this.mutate(entry.id, (prior) => {
+      if (prior.jobs.some((job) => job.status === 'inflight')) {
+        blocked = 'in-flight';
+        return null;
+      }
+      // History reads the raw persisted event, not a reconstructed delivery projection.
+      // Compare inside the same transaction that would delete the row and its evidence.
+      if (!prior.event || JSON.stringify(prior.event) !== reviewed) return null;
+      return this.closeOccurrenceForDeletion(prior);
     });
+    return deleted ? 'deleted' : blocked;
+  }
+
+  private closeOccurrenceForDeletion(prior: Occurrence): Occurrence {
+    return {
+      event: undefined,
+      jobs: [],
+      receipts: [],
+      sessions: prior.sessions.map((row) => ({ ...row, scrobbled: true })),
+    };
   }
 
   /** The file preview counts only the exact IDs it will later try to merge. */

@@ -88,11 +88,12 @@
       "status": "partial"
     },
     "src/entrypoints/options/History.svelte": {
-      "source": "ee66b0db4c57c10b06c34991b30e403ffe5a4e1f",
+      "source": "13211587954645dd505c4f0c683e1b13eb4fbd0d",
       "journeys": [
         "history-pagination-filters",
         "history-edit-persist-cancel",
         "history-clear-confirmation",
+        "firefox:history-delete-claim",
         "firefox:history-query",
         "firefox:manual-history"
       ],

@@ -84,6 +84,7 @@ let clearReview = $state<HistoryClearReview>();
 let clearLoading = $state(false);
 let clearBusy = $state(false);
 let clearNotice = $state('');
+let deleteNotice = $state('');
 let clearTrigger = $state<HTMLButtonElement>();
 let clearCancel = $state<HTMLButtonElement>();
 let clearVersion = 0;
@@ -374,6 +375,8 @@ async function retryOne(id: string) {
 
 async function removeOne(entry: ScrobbleEvent) {
   actionError = null;
+  clearNotice = '';
+  deleteNotice = '';
   manualNotice = '';
   dismissManualUndo();
   try {
@@ -391,6 +394,22 @@ async function removeOne(entry: ScrobbleEvent) {
         manualUndo = receipt;
         undoTimer = setTimeout(dismissManualUndo, remaining);
       }
+    } else if (indexed) {
+      const result = await (await applicationLedger()).deleteReviewed(entry);
+      if (disposed) return;
+      if (result === 'in-flight') {
+        actionError =
+          'A delivery for this entry is still in progress. Nothing was deleted. Wait for it to finish or recover.';
+        return;
+      }
+      if (result === 'changed') {
+        actionError = 'This entry changed. Review it before deleting.';
+        await refresh();
+        return;
+      }
+      deleteNotice = 'History entry deleted from this browser.';
+      // Move away from the deleted button before a storage-change refresh can remove it.
+      historyHeading?.focus();
     } else {
       await deleteHistoryEntry(entry.id);
     }
@@ -410,6 +429,7 @@ async function reviewClear() {
   confirmingClear = true;
   clearReview = undefined;
   clearNotice = '';
+  deleteNotice = '';
   actionError = null;
   clearLoading = indexed;
   await tick();
@@ -563,7 +583,9 @@ onMount(() => {
   {#if actionError}
     <p class="alert" role="alert">{actionError}</p>
   {/if}
-  {#if clearNotice}<p class="muted" role="status">{clearNotice}</p>{/if}
+  {#if clearNotice || deleteNotice}<p class="muted" role="status">
+      {clearNotice || deleteNotice}
+    </p>{/if}
   {#if indexed}
     <button
       class="ghost"

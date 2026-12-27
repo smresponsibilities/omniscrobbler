@@ -46,6 +46,7 @@ playback_journey = toast_gestures or os.environ.get("E2_JOURNEY") in ("video-bfc
 background_restart = os.environ.get("E2_JOURNEY") == "video-background-restart"
 manual_history_journey = os.environ.get("E2_JOURNEY") == "manual-history"
 history_clear_journey = os.environ.get("E2_JOURNEY") == "history-clear-confirmation"
+single_history_delete = os.environ.get("E2_JOURNEY") == "history-delete-claim"
 alternate_resume_journey = os.environ.get("E2_JOURNEY") == "alternate-resume-cross-tab"
 history_civil_date_journey = os.environ.get("E2_JOURNEY") == "history-civil-date"
 saved_matches_cross_tab = os.environ.get("E2_JOURNEY") == "saved-matches-cross-tab"
@@ -57,7 +58,7 @@ site_scope_journey = os.environ.get("E2_JOURNEY") in ("custom-site-scope", "site
 archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
 if archive:
-    assert (playback_journey or manual_history_journey or history_clear_journey or alternate_resume_journey or site_scope_journey
+    assert (playback_journey or manual_history_journey or history_clear_journey or single_history_delete or alternate_resume_journey or site_scope_journey
             or history_civil_date_journey or blocklist_cross_tab or library_private_edit or library_history_retire
             or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility)
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
@@ -198,7 +199,7 @@ with webdriver.Firefox(
         if not allow:
             wait.until(lambda d: "Permission denied for that site." in d.find_element(By.TAG_NAME, "body").text)
 
-    def write_installed_policy_receipt(scope, **assertions):
+    def write_installed_policy_receipt(scope, *, delivery_receipts=0, **assertions):
         if not archive:
             return
         verify_served_package(driver, package_stamp["files"])
@@ -209,7 +210,7 @@ with webdriver.Firefox(
                 json.dump({
                     "schema": 1, "status": "PASS", "scope": scope,
                     **package_proof, "browserVersion": driver.capabilities["browserVersion"],
-                    **assertions, "queueRows": 0, "deliveryReceipts": 0,
+                    **assertions, "queueRows": 0, "deliveryReceipts": delivery_receipts,
                 }, report, indent=2)
                 report.write("\n")
 
@@ -3193,7 +3194,7 @@ with webdriver.Firefox(
               "coalesced title/creator/source filters; recoverable read abort, genuine no-match and unchanged ledger/delivery")
         raise SystemExit(0)
 
-    if history_clear_journey:
+    if history_clear_journey or single_history_delete:
         old = os.environ.get("EXPECT_OLD_UNFENCED_CLEAR") == "1"
         navigate("/options.html#history")
         wait.until(lambda d: state("ready"))
@@ -3250,6 +3251,124 @@ with webdriver.Firefox(
 
         def text():
             return driver.find_element(By.TAG_NAME, "body").text
+
+        if single_history_delete:
+            # Native History keyboard action; the second tab creates a deterministic
+            # queued transaction just before the first tab can refresh its rendered row.
+            def delete_title(title):
+                button = wait.until(lambda d: d.find_element(
+                    By.CSS_SELECTOR, 'button[aria-label="Delete ' + title + '"]'))
+                driver.execute_script("arguments[0].focus();", button)
+                driver.switch_to.active_element.send_keys(Keys.ENTER)
+
+            navigate("/options.html#history")
+            editor = driver.current_window_handle
+            assert editor != clearing
+            assert driver.execute_async_script("""
+              const done=arguments[arguments.length-1], now=Date.now();
+              const open=indexedDB.open('omniscrobbler-ledger');
+              open.onerror=()=>done(false);
+              open.onsuccess=()=>{
+                const db=open.result, tx=db.transaction(['queue','meta'],'readwrite');
+                const queue=tx.objectStore('queue'), job=queue.get(['clear-queued','simkl']);
+                job.onsuccess=()=>{
+                  if (job.result?.accountId!=='synthetic-disconnected' || job.result.status!=='pending')
+                    return tx.abort();
+                  // Leave the event's optimistic summary unchanged. The actual claim is the authority.
+                  queue.put({...job.result,status:'inflight',attempts:1,
+                    claimToken:'synthetic-single-delete',claimedAt:now});
+                };
+                const meta=tx.objectStore('meta'), revision=meta.get('revision');
+                revision.onsuccess=()=>meta.put({key:'revision',value:revision.result.value+1});
+                tx.onabort=()=>{db.close();done(false);};
+                tx.oncomplete=()=>{db.close();done(true);};
+              };
+            """) is True
+            claimed = snapshot()
+            assert claimed["queue"][0]["claimToken"] == "synthetic-single-delete"
+            driver.switch_to.window(clearing)
+            delete_title("Fixture queued before clear")
+            if os.environ.get("EXPECT_ERASED_SINGLE_CLAIM") == "1":
+                assert package_proof
+                wait.until(lambda d: not snapshot()["queue"])
+                deleted = snapshot()
+                assert [len(deleted[name]) for name in ("events", "queue", "receipts")] == [1, 0, 1]
+                assert next(r for r in deleted["sessions"] if r["key"]=="clear-session")["scrobbled"]
+                print(f"RED installed Firefox {driver.capabilities['browserVersion']}: direct History "
+                      "Delete erased the active claim and occurrence before its outcome could be recorded")
+                raise SystemExit(0)
+
+            wait.until(lambda d: "A delivery for this entry is still in progress" in text())
+            assert snapshot() == claimed, "denied deletion modified the active claim or occurrence"
+            driver.switch_to.window(editor)
+            assert driver.execute_async_script("""
+              const done=arguments[arguments.length-1], now=Date.now();
+              const open=indexedDB.open('omniscrobbler-ledger');
+              open.onerror=()=>done(false);
+              open.onsuccess=()=>{
+                const db=open.result, tx=db.transaction(['events','queue','receipts','meta'],'readwrite');
+                const events=tx.objectStore('events'), record=events.get('clear-queued');
+                const queue=tx.objectStore('queue'), claim=queue.get(['clear-queued','simkl']);
+                claim.onsuccess=()=>{
+                  if (claim.result?.claimToken!=='synthetic-single-delete') return tx.abort();
+                  queue.delete(['clear-queued','simkl']);
+                  tx.objectStore('receipts').add({eventId:'clear-queued',backendId:'simkl',
+                    outcome:'uncertain',attempts:1,outcomeAt:now,accountId:'synthetic-disconnected'});
+                };
+                record.onsuccess=()=>{
+                  if (!record.result) return tx.abort();
+                  events.put({...record.result,status:'failed',delivered:{simkl:'uncertain'},
+                    state:{...record.result.state,rawTitle:'Fixture outcome recorded in other tab'}});
+                };
+                const meta=tx.objectStore('meta'), revision=meta.get('revision');
+                revision.onsuccess=()=>meta.put({key:'revision',value:revision.result.value+1});
+                tx.onabort=()=>{db.close();done(false);};
+                tx.oncomplete=()=>{db.close();done(true);};
+              };
+            """) is True
+            changed = snapshot()
+            assert len(changed["receipts"]) == 2 and not changed["queue"]
+            driver.switch_to.window(clearing)
+            delete_title("Fixture queued before clear")
+            wait.until(lambda d: "This entry changed. Review it before deleting." in text())
+            wait.until(lambda d: "Fixture outcome recorded in other tab" in text())
+            assert snapshot() == changed, "stale row click discarded the newer delivery outcome"
+            delete_title("Fixture outcome recorded in other tab")
+            wait.until(lambda d: "History entry deleted from this browser." in text())
+            wait.until(lambda d: "Fixture outcome recorded in other tab" not in text())
+            assert driver.execute_script("""
+              return document.activeElement === [...document.querySelectorAll('h2')]
+                .find(h => h.textContent.trim() === 'History');
+            """), driver.execute_script("""
+              return {tag:document.activeElement?.tagName, role:document.activeElement?.getAttribute('role'),
+                active:document.activeElement?.getAttribute('aria-label')};
+            """)
+            final = snapshot()
+            assert [r["id"] for r in final["events"]] == ["clear-accepted"]
+            assert final["receipts"] == claimed["receipts"] and not final["queue"]
+            sessions = {r["key"]: r for r in final["sessions"]}
+            assert sessions["clear-session"]["scrobbled"]
+            assert sessions["unrelated-session"] == next(
+                r for r in claimed["sessions"] if r["key"] == "unrelated-session")
+            driver.refresh()
+            wait.until(lambda d: "Fixture accepted before clear" in text())
+            assert snapshot() == final
+            assert driver.execute_async_script("""
+              const done=arguments[arguments.length-1];
+              Promise.all([browser.permissions.getAll(),browser.scripting.getRegisteredContentScripts()])
+                .then(([p,s])=>done(!p.origins.length && !s.length));
+            """) is True
+            write_installed_policy_receipt(
+                "exact-firefox-zip-synthetic-single-history-delete",
+                delivery_receipts=len(final["receipts"]), lateActiveClaimPreserved=True,
+                staleOutcomePreserved=True, freshLocalDelete=True, closedLinkedCheckpoint=True,
+                unrelatedReceiptPreserved=True, unrelatedCheckpointPreserved=True, noHostGrants=True,
+                syntheticReceiptRows=len(final["receipts"]),
+            )
+            print(f"PASS installed Firefox {driver.capabilities['browserVersion']} history-delete-claim: "
+                  "authoritative active claim and stale outcome preserved; fresh keyboard deletion "
+                  "removed only reviewed local occurrence, closed its checkpoint and survived reload")
+            raise SystemExit(0)
 
         control("Delete all…").send_keys(Keys.ENTER)
         wait.until(lambda d: "Delete all 2" in text())

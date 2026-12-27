@@ -45,6 +45,49 @@ afterEach(() => {
   db.close();
 });
 
+describe('reviewed single History deletion', () => {
+  it('keeps an active claim, and then requires a fresh displayed row after settlement', async () => {
+    const source = row('source', { destinationIds: ['trakt'] });
+    const peer = row('peer', { destinationIds: ['simkl'] });
+    await ledger.migrate(async () => ({ history: [source, peer] }));
+    expect(await ledger.enqueue(source, 100)).toBe(true);
+    expect(await ledger.enqueue(peer, 100)).toBe(true);
+    const reviewed = (await ledger.getEvent(source.id))!;
+    expect(await ledger.claim(source.id, 'trakt', 'live-claim', 110)).toBe(true);
+    const inFlight = (await ledger.getEvent(source.id))!;
+    expect(await ledger.deleteReviewed(reviewed)).toBe('in-flight');
+    expect(await ledger.deleteReviewed(inFlight)).toBe('in-flight');
+    expect(
+      await ledger.settle(source.id, 'trakt', 'live-claim', {
+        outcome: 'uncertain',
+        outcomeAt: 120,
+      }),
+    ).toBe(true);
+    expect(await ledger.deleteReviewed(reviewed)).toBe('changed');
+    expect(await ledger.deleteReviewed(inFlight)).toBe('changed');
+    expect(await ledger.getEvent(source.id)).toMatchObject({ delivered: { trakt: 'uncertain' } });
+    expect(await ledger.deleteReviewed((await ledger.getEvent(source.id))!)).toBe('deleted');
+    expect(await ledger.getEvent(source.id)).toBeUndefined();
+    expect(await ledger.dueJobs(120)).toMatchObject([{ eventId: peer.id, backendId: 'simkl' }]);
+    expect(await ledger.deleteReviewed(reviewed)).toBe('changed');
+  });
+
+  it('still deletes a reviewed unsent entry and leaves a different entry’s live claim intact', async () => {
+    const source = row('source', { destinationIds: ['trakt'] });
+    const peer = row('peer', { destinationIds: ['trakt'] });
+    await ledger.migrate(async () => ({ history: [source, peer] }));
+    expect(await ledger.enqueue(source, 100)).toBe(true);
+    expect(await ledger.enqueue(peer, 100)).toBe(true);
+    expect(await ledger.claim(peer.id, 'trakt', 'other-claim', 110)).toBe(true);
+    expect(await ledger.deleteReviewed((await ledger.getEvent(source.id))!)).toBe('deleted');
+    expect(await ledger.dueJobs(120)).toEqual([]);
+    expect(
+      await ledger.settle(peer.id, 'trakt', 'other-claim', { outcome: 'ok', outcomeAt: 120 }),
+    ).toBe(true);
+    expect(await ledger.getEvent(peer.id)).toMatchObject({ delivered: { trakt: 'ok' } });
+  });
+});
+
 describe('canonical manga release completion', () => {
   it('atomically retains alternate release evidence without creating a second resolution request', async () => {
     await ledger.migrate(async () => ({}));

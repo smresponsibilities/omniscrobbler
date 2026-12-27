@@ -62,6 +62,7 @@ test('the installed Firefox map is unique, component-bound, and never substitute
     'firefox:manual-history',
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/History.svelte'), [
+    'firefox:history-delete-claim',
     'firefox:history-query',
     'firefox:manual-history',
   ]);
