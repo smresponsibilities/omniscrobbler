@@ -8,7 +8,7 @@ vi.mock('wxt/browser', async () => {
 import { browser } from 'wxt/browser';
 import { saveRule } from './rules-editor';
 import { saveLogConfig } from './logger';
-import { saveBlocklist } from './blocklist';
+import { EMPTY_BLOCKLIST, saveBlocklist } from './blocklist';
 import { saveThresholds } from './tracker';
 import { saveLlmSettings } from './resolver/llm';
 import { get } from './storage';
@@ -29,7 +29,7 @@ describe('concurrent settings writers', () => {
     await Promise.all([
       saveRule({ name: 'one', source: '1080p' }),
       saveLogConfig({ enabled: true }),
-      saveBlocklist(blocklist),
+      saveBlocklist(EMPTY_BLOCKLIST, blocklist),
       saveThresholds(thresholds),
       saveLlmSettings(llm),
     ]);

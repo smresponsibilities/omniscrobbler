@@ -111,6 +111,12 @@ the existing page cursor and page limit, without widening into unrelated capture
 altering the ledger schema. The exact installed Firefox 360 CSS-pixel fixture exercises the
 ported day and one-sided ranges with synthetic occurrences and no provider work.
 
+The exact installed Firefox blocklist check uses two Preferences tabs. Editing titles cannot
+undo a site block just saved in the other tab. If both editors change the same list differently,
+neither list is written by the stale Save and the unsaved draft remains visible. After reloading,
+an explicit removal still works. The candidate test checks archive and served member bytes and
+uses synthetic site names without opening those sites or contacting providers.
+
 If an upgrade encounters legacy queued rows without confirmed destinations, migration still
 fails closed. History now offers an explicit local recovery download from only the old History
 and queue snapshots, stripping live delivery intent, credentials, settings and provider jobs.

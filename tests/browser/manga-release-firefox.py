@@ -41,11 +41,12 @@ playback_journey = toast_gestures or os.environ.get("E2_JOURNEY") in ("video-bfc
 background_restart = os.environ.get("E2_JOURNEY") == "video-background-restart"
 manual_history_journey = os.environ.get("E2_JOURNEY") == "manual-history"
 history_civil_date_journey = os.environ.get("E2_JOURNEY") == "history-civil-date"
+blocklist_cross_tab = os.environ.get("E2_JOURNEY") == "blocklist-cross-tab"
 site_scope_journey = os.environ.get("E2_JOURNEY") in ("custom-site-scope", "site-recovery-forget")
 archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
 if archive:
-    assert playback_journey or manual_history_journey or site_scope_journey or history_civil_date_journey
+    assert playback_journey or manual_history_journey or site_scope_journey or history_civil_date_journey or blocklist_cross_tab
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE"))
     archive = Path(archive).resolve(strict=True)
@@ -2292,6 +2293,79 @@ with webdriver.Firefox(
                 finally:
                     server.shutdown()
                     task.join(timeout=10)
+        raise SystemExit(0)
+
+    if blocklist_cross_tab:
+        def open_editor():
+            navigate("/options.html#preferences")
+            summary = wait.until(lambda d: d.find_element(
+                By.XPATH, "//summary[h2[normalize-space()='Blocked titles and sites']]"))
+            summary.click()
+            wait.until(lambda d: editor_button().is_enabled())
+            return driver.current_window_handle
+
+        def blocklist_section():
+            return driver.find_element(By.XPATH, "//details[summary/h2[normalize-space()='Blocked titles and sites']]")
+
+        def editor_button():
+            return blocklist_section().find_element(By.XPATH, ".//button[normalize-space()='Save blocklist']")
+
+        def replace_field(placeholder, text):
+            field = blocklist_section().find_element(By.CSS_SELECTOR, "textarea[placeholder='" + placeholder + "']")
+            field.clear()
+            if text:
+                field.send_keys(text)
+
+        def save_with_message():
+            editor_button().click()
+            return wait.until(lambda _: next((e.text for e in blocklist_section().find_elements(
+                By.CSS_SELECTOR, "[role=status],[role=alert]") if e.text), False))
+
+        def stored_blocklist():
+            return driver.execute_async_script("""
+                const done=arguments[arguments.length-1];
+                browser.storage.local.get('settings').then(s=>done(s.settings?.blocklist??null));
+            """)
+
+        stale = open_editor()
+        fresh = open_editor()
+        replace_field("twitch.tv", "private-media.invalid")
+        assert save_with_message().startswith("Saved.")
+        driver.switch_to.window(stale)
+        replace_field("Trailer", "Trailer fixture")
+        assert save_with_message().startswith("Saved.")
+        expected = {"titles": ["Trailer fixture"], "sites": ["private-media.invalid"]}
+        assert stored_blocklist() == expected, ("unrelated title edit removed a saved site block", stored_blocklist())
+
+        first = open_editor()
+        second = open_editor()
+        replace_field("twitch.tv", "private-media.invalid\nfamily-media.invalid")
+        assert save_with_message().startswith("Saved.")
+        driver.switch_to.window(first)
+        replace_field("Trailer", "A draft title")
+        replace_field("twitch.tv", "alternate-media.invalid")
+        notice = save_with_message()
+        assert "Blocklist changed elsewhere" in notice, notice
+        expected["sites"].append("family-media.invalid")
+        assert stored_blocklist() == expected, "stale same-list edit modified either list"
+        assert blocklist_section().find_element(By.CSS_SELECTOR, "textarea[placeholder='Trailer']").get_property(
+            "value") == "A draft title", "conflict discarded the person's unsaved edit"
+        driver.refresh()
+        summary = wait.until(lambda d: d.find_element(
+            By.XPATH, "//summary[h2[normalize-space()='Blocked titles and sites']]"))
+        summary.click()
+        wait.until(lambda d: editor_button().is_enabled())
+        replace_field("twitch.tv", "private-media.invalid")
+        assert save_with_message().startswith("Saved.")
+        expected["sites"].pop()
+        assert stored_blocklist() == expected, "intentional removal after review was not honored"
+        if archive:
+            verify_served_package(driver, package_stamp["files"])
+            print(json.dumps({"scope": "installed-blocklist-cross-tab", "browser": driver.capabilities["browserVersion"],
+                              **package_proof}, sort_keys=True))
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} blocklist-cross-tab: "
+              "disjoint edits retained; conflicting updates rejected atomically; "
+              "draft preserved; intentional removal after reloading persisted; no provider work")
         raise SystemExit(0)
 
     if os.environ.get("E2_JOURNEY") == "history-retention":

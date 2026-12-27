@@ -18,6 +18,7 @@ function installed(name, components, receiptLabel = name + ':') {
 
 export const firefoxControlJourneys = [
   installed('article-fence', [option('CustomVideoWizard')]),
+  installed('blocklist-cross-tab', [option('Rules')]),
   installed('episode-conflict', [confirmation], 'episode-conflict recovery:'),
   installed('episode-delivery-preview', [option('EpisodeReviewPreview'), confirmation]),
   installed('history-destination-retry', [option('HistoryRetryReview')]),

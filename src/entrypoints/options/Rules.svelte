@@ -15,6 +15,7 @@ import {
   formatList,
   parseList,
   saveBlocklist as persistBlocklist,
+  type Blocklist,
 } from '../../core/blocklist';
 import { get } from '../../core/storage';
 
@@ -35,6 +36,13 @@ let blockedSaved = $state('');
 let blockedError = $state('');
 let blockedReady = $state(false);
 let blockedSaving = $state(false);
+let reviewedBlocklist: Blocklist | undefined;
+
+function showBlocklist(list: Blocklist) {
+  reviewedBlocklist = list;
+  blockedTitles = formatList(list.titles);
+  blockedSites = formatList(list.sites);
+}
 
 // The preview runs the same cleanTitle chain the resolver uses, draft included.
 let preview = $state(previewRules('', [], { name: '', source: '' }));
@@ -111,9 +119,7 @@ async function move(name: string, direction: number) {
 
 async function loadBlocklist() {
   try {
-    const list = await blocklist();
-    blockedTitles = formatList(list.titles);
-    blockedSites = formatList(list.sites);
+    showBlocklist(await blocklist());
     blockedReady = true;
   } catch {
     blockedError = 'Could not load the blocklist. Reload this page before editing.';
@@ -121,12 +127,21 @@ async function loadBlocklist() {
 }
 
 async function saveBlocklist() {
-  if (!blockedReady || blockedSaving) return;
+  if (!reviewedBlocklist || !blockedReady || blockedSaving) return;
   blockedSaving = true;
   blockedSaved = '';
   blockedError = '';
   try {
-    await persistBlocklist({ titles: parseList(blockedTitles), sites: parseList(blockedSites) });
+    const result = await persistBlocklist(reviewedBlocklist, {
+      titles: parseList(blockedTitles),
+      sites: parseList(blockedSites),
+    });
+    if (!result.saved) {
+      blockedError =
+        'Blocklist changed elsewhere. Nothing was saved. Copy any edits you want to keep, then reopen Preferences to review the saved lists.';
+      return;
+    }
+    showBlocklist(result.list);
     blockedSaved = 'Saved. Blocked pages are never recorded, not even locally.';
   } catch {
     blockedError = 'Could not save the blocklist. Your changes have not been saved. Try again.';

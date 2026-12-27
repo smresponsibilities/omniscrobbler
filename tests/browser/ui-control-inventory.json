@@ -247,12 +247,13 @@
       "status": "partial"
     },
     "src/entrypoints/options/Rules.svelte": {
-      "source": "e8d789ebb0b42959f37838ad367617caedc9cb1c",
+      "source": "e4c666a029764dd2261bf355bfa2b8f0e0c54f81",
       "journeys": [
         "cleanup-rule-lifecycle",
         "blocklist-save-failure-recovery",
         "thresholds-save-reject-recover",
-        "invalid-rule-and-reload"
+        "invalid-rule-and-reload",
+        "firefox:blocklist-cross-tab"
       ],
       "status": "partial"
     },
