@@ -534,7 +534,53 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
       try {
         await go(...tabs[0]);
-        await page.getByRole('searchbox', { name: 'Filter preloaded sites' }).fill('MangaDex');
+        const shortcut = page.getByRole('button', { name: 'Find a supported site', exact: true });
+        async function assertNativeShortcutColors(hovered) {
+          const colors = await shortcut.evaluate((button) => {
+            // Sample the runner's own palette: high contrast colors need not be black and white.
+            const sample = document.createElement('button');
+            sample.style.cssText =
+              'position:absolute;visibility:hidden;forced-color-adjust:none;color:ButtonText;background-color:ButtonFace';
+            button.after(sample);
+            const actual = getComputedStyle(button);
+            const system = getComputedStyle(sample);
+            const result = {
+              text: actual.color,
+              fill: actual.backgroundColor,
+              paletteText: system.color,
+              paletteFill: system.backgroundColor,
+              filter: actual.filter,
+              adjustment: actual.forcedColorAdjust,
+              hovered: button.matches(':hover'),
+            };
+            sample.remove();
+            return result;
+          });
+          assert.deepEqual(
+            {
+              text: colors.text,
+              fill: colors.fill,
+              filter: colors.filter,
+              adjustment: colors.adjustment,
+              hovered: colors.hovered,
+            },
+            {
+              text: colors.paletteText,
+              fill: colors.paletteFill,
+              filter: 'none',
+              adjustment: 'auto',
+              hovered,
+            },
+          );
+        }
+        await page.mouse.move(0, 0);
+        await assertNativeShortcutColors(false);
+        await shortcut.hover();
+        await assertNativeShortcutColors(true);
+        await shortcut.press('Enter');
+        const catalog = page.getByRole('searchbox', { name: 'Filter preloaded sites' });
+        assert(await catalog.evaluate((input) => document.activeElement === input));
+        await catalog.fill('MangaDex');
         const checkbox = page.getByRole('checkbox', { name: 'MangaDex', exact: true });
         await checkbox.waitFor();
         const state = await checkbox.evaluate((element) => ({
