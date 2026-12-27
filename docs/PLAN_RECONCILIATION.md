@@ -104,6 +104,13 @@ package receipts. This is a cold restart of the same package, not a developer re
 update, native consent prompt, live service, or provider-delivery receipt.
 
 
+History date filters match a manual entry's displayed, saved calendar day even after a timezone
+change. Automatically observed activity still uses browser-local timestamp boundaries. One
+readonly transaction merges the bounded timestamp query with the reserved manual-ID range using
+the existing page cursor and page limit, without widening into unrelated capture history or
+altering the ledger schema. The exact installed Firefox 360 CSS-pixel fixture exercises the
+ported day and one-sided ranges with synthetic occurrences and no provider work.
+
 If an upgrade encounters legacy queued rows without confirmed destinations, migration still
 fails closed. History now offers an explicit local recovery download from only the old History
 and queue snapshots, stripping live delivery intent, credentials, settings and provider jobs.

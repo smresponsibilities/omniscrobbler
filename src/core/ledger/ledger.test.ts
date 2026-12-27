@@ -439,6 +439,58 @@ describe('CS-098 foundation', () => {
     expect(await ledger.historyCount()).toBe(4);
   });
 
+  it('merges manual civil-day matches beyond timestamp bounds without changing cursor order', async () => {
+    const first = Date.UTC(2026, 0, 10, 5);
+    const second = Date.UTC(2026, 0, 10, 6, 30);
+    const captureTime = Date.UTC(2026, 0, 10, 22);
+    const filters = {
+      since: Date.UTC(2026, 0, 10, 8),
+      until: Date.UTC(2026, 0, 11, 8) - 1,
+      sinceDay: '2026-01-10',
+      untilDay: '2026-01-10',
+    };
+    function manual(i: number, day: string, at: number) {
+      const id = 'manual-history-12345678-0000-4000-8000-00000000000' + i;
+      const base = row(id);
+      return {
+        ...base,
+        createdAt: at,
+        manualDate: day,
+        state: { ...base.state, connectorId: 'manual-history', url: '', capturedAt: at },
+      };
+    }
+    const originalDay = manual(1, '2026-01-10', first);
+    const laterOriginalDay = manual(2, '2026-01-10', second);
+    const tiedManual = manual(3, '2026-01-10', captureTime);
+    const followingCivilDay = manual(4, '2026-01-11', captureTime);
+    const capturedToday = { ...row('video-today'), createdAt: captureTime };
+    const capturedYesterday = { ...row('video-yesterday'), createdAt: second };
+    await ledger.migrate(async () => ({
+      history: [
+        originalDay,
+        laterOriginalDay,
+        tiedManual,
+        followingCivilDay,
+        capturedToday,
+        capturedYesterday,
+      ],
+    }));
+    async function ids(limit: number, before?: [number, string]) {
+      return (await ledger.historyPage(limit, before, filters)).map(({ id }) => id);
+    }
+    expect(await ids(2)).toEqual([capturedToday.id, tiedManual.id]);
+    expect(await ids(1, [tiedManual.createdAt, tiedManual.id])).toEqual([laterOriginalDay.id]);
+    expect(await ids(1, [laterOriginalDay.createdAt, laterOriginalDay.id])).toEqual([
+      originalDay.id,
+    ]);
+    expect(await ids(2, [originalDay.createdAt, originalDay.id])).toEqual([]);
+    expect(
+      (await ledger.historyPage(10, undefined, { since: filters.since, until: filters.until })).map(
+        ({ id }) => id,
+      ),
+    ).toEqual([capturedToday.id, followingCivilDay.id, tiedManual.id]);
+  });
+
   it('reopens after abnormal close and releases a versionchange connection', async () => {
     await ledger.migrate(async () => ({ history: [row('a')] }));
     const native = await db.open();

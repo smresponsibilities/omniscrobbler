@@ -30,6 +30,16 @@ export function isManualHistoryRecord(value: unknown): boolean {
   return isManualHistoryId(row.id) || row.state?.connectorId === MANUAL_HISTORY_CONNECTOR;
 }
 
+/** Valid recorded civil day; independent from the browser's current timezone. */
+export function manualHistoryDay(row: ScrobbleEvent): string | undefined {
+  return isManualHistoryId(row.id) &&
+    Number.isSafeInteger(row.createdAt) &&
+    row.createdAt >= 0 &&
+    calendarParts(row.manualDate)
+    ? row.manualDate
+    : undefined;
+}
+
 export function localCompletionDay(value = new Date()): string {
   return [
     String(value.getFullYear()).padStart(4, '0'),

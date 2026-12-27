@@ -242,6 +242,8 @@ const filters = $derived<HistoryFilters>({
   query: appliedQuery,
   since: sinceDate ? new Date(sinceDate + 'T00:00:00').getTime() : undefined,
   until: untilDate ? new Date(untilDate + 'T23:59:59.999').getTime() : undefined,
+  sinceDay: sinceDate || undefined,
+  untilDay: untilDate || undefined,
   kind: kindFilter,
   source: appliedSource,
   status: statusFilter,

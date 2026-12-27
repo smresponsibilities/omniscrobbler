@@ -1,4 +1,9 @@
-import { isManualHistoryRecord, portableManualHistoryRecord } from '../manual-history-record';
+import {
+  isManualHistoryRecord,
+  MANUAL_HISTORY_CONNECTOR,
+  manualHistoryDay,
+  portableManualHistoryRecord,
+} from '../manual-history-record';
 import { requiresUnitReview, unitReviewSnapshot } from '../episode-review-identity';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 import { matchesHistory, type HistoryFilters } from '../history-filters';
@@ -1565,25 +1570,74 @@ export class Ledger {
       return Promise.reject(new RangeError('History page size must be 1–1000'));
     }
     return this.db.transact<ScrobbleEvent[]>(['events'], 'readonly', (tx, finish) => {
-      const index = tx.objectStore('events').index('byCreatedAt');
+      const events = tx.objectStore('events');
+      const index = events.index('byCreatedAt');
       const lower: IDBValidKey = [filters.since ?? 0];
       const upper: IDBValidKey = [filters.until ?? Number.MAX_SAFE_INTEGER, []];
+      const civilFilter = Boolean(filters.sinceDay || filters.untilDay);
+      const rows: ScrobbleEvent[] = [];
+
+      function finishCalendarPage() {
+        if (!civilFilter) {
+          finish(rows);
+          return;
+        }
+        // Normal capture keeps the bounded timestamp scan above. Only manual IDs need the
+        // second cursor: their recorded day may differ from the browser-local timestamp day.
+        // The ASCII character after '-' is '.', so this range includes exactly this prefix.
+        const manualKeys = IDBKeyRange.bound(
+          MANUAL_HISTORY_CONNECTOR + '-',
+          MANUAL_HISTORY_CONNECTOR + '.',
+          false,
+          true,
+        );
+        readRequest(tx, events.openCursor(manualKeys), (cursor) => {
+          if (!cursor) {
+            finish(rows);
+            return;
+          }
+          const row = cursor.value as ScrobbleEvent;
+          const key: Cursor = [row.createdAt, row.id];
+          if (
+            manualHistoryDay(row) &&
+            (!before || indexedDB.cmp(key, before) < 0) &&
+            matchesHistory(row, filters)
+          ) {
+            // Maintain the existing descending IndexedDB [timestamp, ID] ordering and
+            // bounded memory while combining rows from the two cursors.
+            let first = 0;
+            let last = rows.length;
+            while (first < last) {
+              const middle = Math.floor((first + last) / 2);
+              const pivot = rows[middle]!;
+              if (indexedDB.cmp([pivot.createdAt, pivot.id], key) > 0) first = middle + 1;
+              else last = middle;
+            }
+            if (first < limit) {
+              rows.splice(first, 0, row);
+              if (rows.length > limit) rows.pop();
+            }
+          }
+          cursor.continue();
+        });
+      }
+
       if (indexedDB.cmp(lower, upper) > 0 || (before && indexedDB.cmp(before, lower) <= 0)) {
-        finish([]);
+        finishCalendarPage();
         return;
       }
       const useBefore = before && indexedDB.cmp(before, upper) < 0;
       const range = IDBKeyRange.bound(lower, useBefore ? before : upper, false, !!useBefore);
-      const rows: ScrobbleEvent[] = [];
       const req = index.openCursor(range, 'prev');
       readRequest(tx, req, (cursor) => {
         if (!cursor) {
-          finish(rows);
+          finishCalendarPage();
           return;
         }
         const row = cursor.value as ScrobbleEvent;
-        if (matchesHistory(row, filters)) rows.push(row);
-        if (rows.length === limit) finish(rows);
+        if ((!civilFilter || !manualHistoryDay(row)) && matchesHistory(row, filters))
+          rows.push(row);
+        if (rows.length === limit) finishCalendarPage();
         else cursor.continue();
       });
     });

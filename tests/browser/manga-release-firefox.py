@@ -40,11 +40,12 @@ toast_gestures = os.environ.get("E2_JOURNEY") == "video-toast-gestures"
 playback_journey = toast_gestures or os.environ.get("E2_JOURNEY") in ("video-bfcache", "video-background-restart")
 background_restart = os.environ.get("E2_JOURNEY") == "video-background-restart"
 manual_history_journey = os.environ.get("E2_JOURNEY") == "manual-history"
+history_civil_date_journey = os.environ.get("E2_JOURNEY") == "history-civil-date"
 site_scope_journey = os.environ.get("E2_JOURNEY") in ("custom-site-scope", "site-recovery-forget")
 archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
 if archive:
-    assert playback_journey or manual_history_journey or site_scope_journey
+    assert playback_journey or manual_history_journey or site_scope_journey or history_civil_date_journey
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE"))
     archive = Path(archive).resolve(strict=True)
@@ -2397,6 +2398,95 @@ with webdriver.Firefox(
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} history-retention: "
               "keyboard preview left all seven records intact, actual History edit in a second tab rejected stale batch, "
               "only two reviewed local rows removed; cutoff, Started, queue, active and archived receipts unchanged after reload")
+        raise SystemExit(0)
+
+    if history_civil_date_journey:
+        assert package_proof is not None, "Civil date acceptance requires the exact installed release ZIP"
+        navigate("/options.html#history")
+        wait.until(lambda d: state("ready"))
+        # Firefox has a native minimum window width. Use its own 200% page zoom
+        # to exercise the same 360 CSS-pixel reflow as the visual comparison.
+        driver.set_window_size(720, 900)
+        driver.set_context("chrome")
+        try:
+            driver.execute_script("ZoomManager.setZoomForBrowser(gBrowser.selectedBrowser, 2);")
+        finally:
+            driver.set_context("content")
+        wait.until(lambda d: d.execute_script("return innerWidth") == 360)
+        assert driver.execute_script("return document.documentElement.scrollWidth <= innerWidth")
+        assert driver.execute_script("return Intl.DateTimeFormat().resolvedOptions().timeZone") == "America/Los_Angeles"
+        assert driver.execute_async_script("""
+          const done=arguments[arguments.length-1], open=indexedDB.open('omniscrobbler-ledger');
+          open.onerror=()=>done(false);
+          open.onsuccess=()=>{
+            const db=open.result, tx=db.transaction('events','readwrite'), store=tx.objectStore('events');
+            function add(id, title, at, date){
+              store.add({id,createdAt:at,status:'pending',attempts:0,delivered:{},
+                ...(date?{manualDate:date}:{}),
+                state:{connectorId:date?'manual-history':'generic-video',kind:'movie',rawTitle:title,
+                       url:date?'':'https://calendar-acceptance.invalid/watch',progress:1,paused:false,capturedAt:at}});
+            }
+            const india=Date.UTC(2026,0,10,6,30), pacific=Date.UTC(2026,0,10,22);
+            add('manual-history-12345678-0000-4000-8000-000000000001','Manual January 10',india,'2026-01-10');
+            add('manual-history-12345678-0000-4000-8000-000000000002','Manual January 11',pacific,'2026-01-11');
+            add('local-jan09','Captured January 9 locally',india);
+            add('local-jan10','Captured January 10 locally',pacific);
+            tx.onabort=()=>{db.close();done(false);};
+            tx.oncomplete=()=>{db.close();done(true);};
+          };
+        """) is True
+        driver.refresh()
+        known = {"Manual January 10", "Manual January 11", "Captured January 9 locally", "Captured January 10 locally"}
+        def titles():
+            return set(driver.execute_script("""
+              return [...document.querySelectorAll('li .title')].filter(e=>e.getClientRects().length)
+                .map(e=>e.textContent.trim());
+            """))
+        wait.until(lambda d: titles() == known)
+        assert driver.execute_script("""
+          const id='Manual January 10';
+          const item=[...document.querySelectorAll('li .title')].find(e=>e.textContent.trim()===id)?.closest('li');
+          return item?.querySelector('time')?.dateTime;
+        """) == "2026-01-10"
+        def filter_dates(first, last):
+            driver.execute_script("""
+              const fields=['Filter history from date','Filter history to date'].map(label=>
+                document.querySelector('input[aria-label="'+label+'"]'));
+              fields.forEach((field,i)=>{
+                field.value=arguments[i];
+                field.dispatchEvent(new Event('input',{bubbles:true}));
+              });
+            """, first, last)
+        filter_dates("2026-01-10", "2026-01-10")
+        wait.until(lambda d: titles() == {"Manual January 10", "Captured January 10 locally"})
+        filter_dates("2026-01-11", "")
+        wait.until(lambda d: titles() == {"Manual January 11"})
+        filter_dates("", "2026-01-09")
+        wait.until(lambda d: titles() == {"Captured January 9 locally"})
+        filter_dates("", "")
+        wait.until(lambda d: titles() == known)
+        assert driver.execute_async_script("""
+          const done=arguments[arguments.length-1];
+          browser.permissions.getAll().then(v=>done(v.origins??[]),()=>done(null));
+        """) == []
+        assert driver.execute_async_script("""
+          const done=arguments[arguments.length-1], open=indexedDB.open('omniscrobbler-ledger');
+          open.onerror=()=>done(null);
+          open.onsuccess=()=>{
+            const db=open.result,names=['events','queue','receipts','sessions'],tx=db.transaction(names);
+            const counts=names.map(n=>tx.objectStore(n).count());
+            tx.oncomplete=()=>{db.close();done(counts.map(r=>r.result));};
+            tx.onabort=()=>{db.close();done(null);};
+          };
+        """) == [4,0,0,0]
+        verify_served_package(driver, package_stamp["files"])
+        assert verify_archive(archive, package_stamp, package_proof["sha"]) == package_proof
+        print(json.dumps({**package_proof, "browserVersion":driver.capabilities["browserVersion"],
+            "cssViewport":360,"browserTimezone":"America/Los_Angeles","manualCivilDay":True,
+            "capturesUseLocalDay":True,"oneSidedRanges":True,
+            "eventsUnchanged":4,"queueRows":0,"receiptRows":0,"grants":0}))
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} history-civil-date: "
+              "displayed manual civil dates survive timezone changes; captured rows stay local-time filtered")
         raise SystemExit(0)
 
     if os.environ.get("E2_JOURNEY") == "history-query":
