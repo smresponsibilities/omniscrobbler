@@ -39,6 +39,7 @@ function manifest(target: StoreTarget) {
     name: 'OmniScrobbler',
     version: '1.0.0',
     manifest_version: 3,
+    incognito: 'not_allowed',
     permissions: ['storage', 'alarms', 'scripting', 'identity', 'activeTab'],
     optional_permissions: ['notifications'],
     optional_host_permissions: ['*://*/*'],
@@ -216,6 +217,14 @@ describe('CS-103 AMO reviewer source', () => {
 describe('CS-103 manifest and permission audit', () => {
   it.each(targets)('accepts the minimal %s MV3 manifest', (target) => {
     clean(implementation().auditManifest(target, manifest(target)));
+  });
+
+  it.each(targets)('requires explicit private-window denial in %s', (target) => {
+    for (const incognito of [undefined, 'spanning', 'split']) {
+      expect(
+        implementation().auditManifest(target, { ...manifest(target), incognito }).issues,
+      ).toContainEqual({ code: 'permission', path: 'manifest.json' });
+    }
   });
 
   it.each([

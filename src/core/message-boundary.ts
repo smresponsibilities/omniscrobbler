@@ -4,7 +4,7 @@ import type { MediaState } from '../types';
 export interface SenderBoundary {
   id?: string;
   url?: string;
-  tab?: { id?: number; url?: string };
+  tab?: { id?: number; url?: string; incognito?: boolean };
   frameId?: number;
 }
 
@@ -69,6 +69,7 @@ export function trustedContent(sender: SenderBoundary, extensionId: string, href
   const origin = httpOrigin(href);
   return (
     sender.id === extensionId &&
+    sender.tab?.incognito !== true &&
     Number.isInteger(sender.tab?.id) &&
     (sender.tab?.id ?? -1) >= 0 &&
     (sender.frameId === undefined || sender.frameId === 0) &&
@@ -79,7 +80,13 @@ export function trustedContent(sender: SenderBoundary, extensionId: string, href
 }
 
 export function trustedUi(sender: SenderBoundary, extensionId: string, root: string): boolean {
-  if (sender.id !== extensionId || !sender.url || (sender.frameId ?? 0) !== 0) return false;
+  if (
+    sender.id !== extensionId ||
+    sender.tab?.incognito === true ||
+    !sender.url ||
+    (sender.frameId ?? 0) !== 0
+  )
+    return false;
   try {
     const source = new URL(sender.url);
     const base = new URL(root);

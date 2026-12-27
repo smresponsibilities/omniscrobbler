@@ -321,7 +321,7 @@ export async function recoverMangaDexReader(tabId: number, href: string): Promis
       return;
     if (!(await isTrackingAllowed(href))) return;
     const tab = await browser.tabs.get(tabId);
-    if (tab.url !== href || !(await isTrackingAllowed(href))) return;
+    if (tab.incognito || tab.url !== href || !(await isTrackingAllowed(href))) return;
     await browser.scripting.executeScript({ target: { tabId }, files: [CONTENT_SCRIPT_PATH] });
   } catch {
     // A closed tab, missing grant or new navigation is not a reason to broaden access.

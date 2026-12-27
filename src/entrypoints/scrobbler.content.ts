@@ -213,6 +213,8 @@ export function posterTextFor(state: MediaState): string {
 export default defineContentScript({
   registration: 'runtime',
   async main() {
+    // Defend before any page inspection or UI, even if a browser supplies this script.
+    if (browser.extension?.inIncognitoContext) return;
     const hostGlobals = globalThis as Record<string, unknown>;
     if (hostGlobals[CONTENT_GUARD_KEY]) return;
     hostGlobals[CONTENT_GUARD_KEY] = true;

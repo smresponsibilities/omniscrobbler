@@ -161,6 +161,7 @@ export default defineBackground(() => {
   };
   browser.tabs?.onRemoved?.addListener(forgetDocument);
   browser.tabs?.onUpdated?.addListener((tabId, change, tab) => {
+    if (tab.incognito) return;
     if (change.status === 'loading') forgetDocument(tabId);
     const href = change.url ?? (change.status === 'complete' ? tab.url : undefined);
     if (href) void recoverMangaDexReader(tabId, href);

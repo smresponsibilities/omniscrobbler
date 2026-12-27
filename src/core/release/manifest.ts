@@ -68,7 +68,8 @@ export function auditManifest(target: StoreTarget, value: unknown): AuditResult 
     add('host-permission');
   const csp = object(manifest.content_security_policy);
   if (!strictCsp(csp.extension_pages) || manifest.sandbox !== undefined) add('csp');
-  if (manifest.externally_connectable !== undefined) add('permission');
+  if (manifest.externally_connectable !== undefined || manifest.incognito !== 'not_allowed')
+    add('permission');
   const background = object(manifest.background);
   if (
     (background.service_worker !== undefined && !localScript(background.service_worker)) ||

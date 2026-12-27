@@ -164,6 +164,17 @@ describe('DEF-016 background message and permission boundary', () => {
     await vi.waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith(result));
   });
 
+  it('rejects a browser-attested private sender before scope lookup, activity, or capture', async () => {
+    const privateSender = { ...sender, tab: { ...sender.tab, incognito: true } };
+    await expect(
+      receive({ type: 'heartbeat', receiptVersion: 1, state }, privateSender),
+    ).resolves.toBeUndefined();
+    expect(allowed).not.toHaveBeenCalled();
+    expect(heartbeat).not.toHaveBeenCalled();
+    expect(ledgerFixture.recordActivity).not.toHaveBeenCalled();
+    expect(ledgerFixture.observe).not.toHaveBeenCalled();
+  });
+
   it('publishes no window activity when a heartbeat is not admitted', async () => {
     const reply = await receive({ type: 'heartbeat', receiptVersion: 1, state }, sender);
     expect(reply).toEqual({ version: 1, occurrenceId: null, events: [] });

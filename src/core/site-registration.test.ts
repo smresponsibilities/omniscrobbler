@@ -167,6 +167,16 @@ describe('authorized MangaDex route recovery', () => {
       files: ['/content-scripts/scrobbler.js'],
     });
   });
+  it('never injects recovery into a private tab even when the same URL is allowed', async () => {
+    const scope = '*://mangadex.org/*';
+    store.set('trackedSiteIntent', [scope]);
+    store.set('grants', [scope, 'https://mangadex.org/*']);
+    getRegisteredContentScripts.mockResolvedValue([currentScript(scope)]);
+    getTab.mockResolvedValue({ url: href, incognito: true });
+    await recoverMangaDexReader(12, href);
+    expect(executeScript).not.toHaveBeenCalled();
+  });
+
   it('refuses no-intent, revoked, stale-tab, non-chapter and unrelated URLs', async () => {
     getTab.mockResolvedValue({ url: href });
     await recoverMangaDexReader(12, href);
