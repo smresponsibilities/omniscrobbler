@@ -3,6 +3,13 @@ import { browser } from 'wxt/browser';
 import { applicationLedger, applicationLedgerDatabase } from '../../core/ledger/runtime';
 import { readSyncedAudits, type SyncedAudit } from '../../core/e2ee/state-sync';
 import { onMount } from 'svelte';
+import {
+  hasDataConsent,
+  onDataConsentChange,
+  requestDataConsent,
+  requireDataConsent,
+  type ConsentFeature,
+} from '../../core/data-consent';
 import { validateEndpointUrl } from '../../core/net';
 import { createTransport } from '../../core/e2ee/sync-engine';
 import { syncHistory, SyncPhaseError } from '../../core/e2ee/history-sync';
@@ -20,15 +27,53 @@ let busy = $state(false);
 let result = $state('');
 let failure = $state('');
 let auditError = $state(false);
+const firefox = import.meta.env.BROWSER === 'firefox';
+const feature = $derived(kind === 'gist' ? 'encrypted-history-import' : 'encrypted-history');
+let consentedFor = $state<ConsentFeature | null>(null);
+const consented = $derived(!firefox || consentedFor === feature);
+let consentRevision = 0;
 let audits = $state<readonly SyncedAudit[]>([]);
 
 async function refreshAudits() {
   audits = await readSyncedAudits(await applicationLedgerDatabase());
 }
 
+async function refreshConsent(selected: ConsentFeature) {
+  const revision = ++consentRevision;
+  const allowed = await hasDataConsent(selected);
+  if (revision === consentRevision) consentedFor = allowed ? selected : null;
+}
+
+$effect(() => {
+  if (firefox) void refreshConsent(feature);
+});
+
 onMount(() => {
   void refreshAudits().catch(() => (auditError = true));
+  if (!firefox) return;
+  const unsubscribe = onDataConsentChange(() => void refreshConsent(feature));
+  return () => {
+    consentRevision++;
+    unsubscribe();
+  };
 });
+
+async function allowData() {
+  if (busy || consented) return;
+  busy = true;
+  failure = '';
+  result = '';
+  try {
+    // This click grants data consent only. The next, separate sync click can request the
+    // native host permission with fresh user activation and invoke the one-shot transfer.
+    const selected = feature;
+    const approved = await requestDataConsent(selected);
+    await refreshConsent(selected);
+    if (!approved || !consented) failure = 'Encrypted history data access was not allowed.';
+  } finally {
+    busy = false;
+  }
+}
 
 function clearCredentials() {
   authorization = '';
@@ -41,7 +86,7 @@ function clearCredentials() {
 }
 
 async function run() {
-  if (busy) return;
+  if (busy || !consented) return;
   busy = true;
   result = '';
   failure = '';
@@ -52,6 +97,7 @@ async function run() {
       throw new Error('HTTPS and a passphrase of at least 12 characters required');
     if (kind !== 's3' && !authorization.trim()) throw new Error('Storage authorization required');
     const origin = url.protocol + '//' + url.hostname + '/*';
+    const selected = feature;
     const trustedUi = () => location.href.split('#')[0] === browser.runtime.getURL('/options.html');
     if (!trustedUi()) throw new Error('Trusted Options page required');
     stage = 'host permission';
@@ -75,7 +121,16 @@ async function run() {
               sessionToken: sessionToken || undefined,
             },
           }),
-      fetch: (url, init) => fetch(url, init),
+      fetch: async (url, init) => {
+        // Live authorization governs the final HTTP request, not just the form state or
+        // the first read. A revocation before a later conditional PUT prevents that PUT.
+        const [hasHost] = await Promise.all([
+          browser.permissions.contains({ origins: [origin] }),
+          requireDataConsent(selected),
+        ]);
+        if (!hasHost || !trustedUi()) throw new Error('Sync authorization changed');
+        return fetch(url, init);
+      },
     });
     stage = 'encrypted transfer';
     if (!navigator.locks?.request) throw new Error('Sync lock unavailable');
@@ -187,7 +242,21 @@ async function run() {
     ><input type="checkbox" bind:checked={initialize} disabled={busy || kind === 'gist'} /> Create object
     only if missing</label
   >
-  <button onclick={run} disabled={busy || !endpoint || passphrase.length < 12}
+  {#if firefox && !consented}
+    {#if kind === 'gist'}
+      <p>
+        Firefox asks to use your storage credential for the read-only import. Allowing it does not
+        run an import.
+      </p>
+    {:else}
+      <p>
+        Firefox requires separate data consent for your storage credentials and encrypted history,
+        including source URLs, titles, and activity. Allowing data access does not run a sync.
+      </p>
+    {/if}
+    <button onclick={allowData} disabled={busy}>Allow encrypted history data</button>
+  {/if}
+  <button onclick={run} disabled={busy || !consented || !endpoint || passphrase.length < 12}
     >{kind === 'gist' ? 'Import encrypted history' : 'Synchronize encrypted history'}</button
   >
   {#if failure}<p role="alert">{failure}</p>{/if}

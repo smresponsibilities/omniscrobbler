@@ -233,7 +233,9 @@ def encrypted_sync_journey():
                     const {ExtensionParent}=ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
                     const extension=ExtensionParent.GlobalManager.getExtension(arguments[0]);
                     if(!extension)throw Error('temporary addon not running');
-                    await ExtensionPermissions.add(arguments[0],{permissions:[],origins:[arguments[1]],data_collection:[]},extension);
+                    // Fixture transport test only; the exact package runs Firefox's owned prompts.
+                    await ExtensionPermissions.add(arguments[0],{permissions:[],origins:[arguments[1]],
+                      data_collection:['authenticationInfo','browsingActivity','websiteActivity','websiteContent']},extension);
                   })().then(()=>done({ok:true}),error=>done({error:String(error)}));
                 """, ADDON, PATTERN)
                 assert result.get("ok"), result

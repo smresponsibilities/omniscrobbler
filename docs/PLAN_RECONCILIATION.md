@@ -53,7 +53,7 @@ matching payload does not make an interrupted run green. Any new commit needs it
 | Library, Learning, Journal, Stats and generic import previews | PASS A: exact installed UI controls and fixture imports | PASS A: installed screen/render audit; exact Firefox ZIP checks cross-tab book and audiobook resume changes and Undo. Complete stateful Chromium parity NOT RUN | Live learning/reporting and real libraries NOT RUN |
 | Native media observation file import | PASS A: generated Linux MPRIS and Windows GSMTC observation import/dedup | Current local exact Firefox ZIP: synthetic mixed-source JSONL, invalid/duplicate checks, cross-tab Clear/import review and no delivery | Actual Firefox native recorder capture and macOS live player session NOT RUN |
 | Configured provider validation, send, denial, retry, cancellation and reconciliation | PASS A for disconnected/local validation; PASS C for loopback transport scenarios, not production network writes | PASS C: loopback transport; exact native Firefox ZIP covers Webhook form data consent, synthetic loopback tests, revocation, and disconnect; A: selected local recovery/review | Live credentials, OAuth and provider send/receipt matrix NOT RUN |
-| Encrypted history sync and privacy boundaries | PASS A: UI checks; PASS C: isolated fixture transport where implemented | PASS C: fixture flows where implemented; native installed full remote integration NOT RUN | Live cloud sync, network sends and external authority NOT RUN |
+| Encrypted history sync and privacy boundaries | PASS A: UI checks; PASS C: isolated fixture transport | PASS C: fixture round-trip; see the exact installed native data/host consent and revocation receipt in Firefox UI | Live cloud sync and external authority NOT RUN |
 | Browser restart, worker termination, upgrade and interrupted restore | PASS C for scripted reload/restart scenarios; independent exact ZIP same-version Linux developer reload required; store version-to-version upgrade NOT RUN | PASS A installed restore interruption and PASS F exact ZIP/native event-page restart; PASS G exact-ZIP browser process-loss recovery for a manual History entry; PASS local 162.0.2 prior-to-new exact package replacement proving the existing permitted player advances the same occurrence and stops after revoke | Signed store upgrade, a prior semver update and signed Windows replacement NOT RUN |
 | Visual acceptance | FAIL A: 14 of 34 same-run base comparisons exceed unchanged budget; reviewed individually, no blanket override | PASS A installed axe/reflow cases; matched whole-screen Firefox baseline NOT RUN | Visual review does not turn the comparator green |
 | Store packaging and application review | PASS local deterministic Chromium ZIP and SBOM | PASS local deterministic Firefox ZIP, AMO source rebuild and SBOM | Store-signed installation, review and publication NOT RUN |
@@ -176,6 +176,16 @@ disconnecting, invalid drafts and denied consent do not send. Disconnect also cl
 editor and discards its in-memory URL and headers. A non-2xx result is not retried and redirects
 are not followed. The test neither records History nor places a delivery in
 the queue; it is not an authenticated provider test.
+
+Encrypted History on Firefox now separately requests browser data permission for credentials,
+source URLs, titles and activity before synchronization can be invoked. Read-only Gist import
+requests credential consent only; it does not upload a history object. Allowing data access
+does not prompt for the endpoint or send anything. The user must separately invoke sync;
+the transport checks current data and host permission before each HTTP request, including
+a conditional write. The exact installed fixture exercises both native decisions and
+revocation with the host still granted. A closed proxy proves that only an authorized
+request reaches the transport, and forwards nothing; live WebDAV/S3/Gist remain unverified.
+This is separate from the patched two-profile loopback round-trip.
 
 A title or site exclusion saved while a sample waits must win over that sample. The worker
 rereads current exclusion and not-media policy before attribution and at the guarded local

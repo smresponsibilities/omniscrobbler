@@ -61,6 +61,13 @@ describe('optional transmission consent', () => {
     expect(consentCategories('llm')).toContain('websiteContent');
     expect(consentCategories('llm')).toContain('authenticationInfo');
     expect(consentCategories('webhook')).toContain('browsingActivity');
+    expect(consentCategories('encrypted-history-import')).toEqual(['authenticationInfo']);
+    expect(consentCategories('encrypted-history')).toEqual([
+      'authenticationInfo',
+      'websiteActivity',
+      'websiteContent',
+      'browsingActivity',
+    ]);
   });
 });
 
@@ -78,10 +85,13 @@ describe('guarded transport', () => {
     vi.resetModules();
     const { consentFetch, ConsentRequiredError } = await import('./data-consent');
     const transport = vi.fn(async () => new Response('{}'));
-    const send = consentFetch('tracker', transport);
+    const send = consentFetch('encrypted-history', transport);
     await expect(send('https://example.com')).rejects.toBeInstanceOf(ConsentRequiredError);
     expect(transport).not.toHaveBeenCalled();
-    await consent.request('tracker');
+    await consent.request('tracker'); // Credential/media consent alone does not cover the source URL.
+    await expect(send('https://example.com')).rejects.toBeInstanceOf(ConsentRequiredError);
+    expect(transport).not.toHaveBeenCalled();
+    await consent.request('encrypted-history');
     await send('https://example.com');
     expect(transport).toHaveBeenCalledTimes(1);
     revoke();
