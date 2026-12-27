@@ -136,6 +136,12 @@ do not crowd out two usable links with the expected resume timestamp. All 17 His
 are retained, and a newer completion still supersedes an older start for the same source.
 The test inspects the links without opening their destinations.
 
+Stats distinguishes a pending ledger read, an unavailable result and a genuinely empty
+History. An existing completed snapshot is labeled as such during refresh. The exact Firefox
+fixture holds a real overlapping IndexedDB read, aborts a later real read, and verifies keyboard
+Retry restores actual counts without changing any History or delivery. Only a successful
+fixture read after clearing all synthetic records presents the empty state.
+
 If an upgrade encounters legacy queued rows without confirmed destinations, migration still
 fails closed. History now offers an explicit local recovery download from only the old History
 and queue snapshots, stripping live delivery intent, credentials, settings and provider jobs.

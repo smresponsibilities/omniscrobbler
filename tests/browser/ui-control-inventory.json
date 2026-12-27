@@ -287,8 +287,8 @@
       "status": "partial"
     },
     "src/entrypoints/options/Stats.svelte": {
-      "source": "ea6a835ee31e4d9197264b142002ec1650ffb44f",
-      "journeys": ["stats-populated"],
+      "source": "cf69a75a95f9fc007d973264904de41cc615ce5a",
+      "journeys": ["stats-populated", "firefox:stats-read-state"],
       "status": "partial"
     },
     "src/entrypoints/options/TrackerImport.svelte": {

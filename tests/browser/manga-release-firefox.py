@@ -42,13 +42,14 @@ playback_journey = toast_gestures or os.environ.get("E2_JOURNEY") in ("video-bfc
 background_restart = os.environ.get("E2_JOURNEY") == "video-background-restart"
 manual_history_journey = os.environ.get("E2_JOURNEY") == "manual-history"
 history_civil_date_journey = os.environ.get("E2_JOURNEY") == "history-civil-date"
+stats_read_journey = os.environ.get("E2_JOURNEY") == "stats-read-state"
 blocklist_cross_tab = os.environ.get("E2_JOURNEY") == "blocklist-cross-tab"
 library_private_edit = os.environ.get("E2_JOURNEY") == "library-private-edit"
 site_scope_journey = os.environ.get("E2_JOURNEY") in ("custom-site-scope", "site-recovery-forget")
 archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
 if archive:
-    assert playback_journey or manual_history_journey or site_scope_journey or history_civil_date_journey or blocklist_cross_tab or library_private_edit
+    assert playback_journey or manual_history_journey or site_scope_journey or history_civil_date_journey or blocklist_cross_tab or library_private_edit or stats_read_journey
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE"))
     archive = Path(archive).resolve(strict=True)
@@ -2295,6 +2296,130 @@ with webdriver.Firefox(
                 finally:
                     server.shutdown()
                     task.join(timeout=10)
+        raise SystemExit(0)
+
+    if stats_read_journey:
+        navigate("/options.html#history")
+        wait.until(lambda _: state("ready"))
+        holder = driver.current_window_handle
+        def change_fixture(mode):
+            assert driver.execute_async_script("""
+              const mode=arguments[0], done=arguments[arguments.length-1];
+              const open=indexedDB.open('omniscrobbler-ledger');
+              open.onerror=()=>done(false);
+              open.onsuccess=()=>{
+                const db=open.result, names=['events','queue','receipts','sessions','meta'];
+                const tx=db.transaction(names, mode==='inspect'?'readonly':'readwrite');
+                const events=tx.objectStore('events'), meta=tx.objectStore('meta');
+                const counts=names.slice(0,4).map(key=>tx.objectStore(key).count());
+                let next;
+                const row=(id,startedOnly)=>({
+                  id,createdAt:Date.now(),status:'pending',attempts:0,delivered:{},startedOnly,
+                  state:{connectorId:'generic-video',kind:'movie',rawTitle:'Stats fixture '+id,
+                    url:'https://statistics.invalid/'+id,paused:false,
+                    progress:startedOnly?0.2:1,capturedAt:Date.now()},
+                });
+                if(mode==='seed'){events.add(row('first-complete',false));events.add(row('only-started',true));}
+                if(mode==='add')events.add(row('second-complete',false));
+                if(mode==='clear')events.clear();
+                if(mode!=='inspect'){
+                  const current=meta.get('revision');
+                  current.onsuccess=()=>{next=current.result.value+1;meta.put({key:'revision',value:next});};
+                }
+                tx.onabort=()=>{db.close();done(false);};
+                tx.oncomplete=()=>{
+                  db.close();
+                  if(mode==='add'||mode==='clear'){
+                    const channel=new BroadcastChannel('omniscrobbler-ledger');
+                    channel.postMessage({revision:next});channel.close();
+                  }
+                  done(mode==='inspect'?counts.map(item=>item.result):true);
+                };
+              };
+            """, mode) == ([3,0,0,0] if mode=="inspect" else True)
+
+        change_fixture("seed")
+        assert driver.execute_async_script("""
+            const done=arguments[arguments.length-1], open=indexedDB.open('omniscrobbler-ledger');
+            open.onerror=()=>done(false);
+            open.onsuccess=()=>{
+              const db=open.result, tx=db.transaction('events','readwrite'), store=tx.objectStore('events');
+              const until=performance.now()+10000;
+              let active=true,announced=false;
+              window.finishStatsFixture=()=>{active=false;};
+              function keep(){
+                const request=store.get('first-complete');
+                request.onsuccess=()=>{
+                  if(!announced){announced=true;done(true);}
+                  if(active&&performance.now()<until)keep();
+                };
+              }
+              tx.oncomplete=()=>db.close();
+              tx.onabort=()=>{db.close();if(!announced)done(false);};
+              keep();
+            };
+        """) is True
+        navigate("/options.html#stats")
+        stats_tab = driver.current_window_handle
+        section = "//section[h2[normalize-space()='Activity']]"
+        def board():
+            return driver.find_element(By.XPATH, section)
+        def figures():
+            return [value.text for value in board().find_elements(By.CSS_SELECTOR, ".tile .value")]
+        try:
+            wait.until(lambda _: board())
+            shown = board().text
+            assert "Reading local activity" in shown and "Nothing scrobbled yet" not in shown, (
+                "A pending read reported a false empty Stats page", shown)
+            assert figures() == []
+        finally:
+            driver.switch_to.window(holder)
+            driver.execute_script("window.finishStatsFixture()")
+            driver.switch_to.window(stats_tab)
+        wait.until(lambda _: figures()[:2] == ["2","1"])
+        assert "Completed activity records: 1" in board().text
+        assert driver.execute_script("""
+            const original=IDBDatabase.prototype.transaction;
+            IDBDatabase.prototype.transaction=function(names, mode, ...extra){
+              const tx=original.call(this,names,mode,...extra);
+              if(this.name==='omniscrobbler-ledger' && mode==='readonly' &&
+                  Array.isArray(names) && names.length===4 && names.includes('events') &&
+                  names.includes('receipts') && names.includes('queue') && names.includes('meta')){
+                IDBDatabase.prototype.transaction=original;
+                tx.addEventListener('abort',()=>{window.statsFixtureAbortConfirmed=true;},{once:true});
+                queueMicrotask(()=>tx.abort());
+              }
+              return tx;
+            };
+            return true;
+        """) is True
+        driver.switch_to.window(holder)
+        change_fixture("add")
+        driver.switch_to.window(stats_tab)
+        wait.until(lambda _: "Unable to refresh statistics" in board().text)
+        assert driver.execute_script("return window.statsFixtureAbortConfirmed") is True
+        assert not figures() and "Nothing scrobbled yet" not in board().text
+        board().find_element(By.XPATH, ".//button[normalize-space()='Retry statistics']").send_keys(Keys.ENTER)
+        assert driver.switch_to.active_element.get_property("textContent").strip() == "Activity"
+        wait.until(lambda _: figures()[:2] == ["3","2"])
+        assert "Completed activity records: 2" in board().text
+        change_fixture("inspect")
+        driver.switch_to.window(holder)
+        change_fixture("clear")
+        driver.switch_to.window(stats_tab)
+        wait.until(lambda _: "Nothing scrobbled yet" in board().text and figures()[:2] == ["0","0"])
+        assert driver.execute_async_script("""
+          const done=arguments[arguments.length-1];
+          browser.permissions.getAll().then(result=>done(result.origins));
+        """) == []
+        if archive:
+            verify_served_package(driver, package_stamp["files"])
+            assert verify_archive(archive, package_stamp, package_proof["sha"]) == package_proof
+            print(json.dumps({**package_proof,"browserVersion":driver.capabilities["browserVersion"],
+                "scope":"installed-stats-read-state","realPendingRead":True,"realAbort":True,
+                "retryCounts":[3,2],"emptyAfterActualClear":True,"hostGrants":0}))
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} stats-read-state: "
+              "no false zeros while pending or failed; retry read real counts; empty confirmed only after clear")
         raise SystemExit(0)
 
     if library_private_edit:

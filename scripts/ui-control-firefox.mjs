@@ -43,6 +43,7 @@ export const firefoxControlJourneys = [
   },
   installed('custom-site-scope', [option('Sites')]),
   installed('site-recovery-forget', [option('Sites')]),
+  installed('stats-read-state', [option('Stats')]),
   installed('video-registration-drift', [option('Sites')]),
 ];
 
