@@ -1,5 +1,6 @@
 import { isManualHistoryRecord } from './manual-history-record';
 import { sourceMediaKey } from './media-identity';
+import { resumeSource } from './resume-source';
 import { inspectEpisodeDelivery } from './unit-rules';
 import { applicationLedger, usesLedger } from './ledger/runtime';
 import type { HistoryClearReview } from './ledger/ledger';
@@ -404,8 +405,9 @@ export async function requestStartReview(id: string, rawTitle: string): Promise<
   });
 }
 
-/** Latest occurrence per source unit, not per title. A newer completion supersedes an old start. */
+/** Latest actionable start per source unit. A newer completion supersedes an old start. */
 export function continueItems(events: readonly ScrobbleEvent[], limit = 12): ScrobbleEvent[] {
+  if (limit <= 0) return [];
   const seen = new Set<string>();
   const result: ScrobbleEvent[] = [];
   for (const row of newestFirst(events)) {
@@ -423,7 +425,8 @@ export function continueItems(events: readonly ScrobbleEvent[], limit = 12): Scr
       ]);
     if (seen.has(key)) continue;
     seen.add(key);
-    if (!row.startedOnly || row.status !== 'pending' || isCancelledEvent(row)) continue;
+    if (!row.startedOnly || row.status !== 'pending' || isCancelledEvent(row) || !resumeSource(row))
+      continue;
     result.push(row);
     if (result.length >= limit) break;
   }

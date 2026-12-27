@@ -130,6 +130,12 @@ check uses a cold synthetic legacy profile with an unreviewed queue. It verifies
 Webhook configuration and expired Simkl credentials/attempt, an unchanged migration fence and
 original queue, and a separate fresh profile with normal Connect controls.
 
+Continue counts only items whose source can be reopened; the existing 12 links and 200-record
+lookback are unchanged. In the exact Firefox cold-upgrade fixture, newer linkless legacy starts
+do not crowd out two usable links with the expected resume timestamp. All 17 History records
+are retained, and a newer completion still supersedes an older start for the same source.
+The test inspects the links without opening their destinations.
+
 If an upgrade encounters legacy queued rows without confirmed destinations, migration still
 fails closed. History now offers an explicit local recovery download from only the old History
 and queue snapshots, stripping live delivery intent, credentials, settings and provider jobs.

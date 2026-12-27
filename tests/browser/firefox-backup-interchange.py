@@ -556,8 +556,68 @@ def run_account_recovery():
           "original queue and other data unchanged; no provider work", flush=True)
 
 
+def run_continue_after_upgrade():
+    package = load_package("E2_CANDIDATE_FIREFOX")
+    video = "https://www.youtube.com/watch?v=a1b2c3d4e5f"
+
+    def observation(id_, title, url, offset, connector="generic-video", unfinished=True):
+        row = portable_fixture(id_, title, url, connector, "movie")
+        row.pop("destinationIds")
+        row["status"] = "pending"
+        row["attempts"] = 0
+        row["createdAt"] += offset
+        row["state"].update(capturedAt=row["createdAt"], progress=0.25 if unfinished else 1,
+                            position=83)
+        if unfinished:
+            row["startedOnly"] = True
+        return row
+
+    existing = [observation("video-resume", "Resume video fixture", video, 1, "youtube"),
+        observation("article-resume", "Resume other fixture", "https://media.invalid/resume", 2),
+        observation("superseded", "Superseded start fixture",
+                    "https://www.youtube.com/watch?v=z1b2c3d4e5f", 3, "youtube"),
+        observation("completed", "Completed fixture",
+                    "https://www.youtube.com/watch?v=z1b2c3d4e5f", 4, "youtube", unfinished=False)]
+    existing += [observation("local-"+str(i), "Unavailable fixture "+str(i),
+                "blob:https://media.invalid/"+str(i), 100+i) for i in range(12)]
+    existing += [observation("with-userinfo", "Protected address fixture",
+                             "https://synthetic:private@media.invalid/episode", 112)]
+    with tempfile.TemporaryDirectory(prefix="omni-firefox-continue-after-upgrade-") as folder:
+        root = Path(folder)
+        with installed(package, root/"profile", root/"downloads", legacy={"history": existing}) as (driver,page):
+            before = wait(driver, lambda d: (rows if len(rows := history(d) or {}) == len(existing) else False))
+            text(driver, "17 on page · 17 total", "//body")
+            detail = wait(driver, lambda d: d.find_element(By.CSS_SELECTOR, "details.continue"))
+            detail.find_element(By.TAG_NAME, "summary").click()
+            links = {a.find_element(By.TAG_NAME, "strong").text: a.get_dom_attribute("href")
+                     for a in detail.find_elements(By.CSS_SELECTOR, "a.continue-item")}
+            assert links == {"Resume video fixture": video+"&t=83",
+                             "Resume other fixture": "https://media.invalid/resume"}, (
+                  "Unopenable or superseded History entries consumed the Continue slots", list(links))
+            assert detail.find_element(By.TAG_NAME, "summary").text.endswith("(2)")
+            assert history(driver) == before
+            assert before["with-userinfo"]["state"]["url"] == "https://synthetic:private@media.invalid/episode"
+            assert driver.execute_async_script("""
+                const done=arguments[arguments.length-1];
+                Promise.all([browser.permissions.getAll(),browser.storage.local.get('history')])
+                  .then(([p,s])=>done([p.origins,s.history===undefined]),()=>done(null));
+            """) == [[], True]
+    receipt = {**package[2], "browserVersion": os.environ["E2_EXPECTED_FIREFOX_VERSION"],
+               "scope": "installed-continue-after-legacy-upgrade", "status": "PASS",
+               "historyRecords": len(existing), "resumeLinks": 2, "synthetic": True,
+               "providerWork": False, "hostGrants": 0}
+    with Path(os.environ["E2_FIREFOX_RELEASE_REPORT"]).open("x") as report:
+        json.dump(receipt, report, indent=2)
+        report.write("\n")
+    print(f"PASS installed Firefox {os.environ['E2_EXPECTED_FIREFOX_VERSION']} continue-after-upgrade: "
+          "two safe resume links and a saved timestamp; unsafe/no-link or completed items retained only in History",
+          flush=True)
+
+
 if __name__ == "__main__":
-    if os.environ.get("E2_ACCOUNT_RECOVERY_ONLY") == "1":
+    if os.environ.get("E2_CONTINUE_UPGRADE_ONLY") == "1":
+        run_continue_after_upgrade()
+    elif os.environ.get("E2_ACCOUNT_RECOVERY_ONLY") == "1":
         run_account_recovery()
     elif os.environ.get("E2_LEGACY_RECOVERY_ONLY") == "1":
         run_legacy_recovery()
