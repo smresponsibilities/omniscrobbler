@@ -165,6 +165,14 @@ function mergeReceipt(map: Map<string, LedgerReceipt>, receipt: LedgerReceipt): 
   }
 }
 
+/** A legacy queue may not expand against whatever account is connected after upgrade. */
+export class LegacyDestinationReviewRequiredError extends Error {
+  constructor() {
+    super('Unfrozen legacy queue destinations require explicit migration review');
+    this.name = 'LegacyDestinationReviewRequiredError';
+  }
+}
+
 /** Prepare the bounded legacy snapshot outside a transaction. Contradictions fail closed. */
 export function prepareMigration(input: LegacyLedgerSnapshot) {
   const events = new Map<string, ScrobbleEvent>();
@@ -232,7 +240,7 @@ export function prepareMigration(input: LegacyLedgerSnapshot) {
     // An old unresolved destination list is retained as historical intent, not expanded
     // against whatever account happens to be connected at migration time.
     if (!row.destinationIds?.length || row.expandDestinations) {
-      throw new Error('Unfrozen legacy queue destinations require explicit migration review');
+      throw new LegacyDestinationReviewRequiredError();
     }
     const destinations = [...new Set(row.destinationIds)];
     const previousJobCount = jobs.length;

@@ -104,6 +104,14 @@ package receipts. This is a cold restart of the same package, not a developer re
 update, native consent prompt, live service, or provider-delivery receipt.
 
 
+If an upgrade encounters legacy queued rows without confirmed destinations, migration still
+fails closed. History now offers an explicit local recovery download from only the old History
+and queue snapshots, stripping live delivery intent, credentials, settings and provider jobs.
+The in-place upgrade remains paused and its original data unchanged. Review and restore the
+History-only v2 file in a separate profile before touching the old one. The exact installed
+Firefox fixture cold-starts after a synthetic predecessor and validates the real download and
+fresh-profile restore; this is not a signed store upgrade or live account migration.
+
 Portable History JSON, NDJSON, CSV and restorable backups share the same reviewed URL identity
 allowlist. They preserve single unambiguous YouTube and Webtoons identity parameters without
 retaining credentials, other query keys or fragments. Restore review counts nonportable IDs as

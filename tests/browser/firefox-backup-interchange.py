@@ -7,6 +7,7 @@ import re
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+from zipfile import ZipFile
 
 from selenium import webdriver
 from selenium.common.exceptions import TimeoutException
@@ -83,8 +84,21 @@ def history(driver):
     return {event["id"]: event for event in result["events"]}
 
 
+def options_page(driver):
+    driver.set_context("chrome")
+    try:
+        return driver.execute_script("""
+          const {ExtensionParent}=ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
+          const extension=ExtensionParent.GlobalManager.getExtension(arguments[0]);
+          if (!extension?.temporarilyInstalled) throw new Error('Disposable test installation required');
+          return new URL('options.html',extension.baseURI.spec).href;
+        """, ADDON_ID)
+    finally:
+        driver.set_context("content")
+
+
 @contextmanager
-def installed(package, profile, downloads):
+def installed(package, profile, downloads, legacy=None):
     archive, stamp, proof = package
     profile.mkdir()
     downloads.mkdir()
@@ -98,31 +112,60 @@ def installed(package, profile, downloads):
         opts.set_preference("network.proxy." + scheme, "127.0.0.1")
         opts.set_preference("network.proxy." + scheme + "_port", 1)
     opts.set_preference("network.proxy.no_proxies_on", "")
+    opts.set_preference("network.proxy.failover_direct", False)
     opts.set_preference("browser.download.folderList", 2)
     opts.set_preference("browser.download.dir", str(downloads))
     opts.set_preference("browser.download.useDownloadDir", True)
     opts.set_preference("browser.helperApps.neverAsk.saveToDisk", "application/json,text/csv")
     opts.set_preference("browser.download.alwaysOpenPanel", False)
     opts.set_preference("browser.download.always_ask_before_handling_new_types", False)
-    service = Service(executable_path=os.environ["GECKODRIVER"], service_args=["--allow-system-access"])
-    with webdriver.Firefox(options=opts, service=service) as driver:
+    def open_browser():
+        service = Service(executable_path=os.environ["GECKODRIVER"],
+                          service_args=["--allow-system-access"])
+        return webdriver.Firefox(options=opts, service=service)
+
+    if legacy is not None:
+        with open_browser() as driver:
+            assert Path(driver.capabilities["moz:profile"]).resolve() == profile.resolve()
+            assert driver.capabilities["browserVersion"] == os.environ["E2_EXPECTED_FIREFOX_VERSION"]
+            # Local synthetic predecessor with the same identity, a minimal event page and no host grants.
+            seed = profile.parent / "legacy-storage-seed.zip"
+            with ZipFile(seed, "x") as old:
+                old.writestr("manifest.json", json.dumps({
+                    "name": "Legacy History fixture", "manifest_version": 3, "version": "0.9.99",
+                    "permissions": ["storage"], "options_ui": {"page": "options.html"},
+                    "background": {"scripts": ["background.js"]},
+                    "browser_specific_settings": {"gecko": {"id": ADDON_ID,
+                        "data_collection_permissions": {"required": ["none"]}}},
+                }))
+                old.writestr("options.html", "<!doctype html><title>Legacy fixture</title>")
+                old.writestr("background.js", """
+                  browser.runtime.onMessage.addListener(message => {
+                    if (message !== 'legacy-storage-seed') return;
+                    return Promise.resolve('old-event-page-ready');
+                  });
+                """)
+            assert driver.install_addon(str(seed), temporary=True) == ADDON_ID
+            driver.get(options_page(driver))
+            assert driver.execute_async_script("""
+              const done=arguments[arguments.length-1];
+              browser.storage.local.set(arguments[0]).then(()=>
+                browser.runtime.sendMessage('legacy-storage-seed')).then(done,()=>done(false));
+            """, legacy) == "old-event-page-ready"
+
+    # An ordinary browser restart preserves the legacy profile but avoids the developer
+    # runtime's unrelated same-process hot replacement rules for a synthetic predecessor.
+    with open_browser() as driver:
         assert Path(driver.capabilities["moz:profile"]).resolve() == profile.resolve()
         assert driver.capabilities["browserVersion"] == os.environ["E2_EXPECTED_FIREFOX_VERSION"]
         driver.set_script_timeout(8)
         assert driver.install_addon(str(archive), temporary=True) == ADDON_ID
-        driver.set_context("chrome")
-        try:
-            page = driver.execute_script("""
-              const {ExtensionParent}=ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
-              const extension=ExtensionParent.GlobalManager.getExtension(arguments[0]);
-              return new URL('options.html',extension.baseURI.spec).href;
-            """, ADDON_ID)
-        finally:
-            driver.set_context("content")
+        page = options_page(driver)
         driver.get(page + "#history")
         verify_served_package(driver, stamp["files"])
-        wait(driver, lambda d: history(d) is not None)
-        assert history(driver) == {}, "A fresh profile must not inherit any prior History"
+        if legacy is None:
+            wait(driver, lambda d: history(d) is not None)
+            assert history(driver) == {}, "A fresh profile must not inherit any prior History"
         yield driver, page
         verify_served_package(driver, stamp["files"])
         assert verify_archive(archive, stamp, proof["sha"]) == proof
@@ -283,9 +326,9 @@ def portable_fixture(id_, title, url, connector, kind):
     }
 
 
-def portable_download(driver, downloads, button, extension):
+def portable_download(driver, downloads, button, extension, scope=BACKUP):
     previous = set(downloads.iterdir())
-    click(driver, button, BACKUP)
+    click(driver, button, scope)
     def downloaded(_):
         paths = [p for p in set(downloads.iterdir()) - previous if p.suffix == "." + extension]
         if len(paths) == 1 and not list(downloads.glob("*.part")) and paths[0].stat().st_size:
@@ -364,8 +407,92 @@ def run_portable_media():
     print("PASS exact Firefox ZIP: three analytical downloads, privacy-safe identities, native backup and fresh-profile restore", flush=True)
 
 
+def unchanged_migration_source(driver, source):
+    result = driver.execute_async_script("""
+      const done=arguments[arguments.length-1];
+      (async()=>{
+        const keys=['history','queue','settings','backends:trakt'];
+        const [storage,grants]=await Promise.all([
+          browser.storage.local.get(keys),browser.permissions.getAll()]);
+        if(!(await indexedDB.databases()).some(r=>r.name==='omniscrobbler-ledger'))
+          return {storage,grants:grants.origins,counts:[0,0,0,0],marker:null};
+        const db=await new Promise((yes,no)=>{const r=indexedDB.open('omniscrobbler-ledger');
+            r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error);});
+        try{return await new Promise((yes,no)=>{
+          const names=['events','queue','receipts','sessions'];
+          const tx=db.transaction([...names,'meta']);
+          const counts=names.map(n=>tx.objectStore(n).count());
+          const marker=tx.objectStore('meta').get('migrationVersion');
+          tx.oncomplete=()=>yes({storage,grants:grants.origins,counts:counts.map(n=>n.result),
+                                  marker:marker.result?.value??null});
+          tx.onabort=()=>no(tx.error);
+        });}finally{db.close();}
+      })().then(done,()=>done(null));
+    """)
+    assert result == {"storage": source, "grants": [], "counts": [0, 0, 0, 0], "marker": None}
+
+
+def run_legacy_recovery():
+    package = load_package("E2_CANDIDATE_FIREFOX")
+    known = "legacy-upgrade-credential-canary"
+    first = portable_fixture("legacy-film", "Old local film",
+            "https://fixture.invalid/title?auth=" + known, "generic-video", "movie")
+    first["status"] = "pending"
+    second = portable_fixture("legacy-queue", "Older unbound queue occurrence",
+            "https://example.invalid/watch", "generic-video", "movie")
+    second.pop("destinationIds")
+    second["expandDestinations"] = True
+    invalid = portable_fixture("nonportable" + chr(0x1ffff), "Unsupported old identifier",
+            "https://fixture.invalid/other", "generic-video", "movie")
+    invalid["status"] = "pending"
+    source = {"history": [first, invalid], "queue": [second],
+              "settings": {"fixture": known}, "backends:trakt": {"token": known}}
+    label = "Download legacy History recovery file"
+    with tempfile.TemporaryDirectory(prefix="omni-firefox-legacy-recovery-") as folder:
+        root = Path(folder)
+        downloads = root / "downloads"
+        with installed(package, root / "upgrade", downloads, legacy=source) as (driver,page):
+            text(driver, "Could not load History. Your entries have not been changed.", "//body")
+            unchanged_migration_source(driver, source)
+            assert not list(downloads.iterdir()), "Upgrade downloaded without asking"
+            raw = portable_download(driver, downloads, label, "json", "//body")
+            text(driver, "Prepared a local recovery file with 2 History entries.", "//body")
+            text(driver, "Skipped malformed records: 1. The original profile was not changed.", "//body")
+            unchanged_migration_source(driver, source)
+            bundle = json.loads(raw)
+            assert bundle["version"] == 2 and bundle["credentialStoresIncluded"] is False
+            assert set(bundle["store"]) == {"history"}
+            assert known not in raw and "expandDestinations" not in raw and "destinationIds" not in raw
+            assert {row["id"] for row in bundle["store"]["history"]} == {"legacy-film","legacy-queue"}
+            assert all(row["status"] == "pending" and row["attempts"] == 0
+                       for row in bundle["store"]["history"])
+            path = next(downloads.glob("*.json"))
+        with installed(package, root / "fresh", root / "fresh-downloads") as (driver,page):
+            driver.get(page + "#preferences")
+            verify_file(driver,path)
+            text(driver, "2 new; 0 already present.")
+            assert history(driver) == {}
+            click(driver, "Restore reviewed file", BACKUP)
+            text(driver, "Restored 2 entries locally.")
+            driver.refresh()
+            records = wait(driver, history)
+            assert set(records) == {"legacy-film","legacy-queue"}
+            assert all(r["status"] == "pending" and not r.get("destinationIds") for r in records.values())
+    receipt = {**package[2], "schema": 1, "status": "PASS", "scope": "legacy-migration-recovery",
+        "browserVersion": os.environ["E2_EXPECTED_FIREFOX_VERSION"], "syntheticPredecessor": True, "coldRestart": True,
+        "originalLegacySourceUnchanged": True, "migrationStillFailClosed": True,
+        "nativeDownload": True, "localEntriesRestored": 2, "skippedMalformed": 1,
+        "credentialsQueuesReceiptsRestored": False, "hostGrants": 0}
+    with Path(os.environ["E2_FIREFOX_RELEASE_REPORT"]).open("x") as report:
+        json.dump(receipt, report, indent=2)
+        report.write(chr(10))
+    print("PASS exact Firefox ZIP: blocked synthetic upgrade kept source; safe local recovery restored in a separate profile")
+
+
 if __name__ == "__main__":
-    if os.environ.get("E2_PORTABLE_MEDIA_ONLY") == "1":
+    if os.environ.get("E2_LEGACY_RECOVERY_ONLY") == "1":
+        run_legacy_recovery()
+    elif os.environ.get("E2_PORTABLE_MEDIA_ONLY") == "1":
         run_portable_media()
     else:
         run()

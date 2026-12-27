@@ -16,7 +16,13 @@ vi.mock('wxt/browser', async () => ({
   },
 }));
 
-import { exportStore, importStore, portableEvent, toCsv } from './backup';
+import {
+  exportLegacyHistoryRecovery,
+  exportStore,
+  importStore,
+  portableEvent,
+  toCsv,
+} from './backup';
 import { generateOccurrenceId } from './id';
 import type { ScrobbleEvent } from '../types';
 
@@ -246,6 +252,54 @@ describe('importStore', () => {
     );
     // Nothing was written.
     expect(store.size).toBe(0);
+  });
+});
+
+describe('blocked legacy History recovery', () => {
+  it('saves local-only History and queue occurrences without rewriting storage or credentials', async () => {
+    const first = event({ id: 'legacy-local', status: 'pending' });
+    const unbound = event({
+      id: 'legacy-unbound',
+      status: 'queued',
+      attempts: 5,
+      expandDestinations: true,
+      state: { ...event().state, url: 'https://example.test/item?secret=fixture-private' },
+      backendRetry: { trakt: { attempts: 2, lastError: 'fixture-private' } },
+    });
+    const invalid = event({ id: 'nonportable-' + String.fromCodePoint(0x1ffff) });
+    store.set('history', [first, invalid]);
+    store.set('queue', [unbound]);
+    store.set('backends:trakt', { token: 'fixture-private' });
+    const preserved = structuredClone(store);
+    const recovery = await exportLegacyHistoryRecovery();
+    expect(recovery.skippedRecords).toBe(1);
+    expect(recovery.credentialStoresIncluded).toBe(false);
+    expect(
+      recovery.store.history
+        .map(({ id, status, attempts }) => ({ id, status, attempts }))
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    ).toEqual([
+      { id: 'legacy-local', status: 'pending', attempts: 0 },
+      { id: 'legacy-unbound', status: 'pending', attempts: 0 },
+    ]);
+    expect(JSON.stringify(recovery)).not.toMatch(
+      /fixture-private|backendRetry|expandDestinations|destinationIds/,
+    );
+    expect(store).toEqual(preserved);
+    store.clear();
+    expect(await importStore(recovery)).toMatchObject({ added: 2 });
+    expect(store.has('queue')).toBe(false);
+    expect(store.has('backends:trakt')).toBe(false);
+  });
+
+  it('refuses unknown or oversized legacy shapes rather than offering a partial snapshot', async () => {
+    store.set('history', { records: [] });
+    await expect(exportLegacyHistoryRecovery()).rejects.toThrow('cannot be safely recovered');
+    store.set(
+      'history',
+      Array.from({ length: 25001 }, () => event()),
+    );
+    await expect(exportLegacyHistoryRecovery()).rejects.toThrow('exceeds the recovery limit');
   });
 });
 

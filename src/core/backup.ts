@@ -1,5 +1,7 @@
+import { browser } from 'wxt/browser';
 import { isManualHistoryRecord, portableManualHistoryRecord } from './manual-history-record';
 import { applicationLedger, historySnapshot, usesLedger } from './ledger/runtime';
+import type { LegacyLedgerSnapshot } from './ledger/ledger';
 import { capHistory } from './history';
 import { isPortableOccurrenceId, portableMediaUrl } from './portable-history-fields';
 import { validatedDestinationUnits } from './unit-rules';
@@ -248,6 +250,48 @@ export async function exportStore(): Promise<BackupFile> {
     skippedRecords: skipped,
     store: { history: records.sort((a, b) => a.createdAt - b.createdAt) },
   };
+}
+
+interface LegacyHistoryRecovery extends BackupFile {
+  store: { history: ScrobbleEvent[] };
+  skippedRecords: number;
+}
+
+/**
+ * Read the original migration source without opening the failed ledger, removing data, or
+ * inheriting unfrozen dispatch intent. Produce only a bounded, restorable v2 History file.
+ */
+export async function exportLegacyHistoryRecovery(): Promise<LegacyHistoryRecovery> {
+  // The normal storage adapter redirects these keys into the very ledger that failed.
+  const source = (await browser.storage.local.get(['history', 'queue'])) as Pick<
+    LegacyLedgerSnapshot,
+    'history' | 'queue'
+  >;
+  const inputs = [source.history, source.queue];
+  if (inputs.some((value) => value !== undefined && !Array.isArray(value)))
+    throw new Error(
+      'This legacy History format cannot be safely recovered. Keep the original profile.',
+    );
+  if (inputs.reduce((count, value) => count + (value?.length ?? 0), 0) > MAX_IMPORT_EVENTS)
+    throw new Error('Legacy History exceeds the recovery limit. Keep the original profile.');
+  const { records, skipped } = mergePortable(source);
+  if (!records.length)
+    throw new Error(
+      'No portable legacy History entries could be recovered. Keep the original profile.',
+    );
+  for (const row of records) row.attempts = 0;
+  const backup: LegacyHistoryRecovery = {
+    version: BACKUP_VERSION,
+    exportedAt: Date.now(),
+    credentialStoresIncluded: false,
+    skippedRecords: skipped,
+    store: { history: records.sort((a, b) => a.createdAt - b.createdAt) },
+  };
+  if (jsonBytes(backup) > MAX_IMPORT_BYTES)
+    throw new Error(
+      'Legacy History exceeds the recovery file size limit. Keep the original profile.',
+    );
+  return backup;
 }
 
 /** One CSV column per field a spreadsheet user would want. */

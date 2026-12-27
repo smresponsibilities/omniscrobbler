@@ -17,7 +17,11 @@ import {
   type ManualHistoryUndo,
 } from '../../core/manual-history';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
-import type { HistoryClearReview } from '../../core/ledger/ledger';
+import {
+  LegacyDestinationReviewRequiredError,
+  type HistoryClearReview,
+} from '../../core/ledger/ledger';
+import { exportLegacyHistoryRecovery } from '../../core/backup';
 import { get, onLocalChange } from '../../core/storage';
 import {
   matchesHistory,
@@ -69,6 +73,10 @@ let appliedSource = $state('');
 let statusFilter = $state<HistoryStatus | ''>('');
 let page = $state(0);
 let readState = $state<'loading' | 'ready' | 'error'>('loading');
+let canRecoverLegacy = $state(false);
+let recoveringLegacy = $state(false);
+let recoveryNotice = $state('');
+let recoveryError = $state('');
 let historyHeading = $state<HTMLHeadingElement>();
 let titleSearch = $state<HTMLInputElement>();
 let confirmingClear = $state(false);
@@ -299,9 +307,41 @@ async function refresh(navigation = false) {
       unfinished = continueItems(rows);
       page = Math.min(page, pageCount - 1);
     }
+    canRecoverLegacy = false;
     readState = 'ready';
-  } catch {
-    if (!disposed && version === refreshVersion) readState = 'error';
+  } catch (cause) {
+    if (!disposed && version === refreshVersion) {
+      canRecoverLegacy = cause instanceof LegacyDestinationReviewRequiredError;
+      readState = 'error';
+    }
+  }
+}
+
+async function downloadLegacyRecovery() {
+  if (disposed || recoveringLegacy || !canRecoverLegacy || readState !== 'error') return;
+  const version = refreshVersion;
+  recoveringLegacy = true;
+  recoveryNotice = '';
+  recoveryError = '';
+  try {
+    const backup = await exportLegacyHistoryRecovery();
+    if (disposed || version !== refreshVersion) return;
+    const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'omniscrobbler-legacy-history-recovery.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    recoveryNotice =
+      `Prepared a local recovery file with ${backup.store.history.length} History entries. ` +
+      `Skipped malformed records: ${backup.skippedRecords}. The original profile was not changed.`;
+  } catch (cause) {
+    if (!disposed && version === refreshVersion)
+      recoveryError =
+        cause instanceof Error ? cause.message : 'The legacy recovery file could not be prepared.';
+  } finally {
+    recoveringLegacy = false;
   }
 }
 
@@ -655,7 +695,21 @@ onMount(() => {
 
   {#if readState === 'error'}
     <p class="alert" role="alert">Could not load History. Your entries have not been changed.</p>
-    <button class="ghost" onclick={retryHistory}>Retry loading History</button>
+    <button class="ghost" onclick={retryHistory} disabled={recoveringLegacy}
+      >Retry loading History</button
+    >
+    {#if canRecoverLegacy}
+      <p>
+        The upgrade paused because some older queue entries did not have confirmed destinations.
+        Download a History-only recovery file. It does not carry unsent deliveries, accounts or
+        settings. Verify the file in a separate profile before changing this one.
+      </p>
+      <button class="ghost" onclick={downloadLegacyRecovery} disabled={recoveringLegacy}>
+        Download legacy History recovery file
+      </button>
+      {#if recoveryNotice}<p role="status">{recoveryNotice}</p>{/if}
+      {#if recoveryError}<p class="alert" role="alert">{recoveryError}</p>{/if}
+    {/if}
   {:else if readState === 'ready' && filtered.length === 0}
     <p class="empty" role="status">
       {hasFilters() ? 'Nothing matches that filter.' : 'No scrobbles yet.'}
