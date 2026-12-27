@@ -1,5 +1,6 @@
 import type { MediaState } from '../types';
 import { get, set, update, withStorageLock } from './storage';
+import { renderedPlayerArea } from './player-visual-evidence';
 
 export const PDF_OBSERVATIONS_KEY = 'pdf-observations:v1';
 export interface PdfPageEvidence {
@@ -32,39 +33,65 @@ export function choosePdfPage(rows: PageArea[]): PdfPageEvidence | undefined {
   if (top.area <= 0 || (sorted[1] && sorted[1].area >= top.area * 0.95)) return undefined;
   return { page: top.page, pages: rows.length };
 }
+const CLIPS = /^(auto|scroll|hidden|clip|overlay)$/;
+const HIDDEN = '[hidden], [aria-hidden="true"]';
+
 export function visiblePdfPage(container: HTMLElement, doc: Document): PdfPageEvidence | undefined {
   const view = doc.defaultView;
-  if (
-    !view ||
-    container === doc.body ||
-    container === doc.documentElement ||
-    container.closest('[hidden], [aria-hidden="true"]')
-  )
-    return undefined;
-  const clip = container.getBoundingClientRect();
-  const style = view.getComputedStyle(container);
-  if (style.display === 'none' || style.visibility !== 'visible' || style.opacity === '0')
-    return undefined;
+  if (!view || container === doc.body || container === doc.documentElement) return undefined;
+  const root = container.getBoundingClientRect();
   const pages = container.querySelectorAll<HTMLElement>('.page[data-page-number]');
   if (pages.length > 10000) return undefined;
+
+  const ancestors = new Map<Element, { hidden: boolean; x: boolean; y: boolean; box?: DOMRect }>();
+  function ancestor(element: Element) {
+    const prior = ancestors.get(element);
+    if (prior || !view) return prior;
+    const style = view.getComputedStyle(element);
+    const hidden =
+      element.matches(HIDDEN) ||
+      style.display === 'none' ||
+      style.opacity === '0' ||
+      style.contentVisibility === 'hidden';
+    const x = CLIPS.test(style.overflowX);
+    const y = CLIPS.test(style.overflowY);
+    const result = { hidden, x, y, box: x || y ? element.getBoundingClientRect() : undefined };
+    ancestors.set(element, result);
+    return result;
+  }
+
   const rows = Array.from(pages, (element) => {
+    const page = Number(element.dataset.pageNumber);
     const rect = element.getBoundingClientRect();
-    const s = view.getComputedStyle(element);
-    const width = Math.max(
-      0,
-      Math.min(rect.right, clip.right, view.innerWidth) - Math.max(rect.left, clip.left, 0),
-    );
-    const height = Math.max(
-      0,
-      Math.min(rect.bottom, clip.bottom, view.innerHeight) - Math.max(rect.top, clip.top, 0),
-    );
-    return {
-      page: Number(element.dataset.pageNumber),
-      area:
-        s.visibility === 'visible' && s.display !== 'none' && s.opacity !== '0'
-          ? width * height
-          : 0,
-    };
+    let left = Math.max(rect.left, root.left, 0);
+    let top = Math.max(rect.top, root.top, 0);
+    let right = Math.min(rect.right, root.right, view.innerWidth);
+    let bottom = Math.min(rect.bottom, root.bottom, view.innerHeight);
+    if (
+      !(right > left && bottom > top) ||
+      !renderedPlayerArea(element) ||
+      view.getComputedStyle(element).visibility !== 'visible'
+    )
+      return { page, area: 0 };
+
+    // A preloaded PDF page may retain a large DOM box while its wrapper is
+    // transparent or clips all of it. Only the remaining visible area votes.
+    for (let parent: Element | null = element; parent; parent = parent.parentElement) {
+      const result = ancestor(parent);
+      if (!result || result.hidden) return { page, area: 0 };
+      if (!result.box) continue;
+      if (result.x) {
+        left = Math.max(left, result.box.left);
+        right = Math.min(right, result.box.right);
+      }
+      if (result.y) {
+        top = Math.max(top, result.box.top);
+        bottom = Math.min(bottom, result.box.bottom);
+      }
+      if (!(right > left && bottom > top)) return { page, area: 0 };
+    }
+    const area = (right - left) * (bottom - top);
+    return { page, area: Number.isFinite(area) ? area : 0 };
   });
   return choosePdfPage(rows);
 }

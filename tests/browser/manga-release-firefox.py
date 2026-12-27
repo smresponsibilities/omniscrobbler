@@ -34,7 +34,10 @@ registration_drift = os.environ.get("E2_JOURNEY") == "video-registration-drift"
 article_attention = os.environ.get("E2_JOURNEY") == "article-attention"
 blocklist_pending = os.environ.get("E2_JOURNEY") == "blocklist-pending"
 private_capture = os.environ.get("E2_JOURNEY") == "private-capture"
-if export_heartbeat or article_attention or blocklist_pending or private_capture:
+pdf_visibility = os.environ.get("E2_JOURNEY") == "pdf-visibility"
+if pdf_visibility:
+    options.set_capability("unhandledPromptBehavior", "ignore")
+if export_heartbeat or article_attention or blocklist_pending or private_capture or pdf_visibility:
     options.set_capability("webSocketUrl", True)
 if os.environ.get("FIREFOX_BINARY"):
     options.binary_location = os.environ["FIREFOX_BINARY"]
@@ -51,7 +54,7 @@ site_scope_journey = os.environ.get("E2_JOURNEY") in ("custom-site-scope", "site
 archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
 if archive:
-    assert playback_journey or manual_history_journey or site_scope_journey or history_civil_date_journey or blocklist_cross_tab or library_private_edit or stats_read_journey or saved_matches_cross_tab or private_capture
+    assert playback_journey or manual_history_journey or site_scope_journey or history_civil_date_journey or blocklist_cross_tab or library_private_edit or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE"))
     archive = Path(archive).resolve(strict=True)
@@ -63,7 +66,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if playback_journey or export_heartbeat or registration_drift or article_attention or blocklist_pending or private_capture or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered", "video-bfcache") else "")
+                       "127.0.0.1,localhost" if playback_journey or export_heartbeat or registration_drift or article_attention or blocklist_pending or private_capture or pdf_visibility or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered", "video-bfcache") else "")
 
 with webdriver.Firefox(
     options=options,
@@ -188,6 +191,21 @@ with webdriver.Firefox(
         """, pattern) == want)
         if not allow:
             wait.until(lambda d: "Permission denied for that site." in d.find_element(By.TAG_NAME, "body").text)
+
+    if pdf_visibility:
+        from firefox_pdf_visibility import run
+        baseline = os.environ.get("E2_EXPECT_HIDDEN_PDF_PAGE") == "1"
+        run(driver, wait, navigate, decide_native_host_prompt, expect_hidden_bug=baseline)
+        if archive:
+            verify_served_package(driver, package_stamp["files"])
+        if baseline:
+            print(f"RED installed Firefox {driver.capabilities['browserVersion']} pdf-visibility: "
+                  "invisible preloaded page 2 displaced the currently visible page 1")
+        else:
+            print(f"PASS installed Firefox {driver.capabilities['browserVersion']} pdf-visibility: "
+                  "hidden and clipped buffers excluded, equal spread held, visible page continued the same record, "
+                  "Journal removal worked; zero PDF body storage, ordinary History or delivery")
+        raise SystemExit(0)
 
     if private_capture:
         from firefox_private_capture import run
