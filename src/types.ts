@@ -3,6 +3,11 @@ export type MediaKind = 'movie' | 'show' | 'anime' | 'manga' | 'novel';
 /** An explicit provider now-playing call, separate from completion history. */
 export type NowPlayingPhase = 'start' | 'pause' | 'stop';
 
+export interface NowPlayingAuthorization {
+  accountId: string;
+  stillAllowed: () => Promise<boolean>;
+}
+
 /** One occurrence-owned now-playing transition emitted by the tracker. */
 export interface NowPlayingTransition {
   occurrenceId: string;
@@ -188,11 +193,19 @@ export interface Backend {
   connect(onUserCode?: (info: DeviceCodeInfo) => void, signal?: AbortSignal): Promise<void>;
   /** Local-only recovery must not call a provider even if its stored token is valid. */
   disconnect(options?: { localOnly?: boolean }): Promise<void>;
-  search(query: string, kind: MediaKind): Promise<ResolvedMedia[]>;
+  search(
+    query: string,
+    kind: MediaKind,
+    authorization?: NowPlayingAuthorization,
+  ): Promise<ResolvedMedia[]>;
   scrobble(event: ScrobbleEvent): Promise<void>; // throws on failure; remote idempotency is not assumed
   /**
    * Opt-in ephemeral provider now-playing call for one occurrence. Never a
    * completion history write; the tracker already owns completion delivery.
    */
-  nowPlaying?(event: ScrobbleEvent, phase: NowPlayingPhase): Promise<void>;
+  nowPlaying?(
+    event: ScrobbleEvent,
+    phase: NowPlayingPhase,
+    authorization?: NowPlayingAuthorization,
+  ): Promise<void>;
 }

@@ -593,6 +593,52 @@ describe('Simkl history acknowledgement contract', () => {
 });
 
 describe('Simkl now playing lifecycle', () => {
+  it('avoids status and catalog IO with stale policy or a different account', async () => {
+    const deps = makeDeps([]);
+    store.set('backends:simkl', {
+      accountId: 'new-account',
+      accessToken: 'fixture',
+      refreshToken: 'fixture-r',
+      expiresAt: 0,
+    });
+    const adapter = createSimkl(deps);
+    for (const authorization of [
+      { accountId: 'old-account', stillAllowed: async () => true },
+      { accountId: 'new-account', stillAllowed: async () => false },
+    ]) {
+      await expect(
+        adapter.nowPlaying!(event('movie'), 'start', authorization),
+      ).rejects.toMatchObject({ name: 'NowPlayingNotSent' });
+      await expect(adapter.search('synthetic', 'movie', authorization)).rejects.toMatchObject({
+        name: 'NowPlayingNotSent',
+      });
+    }
+    expect(deps.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('does not refresh or retry a refused status after policy changes in the local stub', async () => {
+    let allowed = true;
+    const deps = makeDeps([]);
+    deps.fetchImpl.mockImplementationOnce(async () => {
+      allowed = false;
+      return jsonResponse(401, { error: 'fixture' });
+    });
+    store.set('backends:simkl', {
+      accountId: 'reviewed',
+      accessToken: 'fixture',
+      refreshToken: 'fixture-r',
+    });
+    const adapter = createSimkl(deps);
+    await expect(
+      adapter.nowPlaying!(event('movie'), 'start', {
+        accountId: 'reviewed',
+        stillAllowed: async () => allowed,
+      }),
+    ).rejects.toThrow('scope changed after an attempted dispatch');
+    expect(deps.fetchImpl).toHaveBeenCalledOnce();
+    expect(String(deps.fetchImpl.mock.calls[0]?.[0])).toContain('/scrobble/start');
+  });
+
   it('posts movie, show and anime now-playing with query params and capped stop', async () => {
     store.set('backends:simkl', {
       accessToken: 'at_1',

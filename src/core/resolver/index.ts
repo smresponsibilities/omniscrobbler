@@ -10,7 +10,7 @@ import { effectiveRuleSnapshot } from '../rules-editor';
 import { rankCandidate } from './llm';
 import { createResolver, identityKey, lookupFor } from './fuzzy-engine';
 import { decisionKey, isNotMedia, normalizedTitle, readCache, writeCache } from './cache';
-import type { Backend, ResolvedMedia, ScrobbleEvent } from '../../types';
+import type { Backend, NowPlayingAuthorization, ResolvedMedia, ScrobbleEvent } from '../../types';
 
 export const CONFIDENCE_BAR = 0.85;
 
@@ -86,6 +86,7 @@ export async function resolveEvent(
     requirePending?: boolean;
     /** Fence an automatic occurrence against current policy, source access, and review state. */
     allowLookup?: (destinations: readonly Backend[]) => Promise<boolean>;
+    lookupAuthorization?: (destination: Backend) => NowPlayingAuthorization;
   },
 ): Promise<ResolveResult> {
   const state = event.state;
@@ -160,7 +161,10 @@ export async function resolveEvent(
     }
     let rows: ResolvedMedia[] | undefined;
     try {
-      rows = await backend.search(resolved?.title ?? query, state.kind);
+      const authorization = deps.lookupAuthorization?.(backend);
+      rows = authorization
+        ? await backend.search(resolved?.title ?? query, state.kind, authorization)
+        : await backend.search(resolved?.title ?? query, state.kind);
     } catch {
       // Even a failed lookup may overlap a privacy or authorization change.
     }

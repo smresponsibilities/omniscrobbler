@@ -55,7 +55,13 @@ const UNDO_ALARM = 'queue-undo-drain';
 /** Explicit opt-in provider now playing never blocks local tracking. */
 const publishNowPlaying = async (transition: NowPlayingTransition): Promise<void> => {
   try {
-    await observeNowPlaying(transition);
+    await observeNowPlaying(transition, {
+      sourceAllowed: isTrackingAllowed,
+      capturedOccurrence: async (id) =>
+        usesLedger()
+          ? (await applicationLedger()).getEvent(id)
+          : (await get('history'))?.find((row) => row.id === id),
+    });
   } catch {
     // Provider now-playing is ephemeral and never blocks local tracking.
   }

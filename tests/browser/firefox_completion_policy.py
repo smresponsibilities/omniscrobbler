@@ -20,7 +20,7 @@ CONTROL = "Independent completion control fixture"
 PANEL = "//details[summary[normalize-space()='Site-specific tracking and routing']]"
 
 
-def run(driver, wait, navigate, decide_native_host_prompt, addon):
+def run(driver, wait, navigate, decide_native_host_prompt, addon, *, scenario=None):
     with TemporaryDirectory(prefix="omni-completion-media-") as folder:
         media = Path(folder) / "synthetic.webm"
         subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
@@ -56,7 +56,7 @@ def run(driver, wait, navigate, decide_native_host_prompt, addon):
         with ThreadingHTTPServer(("127.0.0.1", 32400), LoopbackPlayer) as server:
             Thread(target=server.serve_forever, daemon=True).start()
             try:
-                return journey(driver, wait, navigate, decide_native_host_prompt, addon)
+                return (scenario or journey)(driver, wait, navigate, decide_native_host_prompt, addon)
             finally:
                 RELEASE_FIRST.set()
                 server.shutdown()

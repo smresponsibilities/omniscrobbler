@@ -304,6 +304,15 @@ remain reachable after deliberately removing the policy. The closed proxy never
 forwards, and the disposable account state is synthetic. A request already sent
 cannot be recalled; neither case certifies live Plex or real provider credentials.
 
+Opt-in **Publish now playing** respects Local only before any lookup. It searches only
+connected destinations individually enabled for now playing and allowed for that origin.
+There is no fallback to a non-opted-in provider or external ranking. Before a status request,
+retry or token refresh, the extension rechecks site access, data consent, the occurrence and
+the account originally selected. It cannot undo a request already issued. The installed
+Firefox fixture uses native tracking Allow and keyboard opt-in; two different silent Plex
+fixtures distinguish a preserved private Started row from the permitted Trakt lookup.
+Its proxy does not forward, so this is not proof of a live now-playing status or delivery.
+
 A title or site exclusion saved while a sample waits must win over that sample. The worker
 rereads current exclusion and not-media policy before attribution and at the guarded local
 writer, after its [Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API)
