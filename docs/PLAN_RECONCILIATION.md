@@ -21,6 +21,18 @@ certify its successor.
 | R0.3 | Separate local-stub delivery controls and approved read-only representative public sources. | An untested live site or real connected account is not certified by fixtures. |
 | R0.4 | Reviewer-source reproducibility, store signing, listings and exact hosted store install. | No store publishing or real provider send is authorized by the development checks. |
 
+### Current native Firefox acceptance boundary
+
+[Run 52048832510](https://github.com/smresponsibilities/omniscrobbler/actions/runs/52048832510/job/160934767407)
+on `59ab530` passed the rendered web-PDF fixture on Firefox 161.0. The following private-window
+and Firefox 140 steps stopped at source verification, before browser launch: the previous
+test had written Python bytecode into the checkout. The verifier still rejects untracked files.
+The current Firefox job prevents those writes and independently checks three fresh installed
+journeys on the same exact, stamped ZIP: synthetic PDF visibility and deletion; regular playback
+versus actual private-window playback; and native Allow → capture → History/Back/Forward →
+Revoke with no post-revocation capture. The last journey uses the modern browser's native
+document identity and does not certify the separate stock Firefox 140 compatibility gate.
+
 ### Installed flow matrix
 
 These are evidence statuses, not feature claims. Receipt anchors:

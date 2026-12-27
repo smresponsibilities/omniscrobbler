@@ -192,16 +192,36 @@ with webdriver.Firefox(
         if not allow:
             wait.until(lambda d: "Permission denied for that site." in d.find_element(By.TAG_NAME, "body").text)
 
+    def write_installed_policy_receipt(scope, **assertions):
+        if not archive:
+            return
+        verify_served_package(driver, package_stamp["files"])
+        assert verify_archive(archive, package_stamp, package_proof["sha"]) == package_proof
+        destination = os.environ.get("E2_FIREFOX_RELEASE_REPORT")
+        if destination:
+            with Path(destination).open("x") as report:
+                json.dump({
+                    "schema": 1, "status": "PASS", "scope": scope,
+                    **package_proof, "browserVersion": driver.capabilities["browserVersion"],
+                    **assertions, "queueRows": 0, "deliveryReceipts": 0,
+                }, report, indent=2)
+                report.write("\n")
+
     if pdf_visibility:
         from firefox_pdf_visibility import run
         baseline = os.environ.get("E2_EXPECT_HIDDEN_PDF_PAGE") == "1"
         run(driver, wait, navigate, decide_native_host_prompt, expect_hidden_bug=baseline)
-        if archive:
-            verify_served_package(driver, package_stamp["files"])
         if baseline:
+            if archive:
+                verify_served_package(driver, package_stamp["files"])
             print(f"RED installed Firefox {driver.capabilities['browserVersion']} pdf-visibility: "
                   "invisible preloaded page 2 displaced the currently visible page 1")
         else:
+            write_installed_policy_receipt(
+                "exact-firefox-zip-synthetic-web-pdf", hiddenAndClippedPagesExcluded=True,
+                equalSpreadHeld=True, sameRecordAdvanced=True, nativeJournalDelete=True,
+                pdfBodyStored=False, ordinaryHistoryRows=0,
+            )
             print(f"PASS installed Firefox {driver.capabilities['browserVersion']} pdf-visibility: "
                   "hidden and clipped buffers excluded, equal spread held, visible page continued the same record, "
                   "Journal removal worked; zero PDF body storage, ordinary History or delivery")
@@ -211,12 +231,17 @@ with webdriver.Firefox(
         from firefox_private_capture import run
         baseline = os.environ.get("E2_EXPECT_LEGACY_PRIVATE_CAPTURE") == "1"
         run(driver, wait, navigate, decide_native_host_prompt, ADDON, expect_legacy=baseline)
-        if archive:
-            verify_served_package(driver, package_stamp["files"])
         if baseline:
+            if archive:
+                verify_served_package(driver, package_stamp["files"])
             print(f"RED installed Firefox {driver.capabilities['browserVersion']} private-capture: "
                   "browser-native Allow in Private Windows admitted a private fixture to shared History")
         else:
+            write_installed_policy_receipt(
+                "exact-firefox-zip-synthetic-private-window", nativePrivatePermissionUnavailable=True,
+                regularCapturePreserved=True, privateMediaActuallyPlayed=True,
+                privateHistoryRows=0, privateSessionRows=0,
+            )
             print(f"PASS installed Firefox {driver.capabilities['browserVersion']} private-capture: "
                   "native Add-ons Manager disallows private use; regular capture preserved; "
                   "same-origin private playback persisted no history, sessions, queue, or receipts")
