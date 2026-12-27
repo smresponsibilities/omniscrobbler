@@ -273,7 +273,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Sites.svelte": {
-      "source": "ec0aff72311c8d54ef3d0fbd707b42762e15cc8e",
+      "source": "eef9c0fab40af7769cf8f35f5e063e7c73f4974e",
       "journeys": [
         "narrow-site-onboarding-history-link",
         "sites-search",

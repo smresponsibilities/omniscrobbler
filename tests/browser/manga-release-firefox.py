@@ -254,6 +254,20 @@ with webdriver.Firefox(
         address = f"https://{host}:8443/private/episode?secret=local-fixture"
         navigate("/options.html#sites")
 
+        def scoped_state():
+            return driver.execute_async_script("""
+                const done=arguments[arguments.length-1];
+                Promise.all([browser.permissions.getAll(), browser.scripting.getRegisteredContentScripts(),
+                  browser.storage.local.get('trackedSiteIntent')]).then(([grants,scripts,stores])=>done({
+                    grants:grants.origins.sort(),
+                    registrations:scripts.map(s=>s.id).sort(),
+                    intent:(stores.trackedSiteIntent??[]).sort(),
+                  }),()=>done(null));
+            """)
+
+        def expected_scopes(patterns):
+            return {name: sorted(patterns) for name in ("grants", "registrations", "intent")}
+
         # Chromium and Firefox both fit their 320px-minimum Settings layout.
         # Firefox's actual desktop window has a larger minimum, so give the
         # real installed options document its own narrow same-extension frame.
@@ -261,7 +275,7 @@ with webdriver.Firefox(
             const frame = document.createElement('iframe');
             frame.src = location.href;
             frame.title = 'Narrow options fixture';
-            frame.style.cssText = 'width:320px;height:780px;border:0;display:block';
+            frame.style.cssText = 'width:320px;height:600px;border:0;display:block';
             document.body.prepend(frame);
             return frame;
         """)
@@ -278,6 +292,28 @@ with webdriver.Firefox(
         """)
         assert layout["width"] == 320 and layout["scroll"] <= 320 and layout["right"] <= 320, layout
         assert layout["label"] == "Website address" and layout["name"] == 1
+        site_filter = driver.find_element(By.CSS_SELECTOR, "input[aria-label='Filter preloaded sites']")
+        assert driver.execute_script("return arguments[0].getBoundingClientRect().top >= innerHeight",
+                                     site_filter), "The narrow fixture must initially need to scroll to find the catalog"
+        assert scoped_state() == expected_scopes([])
+        shortcuts = driver.find_elements(By.XPATH, "//button[normalize-space()='Find a supported site']")
+        assert len(shortcuts) == 1, "The initial narrow screen has no direct keyboard action for finding supported sites"
+        button = shortcuts[0]
+        assert driver.execute_script("""
+            const r=arguments[0].getBoundingClientRect();
+            return r.top>=0 && r.bottom<=innerHeight;
+        """, button), "The shortcut itself is not visible in the initial narrow screen"
+        button.send_keys(Keys.ENTER)
+        wait.until(lambda d: d.execute_script("""
+            const input=arguments[0], r=input.getBoundingClientRect();
+            return document.activeElement===input && r.top>=0 && r.bottom<=innerHeight;
+        """, site_filter), "Keyboard activation did not reveal and focus the existing catalog filter")
+        assert driver.execute_script("return location.hash") == "#sites"
+        driver.switch_to.active_element.send_keys("Vimeo")
+        wait.until(lambda d: d.find_elements(By.XPATH, "//span[normalize-space()='Vimeo']"))
+        assert not driver.find_elements(By.XPATH, "//span[normalize-space()='YouTube']")
+        assert "Allow access to" not in driver.find_element(By.TAG_NAME, "body").text
+        assert scoped_state() == expected_scopes([])
         driver.switch_to.default_content()
         driver.execute_script("arguments[0].remove()", narrow)
 
@@ -308,18 +344,6 @@ with webdriver.Firefox(
                    and not d.find_elements(By.ID, "custom-site-preview"),
                    "Custom site form did not finish after native Allow")
         assert not driver.find_elements(By.ID, "custom-site-error")
-        def scoped_state():
-            return driver.execute_async_script("""
-                const done=arguments[arguments.length-1];
-                Promise.all([browser.permissions.getAll(), browser.scripting.getRegisteredContentScripts(),
-                  browser.storage.local.get('trackedSiteIntent')]).then(([grants,scripts,stores])=>done({
-                    grants:grants.origins.sort(),
-                    registrations:scripts.map(s=>s.id).sort(),
-                    intent:(stores.trackedSiteIntent??[]).sort(),
-                  }),()=>done(null));
-            """)
-        def expected_scopes(patterns):
-            return {name: sorted(patterns) for name in ("grants", "registrations", "intent")}
         assert scoped_state() == expected_scopes([pattern])
         field.send_keys(f"http://{host}/separate-scope")
         assert wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "#custom-site-preview code")).text == other_scheme
@@ -388,9 +412,11 @@ with webdriver.Firefox(
             print(json.dumps({**package_proof, "browserVersion":driver.capabilities["browserVersion"],
                 "nativeDenyAndBothAllows":True,"sameHostnameSchemesReadable":True,
                 "cssViewport":320,"catalogCountsDidNotSplit":True,"httpRevokeKeptHttps":True,"safeFocusAfterRevoke":True,
+                "narrowCatalogShortcutFocusedFilter":True,"catalogNavigationGrantedNothing":True,
                 "finalGrants":0,"finalRegistrations":0,"finalTrackingIntent":0}))
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} custom-site-scope: "
-              "320px installed options; exact whole-host preview, native Deny and two Allows; "
+              "320px installed options; keyboard shortcut revealed the catalog without consent; "
+              "exact whole-host preview, native Deny and two Allows; "
               "distinct readable HTTP and HTTPS scopes on one host, isolated keyboard revoke, "
               "safe focus after each removal and no remaining grant, registration or intent")
         raise SystemExit(0)

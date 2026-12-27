@@ -39,6 +39,7 @@ let accessVersion = 0;
 let accessError = $state('');
 let busy = $state<string | null>(null);
 let searchQuery = $state('');
+let catalogFilter = $state<HTMLInputElement>();
 let activeCategory = $state<SiteCategoryId | 'all'>('all');
 let expandedGroup = $state<SiteCategoryId | null>(null);
 let trackedOpen = $state(false);
@@ -80,6 +81,11 @@ function clearCustomSiteFeedback() {
 const visibleGroups = $derived(
   filterSiteCatalog(allGroups, searchQuery, searchQuery.trim() ? 'all' : activeCategory),
 );
+
+function findSupportedSite() {
+  catalogFilter?.focus({ preventScroll: true });
+  catalogFilter?.scrollIntoView({ block: 'center', behavior: 'instant' });
+}
 
 function selectCategory(category: SiteCategoryId | 'all') {
   activeCategory = category;
@@ -431,8 +437,13 @@ onMount(() => {
   {:else if sites.length === 0 && needsRepair.length === 0}
     <div class="empty">
       <p>No sites tracked yet.</p>
+      <p>
+        <button class="primary" type="button" onclick={findSupportedSite}
+          >Find a supported site</button
+        >
+      </p>
       <ol>
-        <li>Choose a site below or add one by URL.</li>
+        <li>Choose a supported site or add one by URL.</li>
         <li>Allow access when your browser asks.</li>
         <li>
           Start a video or open a chapter on that site, then check <a href="#history">History</a>.
@@ -537,6 +548,7 @@ onMount(() => {
       type="search"
       placeholder="Filter preloaded sites…"
       aria-label="Filter preloaded sites"
+      bind:this={catalogFilter}
       bind:value={searchQuery}
       oninput={() => (groupLimits = {})}
     />
