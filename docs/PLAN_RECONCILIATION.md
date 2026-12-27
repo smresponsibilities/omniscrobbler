@@ -27,11 +27,12 @@ certify its successor.
 on `59ab530` passed the rendered web-PDF fixture on Firefox 161.0. The following private-window
 and Firefox 140 steps stopped at source verification, before browser launch: the previous
 test had written Python bytecode into the checkout. The verifier still rejects untracked files.
-The current Firefox job prevents those writes and independently checks three fresh installed
+The current Firefox job prevents those writes and independently checks four fresh installed
 journeys on the same exact, stamped ZIP: synthetic PDF visibility and deletion; regular playback
-versus actual private-window playback; and native Allow → capture → History/Back/Forward →
-Revoke with no post-revocation capture. The last journey uses the modern browser's native
-document identity and does not certify the separate stock Firefox 140 compatibility gate.
+versus actual private-window playback; native Allow → capture → History/Back/Forward →
+Revoke with no post-revocation capture; and cross-tab History clearing with synthetic delivery
+claims. Back/Forward uses the modern browser's native document identity and does not certify
+the separate stock Firefox 140 compatibility gate.
 
 ### Installed flow matrix
 
@@ -433,9 +434,12 @@ delivery claims inside the same [IndexedDB transaction](https://developer.mozill
 that removes local History and delivery metadata. A new entry, same-count edit or delivery change
 invalidates confirmation; unrelated playback-only checkpoint updates do not. The user must review
 again, and a delivery already in flight must finish or recover first. The inline confirmation
-starts focus on Cancel and makes no remote delete request. Installed Firefox
-`E2_JOURNEY=history-clear-confirmation` uses two actual History tabs, a synthetic queued job and
-receipt, and the real manual entry form to verify the stale confirmation and fresh authorization.
+starts focus on Cancel and makes no remote delete request. The exact Firefox ZIP journey
+`history-clear-confirmation` uses two real History tabs, the manual entry form, and synthetic
+delivery records. It rejects stale review, preserves a claim acquired after review, disables
+confirmation while a claim is active, and then removes exactly the reviewed local entries with a
+filter still active. It preserves unrelated state and ends with zero queue rows or delivery
+receipts. The browser never contacts a provider; the claim transitions are local fixtures.
 
 History distinguishes a pending read, a failed read, and a confirmed empty result. A
 new filter or page hides previous results and row actions while the ledger reads that

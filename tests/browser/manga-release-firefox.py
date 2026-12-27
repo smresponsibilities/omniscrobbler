@@ -45,6 +45,7 @@ toast_gestures = os.environ.get("E2_JOURNEY") == "video-toast-gestures"
 playback_journey = toast_gestures or os.environ.get("E2_JOURNEY") in ("video-bfcache", "video-background-restart")
 background_restart = os.environ.get("E2_JOURNEY") == "video-background-restart"
 manual_history_journey = os.environ.get("E2_JOURNEY") == "manual-history"
+history_clear_journey = os.environ.get("E2_JOURNEY") == "history-clear-confirmation"
 history_civil_date_journey = os.environ.get("E2_JOURNEY") == "history-civil-date"
 saved_matches_cross_tab = os.environ.get("E2_JOURNEY") == "saved-matches-cross-tab"
 stats_read_journey = os.environ.get("E2_JOURNEY") == "stats-read-state"
@@ -54,9 +55,12 @@ site_scope_journey = os.environ.get("E2_JOURNEY") in ("custom-site-scope", "site
 archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
 if archive:
-    assert playback_journey or manual_history_journey or site_scope_journey or history_civil_date_journey or blocklist_cross_tab or library_private_edit or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility
+    assert (playback_journey or manual_history_journey or history_clear_journey or site_scope_journey
+            or history_civil_date_journey or blocklist_cross_tab or library_private_edit
+            or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility)
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
-                or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE"))
+                or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE")
+                or os.environ.get("EXPECT_OLD_UNFENCED_CLEAR"))
     archive = Path(archive).resolve(strict=True)
     package_stamp = json.loads(Path(os.environ["E2_BUILD_STAMP"]).read_text())
     package_proof = verify_archive(archive, package_stamp, os.environ["E2_RELEASE_SOURCE_SHA"])
@@ -3169,7 +3173,7 @@ with webdriver.Firefox(
               "coalesced title/creator/source filters; recoverable read abort, genuine no-match and unchanged ledger/delivery")
         raise SystemExit(0)
 
-    if os.environ.get("E2_JOURNEY") == "history-clear-confirmation":
+    if history_clear_journey:
         old = os.environ.get("EXPECT_OLD_UNFENCED_CLEAR") == "1"
         navigate("/options.html#history")
         wait.until(lambda d: state("ready"))
@@ -3258,6 +3262,68 @@ with webdriver.Firefox(
         wait.until(lambda d: "History or delivery changed. Nothing was deleted." in text())
         assert snapshot() == added, "stale clear rewrote History or delivery evidence"
         wait.until(lambda d: d.switch_to.active_element.text == "Delete all…")
+
+        def set_fixture_claim(active):
+            # Model the local claim transaction in the second tab, not any provider call.
+            driver.switch_to.window(editor)
+            try:
+                return driver.execute_async_script("""
+                  const active=arguments[0], done=arguments[arguments.length-1];
+                  const open=indexedDB.open('omniscrobbler-ledger');
+                  open.onerror=()=>done(false);
+                  open.onsuccess=()=>{
+                    const db=open.result, tx=db.transaction(['events','queue','meta'],'readwrite');
+                    const jobs=tx.objectStore('queue'), events=tx.objectStore('events');
+                    const job=jobs.get(['clear-queued','simkl']), event=events.get('clear-queued');
+                    tx.onabort=()=>{db.close();done(false);};
+                    tx.oncomplete=()=>{db.close();done(true);};
+                    job.onsuccess=()=>{
+                      const row=job.result;
+                      if (row?.accountId!=='synthetic-disconnected' ||
+                          row.status!==(active?'pending':'inflight')) {tx.abort();return;}
+                      if (active) jobs.put({...row,status:'inflight',attempts:1,
+                        claimToken:'synthetic-history-clear',claimedAt:Date.now()});
+                      else {
+                        const {claimToken,claimedAt,...rest}=row;
+                        jobs.put({...rest,status:'pending'});
+                      }
+                    };
+                    event.onsuccess=()=>{
+                      const row=event.result;
+                      if (!row || row.status!=='queued') {tx.abort();return;}
+                      events.put({...row,delivered:active?{simkl:'inflight'}:{}});
+                    };
+                    const meta=tx.objectStore('meta'), revision=meta.get('revision');
+                    revision.onsuccess=()=>meta.put({key:'revision',value:revision.result.value+1});
+                  };
+                """, active)
+            finally:
+                driver.switch_to.window(clearing)
+
+        # Show just one History result. The review covers the whole local ledger.
+        driver.find_element(By.CSS_SELECTOR, 'input[placeholder^="Filter by title"]').send_keys(
+            "Fixture accepted before clear")
+        wait.until(lambda d: [el.text for el in d.find_elements(By.CSS_SELECTOR, "li .main .title")]
+                   == ["Fixture accepted before clear"])
+        control("Delete all…").send_keys(Keys.ENTER)
+        wait.until(lambda d: "Delete all 3" in text() and "including entries hidden by filters" in text())
+        assert driver.switch_to.active_element.text == "Cancel"
+        assert set_fixture_claim(True) is True
+        claimed = snapshot()
+        assert len(claimed["events"]) == 3 and len(claimed["receipts"]) == 1
+        assert claimed["queue"][0]["status"] == "inflight"
+        assert claimed["queue"][0]["claimToken"] == "synthetic-history-clear"
+        control("Yes, delete all").send_keys(Keys.ENTER)
+        wait.until(lambda d: "History or delivery changed. Nothing was deleted." in text())
+        assert snapshot() == claimed, "late claim or reviewed History was lost"
+        wait.until(lambda d: d.switch_to.active_element.text == "Delete all…")
+        control("Delete all…").send_keys(Keys.ENTER)
+        wait.until(lambda d: "Wait for in-progress deliveries to finish or recover" in text())
+        assert not control("Yes, delete all").is_enabled() and snapshot() == claimed
+        assert driver.switch_to.active_element.text == "Cancel"
+        control("Cancel").send_keys(Keys.ENTER)
+        assert set_fixture_claim(False) is True
+
         control("Delete all…").send_keys(Keys.ENTER)
         wait.until(lambda d: "Delete all 3" in text())
         assert driver.switch_to.active_element.text == "Cancel"
@@ -3274,9 +3340,16 @@ with webdriver.Firefox(
         driver.refresh()
         wait.until(lambda d: "No scrobbles yet" in text())
         assert snapshot() == cleared
+        write_installed_policy_receipt(
+            "exact-firefox-zip-synthetic-history-clear", staleRowsPreserved=True,
+            lateInFlightClaimPreserved=True, activeClaimDisabledClear=True,
+            reviewedEntireFilteredLedger=True, deletedHistoryRows=3,
+            closedLinkedCheckpoint=True, unrelatedStatePreserved=True,
+        )
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} history-clear-confirmation: "
-              "two-tab stale confirmation deleted nothing and kept original scope; fresh keyboard authorization "
-              "cleared exactly three History entries, queued job and current receipt, preserved unrelated state")
+              "two-tab stale scope and late claim both preserved, active claim disabled deletion; "
+              "fresh keyboard authorization under a filter removed all three local entries, queued job "
+              "and receipt, closed the linked checkpoint, and preserved unrelated state")
         raise SystemExit(0)
 
     if os.environ.get("E2_JOURNEY") in ("manual-history", "manual-history-undo"):
