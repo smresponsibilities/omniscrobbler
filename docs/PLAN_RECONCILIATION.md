@@ -447,6 +447,15 @@ The installed exact Firefox ZIP checks both races, create-only behavior, draft r
 intentional changes after fresh review, and isolation of another port. No site is visited,
 no permission granted, and no provider connected or contacted.
 
+Popup title searches now recheck the exact pending record, title/site blocks, data
+consent and current destination eligibility before each metadata lookup and before
+showing its result. A failed first lookup cannot authorize a second after the user
+switches the site to Local only. The installed Firefox ZIP uses actual popup and Sites
+controls, synthetic credentials and a closed local proxy that never forwards traffic:
+after saving Local only during the first CONNECT, the second CONNECT is not attempted.
+Removing the policy and explicitly searching again reaches both positive controls.
+No real provider or account was contacted, and nothing was queued.
+
 In Preferences, saving completion thresholds compares only fields the user edited with
 the saved values, under the shared [Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API).
 A video edit no longer shortens a reading dwell saved in a different tab or rounds an

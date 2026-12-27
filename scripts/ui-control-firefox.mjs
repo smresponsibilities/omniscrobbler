@@ -31,6 +31,7 @@ export const firefoxControlJourneys = [
   installed('manga-release-review', [confirmation], 'release review:'),
   installed('manual-history', [option('ManualHistoryForm'), option('History')]),
   installed('music-clear-review', [option('MusicCapture')]),
+  installed('popup-lookup-policy', [confirmation]),
   {
     name: 'multipart-backup-download',
     components: [option('Backup')],

@@ -713,7 +713,7 @@ jobs:
           zip_sha="$(sha256sum "$work/candidate.zip" | cut -d ' ' -f 1)"
           mkdir -p "$evidence"
           failed=0
-          for journey in pdf-visibility private-capture video-bfcache history-clear-confirmation history-delete-claim thresholds-cross-tab site-policy-cross-tab music-clear-review alternate-resume-cross-tab library-history-retire; do
+          for journey in pdf-visibility private-capture video-bfcache history-clear-confirmation history-delete-claim thresholds-cross-tab site-policy-cross-tab music-clear-review popup-lookup-policy alternate-resume-cross-tab library-history-retire; do
             # Fresh native browser and complete served inventory per journey.
             # No pregrants and no real provider destinations.
             mkdir -p "$work/$journey/home" "$work/$journey/tmp"
@@ -774,6 +774,13 @@ jobs:
                     .cancelPreservedBoth == true and .freshCountedClearPersisted == true and
                     .importedDataPreserved == true and .captureStayedDisabled == true and
                     .noHostGrantsOrScripts == true
+                  elif $journey == "popup-lookup-policy" then
+                    .scope == "exact-firefox-zip-synthetic-popup-lookup-policy" and
+                    .firstConnectBlockedByProxy == true and .localOnlySavedWhileFirstStillHeld == true and
+                    .secondLookupSuppressedByLocalOnly == true and
+                    .explicitFreshSearchReachedBothClosedProxyControls == true and
+                    .keptPendingOccurrence == true and .proxyForwardedNothing == true and
+                    .syntheticAccountCredentials == true
                   elif $journey == "alternate-resume-cross-tab" then
                     .scope == "exact-firefox-zip-synthetic-alternate-resume" and
                     .matchingKindTimestamp == true and .crossTabDeletionInvalidatedSources == true and

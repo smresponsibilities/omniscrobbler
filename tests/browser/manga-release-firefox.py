@@ -36,6 +36,7 @@ blocklist_pending = os.environ.get("E2_JOURNEY") == "blocklist-pending"
 private_capture = os.environ.get("E2_JOURNEY") == "private-capture"
 pdf_visibility = os.environ.get("E2_JOURNEY") == "pdf-visibility"
 music_clear_review = os.environ.get("E2_JOURNEY") == "music-clear-review"
+lookup_policy = os.environ.get("E2_JOURNEY") == "popup-lookup-policy"
 if pdf_visibility or music_clear_review:
     options.set_capability("unhandledPromptBehavior", "ignore")
 if export_heartbeat or article_attention or blocklist_pending or private_capture or pdf_visibility:
@@ -63,7 +64,7 @@ package_proof = None
 if archive:
     assert (playback_journey or manual_history_journey or history_clear_journey or single_history_delete or alternate_resume_journey or site_scope_journey
             or history_civil_date_journey or blocklist_cross_tab or thresholds_cross_tab or site_policy_cross_tab or library_private_edit or library_history_retire
-            or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility or music_clear_review)
+            or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility or music_clear_review or lookup_policy)
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE")
                 or os.environ.get("EXPECT_OLD_UNFENCED_CLEAR"))
@@ -77,6 +78,10 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
                        "127.0.0.1,localhost" if playback_journey or export_heartbeat or registration_drift or article_attention or blocklist_pending or private_capture or pdf_visibility or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered", "video-bfcache") else "")
+
+if lookup_policy:
+    from firefox_lookup_policy import configure_proxy
+    configure_proxy(options)
 
 with webdriver.Firefox(
     options=options,
@@ -2743,6 +2748,18 @@ with webdriver.Firefox(
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} library-private-edit: "
               "stale Save did not resurrect a native deletion; stale Undo kept the latest note; "
               "valid Undo after Save, Delete and Clear restored it")
+        raise SystemExit(0)
+
+    if lookup_policy:
+        from firefox_lookup_policy import run
+        result = run(driver, wait, navigate, ADDON)
+        if result is not None:
+            write_installed_policy_receipt("exact-firefox-zip-synthetic-popup-lookup-policy", **result)
+            print(f"PASS installed Firefox {driver.capabilities['browserVersion']} popup-lookup-policy: "
+                  "real keyboard search, stopped fallback after Local only, explicit fresh search "
+                  "verified both closed proxy controls, zero provider traffic or deliveries")
+        elif not archive:
+            raise AssertionError("The old behavior must be measured with a verified installed ZIP")
         raise SystemExit(0)
 
     if music_clear_review:

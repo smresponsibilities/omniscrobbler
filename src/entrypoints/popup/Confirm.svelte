@@ -9,7 +9,7 @@ import {
 } from '../../core/unit-rules';
 import { applicationLedger } from '../../core/ledger/runtime';
 import { backendsFor } from '../../backends';
-import { siteCandidates } from '../../core/site-policy';
+import { searchReviewedCandidates } from '../../core/reviewed-lookup';
 import {
   confirmChoice,
   discardAsNotMedia,
@@ -78,6 +78,7 @@ let disposed = false;
 
 async function searchCandidates(
   event: ScrobbleEvent,
+  stillCurrent: () => boolean,
   manualTitle?: string,
 ): Promise<ResolvedMedia[]> {
   if (event.releaseReview === 'unreviewed' || event.releaseReview === 'kept-local') return [];
@@ -91,18 +92,7 @@ async function searchCandidates(
     manualTitle ??
     event.reviewTitle ??
     cleanTitle(event.state.rawTitle, await effectiveRules(), event.state.kind);
-  for (const backend of await siteCandidates(event, backendsFor(event.state.kind))) {
-    if (!(await backend.isConnected().catch(() => false))) continue;
-    try {
-      const rows = (await backend.search(title, event.state.kind)).filter(
-        (choice) => choice.kind === event.state.kind && Object.keys(choice.ids).length > 0,
-      );
-      if (rows.length) return rows.slice(0, 20);
-    } catch {
-      continue; // a failing backend falls through to the next supporting one
-    }
-  }
-  return [];
+  return searchReviewedCandidates(event, title, backendsFor(event.state.kind), stillCurrent);
 }
 
 async function refresh() {
@@ -116,7 +106,10 @@ async function refresh() {
     const entries: Array<readonly [string, ResolvedMedia[]]> = [];
     for (const event of rows) {
       if (disposed || current !== revision) return;
-      entries.push([event.id, await searchCandidates(event)]);
+      entries.push([
+        event.id,
+        await searchCandidates(event, () => !disposed && current === revision),
+      ]);
     }
     if (disposed || current !== revision) return;
     candidatesByEvent = Object.fromEntries(entries);
@@ -141,7 +134,7 @@ async function searchAgain(event: ScrobbleEvent) {
       error = 'Allow tracker data permissions in Accounts before searching.';
       return;
     }
-    const matches = await searchCandidates(event, title);
+    const matches = await searchCandidates(event, () => !disposed && current === revision, title);
     if (!disposed && current === revision) {
       candidatesByEvent[event.id] = matches;
       if (!matches.length) error = 'No matches found. Try another title or connect a service.';
