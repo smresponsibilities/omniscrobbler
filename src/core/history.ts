@@ -3,7 +3,7 @@ import { sourceMediaKey } from './media-identity';
 import { resumeSource } from './resume-source';
 import { inspectEpisodeDelivery } from './unit-rules';
 import { applicationLedger, usesLedger } from './ledger/runtime';
-import type { HistoryClearReview } from './ledger/ledger';
+import type { HistoryClearReview, HistoryEditReview } from './ledger/ledger';
 import { get, set, update, withStorageLock } from './storage';
 import { getUndoWindowMs, hasTakenDelivery, isCancelledEvent, withQueueState } from './queue';
 import type { PositionCorrection } from './confirmation';
@@ -144,6 +144,29 @@ function samePosition(a: ScrobbleEvent['state'], b: ScrobbleEvent['state']): boo
   return a.season === b.season && a.episode === b.episode && a.chapter === b.chapter;
 }
 
+export class HistoryEditChanged extends Error {
+  constructor() {
+    super('This History entry or its delivery changed. Nothing was saved.');
+    this.name = 'HistoryEditChanged';
+  }
+}
+
+function legacyHistoryBasis(entry: ScrobbleEvent, queued?: ScrobbleEvent) {
+  return JSON.stringify([entry, queued]);
+}
+
+export async function reviewHistoryEdit(id: string): Promise<HistoryEditReview | null> {
+  if (usesLedger()) return (await applicationLedger()).reviewHistoryEdit(id);
+  let review: HistoryEditReview | null = null;
+  await withQueueState(async () => {
+    const entry = (await get('history'))?.find((row) => row.id === id);
+    if (!entry) return;
+    const queued = (await get('queue'))?.find((row) => row.id === id);
+    review = { entry, basis: legacyHistoryBasis(entry, queued), hasArchivedReceipts: false };
+  });
+  return review;
+}
+
 /**
  * Correct an existing scrobble's position fields (CS-077).
  * The occurrence ID and accepted receipts are immutable. A one-off edit does not
@@ -152,6 +175,7 @@ function samePosition(a: ScrobbleEvent['state'], b: ScrobbleEvent['state']): boo
 export async function correctHistoryEntry(
   id: string,
   correction: PositionCorrection,
+  reviewed?: HistoryEditReview,
 ): Promise<ScrobbleEvent | null> {
   for (const [field, value] of Object.entries(correction)) {
     if (
@@ -163,9 +187,10 @@ export async function correctHistoryEntry(
   }
   let result: ScrobbleEvent | null = null;
   if (usesLedger()) {
+    if (!reviewed || reviewed.entry.id !== id) return null;
     const ledger = await applicationLedger();
     const undoUntil = Date.now() + (await getUndoWindowMs());
-    await ledger.mutate(id, (prior) => {
+    const saved = await ledger.mutateReviewedHistory(id, reviewed.basis, (prior, archived) => {
       const entry = prior.event;
       if (
         !entry ||
@@ -176,7 +201,8 @@ export async function correctHistoryEntry(
         prior.jobs.some((job) => job.status === 'inflight' || job.backfill !== undefined) ||
         (prior.jobs.length > 0 && !!Object.keys(entry.destinationUnits ?? {}).length) ||
         prior.receipts.some((receipt) => receipt.outcome === 'uncertain') ||
-        (prior.jobs.length && prior.receipts.some((receipt) => receipt.outcome === 'ok'))
+        (prior.jobs.length &&
+          (archived || prior.receipts.some((receipt) => receipt.outcome === 'ok')))
       )
         return null;
       const correctedState = {
@@ -237,11 +263,15 @@ export async function correctHistoryEntry(
         })),
       };
     });
+    if (saved === 'changed') throw new HistoryEditChanged();
     return result;
   }
   await withQueueState(async () => {
     const history = (await get('history')) ?? [];
     const entry = history.find((e) => e.id === id);
+    const active = ((await get('queue')) ?? []).find((e) => e.id === id);
+    if (reviewed && (!entry || reviewed.basis !== legacyHistoryBasis(entry, active)))
+      throw new HistoryEditChanged();
     if (
       !entry ||
       isManualHistoryRecord(entry) ||
@@ -249,7 +279,6 @@ export async function correctHistoryEntry(
       entry.status === 'needs-confirmation'
     )
       return;
-    const active = ((await get('queue')) ?? []).find((e) => e.id === id);
     if (
       (active &&
         (hasTakenDelivery(active) || Object.keys(active.destinationUnits ?? {}).length > 0)) ||
@@ -326,6 +355,7 @@ export function canEditLocalMetadata(entry: ScrobbleEvent): boolean {
 export async function correctLocalMetadata(
   id: string,
   input: { title: string; kind: MediaKind },
+  reviewed?: HistoryEditReview,
 ): Promise<ScrobbleEvent | null> {
   const title = input.title.trim();
   if (
@@ -360,21 +390,27 @@ export async function correctLocalMetadata(
   }
   let result: ScrobbleEvent | null = null;
   if (usesLedger()) {
+    if (!reviewed || reviewed.entry.id !== id) return null;
     const saved = await (
       await applicationLedger()
-    ).mutate(id, (prior) => {
+    ).mutateReviewedHistory(id, reviewed.basis, (prior, archived) => {
       const entry = prior.event;
       if (!entry || !canEditLocalMetadata(entry) || prior.jobs.length || prior.receipts.length) {
         return null;
       }
-      if (prior.archiveReceipts?.length) return null;
+      if (archived) return null;
       result = corrected(entry);
       return { ...prior, event: result };
     });
-    return saved ? result : null;
+    if (saved === 'changed') throw new HistoryEditChanged();
+    return saved === 'written' ? result : null;
   }
   await withQueueState(async () => {
-    if (((await get('queue')) ?? []).some((row) => row.id === id)) return;
+    const active = ((await get('queue')) ?? []).find((row) => row.id === id);
+    const current = ((await get('history')) ?? []).find((row) => row.id === id);
+    if (reviewed && (!current || reviewed.basis !== legacyHistoryBasis(current, active)))
+      throw new HistoryEditChanged();
+    if (active) return;
     await update('history', (rows) =>
       (rows ?? []).map((entry) => {
         if (entry.id !== id || !canEditLocalMetadata(entry)) return entry;

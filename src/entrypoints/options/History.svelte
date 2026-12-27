@@ -20,6 +20,7 @@ import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import {
   LegacyDestinationReviewRequiredError,
   type HistoryClearReview,
+  type HistoryEditReview,
 } from '../../core/ledger/ledger';
 import { exportLegacyHistoryRecovery } from '../../core/backup';
 import { get, onLocalChange } from '../../core/storage';
@@ -36,7 +37,9 @@ import {
   correctLocalMetadata,
   deleteHistoryEntry,
   hasQueuedEpisodeMapping,
+  HistoryEditChanged,
   newestFirst,
+  reviewHistoryEdit,
   previewHistoryClear,
 } from '../../core/history';
 import { hasUncertainDelivery, isCancelledEvent, retryEvent } from '../../core/queue';
@@ -155,67 +158,131 @@ let editChapter = $state<number | undefined>();
 let metadataId = $state<string | null>(null);
 let editTitle = $state('');
 let editKind = $state<MediaKind>('movie');
+let editReview = $state<HistoryEditReview>();
+let editLoading = $state(false);
+let editSaving = $state(false);
+let editNeedsReview = $state(false);
+let editNotice = $state('');
+let editVersion = 0;
 const mediaKinds: MediaKind[] = ['movie', 'show', 'anime', 'manga', 'novel'];
 
-function startEdit(entry: ScrobbleEvent) {
+function closeEdit() {
+  editVersion++;
+  editReview = undefined;
+  editLoading = false;
+  editNeedsReview = false;
+  editNotice = '';
+  actionError = null;
+  editingId = null;
   metadataId = null;
+}
+
+function conflict(message: string) {
+  editReview = undefined;
+  editNeedsReview = true;
+  editNotice = '';
+  actionError = message;
+}
+
+async function readEdit(id: string, shown?: ScrobbleEvent) {
+  const request = ++editVersion;
+  const displayed = shown && JSON.stringify(shown);
+  editReview = undefined;
+  editLoading = true;
+  editNeedsReview = false;
+  editNotice = '';
+  actionError = null;
+  try {
+    const latest = await reviewHistoryEdit(id);
+    if (disposed || request !== editVersion) return;
+    if (!latest) {
+      conflict('This History entry could not be reviewed. Your draft was not saved.');
+      return;
+    }
+    if (displayed && JSON.stringify(latest.entry) !== displayed) {
+      conflict('History or delivery changed. Nothing was saved. Your draft is still here.');
+      return;
+    }
+    editReview = latest;
+    if (!shown) {
+      const state = latest.entry.state;
+      const current =
+        metadataId === id
+          ? 'Current title: ' +
+            eventDisplayTitle(latest.entry) +
+            ' · ' +
+            kindLabel(state.kind) +
+            '.'
+          : [
+              state.season !== undefined ? 'Season ' + state.season : '',
+              state.episode !== undefined ? 'Episode ' + state.episode : '',
+              state.chapter !== undefined ? 'Chapter ' + state.chapter : '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
+      editNotice =
+        (current ? current + ' ' : '') +
+        'Status: ' +
+        statusText(latest.entry) +
+        '. Your draft is unchanged. Review it and press Save again to apply it.';
+    }
+  } catch {
+    if (!disposed && request === editVersion)
+      conflict('Could not read the current History entry. Your draft was not saved.');
+  } finally {
+    if (!disposed && request === editVersion) editLoading = false;
+  }
+}
+
+function startEdit(entry: ScrobbleEvent) {
+  if (editSaving) return;
+  closeEdit();
   editingId = entry.id;
   editSeason = entry.state.season;
   editEpisode = entry.state.episode;
   editChapter = entry.state.chapter;
+  void readEdit(entry.id, entry);
 }
 
 function startMetadataEdit(entry: ScrobbleEvent) {
-  editingId = null;
+  if (editSaving) return;
+  closeEdit();
   metadataId = entry.id;
   editTitle = eventDisplayTitle(entry);
   editKind = entry.state.kind;
+  void readEdit(entry.id, entry);
 }
 
-async function saveMetadata(id: string) {
+async function saveHistoryDraft(id: string, metadata: boolean) {
+  const reviewed = editReview;
+  if (editSaving || !reviewed || reviewed.entry.id !== id) return;
+  const expected = editVersion;
   actionError = null;
+  editSaving = true;
   try {
-    if (!(await correctLocalMetadata(id, { title: editTitle, kind: editKind }))) {
-      actionError = 'Only local, completed records can change title or media type.';
+    const saved = metadata
+      ? await correctLocalMetadata(id, { title: editTitle, kind: editKind }, reviewed)
+      : await correctHistoryEntry(
+          id,
+          { season: editSeason, episode: editEpisode, chapter: editChapter },
+          reviewed,
+        );
+    if (disposed || expected !== editVersion) return;
+    if (!saved) {
+      actionError = metadata
+        ? 'Only local, completed records can change title or media type.'
+        : 'This occurrence cannot be edited, or the new numbers are not valid for its queued destinations.';
       return;
     }
-    metadataId = null;
+    closeEdit();
     await refresh();
-  } catch {
-    actionError = 'Unable to save metadata.';
-  }
-}
-
-function cancelEdit() {
-  editingId = null;
-}
-
-async function saveEdit(id: string) {
-  actionError = null;
-  try {
-    const corrected = await correctHistoryEntry(id, {
-      season:
-        editSeason !== undefined && !Number.isNaN(Number(editSeason))
-          ? Number(editSeason)
-          : undefined,
-      episode:
-        editEpisode !== undefined && !Number.isNaN(Number(editEpisode))
-          ? Number(editEpisode)
-          : undefined,
-      chapter:
-        editChapter !== undefined && !Number.isNaN(Number(editChapter))
-          ? Number(editChapter)
-          : undefined,
-    });
-    if (!corrected) {
-      actionError =
-        'This occurrence cannot be edited, or the new numbers are not valid for its queued destinations.';
-      return;
-    }
-    editingId = null;
-    await refresh();
-  } catch {
-    actionError = 'Unable to save the correction.';
+  } catch (cause) {
+    if (disposed || expected !== editVersion) return;
+    if (cause instanceof HistoryEditChanged)
+      conflict('History or delivery changed. Nothing was saved. Your draft is still here.');
+    else actionError = 'Unable to save this History edit.';
+  } finally {
+    editSaving = false;
   }
 }
 
@@ -778,6 +845,18 @@ onMount(() => {
               </span>
             {/if}
           </span>
+          {#snippet editReviewControls()}
+            {#if editLoading}<span role="status">Reviewing saved History…</span>{/if}
+            {#if editNeedsReview}
+              <button
+                type="button"
+                class="ghost"
+                disabled={editSaving}
+                onclick={() => void readEdit(entry.id)}>Review current entry</button
+              >
+            {/if}
+            {#if editNotice}<span role="status">{editNotice}</span>{/if}
+          {/snippet}
           {#if metadataId === entry.id}
             <div class="edit-inputs metadata-editor">
               <input aria-label="Corrected title" bind:value={editTitle} maxlength="500" />
@@ -786,8 +865,13 @@ onMount(() => {
                   <option value={kind}>{kindLabel(kind)}</option>
                 {/each}
               </select>
-              <button class="primary" onclick={() => saveMetadata(entry.id)}>Save locally</button>
-              <button class="ghost" onclick={() => (metadataId = null)}>Cancel</button>
+              <button
+                class="primary"
+                disabled={editLoading || editSaving || !editReview}
+                onclick={() => void saveHistoryDraft(entry.id, true)}>Save locally</button
+              >
+              <button class="ghost" disabled={editSaving} onclick={closeEdit}>Cancel</button>
+              {@render editReviewControls()}
             </div>
           {:else if editingId === entry.id}
             <span class="edit-inputs">
@@ -811,8 +895,15 @@ onMount(() => {
                   <input type="number" min="0" bind:value={editEpisode} aria-label="Edit episode" />
                 </label>
               {/if}
-              <button class="primary save-btn" onclick={() => saveEdit(entry.id)}>Save</button>
-              <button class="ghost cancel-btn" onclick={cancelEdit}>Cancel</button>
+              <button
+                class="primary save-btn"
+                disabled={editLoading || editSaving || !editReview}
+                onclick={() => void saveHistoryDraft(entry.id, false)}>Save</button
+              >
+              <button class="ghost cancel-btn" disabled={editSaving} onclick={closeEdit}
+                >Cancel</button
+              >
+              {@render editReviewControls()}
             </span>
           {:else}
             <span class="badge {statusClass(entry)}">{statusText(entry)}</span>

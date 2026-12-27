@@ -24,6 +24,7 @@ export const firefoxControlJourneys = [
   installed('episode-delivery-preview', [option('EpisodeReviewPreview'), confirmation]),
   installed('history-delete-claim', [option('History')]),
   installed('history-destination-retry', [option('HistoryRetryReview')]),
+  installed('history-edit-review', [option('History')]),
   installed('history-query', [option('History')]),
   installed('history-retention', [option('LocalHistoryRetention'), option('Preferences')]),
   installed('library-history-retire', [option('Library')]),

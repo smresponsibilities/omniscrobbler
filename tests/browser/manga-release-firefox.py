@@ -40,6 +40,8 @@ lookup_policy = os.environ.get("E2_JOURNEY") == "popup-lookup-policy"
 completion_policy = os.environ.get("E2_JOURNEY") == "completion-lookup-policy"
 now_playing_policy = os.environ.get("E2_JOURNEY") == "now-playing-policy"
 confirmation_policy = os.environ.get("E2_JOURNEY") == "confirmation-policy"
+history_edit_review = os.environ.get("E2_JOURNEY") == "history-edit-review"
+queued_history_edit = os.environ.get("E2_JOURNEY") == "queued-history-edit"
 if pdf_visibility or music_clear_review:
     options.set_capability("unhandledPromptBehavior", "ignore")
 if export_heartbeat or article_attention or blocklist_pending or private_capture or pdf_visibility or confirmation_policy:
@@ -67,7 +69,7 @@ package_proof = None
 if archive:
     assert (playback_journey or manual_history_journey or history_clear_journey or single_history_delete or alternate_resume_journey or site_scope_journey
             or history_civil_date_journey or blocklist_cross_tab or thresholds_cross_tab or site_policy_cross_tab or library_private_edit or library_history_retire
-            or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility or music_clear_review or lookup_policy or completion_policy or now_playing_policy or confirmation_policy)
+            or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility or music_clear_review or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or history_edit_review or queued_history_edit)
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE")
                 or os.environ.get("EXPECT_OLD_UNFENCED_CLEAR"))
@@ -2753,6 +2755,15 @@ with webdriver.Firefox(
               "valid Undo after Save, Delete and Clear restored it")
         raise SystemExit(0)
 
+    if history_edit_review:
+        from firefox_history_edit_review import run
+        result = run(driver, wait, navigate, state)
+        if result is not None:
+            write_installed_policy_receipt("exact-firefox-zip-synthetic-history-edit-review", **result)
+        elif not archive:
+            raise AssertionError("The old behavior must be measured with a verified installed ZIP")
+        raise SystemExit(0)
+
     if confirmation_policy:
         from firefox_confirmation_policy import run
         result = run(driver, wait, navigate, ADDON)
@@ -3778,7 +3789,7 @@ with webdriver.Firefox(
               "zero URL/session/job/receipt/permission changes")
         raise SystemExit(0)
 
-    if os.environ.get("E2_JOURNEY") == "queued-history-edit":
+    if queued_history_edit:
         navigate("/options.html#history")
         wait.until(lambda d: state("ready"))
         before = state("queued-edit-seed")
@@ -3792,7 +3803,7 @@ with webdriver.Firefox(
             assert not mapped_row.find_elements(By.CSS_SELECTOR, ".edit-btn")
             edit = f"//button[@aria-label='Edit position for {ordinary}']"
             def save_key():
-                wait.until(lambda d: d.find_element(By.CSS_SELECTOR, ".save-btn")).send_keys(Keys.ENTER)
+                wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, ".save-btn"))).send_keys(Keys.ENTER)
                 wait.until(lambda d: d.find_element(By.XPATH, edit))
             wait.until(lambda d: d.find_element(By.XPATH, edit)).send_keys(Keys.ENTER)
             save_key()
@@ -3810,6 +3821,9 @@ with webdriver.Firefox(
             assert all(job["accountId"] == "synthetic-reviewed-account" for job in after["jobRows"])
             mapped_job = lambda jobs: next(job for job in jobs if job["eventId"] == "queued-edit-mapped")
             assert mapped_job(after["jobRows"]) == mapped_job(before["jobRows"])
+            if archive:
+                verify_served_package(driver, package_stamp["files"])
+                assert verify_archive(archive, package_stamp, package_proof["sha"]) == package_proof
             print(f"PASS installed Firefox {driver.capabilities['browserVersion']} queued-history-edit: "
                   "fixed mapped episode, no-op kept exact timer, ordinary edit updated one number without "
                   "rebinding either synthetic account; zero receipts")

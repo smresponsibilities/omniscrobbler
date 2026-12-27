@@ -87,6 +87,44 @@ export type Occurrence = {
 
 export type HistoryDeleteResult = 'deleted' | 'changed' | 'in-flight';
 
+export interface HistoryEditReview {
+  entry: ScrobbleEvent;
+  basis: string;
+  hasArchivedReceipts: boolean;
+}
+
+const HISTORY_EDIT_EVIDENCE_LIMIT = 64;
+
+function readHistoryEditReview(
+  tx: IDBTransaction,
+  id: string,
+  finish: (review: HistoryEditReview | null) => void,
+): void {
+  const cap = HISTORY_EDIT_EVIDENCE_LIMIT + 1;
+  readRequest(tx, tx.objectStore('events').get(id), (entry: ScrobbleEvent | undefined) => {
+    if (!entry) return finish(null);
+    const requests = [
+      tx.objectStore('queue').index('byEventId').getAll(id, cap),
+      tx.objectStore('receipts').index('byEventId').getAll(id, cap),
+      tx.objectStore('meta').getAll(archivedReceiptRange(id), cap),
+    ];
+    // Index and primary key order are stable for this occurrence. Unrelated
+    // History or playback checkpoints do not invalidate an open edit.
+    readRequest(tx, requests[0]!, (jobs: LedgerJob[]) => {
+      readRequest(tx, requests[1]!, (receipts: LedgerReceipt[]) => {
+        readRequest(tx, requests[2]!, (archive: unknown[]) => {
+          if ([jobs, receipts, archive].some((rows) => rows.length === cap)) return finish(null);
+          finish({
+            entry,
+            basis: JSON.stringify([entry, jobs, receipts, archive]),
+            hasArchivedReceipts: archive.length > 0,
+          });
+        });
+      });
+    });
+  });
+}
+
 const MUTATION_STORES = ['events', 'queue', 'receipts', 'sessions', 'revisions', 'meta'] as const;
 export interface HistoryClearReview {
   revision: number;
@@ -345,11 +383,47 @@ export class Ledger {
     return (await this.mutateWithRevision(id, transition)) !== null;
   }
 
-  /** Optional fence is checked in the same transaction as the occurrence write. */
+  /** Read the exact delivery evidence and occurrence together without writing. */
+  reviewHistoryEdit(id: string): Promise<HistoryEditReview | null> {
+    return this.db.transact(['events', 'queue', 'receipts', 'meta'], 'readonly', (tx, finish) =>
+      readHistoryEditReview(tx, id, finish),
+    );
+  }
+
+  async mutateReviewedHistory(
+    id: string,
+    basis: string,
+    transition: (prior: Occurrence, hasArchivedReceipts: boolean) => Occurrence | null,
+  ): Promise<'written' | 'changed' | 'unchanged'> {
+    let changed = false;
+    let archived = false;
+    const revision = await this.mutateWithRevision(
+      id,
+      (prior) => transition(prior, archived),
+      undefined,
+      {
+        basis,
+        rejected: () => {
+          changed = true;
+        },
+        accepted: (current) => {
+          archived = current.hasArchivedReceipts;
+        },
+      },
+    );
+    return changed ? 'changed' : revision === null ? 'unchanged' : 'written';
+  }
+
+  /** Optional fences are checked in the same transaction as the occurrence write. */
   async mutateWithRevision(
     id: string,
     transition: (prior: Occurrence) => Occurrence | null,
     expectedRevision?: number,
+    expectedEdit?: {
+      basis: string;
+      rejected: () => void;
+      accepted: (current: HistoryEditReview) => void;
+    },
   ): Promise<number | null> {
     if (
       expectedRevision !== undefined &&
@@ -456,11 +530,22 @@ export class Ledger {
                 },
               );
             });
-          if (expectedRevision === undefined) readOccurrence();
+          const readAfterEditReview = () => {
+            if (!expectedEdit) return readOccurrence();
+            readHistoryEditReview(tx, id, (current) => {
+              if (!current || current.basis !== expectedEdit.basis) {
+                expectedEdit.rejected();
+                return finish(null);
+              }
+              expectedEdit.accepted(current);
+              readOccurrence();
+            });
+          };
+          if (expectedRevision === undefined) readAfterEditReview();
           else
             readRequest(tx, meta.get('revision'), (current: Revision | undefined) => {
               if (current?.value !== expectedRevision) finish(null);
-              else readOccurrence();
+              else readAfterEditReview();
             });
         });
       },

@@ -555,6 +555,18 @@ The installed exact Firefox ZIP journey reproduced the old claim loss and verifi
 the guarded keyboard action across two real History tabs. Delivery records are synthetic;
 no account or provider is contacted.
 
+History's position and local title/type editors bind their Save to the reviewed row,
+pending jobs, and live and archived delivery receipts, using one transaction. A
+different position, retry attempt, account, or receipt invalidates the edit; the
+user keeps the draft and can read the current position/title and explicitly Save
+again. Changes to unrelated occurrences do not block the edit. The popup's
+position buttons use the same protection and reject a position that no longer
+matches what the user saw. Exact Firefox uses two real History tabs to keep
+episode 6 from a stale episode 4 draft, then explicitly applies the reviewed draft;
+the original account, a different mapped occurrence, and the provider identity are
+preserved. The same fixture verifies stale and fresh local title edits. Jobs are
+synthetic, future-dated and removed; there are no receipts or provider sends.
+
 History distinguishes a pending read, a failed read, and a confirmed empty result. A
 new filter or page hides previous results and row actions while the ledger reads that
 scope. A failed read can be retried with the same filter. The results summary announces

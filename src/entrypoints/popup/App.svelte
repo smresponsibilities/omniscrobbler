@@ -4,7 +4,12 @@ import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { onMount } from 'svelte';
 import { connectedBackends } from '../../backends';
 import { blockTitle } from '../../core/blocklist';
-import { correctHistoryEntry, requestStartReview } from '../../core/history';
+import {
+  correctHistoryEntry,
+  HistoryEditChanged,
+  requestStartReview,
+  reviewHistoryEdit,
+} from '../../core/history';
 import { get, onLocalChange } from '../../core/storage';
 import { requestLocalReread, selectSession } from '../../core/tracker';
 import { isTrackingAllowed } from '../../core/site-registration';
@@ -228,24 +233,35 @@ async function changeTracking(next: boolean) {
 
 /** Edit only a recorded occurrence. Never mutate the live tracker's identity or coverage. */
 async function stepSession(delta: number) {
-  const id = session?.occurrenceId;
-  if (!id || !session?.scrobbled) return;
+  const observed = visibleSession;
+  const id = observed?.occurrenceId;
+  if (!id || !observed?.scrobbled) return;
+  const snapshot = [observed.season, observed.episode, observed.chapter];
+  const changed = 'History or delivery changed. Nothing was edited. Review the current position.';
   await captureAction(async () => {
-    const entry = usesLedger()
-      ? await (await applicationLedger()).getEvent(id)
-      : history.find((row) => row.id === id);
-    if (!entry) {
+    const review = await reviewHistoryEdit(id);
+    if (!review) {
       toggleNote = 'This occurrence is no longer available.';
       return;
     }
+    const { season, episode, chapter } = review.entry.state;
+    if (snapshot.some((unit, index) => unit !== [season, episode, chapter][index])) {
+      toggleNote = changed;
+      return;
+    }
     const correction =
-      entry.state.episode !== undefined
-        ? { episode: Math.max(0, entry.state.episode + delta) }
-        : entry.state.chapter !== undefined
-          ? { chapter: Math.max(0, entry.state.chapter + delta) }
+      episode !== undefined
+        ? { episode: Math.max(0, episode + delta) }
+        : chapter !== undefined
+          ? { chapter: Math.max(0, chapter + delta) }
           : null;
-    if (correction && !(await correctHistoryEntry(id, correction))) {
-      toggleNote = 'This occurrence cannot be edited while delivery is unresolved.';
+    try {
+      if (correction && !(await correctHistoryEntry(id, correction, review))) {
+        toggleNote = 'This occurrence cannot be edited while delivery is unresolved.';
+      }
+    } catch (cause) {
+      if (cause instanceof HistoryEditChanged) toggleNote = changed;
+      else throw cause;
     }
   }, 'Unable to edit this occurrence.');
 }
