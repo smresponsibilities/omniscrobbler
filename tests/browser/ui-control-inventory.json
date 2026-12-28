@@ -337,11 +337,12 @@
       "status": "partial"
     },
     "src/entrypoints/popup/Confirm.svelte": {
-      "source": "1347b6fbb26c4d5c9d17ac1831e8e7b0bc4e0971",
+      "source": "5a32388acdfe92bd5cf05069669834dc1931ef64",
       "journeys": [
         "popup-diagnostic-navigation",
         "popup-manga-release-review",
         "popup-episode-conflict-review",
+        "firefox:confirmation-review",
         "firefox:episode-conflict",
         "firefox:episode-delivery-preview",
         "firefox:manga-release-review",

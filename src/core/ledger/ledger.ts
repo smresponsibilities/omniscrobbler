@@ -554,24 +554,46 @@ export class Ledger {
     return revision;
   }
 
+  /** A popup decision owns the displayed pending occurrence, never a later review or delivery. */
+  async mutatePendingReview(
+    id: string,
+    displayed: string,
+    transition: (prior: Occurrence & { event: ScrobbleEvent }) => Occurrence | null,
+  ): Promise<boolean> {
+    const review = await this.reviewHistoryEdit(id);
+    if (!review || confirmationSnapshot(review.entry) !== displayed) return false;
+    const result = await this.mutateReviewedHistory(id, review.basis, (prior, archived) => {
+      const event = prior.event;
+      return event &&
+        event.status === 'needs-confirmation' &&
+        confirmationSnapshot(event) === displayed &&
+        !event.startedOnly &&
+        !isManualHistoryRecord(event) &&
+        !event.localReread &&
+        !event.alternateRelease &&
+        !prior.jobs.length &&
+        !prior.receipts.length &&
+        !archived &&
+        !Object.values(event.delivered).some(Boolean)
+        ? transition({ ...prior, event })
+        : null;
+    });
+    return result === 'written';
+  }
+
   /** Resolve only the local release ambiguity. Neither choice schedules a delivery or a resolver. */
-  reviewMangaRelease(id: string, decision: 'keep-local' | 'review-match'): Promise<boolean> {
+  reviewMangaRelease(
+    id: string,
+    displayed: string,
+    decision: 'keep-local' | 'review-match',
+  ): Promise<boolean> {
     if (decision !== 'keep-local' && decision !== 'review-match') return Promise.resolve(false);
-    return this.mutate(id, (prior) => {
+    return this.mutatePendingReview(id, displayed, (prior) => {
       const row = prior.event;
       if (
-        !row ||
-        row.status !== 'needs-confirmation' ||
         (row.releaseReview !== 'unreviewed' &&
           !(row.releaseReview === 'review-match' && decision === 'keep-local')) ||
-        !mangaChapterNumberKey(row.state) ||
-        row.startedOnly ||
-        row.localReread ||
-        row.alternateRelease ||
-        prior.jobs.length ||
-        prior.receipts.length ||
-        prior.archiveReceipts?.length ||
-        Object.values(row.delivered).some(Boolean)
+        !mangaChapterNumberKey(row.state)
       )
         return null;
       const event = { ...row, resolutionPending: false };

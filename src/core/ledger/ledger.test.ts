@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory, forceCloseDatabase } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScrobbleEvent } from '../../types';
+import { confirmationSnapshot } from '../confirmation-snapshot';
 import { buildManualHistoryRecord, manualHistoryInput } from '../manual-history-record';
 import { triageAuditKey } from '../triage/records';
 import { archivedReceiptRecord } from './backfill-records';
@@ -174,11 +175,15 @@ describe('occurrence-only missing-volume review', () => {
     });
     return { original, unknown };
   }
+  async function reviewRelease(id: string, decision: 'keep-local' | 'review-match') {
+    const row = await ledger.getEvent(id);
+    return ledger.reviewMangaRelease(id, row ? confirmationSnapshot(row) : 'absent', decision);
+  }
   it('keeps one release across reload and rejects stale approval and enqueue', async () => {
     const { original, unknown } = await prepare();
     const stale = { ...unknown, destinationIds: ['anilist'] };
     expect(await ledger.enqueue(stale, 101, { requireConfirmation: true })).toBe(false);
-    expect(await ledger.reviewMangaRelease(unknown.id, 'keep-local')).toBe(true);
+    expect(await reviewRelease(unknown.id, 'keep-local')).toBe(true);
     db.close();
     expect(await ledger.getEvent(unknown.id)).toMatchObject({
       state: unknown.state,
@@ -186,7 +191,7 @@ describe('occurrence-only missing-volume review', () => {
       status: 'pending',
       resolutionPending: false,
     });
-    expect(await ledger.reviewMangaRelease(unknown.id, 'review-match')).toBe(false);
+    expect(await reviewRelease(unknown.id, 'review-match')).toBe(false);
     expect(await ledger.enqueue(stale, 102)).toBe(false);
     expect(await ledger.getEvent(original.id)).toEqual(original);
     expect(await ledger.historyCount()).toBe(2);
@@ -194,14 +199,14 @@ describe('occurrence-only missing-volume review', () => {
   });
   it('separate-review choice leaves title confirmation pending without authorizing a send', async () => {
     const { unknown } = await prepare();
-    expect(await ledger.reviewMangaRelease(unknown.id, 'review-match')).toBe(true);
+    expect(await reviewRelease(unknown.id, 'review-match')).toBe(true);
     expect(await ledger.getEvent(unknown.id)).toMatchObject({
       status: 'needs-confirmation',
       resolutionPending: false,
     });
     expect((await ledger.getEvent(unknown.id))?.releaseReview).toBe('review-match');
-    expect(await ledger.reviewMangaRelease(unknown.id, 'review-match')).toBe(false);
-    expect(await ledger.reviewMangaRelease(unknown.id, 'keep-local')).toBe(true);
+    expect(await reviewRelease(unknown.id, 'review-match')).toBe(false);
+    expect(await reviewRelease(unknown.id, 'keep-local')).toBe(true);
     expect((await ledger.getEvent(unknown.id))?.releaseReview).toBe('kept-local');
     expect(await ledger.dueJobs(999)).toEqual([]);
   });
@@ -209,7 +214,7 @@ describe('occurrence-only missing-volume review', () => {
     'does not treat the independently reviewed release as canonical after %s and restart',
     async (decision) => {
       const { original, unknown } = await prepare();
-      expect(await ledger.reviewMangaRelease(unknown.id, decision)).toBe(true);
+      expect(await reviewRelease(unknown.id, decision)).toBe(true);
       db.close();
       expect(await ledger.backfillMangaMarkers()).toBe(0);
       const knownNext = release('known-next', 2);
@@ -233,15 +238,32 @@ describe('occurrence-only missing-volume review', () => {
     },
   );
 
+  it('requires the displayed release decision even if the latest row still awaits review', async () => {
+    const { unknown } = await prepare();
+    const original = (await ledger.getEvent(unknown.id))!;
+    await ledger.mutate(original.id, (prior) => ({
+      ...prior,
+      event: { ...prior.event!, reviewTitle: 'Newer decision context' },
+    }));
+    expect(
+      await ledger.reviewMangaRelease(original.id, confirmationSnapshot(original), 'keep-local'),
+    ).toBe(false);
+    expect(await ledger.getEvent(original.id)).toMatchObject({
+      releaseReview: 'unreviewed',
+      reviewTitle: 'Newer decision context',
+    });
+    expect(await reviewRelease(original.id, 'keep-local')).toBe(true);
+  });
+
   it('refuses a non-manga, ordinary review, stale or already handled record', async () => {
     const { original, unknown } = await prepare();
-    expect(await ledger.reviewMangaRelease(original.id, 'keep-local')).toBe(false);
-    expect(await ledger.reviewMangaRelease('absent', 'review-match')).toBe(false);
+    expect(await reviewRelease(original.id, 'keep-local')).toBe(false);
+    expect(await reviewRelease('absent', 'review-match')).toBe(false);
     await ledger.mutate(unknown.id, (prior) => ({
       ...prior,
       event: { ...prior.event!, delivered: { anilist: 'uncertain' } },
     }));
-    expect(await ledger.reviewMangaRelease(unknown.id, 'keep-local')).toBe(false);
+    expect(await reviewRelease(unknown.id, 'keep-local')).toBe(false);
     expect((await ledger.getEvent(unknown.id))?.releaseReview).toBe('unreviewed');
   });
 });

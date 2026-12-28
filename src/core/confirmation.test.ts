@@ -30,7 +30,8 @@ import {
 import { resolveEvent } from './resolver/index';
 import { decisionKey, readCache, writeCache } from './resolver/cache';
 import { deleteHistoryEntry } from './history';
-import { applicationLedger } from './ledger/runtime';
+import { archivedReceiptRecord } from './ledger/backfill-records';
+import { applicationLedger, applicationLedgerDatabase } from './ledger/runtime';
 import type { Backend, ResolvedMedia, ScrobbleEvent } from '../types';
 
 function event(id: string, rawTitle = id): ScrobbleEvent {
@@ -154,6 +155,104 @@ describe('discardAsNotMedia', () => {
     expect(result.resolved).toBeUndefined();
     expect(result.needsConfirmation).toBe(false);
     expect(result.notMedia).toBe(true);
+  });
+});
+
+describe('durable Not media decisions', () => {
+  it('checks again in the write transaction after the optimistic read resolved', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const shown = event('stale-after-read');
+      store.set('history', [shown]);
+      const ledger = await applicationLedger();
+      const read = ledger.reviewHistoryEdit.bind(ledger);
+      const newer = { ...shown, reviewTitle: 'Change after optimistic read' };
+      vi.spyOn(ledger, 'reviewHistoryEdit').mockImplementationOnce(async (id) => {
+        const reviewed = await read(id);
+        await ledger.mutate(id, (prior) => ({ ...prior, event: newer }));
+        return reviewed;
+      });
+      expect(await discardAsNotMedia(shown)).toBe(false);
+      expect(await ledger.getEvent(shown.id)).toEqual(newer);
+      expect(store.has(decisionKey('not-media', shown.state))).toBe(false);
+      expect(await discardAsNotMedia(newer)).toBe(true);
+      expect(await ledger.getEvent(shown.id)).toBeUndefined();
+      expect(store.get(decisionKey('not-media', shown.state))).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    'newer-review',
+    'claimed-job',
+    'current-receipt',
+    'archived-receipt',
+    'delivery-marker',
+    'fresh',
+  ] as const)('preserves newer work and every form of delivery evidence: %s', async (mode) => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const shown = event('reviewed', 'Fixture title');
+      shown.state.episode = 4;
+      store.set('history', [shown]);
+      const ledger = await applicationLedger();
+      const receipt = {
+        eventId: shown.id,
+        backendId: 'anilist',
+        accountId: 'fixture-account',
+        outcome: 'uncertain' as const,
+        outcomeAt: 2,
+        attempts: 1,
+      };
+      if (mode === 'archived-receipt') {
+        await (
+          await applicationLedgerDatabase()
+        ).transact(['meta'], 'readwrite', (tx, done) => {
+          const request = tx.objectStore('meta').put(archivedReceiptRecord(receipt));
+          request.onsuccess = () => done(true);
+        });
+      } else if (mode !== 'fresh') {
+        await ledger.mutate(shown.id, (prior) => ({
+          ...prior,
+          event:
+            mode === 'newer-review'
+              ? {
+                  ...shown,
+                  reviewTitle: 'Changed elsewhere',
+                  state: { ...shown.state, episode: 6 },
+                }
+              : mode === 'delivery-marker'
+                ? { ...shown, delivered: { anilist: 'uncertain' } }
+                : shown,
+          jobs:
+            mode === 'claimed-job'
+              ? [
+                  {
+                    eventId: shown.id,
+                    backendId: 'anilist',
+                    accountId: 'fixture-account',
+                    status: 'inflight',
+                    nextAttemptAt: 2,
+                    attempts: 1,
+                    claimToken: 'already-claimed',
+                  },
+                ]
+              : [],
+          receipts: mode === 'current-receipt' ? [receipt] : [],
+        }));
+      }
+      const before = await ledger.reviewHistoryEdit(shown.id);
+      expect(await discardAsNotMedia(shown)).toBe(mode === 'fresh');
+      expect(await ledger.reviewHistoryEdit(shown.id)).toEqual(mode === 'fresh' ? null : before);
+      expect(store.get(decisionKey('not-media', shown.state))).toBe(
+        mode === 'fresh' ? true : undefined,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

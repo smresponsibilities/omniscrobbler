@@ -7,6 +7,7 @@ import {
   UNIT_NUMBER_REQUIRED,
   UNIT_SEASON_REQUIRED,
 } from '../../core/unit-rules';
+import { confirmationSnapshot } from '../../core/confirmation-snapshot';
 import { applicationLedger } from '../../core/ledger/runtime';
 import { backendsFor } from '../../backends';
 import { searchReviewedCandidates } from '../../core/reviewed-lookup';
@@ -32,22 +33,28 @@ let searching = $state(false);
 let queries = $state<Record<string, string>>({});
 let manualSearchId = $state<string | null>(null);
 let remember = $state<Record<string, boolean>>({});
-let selected = $state<{ id: string; choice: ResolvedMedia; key: number } | null>(null);
+let selected = $state<{ entry: ScrobbleEvent; choice: ResolvedMedia; key: number } | null>(null);
 let reviewedBasis = $state<string>();
 let selectionCounter = 0;
 let busy = $state<string | null>(null);
 let unitId = $state<string | null>(null);
+let unitBasis = $state<string>();
+let unitStale = $state(false);
 let season = $state<number | undefined>();
 let episode = $state<number | undefined>();
 let chapter = $state<number | undefined>();
 function editUnit(event: ScrobbleEvent) {
   unitId = event.id;
+  unitBasis = confirmationSnapshot(event);
+  unitStale = false;
   selected = null;
   season = event.state.season;
   episode = event.state.episode;
   chapter = event.state.chapter;
 }
 async function saveUnit(event: ScrobbleEvent) {
+  const basis = unitBasis;
+  if (busy !== null || !basis || unitStale) return;
   busy = event.id;
   error = null;
   try {
@@ -60,8 +67,13 @@ async function saveUnit(event: ScrobbleEvent) {
     const valid = Object.fromEntries(
       Object.entries(correction).filter(([, value]) => value !== undefined),
     );
-    if (!(await mapPendingUnit(event.id, valid))) {
-      error = 'Enter valid units. This capture may no longer be editable.';
+    if (!(await mapPendingUnit(event.id, basis, valid))) {
+      await refresh();
+      const latest = pending.find(({ id }) => id === event.id);
+      unitStale = !latest || confirmationSnapshot(latest) !== basis;
+      error = unitStale
+        ? 'This capture changed. Review the current numbers before saving your draft.'
+        : 'Enter valid units. This capture may no longer be editable.';
       return;
     }
     unitId = null;
@@ -156,8 +168,8 @@ async function act(event: ScrobbleEvent, operation: () => Promise<void>) {
       ? 'Episode review changed or delivery is blocked. Select the title again to refresh.'
       : 'Unable to save confirmation. Please try again.';
   } finally {
-    busy = null;
     await refresh();
+    busy = null;
   }
 }
 
@@ -174,15 +186,21 @@ function choose(event: ScrobbleEvent, choice: ResolvedMedia) {
 
 function decideRelease(event: ScrobbleEvent, decision: 'keep-local' | 'review-match') {
   if (busy !== null) return;
+  const displayed = confirmationSnapshot(event);
   void act(event, async () => {
-    if (!(await (await applicationLedger()).reviewMangaRelease(event.id, decision))) {
-      error = 'This release is no longer waiting for review. Check its current status in History.';
+    if (!(await (await applicationLedger()).reviewMangaRelease(event.id, displayed, decision))) {
+      error = 'This release changed or is no longer waiting for review. Check the current capture.';
     }
   });
 }
 
 function discard(event: ScrobbleEvent) {
-  void act(event, () => discardAsNotMedia(event));
+  if (busy !== null) return;
+  void act(event, async () => {
+    if (!(await discardAsNotMedia(event))) {
+      error = 'This capture changed or can no longer be discarded. Review the current capture.';
+    }
+  });
 }
 
 onMount(() => {
@@ -303,8 +321,21 @@ onMount(() => {
                   /></label
                 >
               {/if}
-              <button class="ghost" disabled={busy !== null} onclick={() => void saveUnit(event)}
-                >Save unit for this capture</button
+              {#if unitStale}
+                <button
+                  class="ghost"
+                  disabled={busy !== null}
+                  onclick={() => {
+                    unitBasis = confirmationSnapshot(event);
+                    unitStale = false;
+                    error = null;
+                  }}>Review current capture</button
+                >
+              {/if}
+              <button
+                class="ghost"
+                disabled={busy !== null || unitStale}
+                onclick={() => void saveUnit(event)}>Save unit for this capture</button
               >
               <button class="ghost" onclick={() => (unitId = null)}>Cancel</button>
             {:else}
@@ -355,7 +386,7 @@ onMount(() => {
                     disabled={busy === event.id}
                     onclick={() => {
                       reviewedBasis = undefined;
-                      selected = { id: event.id, choice, key: ++selectionCounter };
+                      selected = { entry: $state.snapshot(event), choice, key: ++selectionCounter };
                     }}
                   >
                     <span class="candidate-title">
@@ -368,12 +399,12 @@ onMount(() => {
             </ul>
           {/if}
 
-          {#if selected?.id === event.id}
+          {#if selected?.entry.id === event.id}
             {#if requiresUnitReview(event.lastError)}
               <p class="muted">Review the numbers for {selected.choice.title} before queueing.</p>
               {#key selected.key}
                 <EpisodeReviewPreview
-                  entry={event}
+                  entry={selected.entry}
                   selected={selected.choice}
                   onBasis={(value) => (reviewedBasis = value)}
                 />
@@ -395,7 +426,7 @@ onMount(() => {
               class="primary"
               disabled={busy !== null || (requiresUnitReview(event.lastError) && !reviewedBasis)}
               onclick={() => {
-                if (selected?.id === event.id) choose(event, selected.choice);
+                if (selected?.entry.id === event.id) choose(selected.entry, selected.choice);
               }}
               >{requiresUnitReview(event.lastError)
                 ? 'Queue this occurrence'
@@ -415,7 +446,7 @@ onMount(() => {
           {:else}
             <button
               class="ghost danger-text"
-              disabled={busy === event.id}
+              disabled={busy !== null}
               onclick={() => discard(event)}
             >
               Not media; never ask again

@@ -25,6 +25,7 @@ import { deleteHistoryEntry, requestStartReview } from './history';
 import { cancelEvent, drain, enqueue, queuedEvents } from './queue';
 import { trackHeartbeat } from './tracker';
 import { mapPendingUnit } from './confirmation';
+import { confirmationSnapshot } from './confirmation-snapshot';
 import { resumePendingCaptures } from './messages';
 import { get, onLocalChange } from './storage';
 
@@ -467,10 +468,14 @@ describe('CS-098 ledger behavioral contract', () => {
     await ledger.mutate(row.id, (prior) =>
       prior.event ? { ...prior, event: { ...prior.event, status: 'needs-confirmation' } } : null,
     );
-    expect(await mapPendingUnit(row.id, { episode: 12 })).toBe(true);
-    expect(await mapPendingUnit(row.id, { episode: 13 })).toBe(true);
-    expect(await mapPendingUnit(row.id, { episode: 1.5 })).toBe(false);
-    expect(await mapPendingUnit(row.id, { chapter: 4 })).toBe(false);
+    const shown = confirmationSnapshot((await ledger.getEvent(row.id))!);
+    expect(await mapPendingUnit(row.id, shown, { episode: 12 })).toBe(true);
+    expect(await mapPendingUnit(row.id, shown, { episode: 13 })).toBe(false);
+    const refreshed = confirmationSnapshot((await ledger.getEvent(row.id))!);
+    expect(await mapPendingUnit(row.id, refreshed, { episode: 13 })).toBe(true);
+    const current = confirmationSnapshot((await ledger.getEvent(row.id))!);
+    expect(await mapPendingUnit(row.id, current, { episode: 1.5 })).toBe(false);
+    expect(await mapPendingUnit(row.id, current, { chapter: 4 })).toBe(false);
     expect(await ledger.getEvent(row.id)).toMatchObject({
       capturedUnit: { episode: 24 },
       state: { episode: 13 },

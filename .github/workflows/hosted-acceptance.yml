@@ -713,7 +713,7 @@ jobs:
           zip_sha="$(sha256sum "$work/candidate.zip" | cut -d ' ' -f 1)"
           mkdir -p "$evidence"
           failed=0
-          for journey in pdf-visibility private-capture video-bfcache history-clear-confirmation history-delete-claim thresholds-cross-tab site-policy-cross-tab music-clear-review popup-lookup-policy completion-lookup-policy now-playing-policy confirmation-policy history-edit-review alternate-resume-cross-tab library-history-retire; do
+          for journey in pdf-visibility private-capture video-bfcache history-clear-confirmation history-delete-claim thresholds-cross-tab site-policy-cross-tab music-clear-review popup-lookup-policy completion-lookup-policy now-playing-policy confirmation-policy confirmation-review history-edit-review alternate-resume-cross-tab library-history-retire; do
             # Fresh native browser and complete served inventory per journey.
             # No real provider destinations. Closed-proxy catalog journeys use
             # synthetic account state, never evidence of native provider consent.
@@ -802,6 +802,13 @@ jobs:
                     .blockedRetryPreservedReceipt == true and .freshConfirmationAndRetryControls == true and
                     .onlyOriginalSyntheticDestination == true and .cleanupRemovedSyntheticJobs == true and
                     .closedProxyConnects == 0 and .providerForwarding == 0
+                  elif $journey == "confirmation-review" then
+                    .scope == "exact-firefox-zip-synthetic-confirmation-review" and
+                    .nativeCrossContext == true and .newerReviewPreserved == true and
+                    .noStaleTitleExclusion == true and .freshDiscardApplied == true and
+                    .unitDraftPreserved == true and .freshUnitReviewed == true and
+                    .newerReleasePreserved == true and .freshReleaseStayedLocal == true and
+                    .noAdditionalExclusions == true and .closedProxyConnects == 0 and .providerForwarding == 0
                   elif $journey == "history-edit-review" then
                     .scope == "exact-firefox-zip-synthetic-history-edit-review" and
                     .nativeCrossTab == true and .newerEpisodeAndQueuePreserved == true and

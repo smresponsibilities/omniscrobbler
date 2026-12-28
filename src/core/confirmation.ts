@@ -104,7 +104,12 @@ export async function confirmChoice(
   if (requiresUnitReview(current.lastError)) {
     const error = 'Episode review changed or delivery is blocked. Check the current preview.';
     const preview = await previewEpisodeReview(current.id, choice);
-    if (!reviewedBasis || !preview?.ready || preview.basis !== reviewedBasis)
+    if (
+      confirmationSnapshot(current) !== confirmationSnapshot(event) ||
+      !reviewedBasis ||
+      !preview?.ready ||
+      preview.basis !== reviewedBasis
+    )
       throw new Error(error);
     const requeued: ScrobbleEvent = {
       ...current,
@@ -216,36 +221,41 @@ export async function confirmChoice(
  * "Not media": drop this pending event and remember the raw title so the same page never
  * asks again. The marker lives outside the alias map because it means "never resolve".
  */
-export async function discardAsNotMedia(event: ScrobbleEvent): Promise<void> {
+export async function discardAsNotMedia(event: ScrobbleEvent): Promise<boolean> {
+  const displayed = confirmationSnapshot(event);
   if (usesLedger()) {
     const ledger = await applicationLedger();
-    const deleted = await ledger.mutate(event.id, (prior) =>
-      prior.event?.status === 'needs-confirmation' &&
-      !prior.event.releaseReview &&
-      !isLocalOnlyOccurrence(prior.event) &&
-      !prior.jobs.length
+    const deleted = await ledger.mutatePendingReview(event.id, displayed, (prior) =>
+      !prior.event.releaseReview
         ? {
             ...prior,
             event: undefined,
-            jobs: [],
-            receipts: [],
             sessions: prior.sessions.map((row) => ({ ...row, scrobbled: true })),
           }
         : null,
     );
-    if (deleted) {
-      await rememberNotMedia(event);
-    }
-    return;
+    if (deleted) await rememberNotMedia(event);
+    return deleted;
   }
+  let removed = false;
   await withQueueState(async () => {
     const current = (await get('history'))?.find((entry) => entry.id === event.id);
-    if (current?.status !== 'needs-confirmation') return;
+    if (
+      current?.status !== 'needs-confirmation' ||
+      confirmationSnapshot(current) !== displayed ||
+      current.startedOnly ||
+      current.releaseReview ||
+      isLocalOnlyOccurrence(current) ||
+      Object.values(current.delivered).some(Boolean)
+    )
+      return;
     // A confirmation may already have persisted a queue row before projection failed.
     if (((await get('queue')) ?? []).some((row) => row.id === current.id)) return;
     await rememberNotMedia(current);
     await update('history', (history) => (history ?? []).filter((entry) => entry.id !== event.id));
+    removed = true;
   });
+  return removed;
 }
 
 export interface PositionCorrection {
@@ -276,7 +286,11 @@ export async function getCorrection(rawTitle: string): Promise<PositionCorrectio
 /** One occurrence only: absolute numbering or split-season corrections require explicit review.
  * The raw observed unit is kept; existing jobs and receipts are never rewritten.
  */
-export async function mapPendingUnit(id: string, correction: PositionCorrection): Promise<boolean> {
+export async function mapPendingUnit(
+  id: string,
+  displayed: string,
+  correction: PositionCorrection,
+): Promise<boolean> {
   if (!usesLedger()) return false;
   const fields = Object.entries(correction);
   if (
@@ -292,18 +306,9 @@ export async function mapPendingUnit(id: string, correction: PositionCorrection)
     )
   )
     return false;
-  return (await applicationLedger()).mutate(id, (prior) => {
+  return (await applicationLedger()).mutatePendingReview(id, displayed, (prior) => {
     const row = prior.event;
-    if (
-      !row ||
-      row.startedOnly ||
-      isLocalOnlyOccurrence(row) ||
-      row.status !== 'needs-confirmation' ||
-      prior.jobs.length ||
-      prior.receipts.length ||
-      prior.archiveReceipts?.length
-    )
-      return null;
+    if (isLocalOnlyOccurrence(row)) return null;
     const allowed =
       row.state.kind === 'show'
         ? ['season', 'episode']
