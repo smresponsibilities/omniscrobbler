@@ -1137,6 +1137,33 @@ function sessionTargetMatches(data: Journal, { work, edition }: ReviewedSessionT
   );
 }
 
+export interface ReviewedProgressTarget extends ReviewedSessionTarget {
+  edition: WorkEdition;
+}
+
+export class ProgressTargetChanged extends Error {
+  constructor() {
+    super('The work or edition changed. Review the current edition before saving progress.');
+  }
+}
+
+/** Capture the edition displayed at the gesture, before a storage refresh can pick a fallback. */
+export function reviewProgressTarget(
+  data: Journal,
+  workId: string,
+  editionId: string,
+): ReviewedProgressTarget | undefined {
+  const work = data.works.find((row) => row.id === workId);
+  const edition = data.editions?.find((row) => row.id === editionId && row.workId === workId);
+  if (work && edition)
+    return { work: workIdentitySnapshot(work), edition: editionSnapshot(edition) };
+}
+
+/** Use inside the Journal lock, not as an asynchronous preflight. */
+export function requireReviewedProgressTarget(data: Journal, target: ReviewedProgressTarget): void {
+  if (!sessionTargetMatches(data, target)) throw new ProgressTargetChanged();
+}
+
 export function reviewBulkOccurrenceText(
   data: Journal,
   workId: string,

@@ -26,6 +26,9 @@ import {
   journalJsonl,
   removeEdition,
   saveEdition,
+  reviewProgressTarget,
+  requireReviewedProgressTarget,
+  ProgressTargetChanged,
 } from './journal';
 import { parseJournalRestore } from './journal-restore';
 import {
@@ -415,5 +418,31 @@ describe('listened chapter journal integrity', () => {
         }),
       ),
     ).toThrow();
+  });
+});
+
+describe('reviewed Journal progress target', () => {
+  it('checks both work and edition inside the storage revision, not an automatically selected fallback', () => {
+    const start = addCatalogAudiobook(journal(undefined), novel('Original title'));
+    const work = start.works[0]!;
+    const edition = start.editions![0]!;
+    const review = reviewProgressTarget(start, work.id, edition.id)!;
+    expect(review.edition).not.toBe(edition);
+    expect(reviewProgressTarget(start, work.id, 'missing')).toBeUndefined();
+    expect(() => requireReviewedProgressTarget(start, review)).not.toThrow();
+    expect(() =>
+      requireReviewedProgressTarget(
+        { ...start, works: [{ ...work, note: 'An unrelated private note' }] },
+        review,
+      ),
+    ).not.toThrow();
+    for (const current of [
+      { ...start, works: [{ ...work, creator: 'Different creator' }] },
+      { ...start, editions: [{ ...edition, format: 'pdf' as const }] },
+      { ...start, editions: [{ ...edition, id: 'replacement' }] },
+      { ...start, editions: [] },
+    ]) {
+      expect(() => requireReviewedProgressTarget(current, review)).toThrow(ProgressTargetChanged);
+    }
   });
 });

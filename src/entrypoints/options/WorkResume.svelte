@@ -14,6 +14,10 @@ import {
   undoReadingBookmarkChanges,
   readingBookmark,
   BookmarkReviewChanged,
+  ProgressTargetChanged,
+  reviewProgressTarget,
+  requireReviewedProgressTarget,
+  type ReviewedProgressTarget,
   type Journal,
   type ReadingBookmarkChange,
   type ReadingBookmark,
@@ -61,6 +65,8 @@ let chapterSeconds = $state<number | undefined>();
 let busy = $state(false);
 let loading = $state(false);
 let note = $state('');
+let readingTargetConflict = $state.raw<ReviewedProgressTarget | null>(null);
+let audioTargetConflict = $state.raw<ReviewedProgressTarget | null>(null);
 let sourceNote = $state('');
 // Undo records are immutable and go back to browser storage, which cannot clone Svelte proxies.
 let lastRemovedBookmark = $state.raw<RemovedReadingBookmark | null>(null);
@@ -85,6 +91,8 @@ let historyNotice = 0;
 let sourcesRevision: number | undefined;
 const editions = $derived((data.editions ?? []).filter((row) => row.workId === workId));
 const audioEditions = $derived(editions.filter((row) => row.format === 'audiobook'));
+const currentReadingEdition = $derived(editions.find((row) => row.id === editionId));
+const currentAudioEdition = $derived(audioEditions.find((row) => row.id === audioEditionId));
 const bookmarks = $derived((data.readingBookmarks ?? []).filter((row) => row.workId === workId));
 const listened = $derived((data.listenedChapters ?? []).filter((row) => row.workId === workId));
 const linkCount = $derived((data.libraryLinks ?? []).filter((row) => row.workId === workId).length);
@@ -276,6 +284,46 @@ async function loadSources() {
   }
 }
 
+function captureProgressTarget(selectedEditionId: string) {
+  const target = reviewProgressTarget(data, workId, selectedEditionId);
+  if (!target) note = 'Choose an existing edition before saving progress.';
+  return target;
+}
+
+function writeProgress(target: ReviewedProgressTarget, edit: (value: Journal) => Journal) {
+  return changeJournal((value) => {
+    requireReviewedProgressTarget(value, target);
+    return edit(value);
+  });
+}
+
+async function recoverProgressTarget(
+  cause: unknown,
+  target: ReviewedProgressTarget,
+  kind: 'reading' | 'audio',
+) {
+  if (!(cause instanceof ProgressTargetChanged)) return;
+  if (kind === 'reading') readingTargetConflict = target;
+  else audioTargetConflict = target;
+  await refresh();
+}
+
+function reviewCurrentReading() {
+  if (busy || !currentReadingEdition) return;
+  readingReview = undefined;
+  reviewReadingDraft();
+  readingTargetConflict = null;
+  note = '';
+}
+
+function reviewCurrentAudio() {
+  if (busy || !currentAudioEdition) return;
+  audioReview = undefined;
+  reviewAudioDraft();
+  audioTargetConflict = null;
+  note = '';
+}
+
 function reviewReadingDraft() {
   if (readingReview?.editionId === editionId && readingReview.unit === unit) return;
   const row = readingBookmark(data, editionId, unit);
@@ -305,7 +353,9 @@ function edit(row: ReadingBookmark) {
 
 async function save(event: SubmitEvent) {
   event.preventDefault();
-  if (!editionId || position === undefined || busy) return;
+  if (!editionId || position === undefined || busy || readingTargetConflict) return;
+  const target = captureProgressTarget(editionId);
+  if (!target) return;
   const fields = { workId, editionId, unit, position, total };
   reviewReadingDraft();
   const review = readingReview!;
@@ -313,7 +363,7 @@ async function save(event: SubmitEvent) {
   note = '';
   try {
     let change: ReadingBookmarkChange | undefined;
-    await changeJournal((value) => {
+    await writeProgress(target, (value) => {
       const result = saveReadingBookmarkReversible(value, fields, Date.now(), review);
       change = result.change.previous ? result.change : undefined;
       return result.data;
@@ -324,6 +374,7 @@ async function save(event: SubmitEvent) {
     await refresh();
     note = 'Manual bookmark saved.';
   } catch (error) {
+    await recoverProgressTarget(error, target, 'reading');
     if (error instanceof BookmarkReviewChanged) {
       await refresh();
       const current = readingBookmark(data, fields.editionId, fields.unit);
@@ -400,7 +451,9 @@ async function undoRemoveBookmark() {
 
 async function saveAudio(event: SubmitEvent) {
   event.preventDefault();
-  if (!audioEditionId || audioChapter === undefined || busy) return;
+  if (!audioEditionId || audioChapter === undefined || busy || audioTargetConflict) return;
+  const target = captureProgressTarget(audioEditionId);
+  if (!target) return;
   reviewAudioDraft();
   const review = audioReview!.expected;
   const chapter = audioChapter;
@@ -409,12 +462,12 @@ async function saveAudio(event: SubmitEvent) {
   note = '';
   try {
     let change: AudiobookBookmarkChange | undefined;
-    await changeJournal((value) => {
+    await writeProgress(target, (value) => {
       const result = saveAudiobookBookmarkReversible(
         value,
         {
-          workId,
-          editionId: audioEditionId,
+          workId: target.work.id,
+          editionId: target.edition.id,
           chapter,
           ...(seconds !== undefined ? { seconds } : {}),
         },
@@ -430,10 +483,11 @@ async function saveAudio(event: SubmitEvent) {
     await refresh();
     note = 'Audiobook bookmark saved.';
   } catch (error) {
+    await recoverProgressTarget(error, target, 'audio');
     if (error instanceof BookmarkReviewChanged) {
       await refresh();
-      audioChapter = readingBookmark(data, audioEditionId, 'chapter')?.position;
-      audioSeconds = readingBookmark(data, audioEditionId, 'seconds')?.position;
+      audioChapter = readingBookmark(data, target.edition.id, 'chapter')?.position;
+      audioSeconds = readingBookmark(data, target.edition.id, 'seconds')?.position;
       audioReview = undefined;
     }
     note = error instanceof Error ? error.message : 'Unable to save audiobook bookmark.';
@@ -464,16 +518,18 @@ async function undoBookmarkSave() {
 }
 
 async function markListened() {
-  if (!audioEditionId || audioChapter === undefined || busy) return;
+  if (!audioEditionId || audioChapter === undefined || busy || audioTargetConflict) return;
+  const target = captureProgressTarget(audioEditionId);
+  if (!target) return;
   const chapter = audioChapter;
   busy = true;
   note = '';
   try {
     let change: ListenedChapterChange | undefined;
-    await changeJournal((value) => {
+    await writeProgress(target, (value) => {
       const result = markAudiobookChapterListenedReversible(value, {
-        workId,
-        editionId: audioEditionId,
+        workId: target.work.id,
+        editionId: target.edition.id,
         chapter,
       });
       change = result.change;
@@ -485,6 +541,7 @@ async function markListened() {
     await refresh();
     note = 'Chapter marked listened.';
   } catch (error) {
+    await recoverProgressTarget(error, target, 'audio');
     note = error instanceof Error ? error.message : 'Unable to mark chapter listened.';
   } finally {
     busy = false;
@@ -498,33 +555,43 @@ async function recordObserved(event: SubmitEvent) {
     observedChapter === undefined ||
     observedSeconds === undefined ||
     chapterSeconds === undefined ||
-    busy
+    busy ||
+    audioTargetConflict
   )
     return;
+  const target = captureProgressTarget(audioEditionId);
+  if (!target) return;
   const chapter = observedChapter;
   const heard = observedSeconds;
   const length = chapterSeconds;
   busy = true;
   note = '';
   try {
-    const before = (data.listenedChapters ?? []).find(
-      (row) => row.editionId === audioEditionId && row.chapter === chapter,
-    );
-    await changeJournal((value) =>
-      recordObservedAudiobookChapter(value, {
-        workId,
-        editionId: audioEditionId,
+    let alreadyConfirmed = false;
+    await writeProgress(target, (value) => {
+      alreadyConfirmed = Boolean(
+        value.listenedChapters?.some(
+          (row) =>
+            row.editionId === target.edition.id &&
+            row.chapter === chapter &&
+            row.evidence === 'user-confirmed',
+        ),
+      );
+      return recordObservedAudiobookChapter(value, {
+        workId: target.work.id,
+        editionId: target.edition.id,
         chapter,
         observedSeconds: heard,
         chapterSeconds: length,
-      }),
-    );
+      });
+    });
     clearUndo();
     await refresh();
-    if (before?.evidence === 'user-confirmed') note = 'Chapter already marked listened.';
+    if (alreadyConfirmed) note = 'Chapter already marked listened.';
     else if (heard >= length) note = 'Observed chapter recorded.';
     else note = 'Observed listening did not cover the chapter.';
   } catch (error) {
+    await recoverProgressTarget(error, target, 'audio');
     note = error instanceof Error ? error.message : 'Unable to record observed chapter.';
   } finally {
     busy = false;
@@ -591,6 +658,24 @@ async function undoRemoveListened() {
 
 <details class="card">
   <summary>Resume this work</summary>
+  {#if readingTargetConflict}
+    <p role="status">
+      Reading draft kept for {readingTargetConflict.edition.label}. Current edition:
+      {currentReadingEdition?.label ?? 'no available edition'}.
+    </p>
+    <button type="button" disabled={busy || !currentReadingEdition} onclick={reviewCurrentReading}
+      >Review current reading edition</button
+    >
+  {/if}
+  {#if audioTargetConflict}
+    <p role="status">
+      Audiobook draft kept for {audioTargetConflict.edition.label}. Current audiobook:
+      {currentAudioEdition?.label ?? 'no available audiobook'}.
+    </p>
+    <button type="button" disabled={busy || !currentAudioEdition} onclick={reviewCurrentAudio}
+      >Review current audiobook edition</button
+    >
+  {/if}
   <p class="muted">
     Reopen the original source from each explicitly linked Library identity. Positions and chapter
     numbers are never converted between editions or sites. Links containing unknown query parameters
@@ -708,7 +793,9 @@ async function undoRemoveListened() {
           disabled={busy}
         /></label
       >
-      <button class="primary" type="submit" disabled={busy}>Save reading bookmark</button>
+      <button class="primary" type="submit" disabled={busy || !!readingTargetConflict}
+        >Save reading bookmark</button
+      >
     </form>
     {#if lastEditedBookmark}
       <div class="split undo">
@@ -776,8 +863,9 @@ async function undoRemoveListened() {
           /></label
         >
         <div class="split">
-          <button class="primary" type="submit" disabled={busy}>Save audiobook bookmark</button
-          ><button type="button" disabled={busy} onclick={markListened}
+          <button class="primary" type="submit" disabled={busy || !!audioTargetConflict}
+            >Save audiobook bookmark</button
+          ><button type="button" disabled={busy || !!audioTargetConflict} onclick={markListened}
             >Mark chapter listened</button
           >
         </div>
@@ -821,7 +909,9 @@ async function undoRemoveListened() {
             disabled={busy}
           /></label
         >
-        <button class="primary" type="submit" disabled={busy}>Record observed chapter</button>
+        <button class="primary" type="submit" disabled={busy || !!audioTargetConflict}
+          >Record observed chapter</button
+        >
       </form>
       {#if listenedChanged}
         <div class="split undo">
