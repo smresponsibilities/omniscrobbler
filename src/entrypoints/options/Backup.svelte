@@ -282,6 +282,7 @@ async function discardFilePreview() {
 }
 
 import { onMount, onDestroy, tick } from 'svelte';
+import { browser } from 'wxt/browser';
 import {
   clearLogs,
   exportLogs,
@@ -291,6 +292,16 @@ import {
 } from '../../core/logger';
 
 let logConfig = $state<LogConfig>({ enabled: false, level: 'info', logUrls: false });
+let logSaving = $state(false);
+let logError = $state('');
+let logNotice = $state('');
+let logRevision = 0;
+
+async function refreshLogging() {
+  const revision = ++logRevision;
+  const current = await getLogConfig();
+  if (!disposed && revision === logRevision) logConfig = current;
+}
 
 onDestroy(() => {
   disposed = true;
@@ -301,18 +312,50 @@ onDestroy(() => {
 });
 
 onMount(() => {
-  void getLogConfig().then((cfg) => {
-    logConfig = cfg;
-  });
+  const change: Parameters<typeof browser.storage.onChanged.addListener>[0] = (changes, area) => {
+    if (area === 'local' && Object.hasOwn(changes, 'settings')) void refreshLogging();
+  };
+  browser.storage.onChanged.addListener(change);
+  void refreshLogging();
+  return () => browser.storage.onChanged.removeListener(change);
 });
 
-async function updateLogging(partial: Partial<LogConfig>) {
-  await saveLogConfig(partial);
-  logConfig = await getLogConfig();
+async function updateLogging(
+  partial: Partial<LogConfig>,
+  opener: HTMLInputElement | HTMLSelectElement,
+) {
+  if (logSaving || disposed) return;
+  const restoreFocus = document.activeElement === opener;
+  logSaving = true;
+  logError = '';
+  logNotice = '';
+  try {
+    await saveLogConfig(partial);
+    if (!disposed && (partial.enabled === false || partial.logUrls === false))
+      logNotice =
+        'Page paths removed from this session. Previously downloaded files are unchanged.';
+  } catch {
+    if (!disposed)
+      logError = 'Could not finish updating the debug log. Check the setting before exporting.';
+  } finally {
+    await refreshLogging();
+    if (!disposed) {
+      logSaving = false;
+      await tick();
+      if (
+        restoreFocus &&
+        opener.isConnected &&
+        !opener.disabled &&
+        document.activeElement === document.body
+      )
+        opener.focus();
+    }
+  }
 }
 
 async function downloadLogs() {
-  error = '';
+  logError = '';
+  logNotice = '';
   busy = true;
   try {
     const json = await exportLogs();
@@ -320,17 +363,26 @@ async function downloadLogs() {
       new Blob([json], { type: 'application/json' }),
       `omniscrobbler-debug-logs-${new Date().toISOString().slice(0, 10)}.json`,
     );
-    status = 'Exported debug logs.';
-  } catch (cause) {
-    error = cause instanceof Error ? cause.message : String(cause);
+    logNotice = 'Exported debug logs.';
+  } catch {
+    logError = 'Could not export debug logs.';
   } finally {
     busy = false;
   }
 }
 
 async function clearDebugLogs() {
-  await clearLogs();
-  status = 'Cleared debug logs from session storage.';
+  logNotice = '';
+  logError = '';
+  logSaving = true;
+  try {
+    await clearLogs();
+    if (!disposed) logNotice = 'Cleared debug logs from session storage.';
+  } catch {
+    if (!disposed) logError = 'Could not clear debug logs.';
+  } finally {
+    if (!disposed) logSaving = false;
+  }
 }
 </script>
 
@@ -475,7 +527,8 @@ async function clearDebugLogs() {
   <h2>Debug Logging</h2>
   <p class="muted">
     Off by default. When enabled, records recent connector and tracker decisions in a local session
-    buffer (never sent to a remote server). Page URLs are never included unless explicitly enabled.
+    buffer (never sent to a remote server). Page URLs require their own opt-in. Turning either
+    setting off removes page paths from this session.
   </p>
 
   <div class="log-controls">
@@ -483,7 +536,8 @@ async function clearDebugLogs() {
       <input
         type="checkbox"
         checked={logConfig.enabled}
-        onchange={(e) => void updateLogging({ enabled: e.currentTarget.checked })}
+        disabled={logSaving}
+        onchange={(e) => void updateLogging({ enabled: e.currentTarget.checked }, e.currentTarget)}
       />
       Enable debug logging
     </label>
@@ -492,8 +546,8 @@ async function clearDebugLogs() {
       <input
         type="checkbox"
         checked={logConfig.logUrls}
-        disabled={!logConfig.enabled}
-        onchange={(e) => void updateLogging({ logUrls: e.currentTarget.checked })}
+        disabled={logSaving || !logConfig.enabled}
+        onchange={(e) => void updateLogging({ logUrls: e.currentTarget.checked }, e.currentTarget)}
       />
       Include page URLs in logs
     </label>
@@ -502,11 +556,14 @@ async function clearDebugLogs() {
       Log level:
       <select
         value={logConfig.level}
-        disabled={!logConfig.enabled}
+        disabled={logSaving || !logConfig.enabled}
         onchange={(e) =>
-          void updateLogging({
-            level: e.currentTarget.value as 'debug' | 'info' | 'warn' | 'error',
-          })}
+          void updateLogging(
+            {
+              level: e.currentTarget.value as 'debug' | 'info' | 'warn' | 'error',
+            },
+            e.currentTarget,
+          )}
       >
         <option value="debug">Debug (verbose)</option>
         <option value="info">Info (standard)</option>
@@ -517,9 +574,13 @@ async function clearDebugLogs() {
   </div>
 
   <div class="actions">
-    <button class="ghost" disabled={busy} onclick={downloadLogs}>Export debug logs</button>
-    <button class="ghost" disabled={busy} onclick={clearDebugLogs}>Clear logs</button>
+    <button class="ghost" disabled={busy || logSaving} onclick={downloadLogs}
+      >Export debug logs</button
+    >
+    <button class="ghost" disabled={busy || logSaving} onclick={clearDebugLogs}>Clear logs</button>
   </div>
+  {#if logNotice}<p class="alert" role="status">{logNotice}</p>{/if}
+  {#if logError}<p class="alert danger" role="alert">{logError}</p>{/if}
 </section>
 
 <style>

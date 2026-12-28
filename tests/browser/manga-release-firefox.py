@@ -4,6 +4,7 @@ import os
 import shutil
 import time
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, quote, urlsplit
 
 from selenium import webdriver
@@ -36,6 +37,7 @@ article_attention = os.environ.get("E2_JOURNEY") == "article-attention"
 blocklist_pending = os.environ.get("E2_JOURNEY") == "blocklist-pending"
 private_capture = os.environ.get("E2_JOURNEY") == "private-capture"
 pdf_visibility = os.environ.get("E2_JOURNEY") == "pdf-visibility"
+debug_log_privacy = os.environ.get("E2_JOURNEY") == "debug-log-privacy"
 music_clear_review = os.environ.get("E2_JOURNEY") == "music-clear-review"
 lookup_policy = os.environ.get("E2_JOURNEY") == "popup-lookup-policy"
 completion_policy = os.environ.get("E2_JOURNEY") == "completion-lookup-policy"
@@ -85,7 +87,7 @@ package_proof = None
 if archive:
     assert (playback_journey or manual_history_journey or manual_history_draft or history_clear_journey or single_history_delete or alternate_resume_journey or site_scope_journey
             or history_civil_date_journey or blocklist_cross_tab or thresholds_cross_tab or site_policy_cross_tab or library_private_edit or library_history_retire
-            or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility or music_clear_review or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or journal_progress_intent or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_removal or history_edit_review or queued_history_edit)
+            or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility or debug_log_privacy or music_clear_review or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or journal_progress_intent or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_removal or history_edit_review or queued_history_edit)
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE")
                 or os.environ.get("EXPECT_OLD_UNFENCED_CLEAR"))
@@ -100,9 +102,19 @@ for scheme in ("http", "ssl"):
 options.set_preference("network.proxy.no_proxies_on",
                        "127.0.0.1,localhost" if playback_journey or export_heartbeat or registration_drift or article_attention or blocklist_pending or private_capture or pdf_visibility or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered", "video-bfcache") else "")
 
-if manual_history_draft or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_intent or journal_progress_removal:
+if debug_log_privacy or manual_history_draft or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_intent or journal_progress_removal:
     from firefox_lookup_policy import configure_proxy
     configure_proxy(options, direct_hosts="localhost" if completion_policy or now_playing_policy else "")
+
+if debug_log_privacy:
+    debug_download_dir = TemporaryDirectory(prefix="omni-debug-log-")
+    debug_downloads = Path(debug_download_dir.name)
+    options.set_preference("browser.download.folderList", 2)
+    options.set_preference("browser.download.dir", str(debug_downloads))
+    options.set_preference("browser.download.useDownloadDir", True)
+    options.set_preference("browser.helperApps.neverAsk.saveToDisk", "application/json")
+    options.set_preference("browser.download.alwaysOpenPanel", False)
+    options.set_preference("browser.download.always_ask_before_handling_new_types", False)
 
 if sites_first_use_reflow:
     os.environ.setdefault("MOZ_HEADLESS_WIDTH", "1920")
@@ -2788,6 +2800,12 @@ with webdriver.Firefox(
         from firefox_sites_first_use_reflow import run
         result = run(driver, wait, navigate)
         write_installed_policy_receipt("exact-firefox-zip-synthetic-sites-first-use-reflow", **result)
+        raise SystemExit(0)
+
+    if debug_log_privacy:
+        from firefox_debug_log_privacy import run
+        result = run(driver, wait, navigate, debug_downloads)
+        write_installed_policy_receipt("exact-firefox-zip-synthetic-debug-log-privacy", **result)
         raise SystemExit(0)
 
     if manual_history_draft:

@@ -47,6 +47,11 @@ test('the installed Firefox map is unique, component-bound, and never substitute
     'firefox:journal-progress-intent',
     'firefox:journal-progress-removal',
   ]);
+  assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Backup.svelte'), [
+    'firefox:debug-log-privacy',
+    'firefox:multipart-backup-download',
+    'firefox:multipart-backup-rollback',
+  ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/SavedMatches.svelte'), [
     'firefox:saved-matches-cross-tab',
   ]);

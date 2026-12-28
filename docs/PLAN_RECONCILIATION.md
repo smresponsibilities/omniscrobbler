@@ -67,6 +67,21 @@ The exact Firefox ZIP journey covers all three competing keyboard transitions, a
 Save and Cancel, add-on disable/enable and local durable readback, with no grants or provider
 traffic. Unsaved text is not promised to survive closing the tab or restarting the browser.
 
+[All 31 exact installed Firefox journeys](https://github.com/smresponsibilities/omniscrobbler/actions/runs/52294062936/job/161724427314)
+passed on Firefox 161.0 at `e65ee55` in the two separated groups, with the matching
+16-member ZIP. The earlier group timeout is resolved. That run's Ubuntu Chromium
+developer reload and [Firefox 140 floor](https://github.com/smresponsibilities/omniscrobbler/actions/runs/52294062936/job/161724427694)
+are still independent failures, not shortcomings of the completed modern group. The
+Windows hosted job passed too; those results certify the tested package only.
+
+Turning off debug URL collection or disabling logging now removes existing page paths
+from the browser's session buffer while retaining redacted diagnostics. Re-enabling logging
+requires a fresh URL opt-in. A later URL grant cannot bring old paths back, including after
+a failed scrub; append, preferences and export use the same lock. The installed
+`debug-log-privacy` fixture uses synthetic records and local JSON downloads. It never opens
+the fixture URLs or contacts a provider. Files already downloaded cannot be changed.
+
+
 
 ### Installed flow matrix
 
@@ -97,7 +112,7 @@ matching payload does not make an interrupted run green. Any new commit needs it
 | Representative public playback | PASS B: unmodified public MDN page through durable local History and revocation; NOT RUN W3C playback (403/redirect before media) | NOT RUN public playback in this workflow | MDN does not certify a commercial connector, delivery or completion |
 | History search, filters, pagination, edit, delete, explicit local-only entry/review | PASS A: production UI controls and durable reloads | PASS A: selected installed History, local entry and occurrence/retry review. `manual-history-draft` is the exact ZIP draft and restart receipt. | Every History action on every browser is not inferred from selected cases |
 | Local backups, export, verify, import, restore and rollback | PASS A: corrupt restore preserves the installed ledger; PASS C download/import/large-export paths | PASS A: installed multipart download and before-/during-write rollback controls; PASS C fixture journeys; exact Firefox ZIP synthetic single-file v1/v2 review, cancellation and stale atomic merge. PASS local Firefox 162.0.2: actual native v2 downloads restored both ways between distinct exact packages (same manifest version); preview/cancel, checksum rejection, no duplicate rows or sends | Real user data or distinct store-version backup interchange NOT RUN |
-| Local retention, cleanup, exclusions, notification settings and credentials | PASS A: production controls, no secrets in fixture export, invalid writes recover | PASS A: installed retention and blocklist/registration tests in their fixture scopes | Private-window capture is not supported; native Firefox and packaged manifest evidence are separate from live site tests. Real secret migration NOT RUN |
+| Local retention, cleanup, exclusions, notification settings and credentials | PASS A: production controls, no secrets in fixture export, invalid writes recover | PASS A: installed retention and blocklist/registration tests in their fixture scopes; `debug-log-privacy` verifies opt-out and local download on the installed ZIP | Private-window capture is not supported; native Firefox and packaged manifest evidence are separate from live site tests. Real secret migration NOT RUN |
 | Audio, books, podcasts and feed import/export | PASS E incl. podcast and OPML flows; D previously closed during `podcast-feed-tracking` | Current local exact-ZIP podcast/OPML loopback journey: native consent, preview/one import, GUID-preserving refresh and durable progress. Fully installed audio playback matrix still NOT RUN | Real RSS hosts and authenticated audiobook providers NOT RUN |
 | Library, Learning, Journal, Stats and generic import previews | PASS A: exact installed UI controls and fixture imports | PASS A: installed screen/render audit; exact Firefox ZIP checks cross-tab book and audiobook resume changes and Undo. Complete stateful Chromium parity NOT RUN | Live learning/reporting and real libraries NOT RUN |
 | Native media observation file import | PASS A: generated Linux MPRIS. PASS L: real local WinRT/GSMTC recorder (22 observations and reconnect), installed Journal import and duplicate review; no delivery | Current local exact Firefox ZIP: synthetic mixed-source JSONL, invalid/duplicate checks, cross-tab Clear/import review and no delivery | Actual Firefox native recorder capture and macOS live player session NOT RUN |

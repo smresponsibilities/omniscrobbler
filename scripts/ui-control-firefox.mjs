@@ -25,6 +25,7 @@ export const firefoxControlJourneys = [
     'src/entrypoints/popup/PopupView.svelte',
   ]),
   installed('confirmation-review', [confirmation]),
+  installed('debug-log-privacy', [option('Backup')]),
   installed('episode-conflict', [confirmation], 'episode-conflict recovery:'),
   installed('episode-delivery-preview', [option('EpisodeReviewPreview'), confirmation]),
   installed('history-delete-claim', [option('History')]),
