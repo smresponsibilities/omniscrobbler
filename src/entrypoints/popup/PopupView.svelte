@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import { newestFirst } from '../../core/history';
+import { startTitleReviewSnapshot } from '../../core/start-title-review';
 import { sourceMediaKey } from '../../core/media-identity';
 import { hasUncertainDelivery, isCancelledEvent, type QueueSummary } from '../../core/queue';
 import { coverPalette, thumbGradient } from '../../ui/cover-tint';
@@ -44,7 +45,7 @@ interface Props {
   onRetry: () => void;
   onSync: () => void;
   onCancel?: (id: string, basis: string) => void;
-  onReviewTitle?: (id: string, title: string) => void;
+  onReviewTitle?: (id: string, title: string, basis: string) => Promise<boolean>;
   onBlockTitle?: (title: string) => void;
   onReread?: (id: string) => void;
   /** Step the active session's episode or chapter by delta (-1 or +1). */
@@ -86,6 +87,9 @@ const recent = $derived(newestFirst(history, RECENT_LIMIT));
 let confirmBlock = $state<string | null>(null);
 let reviewId = $state<string | null>(null);
 let reviewTitle = $state('');
+let reviewBasis = $state<string>();
+let reviewConflict = $state(false);
+let reviewAttempt = 0;
 const activeRecord = $derived(history.find((row) => row.id === session?.occurrenceId));
 
 const showDelivery = $derived(queue.failed > 0 || queue.pending > 0 || Boolean(syncNote));
@@ -331,28 +335,56 @@ function rowMeta(event: ScrobbleEvent): string {
             }}>Cancel this capture</button
           >
         {/if}
-        {#if onReviewTitle && session.occurrenceId && !session.scrobbled && !session.cancelled}
+        {#if onReviewTitle && activeRecord?.startedOnly && activeRecord.status === 'pending' && session.occurrenceId && !session.scrobbled && !session.cancelled}
           {#if reviewId === session.occurrenceId}
             <form
-              onsubmit={(e) => {
+              onsubmit={async (e) => {
                 e.preventDefault();
-                if (session?.occurrenceId) onReviewTitle?.(session.occurrenceId, reviewTitle);
-                reviewId = null;
+                if (!reviewId || !reviewBasis || !onReviewTitle || reviewConflict || actionBusy)
+                  return;
+                const attempted = ++reviewAttempt;
+                const saved = await onReviewTitle(reviewId, reviewTitle, reviewBasis);
+                if (attempted !== reviewAttempt) return;
+                if (saved) reviewId = null;
+                else reviewConflict = true;
               }}
             >
               <input aria-label="Title to review" maxlength="500" bind:value={reviewTitle} />
-              <button disabled={actionBusy || syncing || !reviewTitle.trim()}
+              {#if reviewConflict}
+                <button
+                  type="button"
+                  class="ghost"
+                  disabled={actionBusy || syncing}
+                  onclick={() => {
+                    if (!activeRecord?.startedOnly) return;
+                    reviewBasis = startTitleReviewSnapshot(activeRecord);
+                    reviewConflict = false;
+                  }}>Review current title</button
+                >
+              {/if}
+              <button disabled={actionBusy || syncing || reviewConflict || !reviewTitle.trim()}
                 >Save for review</button
               >
-              <button type="button" class="ghost" onclick={() => (reviewId = null)}>Cancel</button>
+              <button
+                type="button"
+                class="ghost"
+                onclick={() => {
+                  reviewAttempt++;
+                  reviewId = null;
+                }}>Cancel</button
+              >
             </form>
           {:else}
             <button
               class="ghost"
               disabled={actionBusy || syncing}
               onclick={() => {
-                reviewId = session?.occurrenceId ?? null;
-                reviewTitle = activeRecord?.reviewTitle ?? session?.rawTitle ?? '';
+                if (!activeRecord?.startedOnly) return;
+                reviewAttempt++;
+                reviewId = activeRecord.id;
+                reviewBasis = startTitleReviewSnapshot(activeRecord);
+                reviewTitle = activeRecord.reviewTitle ?? activeRecord.state.rawTitle;
+                reviewConflict = false;
               }}>Correct title…</button
             >
           {/if}

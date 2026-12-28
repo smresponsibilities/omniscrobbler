@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import type { HistoryEditReview } from '../../core/ledger/ledger';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { onMount } from 'svelte';
+import { startTitleReviewToken } from '../../core/start-title-review';
 import { connectedBackends } from '../../backends';
 import { blockTitle } from '../../core/blocklist';
 import {
@@ -146,12 +147,15 @@ async function captureAction(action: () => Promise<void>, failure: string) {
   }
 }
 
-async function reviewCurrentTitle(id: string, title: string) {
+async function reviewCurrentTitle(id: string, title: string, shown: string): Promise<boolean> {
+  let saved = false;
   await captureAction(async () => {
-    toggleNote = (await requestStartReview(id, title))
+    saved = Boolean(await requestStartReview(id, title, await startTitleReviewToken(shown)));
+    toggleNote = saved
       ? 'Title saved. Confirm the match before delivery when this item completes.'
-      : 'This capture can no longer be edited before delivery.';
+      : 'This title review changed or is no longer editable. Review the current title before saving.';
   }, 'Unable to save the title for review.');
+  return saved;
 }
 
 async function cancelScrobble(id: string, basis: string) {

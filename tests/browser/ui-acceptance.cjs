@@ -165,6 +165,9 @@ async function runPopupSessionActions(sessionApp, consent, evidence, verifyServe
               status: 'pending',
               attempts: 0,
               delivered: {},
+              // Mirror the production Started receipt paired with this unfinished session.
+              // An ordinary pending completion must not authorize the start-only controls.
+              startedOnly: true,
               resolutionPending: false,
             });
             tx.objectStore('sessions').add({

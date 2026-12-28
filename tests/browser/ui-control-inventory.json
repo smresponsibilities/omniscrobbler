@@ -328,7 +328,7 @@
       "status": "partial"
     },
     "src/entrypoints/popup/App.svelte": {
-      "source": "953bec4fe4a9ec6fa58bdc4c3bef9dd26804c985",
+      "source": "cd23d6015b7ac10df0e3b03bb53d597ad7d4725a",
       "journeys": [
         "popup-diagnostic-navigation",
         "popup-active-tab-handoff",
@@ -352,7 +352,7 @@
       "status": "partial"
     },
     "src/entrypoints/popup/PopupView.svelte": {
-      "source": "f47f8df86602938503ad51f4111669c020a68dc9",
+      "source": "c14ee79e3709675cde845db3de289b9a74d7824b",
       "journeys": [
         "popup-diagnostic-navigation",
         "popup-active-tab-handoff",

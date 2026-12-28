@@ -286,6 +286,19 @@ jobs:
             echo "Firefox background restart exited $background_status; fullscreen notice gestures exited $gestures_status." >&2
             exit 1
           fi
+          jq -e --arg sha "$sha" --arg browser "$E2_EXPECTED_FIREFOX_VERSION" \
+            --arg archive "$(sha256sum "$work/extension.zip" | cut -d ' ' -f 1)" --slurpfile stamp "$E2_BUILD_STAMP" \
+            '.status == "PASS" and .sha == $sha and .browserVersion == $browser and
+             .archiveSha256 == $archive and .memberDigest == $stamp[0].digest and
+             .members == ($stamp[0].files | length) and .nativeAllow == true and
+             .noCaptureBeforeConsent == true and .trustedKeyboardTitleReview == true and
+             .trustedPointerTitleReview == true and .nativeContainerFullscreen == true and
+             .sameToastAfterExit == true and .sameDocument == true and .dismissed == true and
+             .sameHistoryOccurrence == true and .originalTitlePreserved == true and
+             .staleTitleRejected == true and .staleDraftRetained == true and
+             .newerPrivateTitlePreserved == true and .privateTitleAbsentFromPage == true and
+             .secondStaleAttemptRejected == true and .queueRows == 0 and .deliveryReceipts == 0' \
+            "$evidence/fullscreen-toast-gestures.json"
       - name: Native Firefox process-loss recovery of local History
         if: ${{ !cancelled() }}
         timeout-minutes: 3

@@ -1,3 +1,4 @@
+import { validStartTitleReviewToken } from '../core/start-title-review';
 import { requestStartReview } from '../core/history';
 import { deliverDigest } from '../core/digest';
 import { deliverLibraryReminders } from '../core/library-reminders';
@@ -595,13 +596,16 @@ export default defineBackground(() => {
       })();
     }
     if (type === 'review-start-title' || type === 'block-start-title') {
-      const { id, title } = message as { id?: unknown; title?: unknown };
+      const { id, title, basis } = message as { id?: unknown; title?: unknown; basis?: unknown };
       if (
         typeof id !== 'string' ||
         !id.length ||
         id.length > 256 ||
         (type === 'review-start-title' &&
-          (typeof title !== 'string' || !title.trim() || title.length > 500)) ||
+          (typeof title !== 'string' ||
+            !title.trim() ||
+            title.length > 500 ||
+            !validStartTitleReviewToken(basis))) ||
         !usesLedger()
       ) {
         return undefined;
@@ -641,7 +645,9 @@ export default defineBackground(() => {
           await blockTitle(row.state.rawTitle);
           return true;
         }
-        return typeof title === 'string' && requestStartReview(id, title);
+        return typeof title === 'string' && validStartTitleReviewToken(basis)
+          ? requestStartReview(id, title, basis)
+          : false;
       })();
     }
     // User clicked Cancel in the on-page toast or popup.

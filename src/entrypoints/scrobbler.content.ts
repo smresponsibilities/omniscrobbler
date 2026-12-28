@@ -1,3 +1,8 @@
+import {
+  startTitleReviewSnapshot,
+  startTitleReviewToken,
+  validStartTitleReviewToken,
+} from '../core/start-title-review';
 import { createDocumentNonce, DOCUMENT_WITNESS } from '../core/session/capture-document';
 import { sourceMediaKey } from '../core/media-identity';
 import {
@@ -492,6 +497,11 @@ export default defineContentScript({
               shownStartedIds.add(event.id);
               shownTrackingKeys.add(key);
               showingTracking = false;
+              // The toast displays the raw capture. If a separate extension view already set a
+              // private review title, this on-page form must neither expose nor overwrite it.
+              const shownTitle =
+                event.reviewTitle === undefined ? startTitleReviewSnapshot(event) : undefined;
+              let confirmedTitleToken: string | undefined;
               toast.show({
                 ...toastOpts('started', event.state.rawTitle),
                 eventId: event.id,
@@ -517,17 +527,28 @@ export default defineContentScript({
                     disposed ||
                     !access.accepts(accessEpoch) ||
                     readGeneration !== generation ||
-                    route !== location.href
+                    route !== location.href ||
+                    !shownTitle
                   ) {
                     return false;
                   }
-                  return (
-                    (await browser.runtime.sendMessage({
-                      type: 'review-start-title',
-                      id: event.id,
-                      title,
-                    })) === true
-                  );
+                  const basis = confirmedTitleToken ?? (await startTitleReviewToken(shownTitle));
+                  if (
+                    disposed ||
+                    !access.accepts(accessEpoch) ||
+                    readGeneration !== generation ||
+                    route !== location.href
+                  )
+                    return false;
+                  const saved: unknown = await browser.runtime.sendMessage({
+                    type: 'review-start-title',
+                    id: event.id,
+                    title,
+                    basis,
+                  });
+                  if (!validStartTitleReviewToken(saved)) return false;
+                  confirmedTitleToken = saved;
+                  return true;
                 },
               });
             }

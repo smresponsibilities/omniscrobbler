@@ -267,7 +267,8 @@ describe('popup mutation safety', () => {
       session: session({ occurrenceId: 'evt-1' }),
       cancelBasis: { 'evt-1': 'durable-reviewed-fixture' },
       onCancel: () => {},
-      onReviewTitle: () => {},
+      history: [event({ status: 'pending', startedOnly: true })],
+      onReviewTitle: async () => false,
       onBlockTitle: () => {},
     });
     expect(body).toMatch(/<button[^>]*disabled[^>]*>\s*Pause site/);

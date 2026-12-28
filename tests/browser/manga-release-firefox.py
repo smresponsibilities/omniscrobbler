@@ -29,6 +29,7 @@ if not driver_binary:
     raise RuntimeError("Supply an installed geckodriver; Selenium Manager is intentionally not used.")
 options = Options()
 options.add_argument("-headless")
+toast_gestures = os.environ.get("E2_JOURNEY") == "video-toast-gestures"
 export_heartbeat = os.environ.get("E2_JOURNEY") == "video-export-heartbeat"
 registration_drift = os.environ.get("E2_JOURNEY") == "video-registration-drift"
 article_attention = os.environ.get("E2_JOURNEY") == "article-attention"
@@ -46,11 +47,10 @@ history_edit_review = os.environ.get("E2_JOURNEY") == "history-edit-review"
 queued_history_edit = os.environ.get("E2_JOURNEY") == "queued-history-edit"
 if pdf_visibility or music_clear_review:
     options.set_capability("unhandledPromptBehavior", "ignore")
-if export_heartbeat or article_attention or blocklist_pending or private_capture or pdf_visibility or confirmation_policy or confirmation_review or cancel_review:
+if export_heartbeat or article_attention or blocklist_pending or private_capture or pdf_visibility or confirmation_policy or confirmation_review or cancel_review or toast_gestures:
     options.set_capability("webSocketUrl", True)
 if os.environ.get("FIREFOX_BINARY"):
     options.binary_location = os.environ["FIREFOX_BINARY"]
-toast_gestures = os.environ.get("E2_JOURNEY") == "video-toast-gestures"
 playback_journey = toast_gestures or os.environ.get("E2_JOURNEY") in ("video-bfcache", "video-background-restart")
 background_restart = os.environ.get("E2_JOURNEY") == "video-background-restart"
 manual_history_journey = os.environ.get("E2_JOURNEY") == "manual-history"

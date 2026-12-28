@@ -408,7 +408,7 @@ export class Ledger {
 
   async mutateReviewedHistory(
     id: string,
-    basis: string,
+    basis: string | ((entry: ScrobbleEvent) => boolean),
     transition: (prior: Occurrence, hasArchivedReceipts: boolean) => Occurrence | null,
   ): Promise<'written' | 'changed' | 'unchanged'> {
     let changed = false;
@@ -418,7 +418,8 @@ export class Ledger {
       (prior) => transition(prior, archived),
       undefined,
       {
-        basis,
+        matches: (current) =>
+          typeof basis === 'string' ? current.basis === basis : basis(current.entry),
         rejected: () => {
           changed = true;
         },
@@ -436,7 +437,7 @@ export class Ledger {
     transition: (prior: Occurrence) => Occurrence | null,
     expectedRevision?: number,
     expectedEdit?: {
-      basis: string;
+      matches: (current: HistoryEditReview) => boolean;
       rejected: () => void;
       accepted: (current: HistoryEditReview) => void;
     },
@@ -549,7 +550,7 @@ export class Ledger {
           const readAfterEditReview = () => {
             if (!expectedEdit) return readOccurrence();
             readHistoryEditReview(tx, id, (current) => {
-              if (!current || current.basis !== expectedEdit.basis) {
+              if (!current || !expectedEdit.matches(current)) {
                 expectedEdit.rejected();
                 return finish(null);
               }

@@ -1,3 +1,8 @@
+import {
+  startTitleReviewSnapshot,
+  startTitleReviewToken,
+  validStartTitleReviewToken,
+} from './start-title-review';
 import { isManualHistoryRecord } from './manual-history-record';
 import { sourceMediaKey } from './media-identity';
 import { resumeSource } from './resume-source';
@@ -423,22 +428,42 @@ export async function correctLocalMetadata(
 }
 
 /** Edit a local start without altering raw capture, coverage, or an already resolved delivery. */
-export async function requestStartReview(id: string, rawTitle: string): Promise<boolean> {
+export async function requestStartReview(
+  id: string,
+  rawTitle: string,
+  expected: string,
+): Promise<string | undefined> {
   const title = rawTitle.trim();
-  if (!title || title.length > 500 || !usesLedger()) return false;
-  return (await applicationLedger()).mutate(id, (prior) => {
-    if (
-      !prior.event?.startedOnly ||
-      prior.event.status !== 'pending' ||
-      prior.event.resolutionPending ||
-      prior.jobs.length ||
-      prior.receipts.length ||
-      prior.archiveReceipts?.length
-    ) {
-      return null;
-    }
-    return { ...prior, event: { ...prior.event, reviewTitle: title } };
-  });
+  if (!title || title.length > 500 || !usesLedger() || !validStartTitleReviewToken(expected))
+    return undefined;
+  const ledger = await applicationLedger();
+  const current = await ledger.getEvent(id);
+  if (!current) return undefined;
+  const shown = startTitleReviewSnapshot(current);
+  if ((await startTitleReviewToken(shown)) !== expected) return undefined;
+
+  const saved = await ledger.mutateReviewedHistory(
+    id,
+    (entry) => startTitleReviewSnapshot(entry) === shown,
+    (prior, archived) => {
+      if (
+        !prior.event?.startedOnly ||
+        prior.event.status !== 'pending' ||
+        prior.event.resolutionPending ||
+        prior.event.resolved ||
+        Object.values(prior.event.delivered).some(Boolean) ||
+        prior.jobs.length ||
+        prior.receipts.length ||
+        archived
+      )
+        return null;
+      return { ...prior, event: { ...prior.event, reviewTitle: title } };
+    },
+  );
+  // Bind the follow-up proof to the edit just committed, never read a newer title back into a page.
+  return saved === 'written'
+    ? startTitleReviewToken(startTitleReviewSnapshot({ ...current, reviewTitle: title }))
+    : undefined;
 }
 
 /** Latest actionable start per source unit. A newer completion supersedes an old start. */
