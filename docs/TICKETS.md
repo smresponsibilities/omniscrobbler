@@ -1694,3 +1694,21 @@ permanent CI, independent verification, and an authorized merge.
   reachable with a visible focus ring; existing Sites and site-toggle tests stay green and new
   tests cover the domain formatting and health-state mapping; `pnpm test`, `pnpm check` and
   `pnpm lint` pass.
+
+### CS-116 — History artwork: site badges and opt-in video thumbnails
+
+- [ ] **Depends on:** CS-112 · **Est:** 8
+- **Goal:** History rows show a tinted gradient square that says nothing about the item. Show
+  where it came from and, when the user allows it, what it was.
+- **Files:** `src/entrypoints/options/History.svelte`, `src/ui/cover-tint.ts`,
+  `src/entrypoints/options/Preferences.svelte`, matching `*.test.ts` files.
+- **Do:** Default: a locally drawn site badge (brand-tinted square with a generic play or page
+  glyph, no bundled logos) over the existing cover tint, plus a progress bar on the thumbnail.
+  Opt-in only: a Preferences switch "Show video thumbnails" that, for YouTube watch URLs, loads
+  `https://i.ytimg.com/vi/<id>/mqdefault.jpg`. The switch text names the destination, because
+  loading the image tells that site which video is in the history (AGENTS.md section 2: no
+  silent metadata disclosure). Off by default; nothing is fetched while it is off.
+- **Acceptance:** With the switch off, rendering History makes no network request and every row
+  has a site badge; with it on, YouTube rows render the thumbnail URL built from the video ID
+  and other rows keep the badge; a failed image falls back to the badge; tests cover video ID
+  extraction from `watch?v=`, `youtu.be/` and `/shorts/` URLs.

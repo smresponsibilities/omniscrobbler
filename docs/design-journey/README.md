@@ -77,3 +77,13 @@ These files are new work for CS-115, not Antigravity copies.
    `sites-b-built-catalog.png` and `sites-b-built-400.png` are screenshots of the built
    extension in headless Edge. The tracked sites in them come from stubbed permission answers,
    because a headless browser cannot answer the permission prompt.
+
+## CS-112 theme directions (added 2026-12-28)
+
+`theme-concepts.html` shows three palette and texture directions, each on a redesigned History
+and Journal tab: A, Midnight Plum (today's rose identity, deepened); B, Aurora Graphite (teal on
+graphite); C, Ember Ink (amber on warm charcoal). All three use a dark grey base instead of
+near-black, lighter raised surfaces for depth, one accent, and a fine grain over soft colour
+glows behind the panels, never on them. `theme-concept-a.png`, `theme-concept-b.png` and
+`theme-concept-c.png` are the headless Chrome renders. CS-112 asks to build on the CS-089
+direction, so B and C need the owner's agreement to a rebrand.
