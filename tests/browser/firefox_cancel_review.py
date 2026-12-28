@@ -4,6 +4,7 @@ from selenium.webdriver.common.keys import Keys
 
 from firefox_bidi import MainRealm
 from firefox_lookup_policy import HOSTS, RELEASE_FIRST
+from firefox_popup_ledger_ready import open_review_history
 
 FIRST = "Synthetic queued cancellation"
 SECOND = "Synthetic rescheduled delivery"
@@ -13,8 +14,7 @@ SIBLING = "Synthetic independent delivery"
 def run(driver, wait, navigate):
     RELEASE_FIRST.set()
     route = "/options.html?fixture=cancel-review#history"
-    navigate(route)
-    peer = driver.current_window_handle
+    peer, readiness = open_review_history(driver, wait, navigate, route)
     fixture = [["stale-row", FIRST], ["stale-job", SECOND], ["sibling", SIBLING]]
     assert driver.execute_async_script("""
       const done=arguments[arguments.length-1],fixtures=arguments[0],open=indexedDB.open('omniscrobbler-ledger');
@@ -165,7 +165,7 @@ def run(driver, wait, navigate):
     print(f"PASS installed Firefox {driver.capabilities['browserVersion']} cancel-review: "
           "trusted keyboard Cancel preserved newer episode and rescheduled delivery; queue-only drift "
           "also refused; fresh exact action cancelled only its row despite unrelated changes, zero sends")
-    return {"nativeCrossContext":True,"newerEpisodePreserved":True,"rescheduledJobAndAccountPreserved":True,
+    return {**readiness,"nativeCrossContext":True,"newerEpisodePreserved":True,"rescheduledJobAndAccountPreserved":True,
             "queueOnlyDriftRejected":True,"freshCancellation":True,"unrelatedMutationAllowed":True,
             "historyAndIdentityPreserved":True,"syntheticJobsCleanedUp":True,"closedProxyConnects":0,
             "providerForwarding":0}

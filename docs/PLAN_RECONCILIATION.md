@@ -81,6 +81,17 @@ a failed scrub; append, preferences and export use the same lock. The installed
 `debug-log-privacy` fixture uses synthetic records and local JSON downloads. It never opens
 the fixture URLs or contacts a provider. Files already downloaded cannot be changed.
 
+On [`ec2655e`](https://github.com/smresponsibilities/omniscrobbler/actions/runs/52339708499/job/161879601723),
+the separate reviewed-controls lane reached only 41/42: `confirmation-review` failed at
+the fixture's IndexedDB seed, before it opened or exercised the popup. The independently
+[installed exact-ZIP lane](https://github.com/smresponsibilities/omniscrobbler/actions/runs/52339708499/job/161879602395)
+passed all 32 cases. On a disposable Firefox profile, a held native migration lock confirmed
+that reading the History URL alone is not readiness. The confirmation and cancellation
+fixtures now prove the visible loading state, absence of a committed marker, then a real
+migration and ready History before any seeding. They still run every original stale and
+fresh control with the same exact ZIP and zero real delivery.
+
+
 
 
 ### Installed flow matrix

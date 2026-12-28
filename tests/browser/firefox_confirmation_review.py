@@ -6,6 +6,7 @@ from selenium.webdriver.common.keys import Keys
 
 from firefox_bidi import MainRealm
 from firefox_lookup_policy import HOSTS, RELEASE_FIRST
+from firefox_popup_ledger_ready import open_review_history
 
 DISCARD = "Synthetic stale discard"
 UNIT = "Synthetic stale unit"
@@ -15,8 +16,9 @@ DISCARD_BUTTON = "Not media; never ask again"
 
 def run(driver, wait, navigate):
     RELEASE_FIRST.set()
-    navigate("/options.html?fixture=confirmation-review#history")
-    peer = driver.current_window_handle
+    peer, readiness = open_review_history(
+        driver, wait, navigate, "/options.html?fixture=confirmation-review#history"
+    )
     rows = [
         ["discard-review", DISCARD, "anime", "generic-video"],
         ["unit-review", UNIT, "anime", "generic-video"],
@@ -204,7 +206,7 @@ def run(driver, wait, navigate):
           "stale Not media kept the newer review and made no exclusion; fresh Not media saved only "
           "that exclusion; stale unit preserved the draft and fresh re-review applied it; stale "
           "MangaDex choice stayed pending until a fresh local-only decision, zero provider traffic")
-    return {"nativeCrossContext":True,"newerReviewPreserved":True,"noStaleTitleExclusion":True,
+    return {**readiness,"nativeCrossContext":True,"newerReviewPreserved":True,"noStaleTitleExclusion":True,
             "freshDiscardApplied":True,"unitDraftPreserved":True,"freshUnitReviewed":True,
             "newerReleasePreserved":True,"freshReleaseStayedLocal":True,
             "noAdditionalExclusions":True,"closedProxyConnects":0,"providerForwarding":0}

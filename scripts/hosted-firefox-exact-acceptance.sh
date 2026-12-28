@@ -266,6 +266,8 @@ for journey in "${journeys[@]}"; do
           .ordinaryHistoryRows == 0 and .closedProxyConnects == 0 and .providerForwarding == 0
         elif $journey == "cancel-review" then
           .scope == "exact-firefox-zip-synthetic-cancel-review" and
+          .nativeMigrationHeld == true and .historyLoadingNotEmpty == true and
+          .earlySeedRejectedWithoutWrites == true and .realMarkerCommittedBeforeSeed == true and
           .nativeCrossContext == true and .newerEpisodePreserved == true and
           .rescheduledJobAndAccountPreserved == true and .queueOnlyDriftRejected == true and
           .freshCancellation == true and .unrelatedMutationAllowed == true and
@@ -273,6 +275,8 @@ for journey in "${journeys[@]}"; do
           .closedProxyConnects == 0 and .providerForwarding == 0
         elif $journey == "confirmation-review" then
           .scope == "exact-firefox-zip-synthetic-confirmation-review" and
+          .nativeMigrationHeld == true and .historyLoadingNotEmpty == true and
+          .earlySeedRejectedWithoutWrites == true and .realMarkerCommittedBeforeSeed == true and
           .nativeCrossContext == true and .newerReviewPreserved == true and
           .noStaleTitleExclusion == true and .freshDiscardApplied == true and
           .unitDraftPreserved == true and .freshUnitReviewed == true and
