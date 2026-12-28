@@ -15,6 +15,7 @@ export const required = [
       'Production extension / windows-2025',
       'Production extension / macos-15',
       'Production Firefox UI / Ubuntu',
+      'Exact installed Firefox consent and local data / Ubuntu',
     ],
   ],
 ];
@@ -49,7 +50,14 @@ const nativeSteps = {
     'All options screens and popup UI acceptance',
     'macOS Music recorder contract tests',
   ],
-  'Production Firefox UI / Ubuntu': ['Audit installed production Firefox screens'],
+  'Production Firefox UI / Ubuntu': [
+    'Audit installed production Firefox screens',
+    'Exact Firefox ZIP on stock Firefox 140.0 ESR',
+  ],
+  'Exact installed Firefox consent and local data / Ubuntu': [
+    'Exact Firefox ZIP consent, capture and privacy',
+    'Exact Firefox ZIP Journal, Library, Learning, Sites and History',
+  ],
 };
 
 export function verdict(sha, runs, jobsByRun) {
@@ -131,6 +139,7 @@ export function evidenceNames(name, sha, requireStress = false) {
           (os) => 'hosted-acceptance-' + os + '-' + sha,
         ),
         'hosted-firefox-ui-' + sha,
+        'hosted-firefox-exact-flows-' + sha,
       ];
     default:
       return [];
@@ -151,6 +160,10 @@ const artifactJobNames = (name, sha) => {
           'Production extension / ' + os,
         ]),
         ['hosted-firefox-ui-' + sha, 'Production Firefox UI / Ubuntu'],
+        [
+          'hosted-firefox-exact-flows-' + sha,
+          'Exact installed Firefox consent and local data / Ubuntu',
+        ],
       ];
     default:
       return [];

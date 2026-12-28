@@ -94,6 +94,8 @@ let clearVersion = 0;
 let actionError = $state<string | null>(null);
 let manualEdit = $state<ScrobbleEvent | 'new' | null>(null);
 let manualNotice = $state('');
+let manualSwitchNotice = $state('');
+let manualForm = $state<ReturnType<typeof ManualHistoryForm>>();
 let manualTrigger = $state<HTMLButtonElement>();
 let manualEditorOpener: HTMLButtonElement | undefined;
 let manualUndo = $state<ManualHistoryUndo>();
@@ -125,7 +127,17 @@ async function restoreManual() {
 }
 
 function openManual(edit: ScrobbleEvent | 'new', opener: HTMLButtonElement) {
+  if (manualEdit !== null) {
+    // Replacing the keyed form discards unsaved input and could redirect a Save callback.
+    const sameEditor =
+      edit === 'new' ? manualEdit === 'new' : manualEdit !== 'new' && manualEdit.id === edit.id;
+    if (!sameEditor)
+      manualSwitchNotice = 'Finish or cancel the open manual entry before switching.';
+    manualForm?.focusEditor();
+    return;
+  }
   manualNotice = '';
+  manualSwitchNotice = '';
   manualEditorOpener = opener;
   manualEdit = edit;
 }
@@ -135,6 +147,7 @@ async function closeManual(saved: boolean) {
   const opener = manualEditorOpener;
   manualEditorOpener = undefined;
   manualEdit = null;
+  manualSwitchNotice = '';
   if (saved) {
     manualNotice = existing ? 'Manual entry updated locally.' : 'Manual entry saved locally.';
     await refresh();
@@ -658,11 +671,14 @@ onMount(() => {
       class="ghost"
       bind:this={manualTrigger}
       aria-expanded={manualEdit === 'new'}
+      aria-controls={manualEdit === 'new' ? 'manual-history-editor' : undefined}
       onclick={(event) => openManual('new', event.currentTarget)}>Add manual entry</button
     >
     {#if manualEdit}
+      {#if manualSwitchNotice}<p class="muted" role="status">{manualSwitchNotice}</p>{/if}
       {#key manualEdit === 'new' ? manualEdit : manualEdit.id}
         <ManualHistoryForm
+          bind:this={manualForm}
           entry={manualEdit === 'new' ? undefined : manualEdit}
           onDone={() => void closeManual(true)}
           onCancel={() => void closeManual(false)}
@@ -949,6 +965,9 @@ onMount(() => {
                 class="ghost"
                 aria-label="Edit manual entry for {entry.state.rawTitle}"
                 aria-expanded={manualEdit !== 'new' && manualEdit?.id === entry.id}
+                aria-controls={manualEdit !== 'new' && manualEdit?.id === entry.id
+                  ? 'manual-history-editor'
+                  : undefined}
                 onclick={(event) => openManual(entry, event.currentTarget)}
                 >Edit manual entry</button
               >

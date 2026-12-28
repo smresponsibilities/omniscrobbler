@@ -88,7 +88,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/History.svelte": {
-      "source": "68b5c271bf6b17440efcff1f1b6147aa4ff57f64",
+      "source": "eb21ee860a0cadc9ff09b06ff5086612d525dd13",
       "journeys": [
         "history-pagination-filters",
         "history-edit-persist-cancel",
@@ -96,7 +96,8 @@
         "firefox:history-delete-claim",
         "firefox:history-edit-review",
         "firefox:history-query",
-        "firefox:manual-history"
+        "firefox:manual-history",
+        "firefox:manual-history-draft"
       ],
       "status": "partial"
     },
@@ -187,8 +188,8 @@
       "status": "partial"
     },
     "src/entrypoints/options/ManualHistoryForm.svelte": {
-      "source": "93ba5a0e80b2de06240beb7d6e81bde937a5d4cd",
-      "journeys": ["firefox:manual-history"],
+      "source": "4c89208d8d3bf96da91177df859f68675755fde6",
+      "journeys": ["firefox:manual-history", "firefox:manual-history-draft"],
       "status": "partial"
     },
     "src/entrypoints/options/MusicAutoSession.svelte": {

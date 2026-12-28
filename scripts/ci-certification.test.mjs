@@ -36,6 +36,9 @@ const fixture = () => {
     'Real Windows GSMTC fixture and Journal import',
     'macOS Music recorder contract tests',
     'Audit installed production Firefox screens',
+    'Exact Firefox ZIP on stock Firefox 140.0 ESR',
+    'Exact Firefox ZIP consent, capture and privacy',
+    'Exact Firefox ZIP Journal, Library, Learning, Sites and History',
   ].map((name) => ({ name, status: 'completed', conclusion: 'success' }));
   const jobs = Object.fromEntries(
     required.map(([, , names], index) => [
@@ -55,7 +58,7 @@ const fixture = () => {
   return { runs, jobs };
 };
 
-test('six exact successful workflows and ten required jobs certify', () => {
+test('six exact successful workflows with every required job certify', () => {
   const { runs, jobs } = fixture();
   assert.equal(verdict(sha, runs, jobs).status, 'PASS');
 });
@@ -141,6 +144,21 @@ test('a successful Linux UI job cannot replace exact Chromium package-reload evi
   assert.equal(verdict(sha, runs, jobs).status, 'PASS');
   step.conclusion = 'skipped';
   assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
+});
+
+test('modern Firefox consent and local-data evidence cannot replace one another or stock Firefox', () => {
+  for (const step of [
+    'Exact Firefox ZIP on stock Firefox 140.0 ESR',
+    'Exact Firefox ZIP consent, capture and privacy',
+    'Exact Firefox ZIP Journal, Library, Learning, Sites and History',
+  ]) {
+    const { runs, jobs } = fixture();
+    for (const job of jobs['6:1']) job.steps = job.steps.filter(({ name }) => name !== step);
+    assert.equal(verdict(sha, runs, jobs).status, 'FAIL', step);
+  }
+  assert(
+    evidenceNames('Hosted extension acceptance', sha).includes('hosted-firefox-exact-flows-' + sha),
+  );
 });
 
 test('collector uses exact SHA and attempts, does not expose token or response body', async () => {
@@ -232,7 +250,7 @@ test('required artifacts must be unique, unexpired, nonempty and digest-bound', 
     expired: false,
     size_in_bytes: 100,
   }));
-  assert.equal(verifyEvidence(name, sha, rows).length, 4);
+  assert.equal(verifyEvidence(name, sha, rows).length, 5);
   for (const change of [
     (items) => items.pop(),
     (items) => items.push(items[0]),
@@ -265,14 +283,14 @@ test('release certification never substitutes artifacts from a previous attempt'
       expired: false,
       size_in_bytes: 100,
     }));
-  assert.equal(verifyEvidence(name, sha, rows(2), true, 2).length, 4);
+  assert.equal(verifyEvidence(name, sha, rows(2), true, 2).length, 5);
   assert.throws(() => verifyEvidence(name, sha, rows(1), true, 2), /certification artifact/);
   assert.throws(
     () => verifyEvidence(name, sha, [...rows(1), ...rows(2).slice(1)], true, 2),
     /certification artifact/,
   );
   assert.throws(() => verifyEvidence(name, sha, rows(1), false, 2), /certification artifact/);
-  assert.equal(verifyEvidence(name, sha, rows(1), false, 1).length, 4);
+  assert.equal(verifyEvidence(name, sha, rows(1), false, 1).length, 5);
 });
 
 test('partial reruns bind each artifact to the attempt of the job that produced it', async () => {
@@ -394,7 +412,7 @@ test('collector rejects artifact metadata for another run or expired evidence', 
   const { runs, jobs } = fixture();
   const valid = await collect(sha, 'owner/repo', 'token', pagedEvidence(runs, jobs), true, true);
   assert.equal(valid.status, 'PASS');
-  assert.equal(valid.checks.flatMap((row) => row.artifacts ?? []).length, 9);
+  assert.equal(valid.checks.flatMap((row) => row.artifacts ?? []).length, 10);
   for (const change of [
     (row) => (row.workflow_run.id = 999),
     (row) => (row.workflow_run.head_sha = 'b'.repeat(40)),

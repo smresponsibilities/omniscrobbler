@@ -52,11 +52,20 @@ test('the checked-in inventory binds executable Firefox controls without weakeni
     () => verifyControls(root, manifest, harness),
     /missing required installed journey firefox:manual-history/,
   );
-  manual.journeys = ['firefox:manual-history', 'firefox:history-query'];
+  manual.journeys = ['firefox:manual-history'];
+  assert.throws(
+    () => verifyControls(root, manifest, harness),
+    /missing required installed journey firefox:manual-history-draft/,
+  );
+  manual.journeys = [
+    'firefox:manual-history',
+    'firefox:manual-history-draft',
+    'firefox:history-query',
+  ];
   assert.throws(
     () => verifyControls(root, manifest, harness),
     /unknown journey firefox:history-query/,
   );
-  manual.journeys = ['firefox:manual-history'];
+  manual.journeys = ['firefox:manual-history', 'firefox:manual-history-draft'];
   assert.throws(() => verifyControls(root, manifest, ''), /unknown journey account-form-cancel/);
 });

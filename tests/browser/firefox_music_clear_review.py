@@ -27,7 +27,16 @@ def run(driver, wait, navigate):
           browser.storage.local.get(keys).then(done);
         """, [KEY, IMPORT, BARRIER, "settings"])
 
-    navigate("/options.html#journal")
+    def open_ready_journal():
+        navigate("/options.html#journal")
+        # Marionette can report the requested URL before the extension document and API are ready.
+        wait.until(lambda d: d.execute_script(
+            "return document.readyState === 'complete' && "
+            "globalThis.browser?.runtime?.id === 'omniscrobbler@shivammahajan.com' && "
+            "Boolean(globalThis.browser?.storage?.local);"
+        ))
+
+    open_ready_journal()
     reader = driver.current_window_handle
     assert driver.execute_async_script("""
       const done=arguments[arguments.length-1], [key,importKey]=arguments[0], at=Date.now();
@@ -41,7 +50,7 @@ def run(driver, wait, navigate):
     shown(OLD)
     before = snapshot()
     assert len(before[KEY]["listens"]) == 1 and before["settings"]["musicCapture"] is False
-    navigate("/options.html#journal")
+    open_ready_journal()
     writer = driver.current_window_handle
     assert writer != reader
     assert driver.execute_async_script("""

@@ -23,8 +23,8 @@ certify its successor.
 
 ### Exact first-use and visual evidence
 
-The [same-run visual comparison for `071ccb3`](https://github.com/smresponsibilities/omniscrobbler/actions/runs/52237459264)
-failed 14 of 34 at the unchanged 0.5% limit: four History layout/manual-entry pairs, four
+The [same-run visual comparison for `898157c`](https://github.com/smresponsibilities/omniscrobbler/actions/runs/52240790720)
+still failed 14 of 34 at the unchanged 0.5% limit: four History layout/manual-entry pairs, four
 Preferences retention/backup-preview pairs, four Sites onboarding pairs, and two popup copy
 pairs. Image pairs were compared individually rather than approved as a group. Retention,
 backup verification, scope disclosure, manual entry and the updated grid are intentional UI
@@ -52,6 +52,22 @@ after a cross-tab History clear. Back/Forward
 uses the modern browser's native document identity and does not certify the separate stock
 Firefox 140 compatibility gate.
 
+On [exact `898157c` Firefox 161](https://github.com/smresponsibilities/omniscrobbler/actions/runs/52240790769/job/161551518664),
+the single exact-install step hit its five-minute cap while entering Library link review.
+Its final Library, Learning and Sites fixtures did not all get runnable results; the stock
+140 failure afterward is separate. The same 30 prior fixtures plus manual draft preservation
+now run in two bounded groups in a separate job, without dropping a case or relaxing a
+receipt. A failing group cannot hide results from the other. The browser floor remains an
+independent required step and their separate candidate digests and artifacts are required.
+
+Manual History does not replace an open editor when a different Add or Edit control is
+activated. The existing form retains its title, media fields and original target, announces
+the conflict and returns focus to the draft. Only explicit Save or Cancel leaves the editor.
+The exact Firefox ZIP journey covers all three competing keyboard transitions, a deliberate
+Save and Cancel, add-on disable/enable and local durable readback, with no grants or provider
+traffic. Unsaved text is not promised to survive closing the tab or restarting the browser.
+
+
 ### Installed flow matrix
 
 These are evidence statuses, not feature claims. Receipt anchors:
@@ -66,27 +82,29 @@ These are evidence statuses, not feature claims. Receipt anchors:
 **I** = [`453c4ad` Firefox 161 exact ZIP podcast, background and process recovery passed; stock Firefox 140 red](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51985404152).
 **J** = [`00546e9` exact package: Ubuntu accepted, Windows browser closed during the Resume screenshot, and stock Firefox 140 could not capture after Allow](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51987854602).
 **K** = [`28f0b81` exact package: Ubuntu Chromium and Firefox cross-tab Resume passed](https://github.com/smresponsibilities/omniscrobbler/actions/runs/51989988035).
-A–K identify their own checked-out commits; C is not an exact production payload receipt.
+**L** = [`898157c` signed Windows Chrome 159.0.8154.59 exact runtime member proof](https://github.com/smresponsibilities/omniscrobbler/actions/runs/52240790769/job/161551518736):
+16 files, member digest `a0020701d57551864dedc72e9b0bb383109133329dc7592e67d080067e03a92e`.
+A–L identify their own checked-out commits; C is not an exact production payload receipt.
 The verified Chromium and Firefox member digests were respectively `481a2e5e…` and `7ce3d5c9…`;
 matching payload does not make an interrupted run green. Any new commit needs its own receipts.
 
 | Shipped flow | Chromium evidence | Firefox evidence | Explicitly not covered |
 | --- | --- | --- | --- |
 | Install and first-use local mode; Sites, popup and options keyboard/reflow | PASS A: exact installed assets and light/dark, narrow/wide controls | PASS A: exact production UI and selected controls | Store-signed install/auto-update NOT RUN |
-| Site scope preview; enable, Deny/Allow, revoke, repair and regrant | PASS A: exact UI scope; signed Windows owned picker and native Deny/Allow/revoke, no queue | PASS A: installed case for native custom-scope Deny/Allow, registration drift, recovery/Forget | Ubuntu pregrant is not a native Chromium prompt |
+| Site scope preview; enable, Deny/Allow, revoke, repair and regrant | PASS A: exact UI scope; signed Windows owned picker and native Deny/Allow/revoke, no queue; PASS L reran native consent/revoke on exact runtime bytes | PASS A: installed case for native custom-scope Deny/Allow, registration drift, recovery/Forget | Ubuntu pregrant is not a native Chromium prompt |
 | Video and reading capture; focus, false starts and local feedback | PASS B: exact installed loopback video; A: synthetic MangaDex capture | PASS B: exact loopback video; A: native Firefox local attention and registration controls | Every supported real streaming/reading service NOT RUN |
 | Back/Forward, dedup and stale checkpoint rejection | PASS C: independent fixture journeys only; exact production Chromium native BFCache NOT RUN | PASS local exact ZIP on 162, original checkpoint and no duplicate/deleted-row revival; FAIL J on stock 140: exact registered script parses and fixture plays, but no content startup, heartbeat, or durable start was observed; runtime root not yet proved | Stock 140 needs a passing native legacy-identity receipt; unchanged UI package alone cannot prove it |
 | Representative public playback | PASS B: unmodified public MDN page through durable local History and revocation; NOT RUN W3C playback (403/redirect before media) | NOT RUN public playback in this workflow | MDN does not certify a commercial connector, delivery or completion |
-| History search, filters, pagination, edit, delete, explicit local-only entry/review | PASS A: production UI controls and durable reloads | PASS A: selected installed History, local entry and occurrence/retry review | Every History action on every browser is not inferred from selected cases |
+| History search, filters, pagination, edit, delete, explicit local-only entry/review | PASS A: production UI controls and durable reloads | PASS A: selected installed History, local entry and occurrence/retry review. `manual-history-draft` is the exact ZIP draft and restart receipt. | Every History action on every browser is not inferred from selected cases |
 | Local backups, export, verify, import, restore and rollback | PASS A: corrupt restore preserves the installed ledger; PASS C download/import/large-export paths | PASS A: installed multipart download and before-/during-write rollback controls; PASS C fixture journeys; exact Firefox ZIP synthetic single-file v1/v2 review, cancellation and stale atomic merge. PASS local Firefox 162.0.2: actual native v2 downloads restored both ways between distinct exact packages (same manifest version); preview/cancel, checksum rejection, no duplicate rows or sends | Real user data or distinct store-version backup interchange NOT RUN |
 | Local retention, cleanup, exclusions, notification settings and credentials | PASS A: production controls, no secrets in fixture export, invalid writes recover | PASS A: installed retention and blocklist/registration tests in their fixture scopes | Private-window capture is not supported; native Firefox and packaged manifest evidence are separate from live site tests. Real secret migration NOT RUN |
 | Audio, books, podcasts and feed import/export | PASS E incl. podcast and OPML flows; D previously closed during `podcast-feed-tracking` | Current local exact-ZIP podcast/OPML loopback journey: native consent, preview/one import, GUID-preserving refresh and durable progress. Fully installed audio playback matrix still NOT RUN | Real RSS hosts and authenticated audiobook providers NOT RUN |
 | Library, Learning, Journal, Stats and generic import previews | PASS A: exact installed UI controls and fixture imports | PASS A: installed screen/render audit; exact Firefox ZIP checks cross-tab book and audiobook resume changes and Undo. Complete stateful Chromium parity NOT RUN | Live learning/reporting and real libraries NOT RUN |
-| Native media observation file import | PASS A: generated Linux MPRIS and Windows GSMTC observation import/dedup | Current local exact Firefox ZIP: synthetic mixed-source JSONL, invalid/duplicate checks, cross-tab Clear/import review and no delivery | Actual Firefox native recorder capture and macOS live player session NOT RUN |
+| Native media observation file import | PASS A: generated Linux MPRIS. PASS L: real local WinRT/GSMTC recorder (22 observations and reconnect), installed Journal import and duplicate review; no delivery | Current local exact Firefox ZIP: synthetic mixed-source JSONL, invalid/duplicate checks, cross-tab Clear/import review and no delivery | Actual Firefox native recorder capture and macOS live player session NOT RUN |
 | Configured provider validation, send, denial, retry, cancellation and reconciliation | PASS A for disconnected/local validation; PASS C for loopback transport scenarios, not production network writes | PASS C: loopback transport; exact native Firefox ZIP covers Webhook form data consent, synthetic loopback tests, revocation, and disconnect; A: selected local recovery/review | Live credentials, OAuth and provider send/receipt matrix NOT RUN |
 | Encrypted history sync and privacy boundaries | PASS A: UI checks; PASS C: isolated fixture transport | PASS C: fixture round-trip; see the exact installed native data/host consent and revocation receipt in Firefox UI | Live cloud sync and external authority NOT RUN |
 | Browser restart, worker termination, upgrade and interrupted restore | PASS C for scripted reload/restart scenarios; independent exact ZIP same-version Linux developer reload required; store version-to-version upgrade NOT RUN | PASS A installed restore interruption and PASS F exact ZIP/native event-page restart; PASS G exact-ZIP browser process-loss recovery for a manual History entry; PASS local 162.0.2 prior-to-new exact package replacement proving the existing permitted player advances the same occurrence and stops after revoke; separate synthetic version upgrade tests that an unrelated feed-only grant does not become capture consent. | Actual prior signed release, signed store auto-update, and signed Windows replacement NOT RUN |
-| Visual acceptance | FAIL A: 14 of 34 same-run base comparisons exceed unchanged budget; reviewed individually, no blanket override | PASS A installed axe/reflow cases; matched whole-screen Firefox baseline NOT RUN | Visual review does not turn the comparator green |
+| Visual acceptance | FAIL `898157c`: 14 of 34 same-run base comparisons exceed unchanged budget; reviewed individually, no blanket override | PASS A installed axe/reflow cases; matched whole-screen Firefox baseline NOT RUN | Visual review does not turn the comparator green |
 | Store packaging and application review | PASS local deterministic Chromium ZIP and SBOM | PASS local deterministic Firefox ZIP, AMO source rebuild and SBOM | Store-signed installation, review and publication NOT RUN |
 
 In [the exact candidate Windows run](https://github.com/smresponsibilities/omniscrobbler/actions/runs/52002337861/job/160787528311),

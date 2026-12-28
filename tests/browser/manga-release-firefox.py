@@ -66,6 +66,7 @@ if os.environ.get("FIREFOX_BINARY"):
     options.binary_location = os.environ["FIREFOX_BINARY"]
 playback_journey = toast_gestures or os.environ.get("E2_JOURNEY") in ("video-bfcache", "video-background-restart")
 background_restart = os.environ.get("E2_JOURNEY") == "video-background-restart"
+manual_history_draft = os.environ.get("E2_JOURNEY") == "manual-history-draft"
 manual_history_journey = os.environ.get("E2_JOURNEY") == "manual-history"
 history_clear_journey = os.environ.get("E2_JOURNEY") == "history-clear-confirmation"
 single_history_delete = os.environ.get("E2_JOURNEY") == "history-delete-claim"
@@ -82,7 +83,7 @@ site_scope_journey = os.environ.get("E2_JOURNEY") in ("custom-site-scope", "site
 archive = os.environ.get("E2_FIREFOX_RELEASE_ARCHIVE")
 package_proof = None
 if archive:
-    assert (playback_journey or manual_history_journey or history_clear_journey or single_history_delete or alternate_resume_journey or site_scope_journey
+    assert (playback_journey or manual_history_journey or manual_history_draft or history_clear_journey or single_history_delete or alternate_resume_journey or site_scope_journey
             or history_civil_date_journey or blocklist_cross_tab or thresholds_cross_tab or site_policy_cross_tab or library_private_edit or library_history_retire
             or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility or music_clear_review or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or journal_progress_intent or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_removal or history_edit_review or queued_history_edit)
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
@@ -99,7 +100,7 @@ for scheme in ("http", "ssl"):
 options.set_preference("network.proxy.no_proxies_on",
                        "127.0.0.1,localhost" if playback_journey or export_heartbeat or registration_drift or article_attention or blocklist_pending or private_capture or pdf_visibility or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered", "video-bfcache") else "")
 
-if lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_intent or journal_progress_removal:
+if manual_history_draft or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_intent or journal_progress_removal:
     from firefox_lookup_policy import configure_proxy
     configure_proxy(options, direct_hosts="localhost" if completion_policy or now_playing_policy else "")
 
@@ -2787,6 +2788,12 @@ with webdriver.Firefox(
         from firefox_sites_first_use_reflow import run
         result = run(driver, wait, navigate)
         write_installed_policy_receipt("exact-firefox-zip-synthetic-sites-first-use-reflow", **result)
+        raise SystemExit(0)
+
+    if manual_history_draft:
+        from firefox_manual_history_draft import run
+        result = run(driver, wait, navigate)
+        write_installed_policy_receipt("exact-firefox-zip-synthetic-manual-history-draft", **result)
         raise SystemExit(0)
 
     if learning_draft_recovery:

@@ -32,6 +32,10 @@ let error = $state('');
 let id: string;
 let basis: string | undefined;
 
+export function focusEditor() {
+  titleInput?.focus();
+}
+
 onMount(() => {
   id = entry?.id ?? newManualHistoryId();
   if (entry) {
@@ -43,7 +47,7 @@ onMount(() => {
     chapter = String(entry.state.chapter ?? '');
     basis = manualHistoryBasis(entry);
   }
-  titleInput?.focus();
+  focusEditor();
 });
 
 async function save(event: SubmitEvent) {
@@ -73,6 +77,7 @@ async function save(event: SubmitEvent) {
 </script>
 
 <form
+  id="manual-history-editor"
   class="manual-entry"
   aria-label={entry ? 'Edit manual History entry' : 'Add manual History entry'}
   onsubmit={save}
