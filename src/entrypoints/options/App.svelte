@@ -37,11 +37,11 @@ onMount(() => {
       document.getElementById('settings-content')?.focus();
     }}>Skip to settings content</a
   >
-  <header class="page-head">
+  <header class="page-head" class:wide={tab === 'sites'}>
     <h1>OmniScrobbler</h1>
   </header>
 
-  <div class="shell">
+  <div class="shell" class:wide={tab === 'sites'}>
     <nav class="rail" aria-label="Settings sections">
       {#each OPTIONS_TABS as item (item.id)}
         <a
@@ -108,6 +108,12 @@ onMount(() => {
 .shell {
   max-width: 860px;
   margin: 0 auto;
+}
+
+/* The Sites tab is a three-pane workspace; it folds back to one column on its own. */
+.page-head.wide,
+.shell.wide {
+  max-width: 1240px;
 }
 
 /* Sidebar rail on desktop, horizontal pill strip under it. */

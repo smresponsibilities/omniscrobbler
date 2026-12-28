@@ -1651,6 +1651,9 @@ permanent CI, independent verification, and an authorized merge.
 ### CS-115 — Redesign the Sites tab as a "site shelf"
 
 - [ ] **Depends on:** CS-111 · **Est:** 24
+- **Status:** Direction B (three-pane control room) picked by the collaborator and built;
+  awaiting owner review. Views pane, site list and detail pane fold from three columns to one
+  using a container query. Prototypes and built screenshots are in `docs/design-journey/`.
 - **Goal:** The Sites tab is the first screen a new user sees, and today it is a flat 182-row list
   of toggles with raw match patterns (`*://*.youtube.com/*`), connector jargon badges (`site`,
   `generic`), loud red Revoke buttons and a category chip row that wraps. It sits in an 860 px

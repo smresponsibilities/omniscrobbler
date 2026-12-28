@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount } from 'svelte';
+import { onMount, tick } from 'svelte';
 import SitePolicies from './SitePolicies.svelte';
 import CustomVideoWizard from './CustomVideoWizard.svelte';
 import { browser } from 'wxt/browser';
@@ -14,29 +14,35 @@ import {
   permissionPattern,
   type GrantedSite,
 } from '../../core/site-toggle';
-import {
-  SITE_CATEGORIES,
-  filterSiteCatalog,
-  groupSiteCatalog,
-  type SiteCategoryId,
-} from '../../core/site-catalog';
+import { filterSiteCatalog, groupSiteCatalog, type SiteCategoryId } from '../../core/site-catalog';
 import { formatRelativeTime } from '../../ui/format';
+import { thumbGradient } from '../../ui/cover-tint';
+import {
+  bareDomain,
+  categoryProgress,
+  describeTrackedSite,
+  siteHealth,
+  supportLabel,
+} from '../../ui/site-shelf';
 
 const allGroups = groupSiteCatalog();
+const catalogSize = allGroups.reduce((n, g) => n + g.sites.length, 0);
+
+/** What the middle pane shows: the tracked sites, lost access, the catalog overview or one category. */
+type SiteView = 'tracking' | 'access' | 'all' | SiteCategoryId;
 
 let sites = $state<GrantedSite[]>([]);
 let registered = $state<string[]>([]);
 let recovery = $state<string[]>([]);
-let recoveryOpen = $state(false);
 let loading = $state(true);
 let accessReady = $state(false);
 let accessVersion = 0;
 let accessError = $state('');
 let busy = $state<string | null>(null);
 let searchQuery = $state('');
-let activeCategory = $state<SiteCategoryId | 'all'>('all');
-let expandedGroup = $state<SiteCategoryId | null>(null);
-let trackedOpen = $state(false);
+let view = $state<SiteView>('tracking');
+let selected = $state<string | null>(null);
+let managing = $state(false);
 const PAGE_SIZE = 12;
 let trackedLimit = $state(PAGE_SIZE);
 let groupLimits = $state<Partial<Record<SiteCategoryId, number>>>({});
@@ -52,23 +58,55 @@ const grantLabel = $derived.by(() =>
 let customSite = $state('');
 let customSiteError = $state('');
 
+const searching = $derived(searchQuery.trim().length > 0);
+const categories = $derived(categoryProgress(allGroups, siteEnabled));
+const currentCategory = $derived(categories.find((category) => category.id === view));
 const visibleGroups = $derived(
-  filterSiteCatalog(allGroups, searchQuery, searchQuery.trim() ? 'all' : activeCategory),
+  searching
+    ? filterSiteCatalog(allGroups, searchQuery, 'all')
+    : currentCategory
+      ? filterSiteCatalog(allGroups, '', currentCategory.id)
+      : [],
 );
+const listHeading = $derived(
+  searching
+    ? 'Matching sites'
+    : view === 'tracking'
+      ? 'Tracked sites'
+      : view === 'access'
+        ? 'Needs access'
+        : view === 'all'
+          ? 'Site catalog'
+          : (currentCategory?.label ?? 'Tracked sites'),
+);
+const selectedSite = $derived(sites.find((site) => site.pattern === selected) ?? sites[0]);
+const locked = $derived(!accessReady || busy !== null || grantWorking);
 
-function selectCategory(category: SiteCategoryId | 'all') {
-  activeCategory = category;
-  expandedGroup = category === 'all' ? null : category;
+function showView(next: SiteView) {
+  view = next;
+  searchQuery = '';
   groupLimits = {};
 }
 
-function toggleGroup(category: SiteCategoryId) {
-  expandedGroup = expandedGroup === category ? null : category;
-  groupLimits = {};
+/** The rules and wizard panels stay on the page (browser journeys open them there); jump to one. */
+async function openTool(id: string) {
+  await tick();
+  const panel = document.getElementById(id)?.querySelector('details');
+  if (!panel) return;
+  panel.open = true;
+  panel.scrollIntoView({ block: 'start' });
+  panel.querySelector('summary')?.focus();
 }
 
-function displayHost(pattern: string): string {
-  return pattern.replace(/^(?:\*|https?):\/\/(?:\*\.)?/, '').replace(/\/\*$/, '');
+function healthText(site: GrantedSite): string {
+  const health = siteHealth(site.lastRead);
+  if (health === 'quiet' || site.lastRead === undefined) return 'No activity yet';
+  const when = formatRelativeTime(site.lastRead);
+  return health === 'active' ? `Last activity ${when}` : `Quiet since ${when}`;
+}
+
+function monogram(label: string): string {
+  return (label.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase();
 }
 
 async function refresh() {
@@ -81,6 +119,7 @@ async function refresh() {
     registered = current.map((site) => site.pattern);
     accessReady = true;
     accessError = '';
+    if (view === 'access' && missing.length === 0) view = 'tracking';
   } catch {
     if (version !== accessVersion) return;
     accessReady = false;
@@ -247,270 +286,379 @@ onMount(() => {
 });
 </script>
 
+{#snippet catalogRows(group: (typeof visibleGroups)[number])}
+  {@const limit = groupLimits[group.id] ?? PAGE_SIZE}
+  <ul class="site-list">
+    {#each group.sites.slice(0, limit) as site (site.id)}
+      <li>
+        <label class="toggle">
+          <input
+            type="checkbox"
+            checked={siteEnabled(site.patterns)}
+            disabled={loading || locked}
+            onchange={(event) => {
+              const next = event.currentTarget.checked;
+              event.currentTarget.checked = siteEnabled(site.patterns);
+              void toggleSite(site.id, site.patterns, next);
+            }}
+          />
+          <span class="knob-track" aria-hidden="true"><span class="knob"></span></span>
+          <span class="name">{site.label}</span>
+        </label>
+        <span class="support" title={site.patterns.join(' ')}>
+          {supportLabel(site.connectorType)}
+        </span>
+      </li>
+    {/each}
+  </ul>
+  {#if group.sites.length > limit}
+    <button class="ghost small" onclick={() => (groupLimits[group.id] = limit + PAGE_SIZE)}>
+      Show more ({group.sites.length - limit} remaining)
+    </button>
+  {/if}
+{/snippet}
+
 {#if pendingGrant}
   <section class="card grant-banner" aria-label="Grant site permission">
     <div class="grant-copy">
       <h2>Allow permission</h2>
-      <p class="muted mono pattern" title={pendingGrant}>{displayHost(pendingGrant)}</p>
+      <p class="muted mono pattern" title={pendingGrant}>{bareDomain(pendingGrant)}</p>
       <p class="muted">
         Granting access lets this site be tracked immediately, without reloading the page.
       </p>
     </div>
-    <button
-      class="primary"
-      disabled={!accessReady || busy !== null || grantWorking}
-      onclick={allowGrant}>{grantLabel}</button
-    >
+    <button class="primary" disabled={locked} onclick={allowGrant}>{grantLabel}</button>
     {#if grantError}
       <p class="alert danger" role="alert">{grantError}</p>
     {/if}
   </section>
 {/if}
 
-<section class="card">
-  <div class="split">
-    <h2>Tracked sites</h2>
-    <span class="muted">{loading ? '…' : sites.length}</span>
-  </div>
-
-  {#if recovery.length > 0}
-    <p class="alert" role="status">
-      {recovery.length} previously enabled origin(s) lost browser permission. Tracking is off for those
-      origins until you grant access again.
-    </p>
-    <button
-      class="ghost"
-      aria-expanded={recoveryOpen}
-      onclick={() => (recoveryOpen = !recoveryOpen)}
-    >
-      {recoveryOpen ? 'Hide access recovery' : 'Review lost access'}
-    </button>
-    {#if recoveryOpen}
-      <ul>
-        {#each recovery.slice(0, PAGE_SIZE) as origin (origin)}
-          <li>
-            <span class="pattern" title={origin}>{displayHost(origin)}</span>
-            <button
-              disabled={!accessReady || busy !== null || grantWorking}
-              onclick={() => restoreAccess(origin)}
-            >
-              Restore access
-            </button>
-            <button
-              class="ghost"
-              disabled={!accessReady || busy !== null || grantWorking}
-              onclick={() => revoke(origin)}
-            >
-              Forget
-            </button>
-          </li>
-        {/each}
-      </ul>
-      {#if recovery.length > PAGE_SIZE}
-        <p class="muted">More origins appear as you resolve these.</p>
-      {/if}
-    {/if}
-  {/if}
-
-  {#if loading}
-    <p class="muted" role="status">Loading site access…</p>
-  {:else if !accessReady}
-    <p role="alert">{accessError}</p>
-    <button class="ghost" onclick={reloadSiteAccess}>Retry loading site access</button>
-  {:else if sites.length === 0}
-    <p class="empty">
-      No sites tracked yet. Enable sites from the preloaded lists below or flip “Track this site” in
-      the popup.
-    </p>
-  {:else}
-    <button
-      class="ghost"
-      aria-expanded={trackedOpen}
-      onclick={() => {
-        trackedOpen = !trackedOpen;
-        trackedLimit = PAGE_SIZE;
-      }}
-    >
-      {trackedOpen ? 'Hide tracked sites' : 'Manage tracked sites'} ({sites.length})
-    </button>
-    {#if trackedOpen}
-      <ul>
-        {#each sites.slice(0, trackedLimit) as site (site.pattern)}
-          <li>
-            <span class="pattern" title={site.pattern}>{displayHost(site.pattern)}</span>
-            <span class="muted">
-              {site.lastRead
-                ? `last activity ${formatRelativeTime(site.lastRead)}`
-                : 'No activity yet'}
-            </span>
-            <button
-              class="danger"
-              disabled={!accessReady || busy !== null || grantWorking}
-              onclick={() => revoke(site.pattern)}
-            >
-              Revoke
-            </button>
-          </li>
-        {/each}
-      </ul>
-      {#if sites.length > trackedLimit}
-        <button class="ghost" onclick={() => (trackedLimit += PAGE_SIZE)}>
-          Show more tracked sites ({sites.length - trackedLimit} remaining)
-        </button>
-      {/if}
-      <p class="muted">Last activity appears when supported content is detected.</p>
-    {/if}
-  {/if}
-
-  <form class="repo-actions" onsubmit={addCustomSite}>
-    <input
-      type="text"
-      aria-label="Custom site URL or pattern"
-      placeholder="Add custom site (e.g. http://127.0.0.1/* or example.com)"
-      bind:value={customSite}
-      disabled={!accessReady || busy !== null || grantWorking}
-      style="flex:1"
-    />
-    <button type="submit" disabled={!accessReady || busy !== null || grantWorking}>Add site</button>
-  </form>
-  {#if customSiteError}<p class="error" role="alert">{customSiteError}</p>{/if}
-  {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
-</section>
-
-<SitePolicies />
-<CustomVideoWizard />
-
-<section class="card">
-  <div class="split">
-    <h2>Preloaded site lists</h2>
-    <span class="muted">{allGroups.reduce((n, g) => n + g.sites.length, 0)} sites</span>
-  </div>
-  <p class="muted">
-    Choose a category or search for a site. Access does not guarantee that every player or reader
-    works.
-  </p>
-
-  <div class="controls">
-    <input
-      type="search"
-      placeholder="Filter preloaded sites…"
-      aria-label="Filter preloaded sites"
-      bind:value={searchQuery}
-      oninput={() => (groupLimits = {})}
-    />
-    {#if searchQuery.trim()}
-      <p class="muted">Searching all categories.</p>
-    {/if}
-    <div class="pills" role="group" aria-label="Site categories">
-      <button
-        class:active-pill={activeCategory === 'all'}
-        aria-pressed={activeCategory === 'all'}
-        onclick={() => selectCategory('all')}
-      >
-        All
-      </button>
-      {#each SITE_CATEGORIES as cat (cat.id)}
+<div class="room">
+  <div class="panes">
+    <nav class="card views" aria-label="Site views">
+      <h3 class="eyebrow">Your sites</h3>
+      <div class="view-row">
         <button
-          class:active-pill={activeCategory === cat.id}
-          aria-pressed={activeCategory === cat.id}
-          onclick={() => selectCategory(cat.id)}
+          class="view"
+          aria-current={view === 'tracking' && !searching ? 'true' : undefined}
+          onclick={() => showView('tracking')}>Tracking</button
         >
-          {cat.label}
-        </button>
-      {/each}
-    </div>
-  </div>
-
-  {#if visibleGroups.length === 0}
-    <p class="empty">No preloaded sites match that filter.</p>
-  {:else}
-    {#each visibleGroups as group (group.id)}
-      {@const enabledCount = group.sites.filter((site) => siteEnabled(site.patterns)).length}
-      {@const searching = searchQuery.trim().length > 0}
-      {@const open = expandedGroup === group.id || searching}
-      {@const limit = groupLimits[group.id] ?? PAGE_SIZE}
-      <div class="group-head">
-        <button
-          class="ghost group-toggle"
-          aria-expanded={open}
-          disabled={searching}
-          onclick={() => toggleGroup(group.id)}
-        >
-          <span>{group.label}</span>
-          <span class="muted">
-            {loading ? 'Checking access…' : `${enabledCount}/${group.sites.length} enabled`}
-          </span>
-        </button>
-        <button
-          class="ghost small"
-          disabled={loading ||
-            !accessReady ||
-            grantWorking ||
-            busy !== null ||
-            enabledCount === group.sites.length}
-          onclick={() =>
-            enableCategory(
-              group.id,
-              group.sites.flatMap((s) => s.patterns),
-            )}
-        >
-          {enabledCount === group.sites.length
-            ? 'All enabled'
-            : searching
-              ? `Enable matches (${group.sites.length})`
-              : `Enable all (${group.sites.length})`}
-        </button>
+        <span class="count mono" aria-hidden="true">{loading ? '…' : sites.length}</span>
       </div>
-      {#if open}
-        <ul class="site-list">
-          {#each group.sites.slice(0, limit) as site (site.id)}
+      {#if recovery.length > 0}
+        <div class="view-row warn">
+          <button
+            class="view"
+            aria-current={view === 'access' && !searching ? 'true' : undefined}
+            onclick={() => showView('access')}>Needs access</button
+          >
+          <span class="count mono" aria-hidden="true">{recovery.length}</span>
+        </div>
+      {/if}
+
+      <h3 class="eyebrow">Catalog</h3>
+      <div class="view-row">
+        <button
+          class="view"
+          aria-current={view === 'all' && !searching ? 'true' : undefined}
+          onclick={() => showView('all')}>All</button
+        >
+        <span class="count mono" aria-hidden="true">{catalogSize}</span>
+      </div>
+      {#each categories as category (category.id)}
+        <div class="view-row">
+          <button
+            class="view"
+            aria-current={view === category.id && !searching ? 'true' : undefined}
+            onclick={() => showView(category.id)}>{category.label}</button
+          >
+          <span class="count mono" aria-hidden="true">
+            {loading ? '…' : `${category.enabled}/${category.total}`}
+          </span>
+          <span class="bar" aria-hidden="true">
+            <span style="width: {(category.enabled / category.total) * 100}%"></span>
+          </span>
+        </div>
+      {/each}
+
+      <h3 class="eyebrow">Tools</h3>
+      <div class="view-row">
+        <button class="view" onclick={() => openTool('site-rules')}>Site rules &amp; routing</button
+        >
+      </div>
+      <div class="view-row">
+        <button class="view" onclick={() => openTool('connector-wizard')}>Connector wizard</button>
+      </div>
+      <p
+        class="view off"
+        title="Remote connector feeds are disabled pending authenticated signing and validation."
+      >
+        Community feeds <span class="mono">off</span>
+      </p>
+    </nav>
+
+    <section class="card list" aria-labelledby="sites-list-heading">
+      <div class="list-head">
+        <h2 id="sites-list-heading">{listHeading}</h2>
+        <input
+          type="search"
+          placeholder="Filter preloaded sites…"
+          aria-label="Filter preloaded sites"
+          bind:value={searchQuery}
+          oninput={() => (groupLimits = {})}
+        />
+      </div>
+
+      {#if searching}
+        <p class="muted">Searching all {catalogSize} catalog sites.</p>
+        {#if visibleGroups.length === 0}
+          <p class="empty">No preloaded sites match that filter.</p>
+        {:else}
+          {#each visibleGroups as group (group.id)}
+            <div class="group-head">
+              <h3>{group.label}</h3>
+              <button
+                class="ghost small"
+                disabled={loading ||
+                  locked ||
+                  group.sites.every((site) => siteEnabled(site.patterns))}
+                onclick={() =>
+                  enableCategory(
+                    group.id,
+                    group.sites.flatMap((s) => s.patterns),
+                  )}
+              >
+                Enable matches ({group.sites.length})
+              </button>
+            </div>
+            {@render catalogRows(group)}
+          {/each}
+        {/if}
+      {:else if view === 'tracking'}
+        {#if recovery.length > 0}
+          <p class="alert" role="status">
+            {recovery.length} previously enabled origin(s) lost browser permission. Tracking is off for
+            those origins until you grant access again.
+            <button class="ghost small" onclick={() => showView('access')}
+              >Review lost access</button
+            >
+          </p>
+        {/if}
+
+        {#if loading}
+          <p class="muted" role="status">Loading site access…</p>
+        {:else if !accessReady}
+          <p role="alert">{accessError}</p>
+          <button class="ghost" onclick={reloadSiteAccess}>Retry loading site access</button>
+        {:else if sites.length === 0}
+          <p class="empty">
+            No sites tracked yet. Pick a category on the left, search above, or flip “Track this
+            site” in the popup.
+          </p>
+        {:else}
+          <div class="split">
+            <span class="muted">Select a site to see its details.</span>
+            <button
+              class="ghost small"
+              aria-expanded={managing}
+              onclick={() => {
+                managing = !managing;
+                trackedLimit = PAGE_SIZE;
+              }}
+            >
+              {managing ? 'Done managing' : 'Manage tracked sites'} ({sites.length})
+            </button>
+          </div>
+          <ul class="tracked">
+            {#each sites.slice(0, trackedLimit) as site (site.pattern)}
+              {@const info = describeTrackedSite(site.pattern)}
+              <li>
+                <button
+                  class="ghost row"
+                  aria-current={selectedSite?.pattern === site.pattern ? 'true' : undefined}
+                  onclick={() => (selected = site.pattern)}
+                >
+                  <span
+                    class="plate"
+                    aria-hidden="true"
+                    style="background: {thumbGradient('movie', info.label)};"
+                    >{monogram(info.label)}</span
+                  >
+                  <span class="row-copy">
+                    <span class="name">{info.label}</span>
+                    <span class="mono muted domain" title={site.pattern}>{info.domain}</span>
+                  </span>
+                  <span class="dot {siteHealth(site.lastRead)}" aria-hidden="true"></span>
+                  <span class="sr-only">{healthText(site)}</span>
+                </button>
+                {#if managing}
+                  <button
+                    class="danger small"
+                    disabled={locked}
+                    onclick={() => revoke(site.pattern)}>Revoke</button
+                  >
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          {#if sites.length > trackedLimit}
+            <button class="ghost" onclick={() => (trackedLimit += PAGE_SIZE)}>
+              Show more tracked sites ({sites.length - trackedLimit} remaining)
+            </button>
+          {/if}
+        {/if}
+      {:else if view === 'access'}
+        <p class="muted">
+          These origins were tracked before but the browser no longer grants access. Restore access
+          to resume tracking, or forget them.
+        </p>
+        <ul class="tracked">
+          {#each recovery.slice(0, PAGE_SIZE) as origin (origin)}
             <li>
-              <label class="toggle">
-                <input
-                  type="checkbox"
-                  checked={siteEnabled(site.patterns)}
-                  disabled={loading || !accessReady || grantWorking || busy !== null}
-                  onchange={(event) => {
-                    const next = event.currentTarget.checked;
-                    event.currentTarget.checked = siteEnabled(site.patterns);
-                    void toggleSite(site.id, site.patterns, next);
-                  }}
-                />
-                <span class="knob-track" aria-hidden="true"><span class="knob"></span></span>
-                <span class="name">{site.label}</span>
-              </label>
-              <span class="muted patterns" title={site.patterns.join(' ')}>
-                {site.connectorType === 'site'
-                  ? 'Dedicated adapter'
-                  : site.connectorType === 'book'
-                    ? 'Book metadata + reader evidence'
-                    : 'Best-effort detection'}
-                · {site.patterns.map(displayHost).join(', ')}
-              </span>
+              <span class="mono pattern" title={origin}>{bareDomain(origin)}</span>
+              <button disabled={locked} onclick={() => restoreAccess(origin)}>Restore access</button
+              >
+              <button class="ghost" disabled={locked} onclick={() => revoke(origin)}>Forget</button>
             </li>
           {/each}
         </ul>
-        {#if group.sites.length > limit}
-          <button class="ghost small" onclick={() => (groupLimits[group.id] = limit + PAGE_SIZE)}>
-            Show more ({group.sites.length - limit} remaining)
-          </button>
+        {#if recovery.length > PAGE_SIZE}
+          <p class="muted">More origins appear as you resolve these.</p>
         {/if}
+      {:else if view === 'all'}
+        <p class="muted">
+          {catalogSize} preloaded sites in {categories.length} categories. Access does not guarantee that
+          every player or reader works.
+        </p>
+        <ul class="overview">
+          {#each categories as category (category.id)}
+            {@const group = allGroups.find((item) => item.id === category.id)}
+            <li>
+              <span class="name">{category.label}</span>
+              <span class="muted mono"
+                >{loading ? '…' : `${category.enabled}/${category.total}`}</span
+              >
+              <button
+                class="ghost small"
+                disabled={loading || locked || category.enabled === category.total}
+                onclick={() =>
+                  group &&
+                  enableCategory(
+                    group.id,
+                    group.sites.flatMap((s) => s.patterns),
+                  )}
+              >
+                {category.enabled === category.total
+                  ? 'All enabled'
+                  : `Enable all (${category.total})`}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {:else if currentCategory}
+        {@const group = visibleGroups[0]}
+        <div class="group-head">
+          <span class="muted">
+            {loading
+              ? 'Checking access…'
+              : `${currentCategory.enabled}/${currentCategory.total} enabled`}
+          </span>
+          <button
+            class="ghost small"
+            disabled={loading || locked || currentCategory.enabled === currentCategory.total}
+            onclick={() =>
+              group &&
+              enableCategory(
+                group.id,
+                group.sites.flatMap((s) => s.patterns),
+              )}
+          >
+            {currentCategory.enabled === currentCategory.total
+              ? 'All enabled'
+              : `Enable all (${currentCategory.total})`}
+          </button>
+        </div>
+        {#if group}{@render catalogRows(group)}{/if}
       {/if}
-    {/each}
-  {/if}
-</section>
 
-<section class="card">
-  <h2>Community connector repository</h2>
-  <p class="muted">
-    Remote feeds are disabled pending authenticated signing and validation. Previously cached feed
-    definitions are no longer used and are removed on startup.
-  </p>
-</section>
+      <form class="add-site" onsubmit={addCustomSite}>
+        <input
+          type="text"
+          aria-label="Custom site URL or pattern"
+          placeholder="Add custom site (e.g. http://127.0.0.1/* or example.com)"
+          bind:value={customSite}
+          disabled={locked}
+        />
+        <button type="submit" disabled={locked}>Add site</button>
+      </form>
+      {#if customSiteError}<p class="error" role="alert">{customSiteError}</p>{/if}
+      {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
+    </section>
+
+    <aside class="card detail" aria-label="Site details">
+      {#if selectedSite}
+        {@const info = describeTrackedSite(selectedSite.pattern)}
+        <div class="hero">
+          <span
+            class="plate big"
+            aria-hidden="true"
+            style="background: {thumbGradient('movie', info.label)};">{monogram(info.label)}</span
+          >
+          <h3>{info.label}</h3>
+          <p class="mono muted" title={selectedSite.pattern}>{info.domain}</p>
+          <p class="status">
+            <span class="dot {siteHealth(selectedSite.lastRead)}" aria-hidden="true"></span>
+            {healthText(selectedSite)}
+          </p>
+        </div>
+        <dl class="facts">
+          <div>
+            <dt>Support</dt>
+            <dd>{info.support}</dd>
+          </div>
+          <div>
+            <dt>Category</dt>
+            <dd>{info.category}</dd>
+          </div>
+        </dl>
+        <div class="detail-actions">
+          <button onclick={() => openTool('site-rules')}>Site rules</button>
+          <button
+            class="ghost danger-text"
+            disabled={locked}
+            onclick={() => revoke(selectedSite.pattern)}>Stop tracking</button
+          >
+        </div>
+      {:else}
+        <p class="muted detail-empty">
+          {loading ? 'Loading…' : 'Track a site and its details appear here.'}
+        </p>
+      {/if}
+    </aside>
+  </div>
+</div>
+
+<div id="site-rules"><SitePolicies /></div>
+<div id="connector-wizard"><CustomVideoWizard /></div>
 
 <style>
 p {
   margin: 0.4rem 0 0;
+}
+
+h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .grant-banner {
@@ -535,12 +683,398 @@ p {
   overflow-wrap: anywhere;
 }
 
-/* Accessible switch: the input stays in the tab order and drives a visual track. */
+/* ---------- three panes, folding by the width this tab actually gets ---------- */
+
+.room {
+  container-type: inline-size;
+}
+
+.panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@container (min-width: 40rem) {
+  .panes {
+    grid-template-columns: 14rem minmax(0, 1fr);
+  }
+
+  .detail {
+    grid-column: 2;
+  }
+
+  .views {
+    grid-template-columns: minmax(0, 1fr);
+    position: sticky;
+    top: 1.25rem;
+  }
+}
+
+@container (min-width: 60rem) {
+  .panes {
+    grid-template-columns: 14rem minmax(0, 1fr) 17rem;
+  }
+
+  .detail {
+    grid-column: auto;
+    position: sticky;
+    top: 1.25rem;
+  }
+}
+
+/* ---------- views pane ---------- */
+
+.views {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.15rem 0.5rem;
+  padding: 0.6rem;
+}
+
+.eyebrow {
+  grid-column: 1 / -1;
+  margin: 0.7rem 0.5rem 0.3rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.eyebrow:first-child {
+  margin-top: 0.2rem;
+}
+
+.view-row {
+  position: relative;
+}
+
+.view {
+  display: block;
+  width: 100%;
+  text-align: start;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.82rem;
+  padding: 0.4rem 3.4rem 0.4rem 0.55rem;
+  border-radius: var(--radius-sm);
+}
+
+.view:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.view[aria-current='true'] {
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: var(--specular);
+}
+
+.view-row .count {
+  position: absolute;
+  top: 0.45rem;
+  inset-inline-end: 0.55rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.view-row.warn .view,
+.view-row.warn .count {
+  color: var(--warn);
+}
+
+.bar {
+  display: block;
+  height: 2px;
+  margin: 0 0.55rem 0.25rem;
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+}
+
+p.view {
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+  padding-inline-end: 0.55rem;
+  opacity: 0.6;
+}
+
+/* ---------- list pane ---------- */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+
+.list-head input {
+  width: auto;
+  flex: 0 1 16rem;
+  min-width: 10rem;
+}
+
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.tracked li {
+  gap: 0.35rem;
+}
+
+.row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  text-align: start;
+  color: var(--text);
+  padding: 0.45rem 0.55rem;
+  border-radius: var(--radius-sm);
+}
+
+.row[aria-current='true'] {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
+.row-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.domain,
+.pattern {
+  font-size: 0.72rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pattern {
+  flex: 1;
+}
+
+.plate {
+  flex: none;
+  width: 1.9rem;
+  height: 1.9rem;
+  display: grid;
+  place-items: center;
+  border-radius: 0.55rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-family: var(--font-serif);
+  font-size: 1rem;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.plate.big {
+  width: 3.2rem;
+  height: 3.2rem;
+  font-size: 1.6rem;
+  border-radius: 0.8rem;
+}
+
+.dot {
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.dot.active {
+  background: var(--ok);
+  box-shadow: 0 0 8px var(--ok);
+}
+
+.dot.stale {
+  background: var(--warn);
+}
+
+.group-head,
+.overview li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.group-head {
+  margin-top: 0.4rem;
+}
+
+.overview li .name {
+  flex: 1;
+}
+
+.overview li {
+  padding: 0.35rem 0;
+}
+
+.small {
+  font-size: 0.75rem;
+  padding: 0.15rem 0.45rem;
+}
+
+.name {
+  font-weight: 550;
+}
+
+.support {
+  margin-inline-start: auto;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.add-site {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--border);
+}
+
+.add-site input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- detail pane ---------- */
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.hero {
+  padding: 1rem;
+  border-radius: var(--radius);
+  background:
+    radial-gradient(
+      14rem 9rem at 20% 25%,
+      color-mix(in srgb, var(--accent) 30%, transparent),
+      transparent 72%
+    ),
+    var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.hero h3 {
+  margin-top: 0.8rem;
+  font-size: 1.15rem;
+}
+
+.hero p {
+  margin-top: 0.15rem;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  margin-top: 0.6rem !important;
+}
+
+.facts {
+  margin: 0;
+}
+
+.facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  text-align: end;
+}
+
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.danger-text {
+  color: var(--danger);
+}
+
+.detail-empty {
+  text-align: center;
+  padding: 1.5rem 0.5rem;
+}
+
+/* ---------- accessible switch: the input stays in the tab order and drives a visual track ---------- */
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  cursor: pointer;
+  min-width: 0;
+}
+
 .toggle input {
   position: absolute;
   opacity: 0;
   width: 1px;
   height: 1px;
+  accent-color: var(--accent);
+  cursor: inherit;
 }
 
 .knob-track {
@@ -590,110 +1124,6 @@ p {
   opacity: 0.55;
 }
 
-.controls {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  margin-top: 0.6rem;
-}
-
-.pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
-
-.pills button {
-  font-size: 0.78rem;
-  padding: 0.2rem 0.55rem;
-  border-radius: 999px;
-}
-
-.pills button.active-pill {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.group-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 0.9rem;
-  padding-bottom: 0.25rem;
-  border-bottom: 1px solid var(--border);
-}
-
-.group-toggle {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  text-align: left;
-  min-width: 0;
-}
-
-.small {
-  font-size: 0.75rem;
-  padding: 0.15rem 0.45rem;
-}
-
-ul {
-  list-style: none;
-  padding: 0;
-  margin: 0.25rem 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-li {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.toggle {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  cursor: pointer;
-}
-
-.toggle input {
-  accent-color: var(--accent);
-  cursor: inherit;
-}
-
-.name {
-  font-weight: 550;
-}
-
-.pattern,
-.patterns {
-  font-family: var(--mono);
-  font-size: 0.75rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pattern {
-  flex: 1;
-  max-width: 18rem;
-}
-
-.patterns {
-  margin-inline-start: auto;
-  max-width: 18rem;
-}
-
-.repo-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
 @media (forced-colors: active) {
   .toggle input {
     position: static;
@@ -706,20 +1136,30 @@ li {
     display: none;
   }
 
-  .pills button.active-pill {
+  .view[aria-current='true'],
+  .row[aria-current='true'] {
     border: 2px solid Highlight;
+  }
+
+  .plate,
+  .dot,
+  .bar {
+    border: 1px solid CanvasText;
+  }
+
+  .bar > span {
+    background: Highlight;
   }
 }
 
 @media (max-width: 340px) {
   li,
-  .repo-actions,
+  .add-site,
   .group-head {
     flex-wrap: wrap;
   }
 
-  .patterns {
-    max-width: 100%;
+  .support {
     white-space: normal;
   }
 }

@@ -23,7 +23,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/App.svelte": {
-      "source": "517692a59ee69309dd415108ec28db79729215ad",
+      "source": "1fea69c5bb5fbcdc9fff8e873199eecaa38d05e6",
       "journeys": ["navigation-keyboard-reload-back"],
       "status": "partial"
     },
@@ -237,7 +237,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Sites.svelte": {
-      "source": "11e5601439e8b19ee091d7d51963a6afdf34be8a",
+      "source": "19b171b30986034fa384a2748777cd3636f24983",
       "journeys": [
         "sites-search",
         "invalid-site-and-empty-search",
