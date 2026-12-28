@@ -782,6 +782,114 @@ export function undoLibraryLinkSave(data: Journal, removed: RemovedLibraryLink):
   return next;
 }
 
+export interface ReviewedLibraryTarget {
+  link: LibraryWorkLink;
+  target: ReviewedSessionTarget;
+}
+
+export interface ReviewedLibraryLink {
+  key: string;
+  current: ReviewedLibraryTarget | null;
+}
+
+export interface LibraryLinkUndo {
+  expected: ReviewedLibraryLink;
+  previous: ReviewedLibraryTarget;
+  index: number;
+}
+
+export class LibraryLinkChanged extends Error {
+  constructor() {
+    super('This link or its Journal target changed. Review the current work and edition.');
+  }
+}
+
+/** A plain snapshot, including exact work/edition identity rather than just durable IDs. */
+export function reviewLibraryTarget(
+  data: Journal,
+  link: LibraryWorkLink,
+): ReviewedLibraryTarget | undefined {
+  const work = data.works.find((row) => row.id === link.workId);
+  const edition = data.editions?.find(
+    (row) => row.id === link.editionId && row.workId === link.workId,
+  );
+  if (!work || !compatibleWork(link.kind, work.category) || (link.editionId && !edition))
+    return undefined;
+  const { key, kind, workId, editionId } = link;
+  return {
+    link: { key, kind, workId, ...(editionId ? { editionId } : {}) },
+    target: {
+      work: workIdentitySnapshot(work),
+      edition: edition ? editionSnapshot(edition) : null,
+    },
+  };
+}
+
+export function reviewLibraryLink(data: Journal, key: string): ReviewedLibraryLink {
+  const row = data.libraryLinks?.find((link) => link.key === key);
+  const current = row && reviewLibraryTarget(data, row);
+  if (row && !current) throw new LibraryLinkChanged();
+  return { key, current: current ?? null };
+}
+
+function sameLibraryLink(a: LibraryWorkLink, b: LibraryWorkLink): boolean {
+  return (
+    a.key === b.key && a.kind === b.kind && a.workId === b.workId && a.editionId === b.editionId
+  );
+}
+
+export function libraryTargetMatches(
+  data: Journal,
+  { link, target }: ReviewedLibraryTarget,
+): boolean {
+  return (
+    link.workId === target.work.id &&
+    link.editionId === target.edition?.id &&
+    compatibleWork(link.kind, target.work.category) &&
+    sessionTargetMatches(data, target)
+  );
+}
+
+export function libraryLinkReviewMatches(data: Journal, reviewed: ReviewedLibraryLink): boolean {
+  const row = data.libraryLinks?.find((link) => link.key === reviewed.key);
+  return reviewed.current
+    ? !!row &&
+        sameLibraryLink(row, reviewed.current.link) &&
+        libraryTargetMatches(data, reviewed.current)
+    : !row;
+}
+
+/** Use within changeJournal: authorize the observed mapping and intended target together. */
+export function changeReviewedLibraryLink(
+  data: Journal,
+  reviewed: ReviewedLibraryLink,
+  desired: ReviewedLibraryTarget | null,
+): { data: Journal; undo?: LibraryLinkUndo } {
+  if (!libraryLinkReviewMatches(data, reviewed)) throw new LibraryLinkChanged();
+  if (desired && (desired.link.key !== reviewed.key || !libraryTargetMatches(data, desired)))
+    throw new LibraryLinkChanged();
+  const previous = reviewed.current;
+  if (desired && previous && sameLibraryLink(previous.link, desired.link)) return { data };
+  const index = data.libraryLinks?.findIndex((row) => row.key === reviewed.key) ?? -1;
+  return {
+    data: desired ? linkLibraryWork(data, desired.link) : unlinkLibraryWork(data, reviewed.key),
+    ...(previous && {
+      undo: { expected: { key: reviewed.key, current: desired }, previous, index },
+    }),
+  };
+}
+
+/** Undo may only replace our exact saved mapping, or restore into the still-empty key we unlinked. */
+export function undoReviewedLibraryLink(
+  data: Journal,
+  { expected, previous, index }: LibraryLinkUndo,
+): Journal {
+  if (!libraryLinkReviewMatches(data, expected) || !libraryTargetMatches(data, previous))
+    throw new LibraryLinkChanged();
+  if (expected.current) return undoLibraryLinkSave(data, { link: previous.link, index });
+  return restoreLibraryLink(data, { link: previous.link, index });
+}
+
 export const BOOKMARK_UNITS = ['page', 'chapter', 'percent', 'seconds'] as const;
 
 function validateReadingBookmarks(data: Journal): void {

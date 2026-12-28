@@ -752,6 +752,14 @@ R1 identity slice: Journal books now have explicit work-to-edition identities, I
 
 Explicit Library-to-Journal work links allow multiple captured provider/source projections to reference a stable local work ID and optional edition. Category conflicts and dangling edition references are rejected. This is manual identity reconciliation, not automatic merge or canonical provider resolution; original history, ratings and receipts remain untouched.
 
+The form keeps unsaved work and edition selections when unrelated Journal data changes. If the
+saved mapping or selected work/edition changed, review the current link and selection before
+saving. If the chosen work or edition was deleted, choose a replacement explicitly; the form
+does not fall back to another edition. Save, Unlink and Undo compare the reviewed identities
+inside the same local Journal transaction. Exact Firefox ZIP acceptance (`library-link-review`)
+exercises these actions across native tabs, verifies the mapping after add-on restart and uses
+one synthetic local History row, no host grants and no provider traffic.
+
 Work resume slice: exact linked Library identities, bounded ledger scan and source reopening; edition-specific manual page/chapter/percentage/time bookmarks with independent deletion and export. Cross-provider position conversion remains deliberately unsupported without explicit unit equivalence; automatic PDF observation remains open.
 
 Journal JSON restore is local-only, strictly validates own-export schema and dependent identities, previews counts, and requires an empty journal at commit time with cross-context locking. No existing captured history or provider receipts are imported or overwritten. Work metadata can be corrected without changing category, IDs or dependent references. Selective exports cannot restore omitted data.

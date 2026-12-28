@@ -164,8 +164,8 @@
       "status": "partial"
     },
     "src/entrypoints/options/LibraryWorkLink.svelte": {
-      "source": "20776e18e02ad41599b1148183614118bbba689d",
-      "journeys": ["library-private-details"],
+      "source": "18419c30a94a37654b6f0ae3d9b20efaa5674975",
+      "journeys": ["library-private-details", "firefox:library-link-review"],
       "status": "partial"
     },
     "src/entrypoints/options/ListenBrainzDelivery.svelte": {
