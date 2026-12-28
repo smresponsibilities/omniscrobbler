@@ -7,6 +7,7 @@ import {
   PODCAST_FEEDS_KEY,
   PODCAST_MAX_SECONDS,
   PODCAST_RESTORE_BYTES,
+  PODCAST_RESTORE_TOO_LARGE,
   addPodcastFeed,
   changePodcastFeeds,
   clearPodcastResume,
@@ -465,8 +466,7 @@ async function loadRestore(file: File | undefined) {
   if (!file || busy) return;
   busy = true;
   try {
-    if (file.size > PODCAST_RESTORE_BYTES)
-      throw new Error('Podcast progress export exceeds 1 MiB.');
+    if (file.size > PODCAST_RESTORE_BYTES) throw new Error(PODCAST_RESTORE_TOO_LARGE);
     const text = await file.text();
     restorePreview = await previewPodcastRestore(text);
     restoreRaw = text;

@@ -9,7 +9,10 @@ export const PODCAST_SEGMENT_LIMIT = 100;
 export const PODCAST_MAX_SECONDS = 31536000;
 export const PODCAST_FEED_BYTES = 1024 * 1024;
 export const OPML_IMPORT_BYTES = 1024 * 1024;
-export const PODCAST_RESTORE_BYTES = 1024 * 1024;
+// The durable limit applies to compact stored JSON. Earlier native downloads used
+// pretty JSON; thousands of short segment objects can triple the wire size.
+export const PODCAST_RESTORE_BYTES = 4 * 1024 * 1024;
+export const PODCAST_RESTORE_TOO_LARGE = 'Podcast progress export exceeds 4 MiB.';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -645,7 +648,7 @@ function progressObject(value: unknown, keys: readonly string[]): Record<string,
 export function parsePodcastProgressRestore(raw: string, now = Date.now()): PodcastFeedState {
   if (typeof raw !== 'string') throw new Error('Invalid podcast progress export.');
   if (new TextEncoder().encode(raw).length > PODCAST_RESTORE_BYTES)
-    throw new Error('Podcast progress export exceeds 1 MiB.');
+    throw new Error(PODCAST_RESTORE_TOO_LARGE);
   if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid restore timestamp.');
   let value: unknown;
   try {
