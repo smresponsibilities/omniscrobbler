@@ -1,5 +1,6 @@
 <script lang="ts">
 import { browser } from 'wxt/browser';
+import type { HistoryEditReview } from '../../core/ledger/ledger';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { onMount } from 'svelte';
 import { connectedBackends } from '../../backends';
@@ -23,6 +24,7 @@ import {
 import { disableSite, enableSite, originPattern, trackedSites } from '../../core/site-toggle';
 import { connectorLabel } from '../../ui/connector-groups';
 import { matchPattern } from '../../connectors';
+import { sourceMediaKey } from '../../core/media-identity';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
 import type { PopupReadState } from '../../ui/popup-read-state';
 import Confirm from './Confirm.svelte';
@@ -36,7 +38,8 @@ import PopupView from './PopupView.svelte';
  */
 let session = $state<TrackerSession | null>(null);
 let history = $state<ScrobbleEvent[]>([]);
-let queued = $state<ScrobbleEvent[]>([]);
+let pendingScrobbles = $state<ScrobbleEvent[]>([]);
+let cancelBasis = $state<Record<string, string>>({});
 let queue = $state<QueueSummary>({ pending: 0, failed: 0 });
 let destinations = $state<string[]>([]);
 let matchingPatterns = $state<string[]>([]);
@@ -51,10 +54,6 @@ let actionBusy = $state(false);
 let syncing = $state(false);
 let syncNote = $state<string | null>(null);
 
-const pendingScrobbles = $derived(
-  queued.filter((e) => e.status === 'queued' && !hasTakenDelivery(e)),
-);
-
 let refreshVersion = 0;
 async function refresh() {
   const version = ++refreshVersion;
@@ -64,11 +63,48 @@ async function refresh() {
       active?.id !== undefined && active.url
         ? selectSession((await get('sessions')) ?? {}, active.id, active.url)
         : undefined;
-    const recent = usesLedger()
-      ? await (await applicationLedger()).historyPage(20)
-      : ((await get('history')) ?? []);
+    const ledger = usesLedger() ? await applicationLedger() : undefined;
+    const recent = ledger ? await ledger.historyPage(20) : ((await get('history')) ?? []);
     const jobs = await queuedEvents();
+    const scheduled = jobs.filter((row) => row.status === 'queued' && !hasTakenDelivery(row));
+    const activeId = selected?.[1].occurrenceId;
+    const ids = [...new Set([...scheduled.map(({ id }) => id), ...(activeId ? [activeId] : [])])];
+    const reviews = new Map<string, HistoryEditReview>();
+    if (ledger) {
+      for (let start = 0; start < ids.length; start += 100) {
+        if (version !== refreshVersion) return;
+        for (const review of await ledger.reviewHistoryEdits(ids.slice(start, start + 100))) {
+          reviews.set(review.entry.id, review);
+        }
+      }
+    }
     if (version !== refreshVersion) return;
+    const reviewed = Object.fromEntries(
+      scheduled.flatMap((shown) => {
+        const review = reviews.get(shown.id);
+        return review &&
+          !review.hasArchivedReceipts &&
+          JSON.stringify(review.entry) === JSON.stringify(shown)
+          ? [[shown.id, review.basis]]
+          : [];
+      }),
+    );
+    const activeReview = activeId ? reviews.get(activeId) : undefined;
+    const visibleStart = recent.find((row) => row.id === activeId);
+    const currentSource = activeReview && sourceMediaKey(activeReview.entry.state);
+    // A start button may not silently switch to cancelling a newer queued confirmation.
+    if (
+      activeId &&
+      activeReview?.entry.startedOnly &&
+      activeReview.entry.status === 'pending' &&
+      !activeReview.hasArchivedReceipts &&
+      (selected?.[1].url === activeReview.entry.state.url ||
+        (currentSource && selected && currentSource === sourceMediaKey(selected[1]))) &&
+      selected?.[1].rawTitle === activeReview.entry.state.rawTitle &&
+      JSON.stringify(visibleStart) === JSON.stringify(activeReview.entry)
+    ) {
+      reviewed[activeId] = activeReview.basis;
+    }
     session = selected?.[1] ?? null;
     const corrected = recent.find((row) => row.id === session?.occurrenceId && row.corrected);
     if (session && corrected) {
@@ -80,8 +116,9 @@ async function refresh() {
       };
     }
     history = recent;
-    queued = jobs;
-    queue = queueSummary(queued);
+    pendingScrobbles = scheduled;
+    cancelBasis = reviewed;
+    queue = queueSummary(jobs);
     historyStatus = 'ready';
     void refreshDestinations(version);
   } catch {
@@ -117,11 +154,12 @@ async function reviewCurrentTitle(id: string, title: string) {
   }, 'Unable to save the title for review.');
 }
 
-async function cancelScrobble(id: string) {
+async function cancelScrobble(id: string, basis: string) {
+  if (typeof basis !== 'string' || !basis) return;
   await captureAction(async () => {
-    toggleNote = (await cancelEvent(id))
+    toggleNote = (await cancelEvent(id, basis))
       ? 'Capture cancelled.'
-      : 'Cannot cancel this capture. It may already be delivered or in progress.';
+      : 'This capture or its delivery changed. Nothing was cancelled. Check the current status.';
   }, 'Unable to cancel this capture.');
 }
 
@@ -310,6 +348,7 @@ async function syncNow() {
   {history}
   {queue}
   pendingEvents={pendingScrobbles}
+  {cancelBasis}
   {pattern}
   {tracked}
   {siteStatus}

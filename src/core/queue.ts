@@ -278,8 +278,9 @@ export async function enqueue(
 }
 
 /** Cancellation is truthful: a claimed, accepted or uncertain write cannot be undone. */
-export async function cancelEvent(id: string): Promise<boolean> {
-  if (usesLedger()) return (await applicationLedger()).cancel(id);
+export async function cancelEvent(id: string, displayedBasis?: string): Promise<boolean> {
+  if (usesLedger()) return (await applicationLedger()).cancel(id, displayedBasis);
+  if (displayedBasis !== undefined) return false;
   let cancelled = false;
   await withQueueState(async () => {
     const event = ((await get('queue')) ?? []).find((e) => e.id === id);

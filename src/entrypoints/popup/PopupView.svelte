@@ -28,6 +28,7 @@ interface Props {
   history: ScrobbleEvent[];
   queue: QueueSummary;
   pendingEvents?: ScrobbleEvent[];
+  cancelBasis?: Readonly<Record<string, string>>;
   pattern: string | null;
   tracked: boolean;
   trackedSiteCount: number;
@@ -42,7 +43,7 @@ interface Props {
   onToggle: (next: boolean) => void;
   onRetry: () => void;
   onSync: () => void;
-  onCancel?: (id: string) => void;
+  onCancel?: (id: string, basis: string) => void;
   onReviewTitle?: (id: string, title: string) => void;
   onBlockTitle?: (title: string) => void;
   onReread?: (id: string) => void;
@@ -58,6 +59,7 @@ let {
   history,
   queue,
   pendingEvents = [],
+  cancelBasis = {},
   pattern,
   tracked,
   trackedSiteCount,
@@ -319,12 +321,13 @@ function rowMeta(event: ScrobbleEvent): string {
             {session.rereadRequestedAt !== undefined ? 'Reread requested' : 'Record local reread'}
           </button>
         {/if}
-        {#if onCancel && session.occurrenceId && !session.scrobbled && !session.cancelled}
+        {#if onCancel && session.occurrenceId && cancelBasis[session.occurrenceId] && !session.scrobbled && !session.cancelled}
           <button
             class="ghost"
             disabled={actionBusy || syncing}
             onclick={() => {
-              if (session?.occurrenceId) onCancel?.(session.occurrenceId);
+              const id = session?.occurrenceId;
+              if (id && typeof cancelBasis[id] === 'string') onCancel?.(id, cancelBasis[id]);
             }}>Cancel this capture</button
           >
         {/if}
@@ -410,8 +413,11 @@ function rowMeta(event: ScrobbleEvent): string {
               class="ghost cancel-scrobble-btn"
               type="button"
               aria-label="Cancel scrobble for {pending.state.rawTitle}"
-              disabled={actionBusy || syncing}
-              onclick={() => onCancel?.(pending.id)}
+              disabled={actionBusy || syncing || !cancelBasis[pending.id]}
+              onclick={() => {
+                const basis = cancelBasis[pending.id];
+                if (typeof basis === 'string') onCancel?.(pending.id, basis);
+              }}
             >
               Cancel
             </button>

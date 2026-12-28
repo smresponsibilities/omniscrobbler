@@ -599,6 +599,68 @@ describe('CS-098 foundation', () => {
 });
 
 describe('CS-098 atomic delivery commands', () => {
+  it('reviews the exact cancellation without invalidating it for independent activity', async () => {
+    const first = row('review');
+    const second = row('other');
+    await ledger.migrate(async () => ({ history: [first, second] }));
+    await ledger.enqueue({ ...first, destinationIds: ['trakt'] }, 100);
+    const [shown] = await ledger.reviewHistoryEdits(['review', 'absent']);
+    expect(shown?.entry.id).toBe('review');
+    await ledger.enqueue({ ...second, destinationIds: ['trakt'] }, 100);
+    await ledger.mutate(first.id, (prior) => ({
+      ...prior,
+      jobs: prior.jobs.map((job) => ({ ...job, nextAttemptAt: 200 })),
+    }));
+    const latest = (await ledger.reviewHistoryEdit(first.id))!;
+    expect(latest.entry).toEqual(shown?.entry);
+    expect(await ledger.cancel(first.id, shown!.basis)).toBe(false);
+    expect(await ledger.reviewHistoryEdit(first.id)).toEqual(latest);
+    await ledger.mutate(second.id, (prior) => ({
+      ...prior,
+      jobs: prior.jobs.map((job) => ({ ...job, nextAttemptAt: 200 })),
+    }));
+    expect(await ledger.cancel(first.id, latest.basis)).toBe(true);
+    expect(await ledger.getEvent(first.id)).toMatchObject({ lastError: 'Cancelled by user' });
+    expect(await ledger.dueJobs(200)).toEqual([expect.objectContaining({ eventId: second.id })]);
+  });
+
+  it.each(['archived', 'projection'] as const)(
+    'cannot call a capture cancelled after %s delivery evidence',
+    async (mode) => {
+      const event = row('evidenced');
+      await ledger.migrate(async () => ({ history: [event] }));
+      await ledger.enqueue({ ...event, destinationIds: ['trakt'] }, 100);
+      const old = (await ledger.reviewHistoryEdit(event.id))!;
+      if (mode === 'archived') {
+        await db.transact(['meta'], 'readwrite', (tx, finish) => {
+          readRequest(
+            tx,
+            tx.objectStore('meta').add(
+              archivedReceiptRecord({
+                eventId: event.id,
+                backendId: 'trakt',
+                accountId: 'earlier-account',
+                outcome: 'uncertain',
+                outcomeAt: 99,
+                attempts: 1,
+              }),
+            ),
+            finish,
+          );
+        });
+      } else {
+        await ledger.mutate(event.id, (prior) => ({
+          ...prior,
+          event: { ...prior.event!, delivered: { trakt: 'uncertain' } },
+        }));
+      }
+      const newer = (await ledger.reviewHistoryEdit(event.id))!;
+      expect(await ledger.cancel(event.id, old.basis)).toBe(false);
+      expect(await ledger.cancel(event.id, newer.basis)).toBe(false);
+      expect(await ledger.reviewHistoryEdit(event.id)).toEqual(newer);
+    },
+  );
+
   it('commits one winning claim and never allows cancel or a competing claim afterward', async () => {
     const a = row('a');
     await ledger.migrate(async () => ({ history: [a] }));

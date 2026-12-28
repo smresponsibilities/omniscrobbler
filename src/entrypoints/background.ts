@@ -651,8 +651,10 @@ export default defineBackground(() => {
       if (trustedUi(sender, browser.runtime.id, browser.runtime.getURL('/')))
         return cancelEvent(id);
       return (async () => {
-        const row = usesLedger()
-          ? await (await applicationLedger()).getEvent(id)
+        const ledger = usesLedger() ? await applicationLedger() : undefined;
+        const reviewed = ledger ? await ledger.reviewHistoryEdit(id) : undefined;
+        const row = ledger
+          ? reviewed?.entry
           : ((await get('history')) ?? []).find((event) => event.id === id);
         if (
           !row ||
@@ -670,7 +672,9 @@ export default defineBackground(() => {
           )
         )
           return false;
-        return cancelEvent(id);
+        // Authorization above can await permission and session reads. Never cancel a newer
+        // durable occurrence or queue version than the one those reads authorized.
+        return reviewed ? cancelEvent(id, reviewed.basis) : cancelEvent(id);
       })();
     }
     if (

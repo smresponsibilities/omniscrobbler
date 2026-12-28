@@ -20,6 +20,10 @@ export const firefoxControlJourneys = [
   installed('alternate-resume-cross-tab', [option('WorkResume')]),
   installed('article-fence', [option('CustomVideoWizard')]),
   installed('blocklist-cross-tab', [option('Rules')]),
+  installed('cancel-review', [
+    'src/entrypoints/popup/App.svelte',
+    'src/entrypoints/popup/PopupView.svelte',
+  ]),
   installed('confirmation-review', [confirmation]),
   installed('episode-conflict', [confirmation], 'episode-conflict recovery:'),
   installed('episode-delivery-preview', [option('EpisodeReviewPreview'), confirmation]),

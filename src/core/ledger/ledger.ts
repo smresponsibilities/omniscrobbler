@@ -390,6 +390,22 @@ export class Ledger {
     );
   }
 
+  /** Read a bounded batch of visible actions without opening a transaction per button. */
+  reviewHistoryEdits(ids: readonly string[]): Promise<HistoryEditReview[]> {
+    if (ids.length > 100) return Promise.reject(new Error('History review page exceeds 100 rows'));
+    if (!ids.length) return Promise.resolve([]);
+    return this.db.transact(['events', 'queue', 'receipts', 'meta'], 'readonly', (tx, finish) => {
+      const reviews: HistoryEditReview[] = [];
+      let remaining = ids.length;
+      for (const id of ids) {
+        readHistoryEditReview(tx, id, (row) => {
+          if (row) reviews.push(row);
+          if (--remaining === 0) finish(reviews);
+        });
+      }
+    });
+  }
+
   async mutateReviewedHistory(
     id: string,
     basis: string,
@@ -889,14 +905,22 @@ export class Ledger {
     });
   }
 
-  cancel(id: string): Promise<boolean> {
-    return this.mutate(id, (prior) => {
+  async cancel(id: string, displayedBasis?: string): Promise<boolean> {
+    const basis = displayedBasis ?? (await this.reviewHistoryEdit(id))?.basis;
+    if (!basis) return false;
+    const result = await this.mutateReviewedHistory(id, basis, (prior, archived) => {
       if (
         !prior.event ||
+        isLocalOnlyOccurrence(prior.event) ||
         cancelled(prior.event) ||
         !['pending', 'queued'].includes(prior.event.status) ||
+        (prior.event.status === 'queued' && !prior.jobs.length) ||
         prior.jobs.some((row) => row.status === 'inflight') ||
-        prior.receipts.some((row) => row.outcome === 'ok' || row.outcome === 'uncertain')
+        prior.receipts.some((row) => row.outcome === 'ok' || row.outcome === 'uncertain') ||
+        Object.values(prior.event.delivered).some(
+          (status) => status === 'ok' || status === 'uncertain' || status === 'inflight',
+        ) ||
+        archived
       )
         return null;
       return {
@@ -913,6 +937,7 @@ export class Ledger {
         sessions: prior.sessions.map((row) => ({ ...row, scrobbled: true, cancelled: true })),
       };
     });
+    return result === 'written';
   }
 
   /** Atomically checkpoint a newly consumed occurrence. Caller computes IDs before opening IDB. */

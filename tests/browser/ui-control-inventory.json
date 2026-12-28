@@ -328,11 +328,12 @@
       "status": "partial"
     },
     "src/entrypoints/popup/App.svelte": {
-      "source": "11fc724988eb803b4ffcbdc4b47bbb8fd9f7b246",
+      "source": "953bec4fe4a9ec6fa58bdc4c3bef9dd26804c985",
       "journeys": [
         "popup-diagnostic-navigation",
         "popup-active-tab-handoff",
-        "popup-session-actions"
+        "popup-session-actions",
+        "firefox:cancel-review"
       ],
       "status": "partial"
     },
@@ -351,11 +352,12 @@
       "status": "partial"
     },
     "src/entrypoints/popup/PopupView.svelte": {
-      "source": "0d8b2161a9d0d022d0dbf1ee74b94ac47dae43ee",
+      "source": "f47f8df86602938503ad51f4111669c020a68dc9",
       "journeys": [
         "popup-diagnostic-navigation",
         "popup-active-tab-handoff",
-        "popup-session-actions"
+        "popup-session-actions",
+        "firefox:cancel-review"
       ],
       "status": "partial"
     },

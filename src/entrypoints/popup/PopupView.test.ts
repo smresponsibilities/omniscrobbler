@@ -94,6 +94,7 @@ describe('started history', () => {
     const body = popup({
       session: session({ occurrenceId: 'evt-1' }),
       history: [event({ status: 'pending', startedOnly: true })],
+      cancelBasis: { 'evt-1': 'durable-reviewed-fixture' },
       onCancel: () => {},
       onBlockTitle: () => {},
     });
@@ -104,6 +105,7 @@ describe('started history', () => {
   it('does not offer cancellation for a previously completed session', () => {
     const body = popup({
       session: session({ occurrenceId: 'evt-1', scrobbled: true }),
+      cancelBasis: { 'evt-1': 'durable-reviewed-fixture' },
       onCancel: () => {},
       onBlockTitle: () => {},
     });
@@ -251,10 +253,19 @@ describe('popup mutation safety', () => {
     expect(body).not.toContain('Choose sites to track');
   });
 
+  it('shows the queued receipt without enabling Cancel when its evidence could not be reviewed', () => {
+    const body = popup({
+      pendingEvents: [event({ status: 'queued' })],
+      onCancel: () => {},
+    });
+    expect(body).toMatch(/<button[^>]*aria-label="Cancel scrobble for Solo Leveling"[^>]*disabled/);
+  });
+
   it('disables the site toggle and capture mutations while a write is pending', () => {
     const body = popup({
       actionBusy: true,
       session: session({ occurrenceId: 'evt-1' }),
+      cancelBasis: { 'evt-1': 'durable-reviewed-fixture' },
       onCancel: () => {},
       onReviewTitle: () => {},
       onBlockTitle: () => {},
