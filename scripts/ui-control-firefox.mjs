@@ -42,6 +42,7 @@ export const firefoxControlJourneys = [
   installed('journal-work-form', [option('Journal')]),
   installed('library-history-retire', [option('Library')]),
   installed('library-link-review', [option('LibraryWorkLink')]),
+  installed('library-private-delete-review', [option('Library')]),
   installed('library-private-edit', [option('Library')]),
   installed('manga-release-review', [confirmation], 'release review:'),
   installed('manual-history', [option('ManualHistoryForm'), option('History')]),

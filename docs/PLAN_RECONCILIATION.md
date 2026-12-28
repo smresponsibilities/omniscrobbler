@@ -752,6 +752,12 @@ R1 identity slice: Journal books now have explicit work-to-edition identities, I
 
 Explicit Library-to-Journal work links allow multiple captured provider/source projections to reference a stable local work ID and optional edition. Category conflicts and dangling edition references are rejected. This is manual identity reconciliation, not automatic merge or canonical provider resolution; original history, ratings and receipts remain untouched.
 
+Deleting private Library details compares the reviewed saved record under the same storage
+transaction as deletion. Clear compares the full reviewed collection. A cross-tab edit rejects
+the old confirmation without deleting notes or overwriting drafts; reopen or refresh before a
+new confirmation. The exact ZIP `library-private-delete-review` journey checks native single
+and bulk prompts, Cancel, Undo, restart and preservation of unrelated History without provider traffic.
+
 The form keeps unsaved work and edition selections when unrelated Journal data changes. If the
 saved mapping or selected work/edition changed, review the current link and selection before
 saving. If the chosen work or edition was deleted, choose a replacement explicitly; the form

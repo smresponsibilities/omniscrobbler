@@ -155,10 +155,11 @@
       "status": "partial"
     },
     "src/entrypoints/options/Library.svelte": {
-      "source": "048be4eb148675cc222f4a1611331f2af2dd53ac",
+      "source": "0f3c95bf3bdc71b84365e2d52f23d124ff4c5a5d",
       "journeys": [
         "library-private-details",
         "firefox:library-history-retire",
+        "firefox:library-private-delete-review",
         "firefox:library-private-edit"
       ],
       "status": "partial"

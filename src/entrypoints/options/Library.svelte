@@ -14,6 +14,7 @@ import {
   libraryKey,
   loadPersonalEntries,
   parseLibraryTags,
+  personalEntrySnapshot,
   removePersonalEntryReversible,
   restorePersonalEntry,
   savePersonalEntryReversible,
@@ -215,7 +216,7 @@ async function refresh() {
 }
 
 function openTitle(key: string, title: string, saved?: PersonalEntry) {
-  reviewedPersonal = saved ? { ...saved } : undefined;
+  reviewedPersonal = saved ? personalEntrySnapshot(saved) : undefined;
   selected = saved ? { ...saved } : { key, title, favourite: false, note: '', reminder: '' };
   lastSavedPersonal = null;
   lastRemovedPersonal = null;
@@ -360,18 +361,25 @@ async function undoPersonalSave() {
 }
 
 async function remove() {
-  if (!selected || !window.confirm('Delete the private details for this title?')) return;
+  if (!selected || !reviewedPersonal || saving) return;
+  const key = selected.key;
+  const reviewed = personalEntrySnapshot(reviewedPersonal);
+  if (!window.confirm('Delete the private details for this title?')) return;
   saving = true;
+  error = '';
   try {
-    const removed = await removePersonalEntryReversible(selected.key);
+    const removed = await removePersonalEntryReversible(key, reviewed);
     lastRemovedPersonal = removed ?? null;
     lastSavedPersonal = null;
     lastClearedPersonal = null;
     personal = await loadPersonalEntries();
     tagFilter = '';
     closeTitle();
-  } catch {
-    error = 'Unable to delete personal details.';
+  } catch (cause) {
+    error =
+      cause instanceof StalePersonalEntryError
+        ? cause.message + ' Nothing was deleted. Copy any unsaved edits first.'
+        : 'Unable to delete personal details.';
   } finally {
     saving = false;
   }
@@ -395,6 +403,8 @@ async function undoRemove() {
 }
 
 async function clear() {
+  if (saving || loading || !personal.length) return;
+  const reviewed = personal.map(personalEntrySnapshot);
   if (
     !window.confirm(
       'Delete all favourites, ratings, private notes, tags and reminder dates? History stays unchanged.',
@@ -402,16 +412,20 @@ async function clear() {
   )
     return;
   saving = true;
+  error = '';
   try {
-    const cleared = await clearPersonalEntriesReversible();
+    const cleared = await clearPersonalEntriesReversible(reviewed);
     personal = [];
     lastRemovedPersonal = null;
     lastSavedPersonal = null;
     tagFilter = '';
     closeTitle();
     lastClearedPersonal = cleared.length ? cleared : null;
-  } catch {
-    error = 'Unable to clear personal details.';
+  } catch (cause) {
+    error =
+      cause instanceof StalePersonalEntryError
+        ? 'Personal details changed elsewhere. Nothing was deleted. Click Refresh in Library to review the current collection.'
+        : 'Unable to clear personal details.';
   } finally {
     saving = false;
   }

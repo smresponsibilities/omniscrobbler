@@ -182,6 +182,20 @@ function samePersonalEntry(a: PersonalEntry | undefined, b: PersonalEntry | unde
   );
 }
 
+/** Copy plain fields so a later UI or storage update cannot revise a pending confirmation. */
+export function personalEntrySnapshot(entry: Readonly<PersonalEntry>): PersonalEntry {
+  const { key, title, favourite, rating, note, reminder, tags } = entry;
+  return {
+    key,
+    title,
+    favourite,
+    note,
+    reminder,
+    ...(rating !== undefined && { rating }),
+    ...(tags !== undefined && { tags: [...tags] }),
+  };
+}
+
 export async function savePersonalEntry(entry: PersonalEntry): Promise<void> {
   if (!validatePersonalEntry(entry)) throw new Error('Invalid personal library entry.');
   await update(LIBRARY_KEY, (raw) => {
@@ -243,13 +257,16 @@ export async function removePersonalEntry(key: string): Promise<void> {
 
 export async function removePersonalEntryReversible(
   key: string,
+  reviewed: Readonly<PersonalEntry> | undefined,
 ): Promise<RemovedPersonalEntry | undefined> {
   let removed: RemovedPersonalEntry | undefined;
   await update(LIBRARY_KEY, (raw) => {
     const entries = personalEntries(raw);
     const index = entries.findIndex((item) => item.key === key);
-    if (index < 0) return raw;
-    removed = { entry: entries[index]!, index };
+    const current = entries[index];
+    if (!samePersonalEntry(current, reviewed)) throw new StalePersonalEntryError();
+    if (!current) return raw;
+    removed = { entry: current, index };
     return entries.filter((item) => item.key !== key);
   });
   return removed;
@@ -273,10 +290,21 @@ export async function clearPersonalEntries(): Promise<void> {
   await update(LIBRARY_KEY, () => null);
 }
 
-export async function clearPersonalEntriesReversible(): Promise<PersonalEntry[]> {
+export async function clearPersonalEntriesReversible(
+  reviewed: ReadonlyArray<Readonly<PersonalEntry>>,
+): Promise<PersonalEntry[]> {
+  const expected = new Map(reviewed.map((entry) => [entry.key, entry]));
   let cleared: PersonalEntry[] = [];
   await update(LIBRARY_KEY, (raw) => {
-    cleared = personalEntries(raw);
+    const entries = personalEntries(raw);
+    if (
+      expected.size !== reviewed.length ||
+      entries.length !== expected.size ||
+      new Set(entries.map((entry) => entry.key)).size !== expected.size ||
+      entries.some((entry) => !samePersonalEntry(entry, expected.get(entry.key)))
+    )
+      throw new StalePersonalEntryError();
+    cleared = entries;
     return null;
   });
   return cleared;
