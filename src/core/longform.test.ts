@@ -177,7 +177,12 @@ describe('explicit R3 page extraction', () => {
     playerSelector: 'audio',
     kind: 'audiobook' as const,
   };
-  function fixture(muted = false, hidden = false, count = 1): Document {
+  function fixture(
+    muted = false,
+    hidden = false,
+    count = 1,
+    player: Record<string, unknown> = {},
+  ): Document {
     const audio = {
       tagName: 'AUDIO',
       duration: 100,
@@ -188,6 +193,10 @@ describe('explicit R3 page extraction', () => {
       muted,
       volume: 1,
       readyState: 4,
+      isConnected: true,
+      mediaKeys: null,
+      currentSrc: 'https://example.com/fixture.wav',
+      ...player,
     };
     return {
       hidden,
@@ -230,6 +239,40 @@ describe('explicit R3 page extraction', () => {
       paused: false,
       progress: 0.8,
     });
+  });
+
+  it('requires an explicitly selected exact page and a connected clear HTML audio source', () => {
+    const audioRule = { ...rule, kind: 'audio' as const };
+    const initial = readCustomLongform(fixture(), base.url, audioRule, 1000);
+    expect(initial).toMatchObject({ connectorId: 'custom-audio', paused: false, progress: 0.5 });
+    expect(customRules([audioRule])).toEqual([audioRule]);
+    expect(() => customRules([{ ...audioRule, path: '/episode/*' }])).toThrow();
+    expect(() => customRules([{ ...audioRule, path: '/' }])).toThrow();
+    for (const url of [
+      base.url + '#jump',
+      base.url + '?token=fixture',
+      base.url + '/extra',
+      'http://example.com/episode/1',
+    ]) {
+      expect(readCustomLongform(fixture(), url, audioRule, 1000)).toBeNull();
+    }
+    for (const invalid of [
+      { tagName: 'VIDEO' },
+      { isConnected: false },
+      { mediaKeys: {} },
+      { currentSrc: 'blob:https://example.com/current' },
+      { currentSrc: 'https://name:secret@example.com/audio' },
+      { currentSrc: '' },
+      { duration: Infinity },
+    ]) {
+      expect(
+        readCustomLongform(fixture(false, false, 1, invalid), base.url, audioRule, 1000),
+      ).toBeNull();
+    }
+    expect(readCustomLongform(fixture(true), base.url, audioRule, 1001)?.paused).toBe(true);
+    expect(readCustomLongform(fixture(false, true), base.url, audioRule, 1001)?.paused).toBe(true);
+    expect(customCaptureMatches(initial!, rule)).toBe(false);
+    expect(customCaptureMatches(initial!)).toBe(false);
   });
 
   it('extracts only the selected finite audio and treats mute/hidden as paused', () => {

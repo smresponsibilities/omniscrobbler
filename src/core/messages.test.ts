@@ -112,6 +112,51 @@ describe('capture policy after queued local writes', () => {
     expect(store.get('queue')).toBeUndefined();
   });
 
+  it('contains explicit custom audio in the local Journal across revocation and resume', async () => {
+    vi.stubGlobal('navigator', {
+      locks: { request: async (_: string, action: () => Promise<unknown>) => action() },
+    });
+    const audio = beat({
+      connectorId: 'custom-audio',
+      rawTitle: 'Local instrumental audio fixture',
+      url: 'https://example.com/audio/fixture',
+      progress: 0.1,
+      position: 10,
+      capturedAt: 1000,
+    });
+    let allowed = false;
+    const deps = {
+      longformOwner: 'fixture-native-document',
+      canCapture: async () => allowed,
+      canResolveSource: vi.fn(() => Promise.resolve(true)),
+    };
+    expect(await handleHeartbeat(audio, deps)).toEqual([]);
+    expect(store.get(LONGFORM_KEY)).toBeUndefined();
+    allowed = true;
+    expect(await handleHeartbeat(audio, deps)).toEqual([]);
+    const rows = store.get(LONGFORM_KEY) as { id: string }[];
+    expect(rows).toMatchObject([{ category: 'audio', position: 10, progress: 0.1 }]);
+    allowed = false;
+    expect(
+      await handleHeartbeat({ ...audio, position: 20, progress: 0.2, capturedAt: 11000 }, deps),
+    ).toEqual([]);
+    expect(store.get(LONGFORM_KEY)).toEqual(rows);
+    allowed = true;
+    expect(
+      await handleHeartbeat(
+        { ...audio, position: 21, progress: 0.21, capturedAt: 12000 },
+        { ...deps, longformAttentionInterruptedAt: 11000 },
+      ),
+    ).toEqual([]);
+    expect(store.get(LONGFORM_KEY)).toMatchObject([
+      { id: rows[0]!.id, category: 'audio', position: 21, intervals: [] },
+    ]);
+    expect(deps.canResolveSource).not.toHaveBeenCalled();
+    expect(store.get('queue')).toBeUndefined();
+    expect(store.get(MUSIC_KEY)).toBeUndefined();
+    expect(await history()).toEqual([]);
+  });
+
   it('checks a title block inside the exact learning store writer', async () => {
     let data = addCourse(learning(undefined), 'Course', '');
     data = addLesson(data, data.courses[0]!.id, 'Lesson', 'https://youtu.be/abcdefghijk');

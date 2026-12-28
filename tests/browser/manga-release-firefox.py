@@ -34,6 +34,7 @@ toast_gestures = os.environ.get("E2_JOURNEY") == "video-toast-gestures"
 export_heartbeat = os.environ.get("E2_JOURNEY") == "video-export-heartbeat"
 registration_drift = os.environ.get("E2_JOURNEY") == "video-registration-drift"
 article_attention = os.environ.get("E2_JOURNEY") == "article-attention"
+custom_audio = os.environ.get("E2_JOURNEY") == "custom-audio"
 blocklist_pending = os.environ.get("E2_JOURNEY") == "blocklist-pending"
 private_capture = os.environ.get("E2_JOURNEY") == "private-capture"
 pdf_visibility = os.environ.get("E2_JOURNEY") == "pdf-visibility"
@@ -63,7 +64,7 @@ history_edit_review = os.environ.get("E2_JOURNEY") == "history-edit-review"
 queued_history_edit = os.environ.get("E2_JOURNEY") == "queued-history-edit"
 if learning_draft_recovery or learning_delete_review or library_private_delete_review or pdf_visibility or music_clear_review or journal_session_review or journal_relationship_review or journal_work_form or journal_progress_intent or journal_progress_removal:
     options.set_capability("unhandledPromptBehavior", "ignore")
-if export_heartbeat or article_attention or blocklist_pending or private_capture or pdf_visibility or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or journal_progress_intent or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_removal or toast_gestures:
+if export_heartbeat or article_attention or custom_audio or blocklist_pending or private_capture or pdf_visibility or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or journal_progress_intent or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_removal or toast_gestures:
     options.set_capability("webSocketUrl", True)
 if os.environ.get("FIREFOX_BINARY"):
     options.binary_location = os.environ["FIREFOX_BINARY"]
@@ -88,7 +89,7 @@ package_proof = None
 if archive:
     assert (playback_journey or manual_history_journey or manual_history_draft or history_clear_journey or single_history_delete or alternate_resume_journey or site_scope_journey
             or history_civil_date_journey or blocklist_cross_tab or thresholds_cross_tab or site_policy_cross_tab or library_private_edit or library_history_retire
-            or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility or cleanup_rule_review or debug_log_privacy or music_clear_review or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or journal_progress_intent or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_removal or history_edit_review or queued_history_edit)
+            or stats_read_journey or saved_matches_cross_tab or custom_audio or private_capture or pdf_visibility or cleanup_rule_review or debug_log_privacy or music_clear_review or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or journal_progress_intent or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_removal or history_edit_review or queued_history_edit)
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE")
                 or os.environ.get("EXPECT_OLD_UNFENCED_CLEAR"))
@@ -101,7 +102,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if playback_journey or export_heartbeat or registration_drift or article_attention or blocklist_pending or private_capture or pdf_visibility or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered", "video-bfcache") else "")
+                       "127.0.0.1,localhost" if playback_journey or export_heartbeat or registration_drift or article_attention or custom_audio or blocklist_pending or private_capture or pdf_visibility or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered", "video-bfcache") else "")
 
 if cleanup_rule_review or debug_log_privacy or manual_history_draft or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_intent or journal_progress_removal:
     from firefox_lookup_policy import configure_proxy
@@ -276,6 +277,14 @@ with webdriver.Firefox(
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} alternate-resume-cross-tab: "
               "matching-kind checkpoint only; real other-tab deletion retired a loaded source and timestamp, "
               "kept the explicit sanitized mapping, and did not navigate or request host access")
+        raise SystemExit(0)
+
+    if custom_audio:
+        from firefox_custom_audio import run
+        result = run(driver, wait, navigate, decide_native_host_prompt)
+        write_installed_policy_receipt("exact-firefox-zip-local-custom-audio", **result)
+        print("PASS installed Firefox local custom audio: native deny/allow, exact-page wizard, "
+              "real playback, Journal-only observation, query rejection and native revoke")
         raise SystemExit(0)
 
     if pdf_visibility:
@@ -577,11 +586,47 @@ with webdriver.Firefox(
                                   (s.js[0]==='content-scripts/scrobbler.js' || s.js[0]==='/content-scripts/scrobbler.js')});
                             },()=>done(null));
                         ""","http://127.0.0.1/*")
+                        isolated_probe = None
+                        if expect_legacy and page["validFixture"] and scope and scope["granted"]:
+                            # This runs only after the genuine first-play test has already failed.
+                            # No content script replay and no writes; distinguish an inability to
+                            # enter the authorized top-frame realm from a missing installed entrypoint.
+                            isolated_probe=driver.execute_async_script("""
+                                const [origin,done] = arguments;
+                                (async()=>{
+                                  const scope='http://127.0.0.1/*';
+                                  const tabs=(await browser.tabs.query({url:[scope]}))
+                                    .filter(t=>!t.incognito && [origin+'/a',origin+'/b'].includes(t.url));
+                                  if (tabs.length!==1 || !Number.isInteger(tabs[0].id))
+                                    return {outcome:'ambiguous-fixture-tab'};
+                                  if (!(await browser.permissions.contains({origins:[scope]})))
+                                    return {outcome:'grant-unavailable'};
+                                  try {
+                                    const [response]=await browser.scripting.executeScript({
+                                      target:{tabId:tabs[0].id,frameIds:[0]},
+                                      func:(expected)=>({
+                                        fixtureDocument:location.href===expected,
+                                        started:Boolean(globalThis.__omniscrobbler_started__),
+                                      }),
+                                      args:[tabs[0].url],
+                                    });
+                                    if (!response?.result?.fixtureDocument || response.frameId!==0)
+                                      return {outcome:'no-exact-realm'};
+                                    return {outcome:'isolated-realm-available',
+                                      contentStarted:response.result.started};
+                                  } catch (error) {
+                                    const text=error?.message??'';
+                                    return {outcome:/missing host permission|cannot access/i.test(text)
+                                      ? 'host-permission-rejected' : 'native-injection-rejected'};
+                                  }
+                                })().then(done,()=>done({outcome:'native-probe-unavailable'}));
+                            """,origin)
                     finally:
                         driver.switch_to.window(target)
                     return {"schema":1, "status":"FAIL", "scope":"disposable-loopback-only",
                             "browserVersion":driver.capabilities["browserVersion"], "video":page,
                             "site":scope, "activity":native.finish_trace() if trace_active else None,
+                            "postFailureIsolatedProbe":isolated_probe,
                             "installedScriptParse":native.parse_installed_content_script(),
                             "backgroundPresent":bool(native.background()["context"]),
                             **(package_proof or {})}

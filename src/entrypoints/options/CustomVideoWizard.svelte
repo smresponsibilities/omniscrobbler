@@ -82,7 +82,7 @@ async function preview() {
   busy = true;
   try {
     const originTabs = (await browser.tabs.query({ url: originPattern(current.origin) })).filter(
-      (tab) => tab.id !== undefined && !!tab.url,
+      (tab) => !tab.incognito && tab.id !== undefined && !!tab.url,
     );
     const tabs = originTabs.filter((tab) => !!tab.url && !!matchingCustomRule(tab.url, [current]));
     if (!tabs.length && originTabs.length) {
@@ -95,7 +95,7 @@ async function preview() {
       !tabs[0].url ||
       !(await isTrackingAllowed(tabs[0].url))
     ) {
-      error = 'Enable the site in Tracked sites, then open exactly one matching video page.';
+      error = 'Enable the site in Tracked sites, then open exactly one matching page.';
       return;
     }
     const result = await browser.scripting.executeScript({
@@ -112,7 +112,7 @@ async function preview() {
               path.startsWith(config.path.endsWith('/') ? config.path : config.path + '/'));
         if (location.origin !== config.origin || !pathAllowed) return null;
         if (
-          ['podcast', 'audiobook', 'article', 'pdf'].includes(config.kind ?? '') &&
+          ['audio', 'podcast', 'audiobook', 'article', 'pdf'].includes(config.kind ?? '') &&
           (path !== config.path || location.search || location.hash)
         )
           return null;
@@ -156,7 +156,12 @@ async function preview() {
           titleText: titles[0]?.textContent?.trim() ?? '',
           chapterText: chapters[0]?.textContent?.trim() ?? '',
           video: found?.tagName === 'VIDEO',
-          audio: found?.tagName === 'AUDIO',
+          audio:
+            found instanceof HTMLAudioElement &&
+            (config.kind !== 'audio' ||
+              (found.isConnected &&
+                found.mediaKeys === null &&
+                /^https?:\/\//.test(found.currentSrc))),
           pdf:
             !!found &&
             found !== document.body &&
@@ -197,7 +202,9 @@ async function preview() {
         : false)
     ) {
       error =
-        'Preview failed: require one title and one visible video or chapter surface with explicit chapter number.';
+        current.kind === 'audio'
+          ? 'Preview needs one title and a loaded HTML audio player with a regular HTTP(S) source.'
+          : 'Preview failed: require one title and the selected media surface.';
       return;
     }
     const cleanup = await effectiveRuleSnapshot();
@@ -321,9 +328,10 @@ async function remove(origin: string) {
     >Media type <select bind:value={kind} disabled={busy || !ready}
       ><option value="movie">Video</option><option value="manga">Manga chapter</option><option
         value="novel">Novel chapter</option
-      ><option value="podcast">Podcast episode</option><option value="audiobook"
-        >Audiobook part</option
-      ><option value="article">Article</option><option value="pdf">Web PDF viewer</option></select
+      ><option value="audio">Audio (local only)</option><option value="podcast"
+        >Podcast episode</option
+      ><option value="audiobook">Audiobook part</option><option value="article">Article</option
+      ><option value="pdf">Web PDF viewer</option></select
     ></label
   >
   {#if kind === 'manga' || kind === 'novel'}<label class="field"
@@ -344,6 +352,10 @@ async function remove(origin: string) {
       Use the exact individual item path, not a prefix. URLs with query strings or fragments are
       excluded. Audio must use an HTML audio element. Only foreground observations are stored,
       locally in Journal.
+    </p>{/if}
+  {#if kind === 'audio'}<p class="muted">
+      Audio records only live, foreground playback on the page you select. MediaSession metadata,
+      detached players and protected media are not used.
     </p>{/if}
   {#if kind === 'pdf'}<p class="muted">
       Select the exact web viewer container containing numbered .page[data-page-number] elements

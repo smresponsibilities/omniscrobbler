@@ -1,0 +1,189 @@
+"""Real installed Firefox custom audio wizard and revocation using only a local tone."""
+from array import array
+from contextlib import ExitStack
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+from math import pi, sin
+from threading import Thread
+import wave
+
+from selenium.common.exceptions import TimeoutException
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.support.ui import Select
+
+from firefox_bidi import MainRealm
+
+TITLE = 'Local audio fixture'
+PATH = '/audio-fixture'
+SCOPE = 'http://127.0.0.1/*'
+
+
+def tone():
+    buffer = BytesIO()
+    rate = 8000
+    with wave.open(buffer, 'wb') as stream:
+        stream.setparams((1, 2, rate, 0, 'NONE', 'not compressed'))
+        second = array('h', (int(4500 * sin(2 * pi * 440 * sample / rate))
+                              for sample in range(rate)))
+        stream.writeframes(second.tobytes() * 55)
+    return buffer.getvalue()
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == '/tone.wav':
+            data, kind = self.server.wave_bytes, 'audio/wav'
+        elif self.path.split('?', 1)[0] == PATH:
+            data = f"""<!doctype html><title>{TITLE}</title><h1>{TITLE}</h1>
+            <audio src="/tone.wav" controls preload="auto"></audio>
+            <button id="play" onclick="document.querySelector('audio').play()">Play tone</button>
+            <script>window.originalFixture = crypto.randomUUID()</script>""".encode()
+            kind = 'text/html; charset=utf-8'
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', kind)
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except BrokenPipeError:
+            pass
+
+    def log_message(self, *_):
+        pass
+
+
+def run(driver, wait, navigate, grant):
+    with ExitStack() as cleanup, ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
+        server.wave_bytes = tone()
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            return observe(driver, wait, navigate, grant, f'http://127.0.0.1:{server.server_port}', cleanup)
+        finally:
+            server.shutdown()
+
+
+def observe(driver, wait, navigate, grant, origin, cleanup):
+    driver.switch_to.new_window('tab')
+    player = driver.current_window_handle
+    driver.get(origin + PATH)
+    marker = driver.execute_script("return window.originalFixture")
+    assert isinstance(marker, str)
+
+    def play():
+        driver.switch_to.window(player)
+        wait.until(lambda d: d.execute_script("return document.querySelector('audio').readyState >= 3"))
+        driver.find_element(By.ID, 'play').send_keys(Keys.ENTER)
+        wait.until(lambda d: d.execute_script("return !document.querySelector('audio').paused"))
+        driver.execute_script("window.dispatchEvent(new Event('scroll'))")
+
+    def read_snapshot():
+        result = json.loads(probe.evaluate("""
+              Promise.all([
+                browser.storage.local.get(['longform:v1','music-capture:v1','history','queue']),
+                indexedDB.databases().then(dbs=>!dbs.some(d=>d.name==='omniscrobbler-ledger')
+                  ? [0,0,0] : new Promise((result,fail)=>{
+                    const open=indexedDB.open('omniscrobbler-ledger');
+                    open.onerror=()=>fail(open.error);
+                    open.onsuccess=()=>{
+                      const db=open.result, tx=db.transaction(['events','queue','receipts']);
+                      const counts=['events','queue','receipts'].map(x=>tx.objectStore(x).count());
+                      tx.oncomplete=()=>{db.close();result(counts.map(x=>x.result));};
+                      tx.onabort=()=>{db.close();fail(tx.error);};
+                    };
+                  })),
+              ]).then(([props, ledger])=>JSON.stringify({
+                rows:props['longform:v1']??[], music:props['music-capture:v1']??null,
+                history:props.history??[], queue:props.queue??[], ledger,
+              }));
+            """))
+        assert result and result['ledger'] == [0, 0, 0], result
+        assert result['history'] == [] and result['queue'] == [] and not result['music'], result
+        return result['rows']
+
+    play()
+    grant(SCOPE, allow=False)
+    navigate('/options.html#sites')
+    settings = driver.current_window_handle
+    probe = MainRealm(driver, '#sites')
+    cleanup.callback(probe.close)
+    assert read_snapshot() == []
+    grant(SCOPE, allow=True)
+    assert read_snapshot() == []
+    driver.switch_to.window(settings)
+    summary = driver.find_element(By.XPATH,
+        "//summary[normalize-space()='Custom video / reader connector wizard']")
+    summary.send_keys(Keys.ENTER)
+    wizard = summary.find_element(By.XPATH, '..')
+
+    def field(label, value):
+        entry = wizard.find_element(By.XPATH, f".//label[contains(normalize-space(.),'{label}')]//input")
+        entry.send_keys(Keys.CONTROL, 'a')
+        entry.send_keys(value)
+
+    field('Site origin', origin)
+    field('Page path pattern', PATH)
+    field('Title CSS selector', 'h1')
+    field('Video, audio or reading-content CSS selector', 'audio')
+    Select(wizard.find_element(By.TAG_NAME, 'select')).select_by_value('audio')
+    wizard.find_element(By.XPATH, ".//button[normalize-space()='Preview on open tab']").send_keys(Keys.ENTER)
+    save = wait.until(lambda _: next((b for b in wizard.find_elements(By.XPATH,
+        ".//button[normalize-space()='Save custom connector']") if b.is_enabled()), False))
+    save.send_keys(Keys.ENTER)
+    wait.until(lambda _: 'Local-only connector saved' in wizard.text)
+    play()
+    assert driver.execute_script("return window.originalFixture") == marker
+    # Keep foreground until several native content heartbeats can be credited.
+    try:
+        rows = wait.until(lambda _: (items if (items := read_snapshot()) and items[0]['position'] > 0 else False))
+    except TimeoutException as error:
+        error.add_note(str(driver.execute_script("""
+          const player=document.querySelector('audio');return {
+            focused:document.hasFocus(),seconds:player.currentTime,
+            ready:player.readyState,paused:player.paused,eme:player.mediaKeys!==null
+          };
+        """)))
+        error.add_note(str(probe.evaluate("""
+          Promise.all([
+            browser.tabs.query({url:'http://127.0.0.1/*'}),
+            browser.storage.local.get('custom-video:v1')
+          ]).then(([tabs, settings])=>JSON.stringify({
+            live:tabs.filter(t=>t.active).map(t=>({audible:t.audible,muted:t.mutedInfo?.muted})),
+            kind:settings['custom-video:v1']?.[0]?.kind
+          }));
+        """)))
+        raise
+    assert len(rows) == 1 and rows[0]['category'] == 'audio' and rows[0]['url'] == origin + PATH, rows
+    assert rows[0]['title'] == TITLE and rows[0]['position'] > 0, rows
+
+    driver.get(origin + PATH + '?token=synthetic-no-capture')
+    play()
+    wait.until(lambda d: d.execute_script("return document.querySelector('audio').currentTime > 3"))
+    assert [r['id'] for r in read_snapshot()] == [rows[0]['id']]
+
+    driver.switch_to.window(settings)
+    driver.find_element(By.XPATH, "//button[starts-with(normalize-space(),'Manage tracked sites')]").click()
+    driver.find_element(By.XPATH, f"//button[@aria-label='Revoke {SCOPE}']").click()
+    wait.until(lambda d: d.execute_async_script("""
+        const [pattern,done]=arguments;
+        browser.permissions.contains({origins:[pattern]}).then(value=>done(!value));
+    """, SCOPE))
+    driver.switch_to.window(player)
+    retained = read_snapshot()
+    driver.get(origin + PATH)
+    play()
+    wait.until(lambda d: d.execute_script("return document.querySelector('audio').currentTime > 3"))
+    assert read_snapshot() == retained
+    navigate('/options.html#journal')
+    journal = wait.until(lambda d: next(iter(d.find_elements(
+        By.XPATH, "//summary[starts-with(normalize-space(),'Audio, podcasts')]")), False))
+    journal.send_keys(Keys.ENTER)
+    wait.until(lambda _: TITLE + ' · audio' in journal.find_element(By.XPATH, '..').text)
+    return {"nativeDenyThenAllow": True, "explicitAudioWizard": True, "sameDocumentAfterSave": True,
+            "observedLocalAudioRows": 1, "queryDenied": True, "nativeRevoke": True,
+            "ordinaryHistoryRows": 0, "musicDeliveryRows": 0}

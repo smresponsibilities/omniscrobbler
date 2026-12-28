@@ -1,12 +1,17 @@
 import type { MediaState } from '../types';
 import { recordPdfObservation } from './pdf-page-evidence';
 import { get, set, update, withStorageLock } from './storage';
-import { isLongformConnector } from './custom-video';
+import {
+  isLongformConnector,
+  isLongformKind,
+  longformCategory,
+  type LongformCategory,
+} from './custom-video';
 
 export const LONGFORM_KEY = 'longform:v1';
 export interface LongformRecord {
   id: string;
-  category: 'podcast' | 'audiobook' | 'article';
+  category: LongformCategory;
   url: string;
   title: string;
   owner: string;
@@ -26,9 +31,9 @@ export function longformStep(
   owner: string,
   attentionInterruptedAt?: number,
 ): LongformRecord | undefined {
+  const category = longformCategory(state.connectorId);
   if (
-    !isLongformConnector(state.connectorId) ||
-    state.connectorId === 'custom-pdf' ||
+    !category ||
     state.kind !== 'movie' ||
     !owner ||
     !state.rawTitle.trim() ||
@@ -40,7 +45,6 @@ export function longformStep(
     state.progress > 1
   )
     return prior;
-  const category = state.connectorId.slice(7) as LongformRecord['category'];
   let url: URL;
   try {
     url = new URL(state.url);
@@ -158,7 +162,8 @@ function read(raw: unknown): LongformRecord[] {
       (row) =>
         !row ||
         typeof row.id !== 'string' ||
-        !['podcast', 'audiobook', 'article'].includes(row.category) ||
+        !isLongformKind(row.category) ||
+        row.category === 'pdf' ||
         typeof row.title !== 'string' ||
         typeof row.url !== 'string' ||
         !Array.isArray(row.intervals) ||

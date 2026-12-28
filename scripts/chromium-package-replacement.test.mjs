@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { EventEmitter } from 'node:events';
 import { createContext, runInContext } from 'node:vm';
 import replacement from '../tests/browser/chromium-package-replacement.cjs';
 
@@ -123,4 +124,56 @@ test('never wakes or accepts ambiguous replacement workers', async () => {
     assert.fail('unexpected wake'),
   );
   await assert.rejects(() => observe([h.worker, h.newHandle()]), /Ambiguous/);
+});
+
+test('passive Chrome DevTools witness is scoped to the exact extension worker across reload', async () => {
+  const cdp = new EventEmitter();
+  const sent = [];
+  const other = 'https://example.test/sw.js';
+  const version = (versionId, runningStatus, scriptURL = url) => ({
+    versionId,
+    scriptURL,
+    status: 'activated',
+    runningStatus,
+  });
+  cdp.send = async (method) => {
+    sent.push(method);
+    if (method === 'ServiceWorker.enable')
+      cdp.emit('ServiceWorker.workerVersionUpdated', {
+        versions: [version('old', 'running'), version('unrelated', 'running', other)],
+      });
+    return {
+      targetInfos: [
+        { type: 'service_worker', url, targetId: 'old-target' },
+        { type: 'service_worker', url: other, targetId: 'unrelated-target' },
+        { type: 'page', url, targetId: 'not-a-worker' },
+      ],
+    };
+  };
+  const witness = replacement.collectWorkerTransitions(cdp, url);
+  await witness.start();
+  witness.markInvocation();
+  cdp.emit('Target.targetDestroyed', { targetId: 'old-target' });
+  cdp.emit('ServiceWorker.workerVersionUpdated', {
+    versions: [version('old', 'stopped'), version('new', 'starting')],
+  });
+  cdp.emit('Target.targetCreated', {
+    targetInfo: { type: 'service_worker', url, targetId: 'new-target' },
+  });
+  witness.markWake();
+  assert.deepEqual(sent, [
+    'Target.setDiscoverTargets',
+    'ServiceWorker.enable',
+    'Target.getTargets',
+  ]);
+  assert.deepEqual(witness.snapshot(), {
+    old: { versions: ['old'], targets: ['old-target'] },
+    currentTargets: ['new-target'],
+    versions: [
+      { version: 'old', state: 'activated', running: 'running', afterInvocation: false },
+      { version: 'old', state: 'activated', running: 'stopped', afterInvocation: true },
+      { version: 'new', state: 'activated', running: 'starting', afterInvocation: true },
+    ],
+    wakeRequested: true,
+  });
 });

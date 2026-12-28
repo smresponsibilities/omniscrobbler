@@ -185,6 +185,58 @@ function replacementObservation(probe, workerUrl, wake) {
   };
 }
 
+// Navigation on the original Options page can destroy its CDP session during reload.
+// Observe from a blank page, without attaching a debugger to the worker or starting it.
+function collectWorkerTransitions(cdp, workerUrl) {
+  const versions = [];
+  const targets = new Set();
+  let old = null;
+  let reloadInvoked = false;
+  let wakeRequested = false;
+  const remember = (array, item) => {
+    if (array.length === 64) array.shift();
+    array.push(item);
+  };
+  const targetSeen = ({ targetInfo }) => {
+    if (targetInfo.type === 'service_worker' && targetInfo.url === workerUrl)
+      targets.add(targetInfo.targetId);
+  };
+  const targetGone = ({ targetId }) => targets.delete(targetId);
+  const workerVersions = ({ versions: rows }) => {
+    for (const row of rows) {
+      if (row.scriptURL !== workerUrl) continue;
+      remember(versions, {
+        version: row.versionId,
+        state: row.status,
+        running: row.runningStatus,
+        afterInvocation: reloadInvoked,
+      });
+    }
+  };
+  cdp.on('Target.targetCreated', targetSeen);
+  cdp.on('Target.targetInfoChanged', targetSeen);
+  cdp.on('Target.targetDestroyed', targetGone);
+  cdp.on('ServiceWorker.workerVersionUpdated', workerVersions);
+  return {
+    async start() {
+      await cdp.send('Target.setDiscoverTargets', { discover: true });
+      await cdp.send('ServiceWorker.enable');
+      const { targetInfos } = await cdp.send('Target.getTargets');
+      for (const targetInfo of targetInfos) targetSeen({ targetInfo });
+    },
+    markInvocation() {
+      old = { versions: [...new Set(versions.map((row) => row.version))], targets: [...targets] };
+      reloadInvoked = true;
+    },
+    markWake() {
+      wakeRequested = true;
+    },
+    snapshot() {
+      return { old, currentTargets: [...targets], versions: [...versions], wakeRequested };
+    },
+  };
+}
+
 async function runChromiumPackageReplacement({
   start,
   provision,
@@ -206,6 +258,7 @@ async function runChromiumPackageReplacement({
   const next = path.join(root, 'next');
   let app;
   let fixture;
+  let evidenceSession;
   return finishWithoutMasking(async () => {
     const previous = await stage(
       e.E2_PRIOR_CHROME_ARCHIVE,
@@ -278,13 +331,21 @@ async function runChromiumPackageReplacement({
     const oldWorker = app.worker;
     const reload = createReloadProbe(oldWorker.url(), id);
     await reload.arm(oldWorker);
+    const witnessPage = await app.ctx.newPage();
+    evidenceSession = await app.ctx.newCDPSession(witnessPage);
+    const transitions = collectWorkerTransitions(evidenceSession, oldWorker.url());
+    await transitions.start();
+    const browserProduct = (await evidenceSession.send('Browser.getVersion')).product;
+    assert.match(browserProduct, /^(?:Chrome|Chromium|HeadlessChrome)\/[0-9]+(?:\.[0-9]+){3}$/);
     // Keep the registered unpacked path stable. Never uninstall, regrant, or
     // open a new profile as a substitute for the existing installation.
     await fs.rename(extension, path.join(root, 'previous'));
     await fs.rename(next, extension);
+    transitions.markInvocation();
     await reload.invoke(oldWorker);
     let wakePage;
     const observe = replacementObservation(reload, oldWorker.url(), async () => {
+      transitions.markWake();
       wakePage = await app.ctx.newPage();
       await wakePage.goto(app.url + '/options.html#history', {
         waitUntil: 'domcontentloaded',
@@ -295,23 +356,29 @@ async function runChromiumPackageReplacement({
         await chrome.runtime.sendMessage({ type: 'triage-list' });
       }, id);
     });
-    await until(
-      'native reload replaced the marked worker execution context',
-      () => observe(app.ctx.serviceWorkers()),
-      20_000,
-    );
+    try {
+      await until(
+        'native reload replaced the marked worker execution context',
+        () => observe(app.ctx.serviceWorkers()),
+        20_000,
+      );
+    } catch (error) {
+      // Exact package/browser proof for failure triage, not an alternate acceptance path.
+      await fs.writeFile(
+        path.join(e.E2_EVIDENCE_DIR, 'package-replacement-transition.json'),
+        JSON.stringify(
+          { status: 'FAIL', previous, candidate, browserProduct, ...transitions.snapshot() },
+          null,
+          2,
+        ) + '\n',
+        { flag: 'wx' },
+      );
+      throw error;
+    }
     const reviewed = wakePage ?? (await app.ctx.newPage());
     await reviewed.goto(app.url + '/options.html#history');
     const runtime = await verifyServedBuild(reviewed, e.E2_BUILD_STAMP);
     assert.equal(runtime.digest, candidate.memberDigest);
-    const version = await app.ctx.newCDPSession(reviewed);
-    let browserProduct;
-    try {
-      browserProduct = (await version.send('Browser.getVersion')).product;
-      assert.match(browserProduct, /^(?:Chrome|Chromium|HeadlessChrome)\/[0-9]+(?:\.[0-9]+){3}$/);
-    } finally {
-      await version.detach();
-    }
     await reviewed.getByText(title, { exact: true }).first().waitFor();
     const postReload = requireOne(await snapshot(reviewed), first.id);
     await until(
@@ -372,6 +439,7 @@ async function runChromiumPackageReplacement({
       sameDurableOccurrence: true,
       workerReplaced: true,
       workerReplacementMethod: 'same-extension-id-and-fresh-worker-realm',
+      workerTransitions: transitions.snapshot(),
       freshProgress: true,
       revoked: true,
       jobs: 0,
@@ -385,10 +453,16 @@ async function runChromiumPackageReplacement({
     );
     console.log('PASS Chromium exact archive developer reload', JSON.stringify(receipt));
   }, [
+    ['CDP witness', () => evidenceSession?.detach()],
     ['context', () => app?.ctx.close()],
     ['fixture', () => fixture?.close()],
     ['profile', () => removeFixtureProfile(root)],
   ]);
 }
 
-module.exports = { createReloadProbe, replacementObservation, runChromiumPackageReplacement };
+module.exports = {
+  collectWorkerTransitions,
+  createReloadProbe,
+  replacementObservation,
+  runChromiumPackageReplacement,
+};

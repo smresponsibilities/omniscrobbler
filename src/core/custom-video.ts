@@ -10,7 +10,7 @@ export interface CustomVideoRule {
   path: string;
   titleSelector: string;
   playerSelector: string;
-  kind?: 'movie' | 'manga' | 'novel' | 'podcast' | 'audiobook' | 'article' | 'pdf';
+  kind?: 'movie' | 'manga' | 'novel' | 'audio' | 'podcast' | 'audiobook' | 'article' | 'pdf';
   chapterSelector?: string;
   /** Saved connector revision; every save of the same origin increments it. */
   version?: number;
@@ -53,6 +53,7 @@ export function validCustomRule(raw: unknown): raw is CustomVideoRule {
       value.kind === 'movie' ||
       value.kind === 'manga' ||
       value.kind === 'novel' ||
+      value.kind === 'audio' ||
       value.kind === 'podcast' ||
       value.kind === 'audiobook' ||
       value.kind === 'article' ||
@@ -190,11 +191,23 @@ export function explicitCustomChapter(value: string): number | undefined {
   return Number.isFinite(number) && number > 0 && number <= 100000 ? number : undefined;
 }
 
-export function isLongformKind(kind: unknown): kind is 'podcast' | 'audiobook' | 'article' | 'pdf' {
-  return kind === 'podcast' || kind === 'audiobook' || kind === 'article' || kind === 'pdf';
+type LongformKind = 'audio' | 'podcast' | 'audiobook' | 'article' | 'pdf';
+export type LongformCategory = Exclude<LongformKind, 'pdf'>;
+export function isLongformKind(kind: unknown): kind is LongformKind {
+  return (
+    kind === 'audio' ||
+    kind === 'podcast' ||
+    kind === 'audiobook' ||
+    kind === 'article' ||
+    kind === 'pdf'
+  );
+}
+export function longformCategory(id: string): LongformCategory | undefined {
+  const kind = id.startsWith('custom-') ? id.slice(7) : undefined;
+  return isLongformKind(kind) && kind !== 'pdf' ? kind : undefined;
 }
 export function isLongformConnector(id: string): boolean {
-  return ['custom-podcast', 'custom-audiobook', 'custom-article', 'custom-pdf'].includes(id);
+  return longformCategory(id) !== undefined || id === 'custom-pdf';
 }
 export function customConnectorId(rule: CustomVideoRule): string {
   if (isLongformKind(rule.kind)) return 'custom-' + rule.kind;
@@ -327,6 +340,13 @@ export function readCustomLongform(
     }
     if (surface.tagName !== 'AUDIO') return null;
     const audio = surface as HTMLAudioElement;
+    // Do not infer general audio capture from detached players, EME or opaque media sources.
+    if (rule.kind === 'audio') {
+      if (!audio.isConnected || audio.mediaKeys !== null) return null;
+      const source = new URL(audio.currentSrc);
+      if (!['http:', 'https:'].includes(source.protocol) || source.username || source.password)
+        return null;
+    }
     if (
       !Number.isFinite(audio.duration) ||
       audio.duration < 30 ||

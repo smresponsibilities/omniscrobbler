@@ -346,20 +346,23 @@ async function readerSpaJourney() {
     );
     await reader.goto(series);
     await reader.bringToFront();
-    await until('MangaDex isolated content script guard', async () => {
-      const tabId = await settings.evaluate(async (href) => {
+    await until('MangaDex top-frame content document witness', () =>
+      app.worker.evaluate(async (href) => {
         const tabs = await chrome.tabs.query({ url: href });
-        return tabs[0]?.id;
-      }, series);
-      if (tabId === undefined) return false;
-      return settings.evaluate(async (id) => {
-        const [probe] = await chrome.scripting.executeScript({
-          target: { tabId: id },
-          func: () => globalThis.__omniscrobbler_started__ === true,
-        });
-        return probe?.result === true;
-      }, tabId);
-    });
+        if (tabs.length !== 1 || tabs[0].id === undefined || tabs[0].incognito) return false;
+        try {
+          const nonce = await chrome.tabs.sendMessage(
+            tabs[0].id,
+            { type: 'capture-document-witness' },
+            { frameId: 0 },
+          );
+          return typeof nonce === 'string' && /^[a-f0-9]{32}$/.test(nonce);
+        } catch (error) {
+          if (/Receiving end does not exist/i.test(error.message)) return false;
+          throw error;
+        }
+      }, series),
+    );
     assert.equal((await snapshot(settings)).events.length, 0);
     await reader.getByRole('button', { name: 'Open fixture oneshot' }).click();
     await until('oneshot SPA durable start', async () =>
