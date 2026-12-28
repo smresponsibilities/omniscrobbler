@@ -13,7 +13,7 @@ case ${1-} in
       journal-relationship-review journal-work-form journal-progress-intent journal-progress-removal
       history-edit-review alternate-resume-cross-tab library-history-retire library-link-review
       library-private-delete-review learning-delete-review learning-draft-recovery sites-first-use-reflow
-      manual-history-draft debug-log-privacy
+      manual-history-draft debug-log-privacy cleanup-rule-review
     );;
   *) echo "Expected an exact Firefox acceptance group: consent or local-data" >&2; exit 2;;
 esac
@@ -125,6 +125,14 @@ for journey in "${journeys[@]}"; do
           .localOnlySavedBeforeRelease == true and .capturedHistoryAndMappingRetained == true and
           .blockedRetryPreservedReceipt == true and .freshConfirmationAndRetryControls == true and
           .onlyOriginalSyntheticDestination == true and .cleanupRemovedSyntheticJobs == true and
+          .closedProxyConnects == 0 and .providerForwarding == 0
+        elif $journey == "cleanup-rule-review" then
+          .scope == "exact-firefox-zip-synthetic-cleanup-rule-review" and
+          .nativeCrossTab == true and .staleDeleteRejected == true and .staleReplacementRejected == true and
+          .staleReorderRejected == true and .staleToggleRejected == true and .retainedExactDraft == true and
+          .explicitReviewRequired == true and .keyboardReviewFocused == true and .previewMatchedReplacementSlot == true and
+          .freshChangesPersisted == true and .nativeAddonRestart == true and .restartChainPreserved == true and
+          .noHostGrants == true and .historyRows == 0 and .sessionRows == 0 and
           .closedProxyConnects == 0 and .providerForwarding == 0
         elif $journey == "debug-log-privacy" then
           .scope == "exact-firefox-zip-synthetic-debug-log-privacy" and

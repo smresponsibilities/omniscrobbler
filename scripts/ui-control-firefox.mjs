@@ -20,6 +20,7 @@ export const firefoxControlJourneys = [
   installed('alternate-resume-cross-tab', [option('WorkResume')]),
   installed('article-fence', [option('CustomVideoWizard')]),
   installed('blocklist-cross-tab', [option('Rules')]),
+  installed('cleanup-rule-review', [option('Rules')]),
   installed('cancel-review', [
     'src/entrypoints/popup/App.svelte',
     'src/entrypoints/popup/PopupView.svelte',

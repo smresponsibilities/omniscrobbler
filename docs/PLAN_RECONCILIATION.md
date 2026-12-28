@@ -91,6 +91,15 @@ fixtures now prove the visible loading state, absence of a committed marker, the
 migration and ready History before any seeding. They still run every original stale and
 fresh control with the same exact ZIP and zero real delivery.
 
+Cleanup rules are an ordered chain, not independent labels. Preferences now rejects
+a stale delete, overwrite, toggle, or move against the exact chain the person reviewed.
+Review reopens the current order without discarding unsaved text. The preview replaces
+a same-name user rule in its stored slot rather than appending it after the old rule;
+built-ins remain unchanged. The exact Firefox ZIP fixture uses two native Options
+tabs, keyboard actions and an add-on restart, without browsing a fixture title or
+creating delivery work.
+
+
 
 
 

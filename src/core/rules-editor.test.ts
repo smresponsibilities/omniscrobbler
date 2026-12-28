@@ -11,6 +11,7 @@ vi.mock('wxt/browser', async () => ({
 }));
 
 import {
+  CleanupRulesChangedError,
   parseRule,
   previewRules,
   saveRule,
@@ -19,6 +20,7 @@ import {
   moveRule,
   effectiveRules,
   userRules,
+  reviewedUserRules,
   type RuleInput,
 } from './rules-editor';
 import { cleanTitle, defaultRules, type CleanRule } from './resolver/clean';
@@ -92,6 +94,69 @@ describe('user rule persistence', () => {
     expect((await userRules()).map((rule) => rule.name)).toEqual(['second', 'strip-suffix']);
     await deleteRule('strip-suffix');
     expect((await userRules()).map((rule) => rule.name)).toEqual(['second']);
+  });
+});
+
+describe('reviewed cleanup chain writes', () => {
+  it('rejects stale replacement, toggle, deletion and reorder without changing saved state', async () => {
+    await saveRule(VALID);
+    await saveRule({ ...VALID, name: 'second' });
+    const reviewed = await reviewedUserRules();
+    await saveRule({ ...VALID, replacement: 'peer updated' }, reviewed.basis);
+    const latest = store.get('settings');
+    for (const change of [
+      () => saveRule({ ...VALID, replacement: 'stale' }, reviewed.basis),
+      () => setRuleEnabled(VALID.name, false, reviewed.basis),
+      () => deleteRule(VALID.name, reviewed.basis),
+      () => moveRule('second', -1, reviewed.basis),
+    ]) {
+      await expect(change()).rejects.toBeInstanceOf(CleanupRulesChangedError);
+      expect(store.get('settings')).toEqual(latest);
+    }
+    const approved = await reviewedUserRules();
+    await moveRule('second', -1, approved.basis);
+    const moved = await reviewedUserRules();
+    expect(moved.rules.map(({ name }) => name)).toEqual(['second', VALID.name]);
+    await setRuleEnabled(VALID.name, false, moved.basis);
+    expect((await userRules()).at(-1)).toMatchObject({
+      replacement: 'peer updated',
+      enabled: false,
+    });
+  });
+
+  it('compares chain content even when imported legacy settings have no revision', async () => {
+    const config = { name: 'a', source: 'alpha', flags: 'i', replacement: 'before', enabled: true };
+    store.set('settings', { cleanupRules: [config], unrelated: 'keep' });
+    const reviewed = await reviewedUserRules();
+    store.set('settings', {
+      cleanupRules: [{ ...config, replacement: 'after' }],
+      unrelated: 'keep',
+    });
+    await expect(deleteRule('a', reviewed.basis)).rejects.toBeInstanceOf(CleanupRulesChangedError);
+    expect((await userRules())[0]?.replacement).toBe('after');
+  });
+
+  it('allows only one atomic writer for a shared rule review', async () => {
+    await saveRule(VALID);
+    await saveRule({ ...VALID, name: 'second' });
+    const reviewed = await reviewedUserRules();
+    const result = await Promise.allSettled([
+      moveRule('second', -1, reviewed.basis),
+      deleteRule(VALID.name, reviewed.basis),
+    ]);
+    expect(result.map(({ status }) => status)).toEqual(['fulfilled', 'rejected']);
+    expect((await userRules()).map(({ name }) => name)).toEqual(['second', VALID.name]);
+  });
+
+  it('previews same-name replacement in the saved slot, never after the full chain', () => {
+    const chain: CleanRule[] = [
+      { name: 'first', pattern: /alpha/, replacement: 'beta', enabled: true },
+      { name: 'second', pattern: /beta/, replacement: 'gamma', enabled: true },
+    ];
+    const draft = { name: 'first', source: 'alpha', replacement: 'delta' };
+    expect(previewRules('alpha', chain, draft, 0).text).toBe('delta');
+    expect(previewRules('alpha', chain, draft).text).toBe('gamma');
+    expect(previewRules('alpha', chain, draft, 1).text).toBe('gamma');
   });
 });
 

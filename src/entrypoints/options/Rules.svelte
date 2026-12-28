@@ -1,12 +1,13 @@
 <script lang="ts">
-import { onMount } from 'svelte';
+import { onMount, tick } from 'svelte';
 import {
+  CleanupRulesChangedError,
   deleteRule,
   moveRule,
   previewRules,
   saveRule,
   setRuleEnabled,
-  userRules,
+  reviewedUserRules,
   type RuleInput,
 } from '../../core/rules-editor';
 import { defaultRules, type CleanRule } from '../../core/resolver/clean';
@@ -26,6 +27,11 @@ let sample = $state('Anime Z - Episode 12 [1080p] - Watch Online');
 let saved = $state('');
 let rulesReady = $state(false);
 let rulesBusy = $state(false);
+let rulesNeedReview = $state(false);
+let ruleBasis: string | undefined;
+let reviewControl = $state<HTMLButtonElement>();
+let sampleInput = $state<HTMLInputElement>();
+const replacesExisting = $derived(rules.some((rule) => rule.name === draft.name));
 
 // Blocklist (CS-071): one entry per line, matched as a case-insensitive substring of the page
 // title, or as a host / match pattern for the site.
@@ -49,13 +55,17 @@ $effect(() => {
   const text = sample;
   const chain = [...defaultRules, ...rules];
   const input = { ...draft };
-  const timer = setTimeout(() => (preview = previewRules(text, chain, input)), 150);
+  const userIndex = rules.findIndex((rule) => rule.name === input.name);
+  const replaceAt = userIndex < 0 ? -1 : defaultRules.length + userIndex;
+  const timer = setTimeout(() => (preview = previewRules(text, chain, input, replaceAt)), 150);
   return () => clearTimeout(timer);
 });
 
 async function refresh() {
   try {
-    rules = await userRules();
+    const reviewed = await reviewedUserRules();
+    rules = reviewed.rules;
+    ruleBasis = reviewed.basis;
     rulesReady = true;
   } catch {
     rulesReady = false;
@@ -63,27 +73,65 @@ async function refresh() {
   }
 }
 
-async function ruleAction(action: () => Promise<string | undefined>) {
-  if (!rulesReady || rulesBusy) return;
+async function ruleAction(
+  opener: HTMLElement,
+  action: (basis: string) => Promise<string | undefined>,
+) {
+  const basis = ruleBasis;
+  if (!basis || !rulesReady || rulesBusy || rulesNeedReview) return;
+  const returnFocus = document.activeElement === opener;
   rulesBusy = true;
   saved = '';
   draftError = undefined;
   try {
-    const message = await action();
+    const message = await action(basis);
     await refresh();
     if (rulesReady) saved = message ?? '';
-  } catch {
-    draftError = 'Could not finish updating cleanup rules. Check the saved list before retrying.';
-    await refresh();
+  } catch (cause) {
+    if (cause instanceof CleanupRulesChangedError) {
+      rulesNeedReview = true;
+      draftError =
+        'Cleanup rules changed elsewhere. Nothing was saved. Review the saved list before trying again.';
+    } else {
+      draftError = 'Could not finish updating cleanup rules. Check the saved list before retrying.';
+      await refresh();
+    }
   } finally {
     rulesBusy = false;
   }
+  if (returnFocus) {
+    await tick();
+    if (document.activeElement === document.body || document.activeElement === opener) {
+      if (rulesNeedReview) reviewControl?.focus();
+      else if (opener.isConnected && !opener.matches(':disabled')) opener.focus();
+    }
+  }
 }
 
-async function add() {
+async function reviewSavedRules(event: MouseEvent) {
+  if (!rulesNeedReview || rulesBusy) return;
+  const opener = event.currentTarget as HTMLButtonElement;
+  const returnFocus = document.activeElement === opener;
+  rulesBusy = true;
+  try {
+    await refresh();
+    if (rulesReady) {
+      rulesNeedReview = false;
+      draftError = undefined;
+      saved = 'Loaded the saved rule order. Your draft was kept.';
+    }
+  } finally {
+    rulesBusy = false;
+  }
+  await tick();
+  if (returnFocus && document.activeElement === document.body)
+    (rulesNeedReview ? reviewControl : sampleInput)?.focus();
+}
+
+async function add(opener: HTMLButtonElement) {
   const input = { ...draft };
-  await ruleAction(async () => {
-    const result = await saveRule(input);
+  await ruleAction(opener, async (basis) => {
+    const result = await saveRule(input, basis);
     if (result.error) {
       draftError = result.error;
       return;
@@ -93,25 +141,25 @@ async function add() {
   });
 }
 
-async function toggle(rule: CleanRule) {
+async function toggle(rule: CleanRule, opener: HTMLInputElement) {
   const name = rule.name;
   const enabled = !rule.enabled;
-  await ruleAction(async () => {
-    await setRuleEnabled(name, enabled);
+  await ruleAction(opener, async (basis) => {
+    await setRuleEnabled(name, enabled, basis);
     return 'Updated cleanup rule.';
   });
 }
 
-async function remove(name: string) {
-  await ruleAction(async () => {
-    await deleteRule(name);
+async function remove(name: string, opener: HTMLButtonElement) {
+  await ruleAction(opener, async (basis) => {
+    await deleteRule(name, basis);
     return 'Deleted cleanup rule.';
   });
 }
 
-async function move(name: string, direction: number) {
-  await ruleAction(async () => {
-    await moveRule(name, direction);
+async function move(name: string, direction: number, opener: HTMLButtonElement) {
+  await ruleAction(opener, async (basis) => {
+    await moveRule(name, direction, basis);
     return 'Updated cleanup rule order.';
   });
 }
@@ -246,7 +294,7 @@ onMount(() => {
 
   <label class="field sample">
     Try a title
-    <input type="text" bind:value={sample} />
+    <input type="text" bind:this={sampleInput} bind:value={sample} />
   </label>
   <p class="preview">
     Result: <code>{preview.text}</code>
@@ -254,7 +302,9 @@ onMount(() => {
   </p>
 
   <h3>Your rules</h3>
-  {#if rules.length === 0}
+  {#if !rulesReady && !draftError}
+    <p class="muted" role="status">Loading saved cleanup rules…</p>
+  {:else if rulesReady && rules.length === 0}
     <p class="empty">No custom rules yet. Add one below when a title keeps coming out wrong.</p>
   {:else}
     <ul>
@@ -265,10 +315,10 @@ onMount(() => {
               type="checkbox"
               checked={rule.enabled}
               aria-label="Enable {rule.name}"
-              disabled={!rulesReady || rulesBusy}
+              disabled={!rulesReady || rulesBusy || rulesNeedReview}
               onchange={(event) => {
                 event.currentTarget.checked = rule.enabled;
-                void toggle(rule);
+                void toggle(rule, event.currentTarget);
               }}
             />
             <span class="name">{rule.name}</span>
@@ -280,8 +330,8 @@ onMount(() => {
               class="ghost"
               title="Move up"
               aria-label="Move {rule.name} up"
-              disabled={!rulesReady || rulesBusy || index === 0}
-              onclick={() => move(rule.name, -1)}
+              disabled={!rulesReady || rulesBusy || rulesNeedReview || index === 0}
+              onclick={(event) => move(rule.name, -1, event.currentTarget)}
             >
               ↑
             </button>
@@ -289,16 +339,16 @@ onMount(() => {
               class="ghost"
               title="Move down"
               aria-label="Move {rule.name} down"
-              disabled={!rulesReady || rulesBusy || index === rules.length - 1}
-              onclick={() => move(rule.name, 1)}
+              disabled={!rulesReady || rulesBusy || rulesNeedReview || index === rules.length - 1}
+              onclick={(event) => move(rule.name, 1, event.currentTarget)}
             >
               ↓
             </button>
             <button
               class="ghost"
               aria-label="Delete {rule.name}"
-              disabled={!rulesReady || rulesBusy}
-              onclick={() => remove(rule.name)}
+              disabled={!rulesReady || rulesBusy || rulesNeedReview}
+              onclick={(event) => remove(rule.name, event.currentTarget)}
             >
               ✕
             </button>
@@ -308,7 +358,10 @@ onMount(() => {
     </ul>
   {/if}
 
-  <h3>Add a rule</h3>
+  <h3>Add or replace a rule</h3>
+  {#if replacesExisting}
+    <p class="muted">Saving replaces the displayed rule with this name in its current position.</p>
+  {/if}
   <div class="form">
     <label class="field">
       Name
@@ -350,10 +403,15 @@ onMount(() => {
   {#if draftError}
     <p class="alert danger" role="alert">{draftError}</p>
   {/if}
+  {#if rulesNeedReview}
+    <button class="ghost" bind:this={reviewControl} disabled={rulesBusy} onclick={reviewSavedRules}
+      >Review saved cleanup rules</button
+    >
+  {/if}
   <button
     class="primary"
-    disabled={!rulesReady || rulesBusy || !draft.name || !draft.source}
-    onclick={add}>Save rule</button
+    disabled={!rulesReady || rulesBusy || rulesNeedReview || !draft.name || !draft.source}
+    onclick={(event) => add(event.currentTarget)}>Save rule</button
   >
   {#if saved}
     <p class="alert" role="status">{saved}</p>
