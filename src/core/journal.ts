@@ -511,34 +511,70 @@ export function saveEdition(
     throw new Error(
       'Existing sessions, bookmarks, listened chapters or Library links reference this edition. Create a separate edition instead.',
     );
-  const next = { ...data, editions: [...rows.filter((item) => item.id !== row.id), row] };
+  const next = {
+    ...data,
+    editions: previous ? rows.map((item) => (item.id === row.id ? row : item)) : [...rows, row],
+  };
   validateEditions(next);
   return next;
+}
+
+/** The storage boundary takes plain fields, never a component's reactive object. */
+export function editionSnapshot(row: Readonly<WorkEdition>): WorkEdition {
+  return {
+    id: row.id,
+    workId: row.workId,
+    label: row.label,
+    format: row.format,
+    ...(row.isbn !== undefined ? { isbn: row.isbn } : {}),
+  };
+}
+
+function sameEdition(a: Readonly<WorkEdition>, b: Readonly<WorkEdition>): boolean {
+  return (
+    a.id === b.id &&
+    a.workId === b.workId &&
+    a.label === b.label &&
+    a.format === b.format &&
+    a.isbn === b.isbn
+  );
+}
+
+export interface EditionEdit {
+  previous: WorkEdition;
+  written: WorkEdition;
 }
 
 export function saveEditionReversible(
   data: Journal,
   fields: Omit<WorkEdition, 'id'>,
-  id?: string,
-): { data: Journal; previous?: RemovedEdition } {
+  viewed?: Readonly<WorkEdition>,
+): { data: Journal; edit?: EditionEdit } {
   validateEditions(data);
-  const rows = data.editions ?? [];
-  const index = id ? rows.findIndex((row) => row.id === id) : -1;
-  const previous = index >= 0 ? { edition: rows[index]!, index } : undefined;
-  return { data: saveEdition(data, fields, id), previous };
+  if (!viewed) return { data: saveEdition(data, fields) };
+  const previous = data.editions?.find((row) => row.id === viewed.id);
+  if (!previous || previous.workId !== fields.workId || !sameEdition(previous, viewed))
+    throw new Error('This edition changed elsewhere. Review the current edition before saving.');
+  const next = saveEdition(data, fields, previous.id);
+  const written = next.editions!.find((row) => row.id === previous.id)!;
+  if (sameEdition(previous, written)) return { data };
+  return {
+    data: next,
+    edit: { previous: editionSnapshot(previous), written: editionSnapshot(written) },
+  };
 }
 
-export function undoEditionSave(data: Journal, removed: RemovedEdition): Journal {
+export function undoEditionSave(data: Journal, edit: Readonly<EditionEdit>): Journal {
   validateEditions(data);
-  if (!(data.editions ?? []).some((row) => row.id === removed.edition.id))
-    throw new Error('Edition no longer exists.');
-  const rows = (data.editions ?? []).filter((row) => row.id !== removed.edition.id);
-  const next = {
-    ...data,
-    editions: reinsertRows(rows, [{ row: removed.edition, index: removed.index }]),
-  };
-  validateEditions(next);
-  return next;
+  const current = data.editions?.find((row) => row.id === edit.written.id);
+  if (!current || !sameEdition(current, edit.written))
+    throw new Error('This edition changed after your edit. Nothing was undone.');
+  const previous = editionSnapshot(edit.previous);
+  if (current.id !== previous.id || current.workId !== previous.workId)
+    throw new Error('The original edition no longer matches this work.');
+  // Apply the same live dependent-record guard as a normal Save. A newly linked session,
+  // bookmark or identity must not have its ISBN or format silently repurposed by Undo.
+  return saveEdition(data, previous, current.id);
 }
 
 function assertEditionUnreferenced(data: Journal, id: string): void {
@@ -566,11 +602,15 @@ export interface RemovedEdition {
 export function removeEditionReversible(
   data: Journal,
   id: string,
+  viewed?: Readonly<WorkEdition>,
 ): { data: Journal; removed?: RemovedEdition } {
   const index = (data.editions ?? []).findIndex((row) => row.id === id);
-  if (index < 0) return { data };
+  const current = data.editions?.[index];
+  if (viewed && (!current || !sameEdition(current, viewed)))
+    throw new Error('This edition changed elsewhere. Review it before removing.');
+  if (!current) return { data };
   assertEditionUnreferenced(data, id);
-  const edition = data.editions![index]!;
+  const edition = editionSnapshot(current);
   return {
     data: { ...data, editions: (data.editions ?? []).filter((row) => row.id !== id) },
     removed: { edition, index },
@@ -578,7 +618,8 @@ export function removeEditionReversible(
 }
 
 export function restoreEdition(data: Journal, removed: RemovedEdition): Journal {
-  const { edition, index } = removed;
+  const edition = editionSnapshot(removed.edition);
+  const { index } = removed;
   if ((data.editions ?? []).some((row) => row.id === edition.id))
     throw new Error('Edition already exists.');
   if (!data.works.some((work) => work.id === edition.workId && work.category === 'book'))

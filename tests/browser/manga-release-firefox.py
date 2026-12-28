@@ -41,13 +41,14 @@ lookup_policy = os.environ.get("E2_JOURNEY") == "popup-lookup-policy"
 completion_policy = os.environ.get("E2_JOURNEY") == "completion-lookup-policy"
 now_playing_policy = os.environ.get("E2_JOURNEY") == "now-playing-policy"
 confirmation_policy = os.environ.get("E2_JOURNEY") == "confirmation-policy"
+journal_edition_review = os.environ.get("E2_JOURNEY") == "journal-edition-review"
 cancel_review = os.environ.get("E2_JOURNEY") == "cancel-review"
 confirmation_review = os.environ.get("E2_JOURNEY") == "confirmation-review"
 history_edit_review = os.environ.get("E2_JOURNEY") == "history-edit-review"
 queued_history_edit = os.environ.get("E2_JOURNEY") == "queued-history-edit"
 if pdf_visibility or music_clear_review:
     options.set_capability("unhandledPromptBehavior", "ignore")
-if export_heartbeat or article_attention or blocklist_pending or private_capture or pdf_visibility or confirmation_policy or confirmation_review or cancel_review or toast_gestures:
+if export_heartbeat or article_attention or blocklist_pending or private_capture or pdf_visibility or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or toast_gestures:
     options.set_capability("webSocketUrl", True)
 if os.environ.get("FIREFOX_BINARY"):
     options.binary_location = os.environ["FIREFOX_BINARY"]
@@ -71,7 +72,7 @@ package_proof = None
 if archive:
     assert (playback_journey or manual_history_journey or history_clear_journey or single_history_delete or alternate_resume_journey or site_scope_journey
             or history_civil_date_journey or blocklist_cross_tab or thresholds_cross_tab or site_policy_cross_tab or library_private_edit or library_history_retire
-            or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility or music_clear_review or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or history_edit_review or queued_history_edit)
+            or stats_read_journey or saved_matches_cross_tab or private_capture or pdf_visibility or music_clear_review or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or history_edit_review or queued_history_edit)
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE")
                 or os.environ.get("EXPECT_OLD_UNFENCED_CLEAR"))
@@ -86,7 +87,7 @@ for scheme in ("http", "ssl"):
 options.set_preference("network.proxy.no_proxies_on",
                        "127.0.0.1,localhost" if playback_journey or export_heartbeat or registration_drift or article_attention or blocklist_pending or private_capture or pdf_visibility or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered", "video-bfcache") else "")
 
-if lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review:
+if lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review:
     from firefox_lookup_policy import configure_proxy
     configure_proxy(options, direct_hosts="localhost" if completion_policy or now_playing_policy else "")
 
@@ -2764,6 +2765,12 @@ with webdriver.Firefox(
             write_installed_policy_receipt("exact-firefox-zip-synthetic-history-edit-review", **result)
         elif not archive:
             raise AssertionError("The old behavior must be measured with a verified installed ZIP")
+        raise SystemExit(0)
+
+    if journal_edition_review:
+        from firefox_journal_edition_review import run
+        result = run(driver, wait, navigate)
+        write_installed_policy_receipt("exact-firefox-zip-synthetic-journal-edition-review", **result)
         raise SystemExit(0)
 
     if cancel_review:

@@ -111,11 +111,12 @@
       "status": "partial"
     },
     "src/entrypoints/options/Journal.svelte": {
-      "source": "ce7080491d02fd0b74e4da35b911ca111a200937",
+      "source": "70e131476d54105c7f19dc1f7b0e43f811a88aa6",
       "journeys": [
         "journal-create-reload",
         "audiobook-chapter-progress",
-        "mal-import-preview-rollback"
+        "mal-import-preview-rollback",
+        "firefox:journal-edition-review"
       ],
       "status": "partial"
     },

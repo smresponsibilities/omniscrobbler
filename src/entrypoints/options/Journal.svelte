@@ -40,6 +40,8 @@ import {
   type RemovedEdge,
   saveEditionReversible,
   undoEditionSave,
+  editionSnapshot,
+  type EditionEdit,
   removeEditionReversible,
   restoreEdition,
   type RemovedEdition,
@@ -82,15 +84,16 @@ let lastRemovedWork = $state.raw<RemovedWork | null>(null);
 let lastAddedWork = $state<Work | null>(null);
 let lastRemovedEdge = $state<RemovedEdge | null>(null);
 let lastAddedEdge = $state<string | null>(null);
-let lastRemovedEdition = $state<RemovedEdition | null>(null);
+let lastRemovedEdition = $state.raw<RemovedEdition | null>(null);
 let lastBulkAdded = $state<string[]>([]);
 let lastWorkEdit = $state<{ id: string; edit: WorkDetailEdit } | null>(null);
-let lastEditedEdition = $state<RemovedEdition | null>(null);
+let lastEditedEdition = $state.raw<EditionEdit | null>(null);
 let lastStatusChange = $state<{ id: string; edit: WorkStatusEdit } | null>(null);
 let editionLabel = $state('');
 let editionIsbn = $state('');
 let editionFormat = $state<WorkEdition['format']>('print');
-let editEditionId = $state('');
+let viewedEdition = $state.raw<WorkEdition | null>(null);
+let editionConflict = $state(false);
 let target = $state('');
 let relation = $state<Relation>('related-to');
 let includeNotes = $state(false);
@@ -104,40 +107,68 @@ let notice = $state('');
 let busy = $state(true);
 const work = $derived(data.works.find((item) => item.id === selected));
 const workEditions = $derived((data.editions ?? []).filter((item) => item.workId === selected));
+const currentEdition = $derived(workEditions.find((edition) => edition.id === viewedEdition?.id));
 function resetEdition() {
-  editEditionId = '';
+  viewedEdition = null;
+  editionConflict = false;
   editionLabel = '';
   editionIsbn = '';
   editionFormat = 'print';
 }
 function editEdition(row: WorkEdition) {
-  editEditionId = row.id;
+  viewedEdition = editionSnapshot(row);
+  editionConflict = false;
   editionLabel = row.label;
   editionIsbn = row.isbn ?? '';
   editionFormat = row.format;
 }
+function reviewLatestEdition() {
+  if (!currentEdition || busy) return;
+  viewedEdition = editionSnapshot(currentEdition);
+  editionConflict = false;
+  error = '';
+}
 async function submitEdition(event: SubmitEvent) {
   event.preventDefault();
+  if (busy || editionConflict) return;
   const fields = {
     workId: selected,
     label: editionLabel,
     isbn: editionIsbn,
     format: editionFormat,
   };
-  const id = editEditionId || undefined;
-  let previous: RemovedEdition | undefined;
-  await run((value) => {
-    const result = saveEditionReversible(value, fields, id);
-    previous = result.previous;
+  const shown = viewedEdition;
+  let edit: EditionEdit | undefined;
+  const saved = await run((value) => {
+    const result = saveEditionReversible(value, fields, shown ?? undefined);
+    edit = result.edit;
     return result.data;
   }, 'Edition saved locally.');
-  lastEditedEdition = previous ?? null;
+  if (saved) {
+    if (edit) {
+      lastEditedEdition = edit;
+      viewedEdition = editionSnapshot(edit.written);
+    }
+    return;
+  }
+  if (shown && error.startsWith('This edition changed elsewhere.')) {
+    editionConflict = true;
+    await refresh();
+  }
 }
 async function undoEditionEdit() {
-  const removed = lastEditedEdition;
-  if (!removed) return;
-  await run((value) => undoEditionSave(value, removed), 'Edition restored.');
-  lastEditedEdition = null;
+  const edit = lastEditedEdition;
+  if (!edit || busy) return;
+  if (await run((value) => undoEditionSave(value, edit), 'Edition restored.')) {
+    lastEditedEdition = null;
+    if (viewedEdition?.id === edit.previous.id) {
+      viewedEdition = editionSnapshot(edit.previous);
+      editionConflict = false;
+    }
+  } else {
+    if (error.startsWith('This edition changed after your edit.')) lastEditedEdition = null;
+    await refresh();
+  }
 }
 const visible = $derived(
   data.works.filter((item) => item.title.toLowerCase().includes(query.trim().toLowerCase())),
@@ -379,18 +410,24 @@ async function undoUnlinkRelationship() {
   lastRemovedEdge = null;
 }
 
-function removeEditionAction(id: string) {
-  void run((value) => {
-    const result = removeEditionReversible(value, id);
-    lastRemovedEdition = result.removed ?? null;
+async function removeEditionAction(row: WorkEdition) {
+  if (busy) return;
+  const shown = editionSnapshot(row);
+  let removed: RemovedEdition | undefined;
+  const saved = await run((value) => {
+    const result = removeEditionReversible(value, shown.id, shown);
+    removed = result.removed;
     return result.data;
   }, 'Edition removed. Undo is available.');
+  if (saved && removed) lastRemovedEdition = removed;
+  else if (!saved) await refresh();
 }
 async function undoRemoveEdition() {
-  if (!lastRemovedEdition) return;
   const removed = lastRemovedEdition;
-  await run((value) => restoreEdition(value, removed), 'Edition restored.');
-  lastRemovedEdition = null;
+  if (!removed || busy) return;
+  if (await run((value) => restoreEdition(value, removed), 'Edition restored.'))
+    lastRemovedEdition = null;
+  else await refresh();
 }
 
 async function searchCatalog() {
@@ -611,9 +648,23 @@ function download(format: 'json' | 'jsonl') {
               disabled={busy}
             /></label
           >
+          {#if editionConflict}
+            {#if currentEdition}
+              <p class="muted">
+                Current edition: {currentEdition.label} · {currentEdition.format}{currentEdition.isbn
+                  ? ' · ISBN ' + currentEdition.isbn
+                  : ''}
+              </p>
+              <button class="ghost" type="button" disabled={busy} onclick={reviewLatestEdition}
+                >Review current edition</button
+              >
+            {:else}
+              <p class="muted">This edition was removed. Your draft is still shown.</p>
+            {/if}
+          {/if}
           <div class="split">
-            <button class="primary" type="submit" disabled={busy}
-              >{editEditionId ? 'Update edition' : 'Add edition'}</button
+            <button class="primary" type="submit" disabled={busy || editionConflict}
+              >{viewedEdition ? 'Update edition' : 'Add edition'}</button
             ><button type="button" onclick={resetEdition} disabled={busy}>New edition</button>
           </div>
         </form>
@@ -622,7 +673,7 @@ function download(format: 'json' | 'jsonl') {
           <div class="split">
             <button disabled={busy} onclick={() => editEdition(item)}>Edit edition</button><button
               disabled={busy || data.occurrences.some((row) => row.editionId === item.id)}
-              onclick={() => removeEditionAction(item.id)}>Remove edition</button
+              onclick={() => removeEditionAction(item)}>Remove edition</button
             >
           </div>
         {/each}
