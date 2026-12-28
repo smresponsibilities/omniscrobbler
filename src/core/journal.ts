@@ -1061,16 +1061,31 @@ export function previewBulkOccurrences(
   return { valid, invalid };
 }
 
-type BulkWorkIdentity = Pick<Work, 'id' | 'title' | 'creator' | 'category' | 'edition'>;
+type SessionWorkIdentity = Pick<Work, 'id' | 'title' | 'creator' | 'category' | 'edition'>;
 
-export interface ReviewedBulkOccurrences extends BulkOccurrencePreview {
-  text: string;
-  work: BulkWorkIdentity;
+export interface ReviewedSessionTarget {
+  work: SessionWorkIdentity;
   edition: WorkEdition | null;
 }
 
-function bulkWorkSnapshot({ id, title, creator, category, edition }: Work): BulkWorkIdentity {
+export interface ReviewedBulkOccurrences extends BulkOccurrencePreview, ReviewedSessionTarget {
+  text: string;
+}
+
+function sessionWorkSnapshot({ id, title, creator, category, edition }: Work): SessionWorkIdentity {
   return { id, title, creator, category, edition };
+}
+
+function sessionTargetMatches(data: Journal, { work, edition }: ReviewedSessionTarget): boolean {
+  const current = data.works.find((row) => row.id === work.id);
+  return (
+    current !== undefined &&
+    current.title === work.title &&
+    current.creator === work.creator &&
+    current.category === work.category &&
+    current.edition === work.edition &&
+    (!edition || (data.editions ?? []).some((row) => sameEdition(row, edition)))
+  );
 }
 
 export function reviewBulkOccurrenceText(
@@ -1111,7 +1126,7 @@ export function reviewBulkOccurrenceText(
   const preview = previewBulkOccurrences(data, workId, parsed);
   return {
     text,
-    work: bulkWorkSnapshot(work),
+    work: sessionWorkSnapshot(work),
     edition: edition ? editionSnapshot(edition) : null,
     valid: preview.valid,
     invalid: [
@@ -1123,19 +1138,11 @@ export function reviewBulkOccurrenceText(
 
 /** Call within the Journal write lock; another options tab may have changed the reviewed target. */
 export function commitReviewedBulkOccurrences(data: Journal, review: ReviewedBulkOccurrences) {
-  const work = data.works.find((row) => row.id === review.work.id);
-  if (
-    !work ||
-    work.title !== review.work.title ||
-    work.creator !== review.work.creator ||
-    work.category !== review.work.category ||
-    work.edition !== review.work.edition ||
-    (review.edition && !(data.editions ?? []).some((row) => sameEdition(row, review.edition!)))
-  )
+  if (!sessionTargetMatches(data, review))
     throw new Error('The reviewed work or edition changed. Preview again before committing.');
   if (!review.valid.length || review.invalid.length)
     throw new Error('Preview valid session lines before committing.');
-  return addOccurrencesBulkReversible(data, work.id, review.valid);
+  return addOccurrencesBulkReversible(data, review.work.id, review.valid);
 }
 
 export function addOccurrencesBulkReversible(
@@ -1180,6 +1187,41 @@ export function addOccurrenceReversible(
 ): { data: Journal; added: string } {
   const next = addOccurrence(data, input);
   return { data: next, added: next.occurrences.at(-1)!.id };
+}
+
+export interface ReviewedSingleOccurrence extends ReviewedSessionTarget {
+  input: Omit<ManualOccurrence, 'id' | 'provenance'>;
+}
+
+export class SessionTargetChanged extends Error {
+  constructor() {
+    super('This session’s work or edition changed. Review the current target before logging.');
+  }
+}
+
+/** Take plain copies of everything shown at the submit gesture, not inside the write callback. */
+export function reviewSingleOccurrence(
+  data: Journal,
+  { workId, date, minutes, completed, editionId }: ReviewedSingleOccurrence['input'],
+): ReviewedSingleOccurrence {
+  const work = data.works.find((row) => row.id === workId);
+  const edition = editionId
+    ? (data.editions ?? []).find((row) => row.id === editionId && row.workId === workId)
+    : undefined;
+  if (!work || (editionId && !edition)) throw new SessionTargetChanged();
+  const input = { workId, date, minutes, completed, ...(edition ? { editionId: edition.id } : {}) };
+  assertValidOccurrence(data, input);
+  return {
+    input,
+    work: sessionWorkSnapshot(work),
+    edition: edition ? editionSnapshot(edition) : null,
+  };
+}
+
+/** Call within changeJournal so a later target revision cannot be accepted with older intent. */
+export function addReviewedSingleOccurrence(data: Journal, review: ReviewedSingleOccurrence) {
+  if (!sessionTargetMatches(data, review)) throw new SessionTargetChanged();
+  return addOccurrenceReversible(data, review.input);
 }
 
 export function undoOccurrenceAdd(data: Journal, id: string): Journal {

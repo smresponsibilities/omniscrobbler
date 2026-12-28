@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   addOccurrence,
   addOccurrenceReversible,
+  addReviewedSingleOccurrence,
+  reviewSingleOccurrence,
+  SessionTargetChanged,
   addWork,
   journal,
   undoOccurrenceAdd,
@@ -44,5 +47,44 @@ describe('reversible manual session add', () => {
     let full = data;
     for (let i = 0; i < 5000; i += 1) full = addOccurrence(full, { ...session, workId });
     expect(() => addOccurrenceReversible(full, { ...session, workId })).toThrow();
+  });
+  it('freezes the complete submitted payload, allowing unrelated notes and status to change', () => {
+    const { data, workId } = seeded();
+    const input = { ...session, workId };
+    const review = reviewSingleOccurrence(data, input);
+    input.date = '2026-01-03';
+    input.minutes = 94;
+    input.completed = true;
+    const latest = {
+      ...data,
+      works: [{ ...data.works[0]!, note: 'New private note', status: 'active' as const }],
+    };
+    const saved = addReviewedSingleOccurrence(latest, review).data;
+    expect(saved.occurrences[0]).toMatchObject({ ...session, workId, provenance: 'self-reported' });
+    expect(saved.works).toEqual(latest.works);
+  });
+
+  it('rejects changed or missing work and a deleted or repurposed edition at the write', () => {
+    const { data, workId } = seeded();
+    const film = data.works[0]!;
+    const work = { ...film, category: 'book' as const };
+    const edition = { id: 'ed', workId, label: 'Owned ebook', format: 'ebook' as const };
+    const shown = { ...data, works: [work], editions: [edition] };
+    const input = { ...session, workId, editionId: edition.id };
+    const review = reviewSingleOccurrence(shown, input);
+    for (const latest of [
+      { ...shown, works: [] },
+      { ...shown, works: [{ ...work, creator: 'Different creator' }] },
+      { ...shown, editions: [] },
+      { ...shown, editions: [{ ...edition, format: 'pdf' as const }] },
+      { ...shown, editions: [{ ...edition, label: 'Renamed edition' }] },
+    ]) {
+      expect(() => addReviewedSingleOccurrence(latest, review)).toThrow(SessionTargetChanged);
+      expect(latest.occurrences).toHaveLength(0);
+    }
+    const latest = { ...shown, editions: [{ ...edition, format: 'pdf' as const }] };
+    expect(
+      addReviewedSingleOccurrence(latest, reviewSingleOccurrence(latest, input)).data.occurrences,
+    ).toMatchObject([{ ...session, workId, editionId: edition.id }]);
   });
 });

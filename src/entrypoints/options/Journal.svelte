@@ -23,7 +23,10 @@ import {
   type WorkDetails,
   type WorkDetailEdit,
   type WorkStatusEdit,
-  addOccurrenceReversible,
+  addReviewedSingleOccurrence,
+  reviewSingleOccurrence,
+  SessionTargetChanged,
+  type ReviewedSessionTarget,
   undoOccurrenceAdd,
   reviewBulkOccurrenceText,
   commitReviewedBulkOccurrences,
@@ -81,6 +84,7 @@ let date = $state(new Date().toISOString().slice(0, 10));
 let minutes = $state<number | undefined>(0);
 let completed = $state(false);
 let sessionEdition = $state('');
+let sessionConflict = $state.raw<ReviewedSessionTarget | null>(null);
 let bulkText = $state('');
 let bulkEdition = $state('');
 let bulkPreview = $state.raw<ReviewedBulkOccurrences | null>(null);
@@ -121,6 +125,7 @@ let notice = $state('');
 let busy = $state(true);
 const work = $derived(data.works.find((item) => item.id === selected));
 const workEditions = $derived((data.editions ?? []).filter((item) => item.workId === selected));
+const sessionTargetEdition = $derived(workEditions.find((item) => item.id === sessionEdition));
 const currentEdition = $derived(workEditions.find((edition) => edition.id === viewedEdition?.id));
 function resetEdition() {
   viewedEdition = null;
@@ -193,7 +198,7 @@ async function refresh() {
     data = await readJournal();
     if (!data.works.some((item) => item.id === selected)) {
       selected = data.works[0]?.id ?? '';
-      resetBulkTarget();
+      resetSelectedSessionTargets();
     }
   } catch {
     error = 'Unable to read journal.';
@@ -294,23 +299,46 @@ async function undoEdit() {
   else await refresh();
 }
 
+function acceptSessionTarget() {
+  if (busy || !work || (sessionEdition && !sessionTargetEdition)) return;
+  sessionConflict = null;
+  error = '';
+}
+
 async function addSession(event: SubmitEvent) {
   event.preventDefault();
-  if (minutes === undefined) return;
-  const duration = minutes;
-  let added: string | undefined;
-  await run((value) => {
-    const result = addOccurrenceReversible(value, {
+  if (busy || sessionConflict || minutes === undefined) return;
+  let review: ReturnType<typeof reviewSingleOccurrence>;
+  try {
+    review = reviewSingleOccurrence(data, {
       workId: selected,
       date,
-      minutes: duration,
+      minutes,
       completed,
       ...(sessionEdition ? { editionId: sessionEdition } : {}),
     });
-    added = result.added;
-    return result.data;
+  } catch (cause) {
+    error = cause instanceof Error ? cause.message : 'Unable to review this session.';
+    return;
+  }
+  let added: string | undefined;
+  let targetChanged = false;
+  const saved = await run((value) => {
+    try {
+      const result = addReviewedSingleOccurrence(value, review);
+      added = result.added;
+      return result.data;
+    } catch (cause) {
+      targetChanged = cause instanceof SessionTargetChanged;
+      throw cause;
+    }
   }, 'Self-reported session added.');
-  lastAddedSession = added ?? null;
+  if (saved && added) lastAddedSession = added;
+  if (!saved && targetChanged) {
+    sessionConflict = review;
+    await refresh();
+    if (sessionEdition && !sessionTargetEdition) sessionEdition = '';
+  }
 }
 async function undoAddSession() {
   if (!lastAddedSession) return;
@@ -322,7 +350,8 @@ function invalidateBulkPreview() {
   if (bulkPreview) bulkNeedsReview = true;
   bulkPreview = null;
 }
-function resetBulkTarget() {
+function resetSelectedSessionTargets() {
+  sessionEdition = '';
   bulkEdition = '';
   invalidateBulkPreview();
 }
@@ -410,7 +439,7 @@ async function undoRemoveWork() {
   if (!lastRemovedWork) return;
   const removed = lastRemovedWork;
   if (await run((value) => restoreWork(value, removed), 'Work restored.')) {
-    if (selected !== removed.work.id) resetBulkTarget();
+    if (selected !== removed.work.id) resetSelectedSessionTargets();
     selected = removed.work.id;
     lastRemovedWork = null;
   }
@@ -503,7 +532,7 @@ async function addCatalog(row: ResolvedMedia) {
     await refresh();
     const added = data.works.find((item) => !before.has(item.id));
     if (added) {
-      resetBulkTarget();
+      resetSelectedSessionTargets();
       selected = added.id;
     }
     catalogQuery = '';
@@ -623,8 +652,7 @@ function download(format: 'json' | 'jsonl') {
         bind:value={selected}
         disabled={busy}
         onchange={() => {
-          sessionEdition = '';
-          resetBulkTarget();
+          resetSelectedSessionTargets();
           resetEdition();
         }}
       >
@@ -750,22 +778,42 @@ function download(format: 'json' | 'jsonl') {
         {#if workEditions.length}<label class="field"
             >Session edition <select bind:value={sessionEdition} disabled={busy}
               ><option value="">Unspecified edition</option
-              >{#each workEditions as item (item.id)}<option value={item.id}>{item.label}</option
+              >{#each workEditions as item (item.id)}<option value={item.id}
+                  >{item.label} ({item.format})</option
                 >{/each}</select
             ></label
           >{/if}
-        <label class="field">Session date <input type="date" bind:value={date} required /></label>
+        <label class="field"
+          >Session date <input type="date" bind:value={date} disabled={busy} required /></label
+        >
         <label class="field"
           >Reported minutes <input
             type="number"
             min="0"
             max="1440"
             bind:value={minutes}
+            disabled={busy}
             required
           /></label
         >
-        <label><input type="checkbox" bind:checked={completed} /> Self-reported completion</label>
-        <button class="primary" disabled={busy} type="submit">Log session</button>
+        <label
+          ><input type="checkbox" bind:checked={completed} disabled={busy} /> Self-reported completion</label
+        >
+        {#if sessionConflict}
+          <p role="status">
+            Draft kept for {sessionConflict.work.title}{sessionConflict.edition
+              ? ' · ' + sessionConflict.edition.label + ' (' + sessionConflict.edition.format + ')'
+              : ''}. Current target: {work.title} · {sessionTargetEdition
+              ? sessionTargetEdition.label + ' (' + sessionTargetEdition.format + ')'
+              : 'unspecified edition'}.
+          </p>
+          <button type="button" disabled={busy} onclick={acceptSessionTarget}
+            >Review current session target</button
+          >
+        {/if}
+        <button class="primary" disabled={busy || !!sessionConflict} type="submit"
+          >Log session</button
+        >
       </form>
       {#each data.occurrences
         .filter((item) => item.workId === selected)
