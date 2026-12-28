@@ -647,6 +647,13 @@ children. If it changed, review the current course and confirm again. The exact 
 `learning-delete-review` journey queues both real cross-tab races, distinguishes a local draft
 from saved evidence, and checks that unrelated Learning and History survive a native restart.
 
+If a selected course is deleted in another tab, typed lesson titles, URLs, and pasted links
+stay in the current Learning tab without selecting a replacement automatically. The user
+chooses a course and loads the kept draft explicitly, without overwriting an existing draft.
+Loading does not save anything; the next explicit Add action does. Exact installed Firefox
+`learning-draft-recovery` verifies both rejected queued writes and explicit recovery, then
+checks that the resulting saved lessons survive add-on restart.
+
 Initial local pilot in PR #44; exact-head certification pending. Introduce an explicit user-selected course/lesson relation
 rather than relabel every YouTube video. Design schema/versioning and destination capability fences
 first, ensuring learning never routes to film/anime trackers. Start with one chosen YouTube

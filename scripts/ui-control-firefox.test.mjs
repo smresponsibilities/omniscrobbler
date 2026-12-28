@@ -70,6 +70,7 @@ test('the installed Firefox map is unique, component-bound, and never substitute
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Learning.svelte'), [
     'firefox:learning-delete-review',
+    'firefox:learning-draft-recovery',
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Library.svelte'), [
     'firefox:library-history-retire',
