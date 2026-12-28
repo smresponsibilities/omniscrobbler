@@ -35,6 +35,7 @@ export const firefoxControlJourneys = [
   installed('journal-activity-undo', [option('Journal')]),
   installed('journal-bulk-review', [option('Journal')]),
   installed('journal-edition-review', [option('Journal')]),
+  installed('journal-relationship-review', [option('Journal')]),
   installed('journal-session-review', [option('Journal')]),
   installed('library-history-retire', [option('Library')]),
   installed('library-private-edit', [option('Library')]),

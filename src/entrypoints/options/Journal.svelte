@@ -41,11 +41,11 @@ import {
   removeReviewedWork,
   restoreWork,
   type RemovedWork,
-  unlinkEdge,
-  restoreEdge,
+  unlinkReviewedRelationship,
+  restoreReviewedRelationship,
   relationshipSnapshot,
   type Edge,
-  type RemovedEdge,
+  type ReviewedEdgeRemoval,
   saveEditionReversible,
   undoEditionSave,
   editionSnapshot,
@@ -55,7 +55,10 @@ import {
   type RemovedEdition,
   EDITION_FORMATS,
   type WorkEdition,
-  linkWorksReversible,
+  reviewRelationship,
+  linkReviewedRelationship,
+  RelationshipTargetChanged,
+  type ReviewedRelationship,
   undoLinkWorks,
   journalJson,
   journalJsonl,
@@ -100,7 +103,7 @@ let lastRemoved = $state.raw<RemovedOccurrence | null>(null);
 let lastAddedSession = $state<string | null>(null);
 let lastRemovedWork = $state.raw<RemovedWork | null>(null);
 let lastAddedWork = $state<Work | null>(null);
-let lastRemovedEdge = $state.raw<RemovedEdge | null>(null);
+let lastRemovedEdge = $state.raw<ReviewedEdgeRemoval | null>(null);
 let lastAddedEdge = $state<string | null>(null);
 let lastRemovedEdition = $state.raw<RemovedEdition | null>(null);
 let lastBulkAdded = $state<string[]>([]);
@@ -114,6 +117,7 @@ let viewedEdition = $state.raw<WorkEdition | null>(null);
 let editionConflict = $state(false);
 let target = $state('');
 let relation = $state<Relation>('related-to');
+let linkConflict = $state.raw<ReviewedRelationship | null>(null);
 let includeNotes = $state(false);
 let includeActivity = $state(false);
 let query = $state('');
@@ -125,6 +129,7 @@ let notice = $state('');
 let busy = $state(true);
 const work = $derived(data.works.find((item) => item.id === selected));
 const workEditions = $derived((data.editions ?? []).filter((item) => item.workId === selected));
+const relatedWork = $derived(data.works.find((row) => row.id === target && row.id !== selected));
 const sessionTargetEdition = $derived(workEditions.find((item) => item.id === sessionEdition));
 const currentEdition = $derived(workEditions.find((edition) => edition.id === viewedEdition?.id));
 function resetEdition() {
@@ -445,15 +450,39 @@ async function undoRemoveWork() {
   }
 }
 
+function acceptRelationshipTargets() {
+  if (busy || !work || !relatedWork) return;
+  linkConflict = null;
+  error = '';
+}
+
 async function linkRelationship() {
-  if (!selected || !target) return;
+  if (busy || linkConflict || !selected || !target || target === selected) return;
+  let review: ReviewedRelationship;
+  try {
+    review = reviewRelationship(data, selected, target, relation);
+  } catch (cause) {
+    error = cause instanceof Error ? cause.message : 'Unable to review the relationship.';
+    return;
+  }
   let added: string | undefined;
-  await run((value) => {
-    const result = linkWorksReversible(value, selected, target, relation);
-    added = result.added;
-    return result.data;
+  let targetChanged = false;
+  const saved = await run((value) => {
+    try {
+      const result = linkReviewedRelationship(value, review);
+      added = result.added;
+      return result.data;
+    } catch (cause) {
+      targetChanged = cause instanceof RelationshipTargetChanged;
+      throw cause;
+    }
   }, 'Relationship saved.');
-  lastAddedEdge = added ?? null;
+  if (saved && added) lastAddedEdge = added;
+  if (!saved && targetChanged) {
+    linkConflict = review;
+    await refresh();
+    if (!relatedWork) target = '';
+  }
 }
 async function undoLinkRelationship() {
   if (!lastAddedEdge) return;
@@ -464,9 +493,10 @@ async function undoLinkRelationship() {
 async function unlinkRelationship(row: Edge) {
   if (busy) return;
   const shown = relationshipSnapshot(row);
-  let removed: RemovedEdge | undefined;
+  const endpoints = reviewRelationship(data, shown.from, shown.to, shown.relation);
+  let removed: ReviewedEdgeRemoval | undefined;
   const saved = await run((value) => {
-    const result = unlinkEdge(value, shown.id, shown);
+    const result = unlinkReviewedRelationship(value, shown, endpoints);
     removed = result.removed;
     return result.data;
   }, 'Relationship removed. Undo is available.');
@@ -478,7 +508,7 @@ async function unlinkRelationship(row: Edge) {
 async function undoUnlinkRelationship() {
   const removed = lastRemovedEdge;
   if (!removed || busy) return;
-  if (await run((value) => restoreEdge(value, removed), 'Relationship restored.'))
+  if (await run((value) => restoreReviewedRelationship(value, removed), 'Relationship restored.'))
     lastRemovedEdge = null;
   else await refresh();
 }
@@ -900,7 +930,7 @@ function download(format: 'json' | 'jsonl') {
 
       <h2>Relationships</h2>
       <label class="field"
-        >Related work <select bind:value={target}
+        >Related work <select bind:value={target} disabled={busy}
           ><option value="">Choose a work</option
           >{#each data.works.filter((item) => item.id !== selected) as item (item.id)}<option
               value={item.id}>{item.title}</option
@@ -908,11 +938,23 @@ function download(format: 'json' | 'jsonl') {
         ></label
       >
       <label class="field"
-        >Relationship <select bind:value={relation}
+        >Relationship <select bind:value={relation} disabled={busy}
           >{#each RELATIONS as item (item)}<option value={item}>{item}</option>{/each}</select
         ></label
       >
-      <button disabled={busy || !target} onclick={() => void linkRelationship()}>Link works</button>
+      {#if linkConflict}
+        <p role="status">
+          Draft kept: {linkConflict.from.title} → {linkConflict.relation} → {linkConflict.to.title}.
+          Current works: {work.title} → {relation} → {relatedWork?.title ?? 'choose a work'}.
+        </p>
+        <button type="button" disabled={busy || !relatedWork} onclick={acceptRelationshipTargets}
+          >Review current works</button
+        >
+      {/if}
+      <button
+        disabled={busy || !relatedWork || !!linkConflict}
+        onclick={() => void linkRelationship()}>Link works</button
+      >
       {#if lastAddedEdge}
         <div class="split">
           <span>Relationship saved.</span>

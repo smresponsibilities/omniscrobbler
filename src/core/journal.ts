@@ -222,6 +222,43 @@ export function linkWorksReversible(
   return { data: next, ...(duplicate ? {} : { added: next.edges.at(-1)!.id }) };
 }
 
+export interface ReviewedRelationship {
+  from: JournalWorkIdentity;
+  to: JournalWorkIdentity;
+  relation: Relation;
+}
+
+export class RelationshipTargetChanged extends Error {
+  constructor() {
+    super('A work in this relationship changed. Review the current works before linking.');
+  }
+}
+
+/** Capture the displayed identities and the relationship selected at the actual Link gesture. */
+export function reviewRelationship(
+  data: Journal,
+  fromId: string,
+  toId: string,
+  relation: Relation,
+): ReviewedRelationship {
+  const from = data.works.find((row) => row.id === fromId);
+  const to = data.works.find((row) => row.id === toId);
+  if (!from || !to) throw new RelationshipTargetChanged();
+  if (fromId === toId || !RELATIONS.includes(relation))
+    throw new Error('Choose two different existing works and a relationship.');
+  return { from: workIdentitySnapshot(from), to: workIdentitySnapshot(to), relation };
+}
+
+function relationshipTargetsMatch(data: Journal, review: ReviewedRelationship): boolean {
+  return workIdentityMatches(data, review.from) && workIdentityMatches(data, review.to);
+}
+
+/** Call within changeJournal, so other options tabs cannot race the endpoint review. */
+export function linkReviewedRelationship(data: Journal, review: ReviewedRelationship) {
+  if (!relationshipTargetsMatch(data, review)) throw new RelationshipTargetChanged();
+  return linkWorksReversible(data, review.from.id, review.to.id, review.relation);
+}
+
 export function undoLinkWorks(data: Journal, id: string): Journal {
   if (!data.edges.some((edge) => edge.id === id)) return data;
   return { ...data, edges: data.edges.filter((edge) => edge.id !== id) };
@@ -1061,10 +1098,10 @@ export function previewBulkOccurrences(
   return { valid, invalid };
 }
 
-type SessionWorkIdentity = Pick<Work, 'id' | 'title' | 'creator' | 'category' | 'edition'>;
+type JournalWorkIdentity = Pick<Work, 'id' | 'title' | 'creator' | 'category' | 'edition'>;
 
 export interface ReviewedSessionTarget {
-  work: SessionWorkIdentity;
+  work: JournalWorkIdentity;
   edition: WorkEdition | null;
 }
 
@@ -1072,18 +1109,30 @@ export interface ReviewedBulkOccurrences extends BulkOccurrencePreview, Reviewed
   text: string;
 }
 
-function sessionWorkSnapshot({ id, title, creator, category, edition }: Work): SessionWorkIdentity {
+function workIdentitySnapshot({
+  id,
+  title,
+  creator,
+  category,
+  edition,
+}: Work): JournalWorkIdentity {
   return { id, title, creator, category, edition };
 }
 
-function sessionTargetMatches(data: Journal, { work, edition }: ReviewedSessionTarget): boolean {
+function workIdentityMatches(data: Journal, work: JournalWorkIdentity): boolean {
   const current = data.works.find((row) => row.id === work.id);
   return (
     current !== undefined &&
     current.title === work.title &&
     current.creator === work.creator &&
     current.category === work.category &&
-    current.edition === work.edition &&
+    current.edition === work.edition
+  );
+}
+
+function sessionTargetMatches(data: Journal, { work, edition }: ReviewedSessionTarget): boolean {
+  return (
+    workIdentityMatches(data, work) &&
     (!edition || (data.editions ?? []).some((row) => sameEdition(row, edition)))
   );
 }
@@ -1126,7 +1175,7 @@ export function reviewBulkOccurrenceText(
   const preview = previewBulkOccurrences(data, workId, parsed);
   return {
     text,
-    work: sessionWorkSnapshot(work),
+    work: workIdentitySnapshot(work),
     edition: edition ? editionSnapshot(edition) : null,
     valid: preview.valid,
     invalid: [
@@ -1213,7 +1262,7 @@ export function reviewSingleOccurrence(
   assertValidOccurrence(data, input);
   return {
     input,
-    work: sessionWorkSnapshot(work),
+    work: workIdentitySnapshot(work),
     edition: edition ? editionSnapshot(edition) : null,
   };
 }
@@ -1481,6 +1530,46 @@ export function unlinkEdge(
     data: { ...data, edges },
     removed: { edge, index, peers: relatedEdgesSnapshot(edges, edge) },
   };
+}
+
+export interface ReviewedEdgeRemoval {
+  removal: RemovedEdge;
+  endpoints: ReviewedRelationship;
+}
+
+/** Both the displayed edge and its two work identities are checked inside the write lock. */
+export function unlinkReviewedRelationship(
+  data: Journal,
+  edge: Readonly<Edge>,
+  endpoints: ReviewedRelationship,
+): { data: Journal; removed?: ReviewedEdgeRemoval } {
+  if (
+    edge.from !== endpoints.from.id ||
+    edge.to !== endpoints.to.id ||
+    edge.relation !== endpoints.relation ||
+    !relationshipTargetsMatch(data, endpoints)
+  )
+    throw new Error(
+      'A work in this relationship changed. Review the current works before unlinking.',
+    );
+  const result = unlinkEdge(data, edge.id, edge);
+  return {
+    data: result.data,
+    ...(result.removed ? { removed: { removal: result.removed, endpoints } } : {}),
+  };
+}
+
+/** Undo must not restore an edge against works that have since changed identity. */
+export function restoreReviewedRelationship(data: Journal, receipt: ReviewedEdgeRemoval): Journal {
+  const { removal, endpoints } = receipt;
+  if (
+    removal.edge.from !== endpoints.from.id ||
+    removal.edge.to !== endpoints.to.id ||
+    removal.edge.relation !== endpoints.relation ||
+    !relationshipTargetsMatch(data, endpoints)
+  )
+    throw new Error('A work in this relationship changed. Nothing was restored.');
+  return restoreEdge(data, removal);
 }
 
 export function restoreEdge(data: Journal, removed: RemovedEdge): Journal {
