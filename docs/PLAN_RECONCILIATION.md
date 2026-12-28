@@ -21,6 +21,22 @@ certify its successor.
 | R0.3 | Separate local-stub delivery controls and approved read-only representative public sources. | An untested live site or real connected account is not certified by fixtures. |
 | R0.4 | Reviewer-source reproducibility, store signing, listings and exact hosted store install. | No store publishing or real provider send is authorized by the development checks. |
 
+### Exact first-use and visual evidence
+
+The [same-run visual comparison for `071ccb3`](https://github.com/smresponsibilities/omniscrobbler/actions/runs/52237459264)
+failed 14 of 34 at the unchanged 0.5% limit: four History layout/manual-entry pairs, four
+Preferences retention/backup-preview pairs, four Sites onboarding pairs, and two popup copy
+pairs. Image pairs were compared individually rather than approved as a group. Retention,
+backup verification, scope disclosure, manual entry and the updated grid are intentional UI
+changes; their comparison failures do not count as approved baselines.
+
+The Sites search was also objectively below the initial viewport (859–892 CSS px on the exact
+Firefox 162.0.2 ZIP, at 360 × 760 CSS px and 200% browser zoom). First-use instructions are compact
+and advanced settings follow the catalog, while the scope preview and native grant remain intact.
+The `sites-first-use-reflow` receipt binds the candidate SHA, ZIP and member digest, browser,
+first-viewport geometry, 320 px keyboard reflow, focus recovery after native Deny, native one-site Allow and revoke, and local History.
+It does not certify Chromium’s hosted pixel comparison, commercial playback or real delivery.
+
 ### Current native Firefox acceptance boundary
 
 [Run 52048832510](https://github.com/smresponsibilities/omniscrobbler/actions/runs/52048832510/job/160934767407)

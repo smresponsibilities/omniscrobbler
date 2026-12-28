@@ -68,6 +68,11 @@ export const firefoxControlJourneys = [
   installed('saved-matches-cross-tab', [option('SavedMatches')]),
   installed('site-policy-cross-tab', [option('SitePolicies')]),
   installed('site-recovery-forget', [option('Sites')]),
+  installed('sites-first-use-reflow', [
+    option('Sites'),
+    'src/entrypoints/popup/App.svelte',
+    'src/entrypoints/popup/PopupView.svelte',
+  ]),
   installed('stats-read-state', [option('Stats')]),
   installed('thresholds-cross-tab', [option('Rules')]),
   installed('video-registration-drift', [option('Sites')]),

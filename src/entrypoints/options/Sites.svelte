@@ -84,7 +84,7 @@ const visibleGroups = $derived(
 
 function findSupportedSite() {
   catalogFilter?.focus({ preventScroll: true });
-  catalogFilter?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  catalogFilter?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
 }
 
 function selectCategory(category: SiteCategoryId | 'all') {
@@ -138,8 +138,14 @@ function siteEnabled(patterns: readonly string[]): boolean {
   return patterns.every((pattern) => registered.includes(permissionPattern(pattern)));
 }
 
-async function toggleSite(id: string, patterns: readonly string[], next: boolean) {
+async function toggleSite(
+  id: string,
+  patterns: readonly string[],
+  next: boolean,
+  control: HTMLInputElement,
+) {
   if (!accessReady || busy || grantWorking) return;
+  const opener = document.activeElement === control ? control : undefined;
   busy = id;
   actionError = '';
   try {
@@ -154,6 +160,7 @@ async function toggleSite(id: string, patterns: readonly string[], next: boolean
     actionError = 'Could not update site access. Try again.';
   } finally {
     await refresh().finally(() => (busy = null));
+    await returnScopeFocus(opener, false, () => catalogFilter);
   }
 }
 
@@ -172,9 +179,9 @@ async function enableCategory(categoryId: SiteCategoryId, patterns: readonly str
 }
 
 async function returnScopeFocus(
-  opener: HTMLButtonElement | undefined,
+  opener: HTMLButtonElement | HTMLInputElement | undefined,
   removed: boolean,
-  disclosure: () => HTMLButtonElement | undefined,
+  disclosure: () => HTMLButtonElement | HTMLInputElement | undefined,
 ) {
   if (!opener) return;
   await tick();
@@ -435,21 +442,22 @@ onMount(() => {
     <p role="alert">{accessError}</p>
     <button class="ghost" onclick={reloadSiteAccess}>Retry loading site access</button>
   {:else if sites.length === 0 && needsRepair.length === 0}
-    <div class="empty">
+    <div class="empty site-onboarding">
       <p>No sites tracked yet.</p>
-      <p>
-        <button class="primary" type="button" onclick={findSupportedSite}
-          >Find a supported site</button
+      <div>
+        <button
+          class="primary"
+          type="button"
+          aria-controls="preloaded-site-lists"
+          onclick={findSupportedSite}>Find a supported site</button
         >
-      </p>
+      </div>
       <ol>
-        <li>Choose a supported site or add one by URL.</li>
-        <li>Allow access when your browser asks.</li>
-        <li>
-          Start a video or open a chapter on that site, then check <a href="#history">History</a>.
-        </li>
+        <li>Pick a listed site or enter its address below.</li>
+        <li>Allow access when the browser asks.</li>
+        <li>Play a video or open a chapter, then check <a href="#history">History</a>.</li>
       </ol>
-      <p>Keeping a local history does not require connecting an account.</p>
+      <p>No account is needed for local History.</p>
     </div>
   {:else if sites.length > 0}
     <button
@@ -530,10 +538,7 @@ onMount(() => {
   {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
 </section>
 
-<SitePolicies />
-<CustomVideoWizard />
-
-<section class="card">
+<section class="card" id="preloaded-site-lists">
   <div class="split">
     <h2>Preloaded site lists</h2>
     <span class="muted">{allGroups.reduce((n, g) => n + g.sites.length, 0)} sites</span>
@@ -625,9 +630,10 @@ onMount(() => {
                   checked={siteEnabled(site.patterns)}
                   disabled={loading || !accessReady || grantWorking || busy !== null}
                   onchange={(event) => {
-                    const next = event.currentTarget.checked;
-                    event.currentTarget.checked = siteEnabled(site.patterns);
-                    void toggleSite(site.id, site.patterns, next);
+                    const control = event.currentTarget;
+                    const next = control.checked;
+                    control.checked = siteEnabled(site.patterns);
+                    void toggleSite(site.id, site.patterns, next, control);
                   }}
                 />
                 <span class="knob-track" aria-hidden="true"><span class="knob"></span></span>
@@ -654,6 +660,9 @@ onMount(() => {
   {/if}
 </section>
 
+<SitePolicies />
+<CustomVideoWizard />
+
 <section class="card">
   <h2>Community connector repository</h2>
   <p class="muted">
@@ -665,6 +674,19 @@ onMount(() => {
 <style>
 p {
   margin: 0.4rem 0 0;
+}
+
+.site-onboarding {
+  display: grid;
+  gap: 0.4rem;
+  text-align: start;
+}
+.site-onboarding p,
+.site-onboarding ol {
+  margin: 0;
+}
+.site-onboarding ol {
+  padding-inline-start: 1.2rem;
 }
 
 .grant-banner {
@@ -749,6 +771,10 @@ p {
   flex-direction: column;
   gap: 0.5rem;
   margin-top: 0.6rem;
+}
+/* Keep the keyboard focus ring inside the viewport when the finder scrolls into view. */
+.controls input[type='search'] {
+  scroll-margin-block: 0.5rem;
 }
 
 .pills {

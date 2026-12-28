@@ -50,6 +50,12 @@ test('the installed Firefox map is unique, component-bound, and never substitute
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/SavedMatches.svelte'), [
     'firefox:saved-matches-cross-tab',
   ]);
+  assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Sites.svelte'), [
+    'firefox:custom-site-scope',
+    'firefox:site-recovery-forget',
+    'firefox:sites-first-use-reflow',
+    'firefox:video-registration-drift',
+  ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/SitePolicies.svelte'), [
     'firefox:site-policy-cross-tab',
   ]);
@@ -94,8 +100,10 @@ test('the installed Firefox map is unique, component-bound, and never substitute
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/popup/App.svelte'), [
     'firefox:cancel-review',
+    'firefox:sites-first-use-reflow',
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/popup/PopupView.svelte'), [
     'firefox:cancel-review',
+    'firefox:sites-first-use-reflow',
   ]);
 });

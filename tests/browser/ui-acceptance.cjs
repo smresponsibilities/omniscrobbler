@@ -504,9 +504,21 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       });
     }
     await check('narrow-site-onboarding-history-link', async () => {
-      await page.setViewportSize({ width: 360, height: 900 });
+      await page.setViewportSize({ width: 360, height: 760 });
       try {
         await go(...tabs[0]);
+        await page.getByText('No sites tracked yet.', { exact: true }).waitFor();
+        const firstFold = await page
+          .getByRole('searchbox', { name: 'Filter preloaded sites' })
+          .evaluate((finder) => {
+            const box = finder.getBoundingClientRect();
+            return { top: box.top, bottom: box.bottom, height: innerHeight, scroll: scrollY };
+          });
+        assert(
+          firstFold.scroll === 0 && firstFold.top >= 0 && firstFold.bottom <= firstFold.height,
+          'Supported-site finder must start fully visible in the 360x760 first-run viewport: ' +
+            JSON.stringify(firstFold),
+        );
         const link = page.locator('.empty ol').getByRole('link', { name: 'History', exact: true });
         await link.waitFor();
         const flow = await link.evaluate((a) => {

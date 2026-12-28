@@ -726,7 +726,7 @@ jobs:
           zip_sha="$(sha256sum "$work/candidate.zip" | cut -d ' ' -f 1)"
           mkdir -p "$evidence"
           failed=0
-          for journey in pdf-visibility private-capture video-bfcache history-clear-confirmation history-delete-claim thresholds-cross-tab site-policy-cross-tab music-clear-review popup-lookup-policy completion-lookup-policy now-playing-policy confirmation-policy confirmation-review cancel-review journal-edition-review journal-activity-undo journal-bulk-review journal-session-review journal-relationship-review journal-work-form journal-progress-intent journal-progress-removal history-edit-review alternate-resume-cross-tab library-history-retire library-link-review library-private-delete-review learning-delete-review learning-draft-recovery; do
+          for journey in pdf-visibility private-capture video-bfcache history-clear-confirmation history-delete-claim thresholds-cross-tab site-policy-cross-tab music-clear-review popup-lookup-policy completion-lookup-policy now-playing-policy confirmation-policy confirmation-review cancel-review journal-edition-review journal-activity-undo journal-bulk-review journal-session-review journal-relationship-review journal-work-form journal-progress-intent journal-progress-removal history-edit-review alternate-resume-cross-tab library-history-retire library-link-review library-private-delete-review learning-delete-review learning-draft-recovery sites-first-use-reflow; do
             # Fresh native browser and complete served inventory per journey.
             # No real provider destinations. Closed-proxy catalog journeys use
             # synthetic account state, never evidence of native provider consent.
@@ -737,6 +737,7 @@ jobs:
             fi
             if ! HOME="$work/$journey/home" TMPDIR="$work/$journey/tmp" \
                 E2_JOURNEY="$journey" E2_FIREFOX_RELEASE_REPORT="$evidence/$journey.json" \
+                E2_SITE_FIRST_USE_VISUAL_DIR="$evidence/sites-first-use" \
                 "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py; then
               printf 'Native Firefox journey failed: %s\n' "$journey" >&2
               failed=1
@@ -815,6 +816,16 @@ jobs:
                     .blockedRetryPreservedReceipt == true and .freshConfirmationAndRetryControls == true and
                     .onlyOriginalSyntheticDestination == true and .cleanupRemovedSyntheticJobs == true and
                     .closedProxyConnects == 0 and .providerForwarding == 0
+                  elif $journey == "sites-first-use-reflow" then
+                    .scope == "exact-firefox-zip-synthetic-sites-first-use-reflow" and
+                    .nativePopupToSites == true and .firstViewport360 == true and
+                    (.catalogFinderTopCss | type) == "number" and (.catalogFinderBottomCss | type) == "number" and
+                    .catalogFinderTopCss >= 0 and .catalogFinderBottomCss > .catalogFinderTopCss and .catalogFinderBottomCss <= 760 and
+                    .advancedFollowsCatalog == true and .reflow320WithoutHorizontalScroll == true and
+                    .nativeKeyboardFinderFocused == true and .customScopeDisclosurePreserved == true and
+                    .noGrantBeforeChoice == true and .nativeSingleSiteDeny == true and .focusReturnedAfterDeny == true and .nativeSingleSiteAllow == true and
+                    .nativeSingleSiteRevoke == true and .onboardingLinkOpensEmptyHistory == true and
+                    .ordinaryHistoryRows == 0 and .closedProxyConnects == 0 and .providerForwarding == 0
                   elif $journey == "learning-draft-recovery" then
                     .scope == "exact-firefox-zip-synthetic-learning-draft-recovery" and
                     .nativePeerCourseDeletions == true and .queuedSingleAddRejected == true and .queuedBulkAddRejected == true and
