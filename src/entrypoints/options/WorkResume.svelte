@@ -6,6 +6,9 @@ import {
   JOURNAL_KEY,
   changeJournal,
   removeListenedChapter,
+  listenedChapterSnapshot,
+  ListenedChapterReviewChanged,
+  type ListenedChapter,
   restoreListenedChapter,
   removeReadingBookmark,
   restoreReadingBookmark,
@@ -69,14 +72,18 @@ let readingTargetConflict = $state.raw<ReviewedProgressTarget | null>(null);
 let audioTargetConflict = $state.raw<ReviewedProgressTarget | null>(null);
 let sourceNote = $state('');
 // Undo records are immutable and go back to browser storage, which cannot clone Svelte proxies.
-let lastRemovedBookmark = $state.raw<RemovedReadingBookmark | null>(null);
-let lastRemovedListened = $state<RemovedListenedChapter | null>(null);
+type ProgressRemoval<T> = { target: ReviewedProgressTarget; removed: T };
+let lastRemovedBookmark = $state.raw<ProgressRemoval<RemovedReadingBookmark> | null>(null);
+let lastRemovedListened = $state.raw<ProgressRemoval<RemovedListenedChapter> | null>(null);
 let lastEditedBookmark = $state.raw<ReadingBookmarkChange | null>(null);
 let readingReview:
   | { editionId: string; unit: ReadingBookmark['unit']; expected: ReadingBookmark | undefined }
   | undefined;
 let audioReview: { editionId: string; expected: AudiobookBookmarkReview } | undefined;
-let lastListenedChange = $state<ListenedChapterChange | null>(null);
+let lastListenedChange = $state.raw<{
+  target: ReviewedProgressTarget;
+  change: ListenedChapterChange;
+} | null>(null);
 let lastBookmarkChange = $state.raw<AudiobookBookmarkChange | null>(null);
 let listenedChanged = $state(false);
 let alternates = $state<AlternateResumeMap[]>([]);
@@ -409,41 +416,59 @@ async function undoBookmarkEdit() {
   }
 }
 
+function noteRemovalError(error: unknown, fallback: string, action: 'remove' | 'restore') {
+  if (error instanceof ProgressTargetChanged) {
+    note =
+      action === 'remove'
+        ? 'The work or edition changed. Review the current progress before removing.'
+        : 'The work or edition changed. Nothing was restored.';
+  } else {
+    note = error instanceof Error ? error.message : fallback;
+  }
+}
+
 async function remove(row: ReadingBookmark) {
   if (busy) return;
   const reviewed = { ...row };
-  if (!window.confirm('Remove this manual bookmark?')) return;
+  const target = captureProgressTarget(reviewed.editionId);
+  if (!target || !window.confirm('Remove this manual bookmark?')) return;
   busy = true;
+  note = '';
   try {
     let removed: RemovedReadingBookmark | undefined;
-    await changeJournal((value) => {
+    await writeProgress(target, (value) => {
       const result = removeReadingBookmark(value, reviewed.id, reviewed);
       removed = result.removed;
       return result.data;
     });
-    clearUndo();
-    lastRemovedBookmark = removed ?? null;
+    if (removed) {
+      clearUndo();
+      lastRemovedBookmark = { target, removed };
+      note = 'Bookmark removed. Undo is available.';
+    }
     await refresh();
-    note = '';
   } catch (error) {
-    if (error instanceof BookmarkReviewChanged) await refresh();
-    note = error instanceof Error ? error.message : 'Unable to remove bookmark.';
+    if (error instanceof BookmarkReviewChanged || error instanceof ProgressTargetChanged)
+      await refresh();
+    noteRemovalError(error, 'Unable to remove bookmark.', 'remove');
   } finally {
     busy = false;
   }
 }
 
 async function undoRemoveBookmark() {
-  const removed = lastRemovedBookmark;
-  if (!removed || busy) return;
+  const receipt = lastRemovedBookmark;
+  if (!receipt || busy) return;
   busy = true;
+  note = '';
   try {
-    await changeJournal((value) => restoreReadingBookmark(value, removed));
+    await writeProgress(receipt.target, (value) => restoreReadingBookmark(value, receipt.removed));
     lastRemovedBookmark = null;
     await refresh();
     note = 'Bookmark restored.';
   } catch (error) {
-    note = error instanceof Error ? error.message : 'Unable to restore bookmark.';
+    await refresh();
+    noteRemovalError(error, 'Unable to restore bookmark.', 'restore');
   } finally {
     busy = false;
   }
@@ -536,7 +561,7 @@ async function markListened() {
       return result.data;
     });
     clearUndo();
-    lastListenedChange = change ?? null;
+    lastListenedChange = change ? { target, change } : null;
     listenedChanged = Boolean(change);
     await refresh();
     note = 'Chapter marked listened.';
@@ -599,57 +624,66 @@ async function recordObserved(event: SubmitEvent) {
 }
 
 async function undoListened() {
-  if (!listenedChanged || busy) return;
-  const change = lastListenedChange;
+  const receipt = lastListenedChange;
+  if (!listenedChanged || busy || !receipt) return;
   busy = true;
   note = '';
   try {
-    await changeJournal((value) => undoAudiobookListened(value, change ?? undefined));
+    await writeProgress(receipt.target, (value) => undoAudiobookListened(value, receipt.change));
     lastListenedChange = null;
     listenedChanged = false;
     await refresh();
     note = 'Listened chapter restored.';
   } catch (error) {
-    note = error instanceof Error ? error.message : 'Unable to restore listened chapter.';
+    await refresh();
+    noteRemovalError(error, 'Unable to restore listened chapter.', 'restore');
   } finally {
     busy = false;
   }
 }
 
-async function removeListened(id: string) {
-  if (!window.confirm('Remove this listened chapter?')) return;
+async function removeListened(row: ListenedChapter) {
+  if (busy) return;
+  const reviewed = listenedChapterSnapshot(row);
+  const target = captureProgressTarget(reviewed.editionId);
+  if (!target || !window.confirm('Remove this listened chapter?')) return;
   busy = true;
   note = '';
   try {
     let removed: RemovedListenedChapter | undefined;
-    await changeJournal((value) => {
-      const result = removeListenedChapter(value, id);
+    await writeProgress(target, (value) => {
+      const result = removeListenedChapter(value, reviewed.id, reviewed);
       removed = result.removed;
       return result.data;
     });
-    clearUndo();
-    lastRemovedListened = removed ?? null;
+    if (removed) {
+      clearUndo();
+      lastRemovedListened = { target, removed };
+      note = 'Listened chapter removed. Undo is available.';
+    }
     await refresh();
-    note = '';
-  } catch {
-    note = 'Unable to remove listened chapter.';
+  } catch (error) {
+    if (error instanceof ListenedChapterReviewChanged || error instanceof ProgressTargetChanged)
+      await refresh();
+    noteRemovalError(error, 'Unable to remove listened chapter.', 'remove');
   } finally {
     busy = false;
   }
 }
 
 async function undoRemoveListened() {
-  const removed = lastRemovedListened;
-  if (!removed || busy) return;
+  const receipt = lastRemovedListened;
+  if (!receipt || busy) return;
   busy = true;
   note = '';
   try {
-    await changeJournal((value) => restoreListenedChapter(value, removed));
+    await writeProgress(receipt.target, (value) => restoreListenedChapter(value, receipt.removed));
     lastRemovedListened = null;
     await refresh();
     note = 'Listened chapter restored.';
   } catch (error) {
-    note = error instanceof Error ? error.message : 'Unable to restore listened chapter.';
+    await refresh();
+    noteRemovalError(error, 'Unable to restore listened chapter.', 'restore');
   } finally {
     busy = false;
   }
@@ -926,7 +960,7 @@ async function undoRemoveListened() {
           <span
             >{editions.find((item) => item.id === row.editionId)?.label ?? 'Edition'} · chapter {row.chapter}
             · {row.evidence}</span
-          ><button disabled={busy} onclick={() => removeListened(row.id)}
+          ><button disabled={busy} onclick={() => removeListened(row)}
             >Remove listened chapter</button
           >
         </div>

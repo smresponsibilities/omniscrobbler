@@ -5,6 +5,8 @@ import {
   saveEdition,
   removeListenedChapter,
   restoreListenedChapter,
+  listenedChapterSnapshot,
+  ListenedChapterReviewChanged,
 } from './journal';
 import { markAudiobookChapterListened } from './audiobook-progress';
 
@@ -53,5 +55,33 @@ describe('reversible listened chapter removal', () => {
       chapter: { ...existing, id: 'other' },
     };
     expect(() => restoreListenedChapter(result.data, duplicate)).toThrow();
+  });
+  it('rejects a queued removal after newer evidence, timestamp, or deletion of the same record', () => {
+    const data = seeded();
+    const target = data.listenedChapters![0]!;
+    const reviewed = listenedChapterSnapshot({ ...target, evidence: 'observed' });
+    const newer = {
+      ...data,
+      listenedChapters: [
+        { ...target, updatedAt: target.updatedAt + 1 },
+        ...data.listenedChapters!.slice(1),
+      ],
+    };
+    expect(() => removeListenedChapter(newer, target.id, reviewed)).toThrow(
+      ListenedChapterReviewChanged,
+    );
+    expect(() => removeListenedChapter(newer, target.id, target)).toThrow(
+      ListenedChapterReviewChanged,
+    );
+    expect(() =>
+      removeListenedChapter(
+        { ...newer, listenedChapters: newer.listenedChapters.slice(1) },
+        target.id,
+        target,
+      ),
+    ).toThrow(ListenedChapterReviewChanged);
+    const fresh = removeListenedChapter(newer, target.id, newer.listenedChapters[0]!);
+    expect(fresh.removed?.chapter).not.toBe(newer.listenedChapters[0]);
+    expect(restoreListenedChapter(fresh.data, fresh.removed!)).toEqual(newer);
   });
 });

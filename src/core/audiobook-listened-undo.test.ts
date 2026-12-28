@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addWork, journal, saveEdition } from './journal';
+import { addWork, deleteListenedChapter, journal, saveEdition } from './journal';
 import {
   markAudiobookChapterListened,
   markAudiobookChapterListenedReversible,
@@ -31,7 +31,12 @@ describe('undo marking an audiobook chapter listened', () => {
       { workId, editionId: audioId, chapter: 2 },
       1234,
     );
-    expect(result.change).toEqual({ workId, editionId: audioId, chapter: 2 });
+    expect(result.change).toEqual({
+      workId,
+      editionId: audioId,
+      chapter: 2,
+      written: result.data.listenedChapters!.find((r) => r.chapter === 2),
+    });
     expect(result.data.listenedChapters).toHaveLength(2);
     expect(undoAudiobookListened(result.data, result.change)).toEqual(before);
   });
@@ -56,6 +61,7 @@ describe('undo marking an audiobook chapter listened', () => {
       workId,
       editionId: audioId,
       chapter: 1,
+      written: result.data.listenedChapters!.find((r) => r.chapter === 1),
       previous: { chapter: target, index: 0 },
     });
     expect(result.data.listenedChapters!.find((row) => row.chapter === 1)).toMatchObject({
@@ -105,6 +111,27 @@ describe('undo marking an audiobook chapter listened', () => {
       chapter: 1,
     });
     expect(() => undoAudiobookListened(data, upgraded.change)).toThrow();
+  });
+
+  it('does not remove a different row at the same chapter or undo newer evidence', () => {
+    const { data, workId, audioId } = seeded();
+    const input = { workId, editionId: audioId, chapter: 7 };
+    const added = markAudiobookChapterListenedReversible(data, input, 1000);
+    const first = added.data.listenedChapters![0]!;
+    const replacement = markAudiobookChapterListened(
+      deleteListenedChapter(added.data, first.id),
+      input,
+      1200,
+    );
+    expect(replacement.listenedChapters![0]!.id).not.toBe(first.id);
+    expect(() => undoAudiobookListened(replacement, added.change)).toThrow(/Nothing was undone/);
+    expect(() =>
+      undoAudiobookListened(
+        { ...added.data, listenedChapters: [{ ...first, updatedAt: 1001 }] },
+        added.change,
+      ),
+    ).toThrow(/Nothing was undone/);
+    expect(undoAudiobookListened(added.data, added.change).listenedChapters).toEqual([]);
   });
 
   it('still rejects invalid chapter input', () => {

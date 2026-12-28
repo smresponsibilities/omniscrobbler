@@ -45,6 +45,7 @@ test('the installed Firefox map is unique, component-bound, and never substitute
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/WorkResume.svelte'), [
     'firefox:alternate-resume-cross-tab',
     'firefox:journal-progress-intent',
+    'firefox:journal-progress-removal',
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/SavedMatches.svelte'), [
     'firefox:saved-matches-cross-tab',

@@ -320,12 +320,13 @@
       "status": "partial"
     },
     "src/entrypoints/options/WorkResume.svelte": {
-      "source": "73fc9e199eb78bcf926ade434e4b181bd207b1e2",
+      "source": "8b79fdfe7dcce6ad80222c6ce56b1f432b3b08d2",
       "journeys": [
         "work-resume-bookmark-lifecycle",
         "audiobook-chapter-progress",
         "firefox:alternate-resume-cross-tab",
-        "firefox:journal-progress-intent"
+        "firefox:journal-progress-intent",
+        "firefox:journal-progress-removal"
       ],
       "status": "partial"
     },

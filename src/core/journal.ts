@@ -1013,27 +1013,63 @@ export interface RemovedListenedChapter {
   index: number;
 }
 
+export function listenedChapterSnapshot(row: Readonly<ListenedChapter>): ListenedChapter {
+  const { id, workId, editionId, chapter, evidence, updatedAt } = row;
+  return { id, workId, editionId, chapter, evidence, updatedAt };
+}
+
+export function sameListenedChapter(
+  current: Readonly<ListenedChapter> | undefined,
+  expected: Readonly<ListenedChapter>,
+): boolean {
+  return (
+    current !== undefined &&
+    current.id === expected.id &&
+    current.workId === expected.workId &&
+    current.editionId === expected.editionId &&
+    current.chapter === expected.chapter &&
+    current.evidence === expected.evidence &&
+    current.updatedAt === expected.updatedAt
+  );
+}
+
+export class ListenedChapterReviewChanged extends Error {
+  constructor() {
+    super('This listened chapter changed elsewhere. Review it before removing.');
+  }
+}
+
 export function removeListenedChapter(
   data: Journal,
   id: string,
+  expected?: Readonly<ListenedChapter>,
 ): { data: Journal; removed?: RemovedListenedChapter } {
   const rows = data.listenedChapters ?? [];
   const index = rows.findIndex((row) => row.id === id);
-  if (index < 0) return { data };
-  const chapter = rows[index]!;
+  const current = rows[index];
+  if (expected && !sameListenedChapter(current, expected)) throw new ListenedChapterReviewChanged();
+  if (!current) return { data };
   return {
     data: { ...data, listenedChapters: rows.filter((row) => row.id !== id) },
-    removed: { chapter, index },
+    removed: { chapter: listenedChapterSnapshot(current), index },
   };
 }
 
 export function restoreListenedChapter(data: Journal, removed: RemovedListenedChapter): Journal {
-  const { chapter, index } = removed;
-  if ((data.listenedChapters ?? []).some((row) => row.id === chapter.id))
-    throw new Error('Listened chapter already exists.');
+  const chapter = listenedChapterSnapshot(removed.chapter);
+  if (
+    (data.listenedChapters ?? []).some(
+      (row) =>
+        row.id === chapter.id ||
+        (row.editionId === chapter.editionId && row.chapter === chapter.chapter),
+    )
+  )
+    throw new Error('A listened chapter already exists at this position. Nothing was restored.');
   const next = {
     ...data,
-    listenedChapters: reinsertRows(data.listenedChapters ?? [], [{ row: chapter, index }]),
+    listenedChapters: reinsertRows(data.listenedChapters ?? [], [
+      { row: chapter, index: removed.index },
+    ]),
   };
   validateListenedChapters(next);
   return next;

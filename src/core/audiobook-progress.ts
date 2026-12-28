@@ -7,6 +7,8 @@ import {
   saveReadingBookmark,
   readingBookmark,
   sameReadingBookmark,
+  listenedChapterSnapshot,
+  sameListenedChapter,
   undoReadingBookmarkChanges,
   BookmarkReviewChanged,
   type Journal,
@@ -250,6 +252,7 @@ export interface ListenedChapterChange {
   workId: string;
   editionId: string;
   chapter: number;
+  written: ListenedChapter;
   previous?: RemovedListenedChapter;
 }
 
@@ -268,11 +271,18 @@ export function markAudiobookChapterListenedReversible(
   const previous = index >= 0 ? rows[index]! : undefined;
   if (previous?.evidence === 'user-confirmed') return { data };
   const key = { workId: input.workId, editionId: input.editionId, chapter: input.chapter };
-  const change: ListenedChapterChange = {
-    ...key,
-    ...(previous ? { previous: { chapter: previous, index } } : {}),
+  const next = markAudiobookChapterListened(data, input, now);
+  const written = next.listenedChapters!.find(
+    (row) => row.editionId === key.editionId && row.chapter === key.chapter,
+  )!;
+  return {
+    data: next,
+    change: {
+      ...key,
+      written: listenedChapterSnapshot(written),
+      ...(previous ? { previous: { chapter: listenedChapterSnapshot(previous), index } } : {}),
+    },
   };
-  return { data: markAudiobookChapterListened(data, input, now), change };
 }
 
 export function undoAudiobookListened(
@@ -285,17 +295,17 @@ export function undoAudiobookListened(
   const index = rows.findIndex(
     (row) => row.editionId === change.editionId && row.chapter === change.chapter,
   );
-  if (!change.previous) {
-    if (index < 0) return data;
+  if (index < 0 && !change.previous) return data;
+  if (!sameListenedChapter(rows[index], change.written))
+    throw new Error('This listened chapter changed after your edit. Nothing was undone.');
+  if (!change.previous)
     return { ...data, listenedChapters: rows.filter((_, position) => position !== index) };
-  }
-  if (index < 0) throw new Error('Listened chapter no longer exists.');
   const next = [...rows];
   next.splice(index, 1);
   next.splice(
     Math.min(Math.max(change.previous.index, 0), next.length),
     0,
-    change.previous.chapter,
+    listenedChapterSnapshot(change.previous.chapter),
   );
   const candidate = { ...data, listenedChapters: next };
   journal(candidate);
