@@ -30,6 +30,8 @@ import {
   undoBulkOccurrences,
   removeOccurrence,
   restoreOccurrence,
+  sessionSnapshot,
+  type ManualOccurrence,
   type RemovedOccurrence,
   reviewWorkRemoval,
   removeReviewedWork,
@@ -37,6 +39,8 @@ import {
   type RemovedWork,
   unlinkEdge,
   restoreEdge,
+  relationshipSnapshot,
+  type Edge,
   type RemovedEdge,
   saveEditionReversible,
   undoEditionSave,
@@ -78,11 +82,11 @@ let completed = $state(false);
 let sessionEdition = $state('');
 let bulkText = $state('');
 let bulkPreview = $state<ReturnType<typeof previewBulkOccurrences> | null>(null);
-let lastRemoved = $state<RemovedOccurrence | null>(null);
+let lastRemoved = $state.raw<RemovedOccurrence | null>(null);
 let lastAddedSession = $state<string | null>(null);
 let lastRemovedWork = $state.raw<RemovedWork | null>(null);
 let lastAddedWork = $state<Work | null>(null);
-let lastRemovedEdge = $state<RemovedEdge | null>(null);
+let lastRemovedEdge = $state.raw<RemovedEdge | null>(null);
 let lastAddedEdge = $state<string | null>(null);
 let lastRemovedEdition = $state.raw<RemovedEdition | null>(null);
 let lastBulkAdded = $state<string[]>([]);
@@ -338,18 +342,24 @@ async function undoBulk() {
   lastBulkAdded = [];
 }
 
-function removeSession(id: string) {
-  void run((value) => {
-    const result = removeOccurrence(value, id);
-    lastRemoved = result.removed ?? null;
+async function removeSession(row: ManualOccurrence) {
+  if (busy) return;
+  const shown = sessionSnapshot(row);
+  let removed: RemovedOccurrence | undefined;
+  const saved = await run((value) => {
+    const result = removeOccurrence(value, shown.id, shown);
+    removed = result.removed;
     return result.data;
   }, 'Session removed. Undo is available.');
+  if (saved && removed) lastRemoved = removed;
+  else if (!saved) await refresh();
 }
 async function undoRemoveSession() {
-  if (!lastRemoved) return;
   const removed = lastRemoved;
-  await run((value) => restoreOccurrence(value, removed), 'Session restored.');
-  lastRemoved = null;
+  if (!removed || busy) return;
+  if (await run((value) => restoreOccurrence(value, removed), 'Session restored.'))
+    lastRemoved = null;
+  else await refresh();
 }
 
 async function removeWorkAction() {
@@ -395,19 +405,26 @@ async function undoLinkRelationship() {
   await run((value) => undoLinkWorks(value, id), 'Relationship add undone.');
   lastAddedEdge = null;
 }
-function unlinkRelationship(id: string) {
-  void run((value) => {
-    const result = unlinkEdge(value, id);
-    lastRemovedEdge = result.removed ?? null;
-    lastAddedEdge = null;
+async function unlinkRelationship(row: Edge) {
+  if (busy) return;
+  const shown = relationshipSnapshot(row);
+  let removed: RemovedEdge | undefined;
+  const saved = await run((value) => {
+    const result = unlinkEdge(value, shown.id, shown);
+    removed = result.removed;
     return result.data;
   }, 'Relationship removed. Undo is available.');
+  if (saved && removed) {
+    lastRemovedEdge = removed;
+    lastAddedEdge = null;
+  } else if (!saved) await refresh();
 }
 async function undoUnlinkRelationship() {
-  if (!lastRemovedEdge) return;
   const removed = lastRemovedEdge;
-  await run((value) => restoreEdge(value, removed), 'Relationship restored.');
-  lastRemovedEdge = null;
+  if (!removed || busy) return;
+  if (await run((value) => restoreEdge(value, removed), 'Relationship restored.'))
+    lastRemovedEdge = null;
+  else await refresh();
 }
 
 async function removeEditionAction(row: WorkEdition) {
@@ -727,9 +744,7 @@ function download(format: 'json' | 'jsonl') {
             >{row.date} · {row.minutes} min{row.completed ? ' · completed' : ''} · self-reported{row.editionId
               ? ' · ' + (workEditions.find((item) => item.id === row.editionId)?.label ?? 'edition')
               : ''}</span
-          ><button class="ghost" disabled={busy} onclick={() => removeSession(row.id)}
-            >Remove</button
-          >
+          ><button class="ghost" disabled={busy} onclick={() => removeSession(row)}>Remove</button>
         </div>
       {/each}
       {#if lastAddedSession}
@@ -813,7 +828,7 @@ function download(format: 'json' | 'jsonl') {
             >{data.works.find((item) => item.id === edge.from)?.title} → {edge.relation} → {data.works.find(
               (item) => item.id === edge.to,
             )?.title}</span
-          ><button class="ghost" disabled={busy} onclick={() => unlinkRelationship(edge.id)}
+          ><button class="ghost" disabled={busy} onclick={() => unlinkRelationship(edge)}
             >Unlink</button
           >
         </div>

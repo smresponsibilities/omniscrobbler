@@ -59,6 +59,7 @@ test('the installed Firefox map is unique, component-bound, and never substitute
     'firefox:thresholds-cross-tab',
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Journal.svelte'), [
+    'firefox:journal-activity-undo',
     'firefox:journal-edition-review',
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Library.svelte'), [

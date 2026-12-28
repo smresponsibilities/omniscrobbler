@@ -61,10 +61,36 @@ describe('reversible journal actions', () => {
     const data = seeded();
     const edge = data.edges[0]!;
     const result = unlinkEdge(data, edge.id);
-    expect(result.removed).toEqual({ edge, index: 0 });
+    expect(result.removed).toEqual({ edge, index: 0, peers: '[]' });
     expect(result.data.edges).toHaveLength(0);
     expect(restoreEdge(result.data, result.removed!)).toEqual(data);
   });
+  it('guards stale unlink and restores a plain edge with independent activity intact', () => {
+    const data = seeded();
+    const shown = data.edges[0]!;
+    expect(() =>
+      unlinkEdge({ ...data, edges: [{ ...shown, relation: 'cites' }] }, shown.id, shown),
+    ).toThrow('changed elsewhere');
+    const { data: rest, removed } = unlinkEdge(data, shown.id, shown);
+    const other = linkWorks(rest, shown.to, shown.from, 'revisits');
+    const receipt = { ...removed!, edge: new Proxy(removed!.edge, {}) };
+    const restored = restoreEdge(other, receipt);
+    expect(structuredClone(restored.edges)).toEqual([shown, other.edges[0]]);
+  });
+
+  it('never replaces a later directed relationship or restores an orphan', () => {
+    const data = seeded();
+    const shown = data.edges[0]!;
+    const { data: rest, removed } = unlinkEdge(data, shown.id, shown);
+    for (const relation of ['related-to', 'revisits'] as const) {
+      const relinked = linkWorks(rest, shown.from, shown.to, relation);
+      expect(() => restoreEdge(relinked, removed!)).toThrow('changed after unlinking');
+      expect(relinked.edges[0]?.relation).toBe(relation);
+    }
+    const missing = { ...rest, works: rest.works.filter(({ id }) => id !== shown.to) };
+    expect(() => restoreEdge(missing, removed!)).toThrow('work was removed');
+  });
+
   it('rejects restoring a duplicate edge', () => {
     const data = seeded();
     const edge = data.edges[0]!;

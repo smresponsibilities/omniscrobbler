@@ -158,10 +158,10 @@ export function undoWorkAdd(data: Journal, expected: Readonly<Work>): Journal {
   return { ...data, works: data.works.filter((work) => work.id !== id) };
 }
 
-export function addOccurrence(
+function assertValidOccurrence(
   data: Journal,
   input: Omit<ManualOccurrence, 'id' | 'provenance'>,
-): Journal {
+): void {
   const date = new Date(input.date + 'T00:00:00Z');
   if (
     !data.works.some((work) => work.id === input.workId) ||
@@ -178,6 +178,13 @@ export function addOccurrence(
     typeof input.completed !== 'boolean'
   )
     throw new Error('Invalid session.');
+}
+
+export function addOccurrence(
+  data: Journal,
+  input: Omit<ManualOccurrence, 'id' | 'provenance'>,
+): Journal {
+  assertValidOccurrence(data, input);
   if (data.occurrences.length >= 5000) throw new Error('At most 5,000 manually reported sessions.');
   return {
     ...data,
@@ -1103,40 +1110,65 @@ export function undoOccurrenceAdd(data: Journal, id: string): Journal {
   return { ...data, occurrences: data.occurrences.filter((row) => row.id !== id) };
 }
 
+export function sessionSnapshot(row: Readonly<ManualOccurrence>): ManualOccurrence {
+  return {
+    id: row.id,
+    workId: row.workId,
+    ...(row.editionId !== undefined ? { editionId: row.editionId } : {}),
+    date: row.date,
+    minutes: row.minutes,
+    completed: row.completed,
+    provenance: row.provenance,
+  };
+}
+
+function sessionEditionIdentity(data: Journal, row: ManualOccurrence): string | undefined {
+  const linked = data.editions?.find(
+    (item) => item.id === row.editionId && item.workId === row.workId,
+  );
+  // Renaming an edition is harmless; changing either its medium or ISBN changes its identity.
+  return linked ? JSON.stringify([linked.id, linked.format, linked.isbn ?? null]) : undefined;
+}
+
 export interface RemovedOccurrence {
   occurrence: ManualOccurrence;
   index: number;
+  editionIdentity?: string;
 }
 
 export function removeOccurrence(
   data: Journal,
   id: string,
+  viewed?: Readonly<ManualOccurrence>,
 ): { data: Journal; removed?: RemovedOccurrence } {
   const index = data.occurrences.findIndex((row) => row.id === id);
-  if (index < 0) return { data };
-  const occurrence = data.occurrences[index]!;
+  const current = data.occurrences[index];
+  if (viewed && (!current || canonicalJournalRow(current) !== canonicalJournalRow(viewed)))
+    throw new Error('This session changed elsewhere. Review it before removing.');
+  if (!current) return { data };
+  const occurrence = sessionSnapshot(current);
+  const editionIdentity = sessionEditionIdentity(data, occurrence);
   return {
     data: { ...data, occurrences: data.occurrences.filter((row) => row.id !== id) },
-    removed: { occurrence, index },
+    removed: { occurrence, index, ...(editionIdentity !== undefined ? { editionIdentity } : {}) },
   };
 }
 
 export function restoreOccurrence(data: Journal, removed: RemovedOccurrence): Journal {
-  const { occurrence, index } = removed;
+  const occurrence = sessionSnapshot(removed.occurrence);
   if (data.occurrences.some((row) => row.id === occurrence.id))
-    throw new Error('Session already exists.');
-  if (
-    !data.works.some((work) => work.id === occurrence.workId) ||
-    (occurrence.editionId !== undefined &&
-      !(data.editions ?? []).some(
-        (edition) => edition.id === occurrence.editionId && edition.workId === occurrence.workId,
-      ))
-  )
-    throw new Error('Invalid session.');
+    throw new Error('This session already exists. Nothing was restored.');
+  if (occurrence.editionId !== undefined) {
+    const editionIdentity = sessionEditionIdentity(data, occurrence);
+    if (!editionIdentity || removed.editionIdentity !== editionIdentity)
+      throw new Error('This session’s edition changed or was removed. Nothing was restored.');
+  }
+  assertValidOccurrence(data, occurrence);
+  if (occurrence.provenance !== 'self-reported') throw new Error('Invalid session.');
   if (data.occurrences.length >= 5000) throw new Error('At most 5,000 manually reported sessions.');
   return {
     ...data,
-    occurrences: reinsertRows(data.occurrences, [{ row: occurrence, index }]),
+    occurrences: reinsertRows(data.occurrences, [{ row: occurrence, index: removed.index }]),
   };
 }
 
@@ -1159,6 +1191,7 @@ export interface RemovedWork {
 export interface RemovedEdge {
   edge: Edge;
   index: number;
+  peers: string;
 }
 
 function splitRows<T>(rows: T[] | undefined, keep: (row: T) => boolean) {
@@ -1300,21 +1333,53 @@ export function restoreWork(data: Journal, removed: RemovedWork): Journal {
   return candidate;
 }
 
-export function unlinkEdge(data: Journal, id: string): { data: Journal; removed?: RemovedEdge } {
+export function relationshipSnapshot(row: Readonly<Edge>): Edge {
+  return { id: row.id, from: row.from, to: row.to, relation: row.relation };
+}
+
+function relatedEdgesSnapshot(edges: readonly Edge[], edge: Edge): string {
+  return JSON.stringify(
+    edges
+      .filter(({ from, to }) => from === edge.from && to === edge.to)
+      .map((row) => canonicalJournalRow(row))
+      .sort(),
+  );
+}
+
+export function unlinkEdge(
+  data: Journal,
+  id: string,
+  viewed?: Readonly<Edge>,
+): { data: Journal; removed?: RemovedEdge } {
   const index = data.edges.findIndex((edge) => edge.id === id);
-  if (index < 0) return { data };
-  const edge = data.edges[index]!;
+  const current = data.edges[index];
+  if (viewed && (!current || canonicalJournalRow(current) !== canonicalJournalRow(viewed)))
+    throw new Error('This relationship changed elsewhere. Review it before unlinking.');
+  if (!current) return { data };
+  const edge = relationshipSnapshot(current);
+  const edges = data.edges.filter((row) => row.id !== id);
   return {
-    data: { ...data, edges: data.edges.filter((row) => row.id !== id) },
-    removed: { edge, index },
+    data: { ...data, edges },
+    removed: { edge, index, peers: relatedEdgesSnapshot(edges, edge) },
   };
 }
 
 export function restoreEdge(data: Journal, removed: RemovedEdge): Journal {
-  const { edge, index } = removed;
-  if (data.edges.some((row) => row.id === edge.id)) throw new Error('Relationship already exists.');
+  const edge = relationshipSnapshot(removed.edge);
+  if (
+    data.edges.some((row) => row.id === edge.id) ||
+    relatedEdgesSnapshot(data.edges, edge) !== removed.peers
+  )
+    throw new Error('These relationships changed after unlinking. Nothing was restored.');
+  if (
+    edge.from === edge.to ||
+    !RELATIONS.includes(edge.relation) ||
+    !data.works.some((row) => row.id === edge.from) ||
+    !data.works.some((row) => row.id === edge.to)
+  )
+    throw new Error('A related work was removed. Nothing was restored.');
   if (data.edges.length >= 2000) throw new Error('At most 2,000 relationships.');
-  return { ...data, edges: reinsertRows(data.edges, [{ row: edge, index }]) };
+  return { ...data, edges: reinsertRows(data.edges, [{ row: edge, index: removed.index }]) };
 }
 
 /** Preserve identity/category and all dependent references when correcting metadata. */

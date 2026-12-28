@@ -32,6 +32,7 @@ export const firefoxControlJourneys = [
   installed('history-edit-review', [option('History')]),
   installed('history-query', [option('History')]),
   installed('history-retention', [option('LocalHistoryRetention'), option('Preferences')]),
+  installed('journal-activity-undo', [option('Journal')]),
   installed('journal-edition-review', [option('Journal')]),
   installed('library-history-retire', [option('Library')]),
   installed('library-private-edit', [option('Library')]),
