@@ -2,7 +2,7 @@ import { matchConnectorPattern } from '../core/site-pattern';
 import { renderedPlayerArea } from '../core/player-visual-evidence';
 import { SITE_CATALOG } from '../core/site-catalog';
 import type { Connector, MediaKind } from '../types';
-import { genericVideo, type DocumentLike } from './generic-video';
+import { documentVideos, genericVideo, type DocumentLike } from './generic-video';
 import { genericReading } from './generic-reading';
 import { mangadex } from './mangadex';
 import { webtoons } from './webtoons';
@@ -50,7 +50,7 @@ export { matchConnectorPattern as matchPattern } from '../core/site-pattern';
 
 /** A video long enough to ignore tiny UI loops (< 5 s); tracker applies minDurationSeconds. */
 export function hasLongVideo(doc: DocumentLike): boolean {
-  return Array.from(doc.querySelectorAll('video')).some(
+  return documentVideos(doc).some(
     (v) =>
       typeof v.duration === 'number' &&
       Number.isFinite(v.duration) &&

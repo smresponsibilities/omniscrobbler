@@ -171,6 +171,20 @@ function createReloadProbe(workerUrl, extensionId) {
   };
 }
 
+// A reload can leave no worker at all until a runtime event. Wake once, and only
+// in that observed state; neither an extension page nor a wake response proves replacement.
+function replacementObservation(probe, workerUrl, wake) {
+  let woke = false;
+  return async (workers) => {
+    if (await probe.observe(workers)) return true;
+    if (!woke && !workers.some((worker) => worker.url() === workerUrl)) {
+      woke = true;
+      await wake();
+    }
+    return false;
+  };
+}
+
 async function runChromiumPackageReplacement({
   start,
   provision,
@@ -269,12 +283,24 @@ async function runChromiumPackageReplacement({
     await fs.rename(extension, path.join(root, 'previous'));
     await fs.rename(next, extension);
     await reload.invoke(oldWorker);
+    let wakePage;
+    const observe = replacementObservation(reload, oldWorker.url(), async () => {
+      wakePage = await app.ctx.newPage();
+      await wakePage.goto(app.url + '/options.html#history', {
+        waitUntil: 'domcontentloaded',
+        timeout: 5000,
+      });
+      await wakePage.evaluate(async (expectedId) => {
+        if (chrome.runtime.id !== expectedId) throw new Error('Wrong extension identity at wake');
+        await chrome.runtime.sendMessage({ type: 'triage-list' });
+      }, id);
+    });
     await until(
       'native reload replaced the marked worker execution context',
-      () => reload.observe(app.ctx.serviceWorkers()),
+      () => observe(app.ctx.serviceWorkers()),
       20_000,
     );
-    const reviewed = await app.ctx.newPage();
+    const reviewed = wakePage ?? (await app.ctx.newPage());
     await reviewed.goto(app.url + '/options.html#history');
     const runtime = await verifyServedBuild(reviewed, e.E2_BUILD_STAMP);
     assert.equal(runtime.digest, candidate.memberDigest);
@@ -365,4 +391,4 @@ async function runChromiumPackageReplacement({
   ]);
 }
 
-module.exports = { createReloadProbe, runChromiumPackageReplacement };
+module.exports = { createReloadProbe, replacementObservation, runChromiumPackageReplacement };

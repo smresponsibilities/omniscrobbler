@@ -95,3 +95,32 @@ test('only documented execution-context transitions can retry without a failed r
   assert.equal(await proof.observe([error('Execution context was destroyed')]), false);
   await assert.rejects(() => proof.observe([error('browser profile closed')]), /profile closed/);
 });
+
+test('one optional wake for a dormant worker is not execution-context proof', async () => {
+  const h = workerHarness();
+  const proof = createReloadProbe(url, id);
+  await proof.arm(h.worker);
+  await proof.invoke(h.worker);
+  let wakes = 0;
+  const observe = replacement.replacementObservation(proof, url, async () => {
+    wakes++;
+  });
+  assert.equal(await observe([h.worker]), false);
+  assert.equal(wakes, 0);
+  assert.equal(await observe([]), false);
+  assert.equal(await observe([]), false);
+  assert.equal(await observe([h.worker]), false);
+  assert.equal(wakes, 1);
+  assert.equal(await observe([h.openRealm()]), true);
+});
+
+test('never wakes or accepts ambiguous replacement workers', async () => {
+  const h = workerHarness();
+  const proof = createReloadProbe(url, id);
+  await proof.arm(h.worker);
+  await proof.invoke(h.worker);
+  const observe = replacement.replacementObservation(proof, url, async () =>
+    assert.fail('unexpected wake'),
+  );
+  await assert.rejects(() => observe([h.worker, h.newHandle()]), /Ambiguous/);
+});

@@ -52,6 +52,58 @@ function playing(
 }
 
 describe('generic-video fixtures', () => {
+  it('discovers an open nested component video and uses the normal playback evidence', () => {
+    const { document } = parseHTML(
+      '<html><head><title>Player fixture</title></head><body><x-shell></x-shell></body></html>',
+    );
+    const root = document.querySelector('x-shell')!.attachShadow({ mode: 'open' });
+    root.innerHTML = '<x-player></x-player>';
+    const playerRoot = root.querySelector('x-player')!.attachShadow({ mode: 'open' });
+    playerRoot.innerHTML = '<video></video>';
+    const video = playerRoot.querySelector('video')! as unknown as VideoElementLike;
+    playing(video, { duration: 120, currentTime: 31 });
+    const doc = document as unknown as DocumentLike;
+    expect(hasLongVideo(doc)).toBe(true);
+    expect(readVideoState(doc, 'https://allowed.example/watch', 0)).toMatchObject({
+      connectorId: 'generic-video',
+      rawTitle: 'Player fixture',
+      duration: 120,
+      position: 31,
+      paused: false,
+    });
+    video.checkVisibility = () => false;
+    expect(hasLongVideo(doc)).toBe(false);
+    expect(readVideoState(doc, 'https://allowed.example/watch', 0)).toBeNull();
+  });
+
+  it('fails closed when a component tree is too large to compare all shadow players', () => {
+    const { document } = parseHTML(
+      '<html><head><title>Large fixture</title></head><body><x-player></x-player></body></html>',
+    );
+    const root = document.querySelector('x-player')!.attachShadow({ mode: 'open' });
+    root.innerHTML = '<video></video>';
+    playing(root.querySelector('video')! as unknown as VideoElementLike, { duration: 120 });
+    document.body.insertAdjacentHTML('beforeend', '<i></i>'.repeat(2100));
+    expect(hasLongVideo(document as unknown as DocumentLike)).toBe(false);
+  });
+
+  it('does not enter closed components or request another frame’s document', () => {
+    const { document } = parseHTML(
+      '<html><head><title>Nothing to capture</title></head><body><x-player></x-player><iframe></iframe></body></html>',
+    );
+    const root = document.querySelector('x-player')!.attachShadow({ mode: 'closed' });
+    root.innerHTML = '<video></video>';
+    playing(root.querySelector('video')! as unknown as VideoElementLike, { duration: 120 });
+    Object.defineProperty(document.querySelector('iframe'), 'contentDocument', {
+      get() {
+        throw new Error('must not inspect frames');
+      },
+    });
+    const doc = document as unknown as DocumentLike;
+    expect(hasLongVideo(doc)).toBe(false);
+    expect(readVideoState(doc, 'https://allowed.example/watch', 0)).toBeNull();
+  });
+
   it('does not report buffering, seeking or ended playback as active', () => {
     const { doc, videos } = loadFixture('bare-video.html');
     const video = videos[0]!;

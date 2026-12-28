@@ -215,15 +215,56 @@ export function posterTextFor(state: MediaState): string {
   return coverStamp(state);
 }
 
+interface DocumentAttachment {
+  onDispose(cleanup: () => void): void;
+  dispose(): void;
+  readonly disposed: boolean;
+}
+
+/** Registration and explicit open-tab injection may race. Only the owner can release the slot. */
+function oncePerDocument(start: (attachment: DocumentAttachment) => Promise<void>) {
+  return async () => {
+    if (browser.extension?.inIncognitoContext) return;
+    const globals = globalThis as Record<string, unknown>;
+    if (globals[CONTENT_GUARD_KEY]) return;
+    const cleanups: Array<() => void> = [];
+    let disposed = false;
+    const attachment: DocumentAttachment = {
+      get disposed() {
+        return disposed;
+      },
+      onDispose(cleanup) {
+        if (disposed) cleanup();
+        else cleanups.push(cleanup);
+      },
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        for (const cleanup of cleanups.reverse()) {
+          // A detached extension context may already have lost one of its APIs.
+          try {
+            cleanup();
+          } catch {
+            /* Continue releasing the remaining listeners. */
+          }
+        }
+        cleanups.length = 0;
+        if (globals[CONTENT_GUARD_KEY] === attachment) delete globals[CONTENT_GUARD_KEY];
+      },
+    };
+    globals[CONTENT_GUARD_KEY] = attachment;
+    try {
+      await start(attachment);
+    } catch (error) {
+      attachment.dispose();
+      throw error;
+    }
+  };
+}
+
 export default defineContentScript({
   registration: 'runtime',
-  async main() {
-    // Defend before any page inspection or UI, even if a browser supplies this script.
-    if (browser.extension?.inIncognitoContext) return;
-    const hostGlobals = globalThis as Record<string, unknown>;
-    if (hostGlobals[CONTENT_GUARD_KEY]) return;
-    hostGlobals[CONTENT_GUARD_KEY] = true;
-
+  main: oncePerDocument(async (attachment) => {
     const toast = createPageToast(document);
     let showingTracking = false;
     let nextReceipt = 0;
@@ -292,7 +333,14 @@ export default defineContentScript({
         learningVideos = selectedLearningVideos(changes[LEARNING_KEY].newValue);
       }
     };
+    // Unloading while the first preference read is pending must not start a second, stale owner.
+    const onStartupHide = (event: PageTransitionEvent) => {
+      if (!event.persisted) attachment.dispose();
+    };
+    window.addEventListener('pagehide', onStartupHide);
+    attachment.onDispose(() => window.removeEventListener('pagehide', onStartupHide));
     browser.storage.onChanged.addListener(onSettingsChanged);
+    attachment.onDispose(() => browser.storage.onChanged.removeListener(onSettingsChanged));
     try {
       const stored = await browser.storage.local.get([
         'settings',
@@ -300,6 +348,7 @@ export default defineContentScript({
         CUSTOM_VIDEO_KEY,
         'trackedSiteIntent',
       ]);
+      if (attachment.disposed) return;
       if (!intentChanged) access.update(stored.trackedSiteIntent, location.href);
       if (!settingsChanged) {
         notificationMode = notificationModeFromSettings(stored.settings);
@@ -307,8 +356,11 @@ export default defineContentScript({
       }
       if (!customChanged) readCustomSettings(stored[CUSTOM_VIDEO_KEY]);
       if (!learningChanged) learningVideos = selectedLearningVideos(stored[LEARNING_KEY]);
-    } catch {
-      // A failed preference read must never disable capture or its completion undo notice.
+    } catch (error) {
+      if (attachment.disposed) return;
+      // Silence isn't a valid intent snapshot. Permit a fresh injection rather than retaining
+      // a dormant guard forever; a competing real intent notification remains authoritative.
+      if (!intentChanged) throw error;
     }
 
     let replayRequested = false;
@@ -319,7 +371,7 @@ export default defineContentScript({
       }
     };
     document.addEventListener('click', onReplayClick, true);
-    let disposed = false;
+    attachment.onDispose(() => document.removeEventListener('click', onReplayClick, true));
     let route = location.href;
     let generation = 0;
     const playbackRoute = createPlaybackRouteGuard();
@@ -364,7 +416,7 @@ export default defineContentScript({
     ) => {
       if (
         !parked &&
-        !disposed &&
+        !attachment.disposed &&
         !sender.tab &&
         sender.id === browser.runtime.id &&
         (message as { type?: unknown } | null)?.type === DOCUMENT_WITNESS
@@ -372,6 +424,7 @@ export default defineContentScript({
         respond(captureDocumentNonce);
     };
     browser.runtime.onMessage?.addListener(onWitness);
+    attachment.onDispose(() => browser.runtime.onMessage?.removeListener(onWitness));
     const stop = startHeartbeats({
       connector,
       immediate: true,
@@ -395,7 +448,7 @@ export default defineContentScript({
         }
         const onCancel = (): boolean | Promise<boolean> => {
           if (
-            disposed ||
+            attachment.disposed ||
             !access.accepts(accessEpoch) ||
             latestMediaKey !== key ||
             readGeneration !== generation ||
@@ -438,7 +491,7 @@ export default defineContentScript({
 
         const onReceipt = (raw: unknown) => {
           if (
-            disposed ||
+            attachment.disposed ||
             !access.accepts(accessEpoch) ||
             readGeneration !== generation ||
             latestMediaKey !== key ||
@@ -508,7 +561,7 @@ export default defineContentScript({
                 onDismiss: () => dismissedKeys.add(key),
                 onBlockTitle: async () => {
                   if (
-                    disposed ||
+                    attachment.disposed ||
                     !access.accepts(accessEpoch) ||
                     readGeneration !== generation ||
                     route !== location.href
@@ -524,7 +577,7 @@ export default defineContentScript({
                 },
                 onReviewTitle: async (title) => {
                   if (
-                    disposed ||
+                    attachment.disposed ||
                     !access.accepts(accessEpoch) ||
                     readGeneration !== generation ||
                     route !== location.href ||
@@ -534,7 +587,7 @@ export default defineContentScript({
                   }
                   const basis = confirmedTitleToken ?? (await startTitleReviewToken(shownTitle));
                   if (
-                    disposed ||
+                    attachment.disposed ||
                     !access.accepts(accessEpoch) ||
                     readGeneration !== generation ||
                     route !== location.href
@@ -639,6 +692,7 @@ export default defineContentScript({
         };
       },
     });
+    attachment.onDispose(stop);
     // Nuxt may replace a verification shell or hydrate reader images between timer ticks.
     // Observe only this dedicated reader host, coalesce mutations, and wake on a change
     // of route/readiness rather than on every page mutation.
@@ -668,21 +722,12 @@ export default defineContentScript({
       attributes: true,
       attributeFilter: ['src', 'class'],
     });
-    const teardown = () => {
-      if (disposed) return;
-      disposed = true;
+    attachment.onDispose(() => {
       generation++;
-      stop();
       observer?.disconnect();
       if (readerWake !== undefined) clearTimeout(readerWake);
-      document.removeEventListener('click', onReplayClick, true);
-      browser.storage.onChanged.removeListener(onSettingsChanged);
-      browser.runtime.onMessage?.removeListener(onWitness);
       hideNotice();
-      window.removeEventListener('pageshow', resumeCachedPage);
-      window.removeEventListener('pagehide', onPageHide);
-      delete hostGlobals[CONTENT_GUARD_KEY];
-    };
+    });
     const onPageHide = (event: PageTransitionEvent) => {
       if (event.persisted) {
         // Already-sent responses belong to the activation we are leaving.
@@ -691,7 +736,7 @@ export default defineContentScript({
         hideNotice();
         return;
       }
-      teardown();
+      attachment.dispose();
     };
     const resumeCachedPage = (event: PageTransitionEvent) => {
       if (event.persisted) {
@@ -699,7 +744,10 @@ export default defineContentScript({
         document.dispatchEvent(new Event('visibilitychange'));
       }
     };
+    window.removeEventListener('pagehide', onStartupHide);
     window.addEventListener('pagehide', onPageHide);
+    attachment.onDispose(() => window.removeEventListener('pagehide', onPageHide));
     window.addEventListener('pageshow', resumeCachedPage);
-  },
+    attachment.onDispose(() => window.removeEventListener('pageshow', resumeCachedPage));
+  }),
 });

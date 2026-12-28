@@ -34,7 +34,7 @@ class FirefoxPlaybackNative:
                 const counts={contentHeartbeat:0,backgroundHeartbeat:0,ownSender:0,
                   topFrame:0,mediaSourceMatches:0,stableDocument:0,nativeDocument:0,
                   legacyWitnessSent:0,legacyWitnessReceived:0,fixtureContentListener:0,
-                  fixtureStorageRead:0};
+                  fixtureStorageRead:0,scopedTabQuery:0,fixtureTabRead:0,fixtureScriptInjection:0};
                 const contentErrors=[];
                 const consoleListener={
                   observe(message){
@@ -52,6 +52,17 @@ class FirefoxPlaybackNative:
                 const increment=key=>counts[key]=Math.min(counts[key]+1,999);
                 const callback=event=>{
                   const args=event.data?.args;
+                  if (event.type==='api_call' && Array.isArray(args)) {
+                    const [arg]=args;
+                    if (event.name==='tabs.query' && Array.isArray(arg?.url) &&
+                        arg.url.length===1 && arg.url[0]==='http://127.0.0.1/*') increment('scopedTabQuery');
+                    if (event.name==='tabs.get' && arg===fixtureTab) increment('fixtureTabRead');
+                    if (event.name==='scripting.executeScript' && arg?.target?.tabId===fixtureTab &&
+                        arg.target.allFrames!==true && !arg.target.frameIds?.some(id=>id!==0) &&
+                        arg.files?.length===1 && /^\/?content-scripts\/scrobbler\.js$/.test(arg.files[0])) {
+                      increment('fixtureScriptInjection');
+                    }
+                  }
                   if (event.type==='api_call' && event.data?.tabId===fixtureTab) {
                     if (event.name==='runtime.onMessage.addListener') increment('fixtureContentListener');
                     if (event.name==='storage.local.get') increment('fixtureStorageRead');

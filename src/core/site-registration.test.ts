@@ -141,6 +141,29 @@ describe('recover already open documents after extension replacement', () => {
     expect(registerContentScripts).not.toHaveBeenCalled();
   });
 
+  it('recovers a newly permitted already-open tab after the scoped query first returns nothing', async () => {
+    queryTabs.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 1, url: href }]);
+    await restoreOpenSiteDocuments([scope]);
+    expect(queryTabs.mock.calls).toEqual([[{ url: [scope] }], [{ url: [scope] }]]);
+    expect(executeScript).toHaveBeenCalledExactlyOnceWith({
+      target: { tabId: 1 },
+      files: ['/content-scripts/scrobbler.js'],
+    });
+  });
+
+  it('never retries outside the original scoped query or injects after a revoke', async () => {
+    queryTabs.mockResolvedValueOnce([]).mockImplementationOnce(async () => {
+      store.set('grants', []);
+      return [
+        { id: 1, url: href },
+        { id: 7, url: other },
+      ];
+    });
+    await restoreOpenSiteDocuments([scope]);
+    expect(queryTabs.mock.calls).toEqual([[{ url: [scope] }], [{ url: [scope] }]]);
+    expect(executeScript).not.toHaveBeenCalled();
+  });
+
   it('does not reattach when browser consent changes while reading the current tab', async () => {
     getTab.mockImplementation(async () => {
       store.set('grants', []);

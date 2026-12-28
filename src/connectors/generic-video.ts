@@ -26,11 +26,39 @@ export interface VideoElementLike {
 }
 
 export interface DocumentLike {
+  readonly firstElementChild?: Element | null;
   title: string;
   querySelector(
     selectors: string,
   ): { getAttribute(name: string): string | null; textContent?: string | null } | null;
   querySelectorAll(selectors: string): ArrayLike<VideoElementLike>;
+}
+
+/** Keep conventional pages on the existing path. If there is no light-DOM player,
+ * look at a bounded number of elements in the document and its exposed shadow roots.
+ * Read only normal video element metadata, never frame documents, closed roots or media bytes.
+ */
+export function documentVideos(doc: DocumentLike): VideoElementLike[] {
+  const direct = Array.from(doc.querySelectorAll('video'));
+  if (direct.length || !doc.firstElementChild) return direct;
+  const todo: Element[] = [doc.firstElementChild];
+  const players: VideoElementLike[] = [];
+  let visited = 0;
+  while (todo.length) {
+    // An incomplete scan cannot reliably choose which visible player is the main one.
+    if (++visited > 2048) return [];
+    const element = todo.pop()!;
+    if (element.nextElementSibling) todo.push(element.nextElementSibling);
+    if (element.localName === 'iframe' || element.localName === 'frame') continue;
+    if (element.localName === 'video') {
+      players.push(element as HTMLVideoElement);
+      continue;
+    }
+    if (element.firstElementChild) todo.push(element.firstElementChild);
+    const shadow = element.shadowRoot?.firstElementChild;
+    if (shadow) todo.push(shadow);
+  }
+  return players;
 }
 
 /** JSON-LD types this connector treats as media, in schema.org vocabulary. */
@@ -111,10 +139,11 @@ export function readVideoState(
   allowLive = false,
 ): MediaState | null {
   if (!Number.isSafeInteger(now) || now < 0) return null;
-  const visible = Array.from(doc.querySelectorAll('video'), (player) => ({
-    player,
-    area: renderedPlayerArea(player),
-  }))
+  const visible = documentVideos(doc)
+    .map((player) => ({
+      player,
+      area: renderedPlayerArea(player),
+    }))
     .filter(({ area }) => area > 0)
     .sort((a, b) => b.area - a.area);
   const largest = visible[0];

@@ -276,7 +276,12 @@ export async function restoreOpenSiteDocuments(origins: readonly string[]): Prom
   const scopes = [...new Set(origins.map(permissionPattern).filter(Boolean))];
   if (!scopes.length || !browser.tabs?.query || !browser.tabs.get) return;
   try {
-    const tabs = await browser.tabs.query({ url: scopes });
+    let tabs = await browser.tabs.query({ url: scopes });
+    if (!tabs.length) {
+      // The first scoped query may have no visible documents yet. Never enumerate all
+      // browsing tabs or use a broader host pattern to compensate for a missing result.
+      tabs = await browser.tabs.query({ url: scopes });
+    }
     await Promise.all(
       tabs.map(async (tab) => {
         const { id, url } = tab;

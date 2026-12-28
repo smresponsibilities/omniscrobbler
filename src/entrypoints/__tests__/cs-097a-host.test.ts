@@ -138,6 +138,60 @@ afterEach(() => {
 });
 
 describe('DEF-026 actual content entrypoint callbacks', () => {
+  it('rolls back failed startup and permits one clean attachment to the same document', async () => {
+    const h = host();
+    readSettings.mockRejectedValueOnce(new Error('temporary storage failure'));
+    await expect(h.start()).rejects.toThrow();
+    expect(settingsListeners.size).toBe(0);
+    expect(witnessListeners.size).toBe(0);
+    expect(read).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+    await h.start();
+    await h.start();
+    expect(readSettings).toHaveBeenCalledTimes(2);
+    expect(settingsListeners.size).toBe(1);
+    expect(witnessListeners.size).toBe(1);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a partly installed listener set and never captures after a failed, then revoked start', async () => {
+    const h = host();
+    vi.stubGlobal('crypto', {
+      getRandomValues: () => {
+        throw new Error('nonce unavailable');
+      },
+    });
+    await expect(h.start()).rejects.toThrow('nonce unavailable');
+    expect(settingsListeners.size).toBe(0);
+    expect(witnessListeners.size).toBe(0);
+    vi.stubGlobal('crypto', { getRandomValues: (bytes: Uint8Array) => bytes.fill(42) });
+    readSettings.mockResolvedValue({ trackedSiteIntent: [] });
+    await h.start();
+    h.document.dispatchEvent(new Event('playing'));
+    expect(read).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('discards an old settings read after unload without removing the next attachment', async () => {
+    const h = host();
+    let reply!: (value: { trackedSiteIntent: string[] }) => void;
+    readSettings.mockReturnValueOnce(
+      new Promise((resolve) => {
+        reply = resolve;
+      }),
+    );
+    const old = h.start();
+    h.window.dispatchEvent(new Event('pagehide'));
+    await h.start();
+    reply({ trackedSiteIntent: [] });
+    await old;
+    await h.start();
+    expect(readSettings).toHaveBeenCalledTimes(2);
+    expect(settingsListeners.size).toBe(1);
+    expect(witnessListeners.size).toBe(1);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('repicks the route after pushState, popstate and hashchange without double injection', async () => {
     const h = host();
     await h.start();
