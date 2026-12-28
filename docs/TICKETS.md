@@ -1712,3 +1712,22 @@ permanent CI, independent verification, and an authorized merge.
   has a site badge; with it on, YouTube rows render the thumbnail URL built from the video ID
   and other rows keep the badge; a failed image falls back to the badge; tests cover video ID
   extraction from `watch?v=`, `youtu.be/` and `/shorts/` URLs.
+
+### CS-117 — Selectable colour palettes with ambient glow and grain
+
+- [ ] **Depends on:** CS-112 · **Est:** 6
+- **Goal:** The collaborator wants the UI less flat and wants a choice of palettes. Ship the
+  three CS-112 directions as a user setting, with Midnight Plum (the CS-089 identity, deepened)
+  as the default so nobody's look changes without asking.
+- **Files:** `src/ui/theme.css`, `src/ui/appearance.ts`, `src/entrypoints/options/Preferences.svelte`,
+  `tests/browser/ui-control-inventory.json`, matching `*.test.ts` files.
+- **Do:** Add a `colorPalette` setting (`plum`, `aurora`, `ember`) applied as `data-palette` on
+  the root next to the existing `data-theme`. Each palette has a dark and a light token set.
+  Paint soft colour glows and a fine SVG grain on the page canvas behind the panels, never on
+  them, and drop both under `forced-colors`. Preferences gets a radio group of palette cards
+  that saves on selection. Popup and options both follow the setting.
+- **Acceptance:** An unset or invalid palette falls back to Plum and leaves no `data-palette`
+  attribute; Aurora and Ember set it; in all six palette and mode combinations body text,
+  muted text, links and primary-button text meet WCAG AA 4.5:1 on their backgrounds; the
+  Preferences tab renders the three palette choices as one labelled radio group; `pnpm test`,
+  `pnpm check` and `pnpm lint` pass.

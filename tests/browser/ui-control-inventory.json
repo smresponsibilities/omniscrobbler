@@ -23,7 +23,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/App.svelte": {
-      "source": "fcb37db60628963d4eb5064cc4c91f83b243f18f",
+      "source": "d8effc77a9d64e33bc7346e6885328ce8f4fa9d7",
       "journeys": ["navigation-keyboard-reload-back"],
       "status": "partial"
     },
@@ -202,7 +202,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Preferences.svelte": {
-      "source": "413fe4524d2b18a2aa2f7fc29ae837e83a4e2661",
+      "source": "5d358b2e20527adf189bb3e7b85e88a88bcb3004",
       "journeys": ["preferences-save-reload", "preferences-disclosure-keyboard"],
       "status": "partial"
     },

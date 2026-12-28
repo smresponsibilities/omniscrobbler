@@ -87,3 +87,9 @@ near-black, lighter raised surfaces for depth, one accent, and a fine grain over
 glows behind the panels, never on them. `theme-concept-a.png`, `theme-concept-b.png` and
 `theme-concept-c.png` are the headless Chrome renders. CS-112 asks to build on the CS-089
 direction, so B and C need the owner's agreement to a rebrand.
+
+## CS-117 palettes (added 2026-12-28)
+
+The three directions shipped as a Preferences setting, with Midnight Plum as the default.
+`palette-*.png` are screenshots of the built extension in headless Edge: each palette on the
+Sites tab in dark mode, Aurora and Ember in light mode, and the palette picker in Preferences.

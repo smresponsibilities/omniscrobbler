@@ -16,9 +16,43 @@ import EncryptedHistory from './EncryptedHistory.svelte';
 import SavedMatches from './SavedMatches.svelte';
 import EpisodeRules from './EpisodeRules.svelte';
 import DigestPreferences from './DigestPreferences.svelte';
-import { themeMode, type ThemeMode } from '../../ui/appearance';
+import {
+  applyPalette,
+  colorPalette,
+  themeMode,
+  type ColorPalette,
+  type ThemeMode,
+} from '../../ui/appearance';
 
 let appearance = $state<ThemeMode>('system');
+let palette = $state<ColorPalette>('plum');
+
+/** Preview colours are fixed per palette, so each card shows its palette whatever is active. */
+const PALETTES: ReadonlyArray<{
+  id: ColorPalette;
+  label: string;
+  blurb: string;
+  colors: [string, string, string];
+}> = [
+  {
+    id: 'plum',
+    label: 'Midnight Plum',
+    blurb: 'Rose on plum-grey',
+    colors: ['#121015', '#241e26', '#f0a6ba'],
+  },
+  {
+    id: 'aurora',
+    label: 'Aurora Graphite',
+    blurb: 'Teal on graphite',
+    colors: ['#0f1215', '#1d2329', '#5fe0c8'],
+  },
+  {
+    id: 'ember',
+    label: 'Ember Ink',
+    blurb: 'Amber on charcoal',
+    colors: ['#141210', '#25211d', '#f5a845'],
+  },
+];
 
 let notificationMode = $state<NotificationMode>('all');
 let loading = $state(true);
@@ -32,6 +66,7 @@ onMount(async () => {
     const settings = await get('settings');
     notificationMode = notificationModeFromSettings(settings);
     appearance = themeMode(settings);
+    palette = colorPalette(settings);
     ready = true;
   } catch {
     error = 'Could not load notification preferences. Reload before editing.';
@@ -39,6 +74,27 @@ onMount(async () => {
     loading = false;
   }
 });
+
+/** A palette applies and saves on selection, so the choice is visible the moment it is made. */
+async function choosePalette(next: ColorPalette) {
+  if (!ready || saving) return;
+  const previous = palette;
+  palette = next;
+  applyPalette(document.documentElement, next);
+  saving = true;
+  notice = '';
+  error = '';
+  try {
+    await update('settings', (current) => ({ ...current, colorPalette: next }));
+    notice = 'Palette saved.';
+  } catch {
+    palette = previous;
+    applyPalette(document.documentElement, previous);
+    error = 'Could not save the palette. Try again.';
+  } finally {
+    saving = false;
+  }
+}
 
 async function saveNotifications() {
   if (!ready || saving) return;
@@ -70,6 +126,31 @@ async function saveNotifications() {
       <option value="dark">Dark</option>
     </select>
   </label>
+  <div class="palettes" role="radiogroup" aria-label="Colour palette">
+    {#each PALETTES as option (option.id)}
+      <label class="palette" class:chosen={palette === option.id}>
+        <input
+          type="radio"
+          name="color-palette"
+          value={option.id}
+          checked={palette === option.id}
+          disabled={loading || !ready || saving}
+          onchange={() => choosePalette(option.id)}
+        />
+        <span
+          class="preview"
+          aria-hidden="true"
+          style="background: {option.colors[0]}; --card: {option.colors[1]}; --dot: {option
+            .colors[2]};"
+        >
+          <span class="preview-card"></span>
+          <span class="preview-dot"></span>
+        </span>
+        <span class="palette-name">{option.label}</span>
+        <span class="muted">{option.blurb}</span>
+      </label>
+    {/each}
+  </div>
   <p class="muted">
     Choose which notices appear on the page. Tracking and connected-service delivery are unchanged.
   </p>
@@ -111,6 +192,95 @@ async function saveNotifications() {
 </details>
 
 <style>
+.palettes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.6rem;
+  margin: 0.8rem 0;
+}
+
+.palette {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    transform 120ms ease;
+}
+
+.palette:hover {
+  transform: translateY(-1px);
+}
+
+.palette.chosen {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.palette input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.palette:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.preview {
+  position: relative;
+  display: block;
+  height: 3.2rem;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  margin-bottom: 0.3rem;
+}
+
+.preview-card {
+  position: absolute;
+  inset: 0.55rem 2.6rem 0.55rem 0.55rem;
+  border-radius: 6px;
+  background: var(--card);
+}
+
+.preview-dot {
+  position: absolute;
+  top: 50%;
+  right: 0.8rem;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-top: -0.6rem;
+  border-radius: 50%;
+  background: var(--dot);
+  box-shadow: 0 0 12px var(--dot);
+}
+
+.palette-name {
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+@media (forced-colors: active) {
+  .palette input {
+    position: static;
+    opacity: 1;
+    width: auto;
+    height: auto;
+  }
+
+  .palette.chosen {
+    border: 2px solid Highlight;
+  }
+}
+
 .ai-fold {
   padding: 0;
   overflow: hidden;
