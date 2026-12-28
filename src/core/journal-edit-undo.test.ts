@@ -6,6 +6,8 @@ import {
   editWorkReversible,
   journal,
   journalWorkDetails,
+  rebaseWorkDetails,
+  WorkEditReviewChanged,
   removeReviewedWork,
   reviewWorkRemoval,
   setWorkStatus,
@@ -53,6 +55,34 @@ describe('reviewed Journal work changes and undo', () => {
     );
     expect(unchanged).toEqual({ data: external });
     expect(() => editWorkReversible(data, 'missing', viewed, viewed)).toThrow('no longer exists');
+  });
+
+  it('re-reviews the newest version while preserving only fields actually edited in the draft', () => {
+    const { data, viewed, id } = workFixture();
+    const latest = editWork(data, id, {
+      ...viewed,
+      title: 'Peer title',
+      note: 'Peer private note',
+    });
+    const current = journalWorkDetails(latest.works[0]!);
+    const draft = { ...viewed, title: 'Approved draft title', edition: 'Revised draft edition' };
+    expect(() => editWorkReversible(latest, id, draft, viewed)).toThrow(WorkEditReviewChanged);
+    const reviewed = rebaseWorkDetails(draft, viewed, current);
+    expect(reviewed).toEqual({ ...current, title: draft.title, edition: draft.edition });
+    const newer = editWork(latest, id, { ...current, title: 'Changed again while reviewing' });
+    expect(() => editWorkReversible(newer, id, reviewed, current)).toThrow(WorkEditReviewChanged);
+    expect(editWorkReversible(latest, id, reviewed, current).data.works[0]).toMatchObject(reviewed);
+  });
+
+  it('treats a whitespace-only title edit as unchanged and cannot overwrite an absent work', () => {
+    const { data, viewed, id } = workFixture();
+    const current = { ...viewed, title: 'New title', note: '' };
+    expect(rebaseWorkDetails({ ...viewed, title: '  Original  ' }, viewed, current)).toEqual(
+      current,
+    );
+    expect(() => editWorkReversible({ ...data, works: [] }, id, viewed, viewed)).toThrow(
+      WorkEditReviewChanged,
+    );
   });
 
   it('undo touches only its own fields and refuses an overlapping newer edit or deleted work', () => {

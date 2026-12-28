@@ -17,6 +17,8 @@ import {
   editWorkReversible,
   undoWorkEdit,
   journalWorkDetails,
+  rebaseWorkDetails,
+  WorkEditReviewChanged,
   undoWorkStatus,
   setWorkStatusReversible,
   type Work,
@@ -77,6 +79,7 @@ let data = $state<Journal>({ version: 1, works: [], occurrences: [], edges: [] }
 let selected = $state('');
 let title = $state('');
 let editing = $state('');
+let workEditConflict = $state(false);
 let editBaseline = $state<WorkDetails | null>(null);
 let category = $state<Category>('music');
 let creator = $state('');
@@ -129,6 +132,7 @@ let notice = $state('');
 let busy = $state(true);
 const work = $derived(data.works.find((item) => item.id === selected));
 const workEditions = $derived((data.editions ?? []).filter((item) => item.workId === selected));
+const currentEditingWork = $derived(data.works.find((row) => row.id === editing));
 const relatedWork = $derived(data.works.find((row) => row.id === target && row.id !== selected));
 const sessionTargetEdition = $derived(workEditions.find((item) => item.id === sessionEdition));
 const currentEdition = $derived(workEditions.find((edition) => edition.id === viewedEdition?.id));
@@ -230,44 +234,64 @@ async function run(edit: (value: Journal) => Journal, message: string) {
     busy = false;
   }
 }
+function resetWorkForm() {
+  editing = '';
+  editBaseline = null;
+  workEditConflict = false;
+  title = '';
+  creator = '';
+  edition = '';
+  note = '';
+}
+function reviewCurrentWorkDetails() {
+  if (busy || !workEditConflict || !editBaseline || !currentEditingWork) return;
+  const current = journalWorkDetails(currentEditingWork);
+  const draft = rebaseWorkDetails({ title, creator, edition, note }, editBaseline, current);
+  ({ title, creator, edition, note } = draft);
+  editBaseline = current;
+  workEditConflict = false;
+  error = '';
+}
+function keepWorkAsNewDraft() {
+  if (busy || !workEditConflict || currentEditingWork) return;
+  editing = '';
+  editBaseline = null;
+  workEditConflict = false;
+  error = '';
+}
 async function create(event: SubmitEvent) {
   event.preventDefault();
-  if (busy) return;
+  if (busy || workEditConflict) return;
+  const fields = { title, creator, edition, note };
   if (editing && editBaseline) {
     const id = editing;
-    const fields = { title, creator, edition, note };
     const viewed = journalWorkDetails(editBaseline);
     let edit: WorkDetailEdit | undefined;
+    let needsReview = false;
     const saved = await run((value) => {
-      const result = editWorkReversible(value, id, fields, viewed);
-      edit = result.edit;
-      return result.data;
+      try {
+        const result = editWorkReversible(value, id, fields, viewed);
+        edit = result.edit;
+        return result.data;
+      } catch (cause) {
+        needsReview = cause instanceof WorkEditReviewChanged;
+        throw cause;
+      }
     }, 'Work metadata updated.');
     if (!saved) {
-      // Refresh the work list without replacing the unsaved form.
+      workEditConflict = needsReview;
       await refresh();
       return;
     }
     if (edit) lastWorkEdit = { id, edit };
-    editing = '';
-    editBaseline = null;
-    title = '';
-    creator = '';
-    edition = '';
-    note = '';
+    resetWorkForm();
     return;
   }
   if (editing) return;
+  const submitted = { ...fields, category, status };
   let added: Work | undefined;
   const saved = await run((value) => {
-    const result = addWorkReversible(value, {
-      title,
-      category,
-      creator,
-      edition,
-      status,
-      note,
-    });
+    const result = addWorkReversible(value, submitted);
     added = result.added;
     return result.data;
   }, 'Work saved locally.');
@@ -597,32 +621,44 @@ function download(format: 'json' | 'jsonl') {
   </p>
   <form class="stack" onsubmit={create}>
     <label class="field"
-      >Title <input type="text" required maxlength="200" bind:value={title} /></label
+      >Title <input
+        type="text"
+        required
+        maxlength="200"
+        bind:value={title}
+        disabled={busy}
+      /></label
     >
     <label class="field"
-      >Category <select bind:value={category} disabled={!!editing}
+      >Category <select bind:value={category} disabled={busy || !!editing}
         >{#each CATEGORIES as item (item)}<option value={item}>{item}</option>{/each}</select
       ></label
     >
     <label class="field"
-      >Creator / artist <input type="text" maxlength="200" bind:value={creator} /></label
+      >Creator / artist <input
+        type="text"
+        maxlength="200"
+        bind:value={creator}
+        disabled={busy}
+      /></label
     >
     <label class="field"
       >Edition / release / platform <input
         type="text"
         maxlength="200"
         bind:value={edition}
+        disabled={busy}
       /></label
     >
     <label class="field"
-      >Status <select bind:value={status} disabled={!!editing}
+      >Status <select bind:value={status} disabled={busy || !!editing}
         ><option value="planned">Planned</option><option value="wishlist">Wishlist</option><option
           value="active">In progress</option
         ><option value="finished">Finished (self-reported)</option></select
       ></label
     >
     <label class="field"
-      >Private note <textarea maxlength="2000" bind:value={note}></textarea></label
+      >Private note <textarea maxlength="2000" bind:value={note} disabled={busy}></textarea></label
     >
     {#if category === 'book' && !editing}
       <div class="stack">
@@ -649,20 +685,27 @@ function download(format: 'json' | 'jsonl') {
         {/each}
       </div>
     {/if}
-    <button class="primary" disabled={busy} type="submit"
+    {#if workEditConflict}
+      {#if currentEditingWork}
+        <p role="status">
+          A newer work was saved. Your draft is still here. Review the current work ({currentEditingWork.title})
+          before saving. Untouched fields will use the newer values.
+        </p>
+        <button type="button" disabled={busy} onclick={reviewCurrentWorkDetails}
+          >Review current work details</button
+        >
+      {:else}
+        <p role="status">This work was removed. Your draft is still here.</p>
+        <button type="button" disabled={busy} onclick={keepWorkAsNewDraft}>Keep as new draft</button
+        >
+      {/if}
+    {/if}
+    <button class="primary" disabled={busy || workEditConflict} type="submit"
       >{editing ? 'Save metadata' : 'Add work'}</button
     >
-    {#if editing}<button
-        type="button"
-        onclick={() => {
-          editing = '';
-          editBaseline = null;
-          title = '';
-          creator = '';
-          edition = '';
-          note = '';
-        }}>Cancel edit</button
-      >{/if}
+    {#if editing}
+      <button type="button" disabled={busy} onclick={resetWorkForm}>Cancel edit</button>
+    {/if}
   </form>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
@@ -719,6 +762,7 @@ function download(format: 'json' | 'jsonl') {
           if (!work) return;
           editing = work.id;
           editBaseline = journalWorkDetails(work);
+          workEditConflict = false;
           title = work.title;
           creator = work.creator;
           edition = work.edition;

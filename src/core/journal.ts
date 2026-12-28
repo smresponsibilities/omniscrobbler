@@ -1625,6 +1625,28 @@ export function journalWorkDetails(work: Readonly<WorkDetails>): WorkDetails {
   return { title: work.title, creator: work.creator, edition: work.edition, note: work.note };
 }
 
+export class WorkEditReviewChanged extends Error {
+  constructor(
+    message = 'These work details changed in another tab. Reopen the work before saving.',
+  ) {
+    super(message);
+  }
+}
+
+/** Preserve user changes during a deliberate re-review without overwriting untouched current fields. */
+export function rebaseWorkDetails(
+  draft: Readonly<WorkDetails>,
+  viewed: Readonly<WorkDetails>,
+  current: Readonly<WorkDetails>,
+): WorkDetails {
+  const next = journalWorkDetails(current);
+  for (const key of WORK_DETAIL_KEYS) {
+    const value = key === 'title' ? draft.title.trim() : draft[key];
+    if (value !== viewed[key]) next[key] = draft[key];
+  }
+  return next;
+}
+
 export interface WorkDetailEdit {
   previous: WorkDetails;
   written: WorkDetails;
@@ -1637,14 +1659,14 @@ export function editWorkReversible(
   viewed: Readonly<WorkDetails>,
 ): { data: Journal; edit?: WorkDetailEdit } {
   const work = data.works.find((row) => row.id === id);
-  if (!work) throw new Error('Work no longer exists.');
+  if (!work) throw new WorkEditReviewChanged('Work no longer exists.');
   const previous = journalWorkDetails(work);
   const requested = { ...fields, title: fields.title.trim() };
   const written = { ...previous };
   for (const key of WORK_DETAIL_KEYS) {
     if (requested[key] === viewed[key]) continue;
     if (previous[key] !== viewed[key] && previous[key] !== requested[key])
-      throw new Error('These work details changed in another tab. Reopen the work before saving.');
+      throw new WorkEditReviewChanged();
     written[key] = requested[key];
   }
   if (WORK_DETAIL_KEYS.every((key) => previous[key] === written[key])) return { data };

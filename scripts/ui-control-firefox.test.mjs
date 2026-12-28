@@ -64,6 +64,7 @@ test('the installed Firefox map is unique, component-bound, and never substitute
     'firefox:journal-edition-review',
     'firefox:journal-relationship-review',
     'firefox:journal-session-review',
+    'firefox:journal-work-form',
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Library.svelte'), [
     'firefox:library-history-retire',

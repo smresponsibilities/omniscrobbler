@@ -111,7 +111,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Journal.svelte": {
-      "source": "26ecbfa1555dbb40d82a5b30fb9d3194a25533c5",
+      "source": "4d1cb47e9aa02b921248efb465acfd015e94361a",
       "journeys": [
         "journal-create-reload",
         "audiobook-chapter-progress",
@@ -120,7 +120,8 @@
         "firefox:journal-bulk-review",
         "firefox:journal-edition-review",
         "firefox:journal-relationship-review",
-        "firefox:journal-session-review"
+        "firefox:journal-session-review",
+        "firefox:journal-work-form"
       ],
       "status": "partial"
     },
