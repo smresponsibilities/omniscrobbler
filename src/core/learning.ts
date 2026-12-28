@@ -192,6 +192,97 @@ export function moveLesson(data: Learning, courseId: string, id: string, offset:
   });
 }
 
+export interface ReviewedLearningDeletion {
+  courseId: string;
+  lessonId?: string;
+  witness: string;
+}
+
+export class LearningDeletionChanged extends Error {
+  constructor() {
+    super(
+      'The course or lesson changed before deletion. Nothing was deleted. Review the current Learning data before trying again.',
+    );
+  }
+}
+
+function lessonDeletionEvidence(lesson: Readonly<Lesson>) {
+  const {
+    id,
+    title,
+    videoId,
+    vimeoId,
+    manualDone,
+    observedDone,
+    position,
+    duration,
+    occurrence,
+    session,
+  } = lesson;
+  // Include durable progress and playback coverage, but not a no-op heartbeat timestamp.
+  const playback = session && [
+    session.startedAt,
+    session.occurrenceId,
+    session.bestProgress,
+    session.scrobbled,
+    session.cancelled,
+    session.watchedSeconds,
+    session.observedIntervals,
+  ];
+  return [
+    id,
+    title,
+    videoId,
+    vimeoId,
+    manualDone,
+    observedDone,
+    position,
+    duration,
+    occurrence,
+    playback,
+  ];
+}
+
+/** Capture the visible course/lesson and its local evidence before asking for confirmation. */
+export function reviewLearningDeletion(
+  course: Readonly<Course>,
+  lesson?: Readonly<Lesson>,
+): ReviewedLearningDeletion {
+  return {
+    courseId: course.id,
+    ...(lesson && { lessonId: lesson.id }),
+    witness: JSON.stringify([
+      course.title,
+      course.playlistId,
+      lesson ? lessonDeletionEvidence(lesson) : course.lessons.map(lessonDeletionEvidence),
+    ]),
+  };
+}
+
+/** Run only inside changeLearning, which serializes confirmation with new local playback and edits. */
+export function deleteReviewedLearning(
+  data: Learning,
+  reviewed: ReviewedLearningDeletion,
+): Learning {
+  const course = data.courses.find((item) => item.id === reviewed.courseId);
+  const lesson =
+    reviewed.lessonId === undefined
+      ? undefined
+      : course?.lessons.find((item) => item.id === reviewed.lessonId);
+  if (
+    !course ||
+    (reviewed.lessonId !== undefined && !lesson) ||
+    reviewLearningDeletion(course, lesson).witness !== reviewed.witness
+  )
+    throw new LearningDeletionChanged();
+  return lesson
+    ? editCourse(data, course.id, (current) => ({
+        ...current,
+        lessons: current.lessons.filter((item) => item.id !== lesson.id),
+      }))
+    : { ...data, courses: data.courses.filter((item) => item.id !== course.id) };
+}
+
 export async function readLearning(): Promise<Learning> {
   return learning(await get(LEARNING_KEY));
 }

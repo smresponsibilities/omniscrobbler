@@ -146,11 +146,12 @@
       "status": "partial"
     },
     "src/entrypoints/options/Learning.svelte": {
-      "source": "36016525e5c8606ba8b91146f30dad255e857907",
+      "source": "ec04ed691e1a6136e8d27adaa4fcfb7a0983a0b2",
       "journeys": [
         "learning-create-reload",
         "learning-reorder-complete-cross-tab-delete",
-        "learning-invalid-batch-and-course-isolation"
+        "learning-invalid-batch-and-course-isolation",
+        "firefox:learning-delete-review"
       ],
       "status": "partial"
     },

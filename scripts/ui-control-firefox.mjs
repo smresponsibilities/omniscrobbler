@@ -40,6 +40,7 @@ export const firefoxControlJourneys = [
   installed('journal-relationship-review', [option('Journal')]),
   installed('journal-session-review', [option('Journal')]),
   installed('journal-work-form', [option('Journal')]),
+  installed('learning-delete-review', [option('Learning')]),
   installed('library-history-retire', [option('Library')]),
   installed('library-link-review', [option('LibraryWorkLink')]),
   installed('library-private-delete-review', [option('Library')]),

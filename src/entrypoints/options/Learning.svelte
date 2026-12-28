@@ -7,14 +7,18 @@ import {
   addLesson,
   addLessonLinks,
   changeLearning,
-  editCourse,
+  deleteReviewedLearning,
   editLesson,
   learningExport,
   moveLesson,
   readLearning,
+  reviewLearningDeletion,
+  LearningDeletionChanged,
   resumeLesson,
   LEARNING_KEY,
+  type Course,
   type Learning,
+  type Lesson,
 } from '../../core/learning';
 import { onLocalChange } from '../../core/storage';
 
@@ -86,12 +90,26 @@ async function run(edit: (value: Learning, courseId: string) => Learning, messag
     await refresh();
     if (!error) note = message;
   } catch (cause) {
+    if (cause instanceof LearningDeletionChanged) await refresh();
     error = cause instanceof Error ? cause.message : 'Unable to save.';
   } finally {
     writing = false;
     busy = false;
   }
 }
+function confirmDeletion(target: Course | undefined, lesson?: Lesson) {
+  if (!target || writing || busy) return;
+  const reviewed = reviewLearningDeletion(target, lesson);
+  const confirmation = lesson
+    ? 'Remove this lesson and its local learning evidence?'
+    : 'Delete this course and its lessons? Existing scrobble history is unchanged.';
+  if (!window.confirm(confirmation)) return;
+  void run(
+    (value) => deleteReviewedLearning(value, reviewed),
+    lesson ? 'Lesson removed.' : 'Course deleted.',
+  );
+}
+
 async function create(event: SubmitEvent) {
   event.preventDefault();
   const name = title;
@@ -280,41 +298,14 @@ function download() {
               onclick={() => run((value, id) => moveLesson(value, id, item.id, 1), 'Lesson moved.')}
               >Move down</button
             >
-            <button
-              class="danger"
-              disabled={busy}
-              onclick={() => {
-                if (window.confirm('Remove this lesson and its local learning evidence?'))
-                  void run(
-                    (value, id) =>
-                      editCourse(value, id, (prior) => ({
-                        ...prior,
-                        lessons: prior.lessons.filter((entry) => entry.id !== item.id),
-                      })),
-                    'Lesson removed.',
-                  );
-              }}>Remove lesson</button
+            <button class="danger" disabled={busy} onclick={() => confirmDeletion(course, item)}
+              >Remove lesson</button
             >
           </div>
         </div>
       {/each}
-      <button
-        class="danger"
-        disabled={busy}
-        onclick={() => {
-          if (
-            window.confirm(
-              'Delete this course and its lessons? Existing scrobble history is unchanged.',
-            )
-          )
-            void run(
-              (value, id) => ({
-                ...value,
-                courses: value.courses.filter((item) => item.id !== id),
-              }),
-              'Course deleted.',
-            );
-        }}>Delete course</button
+      <button class="danger" disabled={busy} onclick={() => confirmDeletion(course)}
+        >Delete course</button
       >
     </section>
   {/key}

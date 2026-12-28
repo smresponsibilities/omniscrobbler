@@ -41,7 +41,7 @@ test('the installed Firefox map is unique, component-bound, and never substitute
     new Set(firefoxControlJourneys.map(({ name }) => name)).size,
     firefoxControlJourneys.length,
   );
-  assert.equal(new Set(firefoxControlJourneys.flatMap(({ components }) => components)).size, 21);
+  assert.equal(new Set(firefoxControlJourneys.flatMap(({ components }) => components)).size, 22);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/WorkResume.svelte'), [
     'firefox:alternate-resume-cross-tab',
     'firefox:journal-progress-intent',
@@ -67,6 +67,9 @@ test('the installed Firefox map is unique, component-bound, and never substitute
     'firefox:journal-relationship-review',
     'firefox:journal-session-review',
     'firefox:journal-work-form',
+  ]);
+  assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Learning.svelte'), [
+    'firefox:learning-delete-review',
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Library.svelte'), [
     'firefox:library-history-retire',
