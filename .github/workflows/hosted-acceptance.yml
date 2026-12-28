@@ -248,9 +248,13 @@ jobs:
           export E2_FIREFOX_CONTROLS_REPORT="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui/controls.json"
           export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
           test -x "$GECKODRIVER"
-          if ! command -v ffmpeg >/dev/null; then
+          missing=()
+          command -v ffmpeg >/dev/null || missing+=(ffmpeg)
+          command -v pulseaudio >/dev/null || missing+=(pulseaudio)
+          command -v pactl >/dev/null || missing+=(pulseaudio-utils)
+          if (( ${#missing[@]} )); then
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ffmpeg
+            sudo apt-get install -y --no-install-recommends "${missing[@]}"
           fi
           grep -F 'libvpx-vp9' <<< "$(ffmpeg -hide_banner -encoders)"
           node scripts/ui-control-firefox.mjs

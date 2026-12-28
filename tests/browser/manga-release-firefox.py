@@ -1,4 +1,5 @@
 """Verify occurrence-only release review in the real installed Firefox popup document."""
+from contextlib import nullcontext
 import json
 import os
 import shutil
@@ -122,7 +123,10 @@ if sites_first_use_reflow:
     os.environ.setdefault("MOZ_HEADLESS_WIDTH", "1920")
     os.environ.setdefault("MOZ_HEADLESS_HEIGHT", "1800")
 
-with webdriver.Firefox(
+if custom_audio:
+    from firefox_custom_audio import protected_test_audio
+
+with (protected_test_audio() if custom_audio else nullcontext()), webdriver.Firefox(
     options=options,
     service=Service(executable_path=driver_binary, service_args=["--allow-system-access"]),
 ) as driver:
@@ -283,7 +287,8 @@ with webdriver.Firefox(
         from firefox_custom_audio import run
         result = run(driver, wait, navigate, decide_native_host_prompt)
         write_installed_policy_receipt("exact-firefox-zip-local-custom-audio", **result)
-        print("PASS installed Firefox local custom audio: native deny/allow, exact-page wizard, "
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} custom-audio: "
+              "native deny/allow, invalid and stale preview blocked, exact-page wizard, "
               "real playback, Journal-only observation, query rejection and native revoke")
         raise SystemExit(0)
 

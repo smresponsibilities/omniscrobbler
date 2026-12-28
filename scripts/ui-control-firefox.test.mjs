@@ -41,7 +41,7 @@ test('the installed Firefox map is unique, component-bound, and never substitute
     new Set(firefoxControlJourneys.map(({ name }) => name)).size,
     firefoxControlJourneys.length,
   );
-  assert.equal(new Set(firefoxControlJourneys.flatMap(({ components }) => components)).size, 22);
+  assert.equal(new Set(firefoxControlJourneys.flatMap(({ components }) => components)).size, 23);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/WorkResume.svelte'), [
     'firefox:alternate-resume-cross-tab',
     'firefox:journal-progress-intent',
@@ -54,6 +54,13 @@ test('the installed Firefox map is unique, component-bound, and never substitute
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/SavedMatches.svelte'), [
     'firefox:saved-matches-cross-tab',
+  ]);
+  assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/CustomVideoWizard.svelte'), [
+    'firefox:article-fence',
+    'firefox:custom-audio',
+  ]);
+  assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/LongformActivity.svelte'), [
+    'firefox:custom-audio',
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Sites.svelte'), [
     'firefox:custom-site-scope',
@@ -114,4 +121,20 @@ test('the installed Firefox map is unique, component-bound, and never substitute
     'firefox:cancel-review',
     'firefox:sites-first-use-reflow',
   ]);
+});
+
+test('the audio control accepts only its own completed Firefox executable receipt', () => {
+  const fixture = firefoxControlJourneys.find(({ name }) => name === 'custom-audio');
+  assert.equal(fixture.script, 'tests/browser/manga-release-firefox.py');
+  assert.deepEqual(fixture.env, { E2_JOURNEY: 'custom-audio' });
+  const output = 'PASS installed Firefox 162.0.2 custom-audio: native consent and Journal readback';
+  assert.equal(classifyReceipt({ status: 0, stdout: output }, fixture)?.browserVersion, '162.0.2');
+  for (const result of [
+    { status: 1, stdout: output },
+    { status: 0, stdout: output + '\nSKIP native audio sink unavailable' },
+    { status: 0, stdout: output.replace('custom-audio:', 'article-fence:') },
+    { status: 0, stdout: output.replace('162.0.2', 'unavailable') },
+  ]) {
+    assert.equal(classifyReceipt(result, fixture), null);
+  }
 });

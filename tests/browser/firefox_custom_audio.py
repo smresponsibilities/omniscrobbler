@@ -1,10 +1,18 @@
 """Real installed Firefox custom audio wizard and revocation using only a local tone."""
 from array import array
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from math import pi, sin
+import os
+from pathlib import Path
+import shutil
+import socket
+from subprocess import DEVNULL, Popen, TimeoutExpired, run as run_process
+from tempfile import TemporaryDirectory
+from time import monotonic, sleep
+from unittest.mock import patch
 from threading import Thread
 import wave
 
@@ -18,6 +26,56 @@ from firefox_bidi import MainRealm
 TITLE = 'Local audio fixture'
 PATH = '/audio-fixture'
 SCOPE = 'http://127.0.0.1/*'
+
+
+@contextmanager
+def protected_test_audio():
+    """Use a real native audio graph without sending sound to a host speaker."""
+    daemon, control = shutil.which('pulseaudio'), shutil.which('pactl')
+    if not daemon or not control:
+        raise RuntimeError('Install pulseaudio and pactl for the reviewed Firefox audio control.')
+    with TemporaryDirectory(prefix='omni-firefox-audio-') as path:
+        cookie = Path(path) / 'auth'
+        cookie.write_bytes(os.urandom(256))
+        cookie.chmod(0o600)
+        with socket.socket() as available:
+            available.bind(('127.0.0.1', 0))
+            port = available.getsockname()[1]
+        server = f'tcp:127.0.0.1:{port}'
+        daemon_env = {
+            'HOME': path, 'XDG_RUNTIME_DIR': path, 'PATH': os.defpath,
+        }
+        with (Path(path) / 'pulse.log').open('w+') as log:
+            process = Popen(
+                [daemon, '-n', '--daemonize=no', '--exit-idle-time=-1',
+                 '--log-target=stderr',
+                 f'--load=module-native-protocol-tcp listen=127.0.0.1 port={port} auth-cookie={cookie}',
+                 '--load=module-null-sink sink_name=omni_firefox_fixture'],
+                env=daemon_env, stdin=DEVNULL, stdout=log, stderr=log,
+            )
+            try:
+                with patch.dict(os.environ, {'PULSE_SERVER': server, 'PULSE_COOKIE': str(cookie)}):
+                    until = monotonic() + 5
+                    while process.poll() is None and monotonic() < until:
+                        try:
+                            sink = run_process([control, 'get-default-sink'], capture_output=True,
+                                               text=True, timeout=1, check=False)
+                            if sink.returncode == 0 and sink.stdout.strip() == 'omni_firefox_fixture':
+                                break
+                        except TimeoutExpired:
+                            pass
+                        sleep(0.05)
+                    else:
+                        raise RuntimeError('The authenticated loopback Firefox audio sink did not start.')
+                    yield
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=3)
+                    except TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=3)
 
 
 def tone():
@@ -129,11 +187,22 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
     field('Site origin', origin)
     field('Page path pattern', PATH)
     field('Title CSS selector', 'h1')
-    field('Video, audio or reading-content CSS selector', 'audio')
     Select(wizard.find_element(By.TAG_NAME, 'select')).select_by_value('audio')
-    wizard.find_element(By.XPATH, ".//button[normalize-space()='Preview on open tab']").send_keys(Keys.ENTER)
-    save = wait.until(lambda _: next((b for b in wizard.find_elements(By.XPATH,
-        ".//button[normalize-space()='Save custom connector']") if b.is_enabled()), False))
+    preview = wizard.find_element(By.XPATH, ".//button[normalize-space()='Preview on open tab']")
+    save = wizard.find_element(By.XPATH, ".//button[normalize-space()='Save custom connector']")
+    assert not save.is_enabled(), 'Audio rules must be previewed before the Save control can act'
+    field('Video, audio or reading-content CSS selector', 'video')
+    preview.send_keys(Keys.ENTER)
+    wait.until(lambda _: 'Preview needs one title and a loaded HTML audio player' in wizard.text)
+    assert not save.is_enabled(), 'A non-audio selector cannot authorize a rule'
+    field('Video, audio or reading-content CSS selector', 'audio')
+    preview.send_keys(Keys.ENTER)
+    wait.until(lambda _: save.is_enabled() and TITLE in wizard.text)
+    field('Title CSS selector', '.missing-review-title')
+    assert not save.is_enabled(), 'Editing a previewed selector must invalidate approval'
+    field('Title CSS selector', 'h1')
+    preview.send_keys(Keys.ENTER)
+    wait.until(lambda _: save.is_enabled())
     save.send_keys(Keys.ENTER)
     wait.until(lambda _: 'Local-only connector saved' in wizard.text)
     play()
@@ -186,4 +255,5 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
     wait.until(lambda _: TITLE + ' · audio' in journal.find_element(By.XPATH, '..').text)
     return {"nativeDenyThenAllow": True, "explicitAudioWizard": True, "sameDocumentAfterSave": True,
             "observedLocalAudioRows": 1, "queryDenied": True, "nativeRevoke": True,
+            "invalidPlayerBlocksSave": True, "stalePreviewBlocksSave": True,
             "ordinaryHistoryRows": 0, "musicDeliveryRows": 0}

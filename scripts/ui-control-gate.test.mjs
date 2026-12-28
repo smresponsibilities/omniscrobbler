@@ -69,3 +69,39 @@ test('the checked-in inventory binds executable Firefox controls without weakeni
   manual.journeys = ['firefox:manual-history', 'firefox:manual-history-draft'];
   assert.throws(() => verifyControls(root, manifest, ''), /unknown journey account-form-cancel/);
 });
+
+test('both reviewed audio components reject stale blobs, missing native evidence, and foreign receipts', () => {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const manifest = JSON.parse(
+    readFileSync(join(root, 'tests/browser/ui-control-inventory.json'), 'utf8'),
+  );
+  const harness = readFileSync(join(root, 'tests/browser/ui-acceptance.cjs'), 'utf8');
+  for (const [name, oldSource] of [
+    ['CustomVideoWizard', '7f5380309de856cf3cc4096c71017b5d9f91535c'],
+    ['LongformActivity', '672935e37d6e7e62682417194e7d196b0ca1550d'],
+  ]) {
+    const path = 'src/entrypoints/options/' + name + '.svelte';
+    const entry = manifest.components[path];
+    const original = structuredClone(entry);
+    entry.source = oldSource;
+    assert.throws(() => verifyControls(root, manifest, harness), /review changed component source/);
+    Object.assign(entry, original);
+    entry.journeys = original.journeys.filter((journey) => journey !== 'firefox:custom-audio');
+    assert.throws(
+      () => verifyControls(root, manifest, harness),
+      /missing required installed journey firefox:custom-audio/,
+    );
+    entry.journeys = [...original.journeys, 'firefox:music-clear-review'];
+    assert.throws(
+      () => verifyControls(root, manifest, harness),
+      /unknown journey firefox:music-clear-review/,
+    );
+    Object.assign(entry, original);
+    const chromium = entry.journeys.find((journey) => !journey.startsWith('firefox:'));
+    const differentHarness = harness.replace(
+      "await check('" + chromium + "',",
+      "await check('mutant',",
+    );
+    assert.throws(() => verifyControls(root, manifest, differentHarness), /unknown journey/);
+  }
+});
