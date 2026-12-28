@@ -303,6 +303,14 @@ its narrower port constraint and both browsers use the full original feed URL fo
 creates a content registration. The loopback OPML receipt additionally proves preview does
 not fetch, import only touches the confirmed new endpoint, and refresh preserves progress.
 
+An ordinary public feed can use CORS on an explicit Add or Import, but it cannot
+override a browser denial or a later revocation after explicit feed-host approval.
+The decision is exact to the browser's host scope. OPML preserves blocked rows and
+offers a separate native host approval action that reads nothing by itself. Revoking
+during Refresh also prevents the waiting local commit without erasing prior progress.
+The installed Firefox fixture proves these boundaries and a fresh Add/Import recovery
+using only local synthetic RSS; no capture consent, provider credentials or delivery.
+
 Podcast progress backup now also separates the portable JSON limit (4 MiB) from the
 durable data limit (unchanged at 1 MiB). Earlier pretty-printed exports of large valid
 collections could be downloaded but not restored. The exact installed Firefox fixture

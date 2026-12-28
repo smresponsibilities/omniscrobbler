@@ -356,6 +356,8 @@ jobs:
              .previewRequests == 0 and .importRequests == 1 and .refreshPreservedProgress == true and
              .trackedSegmentMovedIndex == true and .staleSegmentEditRejected == true and
              .freshEditAndDeletePersisted == true and .credentialRequests == 0 and
+             .deniedAddAndOpmlMadeNoRequests == true and .revokedInFlightRefreshDiscarded == true and
+             .revocationPersistedAfterReload == true and .opmlRegrantReadOnlyUntilImport == true and
              .trackingScripts == 0 and .historyRows == 0 and .queueRows == 0 and .deliveryReceipts == 0' \
             "$evidence/podcast-opml.json"
       - name: Firefox exact packaged near-cap podcast backup and restore

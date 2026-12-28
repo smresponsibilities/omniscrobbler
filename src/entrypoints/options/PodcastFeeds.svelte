@@ -1,6 +1,10 @@
 <script lang="ts">
 import { onMount } from 'svelte';
-import { browser } from 'wxt/browser';
+import {
+  PodcastHostAccessRequired,
+  assertPodcastAccess,
+  requestPodcastAccess,
+} from '../../core/podcast-feed-access';
 import { onLocalChange } from '../../core/storage';
 import {
   OPML_IMPORT_BYTES,
@@ -17,7 +21,6 @@ import {
   fetchPodcastFeed,
   finishPodcastEpisode,
   listPodcastFeeds,
-  podcastFeedPermissionPattern,
   podcastFeedUrl,
   podcastProgressExport,
   previewOpmlImport,
@@ -133,20 +136,23 @@ onMount(() => {
   };
 });
 
-async function allowHost() {
-  if (busy || !feedUrl.trim()) return;
+async function allowHosts(urls: readonly string[]) {
+  if (busy || !urls.length) return;
+  busy = true;
   note = '';
   try {
-    // Chromium accepts a port constraint; keep that narrower permission where supported.
-    const origin = import.meta.env.FIREFOX
-      ? podcastFeedPermissionPattern(feedUrl)
-      : podcastFeedUrl(feedUrl).origin + '/*';
-    note = (await browser.permissions.request({ origins: [origin] }))
+    note = (await requestPodcastAccess(urls, import.meta.env.FIREFOX))
       ? 'Podcast feed host access granted.'
       : 'Podcast feed host access not granted.';
   } catch {
     note = 'Unable to request feed host access.';
+  } finally {
+    busy = false;
   }
+}
+
+function requireFeedAccess(url: string) {
+  return assertPodcastAccess(url, import.meta.env.FIREFOX);
 }
 
 function omittedFetched(kept: readonly { guid: string }[], fetched: readonly { guid: string }[]) {
@@ -160,19 +166,23 @@ async function add(event: SubmitEvent) {
   busy = true;
   note = '';
   try {
-    const parsed = await fetchPodcastFeed(feedUrl);
     const canonical = podcastFeedUrl(feedUrl).href;
+    await requireFeedAccess(canonical);
+    const parsed = await fetchPodcastFeed(canonical);
     let feedId = '';
     let guid = '';
     let omitted = false;
-    await changePodcastFeeds((state) => {
-      const next = addPodcastFeed(state, canonical, parsed);
-      const feed = next.feeds.find((row) => row.url === canonical);
-      feedId = feed?.id ?? '';
-      guid = feed?.episodes[0]?.guid ?? '';
-      omitted = omittedFetched(feed?.episodes ?? [], parsed.episodes);
-      return next;
-    });
+    await changePodcastFeeds(
+      (state) => {
+        const next = addPodcastFeed(state, canonical, parsed);
+        const feed = next.feeds.find((row) => row.url === canonical);
+        feedId = feed?.id ?? '';
+        guid = feed?.episodes[0]?.guid ?? '';
+        omitted = omittedFetched(feed?.episodes ?? [], parsed.episodes);
+        return next;
+      },
+      () => requireFeedAccess(canonical),
+    );
     await refresh();
     if (feedId && guid) {
       selectedFeedId = feedId;
@@ -395,14 +405,18 @@ async function refreshFeed(feedId: string) {
   busy = true;
   note = '';
   try {
+    await requireFeedAccess(feed.url);
     const parsed = await fetchPodcastFeed(feed.url);
     let omitted = false;
-    await changePodcastFeeds((state) => {
-      const next = refreshPodcastFeed(state, feedId, parsed);
-      const saved = next.feeds.find((row) => row.id === feedId);
-      omitted = omittedFetched(saved?.episodes ?? [], parsed.episodes);
-      return next;
-    });
+    await changePodcastFeeds(
+      (state) => {
+        const next = refreshPodcastFeed(state, feedId, parsed);
+        const saved = next.feeds.find((row) => row.id === feedId);
+        omitted = omittedFetched(saved?.episodes ?? [], parsed.episodes);
+        return next;
+      },
+      () => requireFeedAccess(feed.url),
+    );
     await refresh();
     note = omitted
       ? 'Podcast feed refreshed. Saved progress kept; some new episodes did not fit.'
@@ -421,20 +435,34 @@ async function importOpml() {
   note = '';
   let imported = 0;
   let failed = 0;
+  const waiting: string[] = [];
   try {
     for (const url of urls) {
       try {
+        await requireFeedAccess(url);
         const parsed = await fetchPodcastFeed(url);
-        await changePodcastFeeds((state) => addPodcastFeed(state, url, parsed));
-        imported++;
-      } catch {
-        failed++;
+        let added = false;
+        await changePodcastFeeds(
+          (state) => {
+            if (state.feeds.some((feed) => feed.url === url)) return state;
+            added = true;
+            return addPodcastFeed(state, url, parsed);
+          },
+          () => requireFeedAccess(url),
+        );
+        if (added) imported++;
+      } catch (error) {
+        if (error instanceof PodcastHostAccessRequired) waiting.push(url);
+        else failed++;
       }
     }
     await refresh();
-    opmlPreview = null;
+    opmlPreview = waiting.length
+      ? { urls: waiting, duplicates: 0, malformed: 0, limitSkipped: 0 }
+      : null;
     const label = imported === 1 ? '1 podcast feed imported' : imported + ' podcast feeds imported';
-    note = label + (failed ? ' · ' + failed + ' failed.' : '.');
+    const blocked = waiting.length ? ' · ' + waiting.length + ' need feed host access' : '';
+    note = label + (failed ? ' · ' + failed + ' failed' : '') + blocked + '.';
   } finally {
     busy = false;
   }
@@ -529,8 +557,10 @@ async function restoreProgress() {
         disabled={busy}
       /></label
     >
-    <button type="button" disabled={busy || !feedUrl.trim()} onclick={() => void allowHost()}
-      >Allow feed host access</button
+    <button
+      type="button"
+      disabled={busy || !feedUrl.trim()}
+      onclick={() => void allowHosts([feedUrl])}>Allow feed host access</button
     >
     <button class="primary" type="submit" disabled={busy || !feedUrl.trim()}
       >Add podcast feed</button
@@ -556,6 +586,12 @@ async function restoreProgress() {
         {#each opmlPreview.urls as url (url)}
           <p class="muted">{url}</p>
         {/each}
+        <button
+          type="button"
+          disabled={busy || !opmlPreview.urls.length}
+          onclick={() => void allowHosts(opmlPreview?.urls ?? [])}
+          >Allow previewed feed hosts</button
+        >
         <button
           class="primary"
           type="button"

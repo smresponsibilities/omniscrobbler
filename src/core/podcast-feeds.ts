@@ -1,6 +1,6 @@
 import { fetchAndConsumeWithTimeout } from './net';
 import { originPattern } from './site-pattern';
-import { get, update } from './storage';
+import { get, set, update, withStorageLock } from './storage';
 
 export const PODCAST_FEEDS_KEY = 'podcast-feeds:v1';
 export const PODCAST_FEED_LIMIT = 25;
@@ -771,10 +771,15 @@ export async function listPodcastFeeds(): Promise<PodcastFeedState> {
 
 export async function changePodcastFeeds(
   edit: (state: PodcastFeedState) => PodcastFeedState,
+  authorize?: () => Promise<void>,
 ): Promise<void> {
-  await update(PODCAST_FEEDS_KEY, (raw) => {
-    const next = edit(podcastFeedState(raw));
+  await withStorageLock(PODCAST_FEEDS_KEY, async () => {
+    const prior = await get(PODCAST_FEEDS_KEY);
+    const next = edit(podcastFeedState(prior));
     podcastFeedState(next);
-    return next;
+    // A network-backed operation must still be authorized after waiting for
+    // another extension tab's podcast write, not merely before starting fetch.
+    if (authorize) await authorize();
+    if (next !== prior) await set(PODCAST_FEEDS_KEY, next);
   });
 }

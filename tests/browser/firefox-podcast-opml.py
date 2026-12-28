@@ -31,6 +31,7 @@ class Feed(BaseHTTPRequestHandler):
         data = {
             "/first.xml": ("First fixture feed", "first-fixture-guid", first_episode_title),
             "/second.xml": ("Second fixture feed", "second-fixture-guid", "Second fixture episode"),
+            "/third.xml": ("Third fixture feed", "third-fixture-guid", "Third fixture episode"),
         }.get(self.path)
         if not data:
             self.send_error(404)
@@ -40,6 +41,7 @@ class Feed(BaseHTTPRequestHandler):
                 f'<item><guid>{guid}</guid><title>{episode}</title></item></channel></rss>').encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/rss+xml")
+        self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -54,6 +56,7 @@ opts.binary_location = os.environ["FIREFOX_BINARY"]
 opts.add_argument("-headless")
 opts.set_preference("network.proxy.type", 1)
 opts.set_preference("network.proxy.no_proxies_on", "127.0.0.1")
+opts.set_preference("network.proxy.failover_direct", False)
 for scheme in ("http", "ssl"):
     opts.set_preference("network.proxy." + scheme, "127.0.0.1")
     opts.set_preference("network.proxy." + scheme + "_port", 1)
@@ -131,8 +134,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Feed) as server, tempfile.TemporaryDi
             enabled("//summary[starts-with(normalize-space(),'Podcasts, audiobook parts and articles')]").send_keys(Keys.ENTER)
             seen("Podcast feed tracking")
 
-        def decide(allow):
-            press("Allow feed host access")
+        def decide(allow, label="Allow feed host access"):
+            press(label)
             driver.set_context("chrome")
             try:
                 WebDriverWait(driver, 5).until(lambda d: d.execute_script("""
@@ -167,6 +170,24 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Feed) as server, tempfile.TemporaryDi
         decide(False)
         seen("Podcast feed host access not granted.")
         assert requests==[] and local_state()["origins"]==[]
+        press("Add podcast feed")
+        if os.environ.get("E2_REPRO_EXPECT_FEED_VIA_DENIED_HOST")=="1":
+            seen("First fixture feed · 1 episodes")
+            red=local_state()
+            assert red["origins"]==[] and len(red["feeds"])==1 and requests==[("/first.xml",False)]
+            print("REPRO exact installed Firefox: deliberately denied feed host still fetched and stored on Add")
+            raise SystemExit(0)
+        seen("Allow this feed host before fetching its episodes.")
+        assert requests==[] and local_state()["origins"]==[] and local_state()["feeds"]==[]
+        denied_opml=Path(scratch)/"denied.opml"
+        denied_opml.write_text(f'<opml version="2.0"><body><outline xmlUrl="{second}"/></body></opml>')
+        field("OPML subscription file",displayed=False).send_keys(str(denied_opml))
+        seen("1 new · 0 duplicate(s) skipped · 0 malformed skipped")
+        press("Import OPML feeds")
+        seen("0 podcast feeds imported · 1 need feed host access.")
+        assert requests==[] and local_state()["feeds"]==[]
+        assert enabled("//button[normalize-space()='Allow previewed feed hosts']")
+        press("Clear OPML preview")
         decide(True)
         seen("Podcast feed host access granted.")
         assert local_state()["origins"]==[PATTERN] and requests==[]
@@ -292,6 +313,56 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Feed) as server, tempfile.TemporaryDi
         assert persisted["counts"]==[0,0,0,0] and persisted["intent"]==[] and persisted["scripts"]==0
         assert persisted["origins"]==[PATTERN] and persisted["feeds"][1]==final["feeds"][1]
         assert Counter(path for path,_ in requests)=={"/first.xml":2,"/second.xml":1}
+        # A real response admitted before revocation cannot commit after it waits
+        # for another extension page's podcast write lock.
+        driver.switch_to.window(second_tab)
+        driver.execute_script("""
+          void navigator.locks.request('omni:storage:podcast-feeds:v1',()=>new Promise(resolve=>{
+            window.releasePodcastFixtureLock=resolve;
+          }));
+        """)
+        wait.until(lambda d: d.execute_script("return typeof window.releasePodcastFixtureLock === 'function'"))
+        driver.switch_to.window(original_tab)
+        first_episode_title="Not saved after revoke"
+        enabled("//strong[normalize-space()='First fixture feed · 1 episodes']/../button"
+                "[normalize-space()='Refresh podcast feed']").send_keys(Keys.ENTER)
+        wait.until(lambda _: Counter(path for path,_ in requests)=={"/first.xml":3,"/second.xml":1})
+        driver.switch_to.window(second_tab)
+        assert driver.execute_async_script("""
+          const done=arguments[arguments.length-1];
+          browser.permissions.remove({origins:[arguments[0]]}).then(done,()=>done(false));
+        """,PATTERN)
+        driver.execute_script("window.releasePodcastFixtureLock();")
+        driver.switch_to.window(original_tab)
+        seen("Allow this feed host before fetching its episodes.")
+        revoked=local_state()
+        assert revoked["origins"]==[] and revoked["feeds"]==persisted["feeds"]
+        driver.refresh()
+        open_panel()
+        seen("First fixture episode renamed")
+        enabled("//strong[normalize-space()='First fixture feed · 1 episodes']/../button"
+                "[normalize-space()='Refresh podcast feed']").send_keys(Keys.ENTER)
+        seen("Allow this feed host before fetching its episodes.")
+        assert Counter(path for path,_ in requests)=={"/first.xml":3,"/second.xml":1}
+        third=Path(scratch)/"third.opml"
+        third.write_text(f'<opml version="2.0"><body><outline xmlUrl="{origin}/third.xml"/></body></opml>')
+        field("OPML subscription file",displayed=False).send_keys(str(third))
+        seen("1 new · 0 duplicate(s) skipped · 0 malformed skipped")
+        press("Import OPML feeds")
+        seen("0 podcast feeds imported · 1 need feed host access.")
+        assert Counter(path for path,_ in requests)=={"/first.xml":3,"/second.xml":1}
+        decide(True,"Allow previewed feed hosts")
+        seen("Podcast feed host access granted.")
+        assert Counter(path for path,_ in requests)=={"/first.xml":3,"/second.xml":1}
+        press("Import OPML feeds")
+        seen("Third fixture feed · 1 episodes")
+        seen("1 podcast feed imported.")
+        assert Counter(path for path,_ in requests)=={"/first.xml":3,"/second.xml":1,"/third.xml":1}
+        finish=local_state()
+        assert finish["feeds"][:2]==persisted["feeds"] and finish["origins"]==[PATTERN]
+        assert finish["counts"]==[0,0,0,0] and finish["intent"]==[]
+        assert finish["scripts"]==0 and not any(secret for _,secret in requests)
+
         print("PASS exact installed Firefox podcast segment edit: rearranged range keeps identity, "
               "removed target refuses stale draft, explicit fresh edit/delete survives reload")
         verify_served_package(driver,STAMP["files"])
@@ -302,6 +373,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Feed) as server, tempfile.TemporaryDi
                 "nativeDeny":True,"nativeAllow":True,"exactFeedHost":True,"previewRequests":0,
                 "importRequests":1,"refreshPreservedProgress":True,"credentialRequests":0,
                 "trackedSegmentMovedIndex":True,"staleSegmentEditRejected":True,"freshEditAndDeletePersisted":True,
+                "deniedAddAndOpmlMadeNoRequests":True,"revokedInFlightRefreshDiscarded":True,
+                "revocationPersistedAfterReload":True,"opmlRegrantReadOnlyUntilImport":True,
                 "trackingScripts":0,"historyRows":0,"queueRows":0,"deliveryReceipts":0},report,indent=2)
             report.write("\n")
         print("PASS exact installed Firefox podcast/OPML: native Deny/Allow, preview did not fetch, "
