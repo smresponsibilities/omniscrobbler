@@ -1061,6 +1061,83 @@ export function previewBulkOccurrences(
   return { valid, invalid };
 }
 
+type BulkWorkIdentity = Pick<Work, 'id' | 'title' | 'creator' | 'category' | 'edition'>;
+
+export interface ReviewedBulkOccurrences extends BulkOccurrencePreview {
+  text: string;
+  work: BulkWorkIdentity;
+  edition: WorkEdition | null;
+}
+
+function bulkWorkSnapshot({ id, title, creator, category, edition }: Work): BulkWorkIdentity {
+  return { id, title, creator, category, edition };
+}
+
+export function reviewBulkOccurrenceText(
+  data: Journal,
+  workId: string,
+  editionId: string,
+  text: string,
+): ReviewedBulkOccurrences {
+  const work = data.works.find((row) => row.id === workId);
+  if (!work) throw new Error('Choose an existing work before previewing.');
+  const edition = (data.editions ?? []).find(
+    (row) => row.id === editionId && row.workId === workId,
+  );
+  if (editionId && !edition) throw new Error('Choose an existing edition before previewing.');
+  const parsed: BulkOccurrenceInput[] = [];
+  const indexes: number[] = [];
+  const errors: BulkOccurrencePreview['invalid'] = [];
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (!line.trim()) return;
+    const fields = line.split(',').map((value) => value.trim());
+    const [date, minutes, complete] = fields;
+    if (fields.length !== 3) {
+      errors.push({ index, reason: 'Use exactly three fields: date, minutes, completed.' });
+    } else if (!/^\d+$/.test(minutes!)) {
+      errors.push({ index, reason: 'Invalid minutes.' });
+    } else if (!['true', 'false', '1', '0'].includes(complete!)) {
+      errors.push({ index, reason: 'Completed must be true, false, 1 or 0.' });
+    } else {
+      indexes.push(index);
+      parsed.push({
+        date: date!,
+        minutes: Number(minutes),
+        completed: complete === 'true' || complete === '1',
+        ...(edition ? { editionId: edition.id } : {}),
+      });
+    }
+  });
+  const preview = previewBulkOccurrences(data, workId, parsed);
+  return {
+    text,
+    work: bulkWorkSnapshot(work),
+    edition: edition ? editionSnapshot(edition) : null,
+    valid: preview.valid,
+    invalid: [
+      ...errors,
+      ...preview.invalid.map((entry) => ({ ...entry, index: indexes[entry.index]! })),
+    ].sort((left, right) => left.index - right.index),
+  };
+}
+
+/** Call within the Journal write lock; another options tab may have changed the reviewed target. */
+export function commitReviewedBulkOccurrences(data: Journal, review: ReviewedBulkOccurrences) {
+  const work = data.works.find((row) => row.id === review.work.id);
+  if (
+    !work ||
+    work.title !== review.work.title ||
+    work.creator !== review.work.creator ||
+    work.category !== review.work.category ||
+    work.edition !== review.work.edition ||
+    (review.edition && !(data.editions ?? []).some((row) => sameEdition(row, review.edition!)))
+  )
+    throw new Error('The reviewed work or edition changed. Preview again before committing.');
+  if (!review.valid.length || review.invalid.length)
+    throw new Error('Preview valid session lines before committing.');
+  return addOccurrencesBulkReversible(data, work.id, review.valid);
+}
+
 export function addOccurrencesBulkReversible(
   data: Journal,
   workId: string,

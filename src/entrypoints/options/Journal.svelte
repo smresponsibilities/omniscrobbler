@@ -25,8 +25,9 @@ import {
   type WorkStatusEdit,
   addOccurrenceReversible,
   undoOccurrenceAdd,
-  previewBulkOccurrences,
-  addOccurrencesBulkReversible,
+  reviewBulkOccurrenceText,
+  commitReviewedBulkOccurrences,
+  type ReviewedBulkOccurrences,
   undoBulkOccurrences,
   removeOccurrence,
   restoreOccurrence,
@@ -81,7 +82,16 @@ let minutes = $state<number | undefined>(0);
 let completed = $state(false);
 let sessionEdition = $state('');
 let bulkText = $state('');
-let bulkPreview = $state<ReturnType<typeof previewBulkOccurrences> | null>(null);
+let bulkEdition = $state('');
+let bulkPreview = $state.raw<ReviewedBulkOccurrences | null>(null);
+let bulkNeedsReview = $state(false);
+const matchingBulkPreview = $derived(
+  bulkPreview?.text === bulkText &&
+    bulkPreview.work.id === selected &&
+    (bulkPreview.edition?.id ?? '') === bulkEdition
+    ? bulkPreview
+    : null,
+);
 let lastRemoved = $state.raw<RemovedOccurrence | null>(null);
 let lastAddedSession = $state<string | null>(null);
 let lastRemovedWork = $state.raw<RemovedWork | null>(null);
@@ -181,7 +191,10 @@ const visible = $derived(
 async function refresh() {
   try {
     data = await readJournal();
-    if (!data.works.some((item) => item.id === selected)) selected = data.works[0]?.id ?? '';
+    if (!data.works.some((item) => item.id === selected)) {
+      selected = data.works[0]?.id ?? '';
+      resetBulkTarget();
+    }
   } catch {
     error = 'Unable to read journal.';
   } finally {
@@ -305,35 +318,48 @@ async function undoAddSession() {
   await run((value) => undoOccurrenceAdd(value, id), 'Session add undone.');
   lastAddedSession = null;
 }
-function parseBulkLines(text: string) {
-  return text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const [date, minutes, completed] = line.split(',').map((part) => part.trim());
-      return {
-        date: date ?? '',
-        minutes: Number(minutes),
-        completed: completed === 'true' || completed === '1',
-      };
-    });
+function invalidateBulkPreview() {
+  if (bulkPreview) bulkNeedsReview = true;
+  bulkPreview = null;
+}
+function resetBulkTarget() {
+  bulkEdition = '';
+  invalidateBulkPreview();
 }
 function previewBulk() {
-  if (!selected) return;
-  bulkPreview = previewBulkOccurrences(data, selected, parseBulkLines(bulkText));
+  if (busy || !selected) return;
+  try {
+    bulkPreview = reviewBulkOccurrenceText(data, selected, bulkEdition, bulkText);
+    bulkNeedsReview = false;
+    error = '';
+  } catch (cause) {
+    invalidateBulkPreview();
+    error = cause instanceof Error ? cause.message : 'Unable to preview sessions.';
+  }
 }
 async function commitBulk() {
-  if (!selected || !bulkPreview || bulkPreview.invalid.length) return;
+  const review = matchingBulkPreview;
+  if (busy || !review || review.invalid.length || !review.valid.length) return;
   let added: string[] = [];
-  await run((value) => {
-    const result = addOccurrencesBulkReversible(value, selected, bulkPreview!.valid);
+  const saved = await run((value) => {
+    if (matchingBulkPreview !== review)
+      throw new Error('The reviewed draft changed. Preview again before committing.');
+    const result = commitReviewedBulkOccurrences(value, review);
     added = result.added;
     return result.data;
-  }, bulkPreview.valid.length + ' session(s) added.');
+  }, review.valid.length + ' session(s) added.');
+  if (!saved) {
+    invalidateBulkPreview();
+    await refresh();
+    if (bulkEdition && !workEditions.some((row) => row.id === bulkEdition)) bulkEdition = '';
+    return;
+  }
   lastBulkAdded = added;
-  bulkText = '';
-  bulkPreview = null;
+  if (matchingBulkPreview === review) {
+    bulkText = '';
+    bulkPreview = null;
+    bulkNeedsReview = false;
+  }
 }
 async function undoBulk() {
   if (!lastBulkAdded.length) return;
@@ -384,6 +410,7 @@ async function undoRemoveWork() {
   if (!lastRemovedWork) return;
   const removed = lastRemovedWork;
   if (await run((value) => restoreWork(value, removed), 'Work restored.')) {
+    if (selected !== removed.work.id) resetBulkTarget();
     selected = removed.work.id;
     lastRemovedWork = null;
   }
@@ -475,7 +502,10 @@ async function addCatalog(row: ResolvedMedia) {
     await changeJournal((value) => addCatalogAudiobook(value, row));
     await refresh();
     const added = data.works.find((item) => !before.has(item.id));
-    if (added) selected = added.id;
+    if (added) {
+      resetBulkTarget();
+      selected = added.id;
+    }
     catalogQuery = '';
     catalogResults = [];
     notice = 'Audiobook added from catalog.';
@@ -591,8 +621,10 @@ function download(format: 'json' | 'jsonl') {
       >Select work <select
         aria-label="Select work"
         bind:value={selected}
+        disabled={busy}
         onchange={() => {
           sessionEdition = '';
+          resetBulkTarget();
           resetEdition();
         }}
       >
@@ -763,8 +795,24 @@ function download(format: 'json' | 'jsonl') {
       {/if}
       <h2>Bulk sessions (preview before commit)</h2>
       <p class="muted">One line per session: date,minutes,completed (true or false).</p>
-      <textarea aria-label="Bulk session lines" bind:value={bulkText} rows="6" disabled={busy}
-      ></textarea>
+      {#if workEditions.length}
+        <label class="field"
+          >Bulk session edition <select
+            bind:value={bulkEdition}
+            disabled={busy}
+            onchange={invalidateBulkPreview}
+            ><option value="">Unspecified edition</option
+            >{#each workEditions as item (item.id)}<option value={item.id}>{item.label}</option
+              >{/each}</select
+          ></label
+        >
+      {/if}
+      <textarea
+        aria-label="Bulk session lines"
+        bind:value={bulkText}
+        rows="6"
+        disabled={busy}
+        oninput={invalidateBulkPreview}></textarea>
       <div class="split">
         <button type="button" disabled={busy || !bulkText.trim()} onclick={previewBulk}
           >Preview</button
@@ -772,17 +820,28 @@ function download(format: 'json' | 'jsonl') {
         <button
           type="button"
           disabled={busy ||
-            !bulkPreview ||
-            bulkPreview.invalid.length > 0 ||
-            bulkPreview.valid.length === 0}
+            !matchingBulkPreview ||
+            matchingBulkPreview.invalid.length > 0 ||
+            matchingBulkPreview.valid.length === 0}
           onclick={() => void commitBulk()}>Commit valid sessions</button
         >
       </div>
-      {#if bulkPreview}
-        <p role="status">{bulkPreview.valid.length} valid, {bulkPreview.invalid.length} invalid.</p>
-        {#each bulkPreview.invalid as problem (problem.index)}
+      {#if matchingBulkPreview}
+        <p role="status">
+          {matchingBulkPreview.valid.length} valid, {matchingBulkPreview.invalid.length} invalid. Reviewed
+          for {matchingBulkPreview.work.title}{matchingBulkPreview.edition
+            ? ' · ' +
+              matchingBulkPreview.edition.label +
+              ' (' +
+              matchingBulkPreview.edition.format +
+              ')'
+            : ' · unspecified edition'}.
+        </p>
+        {#each matchingBulkPreview.invalid as problem (problem.index)}
           <p role="alert">Line {problem.index + 1}: {problem.reason}</p>
         {/each}
+      {:else if bulkNeedsReview || bulkPreview}
+        <p role="status">Preview again before committing. Your session lines are still here.</p>
       {/if}
       {#if lastBulkAdded.length}
         <div class="split">
