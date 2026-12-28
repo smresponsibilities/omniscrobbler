@@ -1712,6 +1712,29 @@ permanent CI, independent verification, and an authorized merge.
   has a site badge; with it on, YouTube rows render the thumbnail URL built from the video ID
   and other rows keep the badge; a failed image falls back to the badge; tests cover video ID
   extraction from `watch?v=`, `youtu.be/` and `/shorts/` URLs.
+- **Status:** Built on `feat/cs-115-sites-shelf` at the collaborator's request; awaiting owner
+  review. Two deviations need sign-off. (1) Bundled marks for YouTube, Netflix, Twitch and
+  Spotify, drawn locally as SVG paths, because the collaborator asked for real icons; every
+  other site gets a category line icon. (2) The one opt-in, "Show video thumbnails and site
+  icons", also loads `https://<host>/favicon.ico` for history rows and tracked sites (never for
+  untracked catalog rows). History asks once with "Show thumbnails" / "Not now"; Preferences
+  holds the switch. History also gained summary tiles, a thumbnail row for unfinished items,
+  day-grouped rows and a resume chip. Before release, `PRIVACY.md` must name i.ytimg.com and
+  site favicons as opt-in image destinations.
+
+### CS-118 — Reliable site icons without guessing `/favicon.ico`
+
+- [ ] **Depends on:** CS-116 · **Est:** 5
+- **Goal:** `/favicon.ico` is missing or answers with HTML on single-page sites (MangaDex,
+  Crunchyroll, Webtoons checked 2026-12-29), so those rows fall back to the category icon.
+- **Do:** Pick one, owner's call. (a) The content script, already running on tracked sites,
+  records the page's declared `link[rel~="icon"]` URL with the capture, and History loads that
+  URL under the CS-116 opt-in. Works in Firefox too. (b) Chrome's `favicon` permission and
+  `/_favicon/?pageUrl=` serve the browser's own cache with no network request, but this adds a
+  permission the release audit pins (`src/core/release/manifest.ts`) and has no Firefox
+  equivalent.
+- **Acceptance:** A MangaDex history row shows the MangaDex icon with the opt-in on; with it off
+  nothing remote loads; a missing icon still falls back to the category glyph.
 
 ### CS-117 — Selectable colour palettes with ambient glow and grain
 

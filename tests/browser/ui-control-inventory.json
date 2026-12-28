@@ -78,7 +78,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/History.svelte": {
-      "source": "5db101c7c1989c4b68ea67b39edce20f9db077e7",
+      "source": "8f69c52a620e3143f9743b8737205133d78be400",
       "journeys": [
         "history-pagination-filters",
         "history-edit-persist-cancel",
@@ -202,7 +202,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Preferences.svelte": {
-      "source": "5d358b2e20527adf189bb3e7b85e88a88bcb3004",
+      "source": "6fc55fcdbf3fedc835f66de0c1f741a840217d91",
       "journeys": ["preferences-save-reload", "preferences-disclosure-keyboard"],
       "status": "partial"
     },
@@ -237,7 +237,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Sites.svelte": {
-      "source": "19b171b30986034fa384a2748777cd3636f24983",
+      "source": "75b89b78b81a18a31b29cbc3afb1e633287215f0",
       "journeys": [
         "sites-search",
         "invalid-site-and-empty-search",
@@ -286,7 +286,7 @@
       "status": "partial"
     },
     "src/entrypoints/popup/PopupView.svelte": {
-      "source": "cfbb27af3f2d50083bcc352bffa91aca75e23cbb",
+      "source": "4b734b55db8f8a810dde71e479f14f43f5c74e15",
       "journeys": [
         "popup-diagnostic-navigation",
         "popup-active-tab-handoff",
@@ -297,6 +297,21 @@
     "src/ui/DiagnosticPanel.svelte": {
       "source": "540f4a934c88d5d205a852aeab4f026333b5b1b7",
       "journeys": ["popup-diagnostic-navigation"],
+      "status": "partial"
+    },
+    "src/ui/Glyph.svelte": {
+      "source": "012abc535e8c504a834556df07c048ecf100774a",
+      "journeys": ["sites-search"],
+      "status": "partial"
+    },
+    "src/ui/MediaThumb.svelte": {
+      "source": "4fef93215e0bf495e480fe3974abbd57a6e2d70d",
+      "journeys": ["history-pagination-filters"],
+      "status": "partial"
+    },
+    "src/ui/SiteArt.svelte": {
+      "source": "b69af94766eadddcd967cc985c0f0db9bc1a6f17",
+      "journeys": ["sites-search", "history-pagination-filters"],
       "status": "partial"
     },
     "src/ui/TriagePanel.svelte": {

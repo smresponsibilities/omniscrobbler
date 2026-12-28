@@ -3,7 +3,10 @@ import type { Snippet } from 'svelte';
 import { newestFirst } from '../../core/history';
 import { sourceMediaKey } from '../../core/media-identity';
 import { hasUncertainDelivery, isCancelledEvent, type QueueSummary } from '../../core/queue';
-import { coverPalette, thumbGradient } from '../../ui/cover-tint';
+import { coverPalette } from '../../ui/cover-tint';
+import SiteArt from '../../ui/SiteArt.svelte';
+import { glyphFor } from '../../ui/glyphs';
+import { siteHost } from '../../ui/site-art';
 import { connectorLabel } from '../../ui/connector-groups';
 import {
   coverStamp,
@@ -426,12 +429,11 @@ function rowMeta(event: ScrobbleEvent): string {
         <ul>
           {#each recent as event (event.id)}
             <li>
-              <span
-                class="hy-thumb"
-                data-thumb
-                style="background: {thumbGradient(event.state.kind, event.state.rawTitle)};"
-                aria-hidden="true"
-              ></span>
+              <SiteArt
+                host={siteHost(event.state.url)}
+                glyph={glyphFor(event.state.kind)}
+                size={36}
+              />
               <span class="hy-recent-main">
                 <span class="hy-recent-title">{eventDisplayTitle(event)}</span>
                 <span class="muted">{rowMeta(event)}</span>
@@ -747,15 +749,6 @@ li {
   display: flex;
   align-items: center;
   gap: 0.55rem;
-}
-
-.hy-thumb {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  box-shadow: var(--specular);
 }
 
 .hy-recent-main {

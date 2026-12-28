@@ -3,7 +3,7 @@ import { onMount, tick } from 'svelte';
 import SitePolicies from './SitePolicies.svelte';
 import CustomVideoWizard from './CustomVideoWizard.svelte';
 import { browser } from 'wxt/browser';
-import { onLocalChange } from '../../core/storage';
+import { get, onLocalChange } from '../../core/storage';
 import { reconcileSiteRegistrations, sitesNeedingAccess } from '../../core/site-registration';
 import {
   buildGrantBannerPattern,
@@ -16,7 +16,10 @@ import {
 } from '../../core/site-toggle';
 import { filterSiteCatalog, groupSiteCatalog, type SiteCategoryId } from '../../core/site-catalog';
 import { formatRelativeTime } from '../../ui/format';
-import { thumbGradient } from '../../ui/cover-tint';
+import Glyph from '../../ui/Glyph.svelte';
+import SiteArt from '../../ui/SiteArt.svelte';
+import { glyphFor } from '../../ui/glyphs';
+import { siteHost, webArtwork } from '../../ui/site-art';
 import {
   bareDomain,
   categoryProgress,
@@ -35,6 +38,8 @@ let sites = $state<GrantedSite[]>([]);
 let registered = $state<string[]>([]);
 let recovery = $state<string[]>([]);
 let loading = $state(true);
+/** Favicons load for tracked sites only, and only after the user opts in (CS-116). */
+let web = $state(false);
 let accessReady = $state(false);
 let accessVersion = 0;
 let accessError = $state('');
@@ -103,10 +108,6 @@ function healthText(site: GrantedSite): string {
   if (health === 'quiet' || site.lastRead === undefined) return 'No activity yet';
   const when = formatRelativeTime(site.lastRead);
   return health === 'active' ? `Last activity ${when}` : `Quiet since ${when}`;
-}
-
-function monogram(label: string): string {
-  return (label.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase();
 }
 
 async function refresh() {
@@ -267,6 +268,12 @@ function clearGrantQuery() {
 onMount(() => {
   pendingGrant = buildGrantBannerPattern(typeof location !== 'undefined' ? location.search : '');
   void reloadSiteAccess();
+  const loadArtwork = () =>
+    void get('settings')
+      .then((settings) => (web = webArtwork(settings)))
+      .catch(() => {});
+  loadArtwork();
+  const unsubscribeSettings = onLocalChange(loadArtwork, (key) => key === 'settings');
   // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
   const unsubscribe = onLocalChange(() => {
     if (!loading) void refresh();
@@ -281,6 +288,7 @@ onMount(() => {
   browser.permissions.onRemoved.addListener(onRemoved);
   return () => {
     unsubscribe();
+    unsubscribeSettings();
     browser.permissions.onRemoved.removeListener(onRemoved);
   };
 });
@@ -303,6 +311,7 @@ onMount(() => {
             }}
           />
           <span class="knob-track" aria-hidden="true"><span class="knob"></span></span>
+          <SiteArt host={siteHost(site.patterns[0])} glyph={glyphFor(site.category)} size={22} />
           <span class="name">{site.label}</span>
         </label>
         <span class="support" title={site.patterns.join(' ')}>
@@ -342,7 +351,7 @@ onMount(() => {
         <button
           class="view"
           aria-current={view === 'tracking' && !searching ? 'true' : undefined}
-          onclick={() => showView('tracking')}>Tracking</button
+          onclick={() => showView('tracking')}><Glyph name="radar" size={16} />Tracking</button
         >
         <span class="count mono" aria-hidden="true">{loading ? '…' : sites.length}</span>
       </div>
@@ -351,7 +360,7 @@ onMount(() => {
           <button
             class="view"
             aria-current={view === 'access' && !searching ? 'true' : undefined}
-            onclick={() => showView('access')}>Needs access</button
+            onclick={() => showView('access')}><Glyph name="key" size={16} />Needs access</button
           >
           <span class="count mono" aria-hidden="true">{recovery.length}</span>
         </div>
@@ -362,7 +371,7 @@ onMount(() => {
         <button
           class="view"
           aria-current={view === 'all' && !searching ? 'true' : undefined}
-          onclick={() => showView('all')}>All</button
+          onclick={() => showView('all')}><Glyph name="grid" size={16} />All</button
         >
         <span class="count mono" aria-hidden="true">{catalogSize}</span>
       </div>
@@ -371,7 +380,8 @@ onMount(() => {
           <button
             class="view"
             aria-current={view === category.id && !searching ? 'true' : undefined}
-            onclick={() => showView(category.id)}>{category.label}</button
+            onclick={() => showView(category.id)}
+            ><Glyph name={glyphFor(category.id)} size={16} />{category.label}</button
           >
           <span class="count mono" aria-hidden="true">
             {loading ? '…' : `${category.enabled}/${category.total}`}
@@ -384,17 +394,21 @@ onMount(() => {
 
       <h3 class="eyebrow">Tools</h3>
       <div class="view-row">
-        <button class="view" onclick={() => openTool('site-rules')}>Site rules &amp; routing</button
+        <button class="view" onclick={() => openTool('site-rules')}
+          ><Glyph name="sliders" size={16} />Site rules &amp; routing</button
         >
       </div>
       <div class="view-row">
-        <button class="view" onclick={() => openTool('connector-wizard')}>Connector wizard</button>
+        <button class="view" onclick={() => openTool('connector-wizard')}
+          ><Glyph name="wand" size={16} />Connector wizard</button
+        >
       </div>
       <p
         class="view off"
         title="Remote connector feeds are disabled pending authenticated signing and validation."
       >
-        Community feeds <span class="mono">off</span>
+        <span class="off-label"><Glyph name="feed" size={16} />Community feeds</span>
+        <span class="mono">off</span>
       </p>
     </nav>
 
@@ -479,12 +493,7 @@ onMount(() => {
                   aria-current={selectedSite?.pattern === site.pattern ? 'true' : undefined}
                   onclick={() => (selected = site.pattern)}
                 >
-                  <span
-                    class="plate"
-                    aria-hidden="true"
-                    style="background: {thumbGradient('movie', info.label)};"
-                    >{monogram(info.label)}</span
-                  >
+                  <SiteArt host={siteHost(site.pattern)} glyph={info.glyph} {web} size={30} />
                   <span class="row-copy">
                     <span class="name">{info.label}</span>
                     <span class="mono muted domain" title={site.pattern}>{info.domain}</span>
@@ -600,11 +609,7 @@ onMount(() => {
       {#if selectedSite}
         {@const info = describeTrackedSite(selectedSite.pattern)}
         <div class="hero">
-          <span
-            class="plate big"
-            aria-hidden="true"
-            style="background: {thumbGradient('movie', info.label)};">{monogram(info.label)}</span
-          >
+          <SiteArt host={siteHost(selectedSite.pattern)} glyph={info.glyph} {web} size={52} />
           <h3>{info.label}</h3>
           <p class="mono muted" title={selectedSite.pattern}>{info.domain}</p>
           <p class="status">
@@ -753,7 +758,9 @@ h3 {
 }
 
 .view {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
   width: 100%;
   text-align: start;
   border-color: transparent;
@@ -890,28 +897,6 @@ li {
   flex: 1;
 }
 
-.plate {
-  flex: none;
-  width: 1.9rem;
-  height: 1.9rem;
-  display: grid;
-  place-items: center;
-  border-radius: 0.55rem;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
-  color: #fff;
-  font-family: var(--font-serif);
-  font-size: 1rem;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
-}
-
-.plate.big {
-  width: 3.2rem;
-  height: 3.2rem;
-  font-size: 1.6rem;
-  border-radius: 0.8rem;
-}
-
 .dot {
   flex: none;
   width: 0.45rem;
@@ -960,10 +945,15 @@ li {
   font-weight: 550;
 }
 
+.off-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
 .support {
   margin-inline-start: auto;
-  font-family: var(--mono);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -1141,7 +1131,6 @@ li {
     border: 2px solid Highlight;
   }
 
-  .plate,
   .dot,
   .bar {
     border: 1px solid CanvasText;

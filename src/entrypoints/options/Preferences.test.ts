@@ -13,6 +13,12 @@ describe('Preferences palette picker', () => {
       expect(body).toContain(name);
   });
 
+  it('offers web artwork as an opt-in that names its destinations', () => {
+    expect(body).toMatch(/type="checkbox"[^>]*name="web-artwork"/);
+    expect(body).toContain('Show video thumbnails and site icons');
+    expect(body).toContain('i.ytimg.com');
+  });
+
   it('keeps the theme select the browser journeys use', () => {
     expect(body).toContain('Extension theme');
   });

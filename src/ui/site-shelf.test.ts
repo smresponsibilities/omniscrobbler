@@ -76,6 +76,7 @@ describe('describeTrackedSite', () => {
       domain: 'youtube.com',
       support: 'Dedicated adapter',
       category: 'Video Platforms',
+      glyph: 'video',
     });
   });
 
@@ -85,6 +86,7 @@ describe('describeTrackedSite', () => {
       domain: 'reader.example.org',
       support: 'Best-effort detection',
       category: 'Custom site',
+      glyph: 'globe',
     });
   });
 });

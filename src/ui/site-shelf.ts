@@ -6,6 +6,7 @@ import {
   type SiteCategoryId,
 } from '../core/site-catalog';
 import { permissionPattern } from '../core/site-pattern';
+import { glyphFor, type GlyphName } from './glyphs';
 
 /** The host a user recognises, never the match pattern: `*://*.youtube.com/*` → `youtube.com`. */
 export function bareDomain(pattern: string): string {
@@ -33,6 +34,7 @@ export interface TrackedSiteSummary {
   domain: string;
   support: string;
   category: string;
+  glyph: GlyphName;
 }
 
 export function describeTrackedSite(
@@ -44,9 +46,21 @@ export function describeTrackedSite(
     site.patterns.some((candidate) => permissionPattern(candidate) === pattern),
   );
   if (!entry)
-    return { label: domain, domain, support: supportLabel('generic'), category: 'Custom site' };
+    return {
+      label: domain,
+      domain,
+      support: supportLabel('generic'),
+      category: 'Custom site',
+      glyph: 'globe',
+    };
   const category = SITE_CATEGORIES.find((item) => item.id === entry.category)?.label ?? '';
-  return { label: entry.label, domain, support: supportLabel(entry.connectorType), category };
+  return {
+    label: entry.label,
+    domain,
+    support: supportLabel(entry.connectorType),
+    category,
+    glyph: glyphFor(entry.category),
+  };
 }
 
 export interface CategoryProgress {

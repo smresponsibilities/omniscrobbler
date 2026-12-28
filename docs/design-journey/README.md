@@ -93,3 +93,12 @@ direction, so B and C need the owner's agreement to a rebrand.
 The three directions shipped as a Preferences setting, with Midnight Plum as the default.
 `palette-*.png` are screenshots of the built extension in headless Edge: each palette on the
 Sites tab in dark mode, Aurora and Ember in light mode, and the palette picker in Preferences.
+
+## CS-116 history artwork and site icons (added 2026-12-29)
+
+`cs116-*.png` are screenshots of the built extension in headless Edge with seeded sample
+history. `history-off` is the first visit: bundled marks and category icons only, plus the
+one-time "Show thumbnails" offer. `history-on`, `-on-light` and `-on-400` show YouTube stills
+after opting in; MangaDex and Crunchyroll fall back to the category icon because their
+`/favicon.ico` is missing (CS-118). `sites-icons-catalog` shows the category icons in the site
+views and the per-site marks; `prefs-artwork` shows the opt-in switch.

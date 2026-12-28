@@ -6,7 +6,7 @@ import YouTubeImport from './YouTubeImport.svelte';
 import { onMount } from 'svelte';
 import { debounce } from '../../core/debounce';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
-import { get, onLocalChange } from '../../core/storage';
+import { get, onLocalChange, update } from '../../core/storage';
 import {
   matchesHistory,
   type HistoryFilters,
@@ -23,7 +23,10 @@ import {
 } from '../../core/history';
 import { hasUncertainDelivery, isCancelledEvent, retryEvent } from '../../core/queue';
 import { connectorLabel } from '../../ui/connector-groups';
-import { thumbGradient } from '../../ui/cover-tint';
+import MediaThumb from '../../ui/MediaThumb.svelte';
+import SiteArt from '../../ui/SiteArt.svelte';
+import { groupByDay, historySummary } from '../../ui/history-view';
+import { webArtwork } from '../../ui/site-art';
 import {
   deliveryHelp,
   eventDisplayTitle,
@@ -40,7 +43,11 @@ const PAGE_SIZE = 50;
 
 let all = $state<ScrobbleEvent[]>([]);
 let unfinished = $state<ScrobbleEvent[]>([]);
-let showContinue = $state(false);
+/** The newest records, for the summary tiles; the whole list when the ledger is not indexed. */
+let recentRows = $state<ScrobbleEvent[]>([]);
+/** undefined until the user answers the artwork offer; remote images load only when true. */
+let artwork = $state<boolean | undefined>();
+let settingsLoaded = $state(false);
 const indexed = usesLedger();
 let total = $state(0);
 let more = $state(false);
@@ -159,6 +166,33 @@ const pageCount = $derived(
 );
 // Only the visible slice is rendered, so a few thousand entries never stall the DOM.
 const shown = $derived(indexed ? all : filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE));
+const days = $derived(groupByDay(shown));
+const summary = $derived(historySummary(recentRows));
+const web = $derived(artwork === true);
+
+async function loadSettings() {
+  try {
+    const settings = await get('settings');
+    if (disposed) return;
+    artwork =
+      settings && typeof settings === 'object' && 'webArtwork' in settings
+        ? webArtwork(settings)
+        : undefined;
+  } finally {
+    settingsLoaded = true;
+  }
+}
+
+async function chooseArtwork(on: boolean) {
+  const previous = artwork;
+  artwork = on;
+  try {
+    await update('settings', (current) => ({ ...current, webArtwork: on }));
+  } catch {
+    artwork = previous;
+    actionError = 'Unable to save the thumbnail choice.';
+  }
+}
 
 async function refresh() {
   const version = ++refreshVersion;
@@ -174,6 +208,7 @@ async function refresh() {
       loadError = null;
       all = rows.slice(0, PAGE_SIZE);
       unfinished = continueItems(recent);
+      recentRows = recent;
       total = count;
       more = rows.length > PAGE_SIZE;
       if (!all.length && page > 0) {
@@ -187,6 +222,7 @@ async function refresh() {
     if (disposed || version !== refreshVersion) return;
     loadError = null;
     all = rows;
+    recentRows = rows;
     unfinished = continueItems(rows);
     page = Math.min(page, pageCount - 1);
   } catch {
@@ -289,6 +325,11 @@ function clearFilters() {
 
 onMount(() => {
   void refresh();
+  void loadSettings();
+  const unsubscribeSettings = onLocalChange(
+    () => void loadSettings(),
+    (key) => key === 'settings',
+  );
   // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
   const unsubscribe = onLocalChange(
     () => void refresh(),
@@ -298,11 +339,12 @@ onMount(() => {
     disposed = true;
     refreshVersion++;
     unsubscribe();
+    unsubscribeSettings();
   };
 });
 </script>
 
-<section class="card">
+<section class="card history">
   <div class="split">
     <h2>History</h2>
     <span class="muted">
@@ -315,45 +357,74 @@ onMount(() => {
   {#if actionError || loadError}
     <p class="alert" role="alert">{actionError ?? loadError}</p>
   {/if}
-  <p class="alert">
-    Deleting stops queued delivery, but cannot undo a request already sent or in progress. Edits to
-    delivered records change local history only.
-  </p>
+
+  {#if settingsLoaded && artwork === undefined && recentRows.length}
+    <div class="art-offer">
+      <SiteArt host="www.youtube.com" size={34} />
+      <p>
+        <strong>Show thumbnails and site icons?</strong>
+        <span class="muted">
+          Video stills load from i.ytimg.com (YouTube's image server) and icons from each site's own
+          address. Nothing else is sent. Change it any time in Preferences.
+        </span>
+      </p>
+      <div class="offer-actions">
+        <button class="primary" onclick={() => chooseArtwork(true)}>Show thumbnails</button>
+        <button class="ghost" onclick={() => chooseArtwork(false)}>Not now</button>
+      </div>
+    </div>
+  {/if}
+
+  {#if recentRows.length}
+    <div class="stats" title={indexed ? 'Counted from the latest 200 records.' : undefined}>
+      <div class="stat"><span>Last 7 days</span><b>{summary.week}</b></div>
+      <div class="stat"><span>In progress</span><b>{unfinished.length}</b></div>
+      <div class="stat"><span>Waiting to send</span><b>{summary.waiting}</b></div>
+      <div class="stat" class:bad={summary.failed > 0}>
+        <span>Failed</span><b>{summary.failed}</b>
+      </div>
+    </div>
+  {/if}
 
   {#if unfinished.length}
-    <details bind:open={showContinue} class="continue">
-      <summary>Continue watching and reading ({unfinished.length})</summary>
-      <p class="muted">
-        Recent unfinished items. YouTube, Vimeo and Twitch VOD links include a saved timestamp;
-        other sources reopen the page.
-      </p>
-      <div class="continue-grid">
-        {#each unfinished as row (row.id)}
-          {#if resumeSource(row)}
-            <a
-              href={resumeSource(row)}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="continue-item"
-            >
-              <strong>{eventDisplayTitle(row)}</strong>
-              <span class="muted">
-                {mediaLabel(row.state) || kindLabel(row.state.kind)} ·
-                {connectorLabel(row.state.connectorId, row.state.url)}
-              </span>
-              <span class="muted">
-                {row.state.live
-                  ? 'Live'
-                  : row.state.position !== undefined
-                    ? formatDuration(row.state.position)
-                    : Math.round(row.state.progress * 100) + '%'}
-              </span>
-            </a>
-          {/if}
-        {/each}
-      </div>
-      <p class="muted">Up to 12 items from the latest 200 history records.</p>
-    </details>
+    <div class="sec">
+      <h3>Continue watching and reading</h3>
+      <span class="muted">{unfinished.length} in progress</span>
+    </div>
+    <div class="continue-row">
+      {#each unfinished as row (row.id)}
+        {#if resumeSource(row)}
+          <a
+            href={resumeSource(row)}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="continue-card"
+          >
+            <MediaThumb
+              url={row.state.url}
+              kind={row.state.kind}
+              title={row.state.rawTitle}
+              {web}
+              progress={row.state.live ? undefined : row.state.progress}
+              large
+            />
+            <span class="continue-title">{eventDisplayTitle(row)}</span>
+            <span class="muted small">
+              {connectorLabel(row.state.connectorId, row.state.url)} ·
+              {row.state.live
+                ? 'Live'
+                : row.state.position !== undefined
+                  ? formatDuration(row.state.position)
+                  : Math.round(row.state.progress * 100) + '%'}
+            </span>
+          </a>
+        {/if}
+      {/each}
+    </div>
+    <p class="muted small">
+      YouTube, Vimeo and Twitch VOD links resume at the saved time; other sources reopen the page.
+      Up to 12 items from the latest 200 history records.
+    </p>
   {/if}
 
   <div class="filters">
@@ -425,123 +496,141 @@ onMount(() => {
       <button class="ghost" onclick={clearFilters}>Clear filters</button>
     {/if}
   {:else}
-    <ul>
-      {#each shown as entry (entry.id)}
-        <li>
-          <span
-            class="hy-thumb"
-            style="background: {thumbGradient(entry.state.kind, entry.state.rawTitle)};"
-            aria-hidden="true"
-          ></span>
-          <span class="main">
-            <span class="title" title={entry.state.rawTitle}>{eventDisplayTitle(entry)}</span>
-            <span class="muted">
-              {#if entry.state.creator}{entry.state.creator} ·{/if}
-              {#if mediaLabel(entry.state)}{mediaLabel(entry.state)} ·
-              {/if}
-              {connectorLabel(entry.state.connectorId, entry.state.url)} ·
-              {formatRelativeTime(entry.createdAt)}
-            </span>
-            {#if entry.startedOnly && !isCancelledEvent(entry)}
+    {#each days as day, index (index)}
+      <h3 class="day">{day.label}</h3>
+      <ul class="rows">
+        {#each day.rows as entry (entry.id)}
+          <li>
+            <MediaThumb
+              url={entry.state.url}
+              kind={entry.state.kind}
+              title={entry.state.rawTitle}
+              {web}
+              progress={entry.startedOnly && !isCancelledEvent(entry)
+                ? entry.state.progress
+                : undefined}
+            />
+            <span class="main">
+              <span class="title" title={entry.state.rawTitle}>{eventDisplayTitle(entry)}</span>
               <span class="muted">
-                Last position: {entry.state.position !== undefined
-                  ? formatDuration(entry.state.position)
-                  : Math.round(entry.state.progress * 100) + '%'}
+                {#if entry.state.creator}{entry.state.creator} ·{/if}
+                {#if mediaLabel(entry.state)}{mediaLabel(entry.state)} ·
+                {/if}
+                {connectorLabel(entry.state.connectorId, entry.state.url)} ·
+                {formatRelativeTime(entry.createdAt)}
               </span>
-              {#if resumeSource(entry)}
-                <a href={resumeSource(entry)} target="_blank" rel="noopener noreferrer">
-                  Resume / open source
-                </a>
+              {#if entry.startedOnly && !isCancelledEvent(entry)}
+                <span class="muted">
+                  Last position: {entry.state.position !== undefined
+                    ? formatDuration(entry.state.position)
+                    : Math.round(entry.state.progress * 100) + '%'}
+                </span>
+                {#if resumeSource(entry)}
+                  <a
+                    class="resume"
+                    href={resumeSource(entry)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Resume / open source
+                  </a>
+                {/if}
               {/if}
-            {/if}
-            {#if entry.lastError && !isCancelledEvent(entry)}
-              <span class="muted error inline" title={entry.lastError}>
-                {deliveryHelp(entry.lastError)}
-              </span>
-            {/if}
-          </span>
-          {#if metadataId === entry.id}
-            <div class="edit-inputs metadata-editor">
-              <input aria-label="Corrected title" bind:value={editTitle} maxlength="500" />
-              <select aria-label="Corrected media type" bind:value={editKind}>
-                {#each mediaKinds as kind (kind)}
-                  <option value={kind}>{kindLabel(kind)}</option>
-                {/each}
-              </select>
-              <button class="primary" onclick={() => saveMetadata(entry.id)}>Save locally</button>
-              <button class="ghost" onclick={() => (metadataId = null)}>Cancel</button>
-            </div>
-          {:else if editingId === entry.id}
-            <span class="edit-inputs">
-              {#if entry.state.kind === 'manga' || entry.state.kind === 'novel'}
-                <label class="edit-field">
-                  Ch:
-                  <input
-                    type="number"
-                    step="any"
-                    bind:value={editChapter}
-                    aria-label="Edit chapter"
-                  />
-                </label>
-              {:else}
-                <label class="edit-field">
-                  S:
-                  <input type="number" min="0" bind:value={editSeason} aria-label="Edit season" />
-                </label>
-                <label class="edit-field">
-                  Ep:
-                  <input type="number" min="0" bind:value={editEpisode} aria-label="Edit episode" />
-                </label>
+              {#if entry.lastError && !isCancelledEvent(entry)}
+                <span class="muted error inline" title={entry.lastError}>
+                  {deliveryHelp(entry.lastError)}
+                </span>
               {/if}
-              <button class="primary save-btn" onclick={() => saveEdit(entry.id)}>Save</button>
-              <button class="ghost cancel-btn" onclick={cancelEdit}>Cancel</button>
             </span>
-          {:else}
-            <span class="badge {statusClass(entry)}">{statusText(entry)}</span>
-            {#if entry.corrected}
-              <span class="muted">Edited</span>
-            {/if}
-            {#if entry.status === 'failed' && !isCancelledEvent(entry)}
+            {#if metadataId === entry.id}
+              <div class="edit-inputs metadata-editor">
+                <input aria-label="Corrected title" bind:value={editTitle} maxlength="500" />
+                <select aria-label="Corrected media type" bind:value={editKind}>
+                  {#each mediaKinds as kind (kind)}
+                    <option value={kind}>{kindLabel(kind)}</option>
+                  {/each}
+                </select>
+                <button class="primary" onclick={() => saveMetadata(entry.id)}>Save locally</button>
+                <button class="ghost" onclick={() => (metadataId = null)}>Cancel</button>
+              </div>
+            {:else if editingId === entry.id}
+              <span class="edit-inputs">
+                {#if entry.state.kind === 'manga' || entry.state.kind === 'novel'}
+                  <label class="edit-field">
+                    Ch:
+                    <input
+                      type="number"
+                      step="any"
+                      bind:value={editChapter}
+                      aria-label="Edit chapter"
+                    />
+                  </label>
+                {:else}
+                  <label class="edit-field">
+                    S:
+                    <input type="number" min="0" bind:value={editSeason} aria-label="Edit season" />
+                  </label>
+                  <label class="edit-field">
+                    Ep:
+                    <input
+                      type="number"
+                      min="0"
+                      bind:value={editEpisode}
+                      aria-label="Edit episode"
+                    />
+                  </label>
+                {/if}
+                <button class="primary save-btn" onclick={() => saveEdit(entry.id)}>Save</button>
+                <button class="ghost cancel-btn" onclick={cancelEdit}>Cancel</button>
+              </span>
+            {:else}
+              <span class="badge {statusClass(entry)}">{statusText(entry)}</span>
+              {#if entry.corrected}
+                <span class="muted">Edited</span>
+              {/if}
+              {#if entry.status === 'failed' && !isCancelledEvent(entry)}
+                <button
+                  class="ghost retry-btn"
+                  aria-label="Retry delivery for {entry.state.rawTitle}"
+                  onclick={() => retryOne(entry.id)}
+                >
+                  Retry
+                </button>
+              {/if}
+              {#if canEditLocalMetadata(entry)}
+                <button class="ghost" onclick={() => startMetadataEdit(entry)}
+                  >Edit title/type</button
+                >
+              {/if}
+              {#if !entry.startedOnly}
+                <button
+                  class="ghost edit-btn"
+                  aria-label="Edit position for {entry.state.rawTitle}"
+                  onclick={() => startEdit(entry)}
+                >
+                  Edit
+                </button>
+              {/if}
               <button
-                class="ghost retry-btn"
-                aria-label="Retry delivery for {entry.state.rawTitle}"
-                onclick={() => retryOne(entry.id)}
+                class="ghost icon-btn"
+                aria-label="Delete {entry.state.rawTitle}"
+                onclick={() => removeOne(entry.id)}
               >
-                Retry
+                <svg viewBox="0 0 14 14" aria-hidden="true">
+                  <path
+                    d="M2 3h10M5 3V2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1m2 0v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3m2 2v5m3-5v5"
+                    stroke="currentColor"
+                    stroke-width="1.4"
+                    stroke-linecap="round"
+                    fill="none"
+                  />
+                </svg>
               </button>
             {/if}
-            {#if canEditLocalMetadata(entry)}
-              <button class="ghost" onclick={() => startMetadataEdit(entry)}>Edit title/type</button
-              >
-            {/if}
-            {#if !entry.startedOnly}
-              <button
-                class="ghost edit-btn"
-                aria-label="Edit position for {entry.state.rawTitle}"
-                onclick={() => startEdit(entry)}
-              >
-                Edit
-              </button>
-            {/if}
-            <button
-              class="ghost icon-btn"
-              aria-label="Delete {entry.state.rawTitle}"
-              onclick={() => removeOne(entry.id)}
-            >
-              <svg viewBox="0 0 14 14" aria-hidden="true">
-                <path
-                  d="M2 3h10M5 3V2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1m2 0v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3m2 2v5m3-5v5"
-                  stroke="currentColor"
-                  stroke-width="1.4"
-                  stroke-linecap="round"
-                  fill="none"
-                />
-              </svg>
-            </button>
-          {/if}
-        </li>
-      {/each}
-    </ul>
+          </li>
+        {/each}
+      </ul>
+    {/each}
 
     {#if indexed ? page > 0 || more : pageCount > 1}
       <nav class="pager">
@@ -552,6 +641,10 @@ onMount(() => {
     {/if}
 
     <div class="danger-zone">
+      <p class="muted note">
+        Deleting stops queued delivery, but cannot undo a request already sent or in progress. Edits
+        to delivered records change local history only.
+      </p>
       {#if confirmingClear}
         <span class="muted"
           >Delete all {indexed ? total : all.length} local entries? This cannot be undone.</span
@@ -570,26 +663,121 @@ onMount(() => {
 <PrimeVideoImport />
 
 <style>
-.continue {
-  margin-bottom: 1rem;
-}
-.continue-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 0.5rem;
-}
-.continue-item {
+.history {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow-wrap: anywhere;
+  gap: 0.9rem;
+}
+.small {
+  font-size: 0.8rem;
+}
+p {
+  margin: 0;
 }
 
-p {
-  margin: 0.4rem 0;
+.art-offer {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: linear-gradient(120deg, var(--accent-soft), transparent 70%);
+}
+.art-offer p {
+  flex: 1 1 18rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.offer-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.6rem;
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.stat span {
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.stat b {
+  font-size: 1.45rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.stat.bad b {
+  color: var(--danger);
+}
+
+.sec {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.sec h3,
+.day {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.continue-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(12rem, 14rem);
+  gap: 0.75rem;
+  overflow-x: auto;
+  padding-bottom: 0.35rem;
+  scroll-snap-type: x proximity;
+}
+.continue-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.5rem 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+  scroll-snap-align: start;
+  transition:
+    transform 0.15s ease,
+    border-color 0.15s ease;
+}
+.continue-card:hover,
+.continue-card:focus-visible {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+.continue-title {
+  font-weight: 600;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .filters {
@@ -597,81 +785,114 @@ p {
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
-  margin: 0.2rem 0 0.5rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
 }
-
+.filters:has(+ .filters) {
+  border-bottom: none;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.filters + .filters {
+  margin-top: -0.9rem;
+  padding-top: 0;
+  border-top: none;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
 .filters input[type='search'] {
   flex: 1;
   min-width: 140px;
 }
-
 .date-filter {
   display: flex;
   align-items: center;
   gap: 0.3rem;
+  white-space: nowrap;
   font-size: 0.85rem;
   color: var(--muted);
 }
-
 .date-filter input {
   font-size: 0.8rem;
   padding: 0.2rem 0.4rem;
 }
 
-ul {
+.day {
+  margin-top: 0.4rem;
+}
+.rows {
   list-style: none;
   padding: 0;
   margin: 0;
   display: flex;
   flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
 }
-
-li {
+.rows li {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.75rem;
   flex-wrap: wrap;
-  padding: 0.35rem 0;
+  padding: 0.6rem 0.75rem;
+  transition: background 0.12s ease;
+}
+.rows li + li {
   border-top: 1px solid var(--border);
+}
+.rows li:hover {
+  background: var(--accent-soft);
 }
 
 .metadata-editor {
   flex-basis: 100%;
   flex-wrap: wrap;
 }
-
 .metadata-editor input {
   min-width: 0;
   flex: 1;
 }
-
 .main {
   display: flex;
   flex-direction: column;
+  gap: 0.1rem;
   min-width: 0;
-  flex: 1;
+  /* The title keeps room next to the thumbnail; status and actions wrap below on narrow screens. */
+  flex: 1 1 11rem;
 }
-
-.hy-thumb {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-
 .title {
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.main .muted {
+  font-size: 0.85rem;
+}
+.resume {
+  align-self: flex-start;
+  margin-top: 0.2rem;
+  padding: 0.1rem 0.55rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+}
+.resume:hover,
+.resume:focus-visible {
+  background: var(--accent);
+  color: var(--accent-text);
 }
 
 .badge.void {
   color: var(--muted);
   background: var(--surface-2);
 }
-
 .inline {
   display: block;
   max-width: 36rem;
@@ -679,39 +900,33 @@ li {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 .error {
   color: var(--danger);
 }
-
 .icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
 }
-
 .icon-btn svg {
   width: 14px;
   height: 14px;
   display: block;
 }
-
 .retry-btn,
 .edit-btn {
   font-size: 0.8rem;
   padding: 0.2rem 0.5rem;
   color: var(--accent);
 }
-
 .edit-inputs {
   display: flex;
   align-items: center;
   gap: 0.35rem;
 }
-
 .edit-field {
   display: flex;
   align-items: center;
@@ -719,33 +934,45 @@ li {
   font-size: 0.8rem;
   color: var(--muted);
 }
-
 .edit-field input {
   width: 45px;
   font-size: 0.8rem;
   padding: 0.15rem 0.3rem;
 }
-
 .save-btn,
 .cancel-btn {
   font-size: 0.75rem;
   padding: 0.15rem 0.4rem;
 }
-
 .pager {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  margin-top: 0.75rem;
 }
-
 .danger-zone {
   display: flex;
   align-items: center;
   gap: 0.6rem;
   flex-wrap: wrap;
-  margin-top: 1rem;
   padding-top: 0.75rem;
   border-top: 1px solid var(--border);
+}
+.note {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 30rem) {
+  .rows li {
+    padding: 0.55rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .continue-card {
+    transition: none;
+  }
+  .continue-card:hover {
+    transform: none;
+  }
 }
 </style>
