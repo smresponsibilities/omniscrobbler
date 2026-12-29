@@ -78,18 +78,23 @@ export interface RulePreview {
 
 /**
  * Live preview for the rule editor: run the same `cleanTitle` the resolver runs, with the
- * draft appended, so what the user sees is exactly what the next scrobble will get. An
+ * draft appended (or replacing its reviewed user rule in place). An
  * invalid draft compiles to an error and the preview falls back to the stored chain.
  */
 export function previewRules(
   sample: string,
   rules: readonly CleanRule[],
   draft: RuleInput,
+  replaceUserAt = -1,
 ): RulePreview {
   const parsed = parseRule(draft);
   if (!draft.source) return { text: cleanTitle(sample, [...rules]) };
   if (!parsed.rule) return { text: cleanTitle(sample, [...rules]), error: parsed.error };
-  return { text: cleanTitle(sample, [...rules, parsed.rule]) };
+  const next = [...rules];
+  if (replaceUserAt >= 0 && next[replaceUserAt]?.name === parsed.rule.name)
+    next[replaceUserAt] = parsed.rule;
+  else next.push(parsed.rule);
+  return { text: cleanTitle(sample, next) };
 }
 
 async function readSettings(): Promise<Settings> {
@@ -108,25 +113,54 @@ function parseStoredRules(settings: Settings): CleanRule[] {
     .filter((rule): rule is CleanRule => rule !== undefined);
 }
 
-async function editRules(edit: (rules: CleanRule[]) => CleanRule[]): Promise<void> {
+function serializedRules(rules: readonly CleanRule[]) {
+  return rules.map((rule) => ({
+    name: rule.name,
+    source: rule.pattern.source,
+    flags: rule.pattern.flags,
+    replacement: rule.replacement,
+    enabled: rule.enabled,
+  }));
+}
+
+function ruleBasis(settings: Settings, rules: readonly CleanRule[]): string {
+  // The exact sequence matters: an unseen neighbor can change what a move or a
+  // preview means. Compare serialized content as well as the saved revision.
+  return JSON.stringify([settings.cleanupRulesRevision ?? null, serializedRules(rules)]);
+}
+
+export async function reviewedUserRules(): Promise<{ rules: CleanRule[]; basis: string }> {
+  const settings = await readSettings();
+  const rules = parseStoredRules(settings);
+  return { rules, basis: ruleBasis(settings, rules) };
+}
+
+export class CleanupRulesChangedError extends Error {
+  constructor() {
+    super('Cleanup rules changed elsewhere.');
+    this.name = 'CleanupRulesChangedError';
+  }
+}
+
+async function editRules(
+  edit: (rules: CleanRule[]) => CleanRule[],
+  expectedBasis?: string,
+): Promise<void> {
   await update(SETTINGS_KEY, (current) => {
-    const rules = edit(parseStoredRules((current as Settings | undefined) ?? {}));
+    const settings = (current as Settings | undefined) ?? {};
+    const stored = parseStoredRules(settings);
+    if (expectedBasis !== undefined && expectedBasis !== ruleBasis(settings, stored))
+      throw new CleanupRulesChangedError();
     return {
       ...current,
       cleanupRulesRevision: crypto.randomUUID(),
-      [RULES_FIELD]: rules.map((rule) => ({
-        name: rule.name,
-        source: rule.pattern.source,
-        flags: rule.pattern.flags,
-        replacement: rule.replacement,
-        enabled: rule.enabled,
-      })),
+      [RULES_FIELD]: serializedRules(edit(stored)),
     };
   });
 }
 
 /** Validate then persist one user rule. Invalid regexes are rejected, never saved. */
-export async function saveRule(input: RuleInput): Promise<ParseResult> {
+export async function saveRule(input: RuleInput, expectedBasis?: string): Promise<ParseResult> {
   const parsed = parseRule(input);
   const rule = parsed.rule;
   if (!rule) return parsed;
@@ -137,33 +171,41 @@ export async function saveRule(input: RuleInput): Promise<ParseResult> {
       rules.push(rule);
     } else rules[existing] = rule;
     return rules;
-  });
+  }, expectedBasis);
   return parsed;
 }
 
-/** Change the current stored rule, not a stale copy from an options page. */
-export async function setRuleEnabled(name: string, enabled: boolean): Promise<void> {
+/** Options passes the exact reviewed chain to fence a stale toggle. */
+export async function setRuleEnabled(
+  name: string,
+  enabled: boolean,
+  expectedBasis?: string,
+): Promise<void> {
   await editRules((rules) => {
     const rule = rules.find((entry) => entry.name === name);
     if (!rule) throw new Error('Rule no longer exists.');
     rule.enabled = enabled;
     return rules;
-  });
+  }, expectedBasis);
 }
 
-export async function deleteRule(name: string): Promise<void> {
-  await editRules((rules) => rules.filter((rule) => rule.name !== name));
+export async function deleteRule(name: string, expectedBasis?: string): Promise<void> {
+  await editRules((rules) => rules.filter((rule) => rule.name !== name), expectedBasis);
 }
 
 /** Move a user rule by -1/+1 within the user list (user rules always run after defaults). */
-export async function moveRule(name: string, direction: number): Promise<void> {
+export async function moveRule(
+  name: string,
+  direction: number,
+  expectedBasis?: string,
+): Promise<void> {
   await editRules((rules) => {
     const from = rules.findIndex((rule) => rule.name === name);
     const to = from + direction;
     if (from === -1 || to < 0 || to >= rules.length) return rules;
     rules.splice(to, 0, ...rules.splice(from, 1));
     return rules;
-  });
+  }, expectedBasis);
 }
 
 /**

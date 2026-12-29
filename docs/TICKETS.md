@@ -1287,12 +1287,17 @@ files, do, acceptance.
 
 ### CS-091: Isolate reading chapter completion
 
-- [ ] **Est:** 8
+- [x] **Est:** 8
 - **Goal:** Record each chapter independently and attribute forward navigation to the chapter left.
 - **Files:** `src/core/tracker.ts`, `src/core/tracker.test.ts`, `docs/ARCHITECTURE.md`
 - **Acceptance:** Consecutive completed chapters each produce one event; forward navigation records
   the previous chapter and its URL, including fractional numbers; backward navigation does not
   emit a completion; dwell is not carried into another chapter. Full CI must pass before closing.
+- **Verification note (2026-12-25):** The chapter isolation behavior and regression tests were
+  already present in `src/core/tracker.ts` and `src/core/tracker.test.ts` from earlier work.
+  Focused tracker tests passed (45/45) after removing a leftover test comment. The tracker
+  implementation resets session dwell and scrobbled state for each chapter identity and rejects
+  backward navigation as completion evidence.
 
 ### CS-092: Safe portable history backups
 
@@ -1574,4 +1579,403 @@ permanent CI, independent verification, and an authorized merge.
   validate SBOM schema and deterministic output, fail closed on missing evidence or
   audit outage, and keep least-privilege permissions. Store credential use and actual
   publishing remain separate explicit owner-authorized actions.
+
+### R1-B — Local journal bulk preview and reversible actions
+
+- [x] **Contract:** Manual local sessions can be added in bulk only after a preview shows valid
+  and invalid rows. Removing a manual session returns the removed row and its position so the
+  action can be undone. Restoring a row validates identity, work, edition, date, minutes,
+  completion flag and the 5,000-row cap. Deleting a work returns the work, its editions,
+  library links, bookmarks, listened chapters, sessions and relationships so the action can be
+  undone. Unlinking a relationship returns the edge and its position. Removing an unreferenced
+  edition returns the edition and its position. Nothing is sent to a destination.
+- **Acceptance:** Preview validates without writing. Bulk commit rejects any invalid row. Remove
+  returns the removed row with its index, and restore reinserts it at that index. Work delete
+  restores the exact prior state. Relationship unlink reinserts the edge at its index. Restore
+  rejects duplicate IDs, duplicate edges and orphaned work references. Edition removal still
+  refuses referenced editions, and restore validates conflicts and the work reference.
+
+### R1-B — Undo reading bookmark edit
+
+- [x] **Contract:** Updating an existing reading bookmark returns the prior bookmark and index.
+  Undo restores it at that index and rejects a missing row or invalid data. Nothing is sent to a
+  destination.
+- **Acceptance:** Edit then undo returns the exact prior journal. New bookmarks have no prior
+  row. Undo of a missing bookmark fails.
+
+### R1-B — Undo work status change
+
+- [x] **Contract:** Changing work status validates the status and work, and returns the prior
+  status. Undo restores it. Nothing is sent to a destination.
+- **Acceptance:** Status change then restore returns the exact prior journal. Invalid statuses
+  and missing works fail.
+
+### R1-B — Undo edition edit
+
+- [x] **Contract:** Updating an edition returns the prior edition and its index. Undo restores
+  it at that index and rejects a missing edition or invalid data. Nothing is sent to a
+  destination.
+- **Acceptance:** Edit then undo returns the exact prior journal. New editions have no prior
+  row. Undo of a missing edition fails.
+
+### R1-B — Undo work metadata edit
+
+- [x] **Contract:** Editing work metadata returns the prior title, creator, edition and note.
+  Undo restores those fields and rejects a missing work. Nothing is sent to a destination.
+- **Acceptance:** Edit then undo returns the exact prior journal. Invalid or missing works fail.
+
+### R1-B — Undo bulk session commit
+
+- [x] **Contract:** A bulk commit returns the added session IDs. Undo removes only those
+  sessions and leaves all other rows intact. Invalid input still commits nothing. Nothing is sent
+  to a destination.
+- **Acceptance:** Bulk commit then undo returns the exact prior journal. Unknown IDs are ignored.
+
+### R1-B — Undo listened chapter removal
+
+- [x] **Contract:** Removing a listened chapter returns the chapter and its position. Restore
+  reinserts it at that position and rejects duplicate IDs or conflicting edition and chapter
+  rows. Nothing is sent to a destination.
+- **Acceptance:** Remove then restore returns the exact prior journal. Unknown IDs return no
+  removed row. Conflicting restores fail.
+
+### R1-E — Undo Library identity unlink
+
+- [x] **Contract:** Unlinking a Library identity returns the link and its position. Restore
+  reinserts it at that position and rejects duplicate keys or links whose work or edition no
+  longer exists. Nothing is sent to a destination.
+- **Acceptance:** Unlink then restore returns the exact prior journal. Unknown keys return no
+  removed link. Conflicting or orphaned restores fail.
+
+### R1-E — Undo Library identity link edit
+
+- [x] **Contract:** Saving an existing Library identity link returns the prior link and its
+  position. Undo removes the saved link and reinserts the prior link at that position. New links
+  have no prior link. Undo rejects a missing link or a prior link whose work or edition no longer
+  exists. Nothing is sent to a destination.
+- **Acceptance:** Edit then undo returns the exact prior journal. New links have no prior row.
+  Undo of a missing link or orphaned prior work fails.
+
+### R1-B — Undo relationship add
+
+- [x] **Contract:** Linking two works returns the added relationship ID. A duplicate relationship
+  returns no ID and leaves the journal unchanged. Undo removes only that relationship, and
+  unknown IDs are ignored. Nothing is sent to a destination.
+- **Acceptance:** Link then undo returns the exact prior journal. Duplicate links add no row.
+  Undo keeps all other relationships. Invalid relationships still fail.
+
+### R1-B — Undo manual session add
+
+- [x] **Contract:** Adding one manual session returns its ID. Undo removes only that session and
+  ignores unknown IDs. Invalid sessions and the 5,000-row cap still fail. Nothing is sent to a
+  destination.
+- **Acceptance:** Add then undo returns the exact prior journal. Undo keeps all other sessions.
+  Invalid sessions still fail.
+
+### R1-B — Undo work add
+
+- [x] **Contract:** Adding a work returns its ID. Undo removes only that work and ignores unknown
+  IDs. Undo refuses when a dependent record references the work. Invalid work details still fail.
+  Nothing is sent to a destination.
+- **Acceptance:** Add then undo returns the exact prior journal. Undo keeps all other works.
+  Undo of a referenced work fails.
+
+### R1-B — Undo audiobook listened chapter add
+
+- [x] **Contract:** Marking an audiobook chapter listened returns the prior chapter and its
+  position when it upgrades observed evidence, or no prior chapter when it adds a new row. An
+  already confirmed chapter changes nothing and returns no change. Undo restores the prior row
+  at its position or removes the new row. Undo rejects a missing upgraded row and ignores an
+  unknown new row. Invalid chapters still fail. Nothing is sent to a destination.
+- **Acceptance:** Mark then undo returns the exact prior journal. Already confirmed marks have
+  no change. Undo of a missing upgraded row fails.
+
+### R1-B — Undo audiobook bookmark save
+
+- [x] **Contract:** Saving an audiobook chapter bookmark and optional seconds bookmark returns
+  the prior chapter and seconds rows with their positions. Undo restores edited rows at their
+  positions or removes newly added rows. Undo rejects a missing edited row and ignores unknown
+  new rows. Invalid input still fails. Nothing is sent to a destination.
+- **Acceptance:** Save then undo returns the exact prior journal. New chapter and seconds rows
+  are removed on undo. Undo of a missing edited row fails.
+
+### R1-B — Undo reading bookmark removal
+
+- [x] **Contract:** Removing a reading bookmark returns the bookmark and its position. Restore
+  reinserts it at that position and rejects duplicate IDs or conflicting edition and unit
+  bookmarks. Nothing is sent to a destination.
+- **Acceptance:** Remove then restore returns the exact prior journal. Unknown IDs return no
+  removed row. Conflicting restores fail.
+
+### R1-H — MyAnimeList export dry run and rollback
+
+- [x] **Contract:** Parse a bounded MyAnimeList XML export into anime and manga entries. A dry
+  run reports new and skipped works without writing. Apply adds only previewed works with mapped
+  local statuses and no sessions. Rollback removes only works from that import and refuses when
+  later records reference them. Nothing is sent to a provider.
+- **Acceptance:** Valid XML maps statuses and progress. Invalid exports fail closed. Duplicate
+  titles in the same category are skipped. Apply then rollback restores the prior journal.
+
+### R1-A — Destination episode mapping conflict preview
+
+- [x] **Contract:** Preview destination episode mappings without writing or throwing. Report one
+  conflict per destination when rules overlap or the rule provider ID differs from the resolved
+  identity. Freezing still fails closed on any conflict.
+- **Acceptance:** A clean preview equals the frozen units. Conflicting previews return no units
+  and list each affected destination once.
+
+### R1-C — Source-specific Vimeo and Twitch resume links
+
+- [x] **Contract:** Safe resume URLs keep only the Vimeo video ID or Twitch VOD ID and a valid
+  timestamp. Unrelated query and fragment parameters, other paths and invalid timestamps are
+  rejected. No position is translated across sources.
+- **Acceptance:** Vimeo and Twitch URLs with extra secrets reduce to the canonical URL with `t`.
+  Non-video paths and bad timestamps return no URL.
+
+### R1-E — Undo Library personal detail removal
+
+- [x] **Contract:** Removing personal Library details returns the removed entry and its position.
+  Restore reinserts it at that position and rejects duplicate keys, invalid entries or storage
+  limits. Unknown keys remove nothing. Nothing is sent to a destination.
+- **Acceptance:** Remove then restore returns the exact prior personal entries. Unknown keys return
+  no removed entry and leave storage unchanged. Conflicting or invalid restores fail.
+
+### R1-E — Undo Library personal detail clear
+
+- [x] **Contract:** Clearing personal Library details returns the cleared entries in order and
+  stores nothing. Undo restores them only when the personal Library is empty, so entries added
+  after the clear are not overwritten. Invalid or duplicate snapshots are rejected. Nothing is
+  sent to a destination.
+- **Acceptance:** Clear then undo returns the exact prior entries. A second undo and an undo after
+  a new entry are rejected. An empty clear is a no-op.
+
+### R1-E — Undo Library personal detail edit
+
+- [x] **Contract:** Saving personal Library details returns the prior entry and its position when
+  an entry existed, or no prior entry when it is new. Undo restores the prior entry at that
+  position or removes the new entry. Undo rejects a missing edited entry and invalid saves. Nothing
+  is sent to a destination.
+- **Acceptance:** Edit then undo returns the exact prior personal entries. New entries have no
+  prior row, so undo removes them. Repeated undo of a new entry leaves storage unchanged. Undo of a
+  missing edited entry fails.
+
+### R1-E — Library wishlist status
+
+- [x] **Contract:** Work status supports planned, wishlist, active and finished. Export and
+  restore keep the work ID and the wishlist status. Unknown statuses are rejected.
+- **Acceptance:** A wishlist work keeps its stable ID through JSON export and restore. Invalid
+  status values fail validation.
 - **Automated combined implementation certification (2026-12-05):** Exact combined implementation HEAD `9a5c5b66657637c6e5829aabb6e7c2fc11abf859`: [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291477), [independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291556), [release audit](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291483), [real-browser journeys](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291580), [Trakt Accounts](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47540291506). All five workflows passed. Prettier passed; Oxlint 0 errors / 3 existing warnings; Svelte check 0/0; 1,513/1,513 unit tests (1,497 baseline + 16 CS-110 acceptance); Chrome and Firefox production builds passed; web-ext lint 0 errors / 1 existing warning. Chromium 13/13, Firefox 10/10, Trakt 3/3. Chrome double-build SHA-256 `5feab49c3d0a5f2557ca50069c29739c9b5b0d61323e9c8ad5557825c164ac92`; Firefox double-build and AMO reviewer rebuild SHA-256 `0bf5eee5d11d2329c6a0b0b576fbff998ae7d4b194b3fe752b945a00570cd235`; AMO source archive SHA-256 `544c4fa17724aff534dfb1499f1ba3252b8fb4faa0cf26eeab7ae14619d3010d`. Release bundle audits reported zero issues. SBOM inventory generation ran in the offline release audit; deterministic SBOM, dependency policy, store dry-run and provenance contract acceptance passed in unit tests. The PR audit does not set `RELEASE_POLICY_EVIDENCE`: actual owner-bound store preflight and policy enforcement, production SBOM double-build digest certification, tag-triggered attestation and Manual E4 remain unverified release gates. No owner approval, waiver, release tag or publishing is claimed.
+
+### R1-B — Library and WorkResume undo UI fixes
+
+- [x] **Contract:** Library and WorkResume show at most one undo row at a time. A new mutating
+  action, a reopen or a clear replaces any older undo row, so a stale snapshot cannot be applied.
+  Each action shows one notice instead of a duplicate notice and undo link. The undo row wraps
+  and stacks at narrow widths without horizontal overflow. Nothing is sent to a destination.
+- **Acceptance:** Library opens with no stale delete or clear undo; a new save, delete or clear
+  replaces the prior undo row. WorkResume captures bookmark and listened changes before any
+  clear and keeps one undo row per action. A 360 px viewport shows the undo row without
+  horizontal overflow.
+- **Verification note (2026-12-24):** Browser check used injected mock `chrome.storage` data and
+  seeded entries on the options page, not a loaded extension. Desktop at 1024 px and narrow at
+  360 px showed no duplicate notices and no horizontal overflow. `pnpm lint`, `pnpm check`,
+  `pnpm test` (177 files, 2,675 tests) and both builds passed at `bebfd16`.
+
+### R1-CI — UI inventory, label and visual acceptance fixes
+
+- [x] **Contract:** The reviewed UI control inventory lists every Svelte component with its current
+  source hash, and every listed journey exists in the browser acceptance harness. The Journal bulk
+  session textarea has an accessible name. The MAL import card is nested in the existing Journal
+  import disclosure so the collapsed Journal screen keeps its reviewed dimensions. Nothing is sent
+  to a destination.
+- **Acceptance:** `node scripts/ui-control-gate.mjs` passes with TrackerImport listed. UI acceptance
+  journeys pass including MAL import preview and rollback. Visual comparison against base
+  `7a5111a` passes all 34 screens.
+- **Verification note (2026-12-24):** Local Chromium UI acceptance passed 98 of 98 checks including
+  `mal-import-preview-rollback`. Local visual comparison against `7a5111a` passed all 34 screens
+  with the Journal pixel ratio at most 0.00074. `pnpm lint`, `pnpm check`, `pnpm test` (177 files,
+  2,675 tests) and both builds passed. Exact-head GitHub CI is reported separately.
+
+### R1-CI-2 — Hosted acceptance macOS PR queue fix
+
+- [x] **Contract:** Hosted extension acceptance does not fail pull requests when the macOS runner
+  is unavailable. The macOS job still runs on master pushes and manual dispatch, where master
+  certification requires it. Ubuntu, Windows and Firefox UI jobs still run on pull requests.
+- **Acceptance:** Pull request hosted acceptance skips the macOS job and passes on the remaining
+  jobs. Master push hosted acceptance still includes the macOS job and its native steps.
+- **Verification note (2026-12-24):** Pull request run `51660643661` passed Ubuntu Chromium,
+  Windows Chromium and Firefox UI. Its macOS job was cancelled after 15 minutes without starting
+  any step. The workflow now skips macOS on pull requests only through the matrix expression,
+  because job-level `if` cannot read the matrix context. Certification script tests, UI control
+  gate, `pnpm lint`, `pnpm check`, `pnpm build`, `pnpm build:firefox` and `pnpm test` (177 files,
+  2,675 tests) passed locally.
+
+### R1-E — Canonical Library work identity across changing provider-ID sets
+
+- [x] **Contract:** A manually linked Library identity resolves provider-ID keys that differ only
+  by an added or removed provider ID to the same work and edition. Exact keys win. Conflicting
+  IDs, unrelated media kinds, disjoint ID sets and matches to multiple works stay unresolved.
+  Source keys are not treated as provider identities. Nothing is sent to a destination.
+- **Acceptance:** Parsing rejects malformed, duplicate and unknown-provider keys. A subset or
+  superset key resolves to the linked work, while a conflicting or disjoint key returns no link.
+  Ambiguous links across two works return no link, and same-work matches resolve consistently.
+  Work resume uses the canonical link for retained history rows.
+- **Verification note (2026-12-24):** Focused tests passed in `src/core/work-identity.test.ts`
+  and `src/core/work-resume.test.ts`. Full local suite passed (182 files, 2,694 tests), with
+  `pnpm lint`, `pnpm check`, both builds and the UI control gate clean.
+
+### R1-C — Explicit alternate-source resume mappings
+
+- [x] **Contract:** A work may store explicit alternate-source URLs with a label, media kind and
+  resume-time unit. Stored URLs use the same safe resume sanitizer: credentials, unknown query or
+  fragment parameters and unsupported protocols are rejected. Resume time is added only when the
+  user saves explicit seconds equivalence and the URL supports a timestamp. Mappings are bounded
+  and isolated by work. Nothing is sent to a destination.
+- **Acceptance:** Saving keeps only sanitized URLs and bounded metadata; malformed stored records
+  fail validation. Matching kinds map seconds onto YouTube, Vimeo or Twitch URLs, while `none`
+  returns the clean URL and non-matching kinds return no link. Removing a mapping leaves other
+  works untouched. WorkResume shows saved alternate sources with safe links.
+- **Verification note (2026-12-24):** Focused tests passed in `src/core/alternate-resume.test.ts`.
+  WorkResume component hash refreshed in the UI control inventory. Full local suite passed (182
+  files, 2,694 tests), with lint, type check, both builds and the UI control gate clean.
+
+### R1-D/J — Provider-specific Trakt rating and favourite operations
+
+- [x] **Contract:** Trakt rating and favourite actions read the connected account values for one
+  exact media target, require confirmation and send only the requested mutation. Ratings accept
+  integers from 0 to 10; 0 removes a rating. Favourites use the add or remove endpoint. No
+  progress, status or history field is sent, and no local rating is uploaded automatically.
+  Durable uncertain receipts block replay until the provider is inspected.
+- **Acceptance:** Preview matches a target by shared provider IDs, rejects conflicting IDs and
+  duplicate rows and validates account and target bounds. Planning returns no mutation for an
+  unchanged value and rejects out-of-range ratings. Apply confirms only after readback, keeps a
+  transport failure uncertain and blocks a second mutation. Stale previews and changed accounts
+  fail before mutation; a missing or expired connection sends nothing.
+- **Verification note (2026-12-24):** Focused tests passed in
+  `src/core/trakt-account-actions.test.ts` with a mocked Trakt transport and storage. Full local
+  suite passed (182 files, 2,694 tests), with lint, type check, both builds and the UI control
+  gate clean. No live Trakt account write was made.
+
+### R1-H — Selective journal CSV export
+
+- [x] **Contract:** The private journal can export a selective local CSV. Work identity, editions
+  and relationships are included by default; dated sessions, identity links, reading bookmarks and
+  listened chapters require the activity option, and private notes require the notes option.
+  Formula-looking cells are prefixed to prevent spreadsheet injection. Nothing is sent to a
+  destination.
+- **Acceptance:** The header and identity rows are always present; activity rows appear only when
+  requested. Titles, creators and other text fields escape commas, quotes and formula prefixes.
+  Notes stay absent until requested, and empty activity still writes a valid header.
+- **Verification note (2026-12-24):** Focused tests passed in `src/core/journal-csv.test.ts`. Full
+  local suite passed (182 files, 2,694 tests), with lint, type check, both builds and the UI control
+  gate clean.
+
+### R1-I — Interface locale and document accessibility
+
+- [x] **Contract:** The options interface maps supported browser language tags to an English or
+  Spanish catalog and falls back to English for unsupported languages. Navigation labels and the
+  skip link use the catalog, while every catalog key exists in both locales. Document language and
+  direction follow the active locale. English output stays unchanged. Nothing is sent to a
+  destination.
+- **Acceptance:** Supported Spanish tags select Spanish and other tags fall back to English.
+  Translation keeps interpolation, unknown keys return the key and missing locales fall back to
+  English. Applying a locale updates `lang` and `dir` without changing English navigation text.
+- **Verification note (2026-12-24):** Focused tests passed in `src/ui/i18n.test.ts`. The App
+  component hash is refreshed in the UI control inventory. Full local suite passed (182 files,
+  2,694 tests), with lint, type check, both builds and the UI control gate clean.
+
+### DEV-02 — Manga distinct page evidence and direct-last-page rejection
+
+- [x] **Contract:** A paged reader reports its explicit page position and total in
+  `MediaState.page` and `MediaState.pages`. The tracker keeps a bounded set of distinct pages
+  observed in the reading session. A multi-page chapter completes only after at least two
+  distinct pages are observed, so opening directly at the last page never completes a chapter.
+  A one-page chapter keeps the normal dwell rule, and reading without page evidence keeps the
+  existing dwell and progress rule. Nothing is sent to a destination.
+- **Acceptance:** MangaDex states keep `page` and `pages` from a valid reader counter. A
+  multi-page chapter opened at its last page emits no event after dwell, and emits once a second
+  distinct page is observed in the same session. A one-page chapter still completes after dwell.
+- **Verification note (2026-12-25):** Focused tests passed in `src/core/tracker.test.ts` and
+  `src/connectors/site-connectors.test.ts`. Full local suite, lint, type check, both builds and
+  the UI control gate passed.
+
+### DEV-02 — Paged reader counters for book and generic readers
+
+- [x] **Contract:** The generic reading parser reads one explicit page counter from a bounded
+  list of counter elements: a validated `data-page-current` and `data-page-total` pair or a full
+  counter text such as `Page 3 of 10`, `Pg. 2 / 12` or `5 / 20`. A valid counter adds `page` and
+  `pages` to the reading state and supplies `progress` as `page / pages`. A malformed or partial
+  counter is ignored, so readers without a valid counter keep scroll progress, no page fields and
+  the existing completion rule. Book, AO3 and Royal Road readers keep the same evidence from the
+  shared parser. Nothing is sent to a destination.
+- **Acceptance:** Generic and book states carry `page`, `pages` and counter-based progress for
+  valid counters. Malformed counters and readers without counters keep scroll progress and leave
+  `page` and `pages` undefined. The tracker page evidence gate also applies to a paged generic
+  reader.
+- **Verification note (2026-12-25):** Focused tests passed in
+  `src/connectors/generic-reading.test.ts`, `src/connectors/book-template.test.ts`,
+  `src/core/tracker.test.ts`, `src/connectors/ao3.test.ts` and
+  `src/connectors/royal-road.test.ts`. Full local suite, lint, type check, both builds and the UI
+  control gate passed.
+
+### DEV-02 — Explicit reread near-start gate
+
+- [x] **Contract:** A trusted popup reread request for a completed stable-source manga chapter is
+  consumed only by a fresh active sample near the start of the chapter, with progress at most
+  `0.1`. A sample at the last page or in the middle of the chapter keeps the request pending and
+  does not start a new occurrence. The consumed reread still needs normal active dwell and
+  progress, keeps the prior record and stays local. Nothing is sent to a destination.
+- **Acceptance:** After a reread request, last-page and mid-chapter samples leave the pending
+  request in place. A near-start sample consumes it and starts a distinct local occurrence that
+  completes only after fresh dwell and progress. Both scroll progress and paged page counters
+  obey the gate.
+- **Verification note (2026-12-25):** Focused tests passed in `src/core/tracker.test.ts` and
+  `src/core/ledger/ledger.test.ts`. Full local suite, lint, type check, both builds and the UI
+  control gate passed.
+
+### DEV-02 — Historical canonical MangaDex marker backfill
+
+- [x] **Contract:** Existing completed MangaDex history is indexed into the local canonical
+  chapter marker store. Completed, non-cancelled, non-reread occurrences without an
+  `alternateRelease` flag provide the broad series/chapter and exact series/chapter/volume
+  markers. Started checkpoints, explicit local rereads, cancelled occurrences and alternate
+  releases do not become witnesses. Existing markers stay unchanged, and repeated backfill
+  adds nothing. Portable imported MangaDex history is indexed in the same import transaction.
+  History rows, queue jobs and completion rules for readers without a page counter stay
+  unchanged. Nothing is sent to a destination.
+- **Acceptance:** Backfill indexes completed history once, fills the missing-volume witness and
+  keeps existing markers. A later alternate release of an indexed chapter stays local with
+  `alternateRelease: true`, and a missing-volume match enters confirmation. Imported history
+  indexes before a later completion. Unrelated readers and ineligible MangaDex occurrences add
+  no markers.
+- **Verification note (2026-12-25):** Focused tests passed in `src/core/ledger/ledger.test.ts`
+  and `src/core/cs-098-ledger.test.ts`. Full local suite, lint, type check, both builds and the
+  UI control gate passed.
+
+### R1-CI-3 — Visual regression manual baseline default
+
+- [x] **Contract:** A manual run of PR visual regression no longer needs a pasted baseline SHA.
+  The optional `base_sha` input still sets an exact baseline when supplied. When it is empty,
+  the workflow resolves the default branch HEAD to a 40-character SHA before checkout. Pull
+  request and push baselines stay unchanged. Nothing is sent to a destination.
+- **Acceptance:** Pull request and push runs keep their event baseline SHA. A manual run with
+  no input resolves the default branch HEAD and rejects a value that is not a 40-character SHA.
+- **Verification note (2026-12-25):** Workflow YAML parsed locally; the baseline resolution
+  step ran against the repository and resolved a 40-character `master` SHA. No manual GitHub
+  run was started from this session.
+
+### CS-111 — Keep History results tied to the current query
+
+- [x] **Acceptance:** While the ledger is pending, do not announce an empty History or expose an older query's row actions. Distinguish committed empty results from unreadable storage. Allow the same request to be retried without touching History or delivery state.
+- **Verification:** First-render component test and installed Firefox `E2_JOURNEY=history-query`, including a blocked native IndexedDB read, keyboard filtering/paging, and recovery after an actual transaction abort.
+
+### CS-112 — Resume local video after browser Back
+
+- [x] **Acceptance:** An attested Back/Forward cache restoration resumes the original local occurrence after playing a different video in the same tab, excludes unobserved time and cannot revive a deleted entry. Pending replies and parked rows do not authorize current capture or page actions.
+- **Verification:** Tracker/worker regressions, plus `E2_JOURNEY=video-bfcache` using native Firefox host consent and decoded silent loopback video. Chromium, live-site and provider checks remain separate.
+
+### CS-113 — Attest video document identity on Firefox without a sender ID
+
+- [x] **Acceptance:** On a browser without a native sender document ID, real Back resumes the original local occurrence instead of duplicating it. A new activation must prove its random ID through the current top frame, and stale frames or navigation during proof cannot authorize it. Do not change the manifest or override a native ID.
+- **Verification:** Worker and content-boundary regressions, plus the installed Firefox Back/Forward journey in a lab-only build with missing sender identity. The exact package independently verifies the native path. Stock Firefox versions without the API remain an acceptance gate.

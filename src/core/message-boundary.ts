@@ -1,9 +1,10 @@
+import { MANUAL_HISTORY_CONNECTOR } from './manual-history-record';
 import type { MediaState } from '../types';
 
 export interface SenderBoundary {
   id?: string;
   url?: string;
-  tab?: { id?: number; url?: string };
+  tab?: { id?: number; url?: string; incognito?: boolean };
   frameId?: number;
 }
 
@@ -28,6 +29,7 @@ export function validMediaState(value: unknown): value is MediaState {
     typeof field === 'number' && Number.isFinite(field) && field >= min && field <= max;
   if (
     !text(state.connectorId, 128) ||
+    state.connectorId === MANUAL_HISTORY_CONNECTOR ||
     !text(state.rawTitle, 4096) ||
     typeof state.kind !== 'string' ||
     !['movie', 'show', 'anime', 'manga', 'novel'].includes(state.kind) ||
@@ -67,6 +69,7 @@ export function trustedContent(sender: SenderBoundary, extensionId: string, href
   const origin = httpOrigin(href);
   return (
     sender.id === extensionId &&
+    sender.tab?.incognito !== true &&
     Number.isInteger(sender.tab?.id) &&
     (sender.tab?.id ?? -1) >= 0 &&
     (sender.frameId === undefined || sender.frameId === 0) &&
@@ -77,7 +80,13 @@ export function trustedContent(sender: SenderBoundary, extensionId: string, href
 }
 
 export function trustedUi(sender: SenderBoundary, extensionId: string, root: string): boolean {
-  if (sender.id !== extensionId || !sender.url || (sender.frameId ?? 0) !== 0) return false;
+  if (
+    sender.id !== extensionId ||
+    sender.tab?.incognito === true ||
+    !sender.url ||
+    (sender.frameId ?? 0) !== 0
+  )
+    return false;
   try {
     const source = new URL(sender.url);
     const base = new URL(root);

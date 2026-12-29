@@ -90,18 +90,49 @@ function stored(raw: unknown): NativeObservation[] {
     throw new Error('Invalid stored observations.');
   return raw;
 }
+export class NativeMediaReviewChanged extends Error {
+  constructor() {
+    super('Native observations changed after review.');
+  }
+}
+
+function reviewedRows(rows: readonly NativeObservation[]): string[] {
+  // Compare complete allowed records, independent of sort order and key insertion order.
+  return rows.map((row) => JSON.stringify(clean(row))).sort();
+}
+
+function assertReviewed(current: NativeObservation[], reviewed: string[]): void {
+  if (
+    current.length !== reviewed.length ||
+    reviewedRows(current).some((row, i) => row !== reviewed[i])
+  ) {
+    throw new NativeMediaReviewChanged();
+  }
+}
+
 export async function listNativeMedia() {
   return stored(await get(NATIVE_MEDIA_KEY));
 }
-export async function importNativeMedia(incoming: NativeObservation[]) {
+export async function importNativeMedia(
+  incoming: NativeObservation[],
+  expected: readonly NativeObservation[],
+) {
   let added = 0;
+  const reviewed = reviewedRows(expected);
   await update(NATIVE_MEDIA_KEY, (raw) => {
-    const result = mergeNativeMedia(stored(raw), incoming);
+    const current = stored(raw);
+    assertReviewed(current, reviewed);
+    const result = mergeNativeMedia(current, incoming);
     added = result.added;
-    return result.rows;
+    return result.added ? result.rows : (raw ?? null);
   });
   return added;
 }
-export async function clearNativeMedia() {
-  await update(NATIVE_MEDIA_KEY, () => null);
+
+export async function clearNativeMedia(expected: readonly NativeObservation[]) {
+  const reviewed = reviewedRows(expected);
+  await update(NATIVE_MEDIA_KEY, (raw) => {
+    assertReviewed(stored(raw), reviewed);
+    return null;
+  });
 }

@@ -1,4 +1,7 @@
 import type { Connector, MediaKind, MediaState } from '../types';
+import { observedEpisode, observedSeason } from '../core/episode-evidence';
+import { inheritPlayback, playbackOn } from '../core/playback-route';
+import { renderedPlayerArea } from '../core/player-visual-evidence';
 import { extractDocument } from '../core/extractors/cascade-engine';
 import type { Provenance, Tier } from '../core/extractors/cascade-contract';
 import { getExtraction, setExtraction } from '../core/extractors/provenance';
@@ -9,6 +12,7 @@ import { getExtraction, setExtraction } from '../core/extractors/provenance';
  * text); everything optional is validated before use.
  */
 export interface VideoElementLike {
+  currentSrc?: string;
   duration?: number;
   currentTime?: number;
   paused?: boolean;
@@ -18,14 +22,43 @@ export interface VideoElementLike {
   textContent?: string | null;
   getAttribute?(name: string): string | null;
   getBoundingClientRect(): { width: number; height: number };
+  checkVisibility?(options?: CheckVisibilityOptions): boolean;
 }
 
 export interface DocumentLike {
+  readonly firstElementChild?: Element | null;
   title: string;
   querySelector(
     selectors: string,
   ): { getAttribute(name: string): string | null; textContent?: string | null } | null;
   querySelectorAll(selectors: string): ArrayLike<VideoElementLike>;
+}
+
+/** Keep conventional pages on the existing path. If there is no light-DOM player,
+ * look at a bounded number of elements in the document and its exposed shadow roots.
+ * Read only normal video element metadata, never frame documents, closed roots or media bytes.
+ */
+export function documentVideos(doc: DocumentLike): VideoElementLike[] {
+  const direct = Array.from(doc.querySelectorAll('video'));
+  if (direct.length || !doc.firstElementChild) return direct;
+  const todo: Element[] = [doc.firstElementChild];
+  const players: VideoElementLike[] = [];
+  let visited = 0;
+  while (todo.length) {
+    // An incomplete scan cannot reliably choose which visible player is the main one.
+    if (++visited > 2048) return [];
+    const element = todo.pop()!;
+    if (element.nextElementSibling) todo.push(element.nextElementSibling);
+    if (element.localName === 'iframe' || element.localName === 'frame') continue;
+    if (element.localName === 'video') {
+      players.push(element as HTMLVideoElement);
+      continue;
+    }
+    if (element.firstElementChild) todo.push(element.firstElementChild);
+    const shadow = element.shadowRoot?.firstElementChild;
+    if (shadow) todo.push(shadow);
+  }
+  return players;
 }
 
 /** JSON-LD types this connector treats as media, in schema.org vocabulary. */
@@ -77,11 +110,6 @@ function searchJsonLd(node: unknown): JsonLdEntity | null {
   return null;
 }
 
-function toCount(value: unknown): number | undefined {
-  const n = typeof value === 'string' ? Number(value) : value;
-  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : undefined;
-}
-
 function getVideoDataAttr(video: VideoElementLike, name: string): string | undefined {
   const val = video.getAttribute?.(`data-${name}`);
   return typeof val === 'string' && val.length > 0 ? val : undefined;
@@ -111,15 +139,18 @@ export function readVideoState(
   allowLive = false,
 ): MediaState | null {
   if (!Number.isSafeInteger(now) || now < 0) return null;
-  const visible = Array.from(doc.querySelectorAll('video')).filter((v) => {
-    const rect = v.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
-  });
-  if (visible.length === 0) return null;
-  visible.sort((a, b) => rectArea(b) - rectArea(a));
+  const visible = documentVideos(doc)
+    .map((player) => ({
+      player,
+      area: renderedPlayerArea(player),
+    }))
+    .filter(({ area }) => area > 0)
+    .sort((a, b) => b.area - a.area);
   const largest = visible[0];
   if (!largest) return null;
-  const comparable = visible.filter((v) => rectArea(v) >= rectArea(largest) * 0.8);
+  const comparable = visible
+    .filter(({ area }) => area >= largest.area * 0.8)
+    .map(({ player }) => player);
   const video =
     comparable.find(
       (v) =>
@@ -130,8 +161,7 @@ export function readVideoState(
         typeof v.currentTime === 'number' &&
         Number.isFinite(v.currentTime) &&
         v.currentTime >= 0,
-    ) ?? largest;
-  if (!video) return null;
+    ) ?? largest.player;
   const { duration, currentTime } = video;
   const live = allowLive && duration === Infinity;
   if (
@@ -147,23 +177,23 @@ export function readVideoState(
   const ogTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute?.('content') ?? null;
   const ogSeries =
     doc.querySelector('meta[property="og:video:series"]')?.getAttribute?.('content') ?? null;
-  const ogSeason = toCount(
+  const ogSeason = observedSeason(
     doc.querySelector('meta[property="og:video:season"]')?.getAttribute?.('content'),
   );
-  const ogEpisode = toCount(
+  const ogEpisode = observedEpisode(
     doc.querySelector('meta[property="og:video:episode"]')?.getAttribute?.('content'),
   );
   const ogTag =
     doc.querySelector('meta[property="og:video:tag"]')?.getAttribute?.('content') ?? null;
 
   const entity = findJsonLdEntity(doc);
-  const jsonLdEpisode = toCount(entity?.episodeNumber);
-  const jsonLdSeason = toCount(entity?.seasonNumber ?? entity?.partOfSeason?.seasonNumber);
+  const jsonLdEpisode = observedEpisode(entity?.episodeNumber);
+  const jsonLdSeason = observedSeason(entity?.seasonNumber ?? entity?.partOfSeason?.seasonNumber);
 
   // Video element data-* attributes as a last resort
   const videoTitle = getVideoDataAttr(video, 'title');
-  const videoSeason = toCount(getVideoDataAttr(video, 'season'));
-  const videoEpisode = toCount(getVideoDataAttr(video, 'episode'));
+  const videoSeason = observedSeason(getVideoDataAttr(video, 'season'));
+  const videoEpisode = observedEpisode(getVideoDataAttr(video, 'episode'));
   const videoType = getVideoDataAttr(video, 'type');
 
   // Determine kind: JSON-LD type first, then og:video:tag, then data-type, then default to movie
@@ -241,12 +271,7 @@ export function readVideoState(
     paused: !isPlaying(video),
     capturedAt: now,
   };
-  return setExtraction(state, evidence);
-}
-
-function rectArea(el: VideoElementLike): number {
-  const rect = el.getBoundingClientRect();
-  return rect.width * rect.height;
+  return playbackOn(setExtraction(state, evidence), video);
 }
 
 // ponytail: reads only what HTML5 players expose directly; per-site quirks are fixed by
@@ -287,7 +312,7 @@ export function readStreamingVideoState(
       : type.includes('TVEpisode') || state.kind === 'show'
         ? 'show'
         : defaultKind;
-  const result = { ...state, connectorId, kind };
+  const result = inheritPlayback(state, { ...state, connectorId, kind });
   const evidence = getExtraction(state);
   return evidence ? setExtraction(result, evidence) : result;
 }

@@ -5,8 +5,16 @@ import { get, set, withStorageLock } from '../core/storage';
 import { HttpError, parseRetryAfter } from '../core/queue';
 import { codeChallengeS256, generateCodeVerifier, randomState } from '../core/pkce';
 import { connected, tokenLifecycle, tokenResponse } from './token-lifecycle';
+import { nowPlayingRequestFence } from '../core/account-identity';
 import { verifyHistoryReceipt } from './history-receipt';
-import type { Backend, MediaKind, NowPlayingPhase, ResolvedMedia, ScrobbleEvent } from '../types';
+import type {
+  Backend,
+  MediaKind,
+  NowPlayingPhase,
+  NowPlayingAuthorization,
+  ResolvedMedia,
+  ScrobbleEvent,
+} from '../types';
 
 const BASE = 'https://api.simkl.com';
 const ISSUER = 'https://simkl.com';
@@ -135,10 +143,10 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
         await set(TOKEN_KEY, { ...result, accountId: attempt });
       });
     },
-    async disconnect() {
-      const current = await tokens.read();
+    async disconnect(options?: { localOnly?: boolean }) {
       // Local disconnect must succeed even if consent was withdrawn or revocation fails.
       try {
+        const current = options?.localOnly ? undefined : await tokens.read();
         if (current?.accessToken) {
           await send.preflight(urlFor('/oauth2/revoke').href, {
             method: 'POST',
@@ -155,7 +163,11 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
         );
       }
     },
-    async nowPlaying(event: ScrobbleEvent, phase: NowPlayingPhase) {
+    async nowPlaying(
+      event: ScrobbleEvent,
+      phase: NowPlayingPhase,
+      authorization?: NowPlayingAuthorization,
+    ) {
       if (!['start', 'pause', 'stop'].includes(phase))
         throw new HttpError(400, 'Unsupported Simkl now playing phase');
       const { kind, season, episode } = event.state;
@@ -200,29 +212,53 @@ export function createSimkl(deps: Partial<SimklDeps> = {}) {
           };
         else throw new HttpError(400, 'Unsupported Simkl media');
       }
+      const fence = nowPlayingRequestFence(authorization);
+      await fence.check();
       const current = await tokens.read();
-      let auth = current ? await tokens.authorize() : undefined;
+      const accountId = await fence.accountFor(current);
+      let auth = current
+        ? await tokens.authorize(undefined, accountId, authorization && fence.check)
+        : undefined;
       if (!auth) throw new HttpError(401, 'Not connected');
-      const postNowPlaying = (accessToken: string) =>
-        send.json(urlFor('/scrobble/' + phase).href, {
+      const postNowPlaying = async (accessToken: string) => {
+        if (authorization) {
+          await fence.accountFor(await tokens.read());
+          await fence.check();
+          fence.beginStatusRequest();
+        }
+        return send.json(urlFor('/scrobble/' + phase).href, {
           method: 'POST',
           headers: headers(accessToken, true),
           body: JSON.stringify(body),
         });
+      };
       let result = await postNowPlaying(auth.accessToken);
       if (result.response.status === 401 && auth.refreshToken) {
-        auth = await tokens.authorize(auth.accessToken);
+        auth = await tokens.authorize(auth.accessToken, accountId, authorization && fence.check);
         result = await postNowPlaying(auth.accessToken);
       }
-      if (result.response.status === 401) await clearIfCurrent(auth.accessToken);
+      if (result.response.status === 401) await tokens.clearIfCurrent(auth.accessToken, accountId);
       check(result.response);
     },
-    async search(query: string, kind: MediaKind): Promise<ResolvedMedia[]> {
+    async search(
+      query: string,
+      kind: MediaKind,
+      authorization?: NowPlayingAuthorization,
+    ): Promise<ResolvedMedia[]> {
       if (!['movie', 'show', 'anime'].includes(kind)) return [];
       const url = urlFor('/search/' + (kind === 'show' ? 'tv' : kind));
       url.searchParams.set('q', query);
+      const fence = nowPlayingRequestFence(authorization);
+      await fence.check();
       const current = await tokens.read();
-      const auth = current ? await tokens.authorize() : undefined;
+      const accountId = await fence.accountFor(current);
+      const auth = current
+        ? await tokens.authorize(undefined, accountId, authorization && fence.check)
+        : undefined;
+      if (authorization) {
+        await fence.accountFor(await tokens.read());
+        await fence.check();
+      }
       const { response, body } = await send.json(url.href, { headers: headers(auth?.accessToken) });
       check(response);
       if (!Array.isArray(body)) throw new Error('Invalid Simkl search response');

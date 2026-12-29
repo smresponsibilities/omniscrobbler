@@ -4,24 +4,28 @@ import {
   activityKey,
   clearNetflixActivity,
   importNetflixActivity,
-  listNetflixActivity,
+  reviewNetflixActivity,
   MAX_NETFLIX_BYTES,
   mergeNetflixActivity,
   parseNetflixActivity,
   type DateOrder,
   type ViewingActivity,
 } from '../../core/netflix-import';
+import type { ViewingImportReview } from '../../core/viewing-import-review';
 
-let rows = $state<ViewingActivity[]>([]);
+let view = $state.raw<ViewingImportReview<ViewingActivity>>();
+let fileReview = $state.raw<ViewingImportReview<ViewingActivity>>();
+const rows = $derived(view?.rows ?? []);
 let fileText = $state('');
 let order = $state<DateOrder>('mdy');
-let preview = $state<ViewingActivity[]>([]);
+let preview = $state.raw<ViewingActivity[]>([]);
 let invalid = $state(0);
 let added = $state(0);
 let error = $state('');
 let note = $state('');
 let busy = $state(false);
-let confirmClear = $state(false);
+let loading = $state(true);
+let clearReview = $state.raw<ViewingImportReview<ViewingActivity>>();
 let limit = $state(20);
 let filter = $state('');
 let revision = 0;
@@ -30,10 +34,18 @@ const shown = $derived(
 );
 
 async function load() {
-  rows = await listNetflixActivity();
+  view = await reviewNetflixActivity();
 }
 onMount(() => {
-  void load().catch(() => (error = 'Unable to read imported activity.'));
+  void load()
+    .catch(
+      (cause) =>
+        (error = cause instanceof Error ? cause.message : 'Unable to read imported activity.'),
+    )
+    .finally(() => (loading = false));
+  return () => {
+    revision++;
+  };
 });
 
 function prepare() {
@@ -55,6 +67,8 @@ function prepare() {
 
 async function choose(file: File | undefined) {
   const current = ++revision;
+  fileReview = undefined;
+  clearReview = undefined;
   fileText = '';
   prepare();
   if (!file) return;
@@ -64,7 +78,10 @@ async function choose(file: File | undefined) {
   }
   try {
     const text = await file.text();
+    const reviewed = await reviewNetflixActivity();
     if (current !== revision) return;
+    view = reviewed;
+    fileReview = reviewed;
     fileText = text;
     prepare();
   } catch {
@@ -72,31 +89,51 @@ async function choose(file: File | undefined) {
   }
 }
 
+function resetFile() {
+  revision++;
+  fileText = '';
+  preview = [];
+  invalid = 0;
+  added = 0;
+  fileReview = undefined;
+}
+
 async function commit() {
+  const review = fileReview;
+  if (busy || !review || !added) return;
   busy = true;
+  clearReview = undefined;
+  error = '';
+  note = '';
+  const incoming = preview;
+  resetFile();
   try {
-    const count = await importNetflixActivity(preview);
+    const count = await importNetflixActivity(incoming, review);
     await load();
-    preview = [];
-    fileText = '';
     note = count + ' new activity rows imported locally.';
-  } catch {
-    error = 'Import failed. Existing activity remains unchanged.';
+  } catch (cause) {
+    error = cause instanceof Error ? cause.message : 'Import failed. Review the source again.';
+    await load().catch(() => {});
   } finally {
     busy = false;
   }
 }
 
 async function clear() {
+  const review = clearReview;
+  if (busy || !review || !review.rows.length) return;
+  clearReview = undefined;
   busy = true;
+  error = '';
+  note = '';
+  resetFile();
   try {
-    await clearNetflixActivity();
-    rows = [];
-    confirmClear = false;
-    prepare();
+    await clearNetflixActivity(review);
+    await load();
     note = 'Imported viewing activity cleared.';
-  } catch {
-    error = 'Unable to clear imported activity.';
+  } catch (cause) {
+    error = cause instanceof Error ? cause.message : 'Unable to clear imported activity.';
+    await load().catch(() => {});
   } finally {
     busy = false;
   }
@@ -122,8 +159,12 @@ async function clear() {
     <input
       type="file"
       accept=".csv,text/csv"
-      disabled={busy}
-      onchange={(e) => void choose(e.currentTarget.files?.[0])}
+      disabled={busy || loading}
+      onchange={(e) => {
+        const file = e.currentTarget.files?.[0];
+        e.currentTarget.value = '';
+        void choose(file);
+      }}
     />
   </label>
   {#if error}<p role="alert">{error}</p>{/if}
@@ -133,7 +174,7 @@ async function clear() {
     {#each preview.slice(0, 5) as row (activityKey(row))}
       <p>{row.date} — {row.title}</p>
     {/each}
-    <button class="primary" disabled={busy || !added} onclick={() => void commit()}
+    <button class="primary" disabled={busy || !fileReview || !added} onclick={() => void commit()}
       >Import locally</button
     >
   {/if}
@@ -152,13 +193,15 @@ async function clear() {
     </ul>
     {#if shown.length > limit}<button class="ghost" onclick={() => (limit += 20)}>Show more</button
       >{/if}
-    {#if confirmClear}
+    {#if clearReview}
       <button class="ghost" disabled={busy} onclick={() => void clear()}
         >Clear imported activity</button
       >
-      <button class="ghost" onclick={() => (confirmClear = false)}>Cancel</button>
+      <button class="ghost" onclick={() => (clearReview = undefined)}>Cancel</button>
     {:else}
-      <button class="ghost" onclick={() => (confirmClear = true)}>Clear imported activity…</button>
+      <button class="ghost" disabled={busy} onclick={() => (clearReview = view)}
+        >Clear imported activity…</button
+      >
     {/if}
   {/if}
 </details>

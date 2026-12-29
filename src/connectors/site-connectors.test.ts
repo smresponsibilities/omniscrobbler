@@ -29,6 +29,8 @@ const MEDIA_STATE_KEYS = [
   'chapter',
   'volume',
   'mangaSeriesId',
+  'page',
+  'pages',
   'year',
   'position',
   'duration',
@@ -207,6 +209,15 @@ describe('mangadex connector', () => {
       expect(end?.progress).toBe(1);
     },
   );
+
+  it('keeps explicit page evidence from the reader counter', () => {
+    const { document } = parseHTML(
+      '<div class="md--reader-header"><a class="reader--header-manga">Example</a><div class="reader--meta chapter">Ch. 2</div><div class="reader--meta page">Pg. 10 / 10</div></div><div class="md--reader-pages"><div class="md--page"><img src="page.png"></div></div>',
+    );
+    expect(
+      readMangaDexState(document as unknown as DocumentLike, chapterUrl, 1000, 0),
+    ).toMatchObject({ page: 10, pages: 10, progress: 1 });
+  });
 
   it('uses hydrated reader metadata even before the document title exists', () => {
     const { document } = parseHTML(

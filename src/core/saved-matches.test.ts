@@ -25,13 +25,31 @@ describe('saved matching decisions', () => {
     store.set('alias:movie:b', { title: 'B' });
     store.set('resolveCache', { 'movie:a': {}, 'movie:b': {} });
     store.set('credentials:llm', { apiKey: 'secret' });
-    expect(await removeSavedMatch('credentials:llm')).toBe(false);
-    expect(await removeSavedMatch('alias:movie:a')).toBe(true);
+    const reviewed = await listSavedMatches();
+    expect(await removeSavedMatch('credentials:llm', reviewed)).toBe(false);
+    expect(await removeSavedMatch('alias:movie:a', reviewed)).toBe(true);
     expect(store.has('alias:movie:a')).toBe(false);
     expect(store.has('alias:movie:b')).toBe(true);
     expect(store.get('resolveCache')).toEqual({ 'movie:b': {} });
     expect(store.has('credentials:llm')).toBe(true);
-    expect(await removeSavedMatch('alias:movie:a')).toBe(false);
+    expect(await removeSavedMatch('alias:movie:a', reviewed)).toBe(false);
+  });
+
+  it('requires fresh review after a replacement or addition without mutating matching data', async () => {
+    store.set('alias:movie:a', { title: 'Original', ids: { tmdb: 1 } });
+    store.set('resolveCache', { 'movie:a': { retained: true } });
+    const reviewed = await listSavedMatches();
+    store.set('alias:movie:a', { title: 'Original', ids: { tmdb: 2 } });
+    expect(await removeSavedMatch('alias:movie:a', reviewed)).toBe(false);
+    expect(store.get('alias:movie:a')).toEqual({ title: 'Original', ids: { tmdb: 2 } });
+    expect(store.get('resolveCache')).toEqual({ 'movie:a': { retained: true } });
+    const refreshed = await listSavedMatches();
+    store.set('not-media:added-in-other-context', true);
+    expect(await clearSavedMatches(refreshed)).toBe(false);
+    expect(store.has('alias:movie:a')).toBe(true);
+    expect(store.get('not-media:added-in-other-context')).toBe(true);
+    expect(await clearSavedMatches(await listSavedMatches())).toBe(true);
+    expect([...store.keys()]).toEqual([]);
   });
 
   it('clears only matching data and keeps unrelated storage', async () => {
@@ -40,7 +58,7 @@ describe('saved matching decisions', () => {
     }
     store.set('history', ['preserved']);
     store.set('backends:trakt', { token: 'preserved' });
-    await clearSavedMatches();
+    expect(await clearSavedMatches(await listSavedMatches())).toBe(true);
     expect([...store.keys()]).toEqual(['history', 'backends:trakt']);
   });
 });

@@ -141,9 +141,37 @@ export function formatList(list: readonly string[]): string {
   return list.join('\n');
 }
 
-/** Replace only the blocklist field, preserving unrelated settings. */
-export async function saveBlocklist(blocklist: Blocklist): Promise<void> {
-  await update('settings', (current) => ({ ...current, blocklist }));
+type BlocklistSaveResult = { saved: true; list: Blocklist } | { saved: false };
+
+function sameLines(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((line, index) => line === b[index]);
+}
+
+/**
+ * Apply reviewed drafts under the settings lock. Keep a separately edited list; do not
+ * silently remove newly blocked items when another tab or the quick-block action changed
+ * the same list since this editor loaded it.
+ */
+export async function saveBlocklist(
+  base: Blocklist,
+  draft: Blocklist,
+): Promise<BlocklistSaveResult> {
+  let result: BlocklistSaveResult = { saved: false };
+  await update('settings', (settings) => {
+    const current = parseBlocklist(settings?.blocklist);
+    const next = { ...current };
+    for (const key of ['titles', 'sites'] as const) {
+      if (sameLines(draft[key], base[key])) continue;
+      if (!sameLines(current[key], base[key]) && !sameLines(current[key], draft[key]))
+        return settings ?? null;
+      next[key] = draft[key];
+    }
+    result = { saved: true, list: next };
+    if (sameLines(next.titles, current.titles) && sameLines(next.sites, current.sites))
+      return settings ?? null;
+    return { ...settings, blocklist: next };
+  });
+  return result;
 }
 
 /** Quick block uses the existing editable title list, preserving concurrent settings. */

@@ -16,6 +16,7 @@ import {
   formatList,
   isBlocked,
   parseList,
+  saveBlocklist,
   siteBlocked,
   titleBlocked,
 } from './blocklist';
@@ -130,4 +131,38 @@ it('does not mutate the default empty blocklist when adding a first title', asyn
   await blockTitle('First title');
   expect(EMPTY_BLOCKLIST.titles).toEqual([]);
   expect(await blocklist()).toEqual({ titles: ['First title'], sites: [] });
+});
+
+it('preserves separately changed title and site lists and unrelated settings', async () => {
+  const original = { titles: [], sites: ['example.com'] };
+  store.set('settings', { blocklist: original, unrelated: true });
+  const siteEdit = { ...original, sites: ['example.com', 'private.invalid'] };
+  const titleEdit = { ...original, titles: ['Trailer'] };
+  await Promise.all([saveBlocklist(original, siteEdit), saveBlocklist(original, titleEdit)]);
+  expect(await blocklist()).toEqual({ titles: ['Trailer'], sites: siteEdit.sites });
+  expect(store.get('settings')).toMatchObject({ unrelated: true });
+});
+
+it('rejects the whole edit when a newer quick-block changed the edited list', async () => {
+  const original = { titles: ['Trailer'], sites: [] };
+  store.set('settings', { blocklist: original });
+  await blockTitle('Private Screening');
+  const latest = await blocklist();
+  expect(await saveBlocklist(original, { titles: [], sites: ['new.invalid'] })).toEqual({
+    saved: false,
+  });
+  expect(await blocklist()).toEqual(latest);
+  expect(await saveBlocklist(latest, { ...latest, titles: ['Trailer'] })).toEqual({
+    saved: true,
+    list: original,
+  });
+});
+
+it('treats an identical concurrent edit as saved, without dropping a separate block', async () => {
+  const expected = { titles: ['Trailer'], sites: ['private.invalid'] };
+  store.set('settings', { blocklist: expected });
+  expect(await saveBlocklist(EMPTY_BLOCKLIST, { ...EMPTY_BLOCKLIST, titles: ['Trailer'] })).toEqual(
+    { saved: true, list: expected },
+  );
+  expect(await blocklist()).toEqual(expected);
 });

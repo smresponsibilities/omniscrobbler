@@ -528,6 +528,16 @@ describe('CS-102 receipt selection and local triage', () => {
 });
 
 describe('CS-102 manual retry SDK gates and durability', () => {
+  it('does not reserve, consume, or send an uncertain receipt for a newly local-only source', async () => {
+    const selected = await fixture();
+    const before = await source();
+    store.set('site-policy:v1', [{ origin: 'https://media.invalid', destinations: [] }]);
+    expect(await retry(selected)).toEqual({ status: 'blocked' });
+    expect(await source()).toEqual(before);
+    expect(await engine().audit(selected)).toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('requires affirmative duplicate-risk acknowledgement', async () => {
     const selected = await fixture();
     expect(await engine().apply({ target: selected, action: 'retry_once' })).toEqual({

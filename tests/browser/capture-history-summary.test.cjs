@@ -31,7 +31,26 @@ const command =
     .join('\n');
 const source = 'http://127.0.0.1:18765/deliver';
 const pattern = 'http://127.0.0.1/*';
+const stagedProof = {
+  sha,
+  archiveSha256: 'b'.repeat(64),
+  memberDigest: 'c'.repeat(64),
+  members: 16,
+  extensionVersion: '1.0.0',
+};
+const recovery = {
+  ...stagedProof,
+  browserVersion: '149.0.7797.23',
+  runtimeRestarted: true,
+  sameExtension: true,
+  revokedRecordLocal: true,
+  independentlyAuthorizedQueueRows: 1,
+  priorHistoryUnchanged: true,
+  deliveryAttempts: 0,
+  receipts: 0,
+};
 const fixture = {
+  revokedRecovery: recovery,
   schema: 1,
   engine: 'chromium',
   buildSha: sha,
@@ -95,7 +114,7 @@ const publicUnavailable = {
   minimumDurationSeconds: 30,
 };
 
-function summarize(t, receipts, engine = 'chromium') {
+function summarize(t, receipts, engine = 'chromium', archive = stagedProof) {
   const cwd = mkdtempSync(join(tmpdir(), 'omni-receipt-summary-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const scripts = join(cwd, 'tests/browser');
@@ -115,6 +134,12 @@ function summarize(t, receipts, engine = 'chromium') {
     writeFileSync(
       join(directory, 'capture-history.json'),
       typeof receipt === 'string' ? receipt : JSON.stringify(receipt),
+    );
+  }
+  if (engine === 'chromium' && archive) {
+    writeFileSync(
+      join(cwd, '.output/omni-test/evidence/capture-fixture/chromium-package.json'),
+      JSON.stringify(archive),
     );
   }
   const summary = join(cwd, 'summary.md');
@@ -211,6 +236,31 @@ for (const [name, mdn] of [
     const result = summarize(t, { fixture, public: publicUnavailable, mdn });
     assert.equal(result.status, 1);
     assert.match(result.text, /mdn\*\*: FAIL/);
+    assert.match(result.text, /public-w3c-unmodified-demo\*\*: UNAVAILABLE/);
+  });
+}
+
+test('the Chromium offline success needs separately staged ZIP proof', (t) => {
+  const result = summarize(t, { fixture, public: publicUnavailable }, 'chromium', null);
+  assert.equal(result.status, 1);
+  assert.match(result.text, /missing Chromium ZIP proof/);
+});
+for (const [name, revokedRecovery] of [
+  ['missing', undefined],
+  ['different archive', { ...recovery, archiveSha256: 'd'.repeat(64) }],
+  ['different members', { ...recovery, memberDigest: 'f'.repeat(64) }],
+  ['no cold restart', { ...recovery, runtimeRestarted: false }],
+  ['revoked row queued', { ...recovery, revokedRecordLocal: false }],
+  ['no permitted control', { ...recovery, independentlyAuthorizedQueueRows: 0 }],
+  ['delivery attempted', { ...recovery, deliveryAttempts: 1 }],
+]) {
+  test(name + ' cannot certify Chromium recovery', (t) => {
+    const result = summarize(t, {
+      fixture: { ...fixture, revokedRecovery },
+      public: publicUnavailable,
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.text, /chromium \/ fixture\*\*: FAIL/);
     assert.match(result.text, /public-w3c-unmodified-demo\*\*: UNAVAILABLE/);
   });
 }

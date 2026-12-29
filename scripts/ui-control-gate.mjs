@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { firefoxJourneyReferences } from './ui-control-firefox.mjs';
 
 export function sourceId(source) {
   return createHash('sha1')
@@ -33,6 +34,12 @@ export function verifyControls(root, manifest, harness) {
     assert.equal(entry.source, sourceId(source), path + ': review changed component source');
     assert.equal(entry.status, 'partial', path + ': no automatic full-coverage claims');
     assert(Array.isArray(entry.journeys), path + ': missing journey inventory');
+    const required = firefoxJourneyReferences(path);
+    for (const journey of required)
+      assert(
+        entry.journeys.includes(journey),
+        path + ': missing required installed journey ' + journey,
+      );
     for (const journey of entry.journeys) {
       const external =
         journey === 'trakt-device-transport-fixture' &&
@@ -47,7 +54,9 @@ export function verifyControls(root, manifest, harness) {
           ),
         );
       assert(
-        external || harness.includes("await check('" + journey + "',"),
+        external ||
+          required.includes(journey) ||
+          (!journey.startsWith('firefox:') && harness.includes("await check('" + journey + "',")),
         path + ': unknown journey ' + journey,
       );
     }

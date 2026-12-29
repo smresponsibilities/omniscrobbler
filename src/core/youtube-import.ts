@@ -1,4 +1,4 @@
-import { get, update } from './storage';
+import { viewedActivityStore } from './viewing-import-review';
 
 export const YOUTUBE_IMPORT_KEY = 'imports:youtube';
 export const MAX_YOUTUBE_BYTES = 4 * 1024 * 1024;
@@ -126,21 +126,12 @@ export function mergeYouTubeActivity(
   return { rows, added: map.size - before };
 }
 
-export async function listYouTubeActivity(): Promise<YouTubeActivity[]> {
-  const raw = await get(YOUTUBE_IMPORT_KEY);
-  return Array.isArray(raw) ? raw.filter(validActivity) : [];
-}
+const reviewedActivity = viewedActivityStore(
+  YOUTUBE_IMPORT_KEY,
+  validActivity,
+  mergeYouTubeActivity,
+);
 
-export async function importYouTubeActivity(incoming: readonly YouTubeActivity[]): Promise<number> {
-  let added = 0;
-  await update(YOUTUBE_IMPORT_KEY, (raw) => {
-    const result = mergeYouTubeActivity(Array.isArray(raw) ? raw : [], incoming);
-    added = result.added;
-    return result.rows;
-  });
-  return added;
-}
-
-export async function clearYouTubeActivity(): Promise<void> {
-  await update(YOUTUBE_IMPORT_KEY, () => null);
-}
+export const reviewYouTubeActivity = reviewedActivity.review;
+export const importYouTubeActivity = reviewedActivity.apply;
+export const clearYouTubeActivity = reviewedActivity.clear;

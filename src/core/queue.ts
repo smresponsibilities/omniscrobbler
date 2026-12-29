@@ -1,7 +1,10 @@
+import { isLocalOnlyOccurrence } from './media-identity';
 import { applicationLedger, queueProjection, usesLedger } from './ledger/runtime';
 import type { Ledger, LedgerJob } from './ledger/ledger';
 import { BeforeMediaMutationError, ConsentRequiredError, hasDataConsent } from './data-consent';
 import { blocklist, eventBlocked } from './blocklist';
+import { confirmationSnapshot } from './confirmation-snapshot';
+import { allowedCandidates, loadSitePolicies, SITE_POLICY_KEY } from './site-policy';
 import { get, update, withStorageLock } from './storage';
 import type { Backend, ScrobbleEvent } from '../types';
 import type { CapabilityDestination } from '../backends/destination-contract';
@@ -12,7 +15,13 @@ import { legacyConsentFeature } from '../backends/destination-registration';
 import { destinationObserver } from './hardening/runtime';
 import { emit, type EvidenceSink } from './hardening/evidence';
 import { rateLimitScheduler } from './sync/runtime-backoff';
-import { freezeDestinationUnits, loadUnitRules, projectDestinationUnit } from './unit-rules';
+import {
+  DestinationUnitConflictError,
+  freezeDestinationUnits,
+  loadUnitRules,
+  projectDestinationUnit,
+  requiresUnitReview,
+} from './unit-rules';
 
 /**
  * HTTP failure a backend adapter raises so the queue can classify it: 429 honours
@@ -125,8 +134,17 @@ export async function enqueue(
   requireHistory = false,
   requireConfirmation = false,
   requirePending = false,
+  reviewed?: {
+    rejectUnitReview?: boolean;
+    snapshot?: string;
+    confirmationSnapshot?: string;
+    canCommit?: (
+      units: ScrobbleEvent['destinationUnits'],
+      accounts: Record<string, string>,
+    ) => Promise<boolean>;
+  },
 ): Promise<ScrobbleEvent | undefined> {
-  if (event.startedOnly) return undefined;
+  if (event.startedOnly || isLocalOnlyOccurrence(event)) return undefined;
   const windowMs = delayMs ?? (await getUndoWindowMs());
   const undoUntil =
     event.undoUntil ?? event.nextAttemptAt ?? (windowMs > 0 ? Date.now() + windowMs : undefined);
@@ -137,27 +155,113 @@ export async function enqueue(
     if (!event.destinationIds?.length) return undefined;
     const existing = await ledger.getEvent(event.id);
     if (
+      (existing && isLocalOnlyOccurrence(existing)) ||
       (requireHistory && !existing) ||
       (requireConfirmation && existing?.status !== 'needs-confirmation') ||
       (requirePending && (existing?.status !== 'pending' || !existing.resolutionPending))
     )
       return undefined;
-    const destinationUnits = freezeDestinationUnits(event, await loadUnitRules());
+    const intended = [...event.destinationIds];
+    const reviewingCurrentUnit =
+      requireConfirmation &&
+      existing?.status === 'needs-confirmation' &&
+      requiresUnitReview(existing.lastError);
+    if (reviewingCurrentUnit && reviewed?.rejectUnitReview) return undefined;
+    if (reviewed?.snapshot && !reviewingCurrentUnit) return undefined;
+    const rules = await loadUnitRules();
+    let destinationUnits: ScrobbleEvent['destinationUnits'];
+    try {
+      destinationUnits = freezeDestinationUnits(event, rules, reviewingCurrentUnit);
+    } catch (error) {
+      if (!(error instanceof DestinationUnitConflictError)) throw error;
+      if (requirePending && reviewed?.canCommit && !(await reviewed.canCommit(undefined, {})))
+        return undefined;
+      if (reviewed?.snapshot) return undefined; // A stale approval does not rewrite the review row.
+      // Move this version of the occurrence into explicit review, with no runnable jobs.
+      const deferred = await ledger.mutate(event.id, (prior) => {
+        const row = prior.event;
+        if (
+          !row ||
+          !existing ||
+          isLocalOnlyOccurrence(row) ||
+          row.startedOnly ||
+          isCancelledEvent(row) ||
+          row.status !== existing.status ||
+          (row.status !== 'pending' && row.status !== 'needs-confirmation') ||
+          row.resolutionPending !== existing.resolutionPending ||
+          (reviewed?.confirmationSnapshot !== undefined &&
+            confirmationSnapshot(row) !== reviewed.confirmationSnapshot) ||
+          row.reviewTitle !== event.reviewTitle ||
+          row.corrected !== event.corrected ||
+          row.state.url !== event.state.url ||
+          row.state.rawTitle !== event.state.rawTitle ||
+          row.state.kind !== event.state.kind ||
+          row.state.season !== event.state.season ||
+          row.state.episode !== event.state.episode ||
+          prior.jobs.length ||
+          prior.receipts.length ||
+          prior.archiveReceipts?.length ||
+          Object.keys(row.delivered).length
+        )
+          return null;
+        return {
+          ...prior,
+          event: {
+            ...row,
+            status: 'needs-confirmation',
+            lastError: error.reason,
+            resolved: event.resolved,
+            resolutionPending: false,
+            destinationIds: [...new Set(intended)],
+          },
+        };
+      });
+      return deferred ? ledger.getEvent(event.id) : undefined;
+    }
     const next = { ...event, destinationUnits, undoUntil, nextAttemptAt: undoUntil };
     const accountIds = await enqueueAccountIds(event.destinationIds);
+    if (reviewed?.canCommit && !(await reviewed.canCommit(destinationUnits, accountIds)))
+      return undefined;
     if (
-      !(await ledger.enqueue(next, Date.now(), { requireConfirmation, requirePending, accountIds }))
+      !(await ledger.enqueue(next, Date.now(), {
+        requireConfirmation,
+        requirePending,
+        accountIds,
+        forbidUnitReview: reviewed?.rejectUnitReview,
+        confirmationSnapshot: reviewed?.confirmationSnapshot,
+        ...(reviewingCurrentUnit && existing
+          ? {
+              unitReview: {
+                reason: existing.lastError!,
+                season: event.state.season,
+                episode: event.state.episode,
+                url: event.state.url,
+                kind: event.state.kind,
+                rawTitle: event.state.rawTitle,
+                reviewTitle: event.reviewTitle,
+                corrected: event.corrected,
+                snapshot: reviewed?.snapshot,
+              },
+            }
+          : {}),
+      }))
     )
       return undefined;
     return ledger.getEvent(event.id);
   }
   await withQueueState(async () => {
     const history = ((await get('history')) ?? []).find((entry) => entry.id === event.id);
-    if ((requireHistory && !history) || (history && isCancelledEvent(history))) return;
+    if (
+      (history && isLocalOnlyOccurrence(history)) ||
+      (requireHistory && !history) ||
+      (history && isCancelledEvent(history))
+    )
+      return;
     if (eventBlocked(event, await blocklist())) return;
     if (requireConfirmation && history?.status !== 'needs-confirmation') return;
     if (requirePending && (history?.status !== 'pending' || !history.resolutionPending)) return;
     if (history && (history.status === 'sent' || hasTakenDelivery(history))) return;
+    if (reviewed?.canCommit && !(await reviewed.canCommit(event.destinationUnits, {}))) return;
     await update('queue', (current) => {
       const list = current ?? [];
       const existing = list.find((entry) => entry.id === event.id);
@@ -174,8 +278,9 @@ export async function enqueue(
 }
 
 /** Cancellation is truthful: a claimed, accepted or uncertain write cannot be undone. */
-export async function cancelEvent(id: string): Promise<boolean> {
-  if (usesLedger()) return (await applicationLedger()).cancel(id);
+export async function cancelEvent(id: string, displayedBasis?: string): Promise<boolean> {
+  if (usesLedger()) return (await applicationLedger()).cancel(id, displayedBasis);
+  if (displayedBasis !== undefined) return false;
   let cancelled = false;
   await withQueueState(async () => {
     const event = ((await get('queue')) ?? []).find((e) => e.id === id);
@@ -502,6 +607,7 @@ export async function universalPreflight(
   try {
     if (
       !sdkAdapter(adapter) ||
+      isLocalOnlyOccurrence(event) ||
       !adapter.supports.includes(event.state.kind) ||
       (adapter.capabilities.needsResolution &&
         (!event.resolved || event.resolved.kind !== event.state.kind)) ||
@@ -588,6 +694,7 @@ async function drainLedger(
       }
       if (
         !row ||
+        isLocalOnlyOccurrence(row) ||
         !backend.supports.includes(row.state.kind) ||
         eventBlocked(row, await blocklist())
       )
@@ -782,7 +889,10 @@ async function drainOwned(
       const original = ((await get('queue')) ?? []).find((e) => e.id === id);
       if (!original) return;
       const history = ((await get('history')) ?? []).find((e) => e.id === id);
-      if (history && isCancelledEvent(history)) {
+      if (
+        isLocalOnlyOccurrence(original) ||
+        (history && (isLocalOnlyOccurrence(history) || isCancelledEvent(history)))
+      ) {
         await update('queue', (current) => (current ?? []).filter((e) => e.id !== id));
         return;
       }
@@ -993,48 +1103,69 @@ export async function retryEvent(
   let found = false;
   if (usesLedger()) {
     const ledger = await applicationLedger();
-    return ledger.mutate(id, (prior) => {
-      const row = prior.event;
-      if (
-        !row ||
-        row.startedOnly ||
-        isCancelledEvent(row) ||
-        row.status === 'needs-confirmation' ||
-        prior.jobs.length ||
-        hasUncertainDelivery(row) ||
-        prior.receipts.some(
-          (receipt) => receipt.outcome === 'uncertain' || receipt.claimToken?.startsWith('cs-102:'),
+    return withStorageLock(SITE_POLICY_KEY, async () => {
+      const policies = await loadSitePolicies().catch(() => undefined);
+      if (!policies) return false;
+      return ledger.mutate(id, (prior) => {
+        const row = prior.event;
+        if (
+          !row ||
+          row.startedOnly ||
+          isLocalOnlyOccurrence(row) ||
+          isCancelledEvent(row) ||
+          row.status === 'needs-confirmation' ||
+          prior.jobs.length ||
+          hasUncertainDelivery(row) ||
+          prior.receipts.some(
+            (receipt) =>
+              receipt.outcome === 'uncertain' || receipt.claimToken?.startsWith('cs-102:'),
+          )
         )
-      )
-        return null;
-      const ids = (row.destinationIds ?? Object.keys(row.delivered)).filter(
-        (backendId) => row.delivered[backendId] !== 'ok',
-      );
-      if (!ids.length) return null;
-      const delivered = Object.fromEntries(
-        Object.entries(row.delivered).filter(([, value]) => value === 'ok'),
-      );
-      return {
-        ...prior,
-        receipts: prior.receipts.filter((receipt) => receipt.outcome === 'ok'),
-        event: {
-          ...row,
-          status: 'queued',
-          attempts: 0,
-          delivered,
-          backendRetry: {},
-          undoUntil: undefined,
-          nextAttemptAt: undefined,
-          lastError: undefined,
-        },
-        jobs: ids.map((backendId) => ({
-          eventId: id,
-          backendId,
-          status: 'pending',
-          attempts: 0,
-          nextAttemptAt: 0,
-        })),
-      };
+          return null;
+        const ids = (row.destinationIds ?? Object.keys(row.delivered)).filter(
+          (backendId) => row.delivered[backendId] !== 'ok',
+        );
+        if (
+          !ids.length ||
+          allowedCandidates(
+            row,
+            ids.map((id) => ({ id })),
+            policies,
+          ).length !== ids.length
+        )
+          return null;
+        const delivered = Object.fromEntries(
+          Object.entries(row.delivered).filter(([, value]) => value === 'ok'),
+        );
+        return {
+          ...prior,
+          receipts: prior.receipts.filter((receipt) => receipt.outcome === 'ok'),
+          event: {
+            ...row,
+            status: 'queued',
+            attempts: 0,
+            delivered,
+            backendRetry: {},
+            undoUntil: undefined,
+            nextAttemptAt: undefined,
+            lastError: undefined,
+          },
+          jobs: ids.map((backendId) => {
+            // A failed receipt is the authority for a retry, not whatever account is connected now.
+            const accountId = prior.receipts.find(
+              (receipt) => receipt.backendId === backendId && receipt.outcome === 'failed',
+            )?.accountId;
+            return {
+              eventId: id,
+              backendId,
+              ...(accountId === undefined ? {} : { accountId }),
+              status: 'pending',
+              attempts: 0,
+              nextAttemptAt: 0,
+            };
+          }),
+        };
+      });
     });
   }
   await withQueueState(async () => {
@@ -1042,7 +1173,13 @@ export async function retryEvent(
     const history = ((await get('history')) ?? []).find((e) => e.id === id);
     if (history && isCancelledEvent(history)) return;
     const target = queue.find((e) => e.id === id) ?? history;
-    if (!target || target.status === 'needs-confirmation' || isCancelledEvent(target)) return;
+    if (
+      !target ||
+      isLocalOnlyOccurrence(target) ||
+      target.status === 'needs-confirmation' ||
+      isCancelledEvent(target)
+    )
+      return;
     if (Object.values(target.delivered).includes('inflight')) return;
     if (hasUncertainDelivery(target) && !options?.acknowledgeUncertain) return;
     // A double-click on an already active row cannot reset an in-progress retry schedule.

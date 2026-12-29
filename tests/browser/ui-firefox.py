@@ -353,7 +353,7 @@ def firefox_capture_history():
         assert permitted() is True
         go(*TABS[0])
         wait.until(lambda d: next((e for e in d.find_elements(
-            By.CSS_SELECTOR, "input[aria-label='Custom site URL or pattern']")
+            By.CSS_SELECTOR, "#custom-site-address")
             if e.is_displayed() and e.is_enabled()), False)).send_keys(pattern, Keys.ENTER)
         wait.until(lambda _: registered())
         registration = api("""

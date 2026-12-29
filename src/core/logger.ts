@@ -34,54 +34,81 @@ export const DEFAULT_LOG_CONFIG: LogConfig = {
   logUrls: false,
 };
 
+function normalizeLogConfig(config?: Partial<LogConfig>): LogConfig {
+  const enabled = config?.enabled === true;
+  return {
+    enabled,
+    level: config?.level ?? DEFAULT_LOG_CONFIG.level,
+    logUrls: enabled && config?.logUrls === true,
+  };
+}
+
 export async function getLogConfig(): Promise<LogConfig> {
   try {
-    const settings = await get('settings');
-    const cfg = (settings as { logger?: Partial<LogConfig> } | undefined)?.logger;
-    return {
-      enabled: cfg?.enabled ?? DEFAULT_LOG_CONFIG.enabled,
-      level: cfg?.level ?? DEFAULT_LOG_CONFIG.level,
-      logUrls: cfg?.logUrls ?? DEFAULT_LOG_CONFIG.logUrls,
-    };
+    return normalizeLogConfig((await get('settings'))?.logger);
   } catch {
+    // A failed preference read never authorizes logging or URL export.
     return { ...DEFAULT_LOG_CONFIG };
   }
 }
 
-export async function saveLogConfig(config: Partial<LogConfig>): Promise<void> {
-  await update('settings', (settings) => ({
-    ...settings,
-    logger: {
-      enabled: config.enabled ?? settings?.logger?.enabled ?? DEFAULT_LOG_CONFIG.enabled,
-      level: config.level ?? settings?.logger?.level ?? DEFAULT_LOG_CONFIG.level,
-      logUrls: config.logUrls ?? settings?.logger?.logUrls ?? DEFAULT_LOG_CONFIG.logUrls,
-    },
-  }));
+function validEntries(entries: unknown): LogEntry[] {
+  if (!Array.isArray(entries)) return [];
+  return entries.filter(
+    (row): row is LogEntry =>
+      row &&
+      typeof row.timestamp === 'number' &&
+      Number.isFinite(row.timestamp) &&
+      typeof row.level === 'string' &&
+      Object.hasOwn(LOG_LEVEL_SEVERITY, row.level) &&
+      typeof row.tag === 'string' &&
+      typeof row.message === 'string',
+  );
 }
 
-export async function getLogs(): Promise<LogEntry[]> {
+async function storedEntries(): Promise<LogEntry[]> {
+  return validEntries((await browser.storage.session.get(SESSION_LOG_KEY))[SESSION_LOG_KEY]);
+}
+
+async function redactStoredPaths(): Promise<void> {
+  const stored = (await browser.storage.session.get(SESSION_LOG_KEY))[SESSION_LOG_KEY];
+  if (stored !== undefined)
+    await browser.storage.session.set({
+      [SESSION_LOG_KEY]: validEntries(stored).map((row) => sanitizeEntry(row, false)),
+    });
+}
+
+export async function saveLogConfig(config: Partial<LogConfig>): Promise<void> {
+  await withStorageLock(SESSION_LOG_KEY, async () => {
+    const previous = await getLogConfig();
+    const next = normalizeLogConfig({ ...previous, ...config });
+    // A failed earlier scrub cannot reveal old paths when URL access is granted again.
+    if (!previous.logUrls && next.logUrls) await redactStoredPaths();
+    await update('settings', (settings) => ({ ...settings, logger: next }));
+    // Persist the opt-out even if a storage error prevents physical redaction. An
+    // export checks that policy, and a later opt-in cannot bypass the scrub above.
+    if (!next.logUrls) await redactStoredPaths();
+  });
+}
+
+async function sanitizedEntries(config: LogConfig): Promise<LogEntry[]> {
   try {
-    const res = await browser.storage.session.get(SESSION_LOG_KEY);
-    const entries = res[SESSION_LOG_KEY];
-    const config = await getLogConfig();
-    return Array.isArray(entries)
-      ? (entries as LogEntry[]).map((entry) => sanitizeEntry(entry, config.logUrls))
-      : [];
+    return (await storedEntries()).map((entry) => sanitizeEntry(entry, config.logUrls));
   } catch {
     return [];
   }
 }
 
+export async function getLogs(): Promise<LogEntry[]> {
+  return withStorageLock(SESSION_LOG_KEY, async () => sanitizedEntries(await getLogConfig()));
+}
+
 export async function clearLogs(): Promise<void> {
-  try {
-    await withStorageLock(SESSION_LOG_KEY, () => browser.storage.session.remove(SESSION_LOG_KEY));
-  } catch {
-    // Session storage not available or thrown
-  }
+  await withStorageLock(SESSION_LOG_KEY, () => browser.storage.session.remove(SESSION_LOG_KEY));
 }
 
 function safeUrl(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
+  if (typeof raw !== 'string' || !raw) return undefined;
   try {
     const url = new URL(raw);
     return ['https:', 'http:'].includes(url.protocol) ? url.origin + url.pathname : undefined;
@@ -124,28 +151,20 @@ export async function logDecision(params: {
   details?: Record<string, unknown>;
   url?: string;
 }): Promise<void> {
-  const config = await getLogConfig();
-  if (!config.enabled) return;
-
-  const minSeverity = LOG_LEVEL_SEVERITY[config.level] ?? 20;
-  const currentSeverity = LOG_LEVEL_SEVERITY[params.level] ?? 20;
-  if (currentSeverity < minSeverity) return;
-
-  const entry = sanitizeEntry(
-    {
-      timestamp: Date.now(),
-      level: params.level,
-      tag: params.tag,
-      message: params.message,
-      ...(params.details ? { details: params.details } : {}),
-      ...(config.logUrls && params.url ? { url: params.url } : {}),
-    },
-    config.logUrls,
-  );
-
   try {
     await withStorageLock(SESSION_LOG_KEY, async () => {
-      const logs = await getLogs();
+      const config = await getLogConfig();
+      if (!config.enabled) return;
+      const minSeverity = LOG_LEVEL_SEVERITY[config.level] ?? 20;
+      if (LOG_LEVEL_SEVERITY[params.level] < minSeverity) return;
+      const entry = sanitizeEntry(
+        {
+          timestamp: Date.now(),
+          ...params,
+        },
+        config.logUrls,
+      );
+      const logs = await sanitizedEntries(config);
       logs.push(entry);
       await browser.storage.session.set({ [SESSION_LOG_KEY]: logs.slice(-MAX_LOG_ENTRIES) });
     });
@@ -158,15 +177,9 @@ export async function logDecision(params: {
  * Export logs and system config formatted as JSON for attaching to a bug report.
  */
 export async function exportLogs(): Promise<string> {
-  const config = await getLogConfig();
-  const entries = await getLogs();
-  return JSON.stringify(
-    {
-      exportedAt: new Date().toISOString(),
-      config,
-      entries,
-    },
-    null,
-    2,
-  );
+  return withStorageLock(SESSION_LOG_KEY, async () => {
+    const config = await getLogConfig();
+    const entries = await sanitizedEntries(config);
+    return JSON.stringify({ exportedAt: new Date().toISOString(), config, entries }, null, 2);
+  });
 }

@@ -1,5 +1,5 @@
 import type { MediaState, TrackerSession } from '../types';
-import { get, update, withStorageLock } from './storage';
+import { get, set, withStorageLock } from './storage';
 import { step, getThresholds } from './tracker';
 
 import {
@@ -192,6 +192,97 @@ export function moveLesson(data: Learning, courseId: string, id: string, offset:
   });
 }
 
+export interface ReviewedLearningDeletion {
+  courseId: string;
+  lessonId?: string;
+  witness: string;
+}
+
+export class LearningDeletionChanged extends Error {
+  constructor() {
+    super(
+      'The course or lesson changed before deletion. Nothing was deleted. Review the current Learning data before trying again.',
+    );
+  }
+}
+
+function lessonDeletionEvidence(lesson: Readonly<Lesson>) {
+  const {
+    id,
+    title,
+    videoId,
+    vimeoId,
+    manualDone,
+    observedDone,
+    position,
+    duration,
+    occurrence,
+    session,
+  } = lesson;
+  // Include durable progress and playback coverage, but not a no-op heartbeat timestamp.
+  const playback = session && [
+    session.startedAt,
+    session.occurrenceId,
+    session.bestProgress,
+    session.scrobbled,
+    session.cancelled,
+    session.watchedSeconds,
+    session.observedIntervals,
+  ];
+  return [
+    id,
+    title,
+    videoId,
+    vimeoId,
+    manualDone,
+    observedDone,
+    position,
+    duration,
+    occurrence,
+    playback,
+  ];
+}
+
+/** Capture the visible course/lesson and its local evidence before asking for confirmation. */
+export function reviewLearningDeletion(
+  course: Readonly<Course>,
+  lesson?: Readonly<Lesson>,
+): ReviewedLearningDeletion {
+  return {
+    courseId: course.id,
+    ...(lesson && { lessonId: lesson.id }),
+    witness: JSON.stringify([
+      course.title,
+      course.playlistId,
+      lesson ? lessonDeletionEvidence(lesson) : course.lessons.map(lessonDeletionEvidence),
+    ]),
+  };
+}
+
+/** Run only inside changeLearning, which serializes confirmation with new local playback and edits. */
+export function deleteReviewedLearning(
+  data: Learning,
+  reviewed: ReviewedLearningDeletion,
+): Learning {
+  const course = data.courses.find((item) => item.id === reviewed.courseId);
+  const lesson =
+    reviewed.lessonId === undefined
+      ? undefined
+      : course?.lessons.find((item) => item.id === reviewed.lessonId);
+  if (
+    !course ||
+    (reviewed.lessonId !== undefined && !lesson) ||
+    reviewLearningDeletion(course, lesson).witness !== reviewed.witness
+  )
+    throw new LearningDeletionChanged();
+  return lesson
+    ? editCourse(data, course.id, (current) => ({
+        ...current,
+        lessons: current.lessons.filter((item) => item.id !== lesson.id),
+      }))
+    : { ...data, courses: data.courses.filter((item) => item.id !== course.id) };
+}
+
 export async function readLearning(): Promise<Learning> {
   return learning(await get(LEARNING_KEY));
 }
@@ -200,13 +291,16 @@ export async function changeLearning(edit: (data: Learning) => Learning): Promis
   await withStorageLock(LOCK, () => writeLearning(edit));
 }
 
-async function writeLearning(edit: (data: Learning) => Learning): Promise<void> {
-  await update(LEARNING_KEY, (raw) => {
-    const next = edit(learning(raw));
+async function writeLearning(
+  edit: (data: Learning) => Learning,
+  canCapture?: () => Promise<boolean>,
+): Promise<void> {
+  await withStorageLock(LEARNING_KEY, async () => {
+    const next = edit(learning(await get(LEARNING_KEY)));
     if (new TextEncoder().encode(JSON.stringify(next)).length > LIMIT) {
       throw new Error('Learning storage limit reached. Export and remove old courses.');
     }
-    return next;
+    if (!canCapture || (await canCapture())) await set(LEARNING_KEY, next);
   });
 }
 
@@ -298,16 +392,20 @@ export async function routeLearning(
       await getThresholds(),
       policyFor(state.url, await loadSitePolicies()),
     );
-    if (canCapture && !(await canCapture())) return;
-    await writeLearning((current) => ({
-      ...current,
-      courses: current.courses.map((course) => ({
-        ...course,
-        lessons: course.lessons.map((lesson) =>
-          lessonKey(lesson) === key ? observeLesson(lesson, state, occurrence, thresholds) : lesson,
-        ),
-      })),
-    }));
+    await writeLearning(
+      (current) => ({
+        ...current,
+        courses: current.courses.map((course) => ({
+          ...course,
+          lessons: course.lessons.map((lesson) =>
+            lessonKey(lesson) === key
+              ? observeLesson(lesson, state, occurrence, thresholds)
+              : lesson,
+          ),
+        })),
+      }),
+      canCapture,
+    );
   });
   return routed;
 }

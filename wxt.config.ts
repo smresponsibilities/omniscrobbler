@@ -13,6 +13,7 @@ export default defineConfig({
   // Placeholder icons from the WXT template; replaced by real artwork in CS-041.
   manifest: {
     name: 'OmniScrobbler',
+    incognito: 'not_allowed',
     // description and version are inherited from package.json so there is one source of truth.
     permissions: ['storage', 'alarms', 'scripting', 'identity', 'activeTab'],
     optional_permissions: ['notifications'],
@@ -22,7 +23,7 @@ export default defineConfig({
       gecko: {
         // Pre-release owner-domain identity. Confirm existing AMO registration before shipping.
         id: 'omniscrobbler@shivammahajan.com',
-        strict_min_version: '140.0',
+        strict_min_version: '153.0',
         data_collection_permissions: {
           required: ['none'],
           optional: ['authenticationInfo', 'browsingActivity', 'websiteActivity', 'websiteContent'],

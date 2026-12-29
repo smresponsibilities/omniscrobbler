@@ -2,19 +2,33 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaState, ScrobbleEvent } from '../../types';
 import type { PageToastOptions } from '../../core/page-toast';
 
-const { captured, sendMessage, show, hide, markLastRead, read, readSettings, settingsListeners } =
-  vi.hoisted(() => ({
-    captured: { main: undefined as (() => Promise<void>) | undefined },
-    readSettings: vi.fn<() => Promise<{ settings?: unknown; trackedSiteIntent?: unknown }>>(),
-    settingsListeners: new Set<
-      (changes: Record<string, { newValue?: unknown }>, area: string) => void
-    >(),
-    sendMessage: vi.fn<(message: unknown) => Promise<unknown>>(),
-    show: vi.fn<(options: PageToastOptions) => void>(),
-    hide: vi.fn(),
-    markLastRead: vi.fn(async () => {}),
-    read: vi.fn<() => MediaState | null>(),
-  }));
+type Witness = (
+  message: unknown,
+  sender: { id?: string; tab?: unknown },
+  reply: (nonce: string) => void,
+) => void;
+
+const {
+  captured,
+  sendMessage,
+  show,
+  hide,
+  read,
+  readSettings,
+  settingsListeners,
+  witnessListeners,
+} = vi.hoisted(() => ({
+  captured: { main: undefined as (() => Promise<void>) | undefined },
+  witnessListeners: new Set<Witness>(),
+  readSettings: vi.fn<() => Promise<{ settings?: unknown; trackedSiteIntent?: unknown }>>(),
+  settingsListeners: new Set<
+    (changes: Record<string, { newValue?: unknown }>, area: string) => void
+  >(),
+  sendMessage: vi.fn<(message: unknown) => Promise<unknown>>(),
+  show: vi.fn<(options: PageToastOptions) => void>(),
+  hide: vi.fn(),
+  read: vi.fn<() => MediaState | null>(),
+}));
 
 vi.hoisted(() => {
   (globalThis as unknown as Record<string, unknown>).defineContentScript = (def: {
@@ -26,7 +40,14 @@ vi.hoisted(() => {
 
 vi.mock('wxt/browser', () => ({
   browser: {
-    runtime: { sendMessage },
+    runtime: {
+      id: 'fixture-extension',
+      sendMessage,
+      onMessage: {
+        addListener: (listener: Witness) => witnessListeners.add(listener),
+        removeListener: (listener: Witness) => witnessListeners.delete(listener),
+      },
+    },
     storage: {
       local: { get: readSettings },
       onChanged: {
@@ -42,10 +63,6 @@ vi.mock('../../connectors', () => ({
   pickConnector: () => ({ id: 'fixture', kind: 'movie', matches: [], read }),
 }));
 vi.mock('../../connectors/cms-globals', () => ({ pageGlobals: () => ({}) }));
-vi.mock('../../core/last-read', () => ({ markLastRead }));
-vi.mock('../../core/site-toggle', () => ({
-  originPattern: () => 'https://fixture.example/*',
-}));
 vi.mock('../../core/page-toast', () => ({ createPageToast: () => ({ show, hide }) }));
 
 import '../scrobbler.content';
@@ -74,6 +91,10 @@ function queued(state: MediaState): ScrobbleEvent {
   };
 }
 
+const occurrenceId = 'fixture-occurrence-id';
+const admission = (events: ScrobbleEvent[] = []) => ({ version: 1, occurrenceId, events });
+const denial = () => ({ version: 1, occurrenceId: null, events: [] });
+
 function host() {
   const location = { href: 'https://fixture.example/A' };
   const history = {
@@ -99,15 +120,17 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   sendMessage.mockReset();
-  sendMessage.mockResolvedValue([]);
+  sendMessage.mockResolvedValue(denial());
   readSettings.mockReset();
   readSettings.mockResolvedValue({ trackedSiteIntent: ['https://fixture.example/*'] });
   settingsListeners.clear();
+  witnessListeners.clear();
   Reflect.deleteProperty(globalThis, '__omniscrobbler_started__');
 });
 
 afterEach(() => {
   settingsListeners.clear();
+  witnessListeners.clear();
   vi.clearAllTimers();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -115,6 +138,60 @@ afterEach(() => {
 });
 
 describe('DEF-026 actual content entrypoint callbacks', () => {
+  it('rolls back failed startup and permits one clean attachment to the same document', async () => {
+    const h = host();
+    readSettings.mockRejectedValueOnce(new Error('temporary storage failure'));
+    await expect(h.start()).rejects.toThrow();
+    expect(settingsListeners.size).toBe(0);
+    expect(witnessListeners.size).toBe(0);
+    expect(read).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+    await h.start();
+    await h.start();
+    expect(readSettings).toHaveBeenCalledTimes(2);
+    expect(settingsListeners.size).toBe(1);
+    expect(witnessListeners.size).toBe(1);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a partly installed listener set and never captures after a failed, then revoked start', async () => {
+    const h = host();
+    vi.stubGlobal('crypto', {
+      getRandomValues: () => {
+        throw new Error('nonce unavailable');
+      },
+    });
+    await expect(h.start()).rejects.toThrow('nonce unavailable');
+    expect(settingsListeners.size).toBe(0);
+    expect(witnessListeners.size).toBe(0);
+    vi.stubGlobal('crypto', { getRandomValues: (bytes: Uint8Array) => bytes.fill(42) });
+    readSettings.mockResolvedValue({ trackedSiteIntent: [] });
+    await h.start();
+    h.document.dispatchEvent(new Event('playing'));
+    expect(read).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('discards an old settings read after unload without removing the next attachment', async () => {
+    const h = host();
+    let reply!: (value: { trackedSiteIntent: string[] }) => void;
+    readSettings.mockReturnValueOnce(
+      new Promise((resolve) => {
+        reply = resolve;
+      }),
+    );
+    const old = h.start();
+    h.window.dispatchEvent(new Event('pagehide'));
+    await h.start();
+    reply({ trackedSiteIntent: [] });
+    await old;
+    await h.start();
+    expect(readSettings).toHaveBeenCalledTimes(2);
+    expect(settingsListeners.size).toBe(1);
+    expect(witnessListeners.size).toBe(1);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('repicks the route after pushState, popstate and hashchange without double injection', async () => {
     const h = host();
     await h.start();
@@ -125,6 +202,8 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     expect(read).toHaveBeenCalledTimes(2);
     expect(sendMessage).toHaveBeenLastCalledWith({
       type: 'heartbeat',
+      receiptVersion: 1,
+      captureDocumentNonce: expect.stringMatching(/^[0-9a-f]{32}$/),
       state: expect.objectContaining({ rawTitle: 'B' }),
     });
     h.location.href = 'https://fixture.example/C';
@@ -134,6 +213,8 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     expect(read).toHaveBeenCalledTimes(4);
     expect(sendMessage).toHaveBeenLastCalledWith({
       type: 'heartbeat',
+      receiptVersion: 1,
+      captureDocumentNonce: expect.stringMatching(/^[0-9a-f]{32}$/),
       state: expect.objectContaining({ rawTitle: 'D' }),
     });
   });
@@ -158,6 +239,49 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('only answers an extension background witness while the document is active', async () => {
+    const h = host();
+    await h.start();
+    const announce = sendMessage.mock.calls[0]![0] as { captureDocumentNonce: string };
+    const witness = [...witnessListeners][0]!;
+    const reply = vi.fn();
+    const question = { type: 'capture-document-witness' };
+    witness(question, { id: 'different-extension' }, reply);
+    witness(question, { id: 'fixture-extension', tab: {} }, reply);
+    expect(reply).not.toHaveBeenCalled();
+
+    witness(question, { id: 'fixture-extension' }, reply);
+    expect(reply).toHaveBeenCalledExactlyOnceWith(announce.captureDocumentNonce);
+    reply.mockClear();
+    h.window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+    witness(question, { id: 'fixture-extension' }, reply);
+    expect(reply).not.toHaveBeenCalled();
+    h.document.dispatchEvent(new Event('playing'));
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    h.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    witness(question, { id: 'fixture-extension' }, reply);
+    expect(reply).toHaveBeenCalledExactlyOnceWith(announce.captureDocumentNonce);
+    h.window.dispatchEvent(new Event('pagehide'));
+    expect(witnessListeners.size).toBe(0);
+  });
+
+  it('ignores a pre-suspension receipt after the same page is restored', async () => {
+    const h = host();
+    let deliver!: (result: unknown) => void;
+    sendMessage.mockReturnValueOnce(
+      new Promise((resolve) => {
+        deliver = resolve;
+      }),
+    );
+    await h.start();
+    h.window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+    h.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    deliver(admission([{ ...queued(sample('A')), status: 'pending', startedOnly: true }]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show).not.toHaveBeenCalled();
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+  });
+
   it('stops timers and navigation callbacks when the page is unloaded', async () => {
     const h = host();
     await h.start();
@@ -175,14 +299,14 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     const h = host();
     const completed = queued(sample('A'));
     const started = { ...completed, status: 'pending' as const, startedOnly: true };
-    sendMessage.mockResolvedValueOnce([started]);
+    sendMessage.mockResolvedValueOnce(admission([started]));
     await h.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(show.mock.calls.find(([value]) => value.mode === 'started')?.[0]).toMatchObject({
       eventId: completed.id,
       title: started.state.rawTitle,
     });
-    sendMessage.mockResolvedValueOnce([completed]);
+    sendMessage.mockResolvedValueOnce(admission([completed]));
     h.document.dispatchEvent(new Event('playing'));
     await vi.advanceTimersByTimeAsync(0);
     expect(show.mock.calls.find(([value]) => value.mode === 'scrobbling')?.[0]).toMatchObject({
@@ -197,12 +321,14 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
       settings: { notificationMode: 'completion-only' },
     });
     const event = queued(sample('A'));
-    sendMessage.mockResolvedValueOnce([{ ...event, status: 'pending', startedOnly: true }]);
+    sendMessage.mockResolvedValueOnce(
+      admission([{ ...event, status: 'pending', startedOnly: true }]),
+    );
     await h.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(sendMessage).toHaveBeenCalledTimes(1);
     expect(show).not.toHaveBeenCalled();
-    sendMessage.mockResolvedValueOnce([event]);
+    sendMessage.mockResolvedValueOnce(admission([event]));
     h.document.dispatchEvent(new Event('playing'));
     await vi.advanceTimersByTimeAsync(0);
     expect(show.mock.calls.at(-1)?.[0].mode).toBe('scrobbling');
@@ -213,7 +339,7 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
   it('delivers the exact heartbeat response ID to the scrobbling toast and Cancel', async () => {
     const h = host();
     const event = queued(sample('A'));
-    sendMessage.mockResolvedValueOnce([event]);
+    sendMessage.mockResolvedValueOnce(admission([event]));
     await h.start();
     await vi.advanceTimersByTimeAsync(0);
     const options = show.mock.calls.find(([value]) => value.mode === 'scrobbling')?.[0];
@@ -221,6 +347,49 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     sendMessage.mockResolvedValueOnce(true);
     expect(await options?.onCancel()).toBe(true);
     expect(sendMessage).toHaveBeenLastCalledWith({ type: 'cancel-scrobble', id: event.id });
+  });
+
+  it('waits for resolution and reports a local save without a sending deadline', async () => {
+    const h = host();
+    const event = queued(sample('A'));
+    sendMessage.mockResolvedValueOnce(
+      admission([{ ...event, status: 'pending', resolutionPending: true }]),
+    );
+    await h.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show).not.toHaveBeenCalled();
+    sendMessage.mockResolvedValueOnce(
+      admission([{ ...event, status: 'pending', resolutionPending: false }]),
+    );
+    h.document.dispatchEvent(new Event('playing'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show.mock.calls.at(-1)?.[0]).toMatchObject({ mode: 'saved-local', eventId: event.id });
+    expect(show.mock.calls.at(-1)?.[0].undoUntil).toBeUndefined();
+  });
+
+  it('shows review for the observed title, not the unconfirmed suggestion', async () => {
+    const h = host();
+    const event = queued(sample('A'));
+    sendMessage.mockResolvedValueOnce(
+      admission([
+        {
+          ...event,
+          status: 'needs-confirmation',
+          resolutionPending: false,
+          resolved: {
+            kind: 'movie',
+            title: 'Different Film',
+            ids: {},
+            confidence: 0.2,
+            source: 'search',
+          },
+        },
+      ]),
+    );
+    await h.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show.mock.calls.at(-1)?.[0]).toMatchObject({ mode: 'needs-review', title: 'A' });
+    expect(show.mock.calls.at(-1)?.[0].undoUntil).toBeUndefined();
   });
 
   it('does not sample or show a toast without explicit tracking intent', async () => {
@@ -233,18 +402,47 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     expect(show).not.toHaveBeenCalled();
   });
 
-  it('hides immediately on revocation and discards a stale response even after regrant', async () => {
+  it('shows nothing optimistically, admits an exact active sample, then hides on worker rejection', async () => {
+    const h = host();
+    let resolveFirst!: (value: unknown) => void;
+    sendMessage.mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)));
+    await h.start();
+    expect(show).not.toHaveBeenCalled();
+    resolveFirst(admission());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show.mock.calls.at(-1)?.[0]).toMatchObject({ mode: 'tracking', eventId: occurrenceId });
+    h.document.dispatchEvent(new Event('playing'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hide).toHaveBeenCalled();
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a late admission after a newer rejection and never treats an old event array as proof', async () => {
     const h = host();
     let resolveOld!: (value: unknown) => void;
-    sendMessage.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveOld = resolve;
-        }),
-    );
+    sendMessage.mockImplementationOnce(() => new Promise((resolve) => (resolveOld = resolve)));
     await h.start();
-    expect(show.mock.calls.at(-1)?.[0].mode).toBe('tracking');
+    h.document.dispatchEvent(new Event('playing'));
+    await vi.advanceTimersByTimeAsync(0);
+    resolveOld(admission());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show).not.toHaveBeenCalled();
+    sendMessage.mockResolvedValueOnce([queued(sample('A'))]);
+    h.document.dispatchEvent(new Event('playing'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it('hides immediately on revocation and discards a stale response even after regrant', async () => {
+    const h = host();
+    sendMessage.mockResolvedValueOnce(admission());
+    await h.start();
+    await vi.advanceTimersByTimeAsync(0);
     const old = show.mock.calls.at(-1)?.[0];
+    expect(old?.mode).toBe('tracking');
+    let resolveOld!: (value: unknown) => void;
+    sendMessage.mockImplementationOnce(() => new Promise((resolve) => (resolveOld = resolve)));
+    h.document.dispatchEvent(new Event('playing'));
     for (const listener of settingsListeners) {
       listener({ trackedSiteIntent: { newValue: [] } }, 'local');
     }
@@ -252,15 +450,15 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     expect(await old?.onCancel()).toBe(false);
     h.document.dispatchEvent(new Event('playing'));
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledTimes(2);
     for (const listener of settingsListeners) {
       listener({ trackedSiteIntent: { newValue: ['https://fixture.example/*'] } }, 'local');
     }
-    expect(sendMessage).toHaveBeenCalledTimes(2);
-    resolveOld([queued(sample('A'))]);
+    expect(sendMessage).toHaveBeenCalledTimes(3);
+    resolveOld(admission([queued(sample('A'))]));
     await vi.advanceTimersByTimeAsync(0);
     expect(show.mock.calls.some(([value]) => value.mode === 'scrobbling')).toBe(false);
-    expect(show.mock.calls.at(-1)?.[0].mode).toBe('tracking');
+    expect(show).toHaveBeenCalledTimes(1);
   });
 
   it('does not show a delayed previous-route scrobbling response on the new route', async () => {
@@ -274,9 +472,10 @@ describe('DEF-026 actual content entrypoint callbacks', () => {
     );
     await h.start();
     h.location.href = 'https://fixture.example/B';
+    sendMessage.mockResolvedValueOnce(admission());
     h.window.dispatchEvent(new Event('popstate'));
     await vi.advanceTimersByTimeAsync(0);
-    resolveOld([queued(sample('A'))]);
+    resolveOld(admission([queued(sample('A'))]));
     await vi.advanceTimersByTimeAsync(0);
     expect(show.mock.calls.map(([value]) => value.title).at(-1)).toBe('B');
     expect(

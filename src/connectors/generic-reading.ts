@@ -1,3 +1,4 @@
+import { renderedPlayerArea } from '../core/player-visual-evidence';
 import type { Connector, MediaState } from '../types';
 
 /**
@@ -38,6 +39,41 @@ export function parseChapter(text: string): ChapterInfo | null {
   return null;
 }
 
+export interface PageCounter {
+  page: number;
+  pages: number;
+}
+
+/** Only explicit complete counters count; malformed or partial text is ignored. */
+const PAGE_COUNTER_SELECTORS = [
+  '[data-page-current][data-page-total]',
+  '.page-counter',
+  '.page-indicator',
+  '.pagination-status',
+  '.reader--meta.page',
+];
+
+export function readPageCounter(doc: DocumentLike): PageCounter | undefined {
+  for (const selector of PAGE_COUNTER_SELECTORS) {
+    const element = doc.querySelector(selector);
+    if (!element) continue;
+    const current = element.getAttribute('data-page-current');
+    const total = element.getAttribute('data-page-total');
+    const raw =
+      current !== null || total !== null
+        ? `${current ?? ''}/${total ?? ''}`
+        : (element.textContent ?? '');
+    const match = /^\s*(?:(?:Page|Pg\.?|p\.?)\s*)?(\d+)\s*(?:\/|of)\s*(\d+)\s*$/i.exec(raw);
+    if (!match) continue;
+    const page = Number(match[1]);
+    const pages = Number(match[2]);
+    if (!Number.isSafeInteger(page) || !Number.isSafeInteger(pages) || page < 1 || pages < page)
+      continue;
+    return { page, pages };
+  }
+  return undefined;
+}
+
 export function readReadingState(
   doc: DocumentLike,
   url: string,
@@ -72,6 +108,9 @@ export function readReadingState(
     .find(Boolean);
   const number = Number((opaque.test(path) ? undefined : explicitPath?.[1]) ?? explicitTitle?.[1]);
   const chapter = Number.isFinite(number) && number > 0 ? { chapter: number } : null;
+  // A verified page counter overrides scroll depth as reading progress.
+  const counter = readPageCounter(doc);
+  const progress = counter ? counter.page / counter.pages : scrollDepth;
 
   return {
     connectorId: 'generic-reading',
@@ -79,7 +118,8 @@ export function readReadingState(
     url,
     rawTitle,
     ...(chapter ? { chapter: chapter.chapter } : {}),
-    progress: scrollDepth,
+    ...(counter ? { page: counter.page, pages: counter.pages } : {}),
+    progress,
     paused: false,
     capturedAt: now,
   };
@@ -186,20 +226,44 @@ export function readerViewportProgress(
   };
 }
 
+/** Apply the native rendered-box check before using chapter layout as reading evidence. */
+export function renderedReaderProgress(
+  reader: HTMLElement,
+  view: Pick<Window, 'getComputedStyle' | 'innerHeight' | 'innerWidth'>,
+): { progress: number; visible: boolean } {
+  if (!renderedPlayerArea(reader) || reader.closest('[hidden], [aria-hidden="true"]'))
+    return { progress: 0, visible: false };
+  const style = view.getComputedStyle(reader);
+  if (
+    style.display === 'none' ||
+    style.visibility !== 'visible' ||
+    style.opacity === '0' ||
+    style.contentVisibility === 'hidden'
+  )
+    return { progress: 0, visible: false };
+  const box = reader.getBoundingClientRect();
+  if (box.right <= 0 || box.left >= view.innerWidth) return { progress: 0, visible: false };
+  const scroll = /^(auto|scroll)$/.test(style.overflowY) ? reader : undefined;
+  return readerViewportProgress(box, view.innerHeight, scroll);
+}
+
 export function currentReaderProgress(
   selector = '#reader, #chapter-content, .reading-content, .reader-content, .chapter-content, #chapter[data-chapter], [data-reader-content], #comic, #_imageList',
 ): { progress: number; visible: boolean } {
   const reader = document.querySelector<HTMLElement>(selector);
-  if (!reader) return { progress: 0, visible: false };
-  const style = getComputedStyle(reader);
-  const scroll = /^(auto|scroll)$/.test(style.overflowY) ? reader : undefined;
-  return readerViewportProgress(reader.getBoundingClientRect(), window.innerHeight, scroll);
+  return reader ? renderedReaderProgress(reader, window) : { progress: 0, visible: false };
 }
 
 /** Require a decoded, visible panel; lazy URLs and broken images are not reading evidence. */
 export function hasVisibleLoadedPanel(selector: string): boolean {
   for (const image of document.querySelectorAll<HTMLImageElement>(selector)) {
-    if (!image.complete || image.naturalWidth <= 0 || image.naturalHeight <= 0) continue;
+    if (
+      !image.complete ||
+      image.naturalWidth <= 0 ||
+      image.naturalHeight <= 0 ||
+      !renderedPlayerArea(image)
+    )
+      continue;
     const rect = image.getBoundingClientRect();
     if (
       rect.width > 0 &&

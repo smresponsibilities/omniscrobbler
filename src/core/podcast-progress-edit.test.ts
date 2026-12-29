@@ -71,7 +71,7 @@ describe('podcast progress editing', () => {
     const before = JSON.stringify(data);
     const edited = editPodcastSegment(
       data,
-      { feedId: feed.id, guid, index: 0, start: 15, end: 45 },
+      { feedId: feed.id, guid, expected: { start: 0, end: 10 }, start: 15, end: 45 },
       700,
     );
     const episode = edited.feeds[0]!.episodes[0]!;
@@ -84,25 +84,43 @@ describe('podcast progress editing', () => {
     });
     expect(edited.feeds[0]!.episodes[1]).toEqual(data.feeds[0]!.episodes[1]);
     expect(() =>
-      editPodcastSegment(data, { feedId: feed.id, guid, index: 3, start: 1, end: 2 }),
+      editPodcastSegment(data, {
+        feedId: feed.id,
+        guid,
+        expected: { start: 70, end: 80 },
+        start: 1,
+        end: 2,
+      }),
     ).toThrow();
     expect(() =>
-      editPodcastSegment(data, { feedId: feed.id, guid, index: -1, start: 1, end: 2 }),
+      editPodcastSegment(data, {
+        feedId: feed.id,
+        guid,
+        expected: { start: -1, end: 4 },
+        start: 1,
+        end: 2,
+      }),
     ).toThrow();
     expect(() =>
-      editPodcastSegment(data, { feedId: feed.id, guid, index: 0, start: 9, end: 9 }),
+      editPodcastSegment(data, {
+        feedId: feed.id,
+        guid,
+        expected: { start: 0, end: 10 },
+        start: 9,
+        end: 9,
+      }),
     ).toThrow();
     expect(() =>
       editPodcastSegment(
         data,
-        { feedId: feed.id, guid: 'missing', index: 0, start: 1, end: 2 },
+        { feedId: feed.id, guid: 'missing', expected: { start: 0, end: 10 }, start: 1, end: 2 },
         700,
       ),
     ).toThrow();
     expect(() =>
       editPodcastSegment(
         data,
-        { feedId: feed.id, guid: 'episode-two', index: 0, start: 1, end: 2 },
+        { feedId: feed.id, guid: 'episode-two', expected: { start: 0, end: 10 }, start: 1, end: 2 },
         700,
       ),
     ).toThrow();
@@ -114,7 +132,11 @@ describe('podcast progress editing', () => {
     const feed = data.feeds[0]!;
     const guid = 'episode-two';
     data = recordPodcastSegment(data, { feedId: feed.id, guid, start: 0, end: 10 }, 600);
-    data = editPodcastSegment(data, { feedId: feed.id, guid, index: 0, start: 2, end: 8 }, 700);
+    data = editPodcastSegment(
+      data,
+      { feedId: feed.id, guid, expected: { start: 0, end: 10 }, start: 2, end: 8 },
+      700,
+    );
     const episode = data.feeds[0]!.episodes[1]!;
     expect(episode).toMatchObject({
       positionSeconds: 0,
@@ -130,7 +152,11 @@ describe('podcast progress editing', () => {
     const feed = data.feeds[0]!;
     const guid = 'episode-one';
     data = finishPodcastEpisode(data, { feedId: feed.id, guid }, 600);
-    const updated = deletePodcastSegment(data, { feedId: feed.id, guid, index: 1 }, 700);
+    const updated = deletePodcastSegment(
+      data,
+      { feedId: feed.id, guid, expected: { start: 20, end: 30 } },
+      700,
+    );
     const episode = updated.feeds[0]!.episodes[0]!;
     expect(episode.segments).toEqual([
       { start: 0, end: 10 },
@@ -142,19 +168,68 @@ describe('podcast progress editing', () => {
       finishedAt: 600,
       updatedAt: 700,
     });
-    expect(() => deletePodcastSegment(data, { feedId: feed.id, guid, index: 3 }, 700)).toThrow();
-    expect(() => deletePodcastSegment(data, { feedId: feed.id, guid, index: -1 }, 700)).toThrow();
-    expect(() => deletePodcastSegment(data, { feedId: 'missing', guid, index: 0 }, 700)).toThrow();
+    expect(() =>
+      deletePodcastSegment(data, { feedId: feed.id, guid, expected: { start: 70, end: 80 } }, 700),
+    ).toThrow();
+    expect(() =>
+      deletePodcastSegment(data, { feedId: feed.id, guid, expected: { start: -1, end: 4 } }, 700),
+    ).toThrow();
+    expect(() =>
+      deletePodcastSegment(data, { feedId: 'missing', guid, expected: { start: 0, end: 10 } }, 700),
+    ).toThrow();
 
     let second = recordPodcastSegment(
       data,
       { feedId: feed.id, guid: 'episode-two', start: 0, end: 10 },
       600,
     );
-    second = deletePodcastSegment(second, { feedId: feed.id, guid: 'episode-two', index: 0 }, 700);
+    second = deletePodcastSegment(
+      second,
+      { feedId: feed.id, guid: 'episode-two', expected: { start: 0, end: 10 } },
+      700,
+    );
     const empty = second.feeds[0]!.episodes[1]!;
     expect(empty.segments).toEqual([]);
     expect(empty.finished).toBe(false);
+  });
+
+  it('edits the same range when another tab deleted an earlier segment', async () => {
+    const data = state();
+    const feedId = data.feeds[0]!.id;
+    const guid = 'episode-one';
+    const original = { feedId, guid, expected: { start: 20, end: 30 } };
+    store.set(PODCAST_FEEDS_KEY, data);
+    await changePodcastFeeds((current) =>
+      deletePodcastSegment(current, { feedId, guid, expected: { start: 0, end: 10 } }),
+    );
+    await changePodcastFeeds((current) =>
+      editPodcastSegment(current, { ...original, start: 21, end: 31 }),
+    );
+    expect((await listPodcastFeeds()).feeds[0]!.episodes[0]!.segments).toEqual([
+      { start: 21, end: 31 },
+      { start: 40, end: 50 },
+    ]);
+  });
+
+  it('rejects stale edits and deletes after another tab merges or replaces the target', async () => {
+    const data = state();
+    const feedId = data.feeds[0]!.id;
+    const guid = 'episode-one';
+    const original = { feedId, guid, expected: { start: 20, end: 30 } };
+    store.set(PODCAST_FEEDS_KEY, data);
+    await changePodcastFeeds((current) =>
+      recordPodcastSegment(current, { feedId, guid, start: 15, end: 35 }),
+    );
+    const moved = await listPodcastFeeds();
+    await expect(
+      changePodcastFeeds((current) =>
+        editPodcastSegment(current, { ...original, start: 22, end: 32 }),
+      ),
+    ).rejects.toThrow('That listened segment changed.');
+    await expect(
+      changePodcastFeeds((current) => deletePodcastSegment(current, original)),
+    ).rejects.toThrow('That listened segment changed.');
+    expect(await listPodcastFeeds()).toEqual(moved);
   });
 
   it('clears resume position without changing segments or finished state', () => {
@@ -197,7 +272,11 @@ describe('podcast progress editing', () => {
     const fetchImpl = vi.fn();
     vi.stubGlobal('fetch', fetchImpl);
     await changePodcastFeeds((state) =>
-      editPodcastSegment(state, { feedId: feed.id, guid, index: 0, start: 5, end: 25 }, 700),
+      editPodcastSegment(
+        state,
+        { feedId: feed.id, guid, expected: { start: 0, end: 10 }, start: 5, end: 25 },
+        700,
+      ),
     );
     const saved = await listPodcastFeeds();
     expect(saved.feeds[0]!.episodes[0]!.segments).toEqual([

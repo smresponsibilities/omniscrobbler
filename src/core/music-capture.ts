@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import type { MediaState } from '../types';
-import { get, update } from './storage';
+import { get, set, update, withStorageLock } from './storage';
 import {
   musicOrigin,
   musicSample,
@@ -40,8 +40,23 @@ export async function requireObservedListen(expected: ObservedListen): Promise<v
   )
     throw new Error('Observed listen was removed or changed. Review the history again.');
 }
-export async function clearObservedListens(): Promise<void> {
-  await update(MUSIC_KEY, () => null);
+export class ObservedMusicReviewChangedError extends Error {
+  constructor() {
+    super('Observed music changed. Review the latest listens before clearing.');
+    this.name = 'ObservedMusicReviewChangedError';
+  }
+}
+
+/** The browser prompt reviews a fixed list, not whichever records exist when the lock opens. */
+export async function clearObservedListens(reviewed: readonly ObservedListen[]): Promise<void> {
+  if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
+    throw new Error('Cross-tab locking is unavailable. No local music was cleared.');
+  const snapshot = JSON.stringify(reviewed);
+  await update(MUSIC_KEY, (raw) => {
+    if (!reviewed.length || JSON.stringify(read(raw).listens) !== snapshot)
+      throw new ObservedMusicReviewChangedError();
+    return null;
+  });
 }
 
 /** Always consume this exact music origin instead of falling back to ordinary video delivery. */
@@ -58,14 +73,11 @@ export async function routeMusic(
   )
     return true;
   const sample = musicSample(state);
-  if (
-    !sample ||
-    (canCapture && !(await canCapture())) ||
-    (await get('settings'))?.musicCapture !== true
-  )
-    return true;
-  await update(MUSIC_KEY, (raw) => {
-    const data = read(raw);
+  if (!sample) return true;
+  await withStorageLock(MUSIC_KEY, async () => {
+    const data = read(await get(MUSIC_KEY));
+    if ((canCapture && !(await canCapture())) || (await get('settings'))?.musicCapture !== true)
+      return;
     const prior = Object.hasOwn(data.sessions, occurrence) ? data.sessions[occurrence] : undefined;
     const next = musicStep(prior, sample, occurrence);
     const sessions = Object.fromEntries(
@@ -86,7 +98,7 @@ export async function routeMusic(
       new TextEncoder().encode(JSON.stringify(result)).length > 2 * 1024 * 1024
     )
       throw new Error('Local music storage limit reached. Export or clear existing records.');
-    return result;
+    await set(MUSIC_KEY, result);
   });
   return true;
 }

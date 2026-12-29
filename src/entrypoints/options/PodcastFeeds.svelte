@@ -1,12 +1,17 @@
 <script lang="ts">
 import { onMount } from 'svelte';
-import { browser } from 'wxt/browser';
+import {
+  PodcastHostAccessRequired,
+  assertPodcastAccess,
+  requestPodcastAccess,
+} from '../../core/podcast-feed-access';
 import { onLocalChange } from '../../core/storage';
 import {
   OPML_IMPORT_BYTES,
   PODCAST_FEEDS_KEY,
   PODCAST_MAX_SECONDS,
   PODCAST_RESTORE_BYTES,
+  PODCAST_RESTORE_TOO_LARGE,
   addPodcastFeed,
   changePodcastFeeds,
   clearPodcastResume,
@@ -26,6 +31,8 @@ import {
   restorePodcastProgress,
   type OpmlPreview,
   type PodcastFeedState,
+  type PodcastSegment,
+  type PodcastSegmentRef,
 } from '../../core/podcast-feeds';
 
 let data = $state<PodcastFeedState>({ version: 1, feeds: [] });
@@ -35,7 +42,7 @@ let selectedGuid = $state('');
 let position = $state<number | undefined>();
 let segmentStart = $state<number | undefined>();
 let segmentEnd = $state<number | undefined>();
-let editingSegmentIndex = $state<number | null>(null);
+let editingSegment = $state<PodcastSegmentRef | null>(null);
 let editSegmentStart = $state<number | undefined>();
 let editSegmentEnd = $state<number | undefined>();
 let busy = $state(true);
@@ -129,17 +136,23 @@ onMount(() => {
   };
 });
 
-async function allowHost() {
-  if (busy || !feedUrl.trim()) return;
+async function allowHosts(urls: readonly string[]) {
+  if (busy || !urls.length) return;
+  busy = true;
   note = '';
   try {
-    const url = podcastFeedUrl(feedUrl);
-    note = (await browser.permissions.request({ origins: [url.origin + '/*'] }))
+    note = (await requestPodcastAccess(urls, import.meta.env.FIREFOX))
       ? 'Podcast feed host access granted.'
       : 'Podcast feed host access not granted.';
   } catch {
     note = 'Unable to request feed host access.';
+  } finally {
+    busy = false;
   }
+}
+
+function requireFeedAccess(url: string) {
+  return assertPodcastAccess(url, import.meta.env.FIREFOX);
 }
 
 function omittedFetched(kept: readonly { guid: string }[], fetched: readonly { guid: string }[]) {
@@ -153,19 +166,23 @@ async function add(event: SubmitEvent) {
   busy = true;
   note = '';
   try {
-    const parsed = await fetchPodcastFeed(feedUrl);
     const canonical = podcastFeedUrl(feedUrl).href;
+    await requireFeedAccess(canonical);
+    const parsed = await fetchPodcastFeed(canonical);
     let feedId = '';
     let guid = '';
     let omitted = false;
-    await changePodcastFeeds((state) => {
-      const next = addPodcastFeed(state, canonical, parsed);
-      const feed = next.feeds.find((row) => row.url === canonical);
-      feedId = feed?.id ?? '';
-      guid = feed?.episodes[0]?.guid ?? '';
-      omitted = omittedFetched(feed?.episodes ?? [], parsed.episodes);
-      return next;
-    });
+    await changePodcastFeeds(
+      (state) => {
+        const next = addPodcastFeed(state, canonical, parsed);
+        const feed = next.feeds.find((row) => row.url === canonical);
+        feedId = feed?.id ?? '';
+        guid = feed?.episodes[0]?.guid ?? '';
+        omitted = omittedFetched(feed?.episodes ?? [], parsed.episodes);
+        return next;
+      },
+      () => requireFeedAccess(canonical),
+    );
     await refresh();
     if (feedId && guid) {
       selectedFeedId = feedId;
@@ -184,7 +201,7 @@ async function add(event: SubmitEvent) {
 }
 
 function resetSegmentEdit() {
-  editingSegmentIndex = null;
+  editingSegment = null;
   editSegmentStart = undefined;
   editSegmentEnd = undefined;
 }
@@ -257,11 +274,17 @@ async function addSegment(event: SubmitEvent) {
   }
 }
 
-function startSegmentEdit(index: number) {
+function segmentRef(segment: PodcastSegment): PodcastSegmentRef {
+  return {
+    feedId: selectedFeedId,
+    guid: selectedGuid,
+    expected: { start: segment.start, end: segment.end },
+  };
+}
+
+function startSegmentEdit(segment: PodcastSegment) {
   if (busy || !selectedEpisode) return;
-  const segment = selectedEpisode.segments[index];
-  if (!segment) return;
-  editingSegmentIndex = index;
+  editingSegment = segmentRef(segment);
   editSegmentStart = segment.start;
   editSegmentEnd = segment.end;
   note = '';
@@ -275,22 +298,21 @@ async function saveSegmentEdit(event: SubmitEvent) {
   event.preventDefault();
   if (
     busy ||
-    !selectedFeedId ||
-    !selectedGuid ||
-    editingSegmentIndex === null ||
+    !editingSegment ||
+    editingSegment.feedId !== selectedFeedId ||
+    editingSegment.guid !== selectedGuid ||
     editSegmentStart === undefined ||
     editSegmentEnd === undefined
   )
     return;
-  const index = editingSegmentIndex;
+  const { feedId, guid, expected } = editingSegment;
+  const target = { feedId, guid, expected: { start: expected.start, end: expected.end } };
   const start = editSegmentStart;
   const end = editSegmentEnd;
   busy = true;
   note = '';
   try {
-    await changePodcastFeeds((state) =>
-      editPodcastSegment(state, { feedId: selectedFeedId, guid: selectedGuid, index, start, end }),
-    );
+    await changePodcastFeeds((state) => editPodcastSegment(state, { ...target, start, end }));
     await refresh();
     resetSegmentEdit();
     note = 'Listened segment updated.';
@@ -301,14 +323,13 @@ async function saveSegmentEdit(event: SubmitEvent) {
   }
 }
 
-async function removeSegment(index: number) {
+async function removeSegment(segment: PodcastSegment) {
   if (busy || !selectedFeedId || !selectedGuid) return;
+  const target = segmentRef(segment);
   busy = true;
   note = '';
   try {
-    await changePodcastFeeds((state) =>
-      deletePodcastSegment(state, { feedId: selectedFeedId, guid: selectedGuid, index }),
-    );
+    await changePodcastFeeds((state) => deletePodcastSegment(state, target));
     await refresh();
     resetSegmentEdit();
     note = 'Listened segment deleted.';
@@ -384,14 +405,18 @@ async function refreshFeed(feedId: string) {
   busy = true;
   note = '';
   try {
+    await requireFeedAccess(feed.url);
     const parsed = await fetchPodcastFeed(feed.url);
     let omitted = false;
-    await changePodcastFeeds((state) => {
-      const next = refreshPodcastFeed(state, feedId, parsed);
-      const saved = next.feeds.find((row) => row.id === feedId);
-      omitted = omittedFetched(saved?.episodes ?? [], parsed.episodes);
-      return next;
-    });
+    await changePodcastFeeds(
+      (state) => {
+        const next = refreshPodcastFeed(state, feedId, parsed);
+        const saved = next.feeds.find((row) => row.id === feedId);
+        omitted = omittedFetched(saved?.episodes ?? [], parsed.episodes);
+        return next;
+      },
+      () => requireFeedAccess(feed.url),
+    );
     await refresh();
     note = omitted
       ? 'Podcast feed refreshed. Saved progress kept; some new episodes did not fit.'
@@ -410,20 +435,34 @@ async function importOpml() {
   note = '';
   let imported = 0;
   let failed = 0;
+  const waiting: string[] = [];
   try {
     for (const url of urls) {
       try {
+        await requireFeedAccess(url);
         const parsed = await fetchPodcastFeed(url);
-        await changePodcastFeeds((state) => addPodcastFeed(state, url, parsed));
-        imported++;
-      } catch {
-        failed++;
+        let added = false;
+        await changePodcastFeeds(
+          (state) => {
+            if (state.feeds.some((feed) => feed.url === url)) return state;
+            added = true;
+            return addPodcastFeed(state, url, parsed);
+          },
+          () => requireFeedAccess(url),
+        );
+        if (added) imported++;
+      } catch (error) {
+        if (error instanceof PodcastHostAccessRequired) waiting.push(url);
+        else failed++;
       }
     }
     await refresh();
-    opmlPreview = null;
+    opmlPreview = waiting.length
+      ? { urls: waiting, duplicates: 0, malformed: 0, limitSkipped: 0 }
+      : null;
     const label = imported === 1 ? '1 podcast feed imported' : imported + ' podcast feeds imported';
-    note = label + (failed ? ' · ' + failed + ' failed.' : '.');
+    const blocked = waiting.length ? ' · ' + waiting.length + ' need feed host access' : '';
+    note = label + (failed ? ' · ' + failed + ' failed' : '') + blocked + '.';
   } finally {
     busy = false;
   }
@@ -455,8 +494,7 @@ async function loadRestore(file: File | undefined) {
   if (!file || busy) return;
   busy = true;
   try {
-    if (file.size > PODCAST_RESTORE_BYTES)
-      throw new Error('Podcast progress export exceeds 1 MiB.');
+    if (file.size > PODCAST_RESTORE_BYTES) throw new Error(PODCAST_RESTORE_TOO_LARGE);
     const text = await file.text();
     restorePreview = await previewPodcastRestore(text);
     restoreRaw = text;
@@ -519,8 +557,10 @@ async function restoreProgress() {
         disabled={busy}
       /></label
     >
-    <button type="button" disabled={busy || !feedUrl.trim()} onclick={() => void allowHost()}
-      >Allow feed host access</button
+    <button
+      type="button"
+      disabled={busy || !feedUrl.trim()}
+      onclick={() => void allowHosts([feedUrl])}>Allow feed host access</button
     >
     <button class="primary" type="submit" disabled={busy || !feedUrl.trim()}
       >Add podcast feed</button
@@ -546,6 +586,12 @@ async function restoreProgress() {
         {#each opmlPreview.urls as url (url)}
           <p class="muted">{url}</p>
         {/each}
+        <button
+          type="button"
+          disabled={busy || !opmlPreview.urls.length}
+          onclick={() => void allowHosts(opmlPreview?.urls ?? [])}
+          >Allow previewed feed hosts</button
+        >
         <button
           class="primary"
           type="button"
@@ -623,14 +669,14 @@ async function restoreProgress() {
         onclick={() => void clearResume()}>Clear resume position</button
       >
       {#if selectedEpisode.segments.length}
-        {#each selectedEpisode.segments as segment, index (segment.start + '-' + segment.end)}
+        {#each selectedEpisode.segments as segment (segment.start + '-' + segment.end)}
           <div class="stack">
             <p class="muted">{segment.start}-{segment.end}s</p>
             <button
               type="button"
               disabled={busy}
               aria-label={'Edit segment ' + segment.start + '-' + segment.end + 's'}
-              onclick={() => startSegmentEdit(index)}
+              onclick={() => startSegmentEdit(segment)}
             >
               Edit
             </button>
@@ -638,7 +684,7 @@ async function restoreProgress() {
               type="button"
               disabled={busy}
               aria-label={'Delete segment ' + segment.start + '-' + segment.end + 's'}
-              onclick={() => void removeSegment(index)}
+              onclick={() => void removeSegment(segment)}
             >
               Delete
             </button>
@@ -647,8 +693,11 @@ async function restoreProgress() {
       {:else}
         <p class="muted">No listened segments</p>
       {/if}
-      {#if editingSegmentIndex !== null && selectedEpisode.segments[editingSegmentIndex]}
+      {#if editingSegment && editingSegment.feedId === selectedFeedId && editingSegment.guid === selectedGuid}
         <form class="stack" onsubmit={saveSegmentEdit}>
+          <p class="muted">
+            Editing {editingSegment.expected.start}-{editingSegment.expected.end}s
+          </p>
           <label class="field"
             >Edit segment start (seconds) <input
               type="number"

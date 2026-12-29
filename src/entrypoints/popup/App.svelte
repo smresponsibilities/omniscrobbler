@@ -1,10 +1,17 @@
 <script lang="ts">
 import { browser } from 'wxt/browser';
+import type { HistoryEditReview } from '../../core/ledger/ledger';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
 import { onMount } from 'svelte';
+import { startTitleReviewToken } from '../../core/start-title-review';
 import { connectedBackends } from '../../backends';
 import { blockTitle } from '../../core/blocklist';
-import { correctHistoryEntry, requestStartReview } from '../../core/history';
+import {
+  correctHistoryEntry,
+  HistoryEditChanged,
+  requestStartReview,
+  reviewHistoryEdit,
+} from '../../core/history';
 import { get, onLocalChange } from '../../core/storage';
 import { requestLocalReread, selectSession } from '../../core/tracker';
 import { isTrackingAllowed } from '../../core/site-registration';
@@ -18,7 +25,9 @@ import {
 import { disableSite, enableSite, originPattern, trackedSites } from '../../core/site-toggle';
 import { connectorLabel } from '../../ui/connector-groups';
 import { matchPattern } from '../../connectors';
+import { sourceMediaKey } from '../../core/media-identity';
 import type { ScrobbleEvent, TrackerSession } from '../../types';
+import type { PopupReadState } from '../../ui/popup-read-state';
 import Confirm from './Confirm.svelte';
 import DiagnosticPanel from '../../ui/DiagnosticPanel.svelte';
 import PopupView from './PopupView.svelte';
@@ -30,21 +39,21 @@ import PopupView from './PopupView.svelte';
  */
 let session = $state<TrackerSession | null>(null);
 let history = $state<ScrobbleEvent[]>([]);
-let queued = $state<ScrobbleEvent[]>([]);
+let pendingScrobbles = $state<ScrobbleEvent[]>([]);
+let cancelBasis = $state<Record<string, string>>({});
 let queue = $state<QueueSummary>({ pending: 0, failed: 0 });
 let destinations = $state<string[]>([]);
-let tabUrl = $state<string | null>(null);
 let matchingPatterns = $state<string[]>([]);
 let pattern = $state<string | null>(null);
 let tracked = $state(false);
+let siteStatus = $state<PopupReadState>('loading');
+let historyStatus = $state<PopupReadState>('loading');
+let trackedSiteCount = $state(0);
+const visibleSession = $derived(tracked && siteStatus === 'ready' ? session : null);
 let toggleNote = $state<string | null>(null);
 let actionBusy = $state(false);
 let syncing = $state(false);
 let syncNote = $state<string | null>(null);
-
-const pendingScrobbles = $derived(
-  queued.filter((e) => e.status === 'queued' && !hasTakenDelivery(e)),
-);
 
 let refreshVersion = 0;
 async function refresh() {
@@ -55,11 +64,48 @@ async function refresh() {
       active?.id !== undefined && active.url
         ? selectSession((await get('sessions')) ?? {}, active.id, active.url)
         : undefined;
-    const recent = usesLedger()
-      ? await (await applicationLedger()).historyPage(20)
-      : ((await get('history')) ?? []);
+    const ledger = usesLedger() ? await applicationLedger() : undefined;
+    const recent = ledger ? await ledger.historyPage(20) : ((await get('history')) ?? []);
     const jobs = await queuedEvents();
+    const scheduled = jobs.filter((row) => row.status === 'queued' && !hasTakenDelivery(row));
+    const activeId = selected?.[1].occurrenceId;
+    const ids = [...new Set([...scheduled.map(({ id }) => id), ...(activeId ? [activeId] : [])])];
+    const reviews = new Map<string, HistoryEditReview>();
+    if (ledger) {
+      for (let start = 0; start < ids.length; start += 100) {
+        if (version !== refreshVersion) return;
+        for (const review of await ledger.reviewHistoryEdits(ids.slice(start, start + 100))) {
+          reviews.set(review.entry.id, review);
+        }
+      }
+    }
     if (version !== refreshVersion) return;
+    const reviewed = Object.fromEntries(
+      scheduled.flatMap((shown) => {
+        const review = reviews.get(shown.id);
+        return review &&
+          !review.hasArchivedReceipts &&
+          JSON.stringify(review.entry) === JSON.stringify(shown)
+          ? [[shown.id, review.basis]]
+          : [];
+      }),
+    );
+    const activeReview = activeId ? reviews.get(activeId) : undefined;
+    const visibleStart = recent.find((row) => row.id === activeId);
+    const currentSource = activeReview && sourceMediaKey(activeReview.entry.state);
+    // A start button may not silently switch to cancelling a newer queued confirmation.
+    if (
+      activeId &&
+      activeReview?.entry.startedOnly &&
+      activeReview.entry.status === 'pending' &&
+      !activeReview.hasArchivedReceipts &&
+      (selected?.[1].url === activeReview.entry.state.url ||
+        (currentSource && selected && currentSource === sourceMediaKey(selected[1]))) &&
+      selected?.[1].rawTitle === activeReview.entry.state.rawTitle &&
+      JSON.stringify(visibleStart) === JSON.stringify(activeReview.entry)
+    ) {
+      reviewed[activeId] = activeReview.basis;
+    }
     session = selected?.[1] ?? null;
     const corrected = recent.find((row) => row.id === session?.occurrenceId && row.corrected);
     if (session && corrected) {
@@ -71,17 +117,20 @@ async function refresh() {
       };
     }
     history = recent;
-    queued = jobs;
-    queue = queueSummary(queued);
-    void refreshDestinations();
+    pendingScrobbles = scheduled;
+    cancelBasis = reviewed;
+    queue = queueSummary(jobs);
+    historyStatus = 'ready';
+    void refreshDestinations(version);
   } catch {
-    if (version === refreshVersion) toggleNote = 'Unable to refresh the popup. Reopen it to retry.';
+    if (version === refreshVersion) historyStatus = 'error';
   }
 }
 
-async function refreshDestinations() {
+async function refreshDestinations(version: number) {
   const connected = await connectedBackends().catch(() => []);
-  destinations = connected.map((backend) => connectorLabel(backend.id));
+  if (version === refreshVersion)
+    destinations = connected.map((backend) => connectorLabel(backend.id));
 }
 
 async function captureAction(action: () => Promise<void>, failure: string) {
@@ -98,64 +147,97 @@ async function captureAction(action: () => Promise<void>, failure: string) {
   }
 }
 
-async function reviewCurrentTitle(id: string, title: string) {
+async function reviewCurrentTitle(id: string, title: string, shown: string): Promise<boolean> {
+  let saved = false;
   await captureAction(async () => {
-    toggleNote = (await requestStartReview(id, title))
+    saved = Boolean(await requestStartReview(id, title, await startTitleReviewToken(shown)));
+    toggleNote = saved
       ? 'Title saved. Confirm the match before delivery when this item completes.'
-      : 'This capture can no longer be edited before delivery.';
+      : 'This title review changed or is no longer editable. Review the current title before saving.';
   }, 'Unable to save the title for review.');
+  return saved;
 }
 
-async function cancelScrobble(id: string) {
+async function cancelScrobble(id: string, basis: string) {
+  if (typeof basis !== 'string' || !basis) return;
   await captureAction(async () => {
-    toggleNote = (await cancelEvent(id))
+    toggleNote = (await cancelEvent(id, basis))
       ? 'Capture cancelled.'
-      : 'Cannot cancel this capture. It may already be delivered or in progress.';
+      : 'This capture or its delivery changed. Nothing was cancelled. Check the current status.';
   }, 'Unable to cancel this capture.');
 }
 
-onMount(() => {
-  void (async () => {
-    await refresh();
-    // The popup lives above the page; the active tab's origin drives the toggle.
-    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-    if (tab?.url) {
-      tabUrl = tab.url;
+let siteVersion = 0;
+let siteDisposed = false;
+async function refreshSite() {
+  const version = ++siteVersion;
+  siteStatus = 'loading';
+  try {
+    const [[active], sites] = await Promise.all([
+      browser.tabs.query({ active: true, currentWindow: true }),
+      trackedSites(),
+    ]);
+    const url = active?.url ?? null;
+    let normalized: string | null = null;
+    if (url) {
       try {
-        pattern = originPattern(tab.url);
-        const sites = await trackedSites();
-        matchingPatterns = sites.filter((s) => s === pattern || matchPattern(s, tab.url!));
-        tracked = matchingPatterns.length > 0;
+        normalized = originPattern(url);
       } catch {
-        // An unparseable tab url (chrome://, about:) simply has no site to track.
-        pattern = null;
-        matchingPatterns = [];
+        /* Not a web page. */
       }
     }
-  })();
-  // Registered synchronously, and removed when the popup unmounts, so no stale handler keeps
-  // reading storage after the popup is gone.
-  return onLocalChange(refresh);
+    const scopes =
+      normalized && url
+        ? sites.filter((site) => site === normalized || matchPattern(site, url))
+        : [];
+    if (siteDisposed || version !== siteVersion) return;
+    pattern = normalized;
+    matchingPatterns = scopes;
+    tracked = scopes.length > 0;
+    trackedSiteCount = sites.length;
+    siteStatus = 'ready';
+  } catch {
+    if (siteDisposed || version !== siteVersion) return;
+    pattern = null;
+    matchingPatterns = [];
+    tracked = false;
+    siteStatus = 'error';
+  }
+}
+
+function retryRead() {
+  if (historyStatus === 'error') historyStatus = 'loading';
+  void refresh();
+  void refreshSite();
+}
+
+onMount(() => {
+  retryRead();
+  const unsubscribe = onLocalChange(refresh);
+  const accessChanged = () => void refreshSite();
+  const unsubscribeAccess = onLocalChange(accessChanged, (key) => key === 'trackedSiteIntent');
+  browser.permissions.onAdded?.addListener(accessChanged);
+  browser.permissions.onRemoved?.addListener(accessChanged);
+  return () => {
+    siteDisposed = true;
+    siteVersion++;
+    refreshVersion++;
+    unsubscribe();
+    unsubscribeAccess();
+    browser.permissions.onAdded?.removeListener(accessChanged);
+    browser.permissions.onRemoved?.removeListener(accessChanged);
+  };
 });
 
 async function setTracked(next: boolean) {
-  if (!pattern || actionBusy || syncing) return;
+  if (!pattern || siteStatus !== 'ready' || actionBusy || syncing) return;
   actionBusy = true;
   try {
     await changeTracking(next);
   } catch {
     toggleNote = 'Unable to change site tracking. Check Sites before retrying.';
   } finally {
-    try {
-      const sites = await trackedSites();
-      matchingPatterns = tabUrl
-        ? sites.filter((s) => s === pattern || matchPattern(s, tabUrl!))
-        : [];
-      tracked = matchingPatterns.length > 0;
-    } catch {
-      toggleNote = 'Unable to verify site tracking. Reopen the popup before retrying.';
-      pattern = null;
-    }
+    await refreshSite();
     actionBusy = false;
   }
 }
@@ -180,42 +262,48 @@ async function changeTracking(next: boolean) {
       window.close();
       return;
     }
-    tracked = await enableSite(current);
-    if (tracked && tabUrl) {
-      const sites = await trackedSites();
-      matchingPatterns = sites.filter((s) => s === current || matchPattern(s, tabUrl!));
+    if (!(await enableSite(current))) {
+      toggleNote = 'Permission denied, nothing is tracked on this site.';
     }
-    if (!tracked) toggleNote = 'Permission denied, nothing is tracked on this site.';
   } else {
     const targets = matchingPatterns.length > 0 ? matchingPatterns : [current];
     for (const target of targets) {
       await disableSite(target);
     }
-    matchingPatterns = [];
-    tracked = false;
   }
 }
 
 /** Edit only a recorded occurrence. Never mutate the live tracker's identity or coverage. */
 async function stepSession(delta: number) {
-  const id = session?.occurrenceId;
-  if (!id || !session?.scrobbled) return;
+  const observed = visibleSession;
+  const id = observed?.occurrenceId;
+  if (!id || !observed?.scrobbled) return;
+  const snapshot = [observed.season, observed.episode, observed.chapter];
+  const changed = 'History or delivery changed. Nothing was edited. Review the current position.';
   await captureAction(async () => {
-    const entry = usesLedger()
-      ? await (await applicationLedger()).getEvent(id)
-      : history.find((row) => row.id === id);
-    if (!entry) {
+    const review = await reviewHistoryEdit(id);
+    if (!review) {
       toggleNote = 'This occurrence is no longer available.';
       return;
     }
+    const { season, episode, chapter } = review.entry.state;
+    if (snapshot.some((unit, index) => unit !== [season, episode, chapter][index])) {
+      toggleNote = changed;
+      return;
+    }
     const correction =
-      entry.state.episode !== undefined
-        ? { episode: Math.max(0, entry.state.episode + delta) }
-        : entry.state.chapter !== undefined
-          ? { chapter: Math.max(0, entry.state.chapter + delta) }
+      episode !== undefined
+        ? { episode: Math.max(0, episode + delta) }
+        : chapter !== undefined
+          ? { chapter: Math.max(0, chapter + delta) }
           : null;
-    if (correction && !(await correctHistoryEntry(id, correction))) {
-      toggleNote = 'This occurrence cannot be edited while delivery is unresolved.';
+    try {
+      if (correction && !(await correctHistoryEntry(id, correction, review))) {
+        toggleNote = 'This occurrence cannot be edited while delivery is unresolved.';
+      }
+    } catch (cause) {
+      if (cause instanceof HistoryEditChanged) toggleNote = changed;
+      else throw cause;
     }
   }, 'Unable to edit this occurrence.');
 }
@@ -260,24 +348,29 @@ async function syncNow() {
 </script>
 
 <PopupView
-  {session}
+  session={visibleSession}
   {history}
   {queue}
   pendingEvents={pendingScrobbles}
+  {cancelBasis}
   {pattern}
   {tracked}
+  {siteStatus}
+  {historyStatus}
+  {trackedSiteCount}
   {destinations}
   {toggleNote}
   {actionBusy}
   {syncing}
   {syncNote}
   onToggle={setTracked}
+  onRetry={retryRead}
   onSync={syncNow}
   onCancel={cancelScrobble}
   onReviewTitle={reviewCurrentTitle}
   onBlockTitle={blockFutureTitle}
   onReread={rereadChapter}
-  onStep={session?.scrobbled ? stepSession : undefined}
+  onStep={visibleSession?.scrobbled ? stepSession : undefined}
   onOpenOptions={(tab) => {
     if (tab) {
       void browser.tabs.create({ url: browser.runtime.getURL(`/options.html#${tab}`) });

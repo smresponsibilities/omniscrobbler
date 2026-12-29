@@ -8,6 +8,7 @@ vi.mock('wxt/browser', async () => ({
 
 import {
   PODCAST_FEEDS_KEY,
+  PODCAST_FEED_BYTES,
   PODCAST_FEED_LIMIT,
   PODCAST_RESTORE_BYTES,
   PODCAST_SEGMENT_LIMIT,
@@ -147,6 +148,51 @@ describe('podcast progress export and strict restore', () => {
     await expect(previewPodcastRestore(raw)).rejects.toThrow();
     await expect(restorePodcastProgress(raw)).rejects.toThrow();
     expect(podcastFeedState(store.get(PODCAST_FEEDS_KEY))).toEqual(saved);
+  });
+
+  it('restores a large native export without raising the durable storage limit', async () => {
+    const initial = state();
+    const template = initial.feeds[0]!;
+    const segments = Array.from({ length: 100 }, (_, n) => ({ start: n * 3, end: n * 3 + 1 }));
+    initial.feeds = Array.from({ length: 3 }, (_, index) => ({
+      ...template,
+      id: crypto.randomUUID(),
+      url: 'https://fixture.invalid/' + index,
+      episodes: Array.from({ length: 137 }, (_, episode) => ({
+        ...template.episodes[0]!,
+        guid: 'stable-episode-µ-' + episode,
+        title: 'Fixture episode ' + episode,
+        updatedAt: 1700000001000,
+        finishedAt: 1700000001000,
+        segments,
+      })),
+    }));
+    const bytes = (raw: string) => new TextEncoder().encode(raw).length;
+    const original = podcastProgressExport(initial);
+    const raw = JSON.stringify(original, null, 2);
+    expect(bytes(JSON.stringify(initial))).toBeLessThan(PODCAST_FEED_BYTES);
+    expect(bytes(raw)).toBeGreaterThan(PODCAST_FEED_BYTES);
+    expect(bytes(raw)).toBeLessThan(PODCAST_RESTORE_BYTES);
+    const over = structuredClone(original);
+    over.feeds[0]!.episodes.push(
+      ...over.feeds[0]!.episodes.slice(0, 50).map((row) => ({ ...row, guid: 'more-' + row.guid })),
+    );
+    const oversized = JSON.stringify(over);
+    expect(bytes(oversized)).toBeLessThan(PODCAST_RESTORE_BYTES);
+    await expect(previewPodcastRestore(oversized)).rejects.toThrow(
+      'Podcast feed storage limit reached.',
+    );
+    await expect(restorePodcastProgress(oversized)).rejects.toThrow(
+      'Podcast feed storage limit reached.',
+    );
+    expect(store.size).toBe(0);
+    expect(podcastProgressExport(await previewPodcastRestore(raw))).toEqual(original);
+    expect(store.size).toBe(0);
+    await restorePodcastProgress(raw);
+    expect(podcastProgressExport(podcastFeedState(store.get(PODCAST_FEEDS_KEY)))).toEqual(original);
+    expect(() => parsePodcastProgressRestore(raw.padEnd(PODCAST_RESTORE_BYTES + 1, ' '))).toThrow(
+      'Podcast progress export exceeds 4 MiB.',
+    );
   });
 
   it('rejects unknown fields, duplicate identities, invalid bounds and forged provenance', () => {

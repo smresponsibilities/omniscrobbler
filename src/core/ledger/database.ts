@@ -124,12 +124,23 @@ export class LedgerDatabase {
         failure ??= (event.target as IDBRequest | null)?.error ?? tx.error;
       };
       tx.onabort = () => {
-        reject(
+        const reason =
           abortReasons.get(tx) ??
-            failure ??
-            tx.error ??
-            new DOMException('Ledger transaction aborted', 'AbortError'),
-        );
+          failure ??
+          tx.error ??
+          new DOMException('Ledger transaction aborted', 'AbortError');
+        // Firefox can leave this connection unable to write after a quota abort, even after
+        // storage is reclaimed. The aborted action still fails and is never replayed. A later
+        // explicit action can open a fresh connection without reloading the Options document.
+        if (
+          mode === 'readwrite' &&
+          this.handle === db &&
+          reason instanceof DOMException &&
+          reason.name === 'QuotaExceededError'
+        ) {
+          this.close();
+        }
+        reject(reason);
       };
       try {
         start(tx, (value) => {

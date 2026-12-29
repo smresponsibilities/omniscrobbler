@@ -4,6 +4,7 @@ import type { Backend, ScrobbleEvent } from '../types';
 export interface AccountRow {
   id: string;
   connected: boolean;
+  hasLocalAccountData: boolean;
   accountName?: string;
   /** Latest confirmed delivery time; legacy history falls back to occurrence time. */
   lastDeliveryAt?: number;
@@ -42,6 +43,9 @@ export async function accountRows(
       return {
         id: backend.id,
         connected,
+        hasLocalAccountData: Boolean(
+          tokens && typeof tokens === 'object' && Object.keys(tokens).length,
+        ),
         accountName: (tokens as { accountName?: string } | undefined)?.accountName,
         lastDeliveryAt: lastDelivery ? at(lastDelivery) : undefined,
         lastError:

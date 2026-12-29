@@ -3,7 +3,7 @@ import { browser } from 'wxt/browser';
 import { codeChallengeS256, generateCodeVerifier, randomState } from '../core/pkce';
 import { appConfig, requireOAuthClient } from '../../app.config';
 import { HttpError, parseRetryAfter } from '../core/queue';
-import { accountIdentityFor } from '../core/account-identity';
+import { nowPlayingRequestFence } from '../core/account-identity';
 import { connected, tokenLifecycle, tokenResponse } from './token-lifecycle';
 import { verifyHistoryReceipt } from './history-receipt';
 import type {
@@ -11,6 +11,7 @@ import type {
   DeviceCodeInfo,
   MediaKind,
   NowPlayingPhase,
+  NowPlayingAuthorization,
   ResolvedMedia,
   ScrobbleEvent,
 } from '../types';
@@ -150,21 +151,34 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     check(response);
     return tokenResponse(body, now(), current);
   });
-  async function authorized(path: string, method: 'GET' | 'POST', body?: unknown) {
+  async function authorized(
+    path: string,
+    method: 'GET' | 'POST',
+    body?: unknown,
+    authorization?: NowPlayingAuthorization,
+  ) {
+    const fence = nowPlayingRequestFence(authorization);
+    await fence.check();
     let auth = await tokens.read();
-    const accountId = await accountIdentityFor(auth);
-    if (auth) auth = await tokens.authorize(undefined, accountId);
+    const accountId = await fence.accountFor(auth);
+    if (auth) auth = await tokens.authorize(undefined, accountId, authorization && fence.check);
     if (!auth && method === 'POST') throw new HttpError(401, 'Not connected');
-    const request = (access?: string) =>
-      send.json(BASE + path, {
+    const request = async (access?: string) => {
+      if (authorization) {
+        await fence.accountFor(await tokens.read());
+        await fence.check();
+        fence.beginStatusRequest();
+      }
+      return send.json(BASE + path, {
         method,
         headers: headers(access, method === 'POST'),
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
+    };
     let result = await request(auth?.accessToken);
     // A definite authentication refusal is not an accepted history mutation.
     if (result.response.status === 401 && auth?.refreshToken) {
-      auth = await tokens.authorize(auth.accessToken, accountId);
+      auth = await tokens.authorize(auth.accessToken, accountId, authorization && fence.check);
       result = await request(auth.accessToken);
     }
     if (result.response.status === 401 && auth)
@@ -255,7 +269,11 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
     async disconnect() {
       await tokens.clear();
     },
-    async nowPlaying(event: ScrobbleEvent, phase: NowPlayingPhase) {
+    async nowPlaying(
+      event: ScrobbleEvent,
+      phase: NowPlayingPhase,
+      authorization?: NowPlayingAuthorization,
+    ) {
       if (!['start', 'pause', 'stop'].includes(phase))
         throw new HttpError(400, 'Unsupported Trakt now playing phase');
       const { kind, season, episode } = event.state;
@@ -293,13 +311,19 @@ export function createTrakt(deps: Partial<TraktDeps> & { maxPollsOverrideForTest
           episode: { season, number: episode, ids: pick(['tvdb', 'trakt']) },
         };
       } else throw new HttpError(400, 'Unsupported Trakt media');
-      await authorized('/scrobble/' + phase, 'POST', payload);
+      await authorized('/scrobble/' + phase, 'POST', payload, authorization);
     },
-    async search(query: string, kind: MediaKind): Promise<ResolvedMedia[]> {
+    async search(
+      query: string,
+      kind: MediaKind,
+      authorization?: NowPlayingAuthorization,
+    ): Promise<ResolvedMedia[]> {
       if (kind !== 'movie' && kind !== 'show') return [];
       const body = await authorized(
         '/search/' + kind + '?query=' + encodeURIComponent(query),
         'GET',
+        undefined,
+        authorization,
       );
       if (!Array.isArray(body)) throw new Error('Invalid Trakt search response');
       return body.flatMap((entry) => {

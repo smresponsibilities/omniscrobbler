@@ -273,6 +273,86 @@ describe('CS-104 ordered multipart restore', () => {
     expect(await rows('queue')).toEqual([]);
   });
 
+  it('previews reversed browser file order in manifest order without writing live History', async () => {
+    const api = engine();
+    const input = await fixture();
+    await seed([occurrence('two', 'Keep my correction')]);
+    const signal = new AbortController().signal;
+    const preview = await api.previewArchiveRestore(
+      input.manifest,
+      input.files.slice().reverse(),
+      signal,
+    );
+    expect(preview.summary).toEqual({ parts: 2, newEntries: 1, existing: 1 });
+    expect(await rows('events')).toEqual([occurrence('two', 'Keep my correction')]);
+    expect(await rows('queue')).toEqual([]);
+    expect(await preview.commit(signal)).toEqual({ inserted: 1, existing: 1 });
+    expect(await rows('events')).toContainEqual(occurrence('two', 'Keep my correction'));
+    await expect(preview.commit(signal)).rejects.toThrow('no longer available');
+    expect(JSON.stringify(await rows('meta'))).not.toContain('cs-104:restore:');
+  });
+
+  it('refuses a stale preview atomically even when existing and missing counts are unchanged', async () => {
+    const api = engine();
+    const input = await fixture();
+    const signal = new AbortController().signal;
+    await seed([occurrence('one')]);
+    const preview = await api.previewArchiveRestore(input.manifest, input.files, signal);
+    expect(preview.summary).toEqual({ parts: 2, newEntries: 1, existing: 1 });
+    await database.transact(['events'], 'readwrite', (tx, finish) => {
+      tx.objectStore('events').delete('one');
+      tx.objectStore('events').add(occurrence('two', 'New concurrent row'));
+      finish(undefined);
+    });
+    await expect(preview.commit(signal)).rejects.toThrow('History changed since the preview');
+    expect(await rows('events')).toEqual([occurrence('two', 'New concurrent row')]);
+    expect(JSON.stringify(await rows('meta'))).not.toContain('cs-104:restore:');
+  });
+
+  it('rejects ambiguous names and never reattaches an orphaned account-bound job', async () => {
+    const api = engine();
+    const input = await fixture();
+    const signal = new AbortController().signal;
+    await expect(
+      api.previewArchiveRestore(input.manifest, [input.files[0]!, input.files[0]!], signal),
+    ).rejects.toThrow(/duplicate/i);
+    const preview = await api.previewArchiveRestore(input.manifest, input.files, signal);
+    const job = {
+      eventId: 'two',
+      backendId: 'trakt',
+      accountId: 'isolated-account',
+      status: 'pending',
+      nextAttemptAt: Number.MAX_SAFE_INTEGER,
+      attempts: 0,
+    };
+    await database.transact(['queue'], 'readwrite', (tx, finish) => {
+      tx.objectStore('queue').add(job);
+      finish(undefined);
+    });
+    await expect(preview.commit(signal)).rejects.toThrow('existing delivery or session state');
+    expect(await rows('events')).toEqual([]);
+    expect(await rows('queue')).toEqual([job]);
+    await expect(api.previewArchiveRestore(input.manifest, input.files, signal)).rejects.toThrow(
+      'existing delivery or session state',
+    );
+    expect(JSON.stringify(await rows('meta'))).not.toContain('cs-104:restore:');
+  });
+
+  it('releases staged bytes when a preview is discarded without affecting live records', async () => {
+    const api = engine();
+    const input = await fixture();
+    const signal = new AbortController().signal;
+    await seed([occurrence('prior')]);
+    const preview = await api.previewArchiveRestore(input.manifest, input.files, signal);
+    expect(JSON.stringify(await rows('meta'))).toContain('cs-104:restore:');
+    await preview.dispose();
+    await preview.dispose();
+    await expect(preview.commit(signal)).rejects.toThrow('no longer available');
+    expect(JSON.stringify(await rows('meta'))).not.toContain('cs-104:restore:');
+    expect(await rows('events')).toEqual([occurrence('prior')]);
+    expect(await rows('queue')).toEqual([]);
+  });
+
   it('reimports idempotently', async () => {
     const api = engine();
     const input = await fixture();

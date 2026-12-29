@@ -7,17 +7,30 @@ import {
   addLesson,
   addLessonLinks,
   changeLearning,
-  editCourse,
+  deleteReviewedLearning,
   editLesson,
   learningExport,
   moveLesson,
   readLearning,
+  reviewLearningDeletion,
+  LearningDeletionChanged,
   resumeLesson,
   LEARNING_KEY,
+  type Course,
   type Learning,
+  type Lesson,
 } from '../../core/learning';
 import { onLocalChange } from '../../core/storage';
 
+interface KeptLessonDraft {
+  courseId: string;
+  courseTitle: string;
+  lessonTitle: string;
+  lessonUrl: string;
+  links: string;
+}
+
+let keptDrafts = $state.raw<KeptLessonDraft[]>([]);
 let data = $state<Learning>({ version: 1, courses: [] });
 let selected = $state('');
 let title = $state('');
@@ -34,6 +47,7 @@ let generation = 0;
 let writing = false;
 let disposed = false;
 const course = $derived(data.courses.find((item) => item.id === selected));
+const hasOpenDraft = $derived(!!(lessonTitle || lessonUrl || links));
 const done = $derived(
   course?.lessons.filter((lesson) => lesson.manualDone || lesson.observedDone).length ?? 0,
 );
@@ -46,16 +60,38 @@ function resetCourseDraft() {
   playlistPreview = '';
 }
 
+function keepCourseDraft(courseId: string, courseTitle: string) {
+  if (!hasOpenDraft) return;
+  const kept = { courseId, courseTitle, lessonTitle, lessonUrl, links };
+  // More than one course can disappear while Options stays open. Do not overwrite a kept draft.
+  keptDrafts = [...keptDrafts, kept];
+}
+
+function useKeptDraft(kept: KeptLessonDraft) {
+  if (busy || !course || hasOpenDraft) return;
+  ++previewRevision;
+  lessonTitle = kept.lessonTitle;
+  lessonUrl = kept.lessonUrl;
+  links = kept.links;
+  playlistPreview = '';
+  keptDrafts = keptDrafts.filter((item) => item !== kept);
+  error = '';
+  note = 'Draft loaded into the selected course. Nothing was saved.';
+}
+
 async function refresh() {
   const version = ++generation;
   try {
     const result = await readLearning();
     if (disposed || version !== generation) return;
-    data = result;
+    const displayed = data.courses.find((item) => item.id === selected);
     if (!result.courses.some((item) => item.id === selected)) {
+      if (displayed) keepCourseDraft(displayed.id, displayed.title);
       resetCourseDraft();
-      selected = result.courses[0]?.id ?? '';
+      // An orphaned draft stays separate from every remaining course until an explicit transfer.
+      selected = keptDrafts.length ? '' : (result.courses[0]?.id ?? '');
     }
+    data = result;
   } catch {
     if (!disposed && version === generation) error = 'Unable to read learning data.';
   } finally {
@@ -86,12 +122,26 @@ async function run(edit: (value: Learning, courseId: string) => Learning, messag
     await refresh();
     if (!error) note = message;
   } catch (cause) {
+    if (cause instanceof LearningDeletionChanged) await refresh();
     error = cause instanceof Error ? cause.message : 'Unable to save.';
   } finally {
     writing = false;
     busy = false;
   }
 }
+function confirmDeletion(target: Course | undefined, lesson?: Lesson) {
+  if (!target || writing || busy) return;
+  const reviewed = reviewLearningDeletion(target, lesson);
+  const confirmation = lesson
+    ? 'Remove this lesson and its local learning evidence?'
+    : 'Delete this course and its lessons? Existing scrobble history is unchanged.';
+  if (!window.confirm(confirmation)) return;
+  void run(
+    (value) => deleteReviewedLearning(value, reviewed),
+    lesson ? 'Lesson removed.' : 'Course deleted.',
+  );
+}
+
 async function create(event: SubmitEvent) {
   event.preventDefault();
   const name = title;
@@ -165,6 +215,7 @@ function download() {
         disabled={busy}
         onchange={resetCourseDraft}
       >
+        {#if !selected}<option value="" disabled>Choose a course</option>{/if}
         {#each data.courses as item (item.id)}<option value={item.id}>{item.title}</option>{/each}
       </select></label
     >
@@ -173,6 +224,54 @@ function download() {
   {#if error}<p role="alert">{error}</p>{/if}
   {#if note}<p role="status">{note}</p>{/if}
 </section>
+
+{#if keptDrafts.length}
+  <section class="card stack kept-drafts" aria-labelledby="kept-learning-drafts">
+    <h2 id="kept-learning-drafts">Kept lesson drafts</h2>
+    <p role="status">
+      The original course no longer exists. Nothing was saved to another course. These drafts stay
+      here while Learning is open.
+    </p>
+    <p class="muted">
+      {#if !course}
+        Choose or create a replacement course, then use the kept draft.
+      {:else if hasOpenDraft}
+        Save or clear the selected course's own edits before loading a kept draft.
+      {:else}
+        Selected destination: {course.title}. You can review the draft again before saving it.
+      {/if}
+    </p>
+    {#each keptDrafts as kept (kept)}
+      <article class="stack">
+        <h3>Draft for {kept.courseTitle}</h3>
+        {#if kept.lessonTitle}
+          <label class="field">Kept lesson title <input readonly value={kept.lessonTitle} /></label>
+        {/if}
+        {#if kept.lessonUrl}
+          <label class="field">Kept lesson URL <input readonly value={kept.lessonUrl} /></label>
+        {/if}
+        {#if kept.links}
+          <label class="field"
+            >Kept lesson links <textarea readonly rows="4" value={kept.links}></textarea></label
+          >
+        {/if}
+        <div class="actions">
+          <button disabled={busy || !course || hasOpenDraft} onclick={() => useKeptDraft(kept)}
+            >Use draft in selected course</button
+          >
+          <button
+            class="ghost"
+            disabled={busy}
+            onclick={() => {
+              keptDrafts = keptDrafts.filter((item) => item !== kept);
+              if (!selected && !keptDrafts.length) selected = data.courses[0]?.id ?? '';
+            }}>Discard kept draft</button
+          >
+        </div>
+      </article>
+    {/each}
+  </section>
+{/if}
 
 <PlaylistPreview />
 
@@ -280,47 +379,24 @@ function download() {
               onclick={() => run((value, id) => moveLesson(value, id, item.id, 1), 'Lesson moved.')}
               >Move down</button
             >
-            <button
-              class="danger"
-              disabled={busy}
-              onclick={() => {
-                if (window.confirm('Remove this lesson and its local learning evidence?'))
-                  void run(
-                    (value, id) =>
-                      editCourse(value, id, (prior) => ({
-                        ...prior,
-                        lessons: prior.lessons.filter((entry) => entry.id !== item.id),
-                      })),
-                    'Lesson removed.',
-                  );
-              }}>Remove lesson</button
+            <button class="danger" disabled={busy} onclick={() => confirmDeletion(course, item)}
+              >Remove lesson</button
             >
           </div>
         </div>
       {/each}
-      <button
-        class="danger"
-        disabled={busy}
-        onclick={() => {
-          if (
-            window.confirm(
-              'Delete this course and its lessons? Existing scrobble history is unchanged.',
-            )
-          )
-            void run(
-              (value, id) => ({
-                ...value,
-                courses: value.courses.filter((item) => item.id !== id),
-              }),
-              'Course deleted.',
-            );
-        }}>Delete course</button
+      <button class="danger" disabled={busy} onclick={() => confirmDeletion(course)}
+        >Delete course</button
       >
     </section>
   {/key}
 {/if}
 
 <style>
+.kept-drafts article {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .actions {
   display: flex;
   flex-wrap: wrap;

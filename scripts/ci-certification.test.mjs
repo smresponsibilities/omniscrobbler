@@ -30,10 +30,15 @@ const fixture = () => {
     'Run GeckoDriver temporary add-on journeys',
     'All options screens and popup UI acceptance',
     'Real Linux media capture and Journal import',
+    'Chromium reloads an exact ZIP without dropping the open player',
     'Run isolated installed-extension reader journey (Linux grant setup)',
+    'Isolated signed Windows popup and native consent',
     'Real Windows GSMTC fixture and Journal import',
     'macOS Music recorder contract tests',
     'Audit installed production Firefox screens',
+    'Exact Firefox ZIP on stock Firefox 153.0 ESR',
+    'Exact Firefox ZIP consent, capture and privacy',
+    'Exact Firefox ZIP Journal, Library, Learning, Sites and History',
   ].map((name) => ({ name, status: 'completed', conclusion: 'success' }));
   const jobs = Object.fromEntries(
     required.map(([, , names], index) => [
@@ -53,7 +58,7 @@ const fixture = () => {
   return { runs, jobs };
 };
 
-test('six exact successful workflows and ten required jobs certify', () => {
+test('six exact successful workflows with every required job certify', () => {
   const { runs, jobs } = fixture();
   assert.equal(verdict(sha, runs, jobs).status, 'PASS');
 });
@@ -115,6 +120,55 @@ test('skipped native step fails even when the enclosing job succeeds', () => {
   const { runs, jobs } = fixture();
   const windows = jobs['6:1'].find((row) => row.name.includes('windows'));
   windows.steps.find((row) => row.name.includes('Real Windows')).conclusion = 'skipped';
+  assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
+});
+
+test('ordinary Chromium UI success cannot substitute for isolated signed Windows consent', () => {
+  for (const state of ['missing', 'skipped', 'failure', 'duplicate']) {
+    const { runs, jobs } = fixture();
+    const windows = jobs['6:1'].find((row) => row.name.includes('windows'));
+    const name = 'Isolated signed Windows popup and native consent';
+    const i = windows.steps.findIndex((row) => row.name === name);
+    assert(i >= 0);
+    if (state === 'missing') windows.steps.splice(i, 1);
+    else if (state === 'duplicate') windows.steps.push(structuredClone(windows.steps[i]));
+    else windows.steps[i].conclusion = state;
+    assert.equal(verdict(sha, runs, jobs).status, 'FAIL', state);
+  }
+});
+
+test('a successful Linux UI job cannot replace exact Chromium package-reload evidence', () => {
+  const { runs, jobs } = fixture();
+  const linux = jobs['6:1'].find((row) => row.name.includes('ubuntu-24.04'));
+  const step = linux.steps.find((row) => row.name.startsWith('Chromium reloads an exact ZIP'));
+  assert.equal(verdict(sha, runs, jobs).status, 'PASS');
+  step.conclusion = 'skipped';
+  assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
+});
+
+test('modern Firefox consent and local-data evidence cannot replace one another or stock Firefox', () => {
+  for (const step of [
+    'Exact Firefox ZIP on stock Firefox 153.0 ESR',
+    'Exact Firefox ZIP consent, capture and privacy',
+    'Exact Firefox ZIP Journal, Library, Learning, Sites and History',
+  ]) {
+    const { runs, jobs } = fixture();
+    for (const job of jobs['6:1']) job.steps = job.steps.filter(({ name }) => name !== step);
+    assert.equal(verdict(sha, runs, jobs).status, 'FAIL', step);
+  }
+  assert(
+    evidenceNames('Hosted extension acceptance', sha).includes('hosted-firefox-exact-flows-' + sha),
+  );
+});
+
+test('an old Firefox floor step cannot substitute for Firefox 153 ESR proof', () => {
+  const { runs, jobs } = fixture();
+  const firefox = jobs['6:1'].find((row) => row.name === 'Production Firefox UI / Ubuntu');
+  const step = firefox.steps.find(
+    (row) => row.name === 'Exact Firefox ZIP on stock Firefox 153.0 ESR',
+  );
+  assert.equal(verdict(sha, runs, jobs).status, 'PASS');
+  step.name = 'Exact Firefox ZIP on stock Firefox 140.0 ESR';
   assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
 });
 
@@ -207,7 +261,7 @@ test('required artifacts must be unique, unexpired, nonempty and digest-bound', 
     expired: false,
     size_in_bytes: 100,
   }));
-  assert.equal(verifyEvidence(name, sha, rows).length, 4);
+  assert.equal(verifyEvidence(name, sha, rows).length, 5);
   for (const change of [
     (items) => items.pop(),
     (items) => items.push(items[0]),
@@ -240,14 +294,14 @@ test('release certification never substitutes artifacts from a previous attempt'
       expired: false,
       size_in_bytes: 100,
     }));
-  assert.equal(verifyEvidence(name, sha, rows(2), true, 2).length, 4);
+  assert.equal(verifyEvidence(name, sha, rows(2), true, 2).length, 5);
   assert.throws(() => verifyEvidence(name, sha, rows(1), true, 2), /certification artifact/);
   assert.throws(
     () => verifyEvidence(name, sha, [...rows(1), ...rows(2).slice(1)], true, 2),
     /certification artifact/,
   );
   assert.throws(() => verifyEvidence(name, sha, rows(1), false, 2), /certification artifact/);
-  assert.equal(verifyEvidence(name, sha, rows(1), false, 1).length, 4);
+  assert.equal(verifyEvidence(name, sha, rows(1), false, 1).length, 5);
 });
 
 test('partial reruns bind each artifact to the attempt of the job that produced it', async () => {
@@ -369,7 +423,7 @@ test('collector rejects artifact metadata for another run or expired evidence', 
   const { runs, jobs } = fixture();
   const valid = await collect(sha, 'owner/repo', 'token', pagedEvidence(runs, jobs), true, true);
   assert.equal(valid.status, 'PASS');
-  assert.equal(valid.checks.flatMap((row) => row.artifacts ?? []).length, 9);
+  assert.equal(valid.checks.flatMap((row) => row.artifacts ?? []).length, 10);
   for (const change of [
     (row) => (row.workflow_run.id = 999),
     (row) => (row.workflow_run.head_sha = 'b'.repeat(40)),

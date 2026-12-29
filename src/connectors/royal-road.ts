@@ -72,6 +72,5 @@ export function readRoyalRoadState(
     connectorId: 'royal-road',
     kind: 'novel',
     ...(chapter !== undefined ? { chapter } : {}),
-    progress,
   };
 }

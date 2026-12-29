@@ -57,6 +57,8 @@ export function readMangaDexState(
   const pageText = doc.querySelector('.md--reader-header .reader--meta.page')?.textContent ?? '';
   const pages = /^\s*(?:Pg\.?|Page)\s*(\d+)\s*\/\s*(\d+)\s*$/i.exec(pageText);
   if (pageText.trim() && !pages) return null;
+  let pageIndex: number | undefined;
+  let pageCount: number | undefined;
   if (pages) {
     const current = Number(pages[1]);
     const total = Number(pages[2]);
@@ -68,6 +70,8 @@ export function readMangaDexState(
     )
       return null;
     scroll = current / total;
+    pageIndex = current;
+    pageCount = total;
   }
 
   // The verified reader header is the title authority, even while the SPA has
@@ -89,6 +93,9 @@ export function readMangaDexState(
     ...(number !== undefined ? { chapter: number } : {}),
     ...(mangaSeriesId ? { mangaSeriesId } : {}),
     ...(volume !== undefined && Number.isSafeInteger(volume) ? { volume } : {}),
+    ...(pageIndex !== undefined && pageCount !== undefined
+      ? { page: pageIndex, pages: pageCount }
+      : {}),
     progress: scroll,
     paused: false,
     capturedAt: now,

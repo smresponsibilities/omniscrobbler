@@ -65,8 +65,8 @@ function exportRows() {
 }
 </script>
 
-<details class="card">
-  <summary>Podcasts, audiobook parts and articles · local pilot</summary>
+<details class="card" data-longform-activity>
+  <summary>Audio, podcasts, audiobook parts and articles · local pilot</summary>
   <p class="muted">
     Configure an exact page with the custom connector wizard in Sites. Audio requires foreground
     audible playback; articles require foreground content dwell. These are local observations, not

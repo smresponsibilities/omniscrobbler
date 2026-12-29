@@ -1,3 +1,4 @@
+import { isManualHistoryRecord } from '../manual-history-record';
 import type { CapabilityDestination } from '../../backends/destination-contract';
 import type { ScrobbleEvent } from '../../types';
 import { blocklist, eventBlocked, type Blocklist } from '../blocklist';
@@ -289,7 +290,7 @@ export function classifyCandidate(
   const { event } = candidate;
   const { destination, authorized, config, blocks, graph } = context;
   const blocked = (): CandidateDecision => ({ bucket: 'skippedDisabledOrUnauthorized' });
-  if (!destination || !authorized) return blocked();
+  if (!destination || !authorized || isManualHistoryRecord(event)) return blocked();
   if (!destination.supports.includes(event.state.kind))
     return { bucket: 'skippedUnsupportedMedia' };
   const receipts = candidate.receipts.filter((row) => row.backendId === target.destinationId);
@@ -298,6 +299,9 @@ export function classifyCandidate(
   if (
     (event.status === 'failed' && event.lastError === 'Cancelled by user') ||
     event.status === 'needs-confirmation' ||
+    event.localReread ||
+    event.alternateRelease ||
+    event.releaseReview ||
     event.resolutionPending ||
     eventBlocked(event, blocks) ||
     candidate.jobs.some((job) => job.backendId === target.destinationId) ||
