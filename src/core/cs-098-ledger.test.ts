@@ -25,6 +25,8 @@ import { deleteHistoryEntry, requestStartReview } from './history';
 import { cancelEvent, drain, enqueue, queuedEvents } from './queue';
 import { trackHeartbeat } from './tracker';
 import { mapPendingUnit } from './confirmation';
+import { confirmationSnapshot } from './confirmation-snapshot';
+import { startTitleReviewSnapshot, startTitleReviewToken } from './start-title-review';
 import { resumePendingCaptures } from './messages';
 import { get, onLocalChange } from './storage';
 
@@ -305,10 +307,29 @@ describe('CS-098 ledger behavioral contract', () => {
     },
   );
 
+  it('keeps a newer review across stale forms, while playback observations do not revoke fresh review', async () => {
+    const state = { ...event('Captured source').state, duration: 100, progress: 0 };
+    const started = (await trackHeartbeat(state, 33))!;
+    const original = await startTitleReviewToken(startTitleReviewSnapshot(started));
+    const newer = await requestStartReview(started.id, 'Newer private review', original);
+    expect(newer).toMatch(/^[a-f0-9]{64}$/);
+    expect(await requestStartReview(started.id, 'Stale form', original)).toBeUndefined();
+    await trackHeartbeat({ ...state, progress: 0.1, capturedAt: NOW + 10000 }, 33);
+    const ledger = await (await import('./ledger/runtime')).applicationLedger();
+    expect((await ledger.getEvent(started.id))?.reviewTitle).toBe('Newer private review');
+    const next = await requestStartReview(started.id, 'Deliberate fresh edit', newer!);
+    expect(next).toMatch(/^[a-f0-9]{64}$/);
+    expect(next).not.toBe(newer);
+    expect((await ledger.getEvent(started.id))?.reviewTitle).toBe('Deliberate fresh edit');
+    expect(await queuedEvents()).toEqual([]);
+  });
+
   it('preserves a user review title through checkpoints and completion without changing raw evidence', async () => {
     const state = { ...event('Captured title').state, duration: 100, progress: 0 };
     const started = await trackHeartbeat(state, 33);
-    expect(await requestStartReview(started!.id, 'Correct title')).toBe(true);
+    const openToken = await startTitleReviewToken(startTitleReviewSnapshot(started!));
+    const savedToken = await requestStartReview(started!.id, 'Correct title', openToken);
+    expect(savedToken).toMatch(/^[a-f0-9]{64}$/);
     for (let index = 1; index <= 9; index++) {
       await trackHeartbeat(
         { ...state, capturedAt: NOW + index * 10_000, progress: index / 10 },
@@ -324,7 +345,7 @@ describe('CS-098 ledger behavioral contract', () => {
         state: expect.objectContaining({ rawTitle: 'Captured title' }),
       }),
     ]);
-    expect(await requestStartReview(started!.id, 'Too late')).toBe(false);
+    expect(await requestStartReview(started!.id, 'Too late', savedToken!)).toBeUndefined();
     const scrobble = vi.fn(async () => {});
     const search = vi.fn(async () => []);
     const backend: Backend = {
@@ -336,7 +357,7 @@ describe('CS-098 ledger behavioral contract', () => {
       search,
       scrobble,
     };
-    await resumePendingCaptures({ candidates: [backend] });
+    await resumePendingCaptures(async () => true, { candidates: [backend] });
     expect(await rows('events')).toEqual([
       expect.objectContaining({
         id: started?.id,
@@ -467,10 +488,14 @@ describe('CS-098 ledger behavioral contract', () => {
     await ledger.mutate(row.id, (prior) =>
       prior.event ? { ...prior, event: { ...prior.event, status: 'needs-confirmation' } } : null,
     );
-    expect(await mapPendingUnit(row.id, { episode: 12 })).toBe(true);
-    expect(await mapPendingUnit(row.id, { episode: 13 })).toBe(true);
-    expect(await mapPendingUnit(row.id, { episode: 1.5 })).toBe(false);
-    expect(await mapPendingUnit(row.id, { chapter: 4 })).toBe(false);
+    const shown = confirmationSnapshot((await ledger.getEvent(row.id))!);
+    expect(await mapPendingUnit(row.id, shown, { episode: 12 })).toBe(true);
+    expect(await mapPendingUnit(row.id, shown, { episode: 13 })).toBe(false);
+    const refreshed = confirmationSnapshot((await ledger.getEvent(row.id))!);
+    expect(await mapPendingUnit(row.id, refreshed, { episode: 13 })).toBe(true);
+    const current = confirmationSnapshot((await ledger.getEvent(row.id))!);
+    expect(await mapPendingUnit(row.id, current, { episode: 1.5 })).toBe(false);
+    expect(await mapPendingUnit(row.id, current, { chapter: 4 })).toBe(false);
     expect(await ledger.getEvent(row.id)).toMatchObject({
       capturedUnit: { episode: 24 },
       state: { episode: 13 },

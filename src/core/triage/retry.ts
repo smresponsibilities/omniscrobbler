@@ -5,7 +5,13 @@ import { accountIdentityFor } from '../account-identity';
 import { readRequest } from '../ledger/database';
 import type { LedgerJob } from '../ledger/ledger';
 import { isCancelledEvent, universalPreflight } from '../queue';
-import { get } from '../storage';
+import { get, withStorageLock } from '../storage';
+import {
+  allowedCandidates,
+  loadSitePolicies,
+  siteCandidates,
+  SITE_POLICY_KEY,
+} from '../site-policy';
 import { rateLimitScheduler } from '../sync/runtime-backoff';
 import { advanceRevision, identity, notify, readCurrent, type Candidate } from './receipts';
 import { triageAuditKey } from './records';
@@ -45,6 +51,7 @@ export async function retryOnce(
     if (!adapter || !accountId) return { status: 'blocked' };
     const event = await ledger.getEvent(eventId);
     if (!event || isCancelledEvent(event)) return { status: 'stale' };
+    if (!(await siteCandidates(event, [adapter])).length) return { status: 'blocked' };
     const at = now();
     const job: LedgerJob = {
       eventId,
@@ -69,42 +76,52 @@ export async function retryOnce(
       outcome: 'uncertain',
     };
     // Reserve an inflight claim and durable audit atomically. Never create a pending job.
-    const reserved = await database.transact<Reservation | undefined>(
-      ['events', 'receipts', 'queue', 'meta'],
-      'readwrite',
-      (tx, finish) => {
-        const events = tx.objectStore('events');
-        const meta = tx.objectStore('meta');
-        const queue = tx.objectStore('queue');
-        readRequest(tx, meta.get('migrationVersion'), (marker) => {
-          if (marker?.value !== 1) throw new Error('Ledger migration not committed');
-          readRequest(tx, events.get(eventId), (current: ScrobbleEvent | undefined) => {
-            if (!current || isCancelledEvent(current)) return finish(undefined);
-            readCurrent(tx, candidate, (receipt) => {
-              if (!receipt || identity(receipt) !== expected) return finish(undefined);
-              readRequest(tx, meta.get(key), (prior) => {
-                if (prior) return finish(undefined);
-                readRequest(tx, queue.get([eventId, backendId]), (existing) => {
-                  if (existing) return finish(undefined);
-                  queue.add(job);
-                  tx.objectStore('receipts').delete([eventId, backendId]);
-                  meta.add({ key, version: 1, audit, original: candidate.receipt });
-                  const claimed: ScrobbleEvent = {
-                    ...current,
-                    status: 'queued',
-                    undoUntil: undefined,
-                    delivered: { ...current.delivered, [backendId]: 'inflight' },
-                  };
-                  events.put(claimed);
-                  advanceRevision(tx, (revision) => finish({ event: claimed, revision }));
+    const reserved = await withStorageLock(SITE_POLICY_KEY, async () => {
+      const policies = await loadSitePolicies().catch(() => undefined);
+      if (!policies) return;
+      return database.transact<Reservation | undefined>(
+        ['events', 'receipts', 'queue', 'meta'],
+        'readwrite',
+        (tx, finish) => {
+          const events = tx.objectStore('events');
+          const meta = tx.objectStore('meta');
+          const queue = tx.objectStore('queue');
+          readRequest(tx, meta.get('migrationVersion'), (marker) => {
+            if (marker?.value !== 1) throw new Error('Ledger migration not committed');
+            readRequest(tx, events.get(eventId), (current: ScrobbleEvent | undefined) => {
+              if (
+                !current ||
+                isCancelledEvent(current) ||
+                allowedCandidates(current, [adapter], policies).length !== 1
+              )
+                return finish(undefined);
+              readCurrent(tx, candidate, (receipt) => {
+                if (!receipt || identity(receipt) !== expected) return finish(undefined);
+                readRequest(tx, meta.get(key), (prior) => {
+                  if (prior) return finish(undefined);
+                  readRequest(tx, queue.get([eventId, backendId]), (existing) => {
+                    if (existing) return finish(undefined);
+                    queue.add(job);
+                    tx.objectStore('receipts').delete([eventId, backendId]);
+                    meta.add({ key, version: 1, audit, original: candidate.receipt });
+                    const claimed: ScrobbleEvent = {
+                      ...current,
+                      status: 'queued',
+                      undoUntil: undefined,
+                      delivered: { ...current.delivered, [backendId]: 'inflight' },
+                    };
+                    events.put(claimed);
+                    advanceRevision(tx, (revision) => finish({ event: claimed, revision }));
+                  });
                 });
               });
             });
           });
-        });
-      },
-    );
-    if (!reserved) return { status: 'stale' };
+        },
+      );
+    });
+    if (!reserved)
+      return { status: (await siteCandidates(event, [adapter])).length ? 'stale' : 'blocked' };
     await notify(reserved.revision);
 
     const authorize = async () => {
@@ -116,12 +133,19 @@ export async function retryOnce(
             finish(current?.status === 'inflight' && current.claimToken === token),
         );
       });
-      if (!owned || (await scheduler.blockedUntil(scope)) > now()) return undefined;
+      if (
+        !owned ||
+        (await scheduler.blockedUntil(scope)) > now() ||
+        !(await siteCandidates(reserved.event, [adapter])).length
+      )
+        return undefined;
       const active = await universalPreflight(adapter, job, reserved.event, observer);
       if (!active) return undefined;
       // Storage and IndexedDB cannot commit together. Check the generation again at dispatch.
       const latest = await accountIdentityFor(await get(`backends:${backendId}`));
-      return latest === accountId ? active : undefined;
+      return latest === accountId && (await siteCandidates(reserved.event, [adapter])).length
+        ? active
+        : undefined;
     };
     const result = await executeDestination(
       adapter,

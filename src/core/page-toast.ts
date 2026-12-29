@@ -9,7 +9,7 @@ export interface ToastTint {
 }
 
 export interface PageToastOptions {
-  mode: 'tracking' | 'started' | 'scrobbling';
+  mode: 'tracking' | 'started' | 'scrobbling' | 'saved-local' | 'needs-review';
   title: string;
   /** Position line, e.g. "S1E12" or "Ch 4"; appended after the status label. */
   detail?: string;
@@ -194,15 +194,30 @@ const TOAST_CSS = `
   }
 `;
 function statusLabel(mode: PageToastOptions['mode'] | 'cancelled'): string {
-  if (mode === 'scrobbling') return 'Scrobbling';
+  if (mode === 'scrobbling') return 'Queued to send';
+  if (mode === 'saved-local') return 'Saved on this device';
+  if (mode === 'needs-review') return 'Needs review in History';
   if (mode === 'started') return 'Started';
   if (mode === 'cancelled') return 'Cancelled';
   return 'Tracking';
 }
 
+function remainingUndo(opts: PageToastOptions): number {
+  return opts.mode === 'scrobbling' &&
+    typeof opts.undoUntil === 'number' &&
+    Number.isFinite(opts.undoUntil)
+    ? Math.max(0, opts.undoUntil - Date.now())
+    : 0;
+}
+
+function canCancel(opts: PageToastOptions): boolean {
+  return opts.mode === 'tracking' || opts.mode === 'started' || remainingUndo(opts) > 0;
+}
+
 /**
  * Render an isolated Shadow DOM notification on the active page showing when OmniScrobbler
- * is tracking or scrobbling, with an inline Cancel button to stop or undo delivery. The card
+ * has admitted, saved or queued an occurrence. Cancel is available only while tracking or before a
+ * persisted undo deadline. The card
  * is styled from Study 0 and never reads the host page's CSS, so no site style can leak in.
  */
 export function createPageToast(doc: Document): PageToast {
@@ -302,9 +317,9 @@ export function createPageToast(doc: Document): PageToast {
     cancelBtn.className = 'cancel';
     cancelBtn.setAttribute('data-action', 'cancel');
     cancelBtn.textContent = 'Cancel';
-    cancelBtn.addEventListener('click', () => {
+    cancelBtn.addEventListener('click', (event) => {
       const opts = currentOpts;
-      if (!opts) return;
+      if (!event.isTrusted || !opts || !canCancel(opts)) return;
       clearTimer();
       reviewAttempt++;
       if (reviewForm) reviewForm.hidden = true;
@@ -354,8 +369,9 @@ export function createPageToast(doc: Document): PageToast {
     reviewInput.maxLength = 500;
     reviewInput.setAttribute('aria-label', 'Title to review');
     const save = doc.createElement('button');
-    save.type = 'submit';
+    save.type = 'button';
     save.className = 'edit';
+    save.setAttribute('data-action', 'save-review');
     save.textContent = 'Save for review';
     const close = doc.createElement('button');
     close.type = 'button';
@@ -364,8 +380,8 @@ export function createPageToast(doc: Document): PageToast {
     const message = doc.createElement('span');
     message.setAttribute('role', 'status');
     reviewForm.append(reviewInput, save, close, message);
-    editBtn.addEventListener('click', () => {
-      if (!currentOpts?.onReviewTitle || !reviewForm || !reviewInput) return;
+    editBtn.addEventListener('click', (event) => {
+      if (!event.isTrusted || !currentOpts?.onReviewTitle || !reviewForm || !reviewInput) return;
       clearTimer();
       reviewInput.value = titleEl?.textContent ?? currentOpts.title;
       message.textContent = '';
@@ -373,24 +389,44 @@ export function createPageToast(doc: Document): PageToast {
       reviewForm.hidden = false;
       reviewInput.focus();
     });
-    close.addEventListener('click', () => {
+    const closeReview = () => {
       reviewAttempt++;
       if (reviewForm) reviewForm.hidden = true;
       editBtn?.focus();
       clearTimer();
       timer = setTimeout(hide, 8000);
+    };
+    close.addEventListener('click', (event) => {
+      if (event.isTrusted) closeReview();
     });
+    // Page scripts can reach the open shadow root. A form submission is not
+    // itself evidence of a user gesture; accept only the trusted control input.
+    reviewForm.addEventListener('submit', (event) => event.preventDefault());
     reviewForm.addEventListener('keydown', (event) => {
+      if (!event.isTrusted || !reviewForm || reviewForm.hidden) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        close.click();
+        closeReview();
+      } else if (event.key === 'Enter' && event.target === reviewInput && !event.isComposing) {
+        event.preventDefault();
+        saveReview();
       }
     });
-    reviewForm.addEventListener('submit', (event) => {
-      event.preventDefault();
+    save.addEventListener('click', (event) => {
+      if (event.isTrusted) saveReview();
+    });
+    function saveReview(): void {
       const opts = currentOpts;
       const title = reviewInput?.value.trim();
-      if (!opts?.onReviewTitle || !title || title.length > 500 || save.disabled) return;
+      if (
+        !reviewForm ||
+        reviewForm.hidden ||
+        !opts?.onReviewTitle ||
+        !title ||
+        title.length > 500 ||
+        save.disabled
+      )
+        return;
       const attempt = ++reviewAttempt;
       save.disabled = true;
       message.textContent = 'Saving…';
@@ -414,7 +450,7 @@ export function createPageToast(doc: Document): PageToast {
           message.textContent = 'Unable to save title.';
         },
       );
-    });
+    }
 
     blockBtn = doc.createElement('button');
     blockBtn.type = 'button';
@@ -464,7 +500,8 @@ export function createPageToast(doc: Document): PageToast {
     closePath.setAttribute('fill', 'none');
     closeSvg.appendChild(closePath);
     dismissBtn.appendChild(closeSvg);
-    dismissBtn.addEventListener('click', () => {
+    dismissBtn.addEventListener('click', (event) => {
+      if (!event.isTrusted) return;
       currentOpts?.onDismiss?.();
       hide();
     });
@@ -539,12 +576,10 @@ export function createPageToast(doc: Document): PageToast {
     );
 
     cardEl.setAttribute('data-state', opts.mode);
-    const remaining =
-      opts.undoUntil === undefined ? 15_000 : Math.max(0, opts.undoUntil - Date.now());
-    cancelBtn.style.display =
-      opts.mode === 'scrobbling' && remaining === 0 ? 'none' : 'inline-block';
+    const remaining = remainingUndo(opts);
+    cancelBtn.style.display = canCancel(opts) ? 'inline-block' : 'none';
 
-    if (opts.mode === 'scrobbling' && remaining > 0) {
+    if (remaining > 0) {
       countdownEl.setAttribute('data-countdown', 'active');
       countdownEl.classList.remove('active');
       // A reflow between remove and add restarts the keyframes cleanly on every show().
@@ -561,7 +596,7 @@ export function createPageToast(doc: Document): PageToast {
     host.setAttribute('data-visible', 'true');
     if (host.style) host.style.display = 'block';
 
-    const autoHideMs = opts.mode === 'scrobbling' ? Math.max(2500, remaining) : 8_000;
+    const autoHideMs = remaining > 0 ? Math.max(2500, remaining) : 8_000;
     timer = setTimeout(() => hide(), autoHideMs);
   }
 

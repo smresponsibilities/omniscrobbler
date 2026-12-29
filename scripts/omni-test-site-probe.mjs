@@ -30,7 +30,7 @@ async function inspectSite(origin, tabId) {
   };
   const granted = await api.permissions.contains({ origins: [pattern] });
   const scripts = await api.scripting.getRegisteredContentScripts();
-  const stampKey = 'lastRead:' + pattern;
+  const stampKey = 'lastActivity:' + pattern;
   const data = await api.storage.local.get(['trackedSiteIntent', stampKey]);
   const intent = Array.isArray(data.trackedSiteIntent) && data.trackedSiteIntent.some(matches);
   const registered = scripts.some(
@@ -45,7 +45,7 @@ async function inspectSite(origin, tabId) {
     granted,
     intent,
     registered,
-    lastReadAgeMs: Number.isSafeInteger(data[stampKey])
+    lastActivityAgeMs: Number.isSafeInteger(data[stampKey])
       ? Math.max(0, Date.now() - data[stampKey])
       : null,
     stage: !granted

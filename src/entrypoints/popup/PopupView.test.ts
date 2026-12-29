@@ -56,10 +56,14 @@ function popup(overrides: Partial<PopupProps> = {}): string {
     queue: { pending: 0, failed: 0 },
     pattern: 'https://example.com/*',
     tracked: true,
+    trackedSiteCount: 0,
+    siteStatus: 'ready',
+    historyStatus: 'ready',
     toggleNote: null,
     syncing: false,
     syncNote: null,
     onToggle: () => {},
+    onRetry: () => {},
     onSync: () => {},
     onOpenOptions: () => {},
     ...overrides,
@@ -90,6 +94,7 @@ describe('started history', () => {
     const body = popup({
       session: session({ occurrenceId: 'evt-1' }),
       history: [event({ status: 'pending', startedOnly: true })],
+      cancelBasis: { 'evt-1': 'durable-reviewed-fixture' },
       onCancel: () => {},
       onBlockTitle: () => {},
     });
@@ -100,6 +105,7 @@ describe('started history', () => {
   it('does not offer cancellation for a previously completed session', () => {
     const body = popup({
       session: session({ occurrenceId: 'evt-1', scrobbled: true }),
+      cancelBasis: { 'evt-1': 'durable-reviewed-fixture' },
       onCancel: () => {},
       onBlockTitle: () => {},
     });
@@ -147,6 +153,45 @@ describe('popup, nothing playing', () => {
     expect(body).toContain('Choose sites to track');
     expect(body).not.toContain('Nothing playing');
   });
+
+  it.each([{ siteStatus: 'loading' }, { historyStatus: 'loading' }] as const)(
+    'never misreports an unresolved read as first-run: %j',
+    (loading) => {
+      const body = popup({ tracked: false, ...loading });
+      expect(body).toContain('Checking this tab and local activity');
+      expect(body).not.toContain('Start tracking');
+      if ('siteStatus' in loading) expect(body).not.toContain('Track site');
+      if ('historyStatus' in loading) expect(body).not.toContain('No scrobbles yet.');
+    },
+  );
+
+  it('distinguishes a set-up profile without captures from an entirely new profile', () => {
+    const body = popup({ tracked: false, trackedSiteCount: 2 });
+    expect(body).toContain('Tracking is off for this site.');
+    expect(body).toContain('Track site');
+    expect(body).not.toContain('Start tracking');
+  });
+
+  it('directs a set-up profile on an internal tab back to a website without offering access', () => {
+    const body = popup({ pattern: null, tracked: false, trackedSiteCount: 1 });
+    expect(body).toContain('Open a trackable website tab');
+    expect(body).not.toContain('Start tracking');
+    expect(body).not.toContain('Track site');
+  });
+
+  it.each([
+    [{ siteStatus: 'error' }, 'Could not verify site access.', true],
+    [{ historyStatus: 'error' }, 'Could not read local history.', false],
+  ] as const)(
+    'offers a read retry rather than onboarding on error: %j',
+    (failure, note, hideTrack) => {
+      const body = popup({ tracked: false, ...failure });
+      expect(body).toContain(note);
+      expect(body).toContain('Try again');
+      expect(body).not.toContain('Start tracking');
+      if (hideTrack) expect(body).not.toContain('Track site');
+    },
+  );
 });
 
 describe('popup, playing', () => {
@@ -208,12 +253,22 @@ describe('popup mutation safety', () => {
     expect(body).not.toContain('Choose sites to track');
   });
 
+  it('shows the queued receipt without enabling Cancel when its evidence could not be reviewed', () => {
+    const body = popup({
+      pendingEvents: [event({ status: 'queued' })],
+      onCancel: () => {},
+    });
+    expect(body).toMatch(/<button[^>]*aria-label="Cancel scrobble for Solo Leveling"[^>]*disabled/);
+  });
+
   it('disables the site toggle and capture mutations while a write is pending', () => {
     const body = popup({
       actionBusy: true,
       session: session({ occurrenceId: 'evt-1' }),
+      cancelBasis: { 'evt-1': 'durable-reviewed-fixture' },
       onCancel: () => {},
-      onReviewTitle: () => {},
+      history: [event({ status: 'pending', startedOnly: true })],
+      onReviewTitle: async () => false,
       onBlockTitle: () => {},
     });
     expect(body).toMatch(/<button[^>]*disabled[^>]*>\s*Pause site/);
@@ -242,7 +297,7 @@ describe('popup, site toggle', () => {
   it('explains that the current page has no origin to track', () => {
     const body = popup({ pattern: null, tracked: false, history: [event()] });
 
-    expect(body).toContain('cannot be tracked');
+    expect(body).toContain('Open a trackable website tab');
     expect(body).not.toContain('Track site');
     expect(body).not.toContain('Pause site');
   });

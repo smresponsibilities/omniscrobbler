@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaState, NowPlayingTransition } from '../types';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { applicationLedger } from './ledger/runtime';
 
 const { store } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
@@ -74,6 +76,87 @@ describe('tracker: scrobble decisions', () => {
       recorded = (await trackHeartbeat(beat({ progress }), 11)) ?? recorded;
     }
     expect(recorded?.id).toBeTruthy();
+  });
+
+  it('does not credit a known unfocused interval when the same playback resumes', async () => {
+    const at = (progress: number, t: number) => beat({ progress, capturedAt: t });
+    await trackHeartbeat(at(0.1, 10_000), 7);
+    await trackHeartbeat(at(0.2, 20_000), 7);
+    const [before] = Object.values(store.get('sessions')!) as ReturnType<typeof step>['session'][];
+    expect(before?.watchedSeconds).toBe(10);
+    await trackHeartbeat(at(0.35, 34_000), 7, undefined, undefined, {
+      attentionInterruptedAt: 28_000,
+    });
+    const [resumed] = Object.values(store.get('sessions')!) as ReturnType<typeof step>['session'][];
+    expect(resumed).toMatchObject({
+      occurrenceId: before?.occurrenceId,
+      watchedSeconds: 10,
+      lastProgress: 0.35,
+    });
+    await trackHeartbeat(at(0.4, 39_000), 7, undefined, undefined, {
+      attentionInterruptedAt: 28_000,
+    });
+    const [ongoing] = Object.values(store.get('sessions')!) as ReturnType<typeof step>['session'][];
+    expect(ongoing).toMatchObject({ occurrenceId: before?.occurrenceId, watchedSeconds: 15 });
+  });
+
+  it('never credits a paused reader page or an unobserved focus gap as reading coverage', () => {
+    const reading = beat({
+      kind: 'novel',
+      connectorId: 'generic-reading',
+      rawTitle: 'Fixture chapter',
+      url: 'https://example.com/read/chapter-1',
+      chapter: 1,
+      page: 1,
+      pages: 3,
+      progress: 1 / 3,
+      capturedAt: 10_000,
+      duration: undefined,
+      position: undefined,
+    });
+    const first = step(undefined, reading).session!;
+    const paused = step(first, {
+      ...reading,
+      page: 3,
+      progress: 1,
+      paused: true,
+      capturedAt: 12_000,
+    }).session!;
+    expect(paused).toMatchObject({
+      readingDwellMs: 0,
+      observedPages: [1],
+      lastProgress: 1 / 3,
+      bestProgress: 1 / 3,
+      lastPaused: true,
+      lastSeenAt: 12_000,
+    });
+    const afterGap = step(
+      first,
+      {
+        ...reading,
+        page: 2,
+        progress: 2 / 3,
+        capturedAt: 20_000,
+      },
+      DEFAULT_THRESHOLDS,
+      true,
+    ).session!;
+    expect(afterGap).toMatchObject({ readingDwellMs: 0, observedPages: [1, 2] });
+    expect(step(afterGap, { ...reading, capturedAt: 23_000 }).session?.readingDwellMs).toBe(3_000);
+  });
+
+  it('cannot persist a Started row if the final ledger authorization fails', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const stillAuthorized = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      expect(await trackHeartbeat(beat(), 7, stillAuthorized)).toBeNull();
+      expect(stillAuthorized).toHaveBeenCalledTimes(2);
+      expect(await (await applicationLedger()).historyPage()).toEqual([]);
+      expect(await (await applicationLedger()).sessionSnapshot()).toEqual({});
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('scrobbles once when normal playback crosses 80%', async () => {
@@ -219,6 +302,46 @@ describe('tracker: scrobble decisions', () => {
   });
 });
 
+describe('back and forward across actual video document activations', () => {
+  it('resumes the parked local occurrence without duplicate, unobserved coverage, or deleted-row revival', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const aMedia = { url: 'https://example.com/a', rawTitle: 'First navigation fixture' };
+      const bMedia = { url: 'https://example.com/b', rawTitle: 'Second navigation fixture' };
+      const a = beat({ ...aMedia, progress: 0.2 });
+      await trackHeartbeat(a, 17, undefined, undefined, { nativeVideoDocument: 'doc-a' });
+      const db = await applicationLedger();
+      const [original] = await db.historyPage(10);
+      expect(original?.state.rawTitle).toBe(aMedia.rawTitle);
+      const first = beat({ ...bMedia, progress: 0.3 });
+      await trackHeartbeat(first, 17, undefined, undefined, { nativeVideoDocument: 'doc-b' });
+      const b = (await db.historyPage(10)).find((row) => row.state.rawTitle === bMedia.rawTitle)!;
+      clock += 60_000;
+      const resumed = beat({ ...aMedia, progress: 0.5 });
+      await trackHeartbeat(resumed, 17, undefined, undefined, {
+        nativeVideoDocument: 'doc-a',
+        attentionInterruptedAt: resumed.capturedAt,
+      });
+      const reread = await db.historyPage(10);
+      expect(reread.map((row) => row.id).sort()).toEqual([b.id, original!.id].sort());
+      expect(reread.find((row) => row.id === original!.id)?.state.position).toBe(50);
+      const sessions = Object.values(await db.sessionSnapshot());
+      expect(sessions.find((row) => row.occurrenceId === original!.id)?.watchedSeconds ?? 0).toBe(
+        0,
+      );
+
+      await db.delete(b.id);
+      await trackHeartbeat(beat({ ...bMedia, progress: 0.6 }), 17, undefined, undefined, {
+        nativeVideoDocument: 'doc-b',
+      });
+      expect((await db.historyPage(10)).map((row) => row.id)).toEqual([original!.id]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('explicit local manga reread', () => {
   it('requires fresh active dwell, retains the old record and never resolves the reread', async () => {
     clock = Date.now() - 40_000;
@@ -239,10 +362,45 @@ describe('explicit local manga reread', () => {
     expect(await trackHeartbeat(reading(1), 7)).toBeNull();
     expect(await trackHeartbeat(reading(1), 7)).toBeNull();
     expect(await trackHeartbeat(reading(1), 7)).toBeNull();
-    const second = await trackHeartbeat(reading(1), 7);
+    // A sample away from the chapter start must not consume the request.
+    const pending = store.get('sessions') as Record<string, { rereadRequestedAt?: number }>;
+    expect(Object.values(pending)[0]?.rereadRequestedAt).toBeDefined();
+    expect(await trackHeartbeat(reading(0.1), 7)).toBeNull();
+    let second = null;
+    for (const progress of [0.4, 0.7, 1, 1]) {
+      second = (await trackHeartbeat(reading(progress), 7)) ?? second;
+    }
     expect(second).toMatchObject({ localReread: true, resolutionPending: false, delivered: {} });
     expect(second?.id).not.toBe(id);
     expect(store.get('history')).toEqual(expect.arrayContaining([first, second]));
+  });
+
+  it('requires a near-start sample to consume a reread request', async () => {
+    clock = Date.now() - 40_000;
+    const url = 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc';
+    const reading = (progress: number, page?: number, pages?: number) =>
+      beat({
+        connectorId: 'mangadex',
+        kind: 'manga',
+        url,
+        chapter: 2,
+        progress,
+        ...(page !== undefined ? { page } : {}),
+        ...(pages !== undefined ? { pages } : {}),
+      });
+    let first = null;
+    for (const page of [2, 6, 10, 10]) {
+      first = (await trackHeartbeat(reading(page / 10, page, 10), 9)) ?? first;
+    }
+    expect(first?.id).toBeTruthy();
+    const id = first!.id;
+    expect(await requestLocalReread(9, url, id, async () => true)).toBe(true);
+    // Last page or a mid-chapter page does not start the reread.
+    expect(await trackHeartbeat(reading(1, 10, 10), 9)).toBeNull();
+    expect(await trackHeartbeat(reading(0.5, 5, 10), 9)).toBeNull();
+    expect(await trackHeartbeat(reading(0.1, 1, 10), 9)).toBeNull();
+    const sessions = store.get('sessions') as Record<string, { occurrenceId?: string }>;
+    expect(Object.values(sessions)[0]?.occurrenceId).not.toBe(id);
   });
 });
 
@@ -258,7 +416,7 @@ describe('tracker: reading scrobble decisions', () => {
       paused: false,
       position: undefined,
       duration: undefined,
-      chapter: 1, // ← ADD CHAPTER
+      chapter: 1,
       capturedAt: clock,
       ...overrides,
     };
@@ -347,6 +505,65 @@ describe('tracker: reading scrobble decisions', () => {
     );
     expect(fractional).toHaveLength(1);
     expect(fractional[0]?.chapter).toBe(12.5);
+  });
+});
+
+describe('tracker: manga distinct page evidence', () => {
+  const url = 'https://mangadex.org/chapter/12345678-1234-1234-1234-123456789abc';
+  function pageBeat(page: number, pages: number, overrides: Partial<MediaState> = {}): MediaState {
+    clock += 10_000;
+    return {
+      connectorId: 'mangadex',
+      kind: 'manga',
+      url,
+      rawTitle: 'Some Manga - Chapter 2',
+      chapter: 2,
+      progress: page / pages,
+      page,
+      pages,
+      paused: false,
+      capturedAt: clock,
+      ...overrides,
+    };
+  }
+
+  it('does not complete a multi-page chapter opened directly at the last page', async () => {
+    const states = await run([
+      pageBeat(10, 10),
+      pageBeat(10, 10),
+      pageBeat(10, 10),
+      pageBeat(10, 10),
+      pageBeat(10, 10),
+    ]);
+    expect(states).toHaveLength(0);
+  });
+
+  it('completes once a second distinct page is observed in the same session', async () => {
+    const early = await run([pageBeat(10, 10), pageBeat(10, 10), pageBeat(10, 10)]);
+    expect(early).toHaveLength(0);
+    const done = await trackHeartbeat(pageBeat(9, 10));
+    expect(done?.state.page).toBe(9);
+  });
+
+  it('applies the page evidence gate to a paged generic reader', async () => {
+    const url = 'https://reader.example.com/book/1/chapter/2';
+    const genericBeat = (page: number, pages: number) =>
+      pageBeat(page, pages, {
+        connectorId: 'generic-reading',
+        kind: 'novel',
+        url,
+        rawTitle: 'Some Novel - Chapter 2',
+      });
+    const early = await run([genericBeat(10, 10), genericBeat(10, 10), genericBeat(10, 10)]);
+    expect(early).toHaveLength(0);
+    const done = await trackHeartbeat(genericBeat(9, 10));
+    expect(done?.state).toMatchObject({ page: 9, pages: 10 });
+  });
+
+  it('keeps a legitimate one-page chapter completable after dwell', async () => {
+    const states = await run([pageBeat(1, 1), pageBeat(1, 1), pageBeat(1, 1), pageBeat(1, 1)]);
+    expect(states).toHaveLength(1);
+    expect(states[0]).toMatchObject({ page: 1, pages: 1, progress: 1 });
   });
 });
 

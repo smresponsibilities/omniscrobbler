@@ -75,3 +75,74 @@ S07: opt-in desktop native media capture, platform-specific evidence; mobile fea
 - [SQLite backup API](https://sqlite.org/backup.html), [SQLite pragmas](https://www.sqlite.org/pragma.html), [corruption hazards](https://sqlite.org/howtocorrupt.html)
 - [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging), [Firefox native messaging](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Native_messaging)
 - [Tauri architecture](https://v2.tauri.app/concept/architecture/), [Tauri security](https://v2.tauri.app/security/), [Wails](https://wails.io/)
+
+
+## Firefox Stats overflow process-death check
+
+Stats keeps small title counts in memory. When that tally spills to IndexedDB, it now uses the
+same scoped scratch lease as local export staging. The scratch lease is registered before opening
+the database, refreshed during writes, and reclaimed when abandoned. Old unregistered scratch
+names are not blindly swept: another running build could still own them.
+
+On Linux, install the pinned candidate Firefox output in an isolated test profile and run
+`tests/browser/analytics-crash-firefox.py <path-to-unpacked-firefox>` with Selenium, Firefox
+and geckodriver. The harness starts with 1,200 fixture History rows, deliberately holds a second
+native IndexedDB connection to block the real Stats scratch deletion, and verifies a five-count
+title already persisted. It then validates the browser executable, PID and disposable profile
+before a real SIGKILL. The same profile is reopened with the exact package to verify that startup
+reclaims the abandoned scratch and leaves the independent database, all History, and queue/receipt
+state untouched. Stats can then compute the same top title from the durable History.
+
+This checks a real browser main-process crash, not device power loss, a real account/provider
+delivery, multi-part backup interruption, or actual storage exhaustion.
+
+## Interrupted multipart restore
+
+Backup verifies the chain manifest and exact names, byte lengths and digests of all parts before
+offering any restore. The browser may return selected files in any order. The importer follows the
+manifest's order and rejects duplicate filenames, duplicate occurrence IDs, missing files and
+extra files. The preview shows which entries would be new, but it has not modified History.
+Confirming performs one strict IndexedDB transaction and rechecks each ID's presence;
+a stale classification or detached delivery/session evidence rejects the entire merge. Existing
+rows, account bindings, active jobs and receipts are not overwritten or reattached.
+
+Pending restore data is owned by the preview's locked scratch lease, not by History. Dismissal,
+cancellation or expiry cleans it up; an expired preview from an interrupted browser is reclaimed at
+startup. The Linux harness `tests/browser/multipart-restore-firefox.py <exact unpacked package>`
+uses two fixture files with 1,002 total entries and a real Firefox file input. It reverses chooser
+order, verifies without committing, advances only the disposable lease's clock boundary, and kills
+the verified profile before confirmation. It then checks recovery, a stale cross-tab ID, an exact
+successful merge, and unchanged fixture account, queue, receipts and session state.
+
+This is a native process-interruption and offline restore test, not a real provider/account, actual
+storage exhaustion, hardware failure, or proof of a kill during the final committed transaction.
+
+Each new export names its manifest and numbered parts with one unique dated bundle stem. Repeat
+exports into the same download directory no longer make Firefox add collision suffixes to numbered
+files that must match the manifest. The archive format and restore checks are unchanged. Existing
+archives remain supported under the exact filenames in their manifests.
+
+
+Run the same Firefox harness with `CHECK_FINAL_RESTORE_CRASH=1` to exercise interruption inside the
+final write, not just while reviewing a preview. The harness uses the
+[WebDriver BiDi active-document realm](https://www.w3.org/TR/webdriver-bidi/#command-script-evaluate)
+to observe a real successful IndexedDB add and a read in the same strict read/write transaction.
+Test-only native reads keep that transaction open without replacing any persistence. Before the
+browser can acknowledge the restore, the verified disposable process receives SIGKILL. A fresh
+browser sees none of that transaction's new History rows and the original fixture queue, receipts
+and account remain unchanged. The harness then ages only the abandoned lease, verifies cleanup on
+a second restart, and proves that a normal acknowledged retry survives another process kill. This
+is not a physical power-loss or native quota test.
+
+History streams fence precisely on changes their readers can observe. A session-only heartbeat or
+a throttled resume checkpoint must not invalidate a prepared backup, while a visible checkpoint,
+a delivery claim/receipt, or another real History mutation still aborts the snapshot. Older
+writers and unrelated ledger operations invalidate a session-only hint whenever they advance the
+global revision. This does not change capture, persisted playback progress or advisory event
+notifications.
+
+The installed Firefox `E2_JOURNEY=video-export-heartbeat` supplies a native-approved silent
+loopback player, pauses the real backup once just before hashing its first part, and observes a
+durable playback-only checkpoint without a History change. The previous build rejected the
+backup; the updated build completes the 1,003-entry manifest. Unit controls still reject changes
+to a visible History checkpoint or to a pending delivery's claim.

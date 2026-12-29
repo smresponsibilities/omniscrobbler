@@ -58,6 +58,7 @@ describe('accountRows', () => {
       {
         id: 'trakt',
         connected: false,
+        hasLocalAccountData: false,
         accountName: undefined,
         lastDeliveryAt: undefined,
         lastError: undefined,
@@ -85,6 +86,12 @@ describe('accountRows', () => {
     store.set('backends:trakt', { accessToken: 'x', accountName: 'sarah' });
     const rows = await accountRows([backend('trakt', true)], []);
     expect(rows[0]?.accountName).toBe('sarah');
+  });
+
+  it('distinguishes local credentials from active connection status', async () => {
+    store.set('backends:trakt', { accessToken: 'expired' });
+    const [row] = await accountRows([backend('trakt', false)], []);
+    expect(row).toMatchObject({ connected: false, hasLocalAccountData: true });
   });
 });
 

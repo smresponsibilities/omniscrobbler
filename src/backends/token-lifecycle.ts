@@ -125,7 +125,11 @@ export function tokenLifecycle(
       if (current?.accessToken === access && (await accountIdentityFor(current)) === accountId)
         await browser.storage.local.remove(key);
     });
-  async function authorize(rejected?: string, expectedAccountId?: string): Promise<OAuthTokens> {
+  async function authorize(
+    rejected?: string,
+    expectedAccountId?: string,
+    beforeRefresh?: () => Promise<void>,
+  ): Promise<OAuthTokens> {
     let result: OAuthTokens | undefined;
     await withStorageLock(key, async () => {
       const current = await read();
@@ -143,6 +147,7 @@ export function tokenLifecycle(
         return;
       }
       if (!current.refreshToken) throw new HttpError(401, 'Reconnect required');
+      await beforeRefresh?.();
       try {
         result = await refresh(current);
       } catch (error) {

@@ -1,5 +1,6 @@
 import { fetchAndConsumeWithTimeout } from './net';
-import { get, update } from './storage';
+import { originPattern } from './site-pattern';
+import { get, set, update, withStorageLock } from './storage';
 
 export const PODCAST_FEEDS_KEY = 'podcast-feeds:v1';
 export const PODCAST_FEED_LIMIT = 25;
@@ -8,7 +9,10 @@ export const PODCAST_SEGMENT_LIMIT = 100;
 export const PODCAST_MAX_SECONDS = 31536000;
 export const PODCAST_FEED_BYTES = 1024 * 1024;
 export const OPML_IMPORT_BYTES = 1024 * 1024;
-export const PODCAST_RESTORE_BYTES = 1024 * 1024;
+// The durable limit applies to compact stored JSON. Earlier native downloads used
+// pretty JSON; thousands of short segment objects can triple the wire size.
+export const PODCAST_RESTORE_BYTES = 4 * 1024 * 1024;
+export const PODCAST_RESTORE_TOO_LARGE = 'Podcast progress export exceeds 4 MiB.';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -65,6 +69,11 @@ export function podcastFeedUrl(raw: string): URL {
   )
     throw new Error('Enter a valid podcast feed URL.');
   return url;
+}
+
+/** Firefox can acknowledge a port-bearing permission without granting fetch access. */
+export function podcastFeedPermissionPattern(raw: string): string {
+  return originPattern(podcastFeedUrl(raw).href);
 }
 
 function elementName(element: Element): string {
@@ -470,13 +479,24 @@ export interface PodcastSegmentInput {
 }
 
 export interface PodcastSegmentEditInput extends PodcastSegmentInput {
-  index: number;
+  expected: Readonly<PodcastSegment>;
 }
 
 export interface PodcastSegmentRef {
   feedId: string;
   guid: string;
-  index: number;
+  expected: Readonly<PodcastSegment>;
+}
+
+// Ranges are normalized, sorted and non-overlapping. A list position can refer to a
+// different segment after a concurrent edit; require the exact range the caller saw.
+function findPodcastSegment(
+  segments: readonly PodcastSegment[],
+  expected: Readonly<PodcastSegment>,
+) {
+  return segments.findIndex(
+    (segment) => segment.start === expected.start && segment.end === expected.end,
+  );
 }
 
 function mergePodcastSegments(segments: readonly PodcastSegment[]): PodcastSegment[] {
@@ -518,15 +538,12 @@ export function editPodcastSegment(
   if (!secondsValue(input.start) || !secondsValue(input.end) || input.end <= input.start)
     throw new Error('Enter a valid listened segment.');
   return updateEpisode(data, input.feedId, input.guid, (episode) => {
-    if (
-      !Number.isSafeInteger(input.index) ||
-      input.index < 0 ||
-      input.index >= episode.segments.length
-    )
-      throw new Error('Podcast listened segment not found.');
+    const currentIndex = findPodcastSegment(episode.segments, input.expected);
+    if (currentIndex < 0)
+      throw new Error('That listened segment changed. Cancel this edit and select it again.');
     const merged = mergePodcastSegments(
       episode.segments.map((segment, index) =>
-        index === input.index ? { start: input.start, end: input.end } : segment,
+        index === currentIndex ? { start: input.start, end: input.end } : segment,
       ),
     );
     if (merged.length > PODCAST_SEGMENT_LIMIT)
@@ -541,14 +558,11 @@ export function deletePodcastSegment(
   now = Date.now(),
 ): PodcastFeedState {
   return updateEpisode(data, input.feedId, input.guid, (episode) => {
-    if (
-      !Number.isSafeInteger(input.index) ||
-      input.index < 0 ||
-      input.index >= episode.segments.length
-    )
-      throw new Error('Podcast listened segment not found.');
+    const currentIndex = findPodcastSegment(episode.segments, input.expected);
+    if (currentIndex < 0)
+      throw new Error('That listened segment changed. Select it again before deleting.');
     const segments = episode.segments
-      .filter((_, index) => index !== input.index)
+      .filter((_, index) => index !== currentIndex)
       .map((segment) => ({ ...segment }));
     return { ...episode, segments, updatedAt: now };
   });
@@ -634,7 +648,7 @@ function progressObject(value: unknown, keys: readonly string[]): Record<string,
 export function parsePodcastProgressRestore(raw: string, now = Date.now()): PodcastFeedState {
   if (typeof raw !== 'string') throw new Error('Invalid podcast progress export.');
   if (new TextEncoder().encode(raw).length > PODCAST_RESTORE_BYTES)
-    throw new Error('Podcast progress export exceeds 1 MiB.');
+    throw new Error(PODCAST_RESTORE_TOO_LARGE);
   if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid restore timestamp.');
   let value: unknown;
   try {
@@ -757,10 +771,15 @@ export async function listPodcastFeeds(): Promise<PodcastFeedState> {
 
 export async function changePodcastFeeds(
   edit: (state: PodcastFeedState) => PodcastFeedState,
+  authorize?: () => Promise<void>,
 ): Promise<void> {
-  await update(PODCAST_FEEDS_KEY, (raw) => {
-    const next = edit(podcastFeedState(raw));
+  await withStorageLock(PODCAST_FEEDS_KEY, async () => {
+    const prior = await get(PODCAST_FEEDS_KEY);
+    const next = edit(podcastFeedState(prior));
     podcastFeedState(next);
-    return next;
+    // A network-backed operation must still be authorized after waiting for
+    // another extension tab's podcast write, not merely before starting fetch.
+    if (authorize) await authorize();
+    if (next !== prior) await set(PODCAST_FEEDS_KEY, next);
   });
 }

@@ -1,6 +1,9 @@
-import { accountIdentityFor } from './account-identity';
+import { accountIdentityFor, NowPlayingNotSent } from './account-identity';
 import { hasDataConsent } from './data-consent';
-import { HttpError } from './queue';
+import { HttpError, isCancelledEvent } from './queue';
+import { blocklist, eventBlocked } from './blocklist';
+import { isLocalOnlyOccurrence } from './media-identity';
+import { siteCandidates } from './site-policy';
 import { hasUsableId, resolveEvent } from './resolver';
 import { get, set, update, withStorageLock } from './storage';
 import { registry } from '../backends';
@@ -39,6 +42,8 @@ type NowPlayingBook = Record<string, NowPlayingOccurrence>;
 export interface NowPlayingDeps {
   candidates?: readonly Backend[];
   now?: () => number;
+  sourceAllowed?: (url: string) => Promise<boolean>;
+  capturedOccurrence?: (id: string) => Promise<ScrobbleEvent | undefined>;
   resolve?: (
     event: ScrobbleEvent,
     candidates: readonly Backend[],
@@ -173,37 +178,115 @@ export async function observeNowPlaying(
   ) {
     return [];
   }
-  const settings = await get('settings');
-  const eligible = candidates.filter(
-    (backend) =>
-      supportsNowPlaying(backend) &&
-      backend.supports.includes(state.kind) &&
-      nowPlayingOptIn(settings, backend.id),
+  return withStorageLock('now-playing-occurrence:' + occurrenceId, () =>
+    publish(transition, candidates, now, deps),
+  );
+}
+
+async function publish(
+  { occurrenceId, phase, state }: NowPlayingTransition,
+  candidates: readonly Backend[],
+  now: () => number,
+  deps: NowPlayingDeps,
+): Promise<NowPlayingReceipt[]> {
+  const base: ScrobbleEvent = {
+    id: occurrenceId,
+    state,
+    status: 'pending',
+    attempts: 0,
+    delivered: {},
+    createdAt: now(),
+  };
+  async function scopeFor(destinations: readonly Backend[]): Promise<Backend[]> {
+    try {
+      if (deps.sourceAllowed && !(await deps.sourceAllowed(state.url))) return [];
+      const current = deps.capturedOccurrence ? await deps.capturedOccurrence(occurrenceId) : base;
+      if (
+        !current ||
+        isCancelledEvent(current) ||
+        isLocalOnlyOccurrence(current) ||
+        current.localReread ||
+        current.alternateRelease ||
+        current.releaseReview === 'unreviewed' ||
+        current.releaseReview === 'kept-local' ||
+        current.state.url !== state.url ||
+        current.state.connectorId !== state.connectorId ||
+        current.state.kind !== state.kind ||
+        current.state.rawTitle !== state.rawTitle ||
+        current.state.season !== state.season ||
+        current.state.episode !== state.episode ||
+        eventBlocked(current, await blocklist())
+      )
+        return [];
+      const settings = await get('settings');
+      const allowed = await siteCandidates(
+        current,
+        destinations.filter((backend) => nowPlayingOptIn(settings, backend.id)),
+      );
+      const withConsent: Backend[] = [];
+      for (const backend of allowed) {
+        const feature = (backend as Partial<CapabilityDestination>).capabilities?.consentFeature;
+        if (feature && (await hasDataConsent(feature))) withConsent.push(backend);
+      }
+      return withConsent;
+    } catch {
+      return [];
+    }
+  }
+  const eligible = await scopeFor(
+    candidates.filter(
+      (backend) => supportsNowPlaying(backend) && backend.supports.includes(state.kind),
+    ),
   );
   if (!eligible.length) return [];
 
   const connected: Backend[] = [];
+  const accounts = new Map<string, string>();
+  async function accountFor(backend: Backend) {
+    return accountIdentityFor(
+      (await get(`backends:${backend.id}`)) as Record<string, unknown> | undefined,
+    );
+  }
   for (const backend of eligible) {
-    if (await backend.isConnected().catch(() => false)) connected.push(backend);
+    const accountId = await accountFor(backend);
+    if (
+      accountId &&
+      (await backend.isConnected().catch(() => false)) &&
+      (await accountFor(backend)) === accountId
+    ) {
+      connected.push(backend);
+      accounts.set(backend.id, accountId);
+    }
   }
   if (!connected.length) return [];
+  async function stillAllowed(backends: readonly Backend[]) {
+    const scoped = await scopeFor(backends);
+    if (scoped.length !== backends.length) return false;
+    for (const backend of scoped) {
+      if ((await accountFor(backend)) !== accounts.get(backend.id)) return false;
+    }
+    return true;
+  }
+  if (!(await stillAllowed(connected))) return [];
 
   const existing = bookFrom(await get(NOW_PLAYING_KEY))[occurrenceId];
   let resolved = existing?.resolved;
   if (!resolved) {
     if (phase !== 'start') return [];
-    const base: ScrobbleEvent = {
-      id: occurrenceId,
-      state,
-      status: 'pending',
-      attempts: 0,
-      delivered: {},
-      createdAt: now(),
-    };
     try {
       const outcome = deps.resolve
-        ? await deps.resolve(base, candidates)
-        : await resolveEvent(base, { candidates, requirePending: true });
+        ? await deps.resolve(base, connected)
+        : await resolveEvent(base, {
+            candidates: connected,
+            requirePending: true,
+            // Now playing did not authorize another provider or optional AI ranking.
+            rank: async () => undefined,
+            allowLookup: stillAllowed,
+            lookupAuthorization: (backend) => ({
+              accountId: accounts.get(backend.id)!,
+              stillAllowed: () => stillAllowed([backend]),
+            }),
+          });
       resolved = outcome.resolved;
     } catch {
       return [];
@@ -211,7 +294,11 @@ export async function observeNowPlaying(
     if (!resolved) return [];
   }
 
-  const dispatch: Array<{ backend: Backend; accountId: string; progress: number }> = [];
+  const dispatch: Array<{
+    backend: Backend;
+    claim: NowPlayingReceipt;
+    previous?: NowPlayingReceipt;
+  }> = [];
   try {
     await withStorageLock(NOW_PLAYING_KEY, async () => {
       const book = bookFrom(await get(NOW_PLAYING_KEY));
@@ -220,6 +307,7 @@ export async function observeNowPlaying(
         destinations: {},
         updatedAt: now(),
       };
+      if (!(await stillAllowed(connected))) return;
       if (!record.resolved) record.resolved = resolved;
       for (const backend of connected) {
         if (!hasUsableId(backend, resolved!)) continue;
@@ -227,24 +315,23 @@ export async function observeNowPlaying(
         // One call per phase per occurrence; a stop is terminal for that destination.
         if (current && (current.phase === phase || current.phase === 'stop')) continue;
         if (phase !== 'start' && !current) continue;
-        const config = (await get(`backends:${backend.id}`)) as Record<string, unknown> | undefined;
-        const accountId = await accountIdentityFor(config);
+        const accountId = accounts.get(backend.id);
         // Account switches never redirect an existing occurrence to another account.
         if (!accountId || (current && current.accountId !== accountId)) continue;
         const progress = nowPlayingProgress(phase, state.progress);
-        record.destinations[backend.id] = {
+        const claim: NowPlayingReceipt = {
           phase,
           outcome: 'pending',
           accountId,
           progress,
           at: now(),
         };
-        dispatch.push({ backend, accountId, progress });
+        record.destinations[backend.id] = claim;
+        dispatch.push({ backend, claim, previous: current });
       }
-      if (dispatch.length || !book[occurrenceId]) {
-        record.updatedAt = now();
-        book[occurrenceId] = record;
-      }
+      if (!dispatch.length) return;
+      record.updatedAt = now();
+      book[occurrenceId] = record;
       await set(NOW_PLAYING_KEY, prune(book));
     });
   } catch {
@@ -256,21 +343,24 @@ export async function observeNowPlaying(
   for (const item of dispatch) {
     const event: ScrobbleEvent = {
       id: occurrenceId,
-      state: { ...state, progress: item.progress / 100 },
+      state: { ...state, progress: item.claim.progress / 100 },
       resolved,
       status: 'pending',
       attempts: 0,
       delivered: {},
       createdAt: now(),
     };
-    let outcome: NowPlayingOutcome = 'uncertain';
+    let outcome: NowPlayingOutcome | undefined = 'uncertain';
     try {
-      const caps = (item.backend as Partial<CapabilityDestination>).capabilities;
-      if (!caps || (await hasDataConsent(caps.consentFeature))) {
-        await item.backend.nowPlaying!(event, phase);
-        outcome = 'accepted';
-      }
+      const authorized = () => stillAllowed([item.backend]);
+      if (!(await authorized())) throw new NowPlayingNotSent();
+      await item.backend.nowPlaying!(event, phase, {
+        accountId: item.claim.accountId,
+        stillAllowed: authorized,
+      });
+      outcome = 'accepted';
     } catch (error) {
+      if (error instanceof NowPlayingNotSent) outcome = undefined;
       const http = error instanceof HttpError ? error : undefined;
       if (
         http &&
@@ -281,14 +371,8 @@ export async function observeNowPlaying(
         outcome = 'rejected';
       }
     }
-    const attemptedReceipt: NowPlayingReceipt = {
-      phase,
-      outcome,
-      accountId: item.accountId,
-      progress: item.progress,
-      at: now(),
-    };
-    attempted.push(attemptedReceipt);
+    const attemptedReceipt = outcome ? { ...item.claim, outcome, at: now() } : undefined;
+    if (attemptedReceipt) attempted.push(attemptedReceipt);
     try {
       await withStorageLock(NOW_PLAYING_KEY, async () => {
         const book = bookFrom(await get(NOW_PLAYING_KEY));
@@ -299,12 +383,16 @@ export async function observeNowPlaying(
           !current ||
           current.phase !== phase ||
           (current.outcome !== 'pending' && current.outcome !== 'uncertain') ||
-          current.accountId !== item.accountId
+          current.accountId !== item.claim.accountId ||
+          current.at !== item.claim.at
         ) {
           return;
         }
-        record.destinations[item.backend.id] = { ...current, ...attemptedReceipt };
-        record.updatedAt = now();
+        if (attemptedReceipt) record.destinations[item.backend.id] = attemptedReceipt;
+        else if (item.previous) record.destinations[item.backend.id] = item.previous;
+        else delete record.destinations[item.backend.id];
+        if (!Object.keys(record.destinations).length) delete book[occurrenceId];
+        else record.updatedAt = now();
         await set(NOW_PLAYING_KEY, prune(book));
       });
     } catch {

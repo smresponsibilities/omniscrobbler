@@ -12,6 +12,7 @@ import { notificationModeFromSettings, type NotificationMode } from '../../core/
 import Ai from './Ai.svelte';
 import Backup from './Backup.svelte';
 import ImportRetention from './ImportRetention.svelte';
+import LocalHistoryRetention from './LocalHistoryRetention.svelte';
 import Rules from './Rules.svelte';
 import EncryptedHistory from './EncryptedHistory.svelte';
 import SavedMatches from './SavedMatches.svelte';
@@ -219,6 +220,8 @@ async function saveNotifications() {
   <summary>AI tie-breaker</summary>
   <Ai />
 </details>
+
+<LocalHistoryRetention />
 
 <ImportRetention />
 

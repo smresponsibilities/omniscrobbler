@@ -5,6 +5,7 @@ import type { MediaState, ResolvedMedia } from '../../types';
 
 export const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const CACHE_LIMIT = 1000;
+export const MATCH_DECISIONS_LOCK = 'resolver:user-decisions';
 
 export interface CacheEntry {
   media: ResolvedMedia;

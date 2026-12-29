@@ -1,6 +1,7 @@
 import type { Connector, MediaState } from '../types';
 import { readVideoState, type DocumentLike } from './generic-video';
 import { musicOrigin } from '../core/music-observation';
+import { inheritPlayback } from '../core/playback-route';
 import { readYouTubeMusic } from './youtube-music';
 
 const TITLE_SELECTORS = [
@@ -42,12 +43,12 @@ export function readYouTubeState(doc: DocumentLike, url: string, now: number): M
   const rawTitle = heading || cleanedDocTitle || state.rawTitle;
   if (!rawTitle) return null;
 
-  return {
+  return inheritPlayback(state, {
     ...state,
     connectorId: 'youtube',
     kind: 'movie',
     rawTitle,
-  };
+  });
 }
 
 export const youtube: Connector = {

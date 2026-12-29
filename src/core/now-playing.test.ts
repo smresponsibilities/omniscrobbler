@@ -5,13 +5,18 @@ import type {
   DestinationCapabilities,
 } from '../backends/destination-contract';
 
-const { store } = vi.hoisted(() => ({
+const { store, fault } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
+  fault: { afterClaim: undefined as (() => void) | undefined },
 }));
 
 vi.mock('wxt/browser', async () => ({
   browser: {
-    storage: (await import('../test/fake-storage')).fakeStorage(store),
+    storage: (await import('../test/fake-storage')).fakeStorage(store, {
+      beforeSet(entries) {
+        if (Object.hasOwn(entries, 'now-playing')) fault.afterClaim?.();
+      },
+    }),
   },
 }));
 
@@ -102,6 +107,7 @@ function book(): Record<string, NowPlayingOccurrence> {
 
 beforeEach(() => {
   store.clear();
+  fault.afterClaim = undefined;
   store.set('settings', { nowPlaying: { trakt: true } });
   store.set('backends:trakt', { accessToken: 'at', accountId: 'account-a' });
 });
@@ -313,6 +319,97 @@ describe('provider now-playing lifecycle', () => {
       ),
     ).toEqual([]);
     expect(nowPlaying).not.toHaveBeenCalled();
+  });
+
+  it('never connects, resolves, or records Now playing for a Local only source', async () => {
+    store.set('site-policy:v1', [{ origin: 'https://example.com', destinations: [] }]);
+    const { backend, nowPlaying } = destination();
+    const resolve = vi.fn(async () => ({ resolved: resolved() }));
+    expect(
+      await observeNowPlaying(
+        { occurrenceId: 'occ-1', phase: 'start', state: state() },
+        { candidates: [backend], resolve },
+      ),
+    ).toEqual([]);
+    expect(backend.isConnected).not.toHaveBeenCalled();
+    expect(resolve).not.toHaveBeenCalled();
+    expect(nowPlaying).not.toHaveBeenCalled();
+    expect(store.has(NOW_PLAYING_KEY)).toBe(false);
+  });
+
+  it('does not share identity resolution with a connected non-opted-in provider', async () => {
+    const trakt = destination('trakt');
+    const simkl = destination('simkl');
+    store.set('backends:simkl', { accessToken: 'simkl', accountId: 'account-s' });
+    const resolve = vi.fn(
+      async (_: ScrobbleEvent, candidates: readonly import('../types').Backend[]) => {
+        expect(candidates.map((candidate) => candidate.id)).toEqual(['trakt']);
+        return { resolved: resolved() };
+      },
+    );
+    await observeNowPlaying(
+      { occurrenceId: 'occ-1', phase: 'start', state: state() },
+      { candidates: [trakt.backend, simkl.backend], resolve },
+    );
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(trakt.nowPlaying).toHaveBeenCalledOnce();
+    expect(simkl.backend.isConnected).not.toHaveBeenCalled();
+    expect(simkl.nowPlaying).not.toHaveBeenCalled();
+  });
+
+  it.each(['local-only', 'source-revoked', 'lost-occurrence', 'opt-out', 'other-account'] as const)(
+    'drops late identity without a status call or receipt after %s during catalog lookup',
+    async (revocation) => {
+      const { backend, nowPlaying } = destination();
+      const transition = { occurrenceId: 'occ-1', phase: 'start' as const, state: state() };
+      const occurrence: ScrobbleEvent = {
+        id: transition.occurrenceId,
+        state: transition.state,
+        status: 'pending',
+        attempts: 0,
+        delivered: {},
+        createdAt: 1,
+        startedOnly: true,
+      };
+      let permission = true;
+      let durable = true;
+      const resolve = vi.fn(async () => {
+        if (revocation === 'local-only')
+          store.set('site-policy:v1', [{ origin: 'https://example.com', destinations: [] }]);
+        if (revocation === 'source-revoked') permission = false;
+        if (revocation === 'lost-occurrence') durable = false;
+        if (revocation === 'opt-out') await setNowPlaying('trakt', false);
+        if (revocation === 'other-account')
+          store.set('backends:trakt', { accessToken: 'new', accountId: 'account-b' });
+        return { resolved: resolved() };
+      });
+      expect(
+        await observeNowPlaying(transition, {
+          candidates: [backend],
+          resolve,
+          sourceAllowed: async () => permission,
+          capturedOccurrence: async () => (durable ? occurrence : undefined),
+        }),
+      ).toEqual([]);
+      expect(resolve).toHaveBeenCalledOnce();
+      expect(nowPlaying).not.toHaveBeenCalled();
+      expect(store.has(NOW_PLAYING_KEY)).toBe(false);
+    },
+  );
+
+  it('releases an unissued claim and does not invent a receipt after a Local only cutover', async () => {
+    const { backend, nowPlaying } = destination();
+    fault.afterClaim = () =>
+      store.set('site-policy:v1', [{ origin: 'https://example.com', destinations: [] }]);
+    const change = { occurrenceId: 'occ-1', phase: 'start' as const, state: state() };
+    expect(
+      await observeNowPlaying(change, {
+        candidates: [backend],
+        resolve: async () => ({ resolved: resolved() }),
+      }),
+    ).toEqual([]);
+    expect(nowPlaying).not.toHaveBeenCalled();
+    expect(book()).toEqual({});
   });
 
   it('requires a resolved identity before any provider call', async () => {

@@ -4,12 +4,16 @@ import SitePolicies from './SitePolicies.svelte';
 import CustomVideoWizard from './CustomVideoWizard.svelte';
 import { browser } from 'wxt/browser';
 import { get, onLocalChange } from '../../core/storage';
-import { reconcileSiteRegistrations, sitesNeedingAccess } from '../../core/site-registration';
+import {
+  forgetLostSiteAccess,
+  reconcileSiteRegistrations,
+  sitesNeedingAccess,
+} from '../../core/site-registration';
 import {
   buildGrantBannerPattern,
   disableSite,
   enableSites,
-  listGrantedSites,
+  inspectSiteAccess,
   normalizeCustomSitePattern,
   permissionPattern,
   type GrantedSite,
@@ -21,7 +25,6 @@ import SiteArt from '../../ui/SiteArt.svelte';
 import { glyphFor } from '../../ui/glyphs';
 import { siteHost, webArtwork } from '../../ui/site-art';
 import {
-  bareDomain,
   categoryProgress,
   describeTrackedSite,
   siteHealth,
@@ -36,6 +39,7 @@ type SiteView = 'tracking' | 'access' | 'all' | SiteCategoryId;
 
 let sites = $state<GrantedSite[]>([]);
 let registered = $state<string[]>([]);
+let needsRepair = $state<string[]>([]);
 let recovery = $state<string[]>([]);
 let loading = $state(true);
 /** Favicons load for tracked sites only, and only after the user opts in (CS-116). */
@@ -45,6 +49,11 @@ let accessVersion = 0;
 let accessError = $state('');
 let busy = $state<string | null>(null);
 let searchQuery = $state('');
+let catalogFilter = $state<HTMLInputElement>();
+let manageTrackedButton = $state<HTMLButtonElement>();
+let recoveryButton = $state<HTMLButtonElement>();
+let websiteAddress = $state<HTMLInputElement>();
+let disposed = false;
 let view = $state<SiteView>('tracking');
 let selected = $state<string | null>(null);
 let managing = $state(false);
@@ -62,6 +71,22 @@ const grantLabel = $derived.by(() =>
 
 let customSite = $state('');
 let customSiteError = $state('');
+let customSiteInvalid = $state(false);
+const customSitePattern = $derived(normalizeCustomSitePattern(customSite));
+const customSiteDescription = $derived(
+  [
+    'custom-site-scope',
+    customSitePattern ? 'custom-site-preview' : '',
+    customSiteError ? 'custom-site-error' : '',
+  ]
+    .filter(Boolean)
+    .join(' '),
+);
+
+function clearCustomSiteFeedback() {
+  customSiteError = '';
+  customSiteInvalid = false;
+}
 
 const searching = $derived(searchQuery.trim().length > 0);
 const categories = $derived(categoryProgress(allGroups, siteEnabled));
@@ -87,6 +112,11 @@ const listHeading = $derived(
 const selectedSite = $derived(sites.find((site) => site.pattern === selected) ?? sites[0]);
 const locked = $derived(!accessReady || busy !== null || grantWorking);
 
+function findSupportedSite() {
+  catalogFilter?.focus({ preventScroll: true });
+  catalogFilter?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+}
+
 function showView(next: SiteView) {
   view = next;
   searchQuery = '';
@@ -104,20 +134,21 @@ async function openTool(id: string) {
 }
 
 function healthText(site: GrantedSite): string {
-  const health = siteHealth(site.lastRead);
-  if (health === 'quiet' || site.lastRead === undefined) return 'No activity yet';
-  const when = formatRelativeTime(site.lastRead);
-  return health === 'active' ? `Last activity ${when}` : `Quiet since ${when}`;
+  const health = siteHealth(site.lastActivity);
+  if (health === 'quiet' || site.lastActivity === undefined) return 'No recorded activity yet';
+  const when = formatRelativeTime(site.lastActivity);
+  return health === 'active' ? `Last recorded activity ${when}` : `Quiet since ${when}`;
 }
 
 async function refresh() {
   const version = ++accessVersion;
   try {
-    const [current, missing] = await Promise.all([listGrantedSites(), sitesNeedingAccess()]);
+    const [current, missing] = await Promise.all([inspectSiteAccess(), sitesNeedingAccess()]);
     if (version !== accessVersion) return;
-    sites = current;
+    sites = current.sites;
+    needsRepair = current.needsRepair;
     recovery = missing;
-    registered = current.map((site) => site.pattern);
+    registered = current.sites.map((site) => site.pattern);
     accessReady = true;
     accessError = '';
     if (view === 'access' && missing.length === 0) view = 'tracking';
@@ -146,8 +177,14 @@ function siteEnabled(patterns: readonly string[]): boolean {
   return patterns.every((pattern) => registered.includes(permissionPattern(pattern)));
 }
 
-async function toggleSite(id: string, patterns: readonly string[], next: boolean) {
+async function toggleSite(
+  id: string,
+  patterns: readonly string[],
+  next: boolean,
+  control: HTMLInputElement,
+) {
   if (!accessReady || busy || grantWorking) return;
+  const opener = document.activeElement === control ? control : undefined;
   busy = id;
   actionError = '';
   try {
@@ -162,6 +199,7 @@ async function toggleSite(id: string, patterns: readonly string[], next: boolean
     actionError = 'Could not update site access. Try again.';
   } finally {
     await refresh().finally(() => (busy = null));
+    await returnScopeFocus(opener, false, () => catalogFilter);
   }
 }
 
@@ -179,39 +217,104 @@ async function enableCategory(categoryId: SiteCategoryId, patterns: readonly str
   }
 }
 
-async function revoke(pattern: string) {
+async function returnScopeFocus(
+  opener: HTMLButtonElement | HTMLInputElement | undefined,
+  removed: boolean,
+  disclosure: () => HTMLButtonElement | HTMLInputElement | undefined,
+) {
+  if (!opener) return;
+  await tick();
+  if (disposed || (document.activeElement !== document.body && document.activeElement !== opener))
+    return;
+  // Storage notifications can replace this row after the action's refresh returns.
+  // Target a non-destructive control after success even if the old row is still visible.
+  const destination = !removed && opener.isConnected ? opener : (disclosure() ?? websiteAddress);
+  destination?.focus();
+}
+
+async function revoke(pattern: string, control: HTMLButtonElement) {
   if (!accessReady || busy || grantWorking) return;
+  const opener = document.activeElement === control ? control : undefined;
   busy = pattern;
   actionError = '';
+  let removed = false;
   try {
     await disableSite(pattern);
+    removed = true;
   } catch {
     actionError = 'Could not revoke site access. Try again.';
   } finally {
     await refresh();
     busy = null;
+    await returnScopeFocus(opener, removed, () =>
+      sites.some((site) => site.pattern !== pattern) ? manageTrackedButton : undefined,
+    );
   }
 }
 
-async function restoreAccess(pattern: string) {
+async function forgetRecoverySuggestion(pattern: string, control: HTMLButtonElement) {
   if (!accessReady || busy || grantWorking) return;
+  const opener = document.activeElement === control ? control : undefined;
   busy = pattern;
   actionError = '';
+  let removed = false;
   try {
-    if (!(await enableSites([pattern]))) actionError = 'Access was not restored.';
+    await forgetLostSiteAccess(pattern);
+    removed = true;
+  } catch {
+    actionError = 'Could not dismiss the access reminder. Try again.';
+  } finally {
+    await refresh();
+    busy = null;
+    await returnScopeFocus(opener, removed, () =>
+      recovery.some((origin) => origin !== pattern) ? recoveryButton : undefined,
+    );
+  }
+}
+
+async function repairTracking() {
+  if (!accessReady || busy || grantWorking || needsRepair.length === 0) return;
+  busy = 'site-registration-repair';
+  actionError = '';
+  try {
+    await reconcileSiteRegistrations();
+    await refresh();
+    if (accessReady && needsRepair.length > 0)
+      actionError = 'Some browser registrations are still missing or outdated. Try again.';
+  } catch {
+    actionError = 'Could not repair tracking. Existing History has not changed.';
+  } finally {
+    busy = null;
+  }
+}
+
+async function restoreAccess(pattern: string, control: HTMLButtonElement) {
+  if (!accessReady || busy || grantWorking) return;
+  const opener = document.activeElement === control ? control : undefined;
+  busy = pattern;
+  actionError = '';
+  let restored = false;
+  try {
+    restored = await enableSites([pattern]);
+    if (!restored) actionError = 'Access was not restored.';
   } catch {
     actionError = 'Unable to restore access. Try again.';
   } finally {
     await refresh().finally(() => (busy = null));
+    await returnScopeFocus(opener, restored, () =>
+      recovery.some((origin) => origin !== pattern) ? recoveryButton : manageTrackedButton,
+    );
   }
 }
 
 async function addCustomSite(event: SubmitEvent) {
   event.preventDefault();
   if (!accessReady || busy || grantWorking) return;
-  customSiteError = '';
-  const pattern = normalizeCustomSitePattern(customSite);
+  clearCustomSiteFeedback();
+  // The same normalized value is shown to the user and sent to the browser.
+  const pattern = customSitePattern;
   if (!pattern) {
+    customSiteInvalid = true;
     customSiteError = 'Enter a valid host, URL, or match pattern (e.g. https://example.com).';
     return;
   }
@@ -276,7 +379,7 @@ onMount(() => {
   const unsubscribeSettings = onLocalChange(loadArtwork, (key) => key === 'settings');
   // Synchronous return so Svelte removes the listener when the tab switcher unmounts this.
   const unsubscribe = onLocalChange(() => {
-    if (!loading) void refresh();
+    if (!loading && accessReady) void refresh();
   });
   const onRemoved = () =>
     void reconcileSiteRegistrations()
@@ -285,8 +388,14 @@ onMount(() => {
         accessReady = false;
         accessError = 'Unable to reconcile site access. Reload before changing permissions.';
       });
+  const onVisible = () => {
+    if (document.visibilityState === 'visible' && !loading && accessReady) void refresh();
+  };
+  document.addEventListener('visibilitychange', onVisible);
   browser.permissions.onRemoved.addListener(onRemoved);
   return () => {
+    disposed = true;
+    document.removeEventListener('visibilitychange', onVisible);
     unsubscribe();
     unsubscribeSettings();
     browser.permissions.onRemoved.removeListener(onRemoved);
@@ -305,9 +414,10 @@ onMount(() => {
             checked={siteEnabled(site.patterns)}
             disabled={loading || locked}
             onchange={(event) => {
-              const next = event.currentTarget.checked;
-              event.currentTarget.checked = siteEnabled(site.patterns);
-              void toggleSite(site.id, site.patterns, next);
+              const control = event.currentTarget;
+              const next = control.checked;
+              control.checked = siteEnabled(site.patterns);
+              void toggleSite(site.id, site.patterns, next, control);
             }}
           />
           <span class="knob-track" aria-hidden="true"><span class="knob"></span></span>
@@ -331,12 +441,17 @@ onMount(() => {
   <section class="card grant-banner" aria-label="Grant site permission">
     <div class="grant-copy">
       <h2>Allow permission</h2>
-      <p class="muted mono pattern" title={pendingGrant}>{bareDomain(pendingGrant)}</p>
+      <p class="scope-pattern" title={pendingGrant}>{pendingGrant}</p>
       <p class="muted">
-        Granting access lets this site be tracked immediately, without reloading the page.
+        Allow access in the browser, then return to the site and start playback or open a chapter.
+        Reload that page if activity does not appear.
       </p>
     </div>
-    <button class="primary" disabled={locked} onclick={allowGrant}>{grantLabel}</button>
+    <button
+      class="primary grant-action"
+      disabled={!accessReady || busy !== null || grantWorking}
+      onclick={allowGrant}>{grantLabel}</button
+    >
     {#if grantError}
       <p class="alert danger" role="alert">{grantError}</p>
     {/if}
@@ -413,13 +528,14 @@ onMount(() => {
       </p>
     </nav>
 
-    <section class="card list" aria-labelledby="sites-list-heading">
+    <section class="card list" id="preloaded-site-lists" aria-labelledby="sites-list-heading">
       <div class="list-head">
         <h2 id="sites-list-heading">{listHeading}</h2>
         <input
           type="search"
           placeholder="Filter preloaded sites…"
           aria-label="Filter preloaded sites"
+          bind:this={catalogFilter}
           bind:value={searchQuery}
           oninput={() => (groupLimits = {})}
         />
@@ -451,12 +567,24 @@ onMount(() => {
           {/each}
         {/if}
       {:else if view === 'tracking'}
+        {#if accessReady && needsRepair.length > 0}
+          <p class="alert" role="status">
+            {needsRepair.length === 1
+              ? 'One enabled site is'
+              : `${needsRepair.length} enabled sites are`}
+            missing a browser registration or using an outdated one. Repair tracking without granting
+            new access.
+          </p>
+          <button class="ghost" disabled={locked} onclick={repairTracking}>Repair tracking</button>
+        {/if}
         {#if recovery.length > 0}
           <p class="alert" role="status">
-            {recovery.length} previously enabled origin(s) lost browser permission. Tracking is off for
-            those origins until you grant access again.
-            <button class="ghost small" onclick={() => showView('access')}
-              >Review lost access</button
+            {recovery.length} previously enabled origin(s) lost browser permission. Use Restore access
+            to enable tracking again. Forget dismisses only the reminder; it does not change browser permissions.
+            <button
+              class="ghost small"
+              bind:this={recoveryButton}
+              onclick={() => showView('access')}>Review lost access</button
             >
           </p>
         {/if}
@@ -466,17 +594,31 @@ onMount(() => {
         {:else if !accessReady}
           <p role="alert">{accessError}</p>
           <button class="ghost" onclick={reloadSiteAccess}>Retry loading site access</button>
-        {:else if sites.length === 0}
-          <p class="empty">
-            No sites tracked yet. Pick a category on the left, search above, or flip “Track this
-            site” in the popup.
-          </p>
-        {:else}
+        {:else if sites.length === 0 && needsRepair.length === 0}
+          <div class="empty site-onboarding">
+            <p>No sites tracked yet.</p>
+            <div>
+              <button
+                class="primary"
+                type="button"
+                aria-controls="preloaded-site-lists"
+                onclick={findSupportedSite}>Find a supported site</button
+              >
+            </div>
+            <ol>
+              <li>Pick a listed site or enter its address below.</li>
+              <li>Allow access when the browser asks.</li>
+              <li>Play a video or open a chapter, then check <a href="#history">History</a>.</li>
+            </ol>
+            <p>No account is needed for local History.</p>
+          </div>
+        {:else if sites.length > 0}
           <div class="split">
             <span class="muted">Select a site to see its details.</span>
             <button
               class="ghost small"
               aria-expanded={managing}
+              bind:this={manageTrackedButton}
               onclick={() => {
                 managing = !managing;
                 trackedLimit = PAGE_SIZE;
@@ -497,16 +639,17 @@ onMount(() => {
                   <SiteArt host={siteHost(site.pattern)} glyph={info.glyph} {web} size={30} />
                   <span class="row-copy">
                     <span class="name">{info.label}</span>
-                    <span class="mono muted domain" title={site.pattern}>{info.domain}</span>
+                    <span class="scope-pattern muted">{site.pattern}</span>
                   </span>
-                  <span class="dot {siteHealth(site.lastRead)}" aria-hidden="true"></span>
+                  <span class="dot {siteHealth(site.lastActivity)}" aria-hidden="true"></span>
                   <span class="sr-only">{healthText(site)}</span>
                 </button>
                 {#if managing}
                   <button
                     class="danger small"
                     disabled={locked}
-                    onclick={() => revoke(site.pattern)}>Revoke</button
+                    aria-label={`Revoke ${site.pattern}`}
+                    onclick={(event) => revoke(site.pattern, event.currentTarget)}>Revoke</button
                   >
                 {/if}
               </li>
@@ -521,15 +664,28 @@ onMount(() => {
       {:else if view === 'access'}
         <p class="muted">
           These origins were tracked before but the browser no longer grants access. Restore access
-          to resume tracking, or forget them.
+          to resume tracking. Forget dismisses only the reminder; it does not change browser
+          permissions.
         </p>
         <ul class="tracked">
           {#each recovery.slice(0, PAGE_SIZE) as origin (origin)}
-            <li>
-              <span class="mono pattern" title={origin}>{bareDomain(origin)}</span>
-              <button disabled={locked} onclick={() => restoreAccess(origin)}>Restore access</button
+            <li class="scope-row">
+              <span class="scope-pattern" title={origin}>{origin}</span>
+              <button
+                disabled={locked}
+                aria-label={`Restore access for ${origin}`}
+                onclick={(event) => restoreAccess(origin, event.currentTarget)}
               >
-              <button class="ghost" disabled={locked} onclick={() => revoke(origin)}>Forget</button>
+                Restore access
+              </button>
+              <button
+                class="ghost"
+                disabled={locked}
+                aria-label={`Forget recovery for ${origin}`}
+                onclick={(event) => forgetRecoverySuggestion(origin, event.currentTarget)}
+              >
+                Forget
+              </button>
             </li>
           {/each}
         </ul>
@@ -592,17 +748,40 @@ onMount(() => {
         {#if group}{@render catalogRows(group)}{/if}
       {/if}
 
-      <form class="add-site" onsubmit={addCustomSite}>
-        <input
-          type="text"
-          aria-label="Custom site URL or pattern"
-          placeholder="Add custom site (e.g. http://127.0.0.1/* or example.com)"
-          bind:value={customSite}
-          disabled={locked}
-        />
-        <button type="submit" disabled={locked}>Add site</button>
+      <form class="custom-site-form" onsubmit={addCustomSite}>
+        <label for="custom-site-address">Website address</label>
+        <p class="muted" id="custom-site-scope">
+          Access applies to every page and port on the matching site, not just the link you paste.
+        </p>
+        <div class="custom-site-entry">
+          <input
+            id="custom-site-address"
+            bind:this={websiteAddress}
+            type="text"
+            inputmode="url"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck={false}
+            aria-describedby={customSiteDescription}
+            aria-invalid={customSiteInvalid || undefined}
+            placeholder="example.com"
+            bind:value={customSite}
+            oninput={clearCustomSiteFeedback}
+            disabled={!accessReady || busy !== null || grantWorking}
+          />
+          <button type="submit" disabled={!accessReady || busy !== null || grantWorking}
+            >Add site</button
+          >
+        </div>
+        {#if customSitePattern}
+          <p class="request-scope" id="custom-site-preview">
+            Browser request: <code>{customSitePattern}</code>
+          </p>
+        {/if}
+        {#if customSiteError}
+          <p class="error" id="custom-site-error" role="alert">{customSiteError}</p>
+        {/if}
       </form>
-      {#if customSiteError}<p class="error" role="alert">{customSiteError}</p>{/if}
       {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
     </section>
 
@@ -612,9 +791,9 @@ onMount(() => {
         <div class="hero">
           <SiteArt host={siteHost(selectedSite.pattern)} glyph={info.glyph} {web} size={52} />
           <h3>{info.label}</h3>
-          <p class="mono muted" title={selectedSite.pattern}>{info.domain}</p>
+          <p class="scope-pattern muted">{selectedSite.pattern}</p>
           <p class="status">
-            <span class="dot {siteHealth(selectedSite.lastRead)}" aria-hidden="true"></span>
+            <span class="dot {siteHealth(selectedSite.lastActivity)}" aria-hidden="true"></span>
             {healthText(selectedSite)}
           </p>
         </div>
@@ -633,7 +812,8 @@ onMount(() => {
           <button
             class="ghost danger-text"
             disabled={locked}
-            onclick={() => revoke(selectedSite.pattern)}>Stop tracking</button
+            onclick={(event) => revoke(selectedSite.pattern, event.currentTarget)}
+            >Stop tracking</button
           >
         </div>
       {:else}
@@ -684,9 +864,29 @@ h3 {
   color: var(--accent);
 }
 
-.grant-banner .pattern {
-  font-size: 0.7rem;
+.grant-action {
+  max-width: 100%;
   overflow-wrap: anywhere;
+}
+
+.scope-pattern {
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.site-onboarding {
+  display: grid;
+  gap: 0.4rem;
+  text-align: start;
+}
+.site-onboarding p,
+.site-onboarding ol {
+  margin: 0;
+}
+.site-onboarding ol {
+  padding-inline-start: 1.2rem;
 }
 
 /* ---------- three panes, folding by the width this tab actually gets ---------- */
@@ -702,9 +902,19 @@ h3 {
   align-items: start;
 }
 
+/* One column: the site list and its finder come first, so a first-run visitor sees the
+   catalog search without scrolling past the view menu. */
+.list {
+  order: -1;
+}
+
 @container (min-width: 40rem) {
   .panes {
     grid-template-columns: 14rem minmax(0, 1fr);
+  }
+
+  .list {
+    order: 0;
   }
 
   .detail {
@@ -836,6 +1046,8 @@ p.view {
 }
 
 .list-head input {
+  /* Keep the focus ring inside the viewport when "Find a supported site" scrolls to it. */
+  scroll-margin-block: 0.5rem;
   width: auto;
   flex: 0 1 16rem;
   min-width: 10rem;
@@ -850,7 +1062,8 @@ ul {
   gap: 0.2rem;
 }
 
-li {
+/* Only the site lists are rows; the first-run steps stay an ordinary numbered list. */
+ul > li {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -883,18 +1096,6 @@ li {
   min-width: 0;
   display: flex;
   flex-direction: column;
-}
-
-.domain,
-.pattern {
-  font-size: 0.72rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pattern {
-  flex: 1;
 }
 
 .dot {
@@ -958,18 +1159,34 @@ li {
   white-space: nowrap;
 }
 
-.add-site {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+.custom-site-form {
+  display: grid;
+  gap: 0.35rem;
   margin-top: 0.4rem;
   padding-top: 0.7rem;
   border-top: 1px solid var(--border);
 }
 
-.add-site input {
-  flex: 1;
+.custom-site-form label {
+  font-weight: 600;
+}
+
+.custom-site-form p {
+  margin: 0;
+}
+
+.custom-site-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+
+.custom-site-entry input {
   min-width: 0;
+}
+
+.request-scope {
+  overflow-wrap: anywhere;
 }
 
 /* ---------- detail pane ---------- */
@@ -1142,8 +1359,7 @@ li {
 }
 
 @media (max-width: 340px) {
-  li,
-  .add-site,
+  ul > li,
   .group-head {
     flex-wrap: wrap;
   }

@@ -9,6 +9,7 @@ import {
   fetchPodcastFeed,
   finishPodcastEpisode,
   parsePodcastFeed,
+  podcastFeedPermissionPattern,
   podcastFeedState,
   podcastFeedUrl,
   recordPodcastResume,
@@ -42,6 +43,24 @@ const parsed = (title = 'Show') => ({
 
 beforeEach(() => vi.stubGlobal('DOMParser', DOMParser));
 afterEach(() => vi.unstubAllGlobals());
+
+describe('podcast feed host access', () => {
+  it('asks for only the explicit scheme and host while retaining the fetch port and path', () => {
+    const url = 'http://127.0.0.1:8123/feed.xml?before=10';
+    expect(podcastFeedPermissionPattern(url)).toBe('http://127.0.0.1/*');
+    expect(podcastFeedUrl(url).href).toBe(url);
+    expect(podcastFeedPermissionPattern('https://[::1]:8123/feed.xml')).toBe('https://[::1]/*');
+    expect(podcastFeedPermissionPattern('https://podcast.example:8443/feed.xml')).toBe(
+      'https://podcast.example/*',
+    );
+    for (const invalid of [
+      'https://me:password@example.test/',
+      'ftp://example.test/rss',
+      '<all_urls>',
+    ])
+      expect(() => podcastFeedPermissionPattern(invalid)).toThrow();
+  });
+});
 
 describe('podcast feed parsing', () => {
   it('identifies episodes by GUID and skips missing or duplicate GUIDs', () => {

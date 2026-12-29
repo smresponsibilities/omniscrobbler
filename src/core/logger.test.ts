@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
+import { withStorageLock } from './storage';
 
 const { localStore, sessionStore } = vi.hoisted(() => ({
   localStore: new Map<string, unknown>(),
@@ -158,5 +160,88 @@ describe('DEF-017 diagnostic privacy and concurrency', () => {
     const entries = await getLogs();
     expect(entries).toHaveLength(50);
     expect(new Set(entries.map((entry) => entry.message)).size).toBe(50);
+  });
+});
+
+describe('debug URL withdrawal', () => {
+  const key = 'logger:entries';
+  const path = 'https://example.com/private-page';
+  const observation = {
+    level: 'warn' as const,
+    tag: 'synthetic',
+    message: 'Diagnostic ' + path + '?query=private#hidden',
+    url: path + '?query=private#hidden',
+  };
+
+  it('removes previous raw URL paths and does not bring them back after new opt-in', async () => {
+    await saveLogConfig({ enabled: true, logUrls: true });
+    await logDecision(observation);
+    expect(JSON.stringify(sessionStore.get(key))).toContain(path);
+    await saveLogConfig({ logUrls: false });
+    expect(JSON.stringify(sessionStore.get(key))).not.toContain(path);
+    await saveLogConfig({ logUrls: true });
+    const data = JSON.parse(await exportLogs());
+    expect(data.config.logUrls).toBe(true);
+    expect(data.entries).toHaveLength(1);
+    expect(JSON.stringify(data.entries)).not.toContain(path);
+    await logDecision(observation);
+    expect((await getLogs())[1]?.url).toBe(path);
+  });
+
+  it('serializes an already queued append, withdrawal and concurrent export', async () => {
+    await saveLogConfig({ enabled: true, logUrls: true });
+    let release = () => {};
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let ready!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const held = withStorageLock(key, () => {
+      ready();
+      return blocked;
+    });
+    await entered;
+    const earlier = logDecision(observation);
+    const remove = saveLogConfig({ logUrls: false });
+    const later = logDecision({ ...observation, message: 'Later ' + observation.url });
+    const exportFile = exportLogs();
+    release();
+    const [, , , , raw] = await Promise.all([held, earlier, remove, later, exportFile]);
+    const data = JSON.parse(raw);
+    expect(data.config.logUrls).toBe(false);
+    expect(data.entries.map((row: { message: string }) => row.message)).toEqual([
+      'Diagnostic [URL]',
+      'Later [URL]',
+    ]);
+    expect(JSON.stringify(sessionStore.get(key))).not.toContain(path);
+  });
+
+  it('keeps opt-out effective when physical redaction fails and blocks re-opt-in until scrub', async () => {
+    await saveLogConfig({ enabled: true, logUrls: true });
+    await logDecision(observation);
+    const fail = vi.spyOn(browser.storage.session, 'set').mockRejectedValue(new Error('quota'));
+    try {
+      await expect(saveLogConfig({ enabled: false })).rejects.toThrow('quota');
+      expect(await getLogConfig()).toMatchObject({ enabled: false, logUrls: false });
+      expect(await exportLogs()).not.toContain(path);
+      await expect(saveLogConfig({ enabled: true, logUrls: true })).rejects.toThrow('quota');
+      expect(await getLogConfig()).toMatchObject({ enabled: false, logUrls: false });
+    } finally {
+      fail.mockRestore();
+    }
+    await saveLogConfig({ enabled: true });
+    expect(await getLogConfig()).toMatchObject({ enabled: true, logUrls: false });
+    expect(JSON.stringify(sessionStore.get(key))).not.toContain(path);
+  });
+
+  it('clears a legacy URL preference on disable and never restores it on simple enable', async () => {
+    await browser.storage.local.set({ settings: { logger: { enabled: false, logUrls: true } } });
+    sessionStore.set(key, [{ ...observation, timestamp: 42 }]);
+    expect(await getLogConfig()).toMatchObject({ enabled: false, logUrls: false });
+    await saveLogConfig({ enabled: true });
+    expect(await getLogConfig()).toMatchObject({ enabled: true, logUrls: false });
+    expect(JSON.stringify(sessionStore.get(key))).not.toContain(path);
   });
 });

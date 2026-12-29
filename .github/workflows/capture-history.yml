@@ -6,6 +6,8 @@ on:
       - '.github/workflows/capture-history.yml'
       - 'tests/browser/capture-history*.cjs'
       - 'tests/browser/e2-chromium.cjs'
+      - 'tests/browser/chromium-zip-stage*.py'
+      - 'scripts/release-verify.mjs'
       - 'tests/browser/e2-fixture.cjs'
       - 'tests/browser/ui-firefox.py'
       - 'src/**'
@@ -71,6 +73,14 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/omni-capture/node_modules"
           export E2_BUILD_STAMP="$PWD/.output/omni-test/chrome.json"
           export E2_EVIDENCE_DIR="$PWD/.output/omni-test/evidence/capture-fixture"
+          mkdir -p "$E2_EVIDENCE_DIR"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-capture-package.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          export E2_CAPTURE_PACKAGE_DIR="$work/unpacked"
+          export E2_CAPTURE_PACKAGE_PROOF="$E2_EVIDENCE_DIR/chromium-package.json"
+          node scripts/release-verify.mjs --pack chrome .output/chrome-mv3 "$work/chrome.zip"
+          python3 -B tests/browser/chromium-zip-stage.py "$work/chrome.zip" "$E2_BUILD_STAMP" \
+            "$(git rev-parse HEAD)" "$E2_CAPTURE_PACKAGE_DIR" > "$E2_CAPTURE_PACKAGE_PROOF"
           E2_JOURNEY=capture-history E2_MEDIA="$RUNNER_TEMP/omni-capture/fixture.webm" node tests/browser/e2-chromium.cjs
       - name: Required offline Firefox capture and History UX journey
         if: matrix.engine == 'firefox'
@@ -126,12 +136,35 @@ jobs:
               failed=1
               continue
             fi
-            if ! jq -e --arg engine "$ENGINE" --arg sha "$sha" --arg lane "$lane" '
+            archive_evidence=/dev/null
+            if [[ "$ENGINE" == chromium && "$lane" == fixture ]]; then
+              archive_evidence=".output/omni-test/evidence/capture-fixture/chromium-package.json"
+              if [[ ! -f "$archive_evidence" ]]; then
+                printf -- '- **chromium / fixture**: FAIL (missing Chromium ZIP proof)\n' >> "$GITHUB_STEP_SUMMARY"
+                failed=1
+                continue
+              fi
+            fi
+            if ! jq -e --arg engine "$ENGINE" --arg sha "$sha" --arg lane "$lane" --slurpfile archive "$archive_evidence" '
                 def tested:
                   .status == "PASS" and .phase == "revocation" and .retainedLocalEntries == 1 and .queueRows == 0 and
                   .deliveryReceipts == 0 and
                   ([.visuals[].colorScheme] == ["light","dark"]) and
                   all(.visuals[]; .fits == true and .serious == []);
+                def chromium_recovery:
+                  $archive | length == 1 and .[0].sha == $sha and
+                  (.[0].archiveSha256 | test("^[a-f0-9]{64}$")) and
+                  (.[0].memberDigest | test("^[a-f0-9]{64}$")) and
+                  (.[0].members | type == "number" and . > 0 and . <= 128);
+                def recovery_matches:
+                  .revokedRecovery as $r | $archive[0] as $z |
+                  ($r | type == "object") and $r.sha == $z.sha and
+                  $r.archiveSha256 == $z.archiveSha256 and $r.memberDigest == $z.memberDigest and
+                  $r.members == $z.members and $r.extensionVersion == $z.extensionVersion and
+                  ($r.browserVersion | test("^[0-9]+(\\.[0-9]+){3}$")) and
+                  $r.runtimeRestarted == true and $r.sameExtension == true and
+                  $r.revokedRecordLocal == true and $r.priorHistoryUnchanged == true and
+                  $r.independentlyAuthorizedQueueRows == 1 and $r.deliveryAttempts == 0 and $r.receipts == 0;
                 def public_unavailable:
                   .status == "UNAVAILABLE" and .phase == "source-playback" and
                   (has("playback") | not) and
@@ -141,7 +174,8 @@ jobs:
                    .reason == "media-did-not-advance");
                 .schema == 1 and .engine == $engine and .buildSha == $sha and
                 (if $lane == "fixture" then
-                   .scope == "deterministic-loopback" and .minimumDurationSeconds == 60 and tested
+                   .scope == "deterministic-loopback" and .minimumDurationSeconds == 60 and tested and
+                   (if $engine == "chromium" then chromium_recovery and recovery_matches else true end)
                  elif $lane == "mdn" then
                    .scope == "public-mdn-unmodified-demo" and .minimumDurationSeconds == 60 and
                    (tested or public_unavailable)
@@ -159,7 +193,7 @@ jobs:
               jq -r '"- **" + .engine + " / " + .scope + "**: " + .status + (" (" + (if .status == "UNAVAILABLE" then .reason else .phase end) + ")")' "$receipt" >> "$GITHUB_STEP_SUMMARY"
             fi
           done
-          echo 'Disposable pregranted profiles; no native permission prompt or provider-account coverage.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'The Chromium offline lane uses verified ZIP members and reopens the same disposable profile after real scope withdrawal; the authorized synthetic recovery row stays unsent. Pregrant is not native prompt or provider-account coverage.' >> "$GITHUB_STEP_SUMMARY"
           test "$failed" -eq 0
       - uses: actions/upload-artifact@v7
         if: always()

@@ -1,7 +1,8 @@
 import { browser } from 'wxt/browser';
 import { fetchWithTimeout, fetchJsonWithTimeout } from './net';
 
-export type ConsentFeature = 'tracker' | 'llm' | 'webhook';
+export type ConsentFeature =
+  'tracker' | 'llm' | 'webhook' | 'encrypted-history' | 'encrypted-history-import';
 type ConsentRequest = { data_collection: string[] };
 
 interface ConsentPermissions {
@@ -12,8 +13,11 @@ interface ConsentPermissions {
 
 /** Titles extracted from pages count as website content; optional headers/keys may authenticate. */
 export function consentCategories(feature: ConsentFeature): string[] {
+  if (feature === 'encrypted-history-import') return ['authenticationInfo'];
   const categories = ['authenticationInfo', 'websiteActivity', 'websiteContent'];
-  return feature === 'webhook' ? [...categories, 'browsingActivity'] : categories;
+  return feature === 'webhook' || feature === 'encrypted-history'
+    ? [...categories, 'browsingActivity']
+    : categories;
 }
 
 export function createDataConsent(firefox: boolean, api?: ConsentPermissions) {

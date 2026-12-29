@@ -49,12 +49,66 @@ The trusted popup can request a new local occurrence for the completed stable-so
 
 ## Canonical chapter versus release evidence
 
-The MangaDex chapter UUID remains the session and occurrence source key. A validated reader-header title UUID plus explicit numeric volume and unambiguous chapter form a separate canonical key. MangaDex supports volume-specific numbering resets, so absent volume metadata, specials and ranges deliberately do not authorize automatic deduplication. An atomic ledger marker records the original completed occurrence; a different release of that same canonical unit keeps its own completed local history with `alternateRelease: true` but does not automatically resolve or enqueue another provider mutation. Deletion/cancellation or a changed canonical key on the original invalidates the marker on the next completion; clearing history clears markers. Explicit local rereads remain distinct. No extra API request, title guessing or cross-site identity inference is introduced. Reference: https://api.mangadex.org/docs/ and https://github.com/md-y/mangadex-full-api/blob/master/src/shared/Manga.ts (volume reset metadata). Historical imports are not backfilled into this marker index; live DOM coverage, missing-volume reconciliation and installed-browser alternate-release acceptance remain outstanding.
+The MangaDex chapter UUID remains the session and occurrence source key. A validated reader-header title UUID plus explicit numeric volume and unambiguous chapter form a separate canonical key. MangaDex supports volume-specific numbering resets, so absent volume metadata, specials and ranges deliberately do not authorize automatic deduplication. An atomic ledger marker records the original completed occurrence; a different release of that same canonical unit keeps its own completed local history with `alternateRelease: true` but does not automatically resolve or enqueue another provider mutation. Deletion/cancellation or a changed canonical key on the original invalidates the marker on the next completion; clearing history clears markers. Explicit local rereads remain distinct. No extra API request, title guessing or cross-site identity inference is introduced. Reference: https://api.mangadex.org/docs/ and https://github.com/md-y/mangadex-full-api/blob/master/src/shared/Manga.ts (volume reset metadata). Existing completed MangaDex history is backfilled into this marker index at ledger startup, and portable imports index newly added MangaDex rows in the same transaction. Started checkpoints, explicit local rereads, cancelled occurrences and alternate releases do not become witnesses, and existing markers stay unchanged. Live DOM coverage, missing-volume reconciliation and installed-browser alternate-release acceptance remain outstanding.
 
 ### Missing-volume ambiguity
 
-A second release with the same validated series UUID and numeric chapter, but an absent volume on either side, now enters explicit confirmation rather than automatic resolution or delivery. The broad comparison key is not an equivalence key. Known and unknown volume witnesses are stored separately in the same ledger transaction; different explicit volumes remain independent. This is a conservative local rule, not a new network request or a claim that MangaDex numbering is globally unique. Historical import indexing remains a separate migration task. Existing confirmation actions require a human decision before delivery.
+A second release with the same validated series UUID and numeric chapter, but an absent volume on either side, now enters explicit confirmation rather than automatic resolution or delivery. The broad comparison key is not an equivalence key. Known and unknown volume witnesses are stored separately in the same ledger transaction; different explicit volumes remain independent. This is a conservative local rule, not a new network request or a claim that MangaDex numbering is globally unique. Historical import indexing is covered by the idempotent marker backfill. Existing confirmation actions require a human decision before delivery.
 
 ## Integration status (2026-12-10)
 
-The missing-volume confirmation implementation and all four PR #55 workflows passed at `559383968352c035e449982e2a5bf5ffe6ed6c53`. The subsequent stacked merge reconciled the popup and backup files with PR #53. Combined acceptance remains pending; the historical notes above describe the state at each individual implementation step. Live reader DOM verification, historical index backfill, reread and alternate-release installed-popup interaction evidence remain open.
+The missing-volume confirmation implementation and all four PR #55 workflows passed at `559383968352c035e449982e2a5bf5ffe6ed6c53`. The subsequent stacked merge reconciled the popup and backup files with PR #53. Combined acceptance remains pending; the historical notes above describe the state at each individual implementation step. The historical marker backfill, paged reader counters and reread near-start gate are now implemented locally (see the DEV-02 entries in `docs/TICKETS.md` and the checkpoint below). Live reader DOM verification and alternate-release installed-popup interaction evidence remain open.
+
+## Local DEV-02 completion status (2026-12-25)
+
+Branch `freebuff/3a2891db6aaaafecbb9ff093` now has paged reader counters for book and generic readers, the explicit reread near-start gate and the historical canonical MangaDex marker backfill. The backfill runs once per ledger boot after migration and legacy cleanup, before the ready fence resolves; portable imports index newly added MangaDex rows in the same transaction. Started checkpoints, explicit local rereads, cancelled occurrences and alternate releases do not become witnesses, and existing markers stay unchanged. Completion rules for readers without a page counter are unchanged. Local verification at `7e4070e`: focused ledger tests, full suite (182 files, 2,717 tests), lint, type check, both builds and the UI control gate passed. Exact-head CI was not checked and no live browser acceptance was run. Remaining DEV-02 scope: alternate-release review in the installed popup, live reader DOM acceptance and combined certification.
+
+### Ambiguous release review in the popup
+
+For newly observed MangaDex chapters, the ledger distinguishes a missing-volume comparison from
+a low-confidence title match. The popup shows both choices before looking up any title. **Keep
+this occurrence local** retains History and skips normal delivery, retry and bulk backfill. It does
+not delete the release or block the title. **Review title match** opens ordinary confirmation
+for that occurrence only; it does not enqueue a send. Neither choice changes the original release.
+Backup restore never reopens an unresolved decision or makes it eligible for a later backfill.
+Existing historical prompts without a recorded reason are not reclassified by guesswork.
+
+The installed Chromium popup-document test uses seeded IDB rows and keyboard input. It checks both
+choices after reload, and reads the real queue and receipts; it does not certify the toolbar popup,
+live MangaDex markup or provider accounts. Unit tests separately exercise the real ledger path
+producing the ambiguity, stale decisions, durable guards and the backfill preview.
+
+Local verification for this batch: 2,723 tests across 182 files passed, including 169 focused
+regressions; lint, Svelte diagnostics, both production builds and the 55-component UI inventory
+passed. Installed popup execution remains **not verified**: the runner had no Chromium binary
+and the official Playwright browser download returned HTTP 403. No live-reader or provider
+verification is inferred from the local test suite.
+
+### Canonical chapter isolation
+
+A missing-volume prompt never serves as proof of a chapter identity. Deciding to keep it
+local, reviewing its title separately, restarting the extension, or importing a backup
+cannot turn it into a canonical witness. When there is a valid replacement for a stale
+pointer, startup repairs that pointer from completed history; it does not reclassify
+unmarked historical rows. Previously accepted, still-valid witnesses are retained.
+
+Reviewing a title separately can still confirm that one record, but cannot remember a
+title-wide match or mark that title as not media. Before confirming, the reader can
+change their mind and keep the occurrence locally. Rereads, exact alternates and
+occurrences under release review are excluded from bulk backfill.
+
+To exercise the same keyboard and reload checks in a disposable installed extension,
+run `E2_JOURNEY=manga-release-review node tests/browser/e2-chromium.cjs` (set
+`E2_CHROMIUM_BINARY` for an installed Chromium or Chrome for Testing executable), or
+`python tests/browser/manga-release-firefox.py` with local Selenium and geckodriver (set
+`FIREFOX_BINARY` or `GECKODRIVER` if needed). The Firefox harness supplies the local
+driver directly and never invokes Selenium Manager. Build the matching package first. Both use synthetic
+occurrence records but real extension pages and browser IDB; neither uses a provider
+account, a native toolbar popup or live MangaDex markup.
+
+
+Local wave verification: 2,727 tests in 182 files (145 in the focused suite),
+type checking, Chromium and Firefox builds, and the 55-component UI inventory passed.
+The pinned Chrome for Testing executable 147.0.7727.15 was present, but this runner
+denied a socket syscall before the browser could install the extension. This is not
+an installed-browser, live-reader or provider acceptance receipt.

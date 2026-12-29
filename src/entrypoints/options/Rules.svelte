@@ -1,12 +1,13 @@
 <script lang="ts">
-import { onMount } from 'svelte';
+import { onMount, tick } from 'svelte';
 import {
+  CleanupRulesChangedError,
   deleteRule,
   moveRule,
   previewRules,
   saveRule,
   setRuleEnabled,
-  userRules,
+  reviewedUserRules,
   type RuleInput,
 } from '../../core/rules-editor';
 import { defaultRules, type CleanRule } from '../../core/resolver/clean';
@@ -15,8 +16,8 @@ import {
   formatList,
   parseList,
   saveBlocklist as persistBlocklist,
+  type Blocklist,
 } from '../../core/blocklist';
-import { get } from '../../core/storage';
 
 let rules = $state<CleanRule[]>([]);
 // Editor row: raw strings, so an invalid pattern can be shown inline instead of thrown.
@@ -26,6 +27,11 @@ let sample = $state('Anime Z - Episode 12 [1080p] - Watch Online');
 let saved = $state('');
 let rulesReady = $state(false);
 let rulesBusy = $state(false);
+let rulesNeedReview = $state(false);
+let ruleBasis: string | undefined;
+let reviewControl = $state<HTMLButtonElement>();
+let sampleInput = $state<HTMLInputElement>();
+const replacesExisting = $derived(rules.some((rule) => rule.name === draft.name));
 
 // Blocklist (CS-071): one entry per line, matched as a case-insensitive substring of the page
 // title, or as a host / match pattern for the site.
@@ -35,6 +41,13 @@ let blockedSaved = $state('');
 let blockedError = $state('');
 let blockedReady = $state(false);
 let blockedSaving = $state(false);
+let reviewedBlocklist: Blocklist | undefined;
+
+function showBlocklist(list: Blocklist) {
+  reviewedBlocklist = list;
+  blockedTitles = formatList(list.titles);
+  blockedSites = formatList(list.sites);
+}
 
 // The preview runs the same cleanTitle chain the resolver uses, draft included.
 let preview = $state(previewRules('', [], { name: '', source: '' }));
@@ -42,13 +55,17 @@ $effect(() => {
   const text = sample;
   const chain = [...defaultRules, ...rules];
   const input = { ...draft };
-  const timer = setTimeout(() => (preview = previewRules(text, chain, input)), 150);
+  const userIndex = rules.findIndex((rule) => rule.name === input.name);
+  const replaceAt = userIndex < 0 ? -1 : defaultRules.length + userIndex;
+  const timer = setTimeout(() => (preview = previewRules(text, chain, input, replaceAt)), 150);
   return () => clearTimeout(timer);
 });
 
 async function refresh() {
   try {
-    rules = await userRules();
+    const reviewed = await reviewedUserRules();
+    rules = reviewed.rules;
+    ruleBasis = reviewed.basis;
     rulesReady = true;
   } catch {
     rulesReady = false;
@@ -56,27 +73,65 @@ async function refresh() {
   }
 }
 
-async function ruleAction(action: () => Promise<string | undefined>) {
-  if (!rulesReady || rulesBusy) return;
+async function ruleAction(
+  opener: HTMLElement,
+  action: (basis: string) => Promise<string | undefined>,
+) {
+  const basis = ruleBasis;
+  if (!basis || !rulesReady || rulesBusy || rulesNeedReview) return;
+  const returnFocus = document.activeElement === opener;
   rulesBusy = true;
   saved = '';
   draftError = undefined;
   try {
-    const message = await action();
+    const message = await action(basis);
     await refresh();
     if (rulesReady) saved = message ?? '';
-  } catch {
-    draftError = 'Could not finish updating cleanup rules. Check the saved list before retrying.';
-    await refresh();
+  } catch (cause) {
+    if (cause instanceof CleanupRulesChangedError) {
+      rulesNeedReview = true;
+      draftError =
+        'Cleanup rules changed elsewhere. Nothing was saved. Review the saved list before trying again.';
+    } else {
+      draftError = 'Could not finish updating cleanup rules. Check the saved list before retrying.';
+      await refresh();
+    }
   } finally {
     rulesBusy = false;
   }
+  if (returnFocus) {
+    await tick();
+    if (document.activeElement === document.body || document.activeElement === opener) {
+      if (rulesNeedReview) reviewControl?.focus();
+      else if (opener.isConnected && !opener.matches(':disabled')) opener.focus();
+    }
+  }
 }
 
-async function add() {
+async function reviewSavedRules(event: MouseEvent) {
+  if (!rulesNeedReview || rulesBusy) return;
+  const opener = event.currentTarget as HTMLButtonElement;
+  const returnFocus = document.activeElement === opener;
+  rulesBusy = true;
+  try {
+    await refresh();
+    if (rulesReady) {
+      rulesNeedReview = false;
+      draftError = undefined;
+      saved = 'Loaded the saved rule order. Your draft was kept.';
+    }
+  } finally {
+    rulesBusy = false;
+  }
+  await tick();
+  if (returnFocus && document.activeElement === document.body)
+    (rulesNeedReview ? reviewControl : sampleInput)?.focus();
+}
+
+async function add(opener: HTMLButtonElement) {
   const input = { ...draft };
-  await ruleAction(async () => {
-    const result = await saveRule(input);
+  await ruleAction(opener, async (basis) => {
+    const result = await saveRule(input, basis);
     if (result.error) {
       draftError = result.error;
       return;
@@ -86,34 +141,32 @@ async function add() {
   });
 }
 
-async function toggle(rule: CleanRule) {
+async function toggle(rule: CleanRule, opener: HTMLInputElement) {
   const name = rule.name;
   const enabled = !rule.enabled;
-  await ruleAction(async () => {
-    await setRuleEnabled(name, enabled);
+  await ruleAction(opener, async (basis) => {
+    await setRuleEnabled(name, enabled, basis);
     return 'Updated cleanup rule.';
   });
 }
 
-async function remove(name: string) {
-  await ruleAction(async () => {
-    await deleteRule(name);
+async function remove(name: string, opener: HTMLButtonElement) {
+  await ruleAction(opener, async (basis) => {
+    await deleteRule(name, basis);
     return 'Deleted cleanup rule.';
   });
 }
 
-async function move(name: string, direction: number) {
-  await ruleAction(async () => {
-    await moveRule(name, direction);
+async function move(name: string, direction: number, opener: HTMLButtonElement) {
+  await ruleAction(opener, async (basis) => {
+    await moveRule(name, direction, basis);
     return 'Updated cleanup rule order.';
   });
 }
 
 async function loadBlocklist() {
   try {
-    const list = await blocklist();
-    blockedTitles = formatList(list.titles);
-    blockedSites = formatList(list.sites);
+    showBlocklist(await blocklist());
     blockedReady = true;
   } catch {
     blockedError = 'Could not load the blocklist. Reload this page before editing.';
@@ -121,12 +174,21 @@ async function loadBlocklist() {
 }
 
 async function saveBlocklist() {
-  if (!blockedReady || blockedSaving) return;
+  if (!reviewedBlocklist || !blockedReady || blockedSaving) return;
   blockedSaving = true;
   blockedSaved = '';
   blockedError = '';
   try {
-    await persistBlocklist({ titles: parseList(blockedTitles), sites: parseList(blockedSites) });
+    const result = await persistBlocklist(reviewedBlocklist, {
+      titles: parseList(blockedTitles),
+      sites: parseList(blockedSites),
+    });
+    if (!result.saved) {
+      blockedError =
+        'Blocklist changed elsewhere. Nothing was saved. Copy any edits you want to keep, then reopen Preferences to review the saved lists.';
+      return;
+    }
+    showBlocklist(result.list);
     blockedSaved = 'Saved. Blocked pages are never recorded, not even locally.';
   } catch {
     blockedError = 'Could not save the blocklist. Your changes have not been saved. Try again.';
@@ -137,53 +199,82 @@ async function saveBlocklist() {
 
 import {
   DEFAULT_THRESHOLDS,
+  getThresholds,
   validateThresholds,
   saveThresholds as persistThresholds,
   type ScrobbleThresholds,
 } from '../../core/tracker';
 
 // Scrobble thresholds (CS-075)
-let videoPercent = $state(80);
-let minDuration = $state(60);
-let readingPercent = $state(90);
-let readingDwell = $state(30);
+const asPercent = (fraction: number) => Number((fraction * 100).toFixed(8));
+let videoPercent = $state<number | undefined>(asPercent(DEFAULT_THRESHOLDS.videoThreshold));
+let minDuration = $state<number | undefined>(DEFAULT_THRESHOLDS.minDurationSeconds);
+let readingPercent = $state<number | undefined>(asPercent(DEFAULT_THRESHOLDS.readingThreshold));
+let readingDwell = $state<number | undefined>(DEFAULT_THRESHOLDS.readingDwellSeconds);
+let thresholdBasis: ScrobbleThresholds | undefined;
+let thresholdsReady = $state(false);
+let thresholdsBusy = $state(false);
+let thresholdsConflict = $state(false);
 let thresholdsError = $state<string | undefined>();
 let thresholdsSaved = $state('');
 
+function showThresholds(latest: ScrobbleThresholds) {
+  thresholdBasis = latest;
+  videoPercent = asPercent(latest.videoThreshold);
+  minDuration = latest.minDurationSeconds;
+  readingPercent = asPercent(latest.readingThreshold);
+  readingDwell = latest.readingDwellSeconds;
+  thresholdsConflict = false;
+  thresholdsReady = true;
+}
+
 async function loadThresholds() {
-  const settings = await get('settings');
-  const t = settings?.thresholds;
-  if (t?.videoThreshold !== undefined) videoPercent = Math.round(t.videoThreshold * 100);
-  if (t?.minDurationSeconds !== undefined) minDuration = t.minDurationSeconds;
-  if (t?.readingThreshold !== undefined) readingPercent = Math.round(t.readingThreshold * 100);
-  if (t?.readingDwellSeconds !== undefined) readingDwell = t.readingDwellSeconds;
+  if (thresholdsBusy) return;
+  thresholdsBusy = true;
+  thresholdsError = undefined;
+  thresholdsSaved = '';
+  try {
+    showThresholds(await getThresholds());
+  } catch {
+    thresholdsError = 'Could not load saved thresholds. No changes were saved.';
+  } finally {
+    thresholdsBusy = false;
+  }
 }
 
 async function saveThresholds() {
+  const reviewed = thresholdBasis;
+  if (!reviewed || thresholdsBusy) return;
   thresholdsSaved = '';
-  const v = Number(videoPercent) / 100;
-  const r = Number(readingPercent) / 100;
-  const validation = validateThresholds({
-    videoThreshold: v,
+  const toFraction = (value: number | undefined, original: number) =>
+    value === asPercent(original) ? original : Number(value) / 100;
+  const draft = {
+    videoThreshold: toFraction(videoPercent, reviewed.videoThreshold),
     minDurationSeconds: Number(minDuration),
-    readingThreshold: r,
+    readingThreshold: toFraction(readingPercent, reviewed.readingThreshold),
     readingDwellSeconds: Number(readingDwell),
-  });
+  };
+  const validation = validateThresholds(draft);
   if (!validation.valid) {
     thresholdsError = validation.error ?? 'Invalid thresholds';
     return;
   }
   thresholdsError = undefined;
+  thresholdsBusy = true;
   try {
-    await persistThresholds({
-      videoThreshold: v,
-      minDurationSeconds: Number(minDuration),
-      readingThreshold: r,
-      readingDwellSeconds: Number(readingDwell),
-    });
+    const result = await persistThresholds(reviewed, draft);
+    if (result.status === 'conflict') {
+      thresholdsConflict = true;
+      thresholdsError =
+        'Thresholds changed in another tab. Nothing saved. Reload saved thresholds to review them, or revise your draft.';
+      return;
+    }
+    showThresholds(result.thresholds);
     thresholdsSaved = 'Saved. Thresholds apply to your next heartbeat without reload.';
   } catch {
-    thresholdsError = 'Could not save thresholds. Try again.';
+    thresholdsError = 'Could not safely save thresholds. Your draft is still here.';
+  } finally {
+    thresholdsBusy = false;
   }
 }
 
@@ -203,7 +294,7 @@ onMount(() => {
 
   <label class="field sample">
     Try a title
-    <input type="text" bind:value={sample} />
+    <input type="text" bind:this={sampleInput} bind:value={sample} />
   </label>
   <p class="preview">
     Result: <code>{preview.text}</code>
@@ -211,7 +302,9 @@ onMount(() => {
   </p>
 
   <h3>Your rules</h3>
-  {#if rules.length === 0}
+  {#if !rulesReady && !draftError}
+    <p class="muted" role="status">Loading saved cleanup rules…</p>
+  {:else if rulesReady && rules.length === 0}
     <p class="empty">No custom rules yet. Add one below when a title keeps coming out wrong.</p>
   {:else}
     <ul>
@@ -222,10 +315,10 @@ onMount(() => {
               type="checkbox"
               checked={rule.enabled}
               aria-label="Enable {rule.name}"
-              disabled={!rulesReady || rulesBusy}
+              disabled={!rulesReady || rulesBusy || rulesNeedReview}
               onchange={(event) => {
                 event.currentTarget.checked = rule.enabled;
-                void toggle(rule);
+                void toggle(rule, event.currentTarget);
               }}
             />
             <span class="name">{rule.name}</span>
@@ -237,8 +330,8 @@ onMount(() => {
               class="ghost"
               title="Move up"
               aria-label="Move {rule.name} up"
-              disabled={!rulesReady || rulesBusy || index === 0}
-              onclick={() => move(rule.name, -1)}
+              disabled={!rulesReady || rulesBusy || rulesNeedReview || index === 0}
+              onclick={(event) => move(rule.name, -1, event.currentTarget)}
             >
               ↑
             </button>
@@ -246,16 +339,16 @@ onMount(() => {
               class="ghost"
               title="Move down"
               aria-label="Move {rule.name} down"
-              disabled={!rulesReady || rulesBusy || index === rules.length - 1}
-              onclick={() => move(rule.name, 1)}
+              disabled={!rulesReady || rulesBusy || rulesNeedReview || index === rules.length - 1}
+              onclick={(event) => move(rule.name, 1, event.currentTarget)}
             >
               ↓
             </button>
             <button
               class="ghost"
               aria-label="Delete {rule.name}"
-              disabled={!rulesReady || rulesBusy}
-              onclick={() => remove(rule.name)}
+              disabled={!rulesReady || rulesBusy || rulesNeedReview}
+              onclick={(event) => remove(rule.name, event.currentTarget)}
             >
               ✕
             </button>
@@ -265,7 +358,10 @@ onMount(() => {
     </ul>
   {/if}
 
-  <h3>Add a rule</h3>
+  <h3>Add or replace a rule</h3>
+  {#if replacesExisting}
+    <p class="muted">Saving replaces the displayed rule with this name in its current position.</p>
+  {/if}
   <div class="form">
     <label class="field">
       Name
@@ -307,10 +403,15 @@ onMount(() => {
   {#if draftError}
     <p class="alert danger" role="alert">{draftError}</p>
   {/if}
+  {#if rulesNeedReview}
+    <button class="ghost" bind:this={reviewControl} disabled={rulesBusy} onclick={reviewSavedRules}
+      >Review saved cleanup rules</button
+    >
+  {/if}
   <button
     class="primary"
-    disabled={!rulesReady || rulesBusy || !draft.name || !draft.source}
-    onclick={add}>Save rule</button
+    disabled={!rulesReady || rulesBusy || rulesNeedReview || !draft.name || !draft.source}
+    onclick={(event) => add(event.currentTarget)}>Save rule</button
   >
   {#if saved}
     <p class="alert" role="status">{saved}</p>
@@ -380,26 +481,57 @@ onMount(() => {
   <div class="form">
     <label class="field">
       Video progress (%)
-      <input type="number" min="1" max="100" bind:value={videoPercent} />
+      <input
+        type="number"
+        min="0"
+        max="100"
+        step="any"
+        bind:value={videoPercent}
+        disabled={!thresholdsReady || thresholdsBusy}
+      />
     </label>
     <label class="field">
       Minimum video duration (seconds)
-      <input type="number" min="1" bind:value={minDuration} />
+      <input
+        type="number"
+        min="1"
+        bind:value={minDuration}
+        disabled={!thresholdsReady || thresholdsBusy}
+      />
     </label>
     <label class="field">
       Reading scroll depth (%)
-      <input type="number" min="1" max="100" bind:value={readingPercent} />
+      <input
+        type="number"
+        min="0"
+        max="100"
+        step="any"
+        bind:value={readingPercent}
+        disabled={!thresholdsReady || thresholdsBusy}
+      />
     </label>
     <label class="field">
       Reading dwell time (seconds)
-      <input type="number" min="1" bind:value={readingDwell} />
+      <input
+        type="number"
+        min="1"
+        bind:value={readingDwell}
+        disabled={!thresholdsReady || thresholdsBusy}
+      />
     </label>
   </div>
 
   {#if thresholdsError}
     <p class="error" role="alert">{thresholdsError}</p>
   {/if}
-  <button class="primary" onclick={saveThresholds}>Save thresholds</button>
+  <button class="primary" disabled={!thresholdsReady || thresholdsBusy} onclick={saveThresholds}
+    >Save thresholds</button
+  >
+  {#if (thresholdsConflict || !thresholdsReady) && thresholdsError}
+    <button class="ghost" disabled={thresholdsBusy} onclick={loadThresholds}
+      >Reload saved thresholds</button
+    >
+  {/if}
   {#if thresholdsSaved}
     <p class="alert" role="status">{thresholdsSaved}</p>
   {/if}

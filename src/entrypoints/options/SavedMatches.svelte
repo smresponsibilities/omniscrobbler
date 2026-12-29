@@ -2,12 +2,14 @@
 import { clearSavedMatches, listSavedMatches, removeSavedMatch } from '../../core/saved-matches';
 
 let open = $state(false);
-let rows = $state<Awaited<ReturnType<typeof listSavedMatches>>>([]);
+let rows = $state.raw<Awaited<ReturnType<typeof listSavedMatches>>>([]);
 let loaded = $state(false);
 let busy = $state(false);
 let confirmReset = $state(false);
 let forgetKey = $state<string | null>(null);
 let note = $state('');
+const staleReview =
+  'Saved decisions changed since review. Nothing was forgotten. Review the refreshed list.';
 let query = $state('');
 let limit = $state(20);
 const filtered = $derived(
@@ -37,12 +39,10 @@ async function forget(key: string) {
   note = '';
   forgetKey = null;
   try {
-    const removed = await removeSavedMatch(key);
+    const removed = await removeSavedMatch(key, rows);
     await refresh();
     if (loaded) {
-      note = removed
-        ? 'Decision forgotten. Automatic matching may run again.'
-        : 'This decision has already changed. The list was refreshed.';
+      note = removed ? 'Decision forgotten. Automatic matching may run again.' : staleReview;
     }
   } catch {
     note = 'Unable to forget this decision.';
@@ -57,9 +57,12 @@ async function reset() {
   note = '';
   confirmReset = false;
   try {
-    await clearSavedMatches();
+    const removed = await clearSavedMatches(rows);
     await refresh();
-    if (loaded) note = 'Saved matching decisions cleared. History and accounts were kept.';
+    if (loaded)
+      note = removed
+        ? 'Saved matching decisions cleared. History and accounts were kept.'
+        : staleReview;
   } catch {
     note = 'Unable to clear all matching decisions. Refresh and try again.';
   } finally {

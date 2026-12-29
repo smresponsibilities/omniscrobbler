@@ -1,5 +1,14 @@
+import {
+  startTitleReviewSnapshot,
+  startTitleReviewToken,
+  validStartTitleReviewToken,
+} from './start-title-review';
+import { isManualHistoryRecord } from './manual-history-record';
 import { sourceMediaKey } from './media-identity';
+import { resumeSource } from './resume-source';
+import { inspectEpisodeDelivery } from './unit-rules';
 import { applicationLedger, usesLedger } from './ledger/runtime';
+import type { HistoryClearReview, HistoryEditReview } from './ledger/ledger';
 import { get, set, update, withStorageLock } from './storage';
 import { getUndoWindowMs, hasTakenDelivery, isCancelledEvent, withQueueState } from './queue';
 import type { PositionCorrection } from './confirmation';
@@ -98,11 +107,14 @@ export async function deleteHistoryEntry(id: string): Promise<void> {
   });
 }
 
-/** Local-only wipe into a valid empty array, so readers never see a missing key. */
-export async function clearHistory(): Promise<void> {
+export async function previewHistoryClear(): Promise<HistoryClearReview> {
+  return (await applicationLedger()).previewHistoryClear();
+}
+
+/** Local-only wipe with reviewed scope; the legacy in-memory harness keeps its old API. */
+export async function clearHistory(review?: HistoryClearReview): Promise<boolean> {
   if (usesLedger()) {
-    await (await applicationLedger()).clear();
-    return;
+    return review ? (await applicationLedger()).clearReviewedHistory(review) : false;
   }
   await withStorageLock('sessions', async () => {
     await withQueueState(async () => {
@@ -111,6 +123,7 @@ export async function clearHistory(): Promise<void> {
       await update('history', () => []);
     });
   });
+  return true;
 }
 
 /** Both locks are held. Persist closure before deleting a captured occurrence. */
@@ -127,6 +140,38 @@ async function closeCapturedSessions(ids: Set<string>): Promise<void> {
   if (changed) await set('sessions', sessions);
 }
 
+/** Numbers explicitly bound to destination rules stay immutable while waiting to send. */
+export function hasQueuedEpisodeMapping(entry: ScrobbleEvent): boolean {
+  return entry.status === 'queued' && Boolean(Object.keys(entry.destinationUnits ?? {}).length);
+}
+
+function samePosition(a: ScrobbleEvent['state'], b: ScrobbleEvent['state']): boolean {
+  return a.season === b.season && a.episode === b.episode && a.chapter === b.chapter;
+}
+
+export class HistoryEditChanged extends Error {
+  constructor() {
+    super('This History entry or its delivery changed. Nothing was saved.');
+    this.name = 'HistoryEditChanged';
+  }
+}
+
+function legacyHistoryBasis(entry: ScrobbleEvent, queued?: ScrobbleEvent) {
+  return JSON.stringify([entry, queued]);
+}
+
+export async function reviewHistoryEdit(id: string): Promise<HistoryEditReview | null> {
+  if (usesLedger()) return (await applicationLedger()).reviewHistoryEdit(id);
+  let review: HistoryEditReview | null = null;
+  await withQueueState(async () => {
+    const entry = (await get('history'))?.find((row) => row.id === id);
+    if (!entry) return;
+    const queued = (await get('queue'))?.find((row) => row.id === id);
+    review = { entry, basis: legacyHistoryBasis(entry, queued), hasArchivedReceipts: false };
+  });
+  return review;
+}
+
 /**
  * Correct an existing scrobble's position fields (CS-077).
  * The occurrence ID and accepted receipts are immutable. A one-off edit does not
@@ -135,6 +180,7 @@ async function closeCapturedSessions(ids: Set<string>): Promise<void> {
 export async function correctHistoryEntry(
   id: string,
   correction: PositionCorrection,
+  reviewed?: HistoryEditReview,
 ): Promise<ScrobbleEvent | null> {
   for (const [field, value] of Object.entries(correction)) {
     if (
@@ -146,18 +192,22 @@ export async function correctHistoryEntry(
   }
   let result: ScrobbleEvent | null = null;
   if (usesLedger()) {
+    if (!reviewed || reviewed.entry.id !== id) return null;
     const ledger = await applicationLedger();
     const undoUntil = Date.now() + (await getUndoWindowMs());
-    await ledger.mutate(id, (prior) => {
+    const saved = await ledger.mutateReviewedHistory(id, reviewed.basis, (prior, archived) => {
       const entry = prior.event;
       if (
         !entry ||
+        isManualHistoryRecord(entry) ||
         entry.startedOnly ||
         isCancelledEvent(entry) ||
         entry.status === 'needs-confirmation' ||
-        prior.jobs.some((job) => job.status === 'inflight') ||
+        prior.jobs.some((job) => job.status === 'inflight' || job.backfill !== undefined) ||
+        (prior.jobs.length > 0 && !!Object.keys(entry.destinationUnits ?? {}).length) ||
         prior.receipts.some((receipt) => receipt.outcome === 'uncertain') ||
-        (prior.jobs.length && prior.receipts.some((receipt) => receipt.outcome === 'ok'))
+        (prior.jobs.length &&
+          (archived || prior.receipts.some((receipt) => receipt.outcome === 'ok')))
       )
         return null;
       const correctedState = {
@@ -166,6 +216,10 @@ export async function correctHistoryEntry(
         ...(correction.episode !== undefined ? { episode: correction.episode } : {}),
         ...(correction.chapter !== undefined ? { chapter: correction.chapter } : {}),
       };
+      if (samePosition(correctedState, entry.state)) {
+        result = entry;
+        return null; // A no-op must not renew undo or reset an existing delivery attempt.
+      }
       const sent = entry.status === 'sent' || prior.receipts.some((row) => row.outcome === 'ok');
       if (sent || !prior.jobs.length) {
         result = {
@@ -176,9 +230,21 @@ export async function correctHistoryEntry(
         };
         return { ...prior, event: result };
       }
+      if (
+        inspectEpisodeDelivery(
+          {
+            ...entry,
+            state: correctedState,
+            destinationIds: prior.jobs.map((job) => job.backendId),
+          },
+          [],
+        ).reason
+      )
+        return null;
       result = {
         ...entry,
         state: correctedState,
+        corrected: true,
         resolutionPending: false,
         status: 'queued',
         attempts: 0,
@@ -195,21 +261,32 @@ export async function correctHistoryEntry(
         jobs: prior.jobs.map((job) => ({
           eventId: id,
           backendId: job.backendId,
+          ...(job.accountId === undefined ? {} : { accountId: job.accountId }),
           status: 'pending',
           attempts: 0,
           nextAttemptAt: undoUntil,
         })),
       };
     });
+    if (saved === 'changed') throw new HistoryEditChanged();
     return result;
   }
   await withQueueState(async () => {
     const history = (await get('history')) ?? [];
     const entry = history.find((e) => e.id === id);
-    if (!entry || isCancelledEvent(entry) || entry.status === 'needs-confirmation') return;
     const active = ((await get('queue')) ?? []).find((e) => e.id === id);
+    if (reviewed && (!entry || reviewed.basis !== legacyHistoryBasis(entry, active)))
+      throw new HistoryEditChanged();
     if (
-      (active && hasTakenDelivery(active)) ||
+      !entry ||
+      isManualHistoryRecord(entry) ||
+      isCancelledEvent(entry) ||
+      entry.status === 'needs-confirmation'
+    )
+      return;
+    if (
+      (active &&
+        (hasTakenDelivery(active) || Object.keys(active.destinationUnits ?? {}).length > 0)) ||
       Object.values(entry.delivered).some((s) => s === 'inflight' || s === 'uncertain')
     )
       return;
@@ -221,6 +298,10 @@ export async function correctHistoryEntry(
       ...(correction.chapter !== undefined ? { chapter: correction.chapter } : {}),
     };
 
+    if (samePosition(correctedState, entry.state)) {
+      result = entry;
+      return;
+    }
     const wasDelivered = entry.status === 'sent' || Object.values(entry.delivered).includes('ok');
 
     let updated: ScrobbleEvent;
@@ -267,6 +348,7 @@ export async function correctHistoryEntry(
 export function canEditLocalMetadata(entry: ScrobbleEvent): boolean {
   return (
     entry.status === 'pending' &&
+    !isManualHistoryRecord(entry) &&
     !entry.startedOnly &&
     entry.resolutionPending !== true &&
     !entry.destinationIds?.length &&
@@ -278,6 +360,7 @@ export function canEditLocalMetadata(entry: ScrobbleEvent): boolean {
 export async function correctLocalMetadata(
   id: string,
   input: { title: string; kind: MediaKind },
+  reviewed?: HistoryEditReview,
 ): Promise<ScrobbleEvent | null> {
   const title = input.title.trim();
   if (
@@ -312,21 +395,27 @@ export async function correctLocalMetadata(
   }
   let result: ScrobbleEvent | null = null;
   if (usesLedger()) {
+    if (!reviewed || reviewed.entry.id !== id) return null;
     const saved = await (
       await applicationLedger()
-    ).mutate(id, (prior) => {
+    ).mutateReviewedHistory(id, reviewed.basis, (prior, archived) => {
       const entry = prior.event;
       if (!entry || !canEditLocalMetadata(entry) || prior.jobs.length || prior.receipts.length) {
         return null;
       }
-      if (prior.archiveReceipts?.length) return null;
+      if (archived) return null;
       result = corrected(entry);
       return { ...prior, event: result };
     });
-    return saved ? result : null;
+    if (saved === 'changed') throw new HistoryEditChanged();
+    return saved === 'written' ? result : null;
   }
   await withQueueState(async () => {
-    if (((await get('queue')) ?? []).some((row) => row.id === id)) return;
+    const active = ((await get('queue')) ?? []).find((row) => row.id === id);
+    const current = ((await get('history')) ?? []).find((row) => row.id === id);
+    if (reviewed && (!current || reviewed.basis !== legacyHistoryBasis(current, active)))
+      throw new HistoryEditChanged();
+    if (active) return;
     await update('history', (rows) =>
       (rows ?? []).map((entry) => {
         if (entry.id !== id || !canEditLocalMetadata(entry)) return entry;
@@ -339,26 +428,47 @@ export async function correctLocalMetadata(
 }
 
 /** Edit a local start without altering raw capture, coverage, or an already resolved delivery. */
-export async function requestStartReview(id: string, rawTitle: string): Promise<boolean> {
+export async function requestStartReview(
+  id: string,
+  rawTitle: string,
+  expected: string,
+): Promise<string | undefined> {
   const title = rawTitle.trim();
-  if (!title || title.length > 500 || !usesLedger()) return false;
-  return (await applicationLedger()).mutate(id, (prior) => {
-    if (
-      !prior.event?.startedOnly ||
-      prior.event.status !== 'pending' ||
-      prior.event.resolutionPending ||
-      prior.jobs.length ||
-      prior.receipts.length ||
-      prior.archiveReceipts?.length
-    ) {
-      return null;
-    }
-    return { ...prior, event: { ...prior.event, reviewTitle: title } };
-  });
+  if (!title || title.length > 500 || !usesLedger() || !validStartTitleReviewToken(expected))
+    return undefined;
+  const ledger = await applicationLedger();
+  const current = await ledger.getEvent(id);
+  if (!current) return undefined;
+  const shown = startTitleReviewSnapshot(current);
+  if ((await startTitleReviewToken(shown)) !== expected) return undefined;
+
+  const saved = await ledger.mutateReviewedHistory(
+    id,
+    (entry) => startTitleReviewSnapshot(entry) === shown,
+    (prior, archived) => {
+      if (
+        !prior.event?.startedOnly ||
+        prior.event.status !== 'pending' ||
+        prior.event.resolutionPending ||
+        prior.event.resolved ||
+        Object.values(prior.event.delivered).some(Boolean) ||
+        prior.jobs.length ||
+        prior.receipts.length ||
+        archived
+      )
+        return null;
+      return { ...prior, event: { ...prior.event, reviewTitle: title } };
+    },
+  );
+  // Bind the follow-up proof to the edit just committed, never read a newer title back into a page.
+  return saved === 'written'
+    ? startTitleReviewToken(startTitleReviewSnapshot({ ...current, reviewTitle: title }))
+    : undefined;
 }
 
-/** Latest occurrence per source unit, not per title. A newer completion supersedes an old start. */
+/** Latest actionable start per source unit. A newer completion supersedes an old start. */
 export function continueItems(events: readonly ScrobbleEvent[], limit = 12): ScrobbleEvent[] {
+  if (limit <= 0) return [];
   const seen = new Set<string>();
   const result: ScrobbleEvent[] = [];
   for (const row of newestFirst(events)) {
@@ -376,7 +486,8 @@ export function continueItems(events: readonly ScrobbleEvent[], limit = 12): Scr
       ]);
     if (seen.has(key)) continue;
     seen.add(key);
-    if (!row.startedOnly || row.status !== 'pending' || isCancelledEvent(row)) continue;
+    if (!row.startedOnly || row.status !== 'pending' || isCancelledEvent(row) || !resumeSource(row))
+      continue;
     result.push(row);
     if (result.length >= limit) break;
   }

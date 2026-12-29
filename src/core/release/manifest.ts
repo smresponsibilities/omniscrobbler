@@ -68,7 +68,8 @@ export function auditManifest(target: StoreTarget, value: unknown): AuditResult 
     add('host-permission');
   const csp = object(manifest.content_security_policy);
   if (!strictCsp(csp.extension_pages) || manifest.sandbox !== undefined) add('csp');
-  if (manifest.externally_connectable !== undefined) add('permission');
+  if (manifest.externally_connectable !== undefined || manifest.incognito !== 'not_allowed')
+    add('permission');
   const background = object(manifest.background);
   if (
     (background.service_worker !== undefined && !localScript(background.service_worker)) ||
@@ -88,7 +89,7 @@ export function auditManifest(target: StoreTarget, value: unknown): AuditResult 
     const consent = object(gecko.data_collection_permissions);
     if (
       gecko.id !== 'omniscrobbler@shivammahajan.com' ||
-      gecko.strict_min_version !== '140.0' ||
+      gecko.strict_min_version !== '153.0' ||
       object(settings.gecko_android).strict_min_version !== '142.0' ||
       !sameSet(consent.required, ['none']) ||
       !sameSet(consent.optional, OPTIONAL_DATA)

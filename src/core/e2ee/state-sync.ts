@@ -1,4 +1,6 @@
 import { readRequest, scan, type LedgerDatabase } from '../ledger/database';
+import { MATCH_DECISIONS_LOCK } from '../resolver/cache';
+import { withStorageLock } from '../storage';
 import { createResolver, keyOf, validatePin } from '../resolver/fuzzy-engine';
 import type { Pin } from '../resolver/resolver-contract';
 import { triageMetadataRange } from '../triage/records';
@@ -159,7 +161,9 @@ export async function prepareState(database: LedgerDatabase, operations: readonl
   return async () => {
     // Missing-only import preserves concurrent local edits. No remote operation
     // may delete or overwrite a local pin or affect a receipt or queue.
-    await resolver(database).importPins([...pins.values()], true);
+    await withStorageLock(MATCH_DECISIONS_LOCK, () =>
+      resolver(database).importPins([...pins.values()], true),
+    );
     await database.transact(['meta'], 'readwrite', (tx, finish) => {
       tx.objectStore('meta').put({ key: PROJECTION, audits: [...audits.values()] });
       finish(undefined);

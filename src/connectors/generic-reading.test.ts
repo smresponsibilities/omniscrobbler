@@ -3,9 +3,10 @@
 // onto parsed elements the way a browser would report it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseHTML } from 'linkedom';
 import {
+  currentReaderProgress,
   hasReaderContent,
   parseChapter,
   readerViewportProgress,
@@ -158,6 +159,61 @@ describe('generic-reading fixtures', () => {
   });
 });
 
+describe('paged reader evidence', () => {
+  const counterDoc = (html: string) => {
+    const { document } = parseHTML(
+      `<html><head><meta property="og:title" content="The Great Novel"></head><body>${html}</body></html>`,
+    );
+    return document as unknown as DocumentLike;
+  };
+
+  it.each([
+    ['<span class="page-counter">Page 3 of 10</span>', 3, 10],
+    ['<span class="page-counter">Pg. 2 / 12</span>', 2, 12],
+    ['<span class="page-indicator">5 / 20</span>', 5, 20],
+    ['<span class="pagination-status">p. 4 of 8</span>', 4, 8],
+    ['<div data-page-current="10" data-page-total="10"></div>', 10, 10],
+  ])('reads an explicit counter (%s) and derives progress from it', (html, page, pages) => {
+    const state = readReadingState(
+      counterDoc(html),
+      'https://reader.example.com/chapter/12.5',
+      2000,
+      0.2,
+    );
+    expect(state).toMatchObject({ page, pages, progress: page / pages });
+  });
+
+  it.each([
+    '<span class="page-counter">loading</span>',
+    '<span class="page-counter">Page 0 of 10</span>',
+    '<span class="page-counter">Page 12 of 10</span>',
+    '<span class="page-counter">Page 2 of 2x</span>',
+    '<div data-page-current="3" data-page-total=""></div>',
+  ])('ignores a malformed counter (%s) and keeps scroll progress', (html) => {
+    const state = readReadingState(
+      counterDoc(html),
+      'https://reader.example.com/chapter/12.5',
+      2000,
+      0.4,
+    );
+    expect(state).toMatchObject({ progress: 0.4 });
+    expect(state?.page).toBeUndefined();
+    expect(state?.pages).toBeUndefined();
+  });
+
+  it('keeps scroll progress and no page fields when the reader has no counter', () => {
+    const state = readReadingState(
+      counterDoc('<div id="chapter-content">Text</div>'),
+      'https://reader.example.com/chapter/12.5',
+      2000,
+      0.7,
+    );
+    expect(state).toMatchObject({ progress: 0.7 });
+    expect(state?.page).toBeUndefined();
+    expect(state?.pages).toBeUndefined();
+  });
+});
+
 describe('DEF-025 reading metadata boundary', () => {
   it.each([NaN, Infinity, -Infinity, -0.1, 1.1])(
     'rejects out-of-range reading progress %s',
@@ -227,6 +283,47 @@ describe('reader viewport progress', () => {
       visible: true,
       progress: 1,
     });
+  });
+
+  it('does not credit a non-empty reader box that the browser says is not rendered', () => {
+    const reportedVisible = vi.fn().mockReturnValue(false);
+    let left = 0;
+    const getComputedStyle = vi.fn(() => ({
+      display: 'block',
+      opacity: '1',
+      visibility: 'visible',
+      overflowY: 'visible',
+    }));
+    vi.stubGlobal('document', {
+      querySelector: () => ({
+        getBoundingClientRect: () => ({
+          height: 200,
+          width: 200,
+          top: 0,
+          bottom: 200,
+          left,
+          right: left + 200,
+        }),
+        checkVisibility: reportedVisible,
+        closest: () => null,
+      }),
+    });
+    vi.stubGlobal('window', { innerHeight: 400, innerWidth: 400, getComputedStyle });
+    vi.stubGlobal('getComputedStyle', getComputedStyle);
+    try {
+      expect(currentReaderProgress()).toEqual({ visible: false, progress: 0 });
+      expect(reportedVisible).toHaveBeenCalledWith({
+        opacityProperty: true,
+        visibilityProperty: true,
+        contentVisibilityAuto: true,
+      });
+      reportedVisible.mockReturnValue(true);
+      expect(currentReaderProgress()).toEqual({ visible: true, progress: 1 });
+      left = 401;
+      expect(currentReaderProgress()).toEqual({ visible: false, progress: 0 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('uses the scrollable reader container rather than treating its viewport as complete', () => {

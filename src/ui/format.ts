@@ -119,73 +119,29 @@ export function statusLabel(status: ScrobbleEvent['status']): string {
 
 /** Pending is a storage status, not necessarily an outstanding remote delivery. */
 export function localRecordStatus(
-  event: Pick<ScrobbleEvent, 'status' | 'startedOnly' | 'resolutionPending'>,
+  event: Pick<
+    ScrobbleEvent,
+    'status' | 'startedOnly' | 'resolutionPending' | 'releaseReview' | 'alternateRelease'
+  >,
 ): string {
   if (event.startedOnly) return 'Started';
+  if (event.status === 'pending' && event.alternateRelease) return 'Alternate release · local';
+  if (event.status === 'pending' && event.releaseReview === 'kept-local') return 'Kept local';
   if (event.status === 'pending') return event.resolutionPending ? 'Processing' : 'Local';
   return statusLabel(event.status);
 }
 
-/** Reopening is user initiated. Only known timestamp support changes the source URL. */
-export function resumeSource(event: ScrobbleEvent): string | undefined {
-  try {
-    const url = new URL(event.state.url);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
-      return undefined;
-    const position = event.state.position;
-    if (
-      event.startedOnly &&
-      event.state.connectorId === 'youtube' &&
-      ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname) &&
-      url.pathname === '/watch' &&
-      url.searchParams.get('v') &&
-      typeof position === 'number' &&
-      Number.isFinite(position) &&
-      position > 0
-    ) {
-      url.searchParams.set('t', String(Math.floor(position)));
-    }
-    if (
-      event.startedOnly &&
-      !event.state.live &&
-      typeof position === 'number' &&
-      Number.isFinite(position) &&
-      position > 0 &&
-      url.protocol === 'https:'
-    ) {
-      const seconds = Math.floor(position);
-      const time =
-        Math.floor(seconds / 3600) +
-        'h' +
-        Math.floor((seconds % 3600) / 60) +
-        'm' +
-        (seconds % 60) +
-        's';
-      if (
-        (['vimeo.com', 'www.vimeo.com'].includes(url.hostname) &&
-          /^\/\d+\/?$/.test(url.pathname)) ||
-        (url.hostname === 'player.vimeo.com' && /^\/video\/\d+\/?$/.test(url.pathname))
-      ) {
-        // Keep unlisted/private query parameters and unrelated fragment parameters.
-        const fragment = new URLSearchParams(url.hash.slice(1));
-        fragment.set('t', time);
-        url.hash = fragment.toString();
-      } else if (
-        ['twitch.tv', 'www.twitch.tv', 'm.twitch.tv'].includes(url.hostname) &&
-        /^\/videos\/\d+\/?$/.test(url.pathname)
-      ) {
-        url.searchParams.set('t', time);
-      }
-    }
-    return url.href;
-  } catch {
-    return undefined;
-  }
-}
+export { resumeSource } from '../core/resume-source';
 
 /** Raw errors remain in local diagnostics; expose a concise next action in History. */
 export function deliveryHelp(error: string): string {
   if (error === 'ambiguous-id') return 'More than one match. Review the title in the popup.';
+  if (error === 'destination-unit-conflict')
+    return 'Episode numbering needs review. No delivery was queued.';
+  if (error === 'destination-unit-season-unmapped')
+    return 'A destination needs a whole season number. Review the captured episode before sending.';
+  if (error === 'destination-unit-unmapped')
+    return 'Map the captured episode to a positive whole number before delivery.';
   if (/consent|data transmission|permission/i.test(error)) {
     return 'Check the required permissions in Accounts or Sites.';
   }

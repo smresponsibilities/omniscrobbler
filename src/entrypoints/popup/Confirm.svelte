@@ -1,7 +1,16 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import EpisodeReviewPreview from '../options/EpisodeReviewPreview.svelte';
+import { browser } from 'wxt/browser';
+import {
+  requiresUnitReview,
+  UNIT_NUMBER_REQUIRED,
+  UNIT_SEASON_REQUIRED,
+} from '../../core/unit-rules';
+import { confirmationSnapshot } from '../../core/confirmation-snapshot';
+import { applicationLedger } from '../../core/ledger/runtime';
 import { backendsFor } from '../../backends';
-import { siteCandidates } from '../../core/site-policy';
+import { searchReviewedCandidates } from '../../core/reviewed-lookup';
 import {
   confirmChoice,
   discardAsNotMedia,
@@ -24,20 +33,28 @@ let searching = $state(false);
 let queries = $state<Record<string, string>>({});
 let manualSearchId = $state<string | null>(null);
 let remember = $state<Record<string, boolean>>({});
-let selected = $state<{ id: string; choice: ResolvedMedia } | null>(null);
+let selected = $state<{ entry: ScrobbleEvent; choice: ResolvedMedia; key: number } | null>(null);
+let reviewedBasis = $state<string>();
+let selectionCounter = 0;
 let busy = $state<string | null>(null);
 let unitId = $state<string | null>(null);
+let unitBasis = $state<string>();
+let unitStale = $state(false);
 let season = $state<number | undefined>();
 let episode = $state<number | undefined>();
 let chapter = $state<number | undefined>();
 function editUnit(event: ScrobbleEvent) {
   unitId = event.id;
+  unitBasis = confirmationSnapshot(event);
+  unitStale = false;
   selected = null;
   season = event.state.season;
   episode = event.state.episode;
   chapter = event.state.chapter;
 }
 async function saveUnit(event: ScrobbleEvent) {
+  const basis = unitBasis;
+  if (busy !== null || !basis || unitStale) return;
   busy = event.id;
   error = null;
   try {
@@ -50,8 +67,13 @@ async function saveUnit(event: ScrobbleEvent) {
     const valid = Object.fromEntries(
       Object.entries(correction).filter(([, value]) => value !== undefined),
     );
-    if (!(await mapPendingUnit(event.id, valid))) {
-      error = 'Enter valid units. This capture may no longer be editable.';
+    if (!(await mapPendingUnit(event.id, basis, valid))) {
+      await refresh();
+      const latest = pending.find(({ id }) => id === event.id);
+      unitStale = !latest || confirmationSnapshot(latest) !== basis;
+      error = unitStale
+        ? 'This capture changed. Review the current numbers before saving your draft.'
+        : 'Enter valid units. This capture may no longer be editable.';
       return;
     }
     unitId = null;
@@ -68,8 +90,12 @@ let disposed = false;
 
 async function searchCandidates(
   event: ScrobbleEvent,
+  stillCurrent: () => boolean,
   manualTitle?: string,
 ): Promise<ResolvedMedia[]> {
+  if (event.releaseReview === 'unreviewed' || event.releaseReview === 'kept-local') return [];
+  if (requiresUnitReview(event.lastError) && manualTitle === undefined)
+    return event.resolved ? [event.resolved] : [];
   if (manualTitle === undefined && event.lastError === 'ambiguous-id') {
     return localAmbiguousChoices(event);
   }
@@ -78,18 +104,7 @@ async function searchCandidates(
     manualTitle ??
     event.reviewTitle ??
     cleanTitle(event.state.rawTitle, await effectiveRules(), event.state.kind);
-  for (const backend of await siteCandidates(event, backendsFor(event.state.kind))) {
-    if (!(await backend.isConnected().catch(() => false))) continue;
-    try {
-      const rows = (await backend.search(title, event.state.kind)).filter(
-        (choice) => choice.kind === event.state.kind && Object.keys(choice.ids).length > 0,
-      );
-      if (rows.length) return rows.slice(0, 20);
-    } catch {
-      continue; // a failing backend falls through to the next supporting one
-    }
-  }
-  return [];
+  return searchReviewedCandidates(event, title, backendsFor(event.state.kind), stillCurrent);
 }
 
 async function refresh() {
@@ -103,7 +118,10 @@ async function refresh() {
     const entries: Array<readonly [string, ResolvedMedia[]]> = [];
     for (const event of rows) {
       if (disposed || current !== revision) return;
-      entries.push([event.id, await searchCandidates(event)]);
+      entries.push([
+        event.id,
+        await searchCandidates(event, () => !disposed && current === revision),
+      ]);
     }
     if (disposed || current !== revision) return;
     candidatesByEvent = Object.fromEntries(entries);
@@ -128,7 +146,7 @@ async function searchAgain(event: ScrobbleEvent) {
       error = 'Allow tracker data permissions in Accounts before searching.';
       return;
     }
-    const matches = await searchCandidates(event, title);
+    const matches = await searchCandidates(event, () => !disposed && current === revision, title);
     if (!disposed && current === revision) {
       candidatesByEvent[event.id] = matches;
       if (!matches.length) error = 'No matches found. Try another title or connect a service.';
@@ -146,20 +164,43 @@ async function act(event: ScrobbleEvent, operation: () => Promise<void>) {
   try {
     await operation();
   } catch {
-    error = 'Unable to save confirmation. Please try again.';
+    error = requiresUnitReview(event.lastError)
+      ? 'Episode review changed or delivery is blocked. Select the title again to refresh.'
+      : 'Unable to save confirmation. Please try again.';
   } finally {
-    busy = null;
     await refresh();
+    busy = null;
   }
 }
 
 function choose(event: ScrobbleEvent, choice: ResolvedMedia) {
+  const unit = requiresUnitReview(event.lastError);
+  const basis = reviewedBasis;
+  if (unit && !basis) return;
   selected = null;
-  void act(event, () => confirmChoice(event, choice, remember[event.id] ?? true));
+  reviewedBasis = undefined;
+  void act(event, () =>
+    confirmChoice(event, choice, !unit && (remember[event.id] ?? true), unit ? basis : undefined),
+  );
+}
+
+function decideRelease(event: ScrobbleEvent, decision: 'keep-local' | 'review-match') {
+  if (busy !== null) return;
+  const displayed = confirmationSnapshot(event);
+  void act(event, async () => {
+    if (!(await (await applicationLedger()).reviewMangaRelease(event.id, displayed, decision))) {
+      error = 'This release changed or is no longer waiting for review. Check the current capture.';
+    }
+  });
 }
 
 function discard(event: ScrobbleEvent) {
-  void act(event, () => discardAsNotMedia(event));
+  if (busy !== null) return;
+  void act(event, async () => {
+    if (!(await discardAsNotMedia(event))) {
+      error = 'This capture changed or can no longer be discarded. Review the current capture.';
+    }
+  });
 }
 
 onMount(() => {
@@ -187,8 +228,7 @@ onMount(() => {
       <span class="badge warn">{pending.length}</span>
     </div>
     <p class="muted">
-      These were not matched with enough confidence, so nothing was sent. Pick the right title once
-      and choose whether to remember that match for future captures.
+      Nothing has been sent. Review the capture below to decide what happens to it.
     </p>
 
     {#each pending as event (event.id)}
@@ -198,130 +238,221 @@ onMount(() => {
         <p class="muted">
           {kindLabel(event.state.kind)} · {connectorLabel(event.state.connectorId, event.state.url)}
         </p>
-        {#if event.state.kind !== 'movie'}
+        {#if event.releaseReview === 'unreviewed'}
+          <p><strong>Possible alternate release of chapter {event.state.chapter}</strong></p>
           <p class="muted">
-            {#if event.state.kind === 'manga' || event.state.kind === 'novel'}
-              Chapter {event.state.chapter ?? 'unknown'}
-            {:else}
-              {#if event.state.kind === 'show'}Season {event.state.season ?? 'unknown'} ·
-              {/if}
-              Episode {event.state.episode ?? 'unknown'}
-            {/if}
+            Another release has this chapter number, but a volume is missing. Keep this occurrence
+            in History without syncing, or review a title match before sending it.
           </p>
-          {#if unitId === event.id}
-            {#if event.state.kind === 'show'}
-              <label
-                >Provider season <input type="number" min="0" step="1" bind:value={season} /></label
-              >
-            {/if}
-            {#if event.state.kind === 'show' || event.state.kind === 'anime'}
-              <label
-                >Provider episode <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  bind:value={episode}
-                /></label
-              >
-            {:else}
-              <label
-                >Provider chapter <input
-                  type="number"
-                  min="1"
-                  step="any"
-                  bind:value={chapter}
-                /></label
-              >
-            {/if}
-            <button class="ghost" disabled={busy !== null} onclick={() => void saveUnit(event)}
-              >Save unit for this capture</button
-            >
-            <button class="ghost" onclick={() => (unitId = null)}>Cancel</button>
-          {:else}
-            <button class="ghost" disabled={busy !== null} onclick={() => editUnit(event)}
-              >Correct episode or chapter…</button
-            >
-          {/if}
-        {/if}
-        {#if event.resolved}
-          <!-- Only ever the optional tie-breaker's suggestion (CS-043), which is capped below the
-               auto-resolve bar: nothing has been sent, and picking it is the user's decision. -->
-          <p class="muted">
-            Suggested: <strong>{event.resolved.title}</strong>, check the list below.
-          </p>
-        {/if}
-
-        <form
-          onsubmit={(e) => {
-            e.preventDefault();
-            void searchAgain(event);
-          }}
-        >
-          <input
-            aria-label="Search corrected title for {event.state.rawTitle}"
-            placeholder="Search a different title"
-            maxlength="500"
-            value={queries[event.id] ?? event.reviewTitle ?? ''}
-            oninput={(e) => (queries[event.id] = e.currentTarget.value)}
-          />
-          <button
-            disabled={searching ||
-              manualSearchId !== null ||
-              !(queries[event.id] ?? event.reviewTitle)?.trim()}
-          >
-            Search
-          </button>
-        </form>
-        {#if searching || manualSearchId === event.id}
-          <p class="muted" role="status">Searching…</p>
-        {:else if (candidatesByEvent[event.id] ?? []).length === 0}
-          <p class="muted">No candidates found on the connected services.</p>
-        {:else}
-          <ul>
-            {#each candidatesByEvent[event.id] as choice, idx (idx)}
-              <li>
-                <button
-                  class="candidate"
-                  disabled={busy === event.id}
-                  onclick={() => (selected = { id: event.id, choice })}
-                >
-                  <span class="candidate-title">
-                    {choice.title}{choice.year ? ` (${choice.year})` : ''}
-                  </span>
-                  <span class="muted">{kindLabel(choice.kind)}</span>
-                </button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-
-        {#if selected?.id === event.id}
-          <p class="muted">Send as {selected.choice.title}?</p>
-          <label>
-            <input
-              type="checkbox"
-              checked={remember[event.id] ?? true}
-              onchange={(e) => (remember[event.id] = e.currentTarget.checked)}
-            />
-            Remember this match
-          </label>
           <button
             class="primary"
             disabled={busy !== null}
-            onclick={() => {
-              if (selected?.id === event.id) choose(event, selected.choice);
-            }}>Confirm and continue</button
+            onclick={() => decideRelease(event, 'keep-local')}
           >
-          <button class="ghost" onclick={() => (selected = null)}>Cancel</button>
-        {/if}
+            Keep this occurrence local
+          </button>
+          <button
+            class="ghost"
+            disabled={busy !== null}
+            onclick={() => decideRelease(event, 'review-match')}
+          >
+            Review title match
+          </button>
+        {:else}
+          {#if requiresUnitReview(event.lastError)}
+            <p class="alert" role="status">
+              {#if event.lastError === UNIT_NUMBER_REQUIRED}
+                This destination needs a whole episode number. Nothing was queued.
+              {:else if event.lastError === UNIT_SEASON_REQUIRED}
+                This destination needs a whole season number. Nothing was queued.
+              {:else}
+                Episode numbering needs review. Nothing was queued.
+              {/if}
+              Fix the destination rule in Preferences, or correct this capture's episode before confirming
+              the match again.
+            </p>
+            <button
+              class="ghost"
+              onclick={() =>
+                void browser.tabs.create({
+                  url: browser.runtime.getURL('/options.html?open=episode-numbering#preferences'),
+                })}
+            >
+              Open episode rules
+            </button>
+          {/if}
+          {#if event.state.kind !== 'movie'}
+            <p class="muted">
+              {#if event.state.kind === 'manga' || event.state.kind === 'novel'}
+                Chapter {event.state.chapter ?? 'unknown'}
+              {:else}
+                {#if event.state.kind === 'show'}Season {event.state.season ?? 'unknown'} ·
+                {/if}
+                Episode {event.state.episode ?? 'unknown'}
+              {/if}
+            </p>
+            {#if unitId === event.id}
+              {#if event.state.kind === 'show'}
+                <label
+                  >Provider season <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    bind:value={season}
+                  /></label
+                >
+              {/if}
+              {#if event.state.kind === 'show' || event.state.kind === 'anime'}
+                <label
+                  >Provider episode <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    bind:value={episode}
+                  /></label
+                >
+              {:else}
+                <label
+                  >Provider chapter <input
+                    type="number"
+                    min="1"
+                    step="any"
+                    bind:value={chapter}
+                  /></label
+                >
+              {/if}
+              {#if unitStale}
+                <button
+                  class="ghost"
+                  disabled={busy !== null}
+                  onclick={() => {
+                    unitBasis = confirmationSnapshot(event);
+                    unitStale = false;
+                    error = null;
+                  }}>Review current capture</button
+                >
+              {/if}
+              <button
+                class="ghost"
+                disabled={busy !== null || unitStale}
+                onclick={() => void saveUnit(event)}>Save unit for this capture</button
+              >
+              <button class="ghost" onclick={() => (unitId = null)}>Cancel</button>
+            {:else}
+              <button class="ghost" disabled={busy !== null} onclick={() => editUnit(event)}
+                >Correct episode or chapter…</button
+              >
+            {/if}
+          {/if}
+          {#if event.resolved}
+            <!-- Only ever the optional tie-breaker's suggestion (CS-043), which is capped below the
+               auto-resolve bar: nothing has been sent, and picking it is the user's decision. -->
+            <p class="muted">
+              Suggested: <strong>{event.resolved.title}</strong>, check the list below.
+            </p>
+          {/if}
 
-        <button
-          class="ghost danger-text"
-          disabled={busy === event.id}
-          onclick={() => discard(event)}
-        >
-          Not media; never ask again
-        </button>
+          <form
+            onsubmit={(e) => {
+              e.preventDefault();
+              void searchAgain(event);
+            }}
+          >
+            <input
+              aria-label="Search corrected title for {event.state.rawTitle}"
+              placeholder="Search a different title"
+              maxlength="500"
+              value={queries[event.id] ?? event.reviewTitle ?? ''}
+              oninput={(e) => (queries[event.id] = e.currentTarget.value)}
+            />
+            <button
+              disabled={searching ||
+                manualSearchId !== null ||
+                !(queries[event.id] ?? event.reviewTitle)?.trim()}
+            >
+              Search
+            </button>
+          </form>
+          {#if searching || manualSearchId === event.id}
+            <p class="muted" role="status">Searching…</p>
+          {:else if (candidatesByEvent[event.id] ?? []).length === 0}
+            <p class="muted">No candidates found on the connected services.</p>
+          {:else}
+            <ul>
+              {#each candidatesByEvent[event.id] as choice, idx (idx)}
+                <li>
+                  <button
+                    class="candidate"
+                    disabled={busy === event.id}
+                    onclick={() => {
+                      reviewedBasis = undefined;
+                      selected = { entry: $state.snapshot(event), choice, key: ++selectionCounter };
+                    }}
+                  >
+                    <span class="candidate-title">
+                      {choice.title}{choice.year ? ` (${choice.year})` : ''}
+                    </span>
+                    <span class="muted">{kindLabel(choice.kind)}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+
+          {#if selected?.entry.id === event.id}
+            {#if requiresUnitReview(event.lastError)}
+              <p class="muted">Review the numbers for {selected.choice.title} before queueing.</p>
+              {#key selected.key}
+                <EpisodeReviewPreview
+                  entry={selected.entry}
+                  selected={selected.choice}
+                  onBasis={(value) => (reviewedBasis = value)}
+                />
+              {/key}
+            {:else}
+              <p class="muted">Send as {selected.choice.title}?</p>
+            {/if}
+            {#if event.releaseReview !== 'review-match' && !requiresUnitReview(event.lastError)}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={remember[event.id] ?? true}
+                  onchange={(e) => (remember[event.id] = e.currentTarget.checked)}
+                />
+                Remember this match
+              </label>
+            {/if}
+            <button
+              class="primary"
+              disabled={busy !== null || (requiresUnitReview(event.lastError) && !reviewedBasis)}
+              onclick={() => {
+                if (selected?.entry.id === event.id) choose(selected.entry, selected.choice);
+              }}
+              >{requiresUnitReview(event.lastError)
+                ? 'Queue this occurrence'
+                : 'Confirm and continue'}</button
+            >
+            <button class="ghost" onclick={() => (selected = null)}>Cancel</button>
+          {/if}
+
+          {#if event.releaseReview === 'review-match'}
+            <button
+              class="ghost"
+              disabled={busy !== null}
+              onclick={() => decideRelease(event, 'keep-local')}
+            >
+              Keep this occurrence local instead
+            </button>
+          {:else}
+            <button
+              class="ghost danger-text"
+              disabled={busy !== null}
+              onclick={() => discard(event)}
+            >
+              Not media; never ask again
+            </button>
+          {/if}
+        {/if}
       </article>
     {/each}
   </section>

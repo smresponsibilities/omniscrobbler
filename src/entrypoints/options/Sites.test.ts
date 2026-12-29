@@ -27,7 +27,8 @@ describe('Sites tab first paint', () => {
     expect(body.match(/>Tracked sites</g)).toHaveLength(1);
     expect(body).toContain('aria-label="Filter preloaded sites"');
     expect(body).toContain('Loading site access…');
-    expect(body).toContain('aria-label="Custom site URL or pattern"');
+    expect(body).toContain('Website address');
+    expect(body).toContain('id="custom-site-address"');
     expect(body).toMatch(/>Add site<\/button>/);
     expect(body).toMatch(/<summary>Site-specific tracking and routing<\/summary>/);
     expect(body).toMatch(/<summary>Custom video \/ reader connector wizard<\/summary>/);
@@ -40,6 +41,9 @@ describe('Sites tab first paint', () => {
       '>Revoke<',
       'Retry loading site access',
       'Grant site permission',
+      'Find a supported site',
+      'Repair tracking',
+      'Forget recovery for',
       'No preloaded sites match that filter.',
     ])
       expect(source).toContain(name);

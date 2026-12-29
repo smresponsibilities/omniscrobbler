@@ -2,7 +2,7 @@
 import { hasDataConsent, onDataConsentChange, requestDataConsent } from '../../core/data-consent';
 import { onMount } from 'svelte';
 import { applicationLedger, usesLedger } from '../../core/ledger/runtime';
-import type { DeviceCodeInfo } from '../../types';
+import type { DeviceCodeInfo, ScrobbleEvent } from '../../types';
 import TraktDeviceCode from './TraktDeviceCode.svelte';
 import { get, onLocalChange } from '../../core/storage';
 import { setNowPlaying } from '../../core/now-playing';
@@ -40,29 +40,31 @@ function inlineForm(id: string): boolean {
 let rows = $state<AccountRow[]>([]);
 let loading = $state(true);
 let loadError = $state('');
+let deliveryHistoryUnavailable = $state(false);
 let busy = $state<string | null>(null);
 let openForm = $state<string | null>(null);
 let consentById = $state<Record<string, boolean>>({});
 let nowPlayingById = $state<Record<string, boolean>>({});
 let connectionError = $state('');
+let connectionNotice = $state('');
 let deviceCode = $state<DeviceCodeInfo | null>(null);
 let controller: AbortController | undefined;
 
 let refreshVersion = 0;
+async function readDeliveryHistory(): Promise<ScrobbleEvent[]> {
+  if (!usesLedger()) return (await get('history')) ?? [];
+  const ledger = await applicationLedger();
+  return (await Promise.all(registry.map((backend) => ledger.accountEvidence(backend.id)))).flat();
+}
+
 async function refresh() {
   const version = ++refreshVersion;
   try {
-    const history = usesLedger()
-      ? (
-          await Promise.all(
-            registry.map(async (backend) =>
-              (await applicationLedger()).accountEvidence(backend.id),
-            ),
-          )
-        ).flat()
-      : ((await get('history')) ?? []);
-    const settings = await get('settings');
-    const nextRows = await accountRows(registry, history);
+    const [history, settings] = await Promise.all([
+      readDeliveryHistory().catch(() => undefined),
+      get('settings'),
+    ]);
+    const nextRows = await accountRows(registry, history ?? []);
     const permissions = await Promise.all(
       registry.map(async (backend) => {
         const feature = backend.capabilities.consentFeature;
@@ -71,6 +73,7 @@ async function refresh() {
     );
     if (version !== refreshVersion) return;
     rows = nextRows;
+    deliveryHistoryUnavailable = history === undefined;
     consentById = Object.fromEntries(permissions);
     nowPlayingById =
       settings?.nowPlaying && typeof settings.nowPlaying === 'object' ? settings.nowPlaying : {};
@@ -93,9 +96,10 @@ function supports(id: string): string {
 }
 
 async function connect(id: string) {
-  if (busy) return;
+  if (busy || deliveryHistoryUnavailable) return;
   busy = id;
   connectionError = '';
+  connectionNotice = '';
   const attempt = new AbortController();
   controller = attempt;
   try {
@@ -130,8 +134,13 @@ async function disconnect(id: string) {
   if (busy) return;
   busy = id;
   connectionError = '';
+  connectionNotice = '';
+  const localOnly = deliveryHistoryUnavailable;
   try {
-    await registry.find((backend) => backend.id === id)?.disconnect();
+    await registry.find((backend) => backend.id === id)?.disconnect({ localOnly });
+    if (openForm === id) openForm = null;
+    if (localOnly)
+      connectionNotice = 'Local credentials removed. No request was sent to the service.';
   } catch {
     connectionError = 'Could not disconnect the account. Check its status before retrying.';
   } finally {
@@ -141,7 +150,7 @@ async function disconnect(id: string) {
 }
 
 async function allowTransmission(id: string) {
-  if (busy) return;
+  if (busy || deliveryHistoryUnavailable) return;
   busy = id;
   connectionError = '';
   try {
@@ -158,7 +167,7 @@ async function allowTransmission(id: string) {
 }
 
 async function toggleNowPlaying(id: string, enabled: boolean) {
-  if (busy) return;
+  if (busy || deliveryHistoryUnavailable) return;
   busy = id;
   connectionError = '';
   try {
@@ -192,6 +201,7 @@ onMount(() => {
   </p>
 
   {#if connectionError}<p class="alert danger" role="alert">{connectionError}</p>{/if}
+  {#if connectionNotice}<p role="status">{connectionNotice}</p>{/if}
   {#if loading}
     <p role="status" class="muted">Loading accounts…</p>
   {:else if loadError}
@@ -200,6 +210,13 @@ onMount(() => {
   {:else if rows.length === 0}
     <p class="empty">No backends registered.</p>
   {:else}
+    {#if deliveryHistoryUnavailable}
+      <p class="alert" role="alert">
+        Delivery history is unavailable. You can remove saved credentials from this browser without
+        contacting the service. Connecting, editing and transmission controls are paused.
+        <a href="#history">Open History recovery</a>
+      </p>
+    {/if}
     <ul>
       {#each rows as entry (entry.id)}
         <li>
@@ -210,12 +227,20 @@ onMount(() => {
             </span>
             <span class="muted supports">{supports(entry.id)}</span>
             <span class="muted delivery">
-              {entry.lastDeliveryAt
-                ? `last delivery ${formatRelativeTime(entry.lastDeliveryAt)}`
-                : 'no deliveries yet'}
+              {deliveryHistoryUnavailable
+                ? 'Delivery status unavailable'
+                : entry.lastDeliveryAt
+                  ? `last delivery ${formatRelativeTime(entry.lastDeliveryAt)}`
+                  : 'no deliveries yet'}
             </span>
             <div class="actions">
-              {#if entry.connected && inlineForm(entry.id)}
+              {#if deliveryHistoryUnavailable}
+                {#if entry.connected || entry.hasLocalAccountData}
+                  <button disabled={busy !== null} onclick={() => disconnect(entry.id)}>
+                    Remove local credentials
+                  </button>
+                {/if}
+              {:else if entry.connected && inlineForm(entry.id)}
                 <button class="ghost" disabled={busy !== null} onclick={() => disconnect(entry.id)}>
                   Disconnect
                 </button>
@@ -244,7 +269,7 @@ onMount(() => {
             </div>
           </div>
 
-          {#if entry.connected && capability(entry.id)?.supportsNowPlaying}
+          {#if !deliveryHistoryUnavailable && entry.connected && capability(entry.id)?.supportsNowPlaying}
             <label class="now-playing">
               <input
                 type="checkbox"
@@ -256,7 +281,7 @@ onMount(() => {
             </label>
           {/if}
 
-          {#if capability(entry.id)?.uiAuthKind === 'device-code' && busy === entry.id}
+          {#if !deliveryHistoryUnavailable && capability(entry.id)?.uiAuthKind === 'device-code' && busy === entry.id}
             <TraktDeviceCode
               info={deviceCode}
               oncancel={() => {
@@ -265,7 +290,7 @@ onMount(() => {
               }}
             />
           {/if}
-          {#if entry.connected && consentById[entry.id] === false}
+          {#if !deliveryHistoryUnavailable && entry.connected && consentById[entry.id] === false}
             <p class="muted">Data transmission paused.</p>
             <button disabled={busy !== null} onclick={() => allowTransmission(entry.id)}>
               Allow data transmission
@@ -277,7 +302,7 @@ onMount(() => {
             <p class="alert" role="status">{entry.lastError}</p>
           {/if}
 
-          {#if openForm === entry.id}
+          {#if !deliveryHistoryUnavailable && openForm === entry.id}
             {#if capability(entry.id)?.uiAuthKind === 'disabled'}
               <KitsuConnect onsuccess={connectedForm} />
             {:else if capability(entry.id)?.uiAuthKind === 'instance-oauth'}

@@ -248,6 +248,25 @@ describe('local-only metadata correction', () => {
 });
 
 describe('continue watching and reading', () => {
+  it('holds all link slots for safe, usable sources rather than inaccessible legacy starts', () => {
+    const started = (id: string, url: string, createdAt: number): ScrobbleEvent => ({
+      ...event(id),
+      id,
+      createdAt,
+      status: 'pending',
+      startedOnly: true,
+      state: { ...event(id).state, url },
+    });
+    const safe = started('continue-here', 'https://example.test/resume', 1);
+    const unavailable = Array.from({ length: 12 }, (_, i) =>
+      started('old-local-' + i, 'blob:https://example.test/' + i, 10 + i),
+    );
+    const userinfo = started('private-source', 'https://user:private@example.test/', 30);
+    expect(continueItems([...unavailable, userinfo])).toEqual([]);
+    expect(continueItems([...unavailable, userinfo, safe])).toEqual([safe]);
+    expect(continueItems([safe], 0)).toEqual([]);
+  });
+
   it('keeps the latest unfinished source and suppresses an older completed or cancelled unit', () => {
     const item = (id: string, createdAt: number, startedOnly: boolean): ScrobbleEvent => ({
       ...event('Same title'),

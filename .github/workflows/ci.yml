@@ -54,7 +54,7 @@ jobs:
       - run: node --test scripts/live-provider-readiness.test.mjs scripts/trakt-pkce-contract.test.mjs scripts/live-anilist-delivery.test.mjs scripts/live-trakt-delivery.test.mjs
       - name: Verify reviewed UI control inventory
         run: |
-          node --test scripts/ui-control-gate.test.mjs
+          node --test scripts/ui-control-gate.test.mjs scripts/ui-control-firefox.test.mjs
           node scripts/ui-control-gate.mjs
       - run: pnpm build
       - run: pnpm build:firefox

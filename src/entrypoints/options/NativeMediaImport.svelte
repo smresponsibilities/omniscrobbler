@@ -2,6 +2,7 @@
 import { onMount } from 'svelte';
 import {
   NATIVE_MEDIA_LIMIT,
+  NativeMediaReviewChanged,
   parseNativeMedia,
   mergeNativeMedia,
   listNativeMedia,
@@ -11,6 +12,7 @@ import {
 } from '../../core/native-media-import';
 let rows = $state<NativeObservation[]>([]);
 let preview = $state<NativeObservation[]>([]);
+let previewBaseline: NativeObservation[] = [];
 let added = $state(0);
 let busy = $state(true);
 let note = $state('');
@@ -25,17 +27,36 @@ onMount(() => {
     revision++;
   };
 });
+function resetPreview() {
+  preview = [];
+  previewBaseline = [];
+  added = 0;
+}
+
+async function reviewChanged(message: string) {
+  resetPreview();
+  try {
+    rows = await listNativeMedia();
+  } catch {
+    note = 'Unable to reload native observations.';
+    return;
+  }
+  note = message;
+}
+
 async function choose(file?: File) {
   const current = ++revision;
-  preview = [];
-  added = 0;
+  resetPreview();
   note = '';
   if (!file) return;
   try {
     if (file.size > NATIVE_MEDIA_LIMIT) throw new Error('File exceeds 2 MiB.');
     const data = parseNativeMedia(await file.text());
+    const latest = await listNativeMedia();
     if (current !== revision) return;
-    added = mergeNativeMedia(rows, data).added;
+    rows = latest;
+    added = mergeNativeMedia(latest, data).added;
+    previewBaseline = latest;
     preview = data;
   } catch {
     if (current === revision) note = 'Invalid file, identity conflict or storage limit.';
@@ -45,13 +66,16 @@ async function commit() {
   busy = true;
   revision++;
   try {
-    const count = await importNativeMedia(preview);
+    const count = await importNativeMedia(preview, previewBaseline);
     rows = await listNativeMedia();
-    preview = [];
-    added = 0;
+    resetPreview();
     note = count + ' observations imported.';
-  } catch {
-    note = 'Import failed; existing data preserved.';
+  } catch (error) {
+    if (error instanceof NativeMediaReviewChanged) {
+      await reviewChanged('Native observations changed. Choose the file again before importing.');
+    } else {
+      note = 'Import failed; existing data preserved.';
+    }
   } finally {
     busy = false;
   }
@@ -62,13 +86,16 @@ async function clear() {
   busy = true;
   revision++;
   try {
-    await clearNativeMedia();
+    await clearNativeMedia(rows);
     rows = [];
-    preview = [];
-    added = 0;
+    resetPreview();
     note = 'Local native observations cleared.';
-  } catch {
-    note = 'Unable to clear observations.';
+  } catch (error) {
+    if (error instanceof NativeMediaReviewChanged) {
+      await reviewChanged('Native observations changed. Review the current list before clearing.');
+    } else {
+      note = 'Unable to clear observations.';
+    }
   } finally {
     busy = false;
   }

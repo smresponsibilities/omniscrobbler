@@ -1,7 +1,8 @@
 /**
  * Pure helpers for the webhook connect form: prefill formatting, header parsing, and the
- * explicit test ping. Kept free of browser APIs so the form's behavior is unit-testable.
+ * explicit test ping. Validation is synchronous and requires no extension permission APIs.
  */
+import { validateEndpointUrl } from '../core/net';
 
 /** Pretty-print stored headers for the JSON form field; empty string when none exist. */
 export function formatHeadersJson(headers?: Record<string, string>): string {
@@ -26,6 +27,24 @@ export function parseHeadersJson(raw: string): Record<string, string> | null {
     return null;
   }
   return Object.fromEntries(Object.entries(candidate).map(([key, value]) => [key, String(value)]));
+}
+
+/** Validate the exact draft before a user activation is spent requesting data consent. */
+export function validateWebhookDraft(
+  rawUrl: string,
+  rawHeaders: string,
+  allowLocalNetwork: boolean,
+) {
+  const headers = parseHeadersJson(rawHeaders);
+  if (headers === null) throw new Error('Invalid JSON in headers.');
+  const endpoint = validateEndpointUrl(rawUrl, { allowLocalNetwork });
+  try {
+    // Reject invalid names and values even when Save would not create a request yet.
+    new Headers(headers);
+  } catch {
+    throw new Error('Invalid webhook headers.');
+  }
+  return { endpoint, headers, allowLocalNetwork };
 }
 
 /**

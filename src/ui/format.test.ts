@@ -136,6 +136,12 @@ describe('local record status', () => {
     expect(localRecordStatus({ status: 'pending', resolutionPending: false })).toBe('Local');
     expect(localRecordStatus({ status: 'pending', resolutionPending: true })).toBe('Processing');
     expect(localRecordStatus({ status: 'pending', startedOnly: true })).toBe('Started');
+    expect(localRecordStatus({ status: 'pending', alternateRelease: true })).toBe(
+      'Alternate release · local',
+    );
+    expect(localRecordStatus({ status: 'pending', releaseReview: 'kept-local' })).toBe(
+      'Kept local',
+    );
     expect(localRecordStatus({ status: 'queued' })).toBe('Queued');
   });
 });

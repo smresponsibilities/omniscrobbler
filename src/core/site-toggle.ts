@@ -1,8 +1,14 @@
 import { browser } from 'wxt/browser';
-import { CONTENT_SCRIPT_PATH, registerSite, unregisterSite } from './site-registration';
+import {
+  authorizedRegisteredSites,
+  registerSites,
+  restoreOpenSiteDocuments,
+  siteRegistrationStatus,
+  unregisterSite,
+} from './site-registration';
 import { permissionPattern, normalizeCustomSitePattern, matchesSite } from './site-pattern';
 export { originPattern, permissionPattern, normalizeCustomSitePattern } from './site-pattern';
-import { lastReads } from './last-read';
+import { lastSiteActivities } from './site-activity';
 import { withStorageLock } from './storage';
 
 const USER_SITE_LOCK = 'site-user-operations';
@@ -23,28 +29,12 @@ export function buildGrantBannerPattern(search: string): string | null {
 }
 
 export async function trackedSites(): Promise<string[]> {
-  const scripts = await browser.scripting.getRegisteredContentScripts();
-  return scripts.map((script) => script.id);
-}
-
-async function injectIntoOpenTabs(origin: string): Promise<void> {
-  if (!browser.tabs?.query || !browser.scripting?.executeScript) return;
-  try {
-    const tabs = await browser.tabs.query({ url: origin });
-    for (const tab of tabs) {
-      if (tab.id === undefined || !tab.url || !matchesSite(origin, tab.url)) continue;
-      await browser.scripting
-        .executeScript({ target: { tabId: tab.id }, files: [CONTENT_SCRIPT_PATH] })
-        .catch(() => {});
-    }
-  } catch {
-    // Querying or injecting open tabs is best-effort; future loads still get registerSite().
-  }
+  return authorizedRegisteredSites();
 }
 
 /**
  * Ask for host permission and only register the content script once it is granted.
- * Also injects immediately into already-open matching tabs so tracking starts without reload.
+ * Also attempts to prime already-open matching tabs without blocking permission changes.
  * Returns false when the user denies; nothing is registered in that case.
  */
 export async function enableSite(pattern: string): Promise<boolean> {
@@ -69,40 +59,48 @@ export async function enableSites(patterns: readonly string[]): Promise<boolean>
   let enabled = false;
   await withStorageLock(USER_SITE_LOCK, async () => {
     if (!(await permission)) return;
-    for (const origin of origins) {
+    for (const origin of origins)
       if (!(await browser.permissions.contains({ origins: [origin] }))) return;
-      await registerSite(origin);
-      await injectIntoOpenTabs(origin);
-    }
+    await registerSites(origins);
     enabled = true;
   });
+  // The grant and explicit intent are durable. Do not retain the revocation lock while
+  // a browser waits on already-open documents, and do not make later tabs wait for them.
+  if (enabled) void restoreOpenSiteDocuments(origins);
   return enabled;
 }
 
 export interface GrantedSite {
   pattern: string;
-  lastRead?: number;
+  lastActivity?: number;
 }
 
 /**
- * Every origin that is both host-permitted and actually registered; the management view
- * behind the options page. An origin missing either half is invisible by construction.
+ * Only explicit, host-permitted and actually registered sites are tracked here.
  */
 export async function listGrantedSites(): Promise<GrantedSite[]> {
-  const [permissions, scripts] = await Promise.all([browser.permissions.getAll(), trackedSites()]);
-  const origins = new Set(permissions.origins ?? []);
-  const stamps = await lastReads();
-  const patterns = [...new Set(scripts.filter((id) => origins.has(id)))].sort();
-  return patterns.map((pattern) => {
-    let lastRead = stamps[pattern];
+  return (await inspectSiteAccess()).sites;
+}
+
+export async function inspectSiteAccess(): Promise<{
+  sites: GrantedSite[];
+  needsRepair: string[];
+}> {
+  const [{ active, needsRepair }, stamps] = await Promise.all([
+    siteRegistrationStatus(),
+    lastSiteActivities(),
+  ]);
+  const sites = active.sort().map((pattern) => {
+    let lastActivity = stamps[pattern];
     for (const [observed, at] of Object.entries(stamps)) {
-      // Content scripts stamp concrete origins; catalog grants can be wildcard origins.
+      // The worker stamps concrete origins; catalog grants can be wildcard origins.
       if (matchesSite(pattern, observed.replace(/\*$/, ''))) {
-        lastRead = lastRead === undefined ? at : Math.max(lastRead, at);
+        lastActivity = lastActivity === undefined ? at : Math.max(lastActivity, at);
       }
     }
-    return { pattern, lastRead };
+    return { pattern, lastActivity };
   });
+  return { sites, needsRepair };
 }
 
 /** Stop injecting on this origin, then drop the host permission. */
@@ -110,7 +108,11 @@ export async function disableSite(pattern: string): Promise<void> {
   const origin = permissionPattern(pattern);
   if (!origin) return;
   await withStorageLock(USER_SITE_LOCK, async () => {
-    await unregisterSite(origin);
-    await browser.permissions.remove({ origins: [origin] });
+    try {
+      await unregisterSite(origin);
+    } finally {
+      // The user explicitly requested revocation even if native script cleanup fails.
+      await browser.permissions.remove({ origins: [origin] });
+    }
   });
 }

@@ -1,21 +1,33 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
+import { describe, expect, it, test } from 'vitest';
 import History from './History.svelte';
 
 const source = readFileSync(new URL('./History.svelte', import.meta.url), 'utf8');
 
-describe('History page', () => {
-  const { body } = render(History);
+describe('History first render', () => {
+  test('announces a pending local read without presenting an empty library or zero count', () => {
+    const { body } = render(History);
 
+    expect(body).toMatch(/role="status"[^>]*>\s*Loading History/);
+    expect(body).not.toContain('No scrobbles yet.');
+    expect(body).not.toContain('0 entries');
+    expect(body).not.toContain('0 total');
+  });
+});
+
+describe('History page', () => {
   it('keeps the controls the browser journeys drive', () => {
-    expect(body).toContain('No scrobbles yet.');
-    expect(body).toContain('aria-label="Filter history by title"');
-    expect(body).toContain('aria-label="Media type"');
-    expect(body).toContain('aria-label="Filter history by source"');
-    expect(source).toContain('Continue watching and reading');
-    expect(source).toContain('Delete all…');
-    expect(source).toContain('>Prev<');
+    for (const text of [
+      'No scrobbles yet.',
+      'aria-label="Filter history by title"',
+      'aria-label="Media type"',
+      'aria-label="Filter history by source"',
+      'Continue watching and reading',
+      'Delete all…',
+      '>Prev<',
+    ])
+      expect(source).toContain(text);
   });
 
   it('asks before loading remote artwork and names both destinations', () => {

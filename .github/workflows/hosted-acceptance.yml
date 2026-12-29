@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-24.04", "windows-2025"]') || fromJSON('["ubuntu-24.04", "windows-2025", "macos-15"]') }}
     defaults:
       run:
         shell: bash
@@ -43,8 +43,10 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Test developer tooling
-        run: pnpm test:lab
+      - name: Test developer tooling and browser failure receipts
+        run: |
+          pnpm test:lab
+          node --test scripts/ui-run-lifecycle.test.mjs
       - name: Build and verify production Chromium extension
         run: |
           pnpm lab build chrome --expected "$(git rev-parse HEAD)"
@@ -62,6 +64,16 @@ jobs:
           else
             node "$RUNNER_TEMP/omni-playwright/node_modules/playwright/cli.js" install chromium
           fi
+      - name: Verify native Windows consent harness contracts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./tests/browser/windows-native-consent.ps1 -SelfTest
+          $desktop = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+          & $desktop -NoLogo -NoProfile -Sta -File ./tests/browser/windows-native-consent.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell desktop matcher tests failed.' }
+          node --test scripts/windows-native-consent.test.mjs scripts/popup-fixture-tab.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Native consent contract tests failed.' }
       - name: All options screens and popup UI acceptance
         id: ui
         run: |
@@ -71,16 +83,68 @@ jobs:
           E2_JOURNEY=ui E2_EVIDENCE_DIR="$evidence" \
             E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/chrome.json" \
             node tests/browser/e2-chromium.cjs
+      - name: Isolated signed Windows popup and native consent
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.ui.conclusion != 'skipped' }}
+        timeout-minutes: 3
+        run: |
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/windows-native-popup"
+          export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
+          E2_JOURNEY=windows-native-popup E2_EVIDENCE_DIR="$evidence" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/chrome.json" \
+            node tests/browser/e2-chromium.cjs
       - name: Run isolated installed-extension reader journey (Linux grant setup)
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.ui.conclusion != 'skipped' }}
         run: |
           export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
           pnpm lab browser chrome --suite manga-spa --expected "$(git rev-parse HEAD)"
-      - name: Real Linux media capture and Journal import
+      - name: Install Linux native and browser media fixture tools
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.ui.conclusion != 'skipped' }}
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mpv mpv-mpris playerctl dbus ffmpeg xvfb xauth
+      - name: Chromium reloads an exact ZIP without dropping the open player
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.ui.conclusion != 'skipped' }}
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          candidate="$(git rev-parse HEAD)"
+          prior='f119066108b08a86a9a46f39dd4e4f85781953ef'
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/chromium-package-replacement"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-chrome-replacement.XXXXXXXX")"
+          trap 'git worktree remove "$work/prior" || true; rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          command -v ffmpeg
+          grep -F 'libvpx-vp9' <<< "$(ffmpeg -hide_banner -encoders)"
+          node --test scripts/chromium-package-replacement.test.mjs
+          python3 -B tests/browser/chromium-zip-stage-test.py
+          pnpm lab verify chrome --expected "$candidate"
+          node scripts/release-verify.mjs --pack chrome .output/chrome-mv3 "$work/candidate.zip"
+          git fetch --no-tags --depth=1 origin "$prior"
+          git worktree add --detach "$work/prior" "$prior"
+          (
+            cd "$work/prior"
+            pnpm install --frozen-lockfile --offline
+            pnpm lab build chrome --expected "$prior"
+            node scripts/release-verify.mjs --pack chrome .output/chrome-mv3 "$work/prior.zip"
+          )
+          echo '6ffb343e43f289fa0dbbbf0f909edd53e09e33f57a3ddeb9a9bd0f09a535fd61  prior.zip' |
+            (cd "$work" && sha256sum --check --strict)
+          ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=teal:s=160x90:r=5 \
+            -t 80 -an -c:v libvpx-vp9 "$work/fixture.webm"
+          export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
+          chromium="$(node -p 'require("playwright").chromium.executablePath()')"
+          test -x "$chromium"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            E2_CHROMIUM_EXECUTABLE="$chromium" E2_JOURNEY=chromium-package-replacement E2_REPLACEMENT_MEDIA="$work/fixture.webm" \
+            E2_EVIDENCE_DIR="$evidence" E2_PRIOR_CHROME_SHA="$prior" \
+            E2_PRIOR_CHROME_ARCHIVE="$work/prior.zip" \
+            E2_PRIOR_CHROME_STAMP="$work/prior/.output/omni-test/chrome.json" \
+            E2_CANDIDATE_CHROME_SHA="$candidate" E2_CANDIDATE_CHROME_ARCHIVE="$work/candidate.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/chrome.json" \
+            node tests/browser/e2-chromium.cjs
+      - name: Real Linux media capture and Journal import
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.ui.conclusion != 'skipped' }}
+        run: |
           evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/linux-mpris"
           dbus-run-session -- xvfb-run -a bash tests/browser/native-mpris-ci.sh "$evidence"
           export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "omni-playwright", "node_modules")')"
@@ -147,7 +211,10 @@ jobs:
          github.event.label.name == 'ci:full' || github.event.label.name == 'ci:ui'))
     name: Production Firefox UI / Ubuntu
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      # Python helpers must not change the clean checkout between exact installs.
+      PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -172,6 +239,574 @@ jobs:
           export E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json"
           export E2_AXE="$RUNNER_TEMP/omni-axe/node_modules/axe-core/axe.min.js"
           "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/ui-firefox.py
+      - name: Exercise reviewed controls in installed Firefox
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          export E2_PYTHON="$RUNNER_TEMP/omni-ui-python/bin/python"
+          export E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json"
+          export E2_FIREFOX_CONTROLS_REPORT="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui/controls.json"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          test -x "$GECKODRIVER"
+          missing=()
+          command -v ffmpeg >/dev/null || missing+=(ffmpeg)
+          command -v pulseaudio >/dev/null || missing+=(pulseaudio)
+          command -v pactl >/dev/null || missing+=(pulseaudio-utils)
+          if (( ${#missing[@]} )); then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends "${missing[@]}"
+          fi
+          grep -F 'libvpx-vp9' <<< "$(ffmpeg -hide_banner -encoders)"
+          node scripts/ui-control-firefox.mjs
+      - name: Native background restart on the exact Firefox ZIP
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-restart.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          command -v ffmpeg
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          export HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1
+          export MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true E2_RELEASE_SOURCE_SHA="$sha"
+          export E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json"
+          export E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip"
+          background_status=0
+          E2_JOURNEY=video-background-restart E2_FIREFOX_RELEASE_REPORT="$evidence/background-restart.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py || background_status=$?
+          gestures_status=0
+          E2_JOURNEY=video-toast-gestures E2_FIREFOX_RELEASE_REPORT="$evidence/fullscreen-toast-gestures.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py || gestures_status=$?
+          if (( background_status || gestures_status )); then
+            echo "Firefox background restart exited $background_status; fullscreen notice gestures exited $gestures_status." >&2
+            exit 1
+          fi
+          jq -e --arg sha "$sha" --arg browser "$E2_EXPECTED_FIREFOX_VERSION" \
+            --arg archive "$(sha256sum "$work/extension.zip" | cut -d ' ' -f 1)" --slurpfile stamp "$E2_BUILD_STAMP" \
+            '.status == "PASS" and .sha == $sha and .browserVersion == $browser and
+             .archiveSha256 == $archive and .memberDigest == $stamp[0].digest and
+             .members == ($stamp[0].files | length) and .nativeAllow == true and
+             .noCaptureBeforeConsent == true and .trustedKeyboardTitleReview == true and
+             .trustedPointerTitleReview == true and .nativeContainerFullscreen == true and
+             .sameToastAfterExit == true and .sameDocument == true and .dismissed == true and
+             .sameHistoryOccurrence == true and .originalTitlePreserved == true and
+             .staleTitleRejected == true and .staleDraftRetained == true and
+             .newerPrivateTitlePreserved == true and .privateTitleAbsentFromPage == true and
+             .secondStaleAttemptRejected == true and .queueRows == 0 and .deliveryReceipts == 0' \
+            "$evidence/fullscreen-toast-gestures.json"
+      - name: Native Firefox process-loss recovery of local History
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-history-crash.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/history-process-recovery.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-history-crash.py
+      - name: Firefox exact packaged podcast consent, OPML and cross-tab progress edits
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-podcast.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/podcast-opml.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-podcast-opml.py
+          archive="$(sha256sum "$work/extension.zip" | cut -d ' ' -f 1)"
+          jq -e --arg sha "$sha" --arg archive "$archive" --arg version "$E2_EXPECTED_FIREFOX_VERSION" \
+            --slurpfile build .output/omni-test/firefox.json \
+            '.status == "PASS" and .scope == "exact-firefox-zip-synthetic-loopback-rss-opml" and
+             .sha == $sha and .archiveSha256 == $archive and .browserVersion == $version and
+             .extensionVersion == $build[0].version and .memberDigest == $build[0].digest and
+             .members == ($build[0].files | length) and
+             .nativeDeny == true and .nativeAllow == true and .exactFeedHost == true and
+             .previewRequests == 0 and .importRequests == 1 and .refreshPreservedProgress == true and
+             .trackedSegmentMovedIndex == true and .staleSegmentEditRejected == true and
+             .freshEditAndDeletePersisted == true and .credentialRequests == 0 and
+             .deniedAddAndOpmlMadeNoRequests == true and .revokedInFlightRefreshDiscarded == true and
+             .revocationPersistedAfterReload == true and .opmlRegrantReadOnlyUntilImport == true and
+             .trackingScripts == 0 and .historyRows == 0 and .queueRows == 0 and .deliveryReceipts == 0' \
+            "$evidence/podcast-opml.json"
+      - name: Firefox exact packaged near-cap podcast backup and restore
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-podcast-backup.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/podcast-backup.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-podcast-backup.py
+          archive="$(sha256sum "$work/extension.zip" | cut -d ' ' -f 1)"
+          jq -e --arg sha "$sha" --arg archive "$archive" --arg version "$E2_EXPECTED_FIREFOX_VERSION" \
+            --slurpfile build .output/omni-test/firefox.json \
+            '.schema == 1 and .status == "PASS" and .scope == "exact-firefox-zip-local-podcast-roundtrip" and
+             .sha == $sha and .archiveSha256 == $archive and .browserVersion == $version and
+             .extensionVersion == $build[0].version and .memberDigest == $build[0].digest and
+             .members == ($build[0].files | length) and
+             .storedBytes > 1045776 and .storedBytes < 1048576 and
+             .archiveFileBytes > 1048576 and .archiveFileBytes < 4194304 and
+             .restoredFeeds >= 2 and .restoredEpisodes > 350 and
+             .previewReadOnly == true and .cancelReadOnly == true and
+             .stalePreviewPreservedOtherFeed == true and .unexpectedFieldRejected == true and
+             .oversizeStoredDataRejected == true and .oversizeFileRejected == true and
+             .portableFieldsExactAfterReload == true and
+             .hostGrants == 0 and .historyRows == 0 and .queueRows == 0 and .deliveryReceipts == 0' \
+            "$evidence/podcast-backup.json"
+      - name: Firefox exact packaged near-cap Journal backup and restore
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-journal-restore.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/journal-restore-roundtrip.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-journal-restore-roundtrip.py
+          archive="$(sha256sum "$work/extension.zip" | cut -d ' ' -f 1)"
+          jq -e --arg sha "$sha" --arg archive "$archive" --arg version "$E2_EXPECTED_FIREFOX_VERSION" \
+            --slurpfile build .output/omni-test/firefox.json \
+            '.status == "PASS" and .scope == "exact-firefox-zip-local-journal-roundtrip" and
+             .sha == $sha and .archiveSha256 == $archive and .browserVersion == $version and
+             .extensionVersion == $build[0].version and .memberDigest == $build[0].digest and
+             .members == ($build[0].files | length) and
+             .storedBytes > 1048064 and .storedBytes <= 1048576 and .archiveFileBytes > 1048576 and
+             .archiveFileBytes <= 2097152 and .restoredWorks == 310 and .restoredSessions > 1000 and
+             .defaultExportOmittedActivityAndNotes == true and .previewReadOnly == true and
+             .cancelReadOnly == true and .stalePreviewPreservedNewWork == true and
+             .corruptArrayRejected == true and .oversizeStoredDataRejected == true and
+             .notesAndEditionReferencesRestored == true and .identicalAfterReload == true and
+             .hostGrants == 0 and .historyRows == 0 and .queueRows == 0 and .deliveryReceipts == 0' \
+            "$evidence/journal-restore-roundtrip.json"
+      - name: Firefox exact packaged Journal cross-tab editing, deletion and Undo
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-journal-conflicts.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/journal-work-conflicts.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-journal-work-conflicts.py
+          archive="$(sha256sum "$work/extension.zip" | cut -d ' ' -f 1)"
+          jq -e --arg sha "$sha" --arg archive "$archive" --arg version "$E2_EXPECTED_FIREFOX_VERSION" \
+            --slurpfile build .output/omni-test/firefox.json \
+            '.status == "PASS" and .scope == "exact-firefox-zip-local-journal-work-lifecycle" and
+             .sha == $sha and .archiveSha256 == $archive and .browserVersion == $version and
+             .extensionVersion == $build[0].version and .memberDigest == $build[0].digest and
+             .members == ($build[0].files | length) and
+             .privateNoteDeletionPreserved == true and .conflictingDraftPreserved == true and
+             .fieldScopedUndoPreservedConcurrentNote == true and .staleUndoAddRefused == true and
+             .staleStatusUndoRefused == true and .unreviewedSessionPreserved == true and
+             .lastWorkUndoRestoredAfterReload == true and
+             .hostGrants == 0 and .historyRows == 0 and .queueRows == 0 and .deliveryReceipts == 0' \
+            "$evidence/journal-work-conflicts.json"
+      - name: Firefox exact packaged native observation review
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-native-review.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/native-observation-review.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-native-observation-review.py
+      - name: Firefox exact packaged cross-tab work resume
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-work-resume.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/work-resume.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-work-resume.py
+      - name: Firefox exact packaged Webhook consent and loopback
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-webhook.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/webhook-consent.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-webhook-consent.py
+      - name: Firefox exact packaged encrypted history consent
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-encrypted-sync.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/encrypted-sync-consent.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-encrypted-sync-consent.py
+      - name: Firefox exact packaged single-file backup review
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-single-file-backup.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/single-file-backup.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-single-file-backup.py
+      - name: Firefox exact packaged MyAnimeList file import
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-mal-import.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/mal-import.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-mal-import.py
+      - name: Firefox exact packaged viewing activity review
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-viewing-review.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+          HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_RELEASE_SOURCE_SHA="$sha" E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/viewing-activity-review.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-viewing-activity-review.py
+      - name: Firefox exact package replacement, backups and cross-tab controls
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          candidate="$(git rev-parse HEAD)"
+          prior='f119066108b08a86a9a46f39dd4e4f85781953ef'
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-replacement.XXXXXXXX")"
+          trap 'git worktree remove "$work/prior" || true; rm -rf -- "$work"' EXIT
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          command -v ffmpeg
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          export FIREFOX_BINARY="$(command -v firefox)"
+          export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
+          test -x "$GECKODRIVER"
+          test -n "$E2_EXPECTED_FIREFOX_VERSION"
+          pnpm lab verify firefox --expected "$candidate"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/candidate.zip"
+          git fetch --no-tags --depth=1 origin "$prior"
+          git worktree add --detach "$work/prior" "$prior"
+          (
+            cd "$work/prior"
+            pnpm install --frozen-lockfile --offline
+            pnpm lab build firefox --expected "$prior"
+            node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/prior.zip"
+          )
+          echo 'd0ebc65c8e581a8e622eeccdbe042d24ea1a8ada11b9a094878122532ac06f75  prior.zip' |
+            (cd "$work" && sha256sum --check --strict)
+          export HOME="$work/home" TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1
+          export MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true
+          export E2_PRIOR_FIREFOX_SHA="$prior" E2_PRIOR_FIREFOX_ARCHIVE="$work/prior.zip"
+          export E2_PRIOR_FIREFOX_STAMP="$work/prior/.output/omni-test/firefox.json"
+          export E2_CANDIDATE_FIREFOX_SHA="$candidate" E2_CANDIDATE_FIREFOX_ARCHIVE="$work/candidate.zip"
+          export E2_CANDIDATE_FIREFOX_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json"
+          replacement_status=0
+          E2_FIREFOX_RELEASE_REPORT="$evidence/package-replacement.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-package-replacement.py || replacement_status=$?
+          version_upgrade_status=0
+          E2_FIREFOX_VERSIONED_UPGRADE=1 E2_FIREFOX_RELEASE_REPORT="$evidence/package-version-upgrade.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-package-replacement.py || version_upgrade_status=$?
+          if (( version_upgrade_status == 0 )); then
+            prior_archive="$(sha256sum "$work/prior.zip" | cut -d ' ' -f 1)"
+            candidate_archive="$(sha256sum "$work/candidate.zip" | cut -d ' ' -f 1)"
+            jq -e --arg prior "$prior" --arg candidate "$candidate" \
+              --arg prior_archive "$prior_archive" --arg candidate_archive "$candidate_archive" \
+              --arg version "$E2_EXPECTED_FIREFOX_VERSION" \
+              --slurpfile old "$E2_PRIOR_FIREFOX_STAMP" --slurpfile new "$E2_CANDIDATE_FIREFOX_STAMP" \
+              '.status == "PASS" and .scope == "exact-firefox-zip-disposable-version-upgrade" and
+               .previous.sha == $prior and .previous.archiveSha256 == $prior_archive and
+               .previous.memberDigest == $old[0].digest and .previous.extensionVersion == $old[0].version and
+               .previous.members == ($old[0].files | length) and
+               .candidate.sha == $candidate and .candidate.archiveSha256 == $candidate_archive and
+               .candidate.memberDigest == $new[0].digest and .candidate.extensionVersion == $new[0].version and
+               .candidate.members == ($new[0].files | length) and
+               .predecessor.version == "0.9.99" and .predecessor.version != .candidate.extensionVersion and
+               .predecessor.onlyManifestVersionChanged == true and .predecessor.members == .previous.members and
+               (.predecessor.archiveSha256 | test("^[a-f0-9]{64}$")) and
+               (.predecessor.memberDigest | test("^[a-f0-9]{64}$")) and
+               .predecessor.archiveSha256 != .previous.archiveSha256 and
+               .predecessor.memberDigest != .previous.memberDigest and
+               .browserVersion == $version and .storeSigned == false and .syntheticLoopback == true and
+               .sameProfile == true and .sameFirefoxProcess == true and .sameExtensionOrigin == true and
+               .nativeVersionChanged == true and .runtimeVersionChanged == true and .nativeHostAllows == 2 and
+               .samePlayerDocument == true and .sameDurableOccurrence == true and .freshProgress == true and
+               .grantCountAfterReplacement == 2 and .incidentalGrantNeverTracked == true and
+               .incidentalGrantPreservedOnRevoke == true and .revocationStoppedCapture == true and
+               .incidentalPlaybackBeforeSeconds > 11.5 and .incidentalPlaybackAfterSeconds > 11.5 and
+               .playbackAfterRevokeSeconds > 11.5 and .feedFetches == 0 and .realProviderSends == 0 and
+               .jobs == 0 and .receipts == 0' "$evidence/package-version-upgrade.json" || version_upgrade_status=$?
+          fi
+          interchange_status=0
+          E2_FIREFOX_RELEASE_REPORT="$evidence/package-backup-interchange.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-backup-interchange.py || interchange_status=$?
+          portable_status=0
+          E2_PORTABLE_MEDIA_ONLY=1 E2_FIREFOX_RELEASE_REPORT="$evidence/portable-history-media.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-backup-interchange.py || portable_status=$?
+          legacy_status=0
+          E2_LEGACY_RECOVERY_ONLY=1 E2_FIREFOX_RELEASE_REPORT="$evidence/legacy-history-recovery.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-backup-interchange.py || legacy_status=$?
+          date_status=0
+          TZ=America/Los_Angeles E2_JOURNEY=history-civil-date E2_RELEASE_SOURCE_SHA="$candidate" \
+          E2_FIREFOX_RELEASE_ARCHIVE="$work/candidate.zip" E2_BUILD_STAMP="$E2_CANDIDATE_FIREFOX_STAMP" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py || date_status=$?
+          blocklist_status=0
+          E2_JOURNEY=blocklist-cross-tab E2_RELEASE_SOURCE_SHA="$candidate" \
+          E2_FIREFOX_RELEASE_ARCHIVE="$work/candidate.zip" E2_BUILD_STAMP="$E2_CANDIDATE_FIREFOX_STAMP" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py || blocklist_status=$?
+          library_status=0
+          E2_JOURNEY=library-private-edit E2_RELEASE_SOURCE_SHA="$candidate" \
+          E2_FIREFOX_RELEASE_ARCHIVE="$work/candidate.zip" E2_BUILD_STAMP="$E2_CANDIDATE_FIREFOX_STAMP" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py || library_status=$?
+          account_status=0
+          E2_ACCOUNT_RECOVERY_ONLY=1 E2_FIREFOX_RELEASE_REPORT="$evidence/account-recovery.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-backup-interchange.py || account_status=$?
+          continue_status=0
+          E2_CONTINUE_UPGRADE_ONLY=1 E2_FIREFOX_RELEASE_REPORT="$evidence/continue-after-upgrade.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/firefox-backup-interchange.py || continue_status=$?
+          stats_status=0
+          E2_JOURNEY=stats-read-state E2_RELEASE_SOURCE_SHA="$candidate" \
+          E2_FIREFOX_RELEASE_ARCHIVE="$work/candidate.zip" E2_BUILD_STAMP="$E2_CANDIDATE_FIREFOX_STAMP" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py || stats_status=$?
+          matches_status=0
+          E2_JOURNEY=saved-matches-cross-tab E2_RELEASE_SOURCE_SHA="$candidate" \
+          E2_FIREFOX_RELEASE_ARCHIVE="$work/candidate.zip" E2_BUILD_STAMP="$E2_CANDIDATE_FIREFOX_STAMP" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py || matches_status=$?
+          if (( replacement_status || version_upgrade_status || interchange_status || portable_status || legacy_status || date_status || blocklist_status || library_status || account_status || continue_status || stats_status || matches_status )); then
+            echo "Firefox package replacement exited $replacement_status; temporary version upgrade exited $version_upgrade_status; backup interchange exited $interchange_status; portable media exited $portable_status; legacy recovery exited $legacy_status; History civil date exited $date_status; cross-tab blocklist exited $blocklist_status; Library private edits exited $library_status; blocked History account recovery exited $account_status; Continue after upgrade exited $continue_status; Stats read-state exited $stats_status; saved matches review exited $matches_status." >&2
+            exit 1
+          fi
+      - name: Exact Firefox ZIP on stock Firefox 153.0 ESR
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-153.XXXXXXXX")"
+          mkdir -p "$evidence" "$work/home" "$work/tmp"
+          namespace="omni-firefox-153-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'sudo ip netns delete "$namespace" 2>/dev/null || true; rm -rf -- "$work"' EXIT
+          export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
+          test -x "$GECKODRIVER"
+          command -v ffmpeg
+          python -B tests/browser/firefox_floor_package_test.py
+          pnpm lab verify firefox --expected "$sha"
+          node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
+
+          # Immutable official en-US Linux x64 archive and Mozilla's published SHA512SUMS entry.
+          archive_url='https://archive.mozilla.org/pub/firefox/releases/153.0esr/linux-x86_64/en-US/firefox-153.0esr.tar.xz'
+          archive_sha='eea6a3ca2fdd93ae8f2a7e21c8792372faccb8591588cc983aacdebb34b0735f8d26eff54b6a6185dce9160add27052bef05a6a635ec286f184579d75cbcd6db'
+          curl --fail --silent --show-error --proto '=https' --connect-timeout 12 --max-time 60 \
+            --output "$work/browser.tar.xz" "$archive_url"
+          printf '%s  %s\n' "$archive_sha" "$work/browser.tar.xz" | sha512sum --check --strict
+          tar -xJf "$work/browser.tar.xz" -C "$work"
+          test -x "$work/firefox/firefox"
+          test "$(id -u)" -ne 0
+
+          # The pinned browser never runs on a networked interface or with root/browser credentials.
+          sudo ip netns add "$namespace"
+          sudo ip -n "$namespace" link set lo up
+          test "$(sudo ip -n "$namespace" -o link show | wc -l)" -eq 1
+          test -z "$(sudo ip -n "$namespace" -4 route show default)"
+          test -z "$(sudo ip -n "$namespace" -6 route show default)"
+          sudo ip netns exec "$namespace" runuser -u "$(id -un)" -- env -i \
+            PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/tmp" \
+            FIREFOX_BINARY="$work/firefox/firefox" GECKODRIVER="$GECKODRIVER" \
+            PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+            MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
+            E2_JOURNEY=video-bfcache \
+            E2_EXPECTED_FIREFOX_VERSION=153.0 E2_RELEASE_SOURCE_SHA="$sha" \
+            E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
+            E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/stock-153-bfcache.json" \
+            "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py
+          jq -e --arg sha "$sha" --arg archive "$archive_sha" --arg url "$archive_url" \
+            'if .sha == $sha and .status == "PASS" and .browserVersion == "153.0" and
+                .documentIdentity == "native" and .nativeAllow == true and .noCaptureBeforeConsent == true and
+                .sameDocumentAfterConsent == true and .actualBackRestored == true and .actualForwardRestored == true and
+                .originalOccurrenceRetained == true and .deletedOccurrenceStayedDeleted == true and
+                .nativeHostRevoked == true and
+                .noCaptureAfterRevocation == true and .queueRows == 0 and .deliveryReceipts == 0
+             then . + {browserArchiveSha512: $archive, browserArchive: $url, network: "loopback-only"}
+             else error("Missing stock Firefox 153 native-identity evidence") end' \
+            "$evidence/stock-153-bfcache.json" > "$work/receipt.json"
+          mv -T "$work/receipt.json" "$evidence/stock-153-bfcache.json"
+      - name: Confirm Firefox acceptance left the exact checkout unchanged
+        if: ${{ !cancelled() }}
+        run: pnpm lab verify firefox --expected "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -179,6 +814,65 @@ jobs:
           path: |
             .output/omni-test/firefox.json
             .output/omni-test/evidence/firefox-ui/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: warn
+
+  firefox-exact-flows:
+    if: >-
+      github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
+        github.event.pull_request.user.login != 'dependabot[bot]' &&
+        (github.event.action != 'labeled' ||
+         github.event.label.name == 'ci:full' || github.event.label.name == 'ci:ui'))
+    name: Exact installed Firefox consent and local data / Ubuntu
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Python helpers must not change the clean checkout between exact installs.
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lab build firefox --expected "$(git rev-parse HEAD)"
+      - name: Install Firefox automation
+        run: |
+          python -m venv "$RUNNER_TEMP/omni-ui-python"
+          "$RUNNER_TEMP/omni-ui-python/bin/pip" install selenium==4.41.0
+          firefox --version
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          grep -F 'libvpx-vp9' <<< "$(ffmpeg -hide_banner -encoders)"
+      # The combined step hit the five-minute cap before its final cases.
+      # Both groups still require exact evidence, even if one fails independently.
+      - name: Exact Firefox ZIP consent, capture and privacy
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: bash scripts/hosted-firefox-exact-acceptance.sh consent
+      - name: Exact Firefox ZIP Journal, Library, Learning, Sites and History
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: bash scripts/hosted-firefox-exact-acceptance.sh local-data
+      - name: Confirm exact Firefox checkout remained unchanged
+        if: ${{ !cancelled() }}
+        run: pnpm lab verify firefox --expected "$(git rev-parse HEAD)"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: hosted-firefox-exact-flows-${{ github.event.pull_request.head.sha || github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            .output/omni-test/firefox.json
+            .output/omni-test/evidence/firefox-exact-*/
           include-hidden-files: true
           retention-days: 14
           if-no-files-found: warn

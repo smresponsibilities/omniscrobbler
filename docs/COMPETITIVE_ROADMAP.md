@@ -169,17 +169,14 @@ Discarded thread: adding arbitrary browsing history by default. Derivation: inve
 
 Every new ticket must name evidence source, target user flow, local-only behavior, identity and migration contract, failure handling, regression tests, and live validation steps. Revisit competitor claims quarterly; distinguish advertised, code inspected and hands-on verified. Never describe this extension as the only product in this market.
 
-## Release readiness checkpoint (2026-12-10)
+## Release readiness
 
-The two independently green feature branches add durable delivery recovery, atomic cache revision fencing, explicit local manga rereads and canonical release handling, installed browser UI checks and native media recorder gates. See [combined certification](testing/DEVELOPER_TEST_LAB.md#combined-production-certification-2026-12-10). Release readiness is not equivalent to competitive feature completeness.
+Use the [current release evidence and next gates](PLAN_RECONCILIATION.md#release-evidence-and-next-gates)
+rather than copying an older CI status here. The order is capture/recovery correctness,
+then exact-package and consent parity, representative live site and account acceptance,
+then owner-authorized store checks. The [December 10 combined certificate](testing/DEVELOPER_TEST_LAB.md#combined-production-certification-2026-12-10)
+is historical evidence, not acceptance for the current tree.
 
-| Priority | Remaining acceptance or product gap |
-| --- | --- |
-| P0 | Verify combined master tree with the full six-workflow matrix; certify real store artifacts and manual browser permission/credential flows before tagging. |
-| P1 | Exercise all remaining conditional UI controls (18 components lack direct acceptance mappings); extend Firefox behavior coverage beyond current journeys. |
-| P1 | Validate actual supported reader sites and real provider accounts with explicit user consent; cover MangaDex alternate releases and reread in installed UI, historical canonical index migration. |
-| P1 | Verify actual macOS Music playback and Automation approval, and Windows physical-player reconnect. Universal macOS capture is not promised. |
-| P1 | Broader live connector accuracy, source/edition mapping and cross-provider learning remain incremental, evidence-gated work. |
-| Release | Publish only after combined CI, manual acceptance and the existing tag/store credential gates. |
-
-The 183-site catalog is not a claim of 183 live-verified connectors. No real provider secrets or private user history belong in CI artifacts.
+Desktop reconnect, broader category coverage and additional connector claims remain separate
+from the browser release. A catalog entry does not mean the site or a real provider account
+has been tested. Never put provider credentials or private History in CI artifacts.

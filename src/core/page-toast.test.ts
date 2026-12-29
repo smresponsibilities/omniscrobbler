@@ -14,8 +14,16 @@ function rootOf(doc: Document): { host: HTMLElement | null; root: HTMLElement } 
   return { host, root };
 }
 
-function click(target: Element | null, doc: Document): void {
-  target?.dispatchEvent(new (doc.defaultView?.Event ?? Event)('click'));
+function dispatch(target: Element | null, doc: Document, type: string, trusted = true): void {
+  // Linkedom has no browser input transport. Mock only its test Event object;
+  // real installed Firefox also exercises actual keyboard and pointer input.
+  const event = new (doc.defaultView?.Event ?? Event)(type, { cancelable: true, bubbles: true });
+  Object.defineProperty(event, 'isTrusted', { value: trusted });
+  target?.dispatchEvent(event);
+}
+
+function click(target: Element | null, doc: Document, trusted = true): void {
+  dispatch(target, doc, 'click', trusted);
 }
 
 describe('createPageToast', () => {
@@ -24,6 +32,7 @@ describe('createPageToast', () => {
     const toast = createPageToast(doc);
     toast.show({
       mode: 'scrobbling',
+      undoUntil: Date.now() + 15_000,
       title: 'Attack on Titan',
       detail: 'S1E12',
       posterText: 'Ep 12',
@@ -41,7 +50,7 @@ describe('createPageToast', () => {
     const status = root.querySelector('[role="status"]');
     expect(status).not.toBeNull();
     const text = status?.textContent ?? '';
-    expect(text).toContain('Scrobbling · S1E12');
+    expect(text).toContain('Queued to send · S1E12');
     expect(text).toContain('Attack on Titan');
 
     const thumb = root.querySelector('[data-thumb]');
@@ -67,8 +76,7 @@ describe('createPageToast', () => {
     click(root.querySelector('[data-action="edit"]'), doc);
     const input = root.querySelector<HTMLInputElement>('input')!;
     input.value = 'Corrected';
-    const SubmitEvent = doc.defaultView?.Event ?? Event;
-    root.querySelector('form')?.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
+    click(root.querySelector('[data-action="save-review"]'), doc);
     await vi.waitFor(() => {
       expect(onReviewTitle).toHaveBeenCalledWith('Corrected');
       expect(root.querySelector('.eyebrow')?.textContent).toBe('Title saved for review');
@@ -85,8 +93,7 @@ describe('createPageToast', () => {
     const { root } = rootOf(doc);
     click(root.querySelector('[data-action="edit"]'), doc);
     root.querySelector<HTMLInputElement>('input')!.value = 'Corrected';
-    const SubmitEvent = doc.defaultView?.Event ?? Event;
-    root.querySelector('form')?.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
+    click(root.querySelector('[data-action="save-review"]'), doc);
     await vi.waitFor(() => {
       expect(root.querySelector('.review [role="status"]')?.textContent).toBe(
         'Capture changed or is no longer editable.',
@@ -108,8 +115,7 @@ describe('createPageToast', () => {
     const { root } = rootOf(doc);
     click(root.querySelector('[data-action="edit"]'), doc);
     root.querySelector<HTMLInputElement>('input')!.value = 'Corrected';
-    const SubmitEvent = doc.defaultView?.Event ?? Event;
-    root.querySelector('form')?.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
+    click(root.querySelector('[data-action="save-review"]'), doc);
     click(root.querySelector('[data-action="cancel"]'), doc);
     acknowledge(true);
     await Promise.resolve();
@@ -126,8 +132,32 @@ describe('createPageToast', () => {
     const { root } = rootOf(doc);
     const block = root.querySelector<HTMLButtonElement>('[data-action="block"]')!;
     expect(block.style.display).toBe('');
-    click(block, doc);
+    click(block, doc, false);
     expect(onBlockTitle).not.toHaveBeenCalled();
+    toast.hide();
+  });
+
+  it('rejects a form submission without a trusted Save control gesture', () => {
+    const doc = setupDom();
+    const toast = createPageToast(doc);
+    const onReviewTitle = vi.fn(async () => true);
+    const onCancel = vi.fn();
+    const onDismiss = vi.fn();
+    toast.show({ mode: 'started', title: 'Original', onCancel, onDismiss, onReviewTitle });
+    const { host, root } = rootOf(doc);
+    const form = root.querySelector('form')!;
+    click(root.querySelector('[data-action="edit"]'), doc, false);
+    expect(form.hidden).toBe(true);
+    click(root.querySelector('[data-action="edit"]'), doc);
+    expect(form.hidden).toBe(false);
+    dispatch(form, doc, 'submit');
+    click(root.querySelector('[data-action="save-review"]'), doc, false);
+    click(root.querySelector('[data-action="cancel"]'), doc, false);
+    click(root.querySelector('[data-action="dismiss"]'), doc, false);
+    expect(onReviewTitle).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(host?.getAttribute('data-visible')).toBe('true');
     toast.hide();
   });
 
@@ -167,7 +197,12 @@ describe('createPageToast', () => {
   it('activates the countdown bar only while scrobbling', () => {
     const doc = setupDom();
     const toast = createPageToast(doc);
-    toast.show({ mode: 'scrobbling', title: 'X', onCancel: () => {} });
+    toast.show({
+      mode: 'scrobbling',
+      title: 'X',
+      undoUntil: Date.now() + 15_000,
+      onCancel: () => {},
+    });
     expect(rootOf(doc).root.querySelector('.countdown')?.getAttribute('data-countdown')).toBe(
       'active',
     );
@@ -182,7 +217,13 @@ describe('createPageToast', () => {
     const doc = setupDom();
     const onCancel = vi.fn();
     const toast = createPageToast(doc);
-    toast.show({ mode: 'scrobbling', title: 'Inception', detail: 'Film', onCancel });
+    toast.show({
+      mode: 'scrobbling',
+      title: 'Inception',
+      detail: 'Film',
+      undoUntil: Date.now() + 15_000,
+      onCancel,
+    });
 
     const cancel = rootOf(doc).root.querySelector('button[data-action="cancel"]');
     click(cancel, doc);
@@ -209,6 +250,25 @@ describe('createPageToast', () => {
 });
 
 describe('persisted undo state', () => {
+  it.each([
+    ['saved-local', 'Saved on this device'],
+    ['needs-review', 'Needs review in History'],
+    ['scrobbling', 'Queued to send'],
+  ] as const)('shows %s without an invented undo window', (mode, label) => {
+    const doc = setupDom();
+    const toast = createPageToast(doc);
+    const onCancel = vi.fn();
+    toast.show({ mode, title: 'Fixture', onCancel });
+    const { root } = rootOf(doc);
+    const cancel = root.querySelector<HTMLElement>('.cancel')!;
+    expect(root.querySelector('.eyebrow')?.textContent).toBe(label);
+    expect(root.querySelector('.countdown')?.getAttribute('data-countdown')).toBe('idle');
+    expect(cancel.style.display).toBe('none');
+    click(cancel, doc);
+    expect(onCancel).not.toHaveBeenCalled();
+    toast.hide();
+  });
+
   it('uses the actual deadline and hides undo when it has expired', () => {
     vi.useFakeTimers();
     try {
@@ -232,7 +292,12 @@ describe('persisted undo state', () => {
   it('does not report success when a claimed delivery refuses undo', async () => {
     const doc = setupDom();
     const toast = createPageToast(doc);
-    toast.show({ mode: 'scrobbling', title: 'Fixture', onCancel: async () => false });
+    toast.show({
+      mode: 'scrobbling',
+      title: 'Fixture',
+      undoUntil: Date.now() + 15_000,
+      onCancel: async () => false,
+    });
     click(rootOf(doc).root.querySelector('.cancel'), doc);
     await Promise.resolve();
     expect(rootOf(doc).root.querySelector('[role="status"]')?.textContent).toContain(

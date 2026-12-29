@@ -1,6 +1,8 @@
+import { playbackOn } from './playback-route';
+import { renderedPlayerArea } from './player-visual-evidence';
 import type { MediaState } from '../types';
 import { visiblePdfPage } from './pdf-page-evidence';
-import { readerViewportProgress } from '../connectors/generic-reading';
+import { renderedReaderProgress } from '../connectors/generic-reading';
 
 export const CUSTOM_VIDEO_KEY = 'custom-video:v1';
 export interface CustomVideoRule {
@@ -8,10 +10,12 @@ export interface CustomVideoRule {
   path: string;
   titleSelector: string;
   playerSelector: string;
-  kind?: 'movie' | 'manga' | 'novel' | 'podcast' | 'audiobook' | 'article' | 'pdf';
+  kind?: 'movie' | 'manga' | 'novel' | 'audio' | 'podcast' | 'audiobook' | 'article' | 'pdf';
   chapterSelector?: string;
   /** Saved connector revision; every save of the same origin increments it. */
   version?: number;
+  /** Changes on every save, including a delete followed by recreation at version one. */
+  writeRevision?: string;
 }
 
 export function customOrigin(raw: string): string | undefined {
@@ -45,12 +49,15 @@ export function validCustomRule(raw: unknown): raw is CustomVideoRule {
     (value.path.endsWith('/*')
       ? !value.path.slice(0, -2).includes('*')
       : !value.path.includes('*')) &&
+    (value.writeRevision === undefined ||
+      (typeof value.writeRevision === 'string' && /^[a-f0-9-]{36}$/.test(value.writeRevision))) &&
     (value.version === undefined ||
       (Number.isSafeInteger(value.version) && value.version >= 1 && value.version <= 1_000_000)) &&
     (value.kind === undefined ||
       value.kind === 'movie' ||
       value.kind === 'manga' ||
       value.kind === 'novel' ||
+      value.kind === 'audio' ||
       value.kind === 'podcast' ||
       value.kind === 'audiobook' ||
       value.kind === 'article' ||
@@ -150,27 +157,32 @@ export function readCustomVideo(
       player.currentTime < 0
     )
       return null;
-    const rect = player.getBoundingClientRect();
-    const style = doc.defaultView?.getComputedStyle(player);
-    if (
-      rect.width <= 0 ||
-      rect.height <= 0 ||
-      style?.visibility === 'hidden' ||
-      style?.display === 'none'
-    )
-      return null;
+    if (renderedPlayerArea(player) <= 0) return null;
+    // Keep the older browser fallback. Current browsers also include ancestor state.
+    if (typeof player.checkVisibility !== 'function') {
+      const style = doc.defaultView?.getComputedStyle(player);
+      if (
+        style?.visibility === 'hidden' ||
+        style?.visibility === 'collapse' ||
+        style?.display === 'none'
+      )
+        return null;
+    }
     const position = Math.min(player.duration, player.currentTime);
-    return {
-      connectorId: 'custom-video',
-      kind: 'movie',
-      url,
-      rawTitle: title,
-      position,
-      duration: player.duration,
-      progress: position / player.duration,
-      paused: player.paused || player.seeking || player.ended || player.readyState < 3,
-      capturedAt: now,
-    };
+    return playbackOn(
+      {
+        connectorId: 'custom-video',
+        kind: 'movie',
+        url,
+        rawTitle: title,
+        position,
+        duration: player.duration,
+        progress: position / player.duration,
+        paused: player.paused || player.seeking || player.ended || player.readyState < 3,
+        capturedAt: now,
+      },
+      player,
+    );
   } catch {
     return null;
   }
@@ -183,11 +195,23 @@ export function explicitCustomChapter(value: string): number | undefined {
   return Number.isFinite(number) && number > 0 && number <= 100000 ? number : undefined;
 }
 
-export function isLongformKind(kind: unknown): kind is 'podcast' | 'audiobook' | 'article' | 'pdf' {
-  return kind === 'podcast' || kind === 'audiobook' || kind === 'article' || kind === 'pdf';
+type LongformKind = 'audio' | 'podcast' | 'audiobook' | 'article' | 'pdf';
+export type LongformCategory = Exclude<LongformKind, 'pdf'>;
+export function isLongformKind(kind: unknown): kind is LongformKind {
+  return (
+    kind === 'audio' ||
+    kind === 'podcast' ||
+    kind === 'audiobook' ||
+    kind === 'article' ||
+    kind === 'pdf'
+  );
+}
+export function longformCategory(id: string): LongformCategory | undefined {
+  const kind = id.startsWith('custom-') ? id.slice(7) : undefined;
+  return isLongformKind(kind) && kind !== 'pdf' ? kind : undefined;
 }
 export function isLongformConnector(id: string): boolean {
-  return ['custom-podcast', 'custom-audiobook', 'custom-article', 'custom-pdf'].includes(id);
+  return longformCategory(id) !== undefined || id === 'custom-pdf';
 }
 export function customConnectorId(rule: CustomVideoRule): string {
   if (isLongformKind(rule.kind)) return 'custom-' + rule.kind;
@@ -245,29 +269,15 @@ export function readCustomReader(
       reader === doc.documentElement
     )
       return null;
-    const style = view.getComputedStyle(reader);
-    const rect = reader.getBoundingClientRect();
-    if (
-      rect.width <= 0 ||
-      style.display === 'none' ||
-      style.visibility !== 'visible' ||
-      style.opacity === '0' ||
-      reader.closest('[hidden], [aria-hidden="true"]')
-    )
-      return null;
     if (
       rule.kind === 'manga'
         ? !Array.from(reader.querySelectorAll('img')).some(
-            (img) => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().height > 0,
+            (img) => img.complete && img.naturalWidth > 0 && renderedPlayerArea(img) > 0,
           )
         : (reader.textContent?.trim().length ?? 0) < 80
     )
       return null;
-    const { progress, visible } = readerViewportProgress(
-      rect,
-      view.innerHeight,
-      /^(auto|scroll)$/.test(style.overflowY) ? reader : undefined,
-    );
+    const { progress, visible } = renderedReaderProgress(reader, view);
     return {
       connectorId: 'custom-reader',
       kind: rule.kind,
@@ -329,25 +339,18 @@ export function readCustomLongform(
         (surface.textContent?.trim().length ?? 0) < 200
       )
         return null;
-      const style = view.getComputedStyle(surface);
-      const rect = surface.getBoundingClientRect();
-      if (
-        rect.width <= 0 ||
-        style.display === 'none' ||
-        style.visibility !== 'visible' ||
-        style.opacity === '0' ||
-        surface.closest('[hidden], [aria-hidden="true"]')
-      )
-        return null;
-      const { progress, visible } = readerViewportProgress(
-        rect,
-        view.innerHeight,
-        /^(auto|scroll)$/.test(style.overflowY) ? surface : undefined,
-      );
+      const { progress, visible } = renderedReaderProgress(surface, view);
       return { ...base, progress, paused: inactive || !visible };
     }
     if (surface.tagName !== 'AUDIO') return null;
     const audio = surface as HTMLAudioElement;
+    // Do not infer general audio capture from detached players, EME or opaque media sources.
+    if (rule.kind === 'audio') {
+      if (!audio.isConnected || audio.mediaKeys !== null) return null;
+      const source = new URL(audio.currentSrc);
+      if (!['http:', 'https:'].includes(source.protocol) || source.username || source.password)
+        return null;
+    }
     if (
       !Number.isFinite(audio.duration) ||
       audio.duration < 30 ||

@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseHTML } from 'linkedom';
+import { validMediaState } from '../core/message-boundary';
+import { hasLongVideo } from './index';
 import {
   readStreamingVideoState,
   readVideoState,
@@ -50,6 +52,58 @@ function playing(
 }
 
 describe('generic-video fixtures', () => {
+  it('discovers an open nested component video and uses the normal playback evidence', () => {
+    const { document } = parseHTML(
+      '<html><head><title>Player fixture</title></head><body><x-shell></x-shell></body></html>',
+    );
+    const root = document.querySelector('x-shell')!.attachShadow({ mode: 'open' });
+    root.innerHTML = '<x-player></x-player>';
+    const playerRoot = root.querySelector('x-player')!.attachShadow({ mode: 'open' });
+    playerRoot.innerHTML = '<video></video>';
+    const video = playerRoot.querySelector('video')! as unknown as VideoElementLike;
+    playing(video, { duration: 120, currentTime: 31 });
+    const doc = document as unknown as DocumentLike;
+    expect(hasLongVideo(doc)).toBe(true);
+    expect(readVideoState(doc, 'https://allowed.example/watch', 0)).toMatchObject({
+      connectorId: 'generic-video',
+      rawTitle: 'Player fixture',
+      duration: 120,
+      position: 31,
+      paused: false,
+    });
+    video.checkVisibility = () => false;
+    expect(hasLongVideo(doc)).toBe(false);
+    expect(readVideoState(doc, 'https://allowed.example/watch', 0)).toBeNull();
+  });
+
+  it('fails closed when a component tree is too large to compare all shadow players', () => {
+    const { document } = parseHTML(
+      '<html><head><title>Large fixture</title></head><body><x-player></x-player></body></html>',
+    );
+    const root = document.querySelector('x-player')!.attachShadow({ mode: 'open' });
+    root.innerHTML = '<video></video>';
+    playing(root.querySelector('video')! as unknown as VideoElementLike, { duration: 120 });
+    document.body.insertAdjacentHTML('beforeend', '<i></i>'.repeat(2100));
+    expect(hasLongVideo(document as unknown as DocumentLike)).toBe(false);
+  });
+
+  it('does not enter closed components or request another frame’s document', () => {
+    const { document } = parseHTML(
+      '<html><head><title>Nothing to capture</title></head><body><x-player></x-player><iframe></iframe></body></html>',
+    );
+    const root = document.querySelector('x-player')!.attachShadow({ mode: 'closed' });
+    root.innerHTML = '<video></video>';
+    playing(root.querySelector('video')! as unknown as VideoElementLike, { duration: 120 });
+    Object.defineProperty(document.querySelector('iframe'), 'contentDocument', {
+      get() {
+        throw new Error('must not inspect frames');
+      },
+    });
+    const doc = document as unknown as DocumentLike;
+    expect(hasLongVideo(doc)).toBe(false);
+    expect(readVideoState(doc, 'https://allowed.example/watch', 0)).toBeNull();
+  });
+
   it('does not report buffering, seeking or ended playback as active', () => {
     const { doc, videos } = loadFixture('bare-video.html');
     const video = videos[0]!;
@@ -81,6 +135,37 @@ describe('generic-video fixtures', () => {
       capturedAt: 100,
     });
   });
+
+  it.each([
+    ['6.25', 6.25],
+    ['0', 0],
+    ['6½', undefined],
+    ['6.2501', undefined],
+    ['0x10', undefined],
+    ['1e2', undefined],
+  ])(
+    'preserves only explicit bounded decimal source episode %s and season zero',
+    (observation, expected) => {
+      const { doc, videos } = loadFixture('episode-jsonld.html');
+      playing(videos[0], { duration: 2400, currentTime: 600 });
+      doc.querySelectorAll('script[type="application/ld+json"]')[0]!.textContent = JSON.stringify({
+        '@type': 'TVEpisode',
+        name: 'Special',
+        episodeNumber: observation,
+        seasonNumber: '0',
+      });
+      const state = readStreamingVideoState(
+        'crunchyroll',
+        'anime',
+        doc,
+        'https://stream.example/special',
+        1200,
+      );
+      expect(state).toMatchObject({ kind: 'anime', season: 0, rawTitle: 'Special' });
+      expect(state?.episode).toBe(expected);
+      expect(validMediaState(state)).toBe(true);
+    },
+  );
 
   it('prefers JSON-LD over the og:title decoy on the episode page', () => {
     const { doc, videos } = loadFixture('episode-jsonld.html');
@@ -147,6 +232,26 @@ describe('generic-video fixtures', () => {
       rect: { width: 1920, height: 1080 },
     });
     expect(readVideoState(doc, '', 0)?.position).toBe(20);
+  });
+
+  it('rejects layout-preserving hidden previews but keeps the smaller real feature', () => {
+    const { doc, videos } = loadFixture('two-videos.html');
+    const [preview, feature] = videos;
+    playing(preview, { duration: 1800, currentTime: 950, rect: { width: 1280, height: 720 } });
+    playing(feature, { duration: 1800, currentTime: 20, rect: { width: 480, height: 270 } });
+    preview!.checkVisibility = (options) =>
+      !options?.opacityProperty || !options.visibilityProperty || !options.contentVisibilityAuto;
+    expect(readVideoState(doc, '', 0)?.position).toBe(20);
+    feature!.checkVisibility = () => false;
+    expect(hasLongVideo(doc)).toBe(false);
+    expect(readVideoState(doc, '', 0)).toBeNull();
+  });
+
+  it.each([Number.NaN, Infinity, -1, 0])('refuses non-renderable media geometry %d', (width) => {
+    const { doc, videos } = loadFixture('bare-video.html');
+    playing(videos[0], { duration: 120, currentTime: 20, rect: { width, height: 200 } });
+    expect(hasLongVideo(doc)).toBe(false);
+    expect(readVideoState(doc, '', 0)).toBeNull();
   });
 
   it('prefers active playback over an equally large paused player, not a tiny preview', () => {

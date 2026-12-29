@@ -1,10 +1,15 @@
+import { previewEpisodeReview } from './unit-review';
+import { requiresUnitReview } from './unit-rules';
+import { isLocalOnlyOccurrence } from './media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from './ledger/runtime';
 import { connectedBackends, registry } from '../backends';
-import { siteCandidates } from './site-policy';
+import { SITE_POLICY_KEY, siteCandidates } from './site-policy';
+import { confirmationSnapshot } from './confirmation-snapshot';
+import { blocklist, eventBlocked } from './blocklist';
 import { hasUsableId } from './resolver';
 import { enqueue, withQueueState } from './queue';
-import { get, set, update } from './storage';
-import { decisionKey, invalidateResolution } from './resolver/cache';
+import { get, set, update, withStorageLock } from './storage';
+import { decisionKey, invalidateResolution, MATCH_DECISIONS_LOCK } from './resolver/cache';
 import { createResolver, identityKey, lookupFor } from './resolver/fuzzy-engine';
 import { cleanTitle } from './resolver/clean';
 import { effectiveRules } from './rules-editor';
@@ -24,6 +29,21 @@ async function rememberPin(event: ScrobbleEvent, alias: ResolvedMedia): Promise<
     decisionKey: decisionKey('alias', event.state),
     lookup: lookupFor(event.state, title),
     candidate: { key: identityKey(alias), media: alias },
+  });
+}
+
+function rememberMatch(event: ScrobbleEvent, alias: ResolvedMedia): Promise<void> {
+  return withStorageLock(MATCH_DECISIONS_LOCK, async () => {
+    await set(decisionKey('alias', event.state), alias);
+    await rememberPin(event, alias);
+    await invalidateResolution(event.state);
+  });
+}
+
+function rememberNotMedia(event: ScrobbleEvent): Promise<void> {
+  return withStorageLock(MATCH_DECISIONS_LOCK, async () => {
+    await set(decisionKey('not-media', event.state), true);
+    await invalidateResolution(event.state);
   });
 }
 
@@ -56,82 +76,186 @@ export async function confirmChoice(
   event: ScrobbleEvent,
   choice: ResolvedMedia,
   remember = true,
+  reviewedBasis?: string,
 ): Promise<void> {
   if (choice.kind !== event.state.kind) throw new Error('Media type does not match this record');
-  const alias: ResolvedMedia = { ...choice, confidence: 1, source: 'user' };
-  const destinations = usesLedger()
-    ? (await connectedBackends(await siteCandidates(event, registry)))
-        .filter(
-          (backend) =>
-            backend.supports.includes(event.state.kind) &&
-            (backend.needsResolution === false || hasUsableId(backend, alias)),
-        )
-        .map((backend) => backend.id)
-    : event.destinationIds;
-  const requeued: ScrobbleEvent = {
-    ...event,
-    status: 'queued',
-    resolved: alias,
-    ...(destinations ? { destinationIds: destinations } : {}),
+  // Svelte's selected candidate can have reactive nested records. Strip those
+  // wrappers before IndexedDB or WebExtension storage sees the reviewed value.
+  const alias: ResolvedMedia = {
+    ...choice,
+    ids: { ...choice.ids },
+    ...(choice.synonyms ? { synonyms: [...choice.synonyms] } : {}),
+    confidence: 1,
+    source: 'user',
   };
-  if (usesLedger() && !destinations?.length) {
-    const saved = await (
-      await applicationLedger()
-    ).mutate(event.id, (prior) =>
-      prior.event?.status === 'needs-confirmation' && !prior.jobs.length
-        ? {
-            ...prior,
-            event: { ...prior.event, resolved: alias, status: 'pending', resolutionPending: false },
-          }
-        : null,
+  if (!usesLedger()) {
+    const result = await enqueue(
+      { ...event, status: 'queued', resolved: alias },
+      undefined,
+      true,
+      true,
     );
-    if (saved && remember) {
-      await set(decisionKey('alias', event.state), alias);
-      await rememberPin(event, alias);
-      await invalidateResolution(event.state);
-    }
+    if (result?.status === 'queued' && remember) await rememberMatch(event, alias);
     return;
   }
-  if ((await enqueue(requeued, undefined, true, true)) && remember) {
-    await set(decisionKey('alias', event.state), alias);
-    await rememberPin(event, alias);
-    await invalidateResolution(event.state);
+  const ledger = await applicationLedger();
+  const current = await ledger.getEvent(event.id);
+  if (!current || isLocalOnlyOccurrence(current)) return;
+  if (requiresUnitReview(current.lastError)) {
+    const error = 'Episode review changed or delivery is blocked. Check the current preview.';
+    const preview = await previewEpisodeReview(current.id, choice);
+    if (
+      confirmationSnapshot(current) !== confirmationSnapshot(event) ||
+      !reviewedBasis ||
+      !preview?.ready ||
+      preview.basis !== reviewedBasis
+    )
+      throw new Error(error);
+    const requeued: ScrobbleEvent = {
+      ...current,
+      resolved: alias,
+      status: 'queued',
+      destinationIds: Object.keys(preview.accounts),
+    };
+    const result = await withStorageLock(SITE_POLICY_KEY, () =>
+      enqueue(requeued, undefined, true, true, false, {
+        snapshot: preview.snapshot,
+        canCommit: async (units, accounts) => {
+          const fresh = await previewEpisodeReview(current.id, choice);
+          return (
+            fresh?.ready === true &&
+            fresh.basis === reviewedBasis &&
+            JSON.stringify(fresh.units) === JSON.stringify(units) &&
+            JSON.stringify(fresh.accounts) === JSON.stringify(accounts)
+          );
+        },
+      }),
+    );
+    if (result?.status !== 'queued') throw new Error(error);
+    return; // A numbering correction is explicit for just this occurrence. Never remember an alias.
   }
+  const stale = 'This confirmation changed. Review the current title and routing again.';
+  // A previously opened MangaDex row may acquire the occurrence-only flag.
+  // Preserve its expressly local choice, never promote this stale review to delivery.
+  const localRelease =
+    event.releaseReview === undefined &&
+    current.releaseReview === 'review-match' &&
+    confirmationSnapshot({ ...event, releaseReview: 'review-match' }) ===
+      confirmationSnapshot(current);
+  const reviewed = confirmationSnapshot(localRelease ? current : event);
+  if (
+    reviewedBasis !== undefined ||
+    current.status !== 'needs-confirmation' ||
+    current.releaseReview === 'unreviewed' ||
+    current.releaseReview === 'kept-local' ||
+    confirmationSnapshot(current) !== reviewed
+  )
+    throw new Error(stale);
+
+  // Connection discovery can yield to Sites. It is not durable permission to queue.
+  const supporting = (localRelease ? [] : await siteCandidates(current, registry)).filter(
+    (backend) =>
+      backend.supports.includes(current.state.kind) &&
+      (backend.needsResolution === false || hasUsableId(backend, alias)),
+  );
+  const connected = await connectedBackends(supporting);
+  const matched = await withStorageLock(SITE_POLICY_KEY, async () => {
+    const latest = await ledger.getEvent(current.id);
+    if (!latest || confirmationSnapshot(latest) !== reviewed) throw new Error(stale);
+    const allowed = await siteCandidates(latest, connected);
+    if (
+      allowed.length &&
+      allowed.length === connected.length &&
+      !eventBlocked({ ...latest, resolved: alias }, await blocklist())
+    ) {
+      const saved = await enqueue(
+        {
+          ...latest,
+          status: 'queued',
+          resolved: alias,
+          destinationIds: allowed.map(({ id }) => id),
+        },
+        undefined,
+        true,
+        true,
+        false,
+        {
+          rejectUnitReview: true,
+          confirmationSnapshot: reviewed,
+        },
+      );
+      if (!saved) throw new Error(stale);
+      return saved.status === 'queued';
+    }
+    // Never introduce a destination absent from the original selection. Preserve
+    // the user's match locally if Sites changed or no eligible route remains.
+    const saved = await ledger.mutate(event.id, (prior) => {
+      const row = prior.event;
+      return row &&
+        confirmationSnapshot(row) === reviewed &&
+        !isLocalOnlyOccurrence(row) &&
+        !prior.jobs.length &&
+        !prior.receipts.length &&
+        !prior.archiveReceipts?.length
+        ? {
+            ...prior,
+            event: {
+              ...row,
+              resolved: alias,
+              status: 'pending',
+              resolutionPending: false,
+              lastError: undefined,
+              destinationIds: [],
+            },
+          }
+        : null;
+    });
+    if (!saved) throw new Error(stale);
+    return true;
+  });
+  if (matched && remember && current.releaseReview !== 'review-match')
+    await rememberMatch(current, alias);
 }
 
 /**
  * "Not media": drop this pending event and remember the raw title so the same page never
  * asks again. The marker lives outside the alias map because it means "never resolve".
  */
-export async function discardAsNotMedia(event: ScrobbleEvent): Promise<void> {
+export async function discardAsNotMedia(event: ScrobbleEvent): Promise<boolean> {
+  const displayed = confirmationSnapshot(event);
   if (usesLedger()) {
     const ledger = await applicationLedger();
-    const deleted = await ledger.mutate(event.id, (prior) =>
-      prior.event?.status === 'needs-confirmation' && !prior.jobs.length
+    const deleted = await ledger.mutatePendingReview(event.id, displayed, (prior) =>
+      !prior.event.releaseReview
         ? {
             ...prior,
             event: undefined,
-            jobs: [],
-            receipts: [],
             sessions: prior.sessions.map((row) => ({ ...row, scrobbled: true })),
           }
         : null,
     );
-    if (deleted) {
-      await set(decisionKey('not-media', event.state), true);
-      await invalidateResolution(event.state);
-    }
-    return;
+    if (deleted) await rememberNotMedia(event);
+    return deleted;
   }
+  let removed = false;
   await withQueueState(async () => {
     const current = (await get('history'))?.find((entry) => entry.id === event.id);
-    if (current?.status !== 'needs-confirmation') return;
+    if (
+      current?.status !== 'needs-confirmation' ||
+      confirmationSnapshot(current) !== displayed ||
+      current.startedOnly ||
+      current.releaseReview ||
+      isLocalOnlyOccurrence(current) ||
+      Object.values(current.delivered).some(Boolean)
+    )
+      return;
     // A confirmation may already have persisted a queue row before projection failed.
     if (((await get('queue')) ?? []).some((row) => row.id === current.id)) return;
-    await set(decisionKey('not-media', current.state), true);
-    await invalidateResolution(current.state);
+    await rememberNotMedia(current);
     await update('history', (history) => (history ?? []).filter((entry) => entry.id !== event.id));
+    removed = true;
   });
+  return removed;
 }
 
 export interface PositionCorrection {
@@ -162,7 +286,11 @@ export async function getCorrection(rawTitle: string): Promise<PositionCorrectio
 /** One occurrence only: absolute numbering or split-season corrections require explicit review.
  * The raw observed unit is kept; existing jobs and receipts are never rewritten.
  */
-export async function mapPendingUnit(id: string, correction: PositionCorrection): Promise<boolean> {
+export async function mapPendingUnit(
+  id: string,
+  displayed: string,
+  correction: PositionCorrection,
+): Promise<boolean> {
   if (!usesLedger()) return false;
   const fields = Object.entries(correction);
   if (
@@ -178,17 +306,9 @@ export async function mapPendingUnit(id: string, correction: PositionCorrection)
     )
   )
     return false;
-  return (await applicationLedger()).mutate(id, (prior) => {
+  return (await applicationLedger()).mutatePendingReview(id, displayed, (prior) => {
     const row = prior.event;
-    if (
-      !row ||
-      row.startedOnly ||
-      row.status !== 'needs-confirmation' ||
-      prior.jobs.length ||
-      prior.receipts.length ||
-      prior.archiveReceipts?.length
-    )
-      return null;
+    if (isLocalOnlyOccurrence(row)) return null;
     const allowed =
       row.state.kind === 'show'
         ? ['season', 'episode']
