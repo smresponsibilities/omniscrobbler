@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "baseSha": "64be5e5cf197a5b8f6df5675200a5d792a8139f3",
-  "reviewedCandidateSha": "d25aa210e91530582e8f7cd1eaaab1a1d0449257",
-  "source": "https://github.com/smresponsibilities/omniscrobbler/actions/runs/52589108247/artifacts/18173253756",
+  "baseSha": "feb5799a1871a77161d76a612a6eb1e82192d225",
+  "reviewedCandidateSha": "2ae0fffb1f688deee4a49b9f89e4492492bc05e8",
+  "source": "PR visual regression artifact visual-regression-2ae0fffb1f688deee4a49b9f89e4492492bc05e8-attempt-1",
   "screens": {
     "dark-1280-accounts.png": {
       "why": "Dark 1280px: No Accounts markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
@@ -23,7 +23,7 @@
       },
       "candidate": {
         "size": [1280, 900],
-        "rgbaSha256": "c7e31fb8915fdd1853f11ff80811c28dd907c4f9ec19c6483dd489406c1292c7"
+        "rgbaSha256": "8737454153bbbcbaf6d1c14d2208180c40a66d2df5dbb2afe47a5bd92b86491b"
       }
     },
     "dark-1280-journal.png": {
@@ -177,7 +177,7 @@
       },
       "candidate": {
         "size": [360, 900],
-        "rgbaSha256": "deaf0b96100b8097c1a0734abab81fb7400e208e7d6ed835f5620319e11736f3"
+        "rgbaSha256": "d8e30ab5cd67e24a421dbfc1bbe5597302321e7694a1bb413cf3f7aaeff6461d"
       }
     },
     "dark-popup.png": {
@@ -206,11 +206,11 @@
       "why": "Light 1280px: CS-116 History layout and empty state, CS-117 palette tokens and the shared 1240px width.",
       "base": {
         "size": [1280, 900],
-        "rgbaSha256": "91686cc0e0329d65d71e4a98e2a416e8dfc63679ef9f00b77cc378440986fb7f"
+        "rgbaSha256": "2d07553757d0d22d750bda42e708c159d2ce2f69e033c0ed0c13b2173f5c20ca"
       },
       "candidate": {
         "size": [1280, 900],
-        "rgbaSha256": "8f6fcd25da339d731cb0b3463790cae89d8b4c7b2cd6da6a1ba6364f9923a789"
+        "rgbaSha256": "e613c781c4f6ebeb8815e244898fb21bf7f75cf97490af5332ba89fc30c58567"
       }
     },
     "light-1280-journal.png": {
@@ -364,7 +364,7 @@
       },
       "candidate": {
         "size": [360, 900],
-        "rgbaSha256": "082f5b3be481be2aca40b95cf70622f8af5aaae5b38da00aa0a1f133c910438e"
+        "rgbaSha256": "c374afc71e29472e739531fa3dcdf8cf14fbb46677cbbb106d3381d051c1ee62"
       }
     },
     "light-popup.png": {
