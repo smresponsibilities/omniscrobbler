@@ -15,7 +15,7 @@ import {
 } from '../core/custom-video';
 import { loadCustomRules } from '../core/custom-video-store';
 import { isLocalFallbackConnector } from '../core/fallback-audio';
-import { STRUCTURED_READING_ID } from '../core/structured-local-fallback';
+import { STRUCTURED_READING_ID, STRUCTURED_VIDEO_ID } from '../core/structured-local-fallback';
 import { blockTitle } from '../core/blocklist';
 import { sourceMediaKey } from '../core/media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../core/ledger/runtime';
@@ -134,6 +134,18 @@ export default defineBackground(() => {
       fallbackEpoch: ReturnType<typeof createFallbackEpochFence>;
     }
   >();
+  // Chromium may report loading for an in-place history traversal. Invalidating
+  // outstanding work is correct, but that notification alone does not imply a
+  // different writer. Keep just one opaque writer per live tab/native document.
+  const structuredWriters = new Map<number, { nativeDocument: string; opaqueOwner: string }>();
+  function structuredWriter(tabId: number, nativeDocument: string): string {
+    let existing = structuredWriters.get(tabId);
+    if (existing?.nativeDocument !== nativeDocument) {
+      existing = { nativeDocument, opaqueOwner: crypto.randomUUID() };
+      structuredWriters.set(tabId, existing);
+    }
+    return existing.opaqueOwner;
+  }
   async function matchesActiveFrame(tabId: number, nonce: string): Promise<boolean> {
     try {
       return (
@@ -184,6 +196,7 @@ export default defineBackground(() => {
   };
   browser.tabs?.onRemoved?.addListener((tabId) => {
     routeAttention.delete(tabId);
+    structuredWriters.delete(tabId);
     forgetDocument(tabId);
   });
   browser.tabs?.onUpdated?.addListener((tabId, change, tab) => {
@@ -385,12 +398,22 @@ export default defineBackground(() => {
           if (!tab) return [];
           const sample =
             state.paused || !(await inForeground(tab)) ? { ...state, paused: true } : state;
+          if (
+            !stillThisDocument() ||
+            !longformAttention.unchanged() ||
+            (fallbackEpoch && !fallbackEpoch.unchanged())
+          )
+            return [];
+          const writer =
+            (state.connectorId === STRUCTURED_VIDEO_ID ||
+              state.connectorId === STRUCTURED_READING_ID) &&
+            sender.frameId === 0 &&
+            nativeDocument !== undefined
+              ? structuredWriter(tabId, nativeDocument)
+              : documentId;
           return handleHeartbeat(sample, {
             longformOwner:
-              documentId +
-              ':' +
-              tabId +
-              (isLocalFallbackConnector(state.connectorId) ? ':' + custom?.writeRevision : ''),
+              writer + ':' + tabId + (localFallback ? ':' + custom?.writeRevision : ''),
             longformAttentionInterruptedAt: Math.max(
               longformAttention.interruptedAt,
               fallbackEpoch?.interruptedAt ?? 0,
