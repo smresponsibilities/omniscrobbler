@@ -68,6 +68,7 @@ export const firefoxControlJourneys = [
     receiptLabel: 'reversed picker order, verify-only, real process crash before commit',
   },
   installed('custom-audio', [option('CustomVideoWizard'), option('LongformActivity')]),
+  installed('audio-fallback', [option('CustomVideoWizard'), option('LongformActivity')]),
   installed('custom-site-scope', [option('Sites')]),
   installed('saved-matches-cross-tab', [option('SavedMatches')]),
   installed('site-policy-cross-tab', [option('SitePolicies')]),

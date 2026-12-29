@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FALLBACK_AUDIO_ID } from './fallback-audio';
 import { listLongform, longformStep, routeLongform } from './longform';
 import { listPdfObservations } from './pdf-page-evidence';
 import {
@@ -152,6 +153,42 @@ describe('local long-form evidence', () => {
       expect(await list()).toEqual([]);
     },
   );
+
+  it('keeps one fallback Journal record across worker/consent changes without crediting the gap', async () => {
+    vi.stubGlobal('navigator', {
+      locks: { request: async (_name: string, write: () => Promise<unknown>) => write() },
+    });
+    const first = { ...base, connectorId: FALLBACK_AUDIO_ID, capturedAt: 1000, position: 1 };
+    const allowed = async () => true;
+    expect(await routeLongform(first, 'document-one:old-consent', allowed)).toBe(true);
+    await routeLongform(
+      { ...first, capturedAt: 11000, position: 11 },
+      'document-one:old-consent',
+      allowed,
+    );
+    const [saved] = await listLongform();
+    expect(saved).toMatchObject({ category: 'audio', intervals: [[1, 11]] });
+    await routeLongform(
+      { ...first, capturedAt: 21000, position: 21 },
+      'document-one:old-consent',
+      async () => false,
+    );
+    expect(await listLongform()).toEqual([saved]);
+    await routeLongform(
+      { ...first, capturedAt: 42000, position: 42 },
+      'document-two:new-consent',
+      allowed,
+    );
+    expect(await listLongform()).toEqual([
+      {
+        ...saved,
+        owner: 'document-two:new-consent',
+        updatedAt: 42000,
+        position: 42,
+        progress: 42 / first.duration!,
+      },
+    ]);
+  });
 
   it('requires exact query-free source pages and consumes reserved IDs without permission', async () => {
     const rule = {

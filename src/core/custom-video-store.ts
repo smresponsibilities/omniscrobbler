@@ -1,4 +1,6 @@
 import { get, update } from './storage';
+import { FALLBACK_AUDIO_KIND } from './fallback-audio';
+import { withExactTrackingAccess } from './site-registration';
 import {
   CUSTOM_VIDEO_KEY,
   customRules,
@@ -47,15 +49,21 @@ export async function saveCustomRule(
   const draft = { ...rule };
   const writeRevision = crypto.randomUUID();
   let saved: CustomVideoRule | undefined;
-  await update(CUSTOM_VIDEO_KEY, (raw) => {
-    const rules = customRules(raw);
-    const previous = rules.find((item) => item.origin === draft.origin);
-    if (customRuleRevision(previous) !== revision) throw new CustomRuleConflict();
-    if (!previous && rules.length >= 50) throw new Error('At most 50 custom connectors.');
-    saved = { ...draft, version: (previous ? (previous.version ?? 1) : 0) + 1, writeRevision };
-    if (!validCustomRule(saved)) throw new Error('Connector version limit reached.');
-    return [...rules.filter((item) => item.origin !== draft.origin), saved];
-  });
+  const write = () =>
+    update(CUSTOM_VIDEO_KEY, (raw) => {
+      const rules = customRules(raw);
+      const previous = rules.find((item) => item.origin === draft.origin);
+      if (customRuleRevision(previous) !== revision) throw new CustomRuleConflict();
+      if (draft.kind === FALLBACK_AUDIO_KIND && previous && previous.kind !== FALLBACK_AUDIO_KIND)
+        throw new Error('An audio fallback cannot replace a saved custom connector.');
+      if (!previous && rules.length >= 50) throw new Error('At most 50 custom connectors.');
+      saved = { ...draft, version: (previous ? (previous.version ?? 1) : 0) + 1, writeRevision };
+      if (!validCustomRule(saved)) throw new Error('Connector version limit reached.');
+      return [...rules.filter((item) => item.origin !== draft.origin), saved];
+    });
+  if (draft.kind === FALLBACK_AUDIO_KIND)
+    await withExactTrackingAccess(draft.origin + draft.path, write);
+  else await write();
   if (!saved) throw new Error('Unable to save custom connector.');
   return saved;
 }

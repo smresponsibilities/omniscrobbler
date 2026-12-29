@@ -4,6 +4,12 @@ import { browser } from 'wxt/browser';
 import { isTrackingAllowed } from '../../core/site-registration';
 import { originPattern } from '../../core/site-pattern';
 import {
+  FALLBACK_AUDIO_KIND,
+  FALLBACK_AUDIO_PLAYER,
+  FALLBACK_AUDIO_TITLE,
+  inspectFallbackAudio,
+} from '../../core/fallback-audio';
+import {
   customOrigin,
   customSelectorsValid,
   isLongformKind,
@@ -48,8 +54,8 @@ let previewSample = $state<ConnectorPreview | null>(null);
 const rule = $derived<CustomVideoRule>({
   origin: customOrigin(url.trim()) ?? '',
   path: prefix.trim(),
-  titleSelector: title.trim(),
-  playerSelector: player.trim(),
+  titleSelector: kind === FALLBACK_AUDIO_KIND ? FALLBACK_AUDIO_TITLE : title.trim(),
+  playerSelector: kind === FALLBACK_AUDIO_KIND ? FALLBACK_AUDIO_PLAYER : player.trim(),
   kind: (kind === 'audio' || kind === 'podcast') && shadowHost.trim() ? `${kind}-shadow` : kind,
   version,
   ...(kind === 'manga' || kind === 'novel' ? { chapterSelector: chapter.trim() } : {}),
@@ -92,14 +98,21 @@ async function preview() {
   if (busy || !ready) return;
   const current = { ...rule };
   const key = JSON.stringify(current);
-  const revision = customRuleRevision(rows.find((item) => item.origin === current.origin));
+  const existing = rows.find((item) => item.origin === current.origin);
+  const revision = customRuleRevision(existing);
   previewKey = '';
   previewSample = null;
   error = '';
   note = '';
+  if (current.kind === FALLBACK_AUDIO_KIND && existing && existing.kind !== FALLBACK_AUDIO_KIND) {
+    error = 'Audio fallback does not replace your existing custom connector.';
+    return;
+  }
   if (!validCustomRule(current) || !customSelectorsValid(document, current)) {
     error =
-      'Enter an exact HTTP(S) origin, a literal path or one trailing /* pattern, and valid CSS selectors. YouTube uses its dedicated connector.';
+      current.kind === FALLBACK_AUDIO_KIND
+        ? 'Use the exact item path of an enabled site without a dedicated connector.'
+        : 'Enter an exact HTTP(S) origin, a literal path or one trailing /* pattern, and valid CSS selectors. YouTube uses its dedicated connector.';
     return;
   }
   busy = true;
@@ -116,9 +129,32 @@ async function preview() {
       tabs.length !== 1 ||
       tabs[0]?.id === undefined ||
       !tabs[0].url ||
-      !(await isTrackingAllowed(tabs[0].url))
+      !(await isTrackingAllowed(tabs[0].url, current.kind === FALLBACK_AUDIO_KIND))
     ) {
-      error = 'Enable the site in Tracked sites, then open exactly one matching page.';
+      error =
+        current.kind === FALLBACK_AUDIO_KIND
+          ? 'Enable this exact HTTP(S) site in Tracked sites, then open exactly one matching page.'
+          : 'Enable the site in Tracked sites, then open exactly one matching page.';
+      return;
+    }
+    if (current.kind === FALLBACK_AUDIO_KIND) {
+      const [result] = await browser.scripting.executeScript({
+        target: { tabId: tabs[0].id },
+        args: [current.origin, current.path],
+        func: inspectFallbackAudio,
+      });
+      if (key !== fingerprint) return;
+      const found = result?.result;
+      if (!found) {
+        error =
+          'Audio fallback needs one heading and one loaded, visible HTML audio control. No autoplay or looping.';
+        return;
+      }
+      previewKey = key;
+      previewRevision = revision;
+      previewSample = { rawTitle: found.rawTitle, cleanedTitle: found.rawTitle };
+      note =
+        'Preview passed. Journal records foreground playback only when no existing connector applies.';
       return;
     }
     const result = await browser.scripting.executeScript({
@@ -289,7 +325,7 @@ async function save() {
   busy = true;
   error = '';
   try {
-    if (!(await isTrackingAllowed(current.origin))) {
+    if (!(await isTrackingAllowed(current.origin, current.kind === FALLBACK_AUDIO_KIND))) {
       previewKey = '';
       previewSample = null;
       note = '';
@@ -391,21 +427,22 @@ async function remove(item: CustomVideoRule) {
     Use a literal path or prefix such as /watch, or one trailing wildcard such as /watch/*. Longform
     kinds use the exact item path.
   </p>
-  <label class="field"
-    >Title CSS selector <input
-      bind:value={title}
-      disabled={busy || !ready}
-      maxlength="300"
-    /></label
-  >
+  {#if kind !== FALLBACK_AUDIO_KIND}<label class="field"
+      >Title CSS selector <input
+        bind:value={title}
+        disabled={busy || !ready}
+        maxlength="300"
+      /></label
+    >{/if}
   <label class="field"
     >Media type <select bind:value={kind} disabled={busy || !ready}
       ><option value="movie">Video</option><option value="manga">Manga chapter</option><option
         value="novel">Novel chapter</option
-      ><option value="audio">Audio (local only)</option><option value="podcast"
-        >Podcast episode</option
-      ><option value="audiobook">Audiobook part</option><option value="article">Article</option
-      ><option value="pdf">Web PDF viewer</option></select
+      ><option value="audio">Audio (local only)</option><option value={FALLBACK_AUDIO_KIND}
+        >Audio fallback (Journal only)</option
+      ><option value="podcast">Podcast episode</option><option value="audiobook"
+        >Audiobook part</option
+      ><option value="article">Article</option><option value="pdf">Web PDF viewer</option></select
     ></label
   >
   {#if kind === 'manga' || kind === 'novel'}<label class="field"
@@ -415,13 +452,19 @@ async function remove(item: CustomVideoRule) {
         maxlength="300"
       /></label
     >{/if}
-  <label class="field"
-    >Video, audio or reading-content CSS selector <input
-      bind:value={player}
-      disabled={busy || !ready}
-      maxlength="300"
-    /></label
-  >
+  {#if kind !== FALLBACK_AUDIO_KIND}<label class="field"
+      >Video, audio or reading-content CSS selector <input
+        bind:value={player}
+        disabled={busy || !ready}
+        maxlength="300"
+      /></label
+    >
+  {/if}
+  {#if kind === FALLBACK_AUDIO_KIND}<p class="muted">
+      Uses the single visible native audio control and heading on this exact page after you preview
+      and save. It never overrides a built-in or saved custom connector, does not use private tabs,
+      and never sends playback to a provider. Revoking the tracked site removes this rule.
+    </p>{/if}
   {#if isLongformKind(kind)}<p class="muted">
       Use the exact individual item path, not a prefix. URLs with query strings or fragments are
       excluded. Audio must use an HTML audio element. Only foreground observations are stored,
@@ -460,7 +503,8 @@ async function remove(item: CustomVideoRule) {
   </div>
   {#if previewSample}
     <p>
-      Cleaned title: <strong>{previewSample.cleanedTitle}</strong>
+      {kind === FALLBACK_AUDIO_KIND ? 'Page title:' : 'Cleaned title:'}
+      <strong>{previewSample.cleanedTitle}</strong>
       {#if previewSample.chapter !== undefined}
         · Chapter {previewSample.chapter}
       {/if}
@@ -476,7 +520,9 @@ async function remove(item: CustomVideoRule) {
   {#if note}<p role="status">{note}</p>{/if}
   {#each rows as item (item.origin)}
     <p>
-      {item.origin}{item.path} · {item.titleSelector} · {item.playerSelector}
+      {item.origin}{item.path}
+      {#if item.kind === FALLBACK_AUDIO_KIND}· Audio fallback{:else}· {item.titleSelector} ·
+        {item.playerSelector}{/if}
       {#if item.shadowHostSelector}
         · Open root: {item.shadowHostSelector}{/if}
       · v{item.version ?? 1}

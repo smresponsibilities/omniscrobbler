@@ -39,7 +39,8 @@ toast_gestures = os.environ.get("E2_JOURNEY") == "video-toast-gestures"
 export_heartbeat = os.environ.get("E2_JOURNEY") == "video-export-heartbeat"
 registration_drift = os.environ.get("E2_JOURNEY") == "video-registration-drift"
 article_attention = os.environ.get("E2_JOURNEY") == "article-attention"
-custom_audio = os.environ.get("E2_JOURNEY") == "custom-audio"
+fallback_audio = os.environ.get("E2_JOURNEY") == "audio-fallback"
+custom_audio = fallback_audio or os.environ.get("E2_JOURNEY") == "custom-audio"
 blocklist_pending = os.environ.get("E2_JOURNEY") == "blocklist-pending"
 private_capture = os.environ.get("E2_JOURNEY") == "private-capture"
 pdf_visibility = os.environ.get("E2_JOURNEY") == "pdf-visibility"
@@ -298,7 +299,13 @@ with stock_firefox_driver_log(legacy_bfcache) as driver_log, (
 
     if custom_audio:
         from firefox_custom_audio import run
-        result = run(driver, wait, navigate, decide_native_host_prompt)
+        result = run(driver, wait, navigate, decide_native_host_prompt, fallback=fallback_audio)
+        if fallback_audio:
+            write_installed_policy_receipt("exact-firefox-zip-local-audio-fallback", **result)
+            print(f"PASS installed Firefox {driver.capabilities['browserVersion']} audio-fallback: "
+                  "exact reviewed page only, no custom overrides or provider routing, "
+                  "native revoke removes the rule and regrant does not restore it")
+            raise SystemExit(0)
         write_installed_policy_receipt("exact-firefox-zip-local-custom-audio", **result)
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} custom-audio: "
               "native deny/allow, competing edit kept, stale draft preserved and freshly previewed, "
