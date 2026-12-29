@@ -21,7 +21,10 @@ describe('Sites tab first paint', () => {
   });
 
   it('keeps the names the browser journeys look for', () => {
-    expect(body).toMatch(/<h2[^>]*>Tracked sites<\/h2>/);
+    // The browser journeys wait for this heading after a hash-only navigation, when a search
+    // from an earlier step may still be applied, so it must not depend on the list view.
+    expect(body).toMatch(/<h3[^>]*>Tracked sites<\/h3>/);
+    expect(body.match(/>Tracked sites</g)).toHaveLength(1);
     expect(body).toContain('aria-label="Filter preloaded sites"');
     expect(body).toContain('Loading site access…');
     expect(body).toContain('aria-label="Custom site URL or pattern"');

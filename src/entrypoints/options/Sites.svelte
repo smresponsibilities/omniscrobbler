@@ -77,12 +77,12 @@ const listHeading = $derived(
   searching
     ? 'Matching sites'
     : view === 'tracking'
-      ? 'Tracked sites'
+      ? 'Sites you track'
       : view === 'access'
         ? 'Needs access'
         : view === 'all'
           ? 'Site catalog'
-          : (currentCategory?.label ?? 'Tracked sites'),
+          : (currentCategory?.label ?? 'Sites you track'),
 );
 const selectedSite = $derived(sites.find((site) => site.pattern === selected) ?? sites[0]);
 const locked = $derived(!accessReady || busy !== null || grantWorking);
@@ -346,7 +346,8 @@ onMount(() => {
 <div class="room">
   <div class="panes">
     <nav class="card views" aria-label="Site views">
-      <h3 class="eyebrow">Your sites</h3>
+      <!-- Always rendered, so the tab keeps a "Tracked sites" heading whatever the list shows. -->
+      <h3 class="eyebrow">Tracked sites</h3>
       <div class="view-row">
         <button
           class="view"
@@ -815,7 +816,6 @@ p.view {
   display: flex;
   justify-content: space-between;
   padding-inline-end: 0.55rem;
-  opacity: 0.6;
 }
 
 /* ---------- list pane ---------- */
