@@ -4,7 +4,7 @@ const { storage, permission, consent, fail } = vi.hoisted(() => ({
   storage: new Map<string, unknown>(),
   permission: { allowed: true },
   consent: { allowed: true },
-  fail: { claim: false },
+  fail: { claim: false, slot: false },
 }));
 vi.mock('wxt/browser', async () => ({
   browser: {
@@ -12,9 +12,12 @@ vi.mock('wxt/browser', async () => ({
       beforeSet: (entries) => {
         if (fail.claim && Object.keys(entries).some((key) => key.startsWith('music-receipts:')))
           throw new Error('Claim write failed');
+        if (fail.slot && Object.hasOwn(entries, 'listenbrainz-request-slot:v1'))
+          throw new Error('Pacing slot write failed');
       },
     }),
     permissions: { contains: async () => permission.allowed },
+    runtime: { getManifest: () => ({ version: '1.2.3' }) },
   },
 }));
 vi.mock('./data-consent', async (original) => {
@@ -27,6 +30,7 @@ import {
   listMusicReceipts,
   publishNowPlaying,
   submitObservedListen,
+  validateListenBrainz,
 } from './listenbrainz-delivery';
 import { LASTFM_RECEIPTS_KEY, listLastfmReceipts, sendLastfm } from './lastfm-delivery';
 
@@ -43,6 +47,8 @@ const key = 'a'.repeat(32);
 const secret = 'b'.repeat(32);
 const session = { name: 'alice', key: 'c'.repeat(32) };
 const token = 'd'.repeat(32);
+const expectedAgent =
+  'OmniScrobbler/1.2.3 (https://github.com/smresponsibilities/omniscrobbler/issues)';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -53,6 +59,10 @@ function json(body: unknown, status = 200): Response {
 function mockNetwork(options: { lost?: boolean; account?: string } = {}) {
   return vi.fn(async (url: string | URL, init?: RequestInit) => {
     const endpoint = new URL(url);
+    if (endpoint.hostname === 'api.listenbrainz.org') {
+      expect(new Headers(init?.headers).get('User-Agent')).toBe(expectedAgent);
+      expect(init?.credentials).toBe('omit');
+    }
     if (endpoint.pathname.endsWith('validate-token'))
       return json({ valid: true, user_name: options.account ?? 'alice' });
     if (endpoint.hostname === 'api.listenbrainz.org') {
@@ -87,6 +97,7 @@ beforeEach(() => {
   permission.allowed = true;
   consent.allowed = true;
   fail.claim = false;
+  fail.slot = false;
   storage.set(MUSIC_KEY, { version: 1, sessions: {}, listens: [observed] });
   const chains = new Map<string, Promise<unknown>>();
   vi.stubGlobal('navigator', {
@@ -243,6 +254,7 @@ describe('explicit music provider durable boundary', () => {
     };
     const network = vi.fn(async (url: string | URL, init?: RequestInit) => {
       const path = new URL(url).pathname;
+      expect(new Headers(init?.headers).get('User-Agent')).toBe(expectedAgent);
       if (path === '/1/validate-token') return json({ valid: true, user_name: 'alice' });
       expect(path).toBe('/1/submit-listens');
       expect(init?.method).toBe('POST');
@@ -271,12 +283,145 @@ describe('explicit music provider durable boundary', () => {
     expect(storage.get(MUSIC_KEY)).toEqual(current);
   });
 
+  it('paces the validation GET and explicit listen POST by at least one second', async () => {
+    const dispatchTimes: number[] = [];
+    const network = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      const endpoint = new URL(url);
+      expect(endpoint.host).toBe('api.listenbrainz.org');
+      dispatchTimes.push(Date.now());
+      if (endpoint.pathname === '/1/validate-token')
+        return json({ valid: true, user_name: 'alice' });
+      expect(endpoint.pathname).toBe('/1/submit-listens');
+      expect(init?.method).toBe('POST');
+      return json({ status: 'ok' });
+    });
+    vi.stubGlobal('fetch', network);
+    expect(await submitObservedListen(observed.id, 'alice', token)).toBe('accepted');
+    expect(dispatchTimes).toHaveLength(2);
+    expect(dispatchTimes[1]! - dispatchTimes[0]!).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('cancels during an inherited pacing slot without a request or receipt; fresh review can proceed', async () => {
+    const network = mockNetwork();
+    vi.stubGlobal('fetch', network);
+    await expect(validateListenBrainz(token)).resolves.toBe('alice');
+    const controller = new AbortController();
+    const pending = submitObservedListen(observed.id, 'alice', token, controller.signal);
+    const timer = setTimeout(() => controller.abort(), 25);
+    try {
+      await expect(pending).rejects.toThrow();
+    } finally {
+      clearTimeout(timer);
+    }
+    expect(network).toHaveBeenCalledOnce();
+    expect(await listMusicReceipts()).toEqual([]);
+    expect(await submitObservedListen(observed.id, 'alice', token)).toBe('accepted');
+    expect(network).toHaveBeenCalledTimes(3);
+  });
+
+  it('fails without contact after the pacing reservation cannot be written', async () => {
+    const network = mockNetwork();
+    vi.stubGlobal('fetch', network);
+    fail.slot = true;
+    await expect(submitObservedListen(observed.id, 'alice', token)).rejects.toThrow(
+      'Pacing slot write failed',
+    );
+    expect(network).not.toHaveBeenCalled();
+    expect(await listMusicReceipts()).toEqual([]);
+  });
+
+  it('fails closed if the persisted slot appears to come from a future clock', async () => {
+    const network = mockNetwork();
+    vi.stubGlobal('fetch', network);
+    storage.set('listenbrainz-request-slot:v1', Date.now() + 120_000);
+    await expect(validateListenBrainz(token)).rejects.toThrow(
+      'ListenBrainz request pacing state is unavailable',
+    );
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it('preserves the slot across module restarts and serializes concurrent contexts', async () => {
+    const starts: number[] = [];
+    const network = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      expect(new URL(url).pathname).toBe('/1/validate-token');
+      expect(new Headers(init?.headers).get('User-Agent')).toBe(expectedAgent);
+      starts.push(Date.now());
+      return json({ valid: true, user_name: 'alice' });
+    });
+    vi.stubGlobal('fetch', network);
+    await expect(validateListenBrainz(token)).resolves.toBe('alice');
+    const persisted = storage.get('listenbrainz-request-slot:v1');
+    expect(typeof persisted).toBe('number');
+    vi.resetModules();
+    const restarted = await import('./listenbrainz-delivery');
+    await expect(
+      Promise.all([validateListenBrainz(token), restarted.validateListenBrainz(token)]),
+    ).resolves.toEqual(['alice', 'alice']);
+    expect(starts).toHaveLength(3);
+    for (let i = 1; i < starts.length; i++)
+      expect(starts[i]! - starts[i - 1]!).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('discards a cleared review during the shared slot without extra validation or receipt', async () => {
+    const network = mockNetwork();
+    vi.stubGlobal('fetch', network);
+    await expect(validateListenBrainz(token)).resolves.toBe('alice');
+    const pending = submitObservedListen(observed.id, 'alice', token);
+    const timer = setTimeout(() => storage.delete(MUSIC_KEY), 25);
+    try {
+      await expect(pending).rejects.toThrow('removed or changed');
+    } finally {
+      clearTimeout(timer);
+    }
+    expect(network).toHaveBeenCalledOnce();
+    expect(await listMusicReceipts()).toEqual([]);
+  });
+
+  it('honors persisted provider cooldown after a module restart', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1800000000000);
+      const network = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status: 429,
+            headers: { 'X-RateLimit-Reset-In': '30' },
+          }),
+        )
+        .mockResolvedValueOnce(json({ valid: true, user_name: 'alice' }));
+      vi.stubGlobal('fetch', network);
+      await expect(validateListenBrainz(token)).rejects.toThrow('rate-limiting');
+      expect(storage.get('listenbrainz-rate-limit:v1')).toBe(1800000030000);
+      vi.resetModules();
+      const restarted = await import('./listenbrainz-delivery');
+      await expect(restarted.validateListenBrainz(token)).rejects.toThrow('rate-limiting');
+      expect(network).toHaveBeenCalledOnce();
+      vi.setSystemTime(1800000030000);
+      await expect(restarted.validateListenBrainz(token)).resolves.toBe('alice');
+      expect(network).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not contact the provider when cross-context locking is unavailable', async () => {
+    const network = mockNetwork();
+    vi.stubGlobal('fetch', network);
+    vi.stubGlobal('navigator', {});
+    await expect(validateListenBrainz(token)).rejects.toThrow('Cross-context submission lock');
+    expect(network).not.toHaveBeenCalled();
+  });
+
   it('holds a different listen before account validation or a receipt until the rate limit expires', async () => {
     const next = { ...observed, id: 'separate-listen' };
     storage.set(MUSIC_KEY, { version: 1, sessions: {}, listens: [observed, next] });
     let sent = 0;
     let now = 1800000000000;
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const started = performance.now();
+    const clock = vi
+      .spyOn(Date, 'now')
+      .mockImplementation(() => now + Math.floor(performance.now() - started));
     try {
       const network = vi.fn(async (url: string | URL, init?: RequestInit) => {
         expect(new URL(url).host).toBe('api.listenbrainz.org');

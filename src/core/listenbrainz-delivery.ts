@@ -9,6 +9,11 @@ export const LISTENBRAINZ_ORIGIN = 'https://api.listenbrainz.org/*';
 export const MUSIC_RECEIPTS_KEY = 'music-receipts:listenbrainz:v1';
 const ROOT = 'https://api.listenbrainz.org/1/';
 const RATE_LIMIT_KEY = 'listenbrainz-rate-limit:v1';
+const REQUEST_SLOT_KEY = 'listenbrainz-request-slot:v1';
+const REQUEST_GAP_MS = 1000;
+const RESERVATION_WINDOW_MS = 1000;
+const RESERVED_MS = REQUEST_GAP_MS + RESERVATION_WINDOW_MS;
+type Transport = (url: string | URL, init?: RequestInit) => Promise<Response>;
 export class ListenBrainzRateLimitError extends Error {
   constructor() {
     super('ListenBrainz is rate-limiting requests. Wait before trying again.');
@@ -28,10 +33,49 @@ export function rateLimitDelay(response: Pick<Response, 'status' | 'headers'>): 
   return 1000 * (seconds.length ? Math.min(86400, Math.max(1, ...seconds)) : 60);
 }
 
-async function listenBrainzRequest<T>(work: () => Promise<T>): Promise<T> {
+async function waitForRequestSlot(signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  const next = await get(REQUEST_SLOT_KEY);
+  if (next === undefined) return;
+  if (
+    typeof next !== 'number' ||
+    !Number.isSafeInteger(next) ||
+    next < 0 ||
+    next - Date.now() > RESERVED_MS
+  )
+    throw new Error('ListenBrainz request pacing state is unavailable.');
+  const wait = next - Date.now();
+  if (wait > 0) {
+    await new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      const stop = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', stop);
+        reject(signal?.reason);
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', stop);
+        resolve();
+      }, wait);
+      signal?.addEventListener('abort', stop, { once: true });
+    });
+  }
+  signal?.throwIfAborted();
+  if (Date.now() < next) throw new Error('ListenBrainz request clock moved backwards.');
+}
+
+/** One shared reservation per GET or POST, before dispatch even if the caller later closes. */
+async function listenBrainzRequest<T>(
+  work: (pacedFetch: Transport) => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
     throw new Error('Cross-context submission lock unavailable.');
   return withStorageLock(RATE_LIMIT_KEY, async () => {
+    signal?.throwIfAborted();
     const until = await get(RATE_LIMIT_KEY);
     if (
       until !== undefined &&
@@ -39,7 +83,24 @@ async function listenBrainzRequest<T>(work: () => Promise<T>): Promise<T> {
     )
       throw new Error('ListenBrainz rate-limit state is unavailable.');
     if (typeof until === 'number' && Date.now() < until) throw new ListenBrainzRateLimitError();
-    return work();
+    await waitForRequestSlot(signal);
+    let dispatched = false;
+    return work(async (url, init) => {
+      signal?.throwIfAborted();
+      init?.signal?.throwIfAborted();
+      if (dispatched) throw new Error('ListenBrainz request slot was already used.');
+      dispatched = true;
+      const reserved = Date.now();
+      await set(REQUEST_SLOT_KEY, reserved + RESERVED_MS);
+      // The reservation includes one full second after the last allowed start.
+      // A slow storage write or backward clock cannot spend an expired slot.
+      const elapsed = Date.now() - reserved;
+      if (elapsed < 0 || elapsed > RESERVATION_WINDOW_MS)
+        throw new Error('ListenBrainz request reservation expired before dispatch.');
+      signal?.throwIfAborted();
+      init?.signal?.throwIfAborted();
+      return fetch(url, init);
+    });
   });
 }
 
@@ -132,20 +193,24 @@ async function access(): Promise<void> {
 }
 function headers(token: string): Headers {
   if (!/^[A-Za-z0-9_-]{16,256}$/.test(token)) throw new Error('Invalid token format.');
-  return new Headers({ Authorization: 'Token ' + token, 'Content-Type': 'application/json' });
+  const version = browser.runtime.getManifest().version;
+  if (!/^[A-Za-z0-9._-]{1,40}$/.test(version))
+    throw new Error('ListenBrainz client version is unavailable.');
+  return new Headers({
+    Authorization: 'Token ' + token,
+    'Content-Type': 'application/json',
+    'User-Agent': `OmniScrobbler/${version} (https://github.com/smresponsibilities/omniscrobbler/issues)`,
+  });
 }
 async function validateForRequest(
   token: string,
   guard?: () => Promise<unknown>,
   signal?: AbortSignal,
 ): Promise<string> {
-  return listenBrainzRequest(async () => {
+  return listenBrainzRequest(async (pacedFetch) => {
     await access();
     await guard?.();
-    const result = await consentFetch('tracker', (url, init) => {
-      signal?.throwIfAborted();
-      return fetch(url, init);
-    }).json(
+    const result = await consentFetch('tracker', pacedFetch).json(
       ROOT + 'validate-token',
       { headers: headers(token), credentials: 'omit', redirect: 'error', signal },
       true,
@@ -154,7 +219,7 @@ async function validateForRequest(
     if (result.response.status === 429) throw new ListenBrainzRateLimitError();
     if (!result.response.ok) throw new Error('Token validation failed.');
     return tokenAccount(result.body);
-  });
+  }, signal);
 }
 export function validateListenBrainz(token: string): Promise<string> {
   return validateForRequest(token);
@@ -196,7 +261,7 @@ export async function submitObservedListen(
     const account = await validateForRequest(token, reviewStillValid, signal);
     if (account !== expectedAccount) throw new Error('Account changed. Validate and review again.');
     await access();
-    await listenBrainzRequest(async () => {
+    await listenBrainzRequest(async (pacedFetch) => {
       // Check the shared deadline before claiming: a different listen can be reviewed later.
       // Reserve before dispatch. If the worker/page dies, the durable uncertain marker survives.
       await reviewStillValid();
@@ -208,14 +273,17 @@ export async function submitObservedListen(
       try {
         await access();
         await reviewStillValid();
-        const { response, body } = await consentFetch('tracker').json(ROOT + 'submit-listens', {
-          method: 'POST',
-          signal,
-          headers: headers(token),
-          credentials: 'omit',
-          redirect: 'error',
-          body: JSON.stringify(payload),
-        });
+        const { response, body } = await consentFetch('tracker', pacedFetch).json(
+          ROOT + 'submit-listens',
+          {
+            method: 'POST',
+            signal,
+            headers: headers(token),
+            credentials: 'omit',
+            redirect: 'error',
+            body: JSON.stringify(payload),
+          },
+        );
         outcome = submitOutcome(response.status, body);
         await recordRateLimit(response);
       } catch {
@@ -227,7 +295,7 @@ export async function submitObservedListen(
         ),
       );
       settled = outcome;
-    });
+    }, signal);
   });
   return settled;
 }
@@ -271,7 +339,7 @@ export async function publishNowPlaying(
     };
     if ((await validateForRequest(token, requireCurrentPresence)) !== account)
       throw new Error('Account changed.');
-    await listenBrainzRequest(async () => {
+    await listenBrainzRequest(async (pacedFetch) => {
       await requireCurrentPresence();
       const now = Date.now();
       await update(PRESENCE_KEY, (raw) => {
@@ -283,13 +351,16 @@ export async function publishNowPlaying(
       try {
         await access();
         const fresh = await requireCurrentPresence();
-        const { response, body } = await consentFetch('tracker').json(ROOT + 'submit-listens', {
-          method: 'POST',
-          headers: headers(token),
-          body: JSON.stringify(nowPlayingPayload(fresh)),
-          credentials: 'omit',
-          redirect: 'error',
-        });
+        const { response, body } = await consentFetch('tracker', pacedFetch).json(
+          ROOT + 'submit-listens',
+          {
+            method: 'POST',
+            headers: headers(token),
+            body: JSON.stringify(nowPlayingPayload(fresh)),
+            credentials: 'omit',
+            redirect: 'error',
+          },
+        );
         if (response.status === 200 && (body as { status?: unknown } | null)?.status === 'ok')
           result = 'accepted';
         await recordRateLimit(response);

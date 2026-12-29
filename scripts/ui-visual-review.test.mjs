@@ -44,6 +44,47 @@ test('changed base commit, dimensions or one pixel in either image fails closed'
   }
 });
 
+test('a landed reviewed candidate is its own exact new baseline', () => {
+  const noDelta = { name: row.name, status: 'PASS', count: 0, ratio: 0 };
+  const nextBase = 'd'.repeat(40);
+  const current = applyReviewedPair(noDelta, candidate, candidate, nextBase, checked);
+  assert.equal(current.status, 'PASS');
+  assert.equal(current.disposition, 'exact-reviewed-candidate-on-both-sides');
+  assert.equal(current.count, 0);
+  assert.equal(current.ratio, 0);
+});
+
+test('the landed candidate rule rejects old or mutated equal images and nonzero deltas', () => {
+  const noDelta = { name: row.name, status: 'PASS', count: 0, ratio: 0 };
+  const nextBase = 'd'.repeat(40);
+  const drift = { ...candidate, data: Buffer.from([253, ...candidate.data.subarray(1)]) };
+  for (const [original, result, base, current, sha] of [
+    ['old equals old', noDelta, baseline, baseline, nextBase],
+    ['new equals new but not the reviewed bytes', noDelta, drift, drift, nextBase],
+    [
+      'one pixel changed under the normal budget',
+      { ...noDelta, count: 1, ratio: 0.0001 },
+      candidate,
+      drift,
+      nextBase,
+    ],
+    [
+      'a tolerated ratio is not zero',
+      { ...noDelta, count: 1, ratio: 0.0001 },
+      candidate,
+      candidate,
+      nextBase,
+    ],
+    ['failed normal comparator', { ...noDelta, status: 'FAIL' }, candidate, candidate, nextBase],
+    ['old SHA cannot masquerade as landed', noDelta, candidate, candidate, checked.baseSha],
+    ['unknown base cannot masquerade as landed', noDelta, candidate, candidate, undefined],
+  ]) {
+    const observed = applyReviewedPair(result, base, current, sha, checked);
+    assert.equal(observed.status, 'FAIL', original);
+    assert.equal(observed.disposition, 'reviewed-pair-changed', original);
+  }
+});
+
 test('unreviewed comparisons retain the original 0.5% pass and fail decisions', () => {
   for (const item of [
     { name: 'dark-360-library.png', status: 'FAIL', ratio: 0.0051 },
