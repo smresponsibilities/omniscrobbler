@@ -25,6 +25,7 @@ import { MUSIC_KEY } from './music-capture';
 import {
   MUSIC_RECEIPTS_KEY,
   listMusicReceipts,
+  publishNowPlaying,
   submitObservedListen,
 } from './listenbrainz-delivery';
 import { LASTFM_RECEIPTS_KEY, listLastfmReceipts, sendLastfm } from './lastfm-delivery';
@@ -112,6 +113,9 @@ describe('explicit music provider durable boundary', () => {
     ]);
     expect(result.filter((row) => row.status === 'fulfilled')).toHaveLength(1);
     expect(
+      network.mock.calls.filter(([url]) => String(url).endsWith('/validate-token')),
+    ).toHaveLength(1);
+    expect(
       network.mock.calls.filter(([url]) => String(url).includes('submit-listens')),
     ).toHaveLength(1);
     expect(await listMusicReceipts()).toEqual([
@@ -153,6 +157,7 @@ describe('explicit music provider durable boundary', () => {
     await expect(
       submitObservedListen(observed.id, 'alice', token, undefined, clear),
     ).rejects.toThrow('removed or changed');
+    expect(network).not.toHaveBeenCalled();
     storage.set(MUSIC_KEY, { version: 1, sessions: {}, listens: [observed] });
     const change = async () => {
       storage.set(MUSIC_KEY, {
@@ -174,9 +179,9 @@ describe('explicit music provider durable boundary', () => {
     vi.stubGlobal('fetch', network);
     for (const provider of ['listenbrainz', 'lastfm'] as const) {
       storage.set(MUSIC_KEY, { version: 1, sessions: {}, listens: [observed] });
-      let calls = 0;
       const clearAfterClaim = async () => {
-        if (++calls === 2) storage.delete(MUSIC_KEY);
+        const receipt = provider === 'listenbrainz' ? MUSIC_RECEIPTS_KEY : LASTFM_RECEIPTS_KEY;
+        if (storage.has(receipt)) storage.delete(MUSIC_KEY);
       };
       const send = () =>
         provider === 'listenbrainz'
@@ -189,6 +194,81 @@ describe('explicit music provider durable boundary', () => {
     expect(network.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
     expect(await listMusicReceipts()).toEqual([expect.objectContaining({ outcome: 'uncertain' })]);
     expect(await listLastfmReceipts()).toEqual([expect.objectContaining({ outcome: 'uncertain' })]);
+  });
+
+  it('does not validate if the send is cancelled while the request lock is waiting', async () => {
+    const controller = new AbortController();
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: (name: string, run: () => Promise<unknown>) => {
+          if (name.endsWith('listenbrainz-rate-limit:v1')) controller.abort();
+          return run();
+        },
+      },
+    });
+    const network = mockNetwork();
+    vi.stubGlobal('fetch', network);
+    await expect(
+      submitObservedListen(observed.id, 'alice', token, controller.signal),
+    ).rejects.toThrow();
+    expect(network).not.toHaveBeenCalled();
+    expect(await listMusicReceipts()).toEqual([]);
+  });
+
+  it('keeps the receipt empty if playback is cleared after token validation', async () => {
+    const network = vi.fn(async (url: string | URL) => {
+      expect(new URL(url).pathname).toBe('/1/validate-token');
+      storage.delete(MUSIC_KEY);
+      return json({ valid: true, user_name: 'alice' });
+    });
+    vi.stubGlobal('fetch', network);
+    await expect(submitObservedListen(observed.id, 'alice', token)).rejects.toThrow(
+      'removed or changed',
+    );
+    expect(network).toHaveBeenCalledOnce();
+    expect(await listMusicReceipts()).toEqual([]);
+  });
+
+  it('does not contact ListenBrainz for stale presence and accepts newly observed active playback', async () => {
+    storage.set('settings', { musicCapture: true });
+    const now = Date.now();
+    const sample = {
+      videoId: observed.videoId,
+      title: observed.title,
+      artist: observed.artist,
+      position: 42,
+      duration: observed.duration,
+      paused: false,
+      at: now,
+    };
+    const network = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      if (path === '/1/validate-token') return json({ valid: true, user_name: 'alice' });
+      expect(path).toBe('/1/submit-listens');
+      expect(init?.method).toBe('POST');
+      expect(JSON.parse(String(init?.body))).toEqual({
+        listen_type: 'playing_now',
+        payload: [{ track_metadata: { artist_name: 'Artist', track_name: 'Track' } }],
+      });
+      return json({ status: 'ok' });
+    });
+    vi.stubGlobal('fetch', network);
+    await expect(publishNowPlaying(sample, 'alice', token)).rejects.toThrow(
+      'Playback changed or is no longer observable',
+    );
+    expect(network).not.toHaveBeenCalled();
+    const current = {
+      version: 1,
+      sessions: {
+        'one-track': { firstAt: now, last: sample, intervals: [], completed: false },
+      },
+      listens: [],
+    };
+    storage.set(MUSIC_KEY, current);
+    expect(await publishNowPlaying(sample, 'alice', token)).toBe('accepted');
+    expect(network).toHaveBeenCalledTimes(2);
+    expect(await listMusicReceipts()).toEqual([]);
+    expect(storage.get(MUSIC_KEY)).toEqual(current);
   });
 
   it('holds a different listen before account validation or a receipt until the rate limit expires', async () => {

@@ -134,12 +134,20 @@ function headers(token: string): Headers {
   if (!/^[A-Za-z0-9_-]{16,256}$/.test(token)) throw new Error('Invalid token format.');
   return new Headers({ Authorization: 'Token ' + token, 'Content-Type': 'application/json' });
 }
-export async function validateListenBrainz(token: string): Promise<string> {
+async function validateForRequest(
+  token: string,
+  guard?: () => Promise<unknown>,
+  signal?: AbortSignal,
+): Promise<string> {
   return listenBrainzRequest(async () => {
     await access();
-    const result = await consentFetch('tracker').json(
+    await guard?.();
+    const result = await consentFetch('tracker', (url, init) => {
+      signal?.throwIfAborted();
+      return fetch(url, init);
+    }).json(
       ROOT + 'validate-token',
-      { headers: headers(token), credentials: 'omit', redirect: 'error' },
+      { headers: headers(token), credentials: 'omit', redirect: 'error', signal },
       true,
     );
     await recordRateLimit(result.response);
@@ -148,6 +156,19 @@ export async function validateListenBrainz(token: string): Promise<string> {
     return tokenAccount(result.body);
   });
 }
+export function validateListenBrainz(token: string): Promise<string> {
+  return validateForRequest(token);
+}
+function unclaimedReceipts(id: string, raw: unknown) {
+  const receipts = receiptRows(raw);
+  if (receipts.some((item) => item.id === id))
+    throw new Error(
+      'This listen already has a delivery attempt. No automatic or repeated submission.',
+    );
+  if (receipts.length >= 5000) throw new Error('Music receipt limit reached.');
+  return receipts;
+}
+
 /** Authorized caller only. Claim before dispatch; never resend a previously attempted occurrence. */
 export async function submitObservedListen(
   id: string,
@@ -164,31 +185,29 @@ export async function submitObservedListen(
     const row = (await listObservedListens()).find((item) => item.id === id);
     if (!row) throw new Error('Observed listen no longer exists.');
     const payload = listenPayload(row);
-    const account = await validateListenBrainz(token);
+    // A duplicate, full receipt store or changed review cannot schedule even a token check.
+    unclaimedReceipts(id, await get(MUSIC_RECEIPTS_KEY));
+    const reviewStillValid = async () => {
+      signal?.throwIfAborted();
+      await beforeDispatch?.();
+      await requireObservedListen(row);
+      signal?.throwIfAborted();
+    };
+    const account = await validateForRequest(token, reviewStillValid, signal);
     if (account !== expectedAccount) throw new Error('Account changed. Validate and review again.');
     await access();
     await listenBrainzRequest(async () => {
       // Check the shared deadline before claiming: a different listen can be reviewed later.
       // Reserve before dispatch. If the worker/page dies, the durable uncertain marker survives.
-      signal?.throwIfAborted();
-      await beforeDispatch?.();
-      await requireObservedListen(row);
-      await update(MUSIC_RECEIPTS_KEY, (raw) => {
-        const receipts = receiptRows(raw);
-        if (receipts.some((item) => item.id === id))
-          throw new Error(
-            'This listen already has a delivery attempt. No automatic or repeated submission.',
-          );
-        if (receipts.length >= 5000) throw new Error('Music receipt limit reached.');
-        return [...receipts, { id, account, outcome: 'uncertain', at: Date.now() }];
-      });
+      await reviewStillValid();
+      await update(MUSIC_RECEIPTS_KEY, (raw) => [
+        ...unclaimedReceipts(id, raw),
+        { id, account, outcome: 'uncertain', at: Date.now() },
+      ]);
       let outcome: ListenReceipt['outcome'] = 'uncertain';
       try {
         await access();
-        signal?.throwIfAborted();
-        await beforeDispatch?.();
-        await requireObservedListen(row);
-        signal?.throwIfAborted();
+        await reviewStillValid();
         const { response, body } = await consentFetch('tracker').json(ROOT + 'submit-listens', {
           method: 'POST',
           signal,
@@ -238,17 +257,22 @@ export async function publishNowPlaying(
     throw new Error('Cross-context locking unavailable.');
   let result: 'accepted' | 'uncertain' = 'uncertain';
   await withStorageLock('listenbrainz-presence', async () => {
-    if ((await validateListenBrainz(token)) !== account) throw new Error('Account changed.');
-    const current = await currentMusic();
-    if (
-      !current ||
-      current.videoId !== expected.videoId ||
-      current.title !== expected.title ||
-      current.artist !== expected.artist ||
-      current.duration !== expected.duration
-    )
-      throw new Error('Playback changed or is no longer observable.');
+    const requireCurrentPresence = async () => {
+      const sample = await currentMusic();
+      if (
+        !sample ||
+        sample.videoId !== expected.videoId ||
+        sample.title !== expected.title ||
+        sample.artist !== expected.artist ||
+        sample.duration !== expected.duration
+      )
+        throw new Error('Playback changed or is no longer observable.');
+      return sample;
+    };
+    if ((await validateForRequest(token, requireCurrentPresence)) !== account)
+      throw new Error('Account changed.');
     await listenBrainzRequest(async () => {
+      await requireCurrentPresence();
       const now = Date.now();
       await update(PRESENCE_KEY, (raw) => {
         const prior = raw as { at?: unknown } | undefined;
@@ -258,15 +282,7 @@ export async function publishNowPlaying(
       });
       try {
         await access();
-        const fresh = await currentMusic();
-        if (
-          !fresh ||
-          fresh.videoId !== current.videoId ||
-          fresh.title !== current.title ||
-          fresh.artist !== current.artist ||
-          fresh.duration !== current.duration
-        )
-          return;
+        const fresh = await requireCurrentPresence();
         const { response, body } = await consentFetch('tracker').json(ROOT + 'submit-listens', {
           method: 'POST',
           headers: headers(token),
