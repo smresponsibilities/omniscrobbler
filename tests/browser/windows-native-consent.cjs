@@ -127,6 +127,110 @@ function consentDiagnostic(stderr) {
   return null;
 }
 
+class NativeConsentError extends Error {
+  constructor(mode, diagnostic, fallback) {
+    super(
+      'Windows native consent ' +
+        mode +
+        ' failed: ' +
+        (diagnostic ? JSON.stringify(diagnostic) : fallback),
+    );
+    this.mode = mode;
+    this.diagnostic = diagnostic;
+  }
+}
+
+function noPromptInOwnedWindow(error) {
+  const row = error?.diagnostic;
+  return (
+    error instanceof NativeConsentError &&
+    error.mode === 'allow' &&
+    row?.stage === 'prompt-discovery' &&
+    row.foregroundOwner === true &&
+    row.ambiguous === false &&
+    [
+      'title',
+      'scope',
+      'allow',
+      'deny',
+      'titleWindows',
+      'titleHeadings',
+      'foreignTitles',
+      'controlsBound',
+    ].every((key) => row[key] === 0)
+  );
+}
+
+async function proveRegrant(choose, verify) {
+  let route = 'native-uia-invoke';
+  try {
+    const native = await choose();
+    const { binarySha256, ...receipt } = native;
+    assert.match(binarySha256, /^[a-f0-9]{64}$/);
+    assertNativeConsentReceipt(receipt, 'allow');
+  } catch (error) {
+    // Chrome can reuse previous optional consent after remove(). A real,
+    // ambiguous or foreign prompt failure is never a cached-consent result.
+    if (!noPromptInOwnedWindow(error)) throw error;
+    route = 'browser-reused-previous-choice';
+  }
+  assert.deepEqual(
+    await verify(),
+    {
+      clicks: 1,
+      additions: 1,
+      exactScope: true,
+      granted: true,
+    },
+    'Regrant requires the trusted Add site click and a new, exact browser permission',
+  );
+  return { decision: 'allow', route };
+}
+
+async function regrantAfterRevoke({ page, button, scope, consent, verifyActive }) {
+  assert.equal(scope, 'http://127.0.0.1/*');
+  const witness = await button.evaluateHandle(async (element, pattern) => {
+    const permissions = chrome.permissions;
+    if (await permissions.contains({ origins: [pattern] }))
+      throw new Error('The fixture site permission must start revoked');
+    const evidence = { clicks: 0, additions: 0, exactScope: true };
+    const onClick = (event) => {
+      if (event.isTrusted) evidence.clicks += 1;
+    };
+    const onAdded = (change) => {
+      evidence.additions += 1;
+      evidence.exactScope &&=
+        evidence.clicks === 1 &&
+        change.origins?.length === 1 &&
+        change.origins[0] === pattern &&
+        !change.permissions?.length;
+    };
+    element.addEventListener('click', onClick, true);
+    permissions.onAdded.addListener(onAdded);
+    return {
+      async read() {
+        return { ...evidence, granted: await permissions.contains({ origins: [pattern] }) };
+      },
+      dispose() {
+        element.removeEventListener('click', onClick, true);
+        permissions.onAdded.removeListener(onAdded);
+      },
+    };
+  }, scope);
+  try {
+    return await proveRegrant(
+      () => consent.choose(page, () => button.click(), 'allow'),
+      async () => {
+        await verifyActive();
+        return witness.evaluate((value) => value.read());
+      },
+    );
+  } finally {
+    await witness.evaluate((value) => value.dispose());
+    await witness.dispose();
+  }
+}
+
 async function runNativeScript(executable, mode, args, signal) {
   let output;
   try {
@@ -150,12 +254,7 @@ async function runNativeScript(executable, mode, args, signal) {
       : error.code === 'ENOENT'
         ? 'runtime-not-found'
         : 'exit';
-    throw new Error(
-      'Windows native consent ' +
-        mode +
-        ' failed: ' +
-        (diagnostic ? JSON.stringify(diagnostic) : fallback),
-    );
+    throw new NativeConsentError(mode, diagnostic, fallback);
   }
   try {
     return JSON.parse(output.stdout);
@@ -259,6 +358,9 @@ async function prepareNativeConsent(profile) {
 }
 
 module.exports = {
+  NativeConsentError,
+  proveRegrant,
+  regrantAfterRevoke,
   assertNativeConsentReceipt,
   assertNativeInstallReceipt,
   assertBinaryAttestation,

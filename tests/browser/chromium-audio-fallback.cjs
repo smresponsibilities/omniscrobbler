@@ -3,6 +3,7 @@ const { createServer } = require('node:http');
 const { once } = require('node:events');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { regrantAfterRevoke } = require('./windows-native-consent.cjs');
 
 const title = 'Local fallback fixture';
 const item = '/reviewed-audio';
@@ -338,8 +339,18 @@ async function runAudioFallback({ app, consent, verify, until, pack, evidence })
     await play();
     await advance(2);
     assert.deepEqual((await localOnly()).rows, excluded);
-    const regranted = await grant('allow');
-    await checkSite(active);
+    await settings.bringToFront();
+    await website.fill(scope);
+    const regranted = await regrantAfterRevoke({
+      page: settings,
+      button: add,
+      scope,
+      consent,
+      verifyActive: async () => {
+        await checkSite(active);
+        await manage.waitFor();
+      },
+    });
     await play();
     await advance(2);
     const final = await localOnly();
@@ -366,7 +377,8 @@ async function runAudioFallback({ app, consent, verify, until, pack, evidence })
           browserBinarySha256: app.installed.binarySha256,
           nativeDenial: denied.decision,
           nativeAllow: allowed.decision,
-          nativeRegrant: regranted.decision,
+          siteRegrant: regranted.decision,
+          siteRegrantRoute: regranted.route,
           absentBeforeFallbackOptIn: true,
           ambiguousPreviewDenied: true,
           builtInConnectorNotOverridden: true,
