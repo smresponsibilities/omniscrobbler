@@ -100,6 +100,7 @@ function qualify() {
   });
 }
 beforeEach(() => {
+  vi.stubEnv('BROWSER', 'firefox');
   f.values.clear();
   f.locks.clear();
   f.modes.clear();
@@ -132,9 +133,22 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe('background music authorization lifecycle (mocked browser)', () => {
+  it('clears a legacy Chromium session and refuses new ListenBrainz authorization', async () => {
+    vi.stubEnv('BROWSER', 'chrome');
+    f.values.set(key, { ...auth, started: f.now, last: f.now, attempts: 0 });
+    qualify();
+    await tickBackgroundMusic();
+    expect(f.send).not.toHaveBeenCalled();
+    expect(f.values.has(key)).toBe(false);
+    await expect(startBackgroundMusic(auth)).rejects.toThrow('Firefox');
+    expect(f.validate).not.toHaveBeenCalled();
+    expect(f.values.has(key)).toBe(false);
+  });
+
   it('keeps credentials out of status and serializes competing authorizations', async () => {
     const result = await Promise.allSettled([
       startBackgroundMusic(auth),

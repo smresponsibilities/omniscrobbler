@@ -2,7 +2,7 @@ import { browser } from 'wxt/browser';
 import type { MediaState } from '../types';
 import { get, set, update, withStorageLock } from './storage';
 import {
-  musicOrigin,
+  isMusicRoute,
   musicSample,
   musicStep,
   type MusicSession,
@@ -59,13 +59,13 @@ export async function clearObservedListens(reviewed: readonly ObservedListen[]):
   });
 }
 
-/** Always consume this exact music origin instead of falling back to ordinary video delivery. */
+/** Consume music claims even with a mismatched origin; only a valid sample is persisted. */
 export async function routeMusic(
   state: MediaState,
   occurrence: string | undefined,
   canCapture?: () => Promise<boolean>,
 ): Promise<boolean> {
-  if (!musicOrigin(state.url)) return false;
+  if (!isMusicRoute(state)) return false;
   if (
     (await get('settings'))?.musicCapture !== true ||
     !occurrence ||

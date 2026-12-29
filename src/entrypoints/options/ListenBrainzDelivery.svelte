@@ -4,9 +4,11 @@ import MusicAutoSession from './MusicAutoSession.svelte';
 import BackgroundMusic from './BackgroundMusic.svelte';
 import { browser } from 'wxt/browser';
 import { requestDataConsent } from '../../core/data-consent';
+import { supportsListenBrainzDelivery } from '../../core/listenbrainz-capability';
 import {
   LISTENBRAINZ_ORIGIN,
   MUSIC_RECEIPTS_KEY,
+  ListenBrainzRateLimitError,
   listMusicReceipts,
   submitObservedListen,
   validateListenBrainz,
@@ -27,6 +29,7 @@ let autoActive = $state(false);
 let backgroundActive = $state(false);
 let note = $state('');
 let disposed = false;
+const deliverySupported = supportsListenBrainzDelivery();
 const available = $derived(
   rows.filter((row) => !receipts.some((receipt) => receipt.id === row.id)).slice(0, 100),
 );
@@ -73,8 +76,11 @@ async function validate() {
   try {
     account = await validateListenBrainz(token.trim());
     note = 'Validated account: ' + account;
-  } catch {
-    note = 'Validation failed. Check token and permissions.';
+  } catch (error) {
+    note =
+      error instanceof ListenBrainzRateLimitError
+        ? error.message
+        : 'Validation failed. Check token and permissions.';
   } finally {
     busy = false;
   }
@@ -103,8 +109,11 @@ async function presence() {
       result === 'accepted'
         ? 'Now Playing accepted; no completed listen submitted.'
         : 'Presence outcome uncertain; no replay scheduled.';
-  } catch {
-    note = 'Unable to publish presence. Check playback, account and permission.';
+  } catch (error) {
+    note =
+      error instanceof ListenBrainzRateLimitError
+        ? error.message
+        : 'Unable to publish presence. Check playback, account and permission.';
   } finally {
     busy = false;
   }
@@ -133,8 +142,11 @@ async function send() {
           ? 'Request rejected. No retry is scheduled.'
           : 'Outcome uncertain. Check your provider history; do not resend blindly.';
     await refresh();
-  } catch {
-    note = 'Unable to submit. Check permissions, account and receipts.';
+  } catch (error) {
+    note =
+      error instanceof ListenBrainzRateLimitError
+        ? error.message
+        : 'Unable to submit. Check permissions, account and receipts.';
     await refresh();
   } finally {
     busy = false;
@@ -146,65 +158,73 @@ async function send() {
 
 <details class="card">
   <summary>ListenBrainz delivery</summary>
-  <p class="muted">
-    Send one qualified locally observed listen after reviewing the account and track, or explicitly
-    enable a temporary automatic session. No imported or manually entered sessions. Token stays in
-    this view unless background delivery is separately authorized. Accepted and uncertain receipts
-    remain after local music history is cleared to prevent replay. Even rejected requests are not
-    automatically retried.
-  </p>
-  <div class="split">
-    <button onclick={host} disabled={busy || autoActive || backgroundActive}
-      >Allow ListenBrainz access</button
-    ><button onclick={consent} disabled={busy || autoActive || backgroundActive}
-      >Allow tracker data access</button
+  {#if deliverySupported}
+    <p class="muted">
+      Send one qualified locally observed listen after reviewing the account and track, or
+      explicitly enable a temporary automatic session. No imported or manually entered sessions.
+      Token stays in this view unless background delivery is separately authorized. Accepted and
+      uncertain receipts remain after local music history is cleared to prevent replay. Even
+      rejected requests are not automatically retried.
+    </p>
+    <div class="split">
+      <button onclick={host} disabled={busy || autoActive || backgroundActive}
+        >Allow ListenBrainz access</button
+      ><button onclick={consent} disabled={busy || autoActive || backgroundActive}
+        >Allow tracker data access</button
+      >
+    </div>
+    <label class="field"
+      >ListenBrainz user token <input
+        type="password"
+        autocomplete="off"
+        bind:value={token}
+        disabled={busy || autoActive || backgroundActive}
+        oninput={() => (account = '')}
+      /></label
     >
-  </div>
-  <label class="field"
-    >ListenBrainz user token <input
-      type="password"
-      autocomplete="off"
-      bind:value={token}
-      disabled={busy || autoActive || backgroundActive}
-      oninput={() => (account = '')}
-    /></label
-  >
-  <button onclick={validate} disabled={busy || autoActive || backgroundActive || !token.trim()}
-    >Validate account</button
-  >
-  {#if account}<p>Account: {account}</p>
-    <button disabled={busy || autoActive || backgroundActive} onclick={presence}
-      >Publish current track as Now Playing</button
-    >{/if}
-  <label class="field"
-    >Observed listen <select bind:value={selected} disabled={busy || autoActive || backgroundActive}
-      ><option value="">Choose one</option>{#each available as row (row.id)}<option value={row.id}
-          >{row.artist} — {row.title} · {new Date(row.listenedAt).toLocaleString()}</option
-        >{/each}</select
-    ></label
-  >
-  <button
-    class="primary"
-    disabled={busy || autoActive || backgroundActive || !account || !listen}
-    onclick={send}>Submit selected listen</button
-  >
-  <MusicAutoSession
-    provider="listenbrainz"
-    {account}
-    disabled={busy || backgroundActive}
-    receipts={listMusicReceipts}
-    send={(id, signal, guard) => submitObservedListen(id, account, token.trim(), signal, guard)}
-    onactive={(value) => (autoActive = value)}
-  />
-  <BackgroundMusic
-    provider="listenbrainz"
-    disabled={busy || autoActive}
-    authorization={() =>
-      account && token.trim()
-        ? { provider: 'listenbrainz', account, token: token.trim() }
-        : undefined}
-    onactive={(value) => (backgroundActive = value)}
-  />
+    <button onclick={validate} disabled={busy || autoActive || backgroundActive || !token.trim()}
+      >Validate account</button
+    >
+    {#if account}<p>Account: {account}</p>
+      <button disabled={busy || autoActive || backgroundActive} onclick={presence}
+        >Publish current track as Now Playing</button
+      >{/if}
+    <label class="field"
+      >Observed listen <select
+        bind:value={selected}
+        disabled={busy || autoActive || backgroundActive}
+        ><option value="">Choose one</option>{#each available as row (row.id)}<option value={row.id}
+            >{row.artist} — {row.title} · {new Date(row.listenedAt).toLocaleString()}</option
+          >{/each}</select
+      ></label
+    >
+    <button
+      class="primary"
+      disabled={busy || autoActive || backgroundActive || !account || !listen}
+      onclick={send}>Submit selected listen</button
+    >
+    <MusicAutoSession
+      provider="listenbrainz"
+      {account}
+      disabled={busy || backgroundActive}
+      receipts={listMusicReceipts}
+      send={(id, signal, guard) => submitObservedListen(id, account, token.trim(), signal, guard)}
+      onactive={(value) => (autoActive = value)}
+    />
+    <BackgroundMusic
+      provider="listenbrainz"
+      disabled={busy || autoActive}
+      authorization={() =>
+        account && token.trim()
+          ? { provider: 'listenbrainz', account, token: token.trim() }
+          : undefined}
+      onactive={(value) => (backgroundActive = value)}
+    />
+  {:else}
+    <p class="muted">
+      ListenBrainz delivery requires Firefox. Local audio capture and imports still work here.
+    </p>
+  {/if}
   {#if note}<p role="status">{note}</p>{/if}
   <p>{receipts.length} durable delivery attempt(s)</p>
   {#each receipts.slice(-20).reverse() as receipt (receipt.id)}<p>

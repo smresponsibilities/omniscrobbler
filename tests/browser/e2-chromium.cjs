@@ -1958,11 +1958,42 @@ async function uiJourney(focused) {
         : review.reviewEpisodeConflict(page, app.url));
     } else {
       const lane = uiExecutionLane('ui', process.platform);
+      const evidence = process.env.E2_EVIDENCE_DIR;
+      let identification;
+      if (evidence && process.env.E2_BUILD_STAMP) {
+        identification =
+          await require('./listenbrainz-identification.cjs').probeListenBrainzIdentification(
+            app,
+            verifyServedBuild,
+          );
+        await fs.mkdir(evidence, { recursive: true });
+        await fs.writeFile(
+          path.join(evidence, 'listenbrainz-identification.json'),
+          JSON.stringify(identification, null, 2) + '\n',
+        );
+        console.log(
+          'ListenBrainz installed Chromium loopback header',
+          JSON.stringify(identification),
+        );
+      }
       await require('./ui-acceptance.cjs').runUi(
         app,
         verifyServedBuild,
         lane.fixtureConsent ? withPopupSiteGrant : undefined,
       );
+      if (identification) {
+        // Keep the raw header verdict independent of the installed product gate
+        // proved by music-unauthorized-actions above. No provider is contacted.
+        const proof = {
+          ...identification,
+          listenBrainzDeliveryEnabled: false,
+          installedAccountActionsAbsent: true,
+        };
+        await fs.writeFile(
+          path.join(evidence, 'listenbrainz-identification.json'),
+          JSON.stringify(proof, null, 2) + '\n',
+        );
+      }
     }
   }, [
     ['context', () => app?.ctx.close()],

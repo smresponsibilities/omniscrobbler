@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { consentFetch, hasDataConsent } from './data-consent';
-import { get, update, withStorageLock } from './storage';
+import { requireListenBrainzDelivery } from './listenbrainz-capability';
+import { get, set, update, withStorageLock } from './storage';
 import { currentMusic, listObservedListens, requireObservedListen } from './music-capture';
 import type { MusicSample } from './music-observation';
 import type { ObservedListen } from './music-observation';
@@ -8,6 +9,120 @@ import type { ObservedListen } from './music-observation';
 export const LISTENBRAINZ_ORIGIN = 'https://api.listenbrainz.org/*';
 export const MUSIC_RECEIPTS_KEY = 'music-receipts:listenbrainz:v1';
 const ROOT = 'https://api.listenbrainz.org/1/';
+const RATE_LIMIT_KEY = 'listenbrainz-rate-limit:v1';
+const REQUEST_SLOT_KEY = 'listenbrainz-request-slot:v1';
+const REQUEST_GAP_MS = 1000;
+const RESERVATION_WINDOW_MS = 1000;
+const RESERVED_MS = REQUEST_GAP_MS + RESERVATION_WINDOW_MS;
+type Transport = (url: string | URL, init?: RequestInit) => Promise<Response>;
+export class ListenBrainzRateLimitError extends Error {
+  constructor() {
+    super('ListenBrainz is rate-limiting requests. Wait before trying again.');
+    this.name = 'ListenBrainzRateLimitError';
+  }
+}
+
+/** ListenBrainz reports a relative reset in seconds. Do not use the server's wall clock. */
+export function rateLimitDelay(response: Pick<Response, 'status' | 'headers'>): number | undefined {
+  if (response.status !== 429 && response.headers.get('X-RateLimit-Remaining') !== '0')
+    return undefined;
+  const seconds = ['X-RateLimit-Reset-In', 'Retry-After']
+    .map((field) => response.headers.get(field)?.trim())
+    .filter((raw): raw is string => raw !== undefined && /^\d{1,9}$/.test(raw))
+    .map(Number);
+  // A missing/malformed budget is not permission to immediately attempt another request.
+  return 1000 * (seconds.length ? Math.min(86400, Math.max(1, ...seconds)) : 60);
+}
+
+async function waitForRequestSlot(signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  const next = await get(REQUEST_SLOT_KEY);
+  if (next === undefined) return;
+  const initialWall = Date.now();
+  if (
+    typeof next !== 'number' ||
+    !Number.isSafeInteger(next) ||
+    next < 0 ||
+    next - initialWall > RESERVED_MS
+  )
+    throw new Error('ListenBrainz request pacing state is unavailable.');
+
+  // Timers may wake before a wall-clock deadline. Recheck, and also enforce
+  // the initially observed delay on a monotonic clock before sending anything.
+  const initialDelay = Math.max(0, next - initialWall);
+  const started = performance.now();
+  let lastWall = initialWall;
+  for (;;) {
+    signal?.throwIfAborted();
+    const wall = Date.now();
+    const elapsed = performance.now() - started;
+    if (wall < lastWall) throw new Error('ListenBrainz request clock moved backwards.');
+    const wait = Math.max(next - wall, initialDelay - elapsed);
+    if (wait <= 0) return;
+    if (elapsed >= initialDelay + RESERVATION_WINDOW_MS)
+      throw new Error('ListenBrainz request clock did not reach the pacing deadline.');
+    lastWall = wall;
+    await new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      const stop = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', stop);
+        reject(signal?.reason);
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', stop);
+        resolve();
+      }, Math.ceil(wait));
+      signal?.addEventListener('abort', stop, { once: true });
+    });
+  }
+}
+
+/** One shared reservation per GET or POST, before dispatch even if the caller later closes. */
+async function listenBrainzRequest<T>(
+  work: (pacedFetch: Transport) => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  requireListenBrainzDelivery();
+  if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
+    throw new Error('Cross-context submission lock unavailable.');
+  return withStorageLock(RATE_LIMIT_KEY, async () => {
+    signal?.throwIfAborted();
+    const until = await get(RATE_LIMIT_KEY);
+    if (
+      until !== undefined &&
+      (typeof until !== 'number' || !Number.isSafeInteger(until) || until < 0)
+    )
+      throw new Error('ListenBrainz rate-limit state is unavailable.');
+    if (typeof until === 'number' && Date.now() < until) throw new ListenBrainzRateLimitError();
+    await waitForRequestSlot(signal);
+    let dispatched = false;
+    return work(async (url, init) => {
+      signal?.throwIfAborted();
+      init?.signal?.throwIfAborted();
+      if (dispatched) throw new Error('ListenBrainz request slot was already used.');
+      dispatched = true;
+      const reserved = Date.now();
+      await set(REQUEST_SLOT_KEY, reserved + RESERVED_MS);
+      // The reservation includes one full second after the last allowed start.
+      // A slow storage write or backward clock cannot spend an expired slot.
+      const elapsed = Date.now() - reserved;
+      if (elapsed < 0 || elapsed > RESERVATION_WINDOW_MS)
+        throw new Error('ListenBrainz request reservation expired before dispatch.');
+      signal?.throwIfAborted();
+      init?.signal?.throwIfAborted();
+      return fetch(url, init);
+    });
+  });
+}
+
+async function recordRateLimit(response: Pick<Response, 'status' | 'headers'>): Promise<void> {
+  const delay = rateLimitDelay(response);
+  if (delay !== undefined) await set(RATE_LIMIT_KEY, Date.now() + delay);
+}
 export interface ListenReceipt {
   id: string;
   account: string;
@@ -93,18 +208,47 @@ async function access(): Promise<void> {
 }
 function headers(token: string): Headers {
   if (!/^[A-Za-z0-9_-]{16,256}$/.test(token)) throw new Error('Invalid token format.');
-  return new Headers({ Authorization: 'Token ' + token, 'Content-Type': 'application/json' });
+  const version = browser.runtime.getManifest().version;
+  if (!/^[A-Za-z0-9._-]{1,40}$/.test(version))
+    throw new Error('ListenBrainz client version is unavailable.');
+  return new Headers({
+    Authorization: 'Token ' + token,
+    'Content-Type': 'application/json',
+    'User-Agent': `OmniScrobbler/${version} (https://github.com/smresponsibilities/omniscrobbler/issues)`,
+  });
 }
-export async function validateListenBrainz(token: string): Promise<string> {
-  await access();
-  const result = await consentFetch('tracker').json(
-    ROOT + 'validate-token',
-    { headers: headers(token), credentials: 'omit', redirect: 'error' },
-    true,
-  );
-  if (!result.response.ok) throw new Error('Token validation failed.');
-  return tokenAccount(result.body);
+async function validateForRequest(
+  token: string,
+  guard?: () => Promise<unknown>,
+  signal?: AbortSignal,
+): Promise<string> {
+  return listenBrainzRequest(async (pacedFetch) => {
+    await access();
+    await guard?.();
+    const result = await consentFetch('tracker', pacedFetch).json(
+      ROOT + 'validate-token',
+      { headers: headers(token), credentials: 'omit', redirect: 'error', signal },
+      true,
+    );
+    await recordRateLimit(result.response);
+    if (result.response.status === 429) throw new ListenBrainzRateLimitError();
+    if (!result.response.ok) throw new Error('Token validation failed.');
+    return tokenAccount(result.body);
+  }, signal);
 }
+export function validateListenBrainz(token: string): Promise<string> {
+  return validateForRequest(token);
+}
+function unclaimedReceipts(id: string, raw: unknown) {
+  const receipts = receiptRows(raw);
+  if (receipts.some((item) => item.id === id))
+    throw new Error(
+      'This listen already has a delivery attempt. No automatic or repeated submission.',
+    );
+  if (receipts.length >= 5000) throw new Error('Music receipt limit reached.');
+  return receipts;
+}
+
 /** Authorized caller only. Claim before dispatch; never resend a previously attempted occurrence. */
 export async function submitObservedListen(
   id: string,
@@ -113,6 +257,7 @@ export async function submitObservedListen(
   signal?: AbortSignal,
   beforeDispatch?: () => Promise<void>,
 ): Promise<ListenReceipt['outcome']> {
+  requireListenBrainzDelivery();
   if (typeof navigator === 'undefined' || !navigator.locks?.request)
     throw new Error('Cross-context submission lock unavailable.');
   let settled: ListenReceipt['outcome'] = 'uncertain';
@@ -121,47 +266,52 @@ export async function submitObservedListen(
     const row = (await listObservedListens()).find((item) => item.id === id);
     if (!row) throw new Error('Observed listen no longer exists.');
     const payload = listenPayload(row);
-    const account = await validateListenBrainz(token);
-    if (account !== expectedAccount) throw new Error('Account changed. Validate and review again.');
-    await access();
-    // Reserve before dispatch. If the worker/page dies, the durable uncertain marker survives.
-    signal?.throwIfAborted();
-    await beforeDispatch?.();
-    await requireObservedListen(row);
-    await update(MUSIC_RECEIPTS_KEY, (raw) => {
-      const receipts = receiptRows(raw);
-      if (receipts.some((item) => item.id === id))
-        throw new Error(
-          'This listen already has a delivery attempt. No automatic or repeated submission.',
-        );
-      if (receipts.length >= 5000) throw new Error('Music receipt limit reached.');
-      return [...receipts, { id, account, outcome: 'uncertain', at: Date.now() }];
-    });
-    let outcome: ListenReceipt['outcome'] = 'uncertain';
-    try {
-      await access();
+    // A duplicate, full receipt store or changed review cannot schedule even a token check.
+    unclaimedReceipts(id, await get(MUSIC_RECEIPTS_KEY));
+    const reviewStillValid = async () => {
       signal?.throwIfAborted();
       await beforeDispatch?.();
       await requireObservedListen(row);
       signal?.throwIfAborted();
-      const { response, body } = await consentFetch('tracker').json(ROOT + 'submit-listens', {
-        method: 'POST',
-        signal,
-        headers: headers(token),
-        credentials: 'omit',
-        redirect: 'error',
-        body: JSON.stringify(payload),
-      });
-      outcome = submitOutcome(response.status, body);
-    } catch {
-      /* The claim remains uncertain. No replay on timeout, abort or lost acknowledgement. */
-    }
-    await update(MUSIC_RECEIPTS_KEY, (raw) =>
-      receiptRows(raw).map((item) =>
-        item.id === id && item.account === account ? { ...item, outcome } : item,
-      ),
-    );
-    settled = outcome;
+    };
+    const account = await validateForRequest(token, reviewStillValid, signal);
+    if (account !== expectedAccount) throw new Error('Account changed. Validate and review again.');
+    await access();
+    await listenBrainzRequest(async (pacedFetch) => {
+      // Check the shared deadline before claiming: a different listen can be reviewed later.
+      // Reserve before dispatch. If the worker/page dies, the durable uncertain marker survives.
+      await reviewStillValid();
+      await update(MUSIC_RECEIPTS_KEY, (raw) => [
+        ...unclaimedReceipts(id, raw),
+        { id, account, outcome: 'uncertain', at: Date.now() },
+      ]);
+      let outcome: ListenReceipt['outcome'] = 'uncertain';
+      try {
+        await access();
+        await reviewStillValid();
+        const { response, body } = await consentFetch('tracker', pacedFetch).json(
+          ROOT + 'submit-listens',
+          {
+            method: 'POST',
+            signal,
+            headers: headers(token),
+            credentials: 'omit',
+            redirect: 'error',
+            body: JSON.stringify(payload),
+          },
+        );
+        outcome = submitOutcome(response.status, body);
+        await recordRateLimit(response);
+      } catch {
+        /* The claim remains uncertain. No replay on timeout, abort or lost acknowledgement. */
+      }
+      await update(MUSIC_RECEIPTS_KEY, (raw) =>
+        receiptRows(raw).map((item) =>
+          item.id === id && item.account === account ? { ...item, outcome } : item,
+        ),
+      );
+      settled = outcome;
+    }, signal);
   });
   return settled;
 }
@@ -187,50 +337,54 @@ export async function publishNowPlaying(
   account: string,
   token: string,
 ): Promise<'accepted' | 'uncertain'> {
+  requireListenBrainzDelivery();
   if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
     throw new Error('Cross-context locking unavailable.');
   let result: 'accepted' | 'uncertain' = 'uncertain';
   await withStorageLock('listenbrainz-presence', async () => {
-    if ((await validateListenBrainz(token)) !== account) throw new Error('Account changed.');
-    const current = await currentMusic();
-    if (
-      !current ||
-      current.videoId !== expected.videoId ||
-      current.title !== expected.title ||
-      current.artist !== expected.artist ||
-      current.duration !== expected.duration
-    )
-      throw new Error('Playback changed or is no longer observable.');
-    const now = Date.now();
-    await update(PRESENCE_KEY, (raw) => {
-      const prior = raw as { at?: unknown } | undefined;
-      if (prior && (typeof prior.at !== 'number' || now < prior.at || now - prior.at < 60000))
-        throw new Error('Wait before another presence attempt.');
-      return { at: now };
-    });
-    try {
-      await access();
-      const fresh = await currentMusic();
+    const requireCurrentPresence = async () => {
+      const sample = await currentMusic();
       if (
-        !fresh ||
-        fresh.videoId !== current.videoId ||
-        fresh.title !== current.title ||
-        fresh.artist !== current.artist ||
-        fresh.duration !== current.duration
+        !sample ||
+        sample.videoId !== expected.videoId ||
+        sample.title !== expected.title ||
+        sample.artist !== expected.artist ||
+        sample.duration !== expected.duration
       )
-        return;
-      const { response, body } = await consentFetch('tracker').json(ROOT + 'submit-listens', {
-        method: 'POST',
-        headers: headers(token),
-        body: JSON.stringify(nowPlayingPayload(fresh)),
-        credentials: 'omit',
-        redirect: 'error',
+        throw new Error('Playback changed or is no longer observable.');
+      return sample;
+    };
+    if ((await validateForRequest(token, requireCurrentPresence)) !== account)
+      throw new Error('Account changed.');
+    await listenBrainzRequest(async (pacedFetch) => {
+      await requireCurrentPresence();
+      const now = Date.now();
+      await update(PRESENCE_KEY, (raw) => {
+        const prior = raw as { at?: unknown } | undefined;
+        if (prior && (typeof prior.at !== 'number' || now < prior.at || now - prior.at < 60000))
+          throw new Error('Wait before another presence attempt.');
+        return { at: now };
       });
-      if (response.status === 200 && (body as { status?: unknown } | null)?.status === 'ok')
-        result = 'accepted';
-    } catch {
-      /* Never replay presence automatically. */
-    }
+      try {
+        await access();
+        const fresh = await requireCurrentPresence();
+        const { response, body } = await consentFetch('tracker', pacedFetch).json(
+          ROOT + 'submit-listens',
+          {
+            method: 'POST',
+            headers: headers(token),
+            body: JSON.stringify(nowPlayingPayload(fresh)),
+            credentials: 'omit',
+            redirect: 'error',
+          },
+        );
+        if (response.status === 200 && (body as { status?: unknown } | null)?.status === 'ok')
+          result = 'accepted';
+        await recordRateLimit(response);
+      } catch {
+        /* Never replay presence automatically. */
+      }
+    });
   });
   return result;
 }

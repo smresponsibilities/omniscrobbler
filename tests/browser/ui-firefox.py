@@ -27,7 +27,10 @@ TABS = [
 out = Path(os.environ["E2_EVIDENCE_DIR"])
 out.mkdir(parents=True, exist_ok=True)
 stamp = json.loads(Path(os.environ["E2_BUILD_STAMP"]).read_text())
-axe = Path(os.environ["E2_AXE"]).read_text()
+journey = os.environ.get("E2_FIREFOX_JOURNEY")
+capture_only = journey == "capture-history"
+identification_only = journey == "listenbrainz-identification"
+axe = "" if identification_only else Path(os.environ["E2_AXE"]).read_text()
 options = Options()
 options.add_argument("-headless")
 options.set_preference("network.proxy.type", 1)
@@ -35,8 +38,8 @@ options.set_preference("network.proxy.http", "127.0.0.1")
 options.set_preference("network.proxy.http_port", 1)
 options.set_preference("network.proxy.ssl", "127.0.0.1")
 options.set_preference("network.proxy.ssl_port", 1)
-capture_only = os.environ.get("E2_FIREFOX_JOURNEY") == "capture-history"
-options.set_preference("network.proxy.no_proxies_on", "127.0.0.1" if capture_only else "")
+# The only direct destination is a disposable localhost server, never a provider.
+options.set_preference("network.proxy.no_proxies_on", "127.0.0.1")
 driver = webdriver.Firefox(options=options, service=Service(service_args=["--allow-system-access"], log_output=str(out / "geckodriver.log")))
 driver.set_script_timeout(30)
 wait = WebDriverWait(driver, 15)
@@ -474,9 +477,19 @@ try:
     assert digest == stamp["digest"]
     (out / "runtime.json").write_text(json.dumps({"scope": "runtime-served-byte-match",
         "sha": stamp["sha"], "digest": digest, "files": len(proof["files"])}, indent=2))
+    if not capture_only:
+        def listenbrainz_identification():
+            from firefox_listenbrainz_identification import probe
+            identification = probe(driver, BASE, stamp)
+            (out / "listenbrainz-identification.json").write_text(
+                json.dumps(identification, indent=2) + "\n")
+            print("ListenBrainz installed Firefox loopback header", json.dumps(identification))
+            assert identification["status"] == "PASS", identification
+            return identification
+        check("firefox-listenbrainz-identification", listenbrainz_identification)
     if capture_only:
         check("firefox-capture-history", firefox_capture_history)
-    else:
+    elif not identification_only:
         for theme in ("light", "dark"):
             set_theme(theme)
             for width in (1280, 600):
@@ -515,6 +528,6 @@ except Exception as error:
 finally:
     (out / "ui-results.json").write_text(json.dumps(results, indent=2))
     driver.quit()
-assert len(results) == (1 if capture_only else 40) and all(
+assert len(results) == (1 if capture_only or identification_only else 41) and all(
     row["status"] == "PASS" for row in results
 ), "Firefox UI failures; inspect evidence"

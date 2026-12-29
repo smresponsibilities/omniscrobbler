@@ -1788,14 +1788,21 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
     });
     await check('music-unauthorized-actions', async () => {
       await go(...tabs[4]);
-      for (const [title, submit] of [
-        [/^ListenBrainz delivery$/, 'Submit selected listen'],
-        [/^Last.fm delivery$/, 'Submit selected listen to Last.fm'],
+      const listenbrainz = await disclosure(/^ListenBrainz delivery$/);
+      await listenbrainz
+        .getByText(
+          'ListenBrainz delivery requires Firefox. Local audio capture and imports still work here.',
+          { exact: true },
+        )
+        .waitFor();
+      assert.equal(await listenbrainz.locator('button, input, textarea, select').count(), 0);
+      const lastfm = await disclosure(/^Last.fm delivery$/);
+      for (const name of [
+        'Submit selected listen to Last.fm',
+        'Start automatic delivery',
+        'Authorize background delivery',
       ]) {
-        const panel = await disclosure(title);
-        for (const name of [submit, 'Start automatic delivery', 'Authorize background delivery']) {
-          assert(await panel.getByRole('button', { name, exact: true }).isDisabled());
-        }
+        assert(await lastfm.getByRole('button', { name, exact: true }).isDisabled());
       }
       await screen('music-unauthorized-actions', true);
     });
