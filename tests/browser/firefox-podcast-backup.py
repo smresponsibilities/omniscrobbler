@@ -72,7 +72,7 @@ def seen(driver, text):
 
 
 def panel(driver):
-    control(driver, "//summary[starts-with(normalize-space(),'Podcasts, audiobook parts and articles')]").send_keys(Keys.ENTER)
+    control(driver, "//details[@data-longform-activity]/summary[starts-with(normalize-space(),'Audio, podcasts')]").send_keys(Keys.ENTER)
     control(driver, "//button[normalize-space()='Export podcast JSON']")
 
 

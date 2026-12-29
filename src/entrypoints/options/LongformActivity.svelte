@@ -65,7 +65,7 @@ function exportRows() {
 }
 </script>
 
-<details class="card">
+<details class="card" data-longform-activity>
   <summary>Audio, podcasts, audiobook parts and articles · local pilot</summary>
   <p class="muted">
     Configure an exact page with the custom connector wizard in Sites. Audio requires foreground

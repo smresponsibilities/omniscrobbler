@@ -17,7 +17,13 @@ import {
   type ConnectorPreview,
 } from '../../core/connector-wizard';
 import { effectiveRuleSnapshot } from '../../core/rules-editor';
-import { loadCustomRules, removeCustomRule, saveCustomRule } from '../../core/custom-video-store';
+import {
+  CustomRuleConflict,
+  customRuleRevision,
+  loadCustomRules,
+  removeCustomRule,
+  saveCustomRule,
+} from '../../core/custom-video-store';
 let rows = $state<CustomVideoRule[]>([]);
 let url = $state('');
 let prefix = $state('/watch');
@@ -31,6 +37,7 @@ let ready = $state(false);
 let note = $state('');
 let error = $state('');
 let previewKey = $state('');
+let previewRevision: string | null = null;
 let previewSample = $state<ConnectorPreview | null>(null);
 const rule = $derived({
   origin: customOrigin(url.trim()) ?? '',
@@ -70,6 +77,7 @@ async function preview() {
   if (busy || !ready) return;
   const current = { ...rule };
   const key = JSON.stringify(current);
+  const revision = customRuleRevision(rows.find((item) => item.origin === current.origin));
   previewKey = '';
   previewSample = null;
   error = '';
@@ -219,6 +227,7 @@ async function preview() {
       return;
     }
     previewKey = key;
+    previewRevision = revision;
     previewSample = sample;
     note = 'Preview passed. Actual playback or reading evidence is checked separately.';
   } catch {
@@ -230,24 +239,27 @@ async function preview() {
 async function save() {
   if (busy || !ready || previewKey !== fingerprint || !previewSample || !validCustomRule(rule))
     return;
+  const current = { ...rule };
+  const revision = previewRevision;
   busy = true;
   error = '';
   try {
-    if (!(await isTrackingAllowed(rule.origin))) {
+    if (!(await isTrackingAllowed(current.origin))) {
       previewKey = '';
       previewSample = null;
       note = '';
       error = 'Site access changed. Enable the site and preview again.';
       return;
     }
-    const saved = await saveCustomRule({ ...rule });
+    const saved = await saveCustomRule(current, revision);
     version = saved.version ?? version;
     rows = await loadCustomRules();
     note = 'Local-only connector saved (version ' + (saved.version ?? 1) + ').';
     previewKey = '';
     previewSample = null;
-  } catch {
-    error = 'Unable to save connector.';
+  } catch (cause) {
+    if (cause instanceof CustomRuleConflict) await showConflict();
+    else error = 'Unable to save connector.';
   } finally {
     busy = false;
   }
@@ -268,7 +280,21 @@ function downloadFixture() {
     error = 'Unable to export connector fixture.';
   }
 }
-async function remove(origin: string) {
+async function showConflict() {
+  previewKey = '';
+  previewSample = null;
+  note = '';
+  try {
+    rows = await loadCustomRules();
+    error =
+      'Connector changed in another tab. Your draft is still here. Review the saved rule and preview again before saving.';
+  } catch {
+    ready = false;
+    error =
+      'Connector changed in another tab. Your draft is still here, but the saved rule could not be loaded.';
+  }
+}
+async function remove(item: CustomVideoRule) {
   if (busy || !ready) return;
   busy = true;
   error = '';
@@ -276,11 +302,14 @@ async function remove(origin: string) {
   previewKey = '';
   previewSample = null;
   try {
-    await removeCustomRule(origin);
+    const revision = customRuleRevision(item);
+    if (revision === null) return;
+    await removeCustomRule(item.origin, revision);
     rows = await loadCustomRules();
     note = 'Connector removed; normal site detection resumes.';
-  } catch {
-    error = 'Unable to remove connector.';
+  } catch (cause) {
+    if (cause instanceof CustomRuleConflict) await showConflict();
+    else error = 'Unable to remove connector.';
   } finally {
     busy = false;
   }
@@ -395,7 +424,7 @@ async function remove(origin: string) {
     <div class="split">
       <button disabled={busy || !ready} onclick={() => edit(item)}>Edit connector</button><button
         disabled={busy || !ready}
-        onclick={() => remove(item.origin)}>Remove connector</button
+        onclick={() => remove(item)}>Remove connector</button
       >
     </div>
   {/each}

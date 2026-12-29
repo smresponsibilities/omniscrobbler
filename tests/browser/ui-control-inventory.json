@@ -49,7 +49,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/CustomVideoWizard.svelte": {
-      "source": "a90c30a2b8c4491952b29dd6efeb0dbcb44c952c",
+      "source": "49a808b8f04e1e11b614a98e23129f47f75dca7a",
       "journeys": ["custom-wizard-preview-guard", "firefox:article-fence", "firefox:custom-audio"],
       "status": "partial"
     },
@@ -184,7 +184,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/LongformActivity.svelte": {
-      "source": "82ea17a92601863f8e14bb6cbea24b10d42c7e47",
+      "source": "abe3aea8934ab21689d397dd3a2262fb3a1bcf8a",
       "journeys": ["observation-empty-keyboard", "podcast-feed-tracking", "firefox:custom-audio"],
       "status": "partial"
     },

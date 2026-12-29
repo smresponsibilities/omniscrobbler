@@ -262,7 +262,7 @@ def run(root):
             if VERSIONED:
                 new_view(driver,"#journal")
                 panel=wait.until(lambda d:d.find_element(By.XPATH,
-                    "//summary[starts-with(normalize-space(),'Podcasts, audiobook parts and articles')]"))
+                    "//details[@data-longform-activity]/summary[starts-with(normalize-space(),'Audio, podcasts')]"))
                 panel.send_keys(Keys.ENTER)
                 field=wait.until(lambda d:d.find_element(By.XPATH,
                     "//label[starts-with(normalize-space(),'Podcast feed URL')]/input"))

@@ -131,7 +131,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Feed) as server, tempfile.TemporaryDi
             return state
 
         def open_panel():
-            enabled("//summary[starts-with(normalize-space(),'Podcasts, audiobook parts and articles')]").send_keys(Keys.ENTER)
+            enabled("//details[@data-longform-activity]/summary[starts-with(normalize-space(),'Audio, podcasts')]").send_keys(Keys.ENTER)
             seen("Podcast feed tracking")
 
         def decide(allow, label="Allow feed host access"):

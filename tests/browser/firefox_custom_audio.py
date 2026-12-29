@@ -94,7 +94,7 @@ class Fixture(BaseHTTPRequestHandler):
         if self.path == '/tone.wav':
             data, kind = self.server.wave_bytes, 'audio/wav'
         elif self.path.split('?', 1)[0] == PATH:
-            data = f"""<!doctype html><title>{TITLE}</title><h1>{TITLE}</h1>
+            data = f"""<!doctype html><title>{TITLE}</title><h1 class="draft saved">{TITLE}</h1>
             <audio src="/tone.wav" controls preload="auto"></audio>
             <button id="play" onclick="document.querySelector('audio').play()">Play tone</button>
             <script>window.originalFixture = crypto.randomUUID()</script>""".encode()
@@ -205,6 +205,45 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
     wait.until(lambda _: save.is_enabled())
     save.send_keys(Keys.ENTER)
     wait.until(lambda _: 'Local-only connector saved' in wizard.text)
+
+    # Two real extension pages race one previously reviewed connector. The
+    # old draft must survive, but the saved rule must not change until re-preview.
+    wizard.find_element(By.XPATH, ".//button[normalize-space()='Edit connector']").click()
+    field('Title CSS selector', 'h1.draft')
+    preview.send_keys(Keys.ENTER)
+    wait.until(lambda _: save.is_enabled())
+    navigate('/options.html#sites')
+    concurrent = driver.current_window_handle
+    try:
+        rival_summary = wait.until(lambda d: d.find_element(By.XPATH,
+            "//summary[normalize-space()='Custom video / reader connector wizard']"))
+        rival_summary.send_keys(Keys.ENTER)
+        rival = rival_summary.find_element(By.XPATH, '..')
+        wait.until(lambda _: rival.find_element(By.XPATH,
+            ".//button[normalize-space()='Edit connector']")).click()
+        rival_title = rival.find_element(By.XPATH, ".//label[contains(.,'Title CSS selector')]//input")
+        rival_title.send_keys(Keys.CONTROL, 'a')
+        rival_title.send_keys('h1.saved')
+        rival.find_element(By.XPATH, ".//button[normalize-space()='Preview on open tab']").send_keys(Keys.ENTER)
+        rival_save = rival.find_element(By.XPATH, ".//button[normalize-space()='Save custom connector']")
+        wait.until(lambda _: rival_save.is_enabled())
+        rival_save.send_keys(Keys.ENTER)
+        wait.until(lambda _: 'Local-only connector saved (version 2)' in rival.text)
+    finally:
+        driver.switch_to.window(concurrent)
+        driver.close()
+        driver.switch_to.window(settings)
+
+    save.send_keys(Keys.ENTER)
+    wait.until(lambda _: 'Connector changed in another tab' in wizard.text)
+    assert not save.is_enabled(), 'A conflict must invalidate the old preview'
+    assert wizard.find_element(By.XPATH, ".//label[contains(.,'Title CSS selector')]//input").get_attribute('value') == 'h1.draft'
+    assert 'h1.saved' in wizard.text
+    preview.send_keys(Keys.ENTER)
+    wait.until(lambda _: save.is_enabled())
+    save.send_keys(Keys.ENTER)
+    wait.until(lambda _: 'Local-only connector saved (version 3)' in wizard.text)
+    assert read_snapshot() == [], 'Editing a connector must not create any observation or delivery'
     play()
     assert driver.execute_script("return window.originalFixture") == marker
     # Keep foreground until several native content heartbeats can be credited.
@@ -255,5 +294,6 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
     wait.until(lambda _: TITLE + ' · audio' in journal.find_element(By.XPATH, '..').text)
     return {"nativeDenyThenAllow": True, "explicitAudioWizard": True, "sameDocumentAfterSave": True,
             "observedLocalAudioRows": 1, "queryDenied": True, "nativeRevoke": True,
+            "concurrentEditPreserved": True, "staleDraftRetained": True, "freshPreviewRetry": True,
             "invalidPlayerBlocksSave": True, "stalePreviewBlocksSave": True,
             "ordinaryHistoryRows": 0, "musicDeliveryRows": 0}

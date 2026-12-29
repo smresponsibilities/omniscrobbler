@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { store } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
@@ -23,7 +23,12 @@ import {
   validCustomRule,
   type CustomVideoRule,
 } from './custom-video';
-import { loadCustomRules, removeCustomRule, saveCustomRule } from './custom-video-store';
+import {
+  customRuleRevision,
+  loadCustomRules,
+  removeCustomRule,
+  saveCustomRule,
+} from './custom-video-store';
 import { defaultRules, type CleanRule } from './resolver/clean';
 
 const movieRule: CustomVideoRule = {
@@ -39,7 +44,24 @@ const readerRule: CustomVideoRule = {
   chapterSelector: '.chapter',
 };
 
-beforeEach(() => store.clear());
+beforeEach(() => {
+  store.clear();
+  let tail = Promise.resolve();
+  vi.stubGlobal('navigator', {
+    locks: {
+      request: (_name: string, action: () => Promise<unknown>) => {
+        const run = tail.then(action);
+        tail = run.then(
+          () => {},
+          () => {},
+        );
+        return run;
+      },
+    },
+  });
+});
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('connector path pattern', () => {
   it('matches one explicit trailing wildcard and refuses unrelated paths', () => {
@@ -203,29 +225,85 @@ describe('safe connector fixture export', () => {
 
 describe('versioned local connector', () => {
   it('increments the version for the same origin and starts new origins at one', async () => {
-    const first = await saveCustomRule(movieRule);
+    const first = await saveCustomRule(movieRule, null);
     expect(first.version).toBe(1);
-    const second = await saveCustomRule({ ...movieRule, titleSelector: 'h2' });
+    const second = await saveCustomRule(
+      { ...movieRule, titleSelector: 'h2' },
+      customRuleRevision(first),
+    );
     expect(second.version).toBe(2);
     expect((await loadCustomRules()).find((rule) => rule.origin === movieRule.origin)).toEqual(
       second,
     );
-    const other = await saveCustomRule({
-      ...movieRule,
-      origin: 'https://other.example',
-      path: '/watch',
-    });
+    const other = await saveCustomRule(
+      {
+        ...movieRule,
+        origin: 'https://other.example',
+        path: '/watch',
+      },
+      null,
+    );
     expect(other.version).toBe(1);
     expect(await loadCustomRules()).toHaveLength(2);
-    await removeCustomRule(movieRule.origin);
-    const restarted = await saveCustomRule(movieRule);
+    await removeCustomRule(movieRule.origin, customRuleRevision(second)!);
+    const restarted = await saveCustomRule(movieRule, null);
     expect(restarted.version).toBe(1);
   });
 
   it('rejects an invalid connector without touching stored versions', async () => {
-    const saved = await saveCustomRule(movieRule);
-    await expect(saveCustomRule({ ...movieRule, path: '/watch/**' })).rejects.toThrow(/connector/i);
+    const saved = await saveCustomRule(movieRule, null);
+    await expect(
+      saveCustomRule({ ...movieRule, path: '/watch/**' }, customRuleRevision(saved)),
+    ).rejects.toThrow(/connector/i);
     expect(await loadCustomRules()).toEqual([saved]);
     expect(() => customRules([{ ...movieRule, path: '/wa*tch' }])).toThrow();
+  });
+});
+
+describe('cross-tab edit and retry', () => {
+  const audio = { ...movieRule, kind: 'audio', path: '/episode', playerSelector: 'audio' } as const;
+
+  it('admits one of two first saves, rejects a stale edit and admits an explicitly reviewed retry', async () => {
+    const first = await saveCustomRule(audio, null);
+    await expect(saveCustomRule(audio, null)).rejects.toThrow('Connector changed');
+    const choice = [
+      { ...audio, titleSelector: '.first' },
+      { ...audio, titleSelector: '.second' },
+    ];
+    const draws = await Promise.allSettled(
+      choice.map((draft) => saveCustomRule(draft, customRuleRevision(first))),
+    );
+    expect(draws.map((draw) => draw.status)).toEqual(['fulfilled', 'rejected']);
+    const [stored] = await loadCustomRules();
+    expect(stored).toMatchObject({ titleSelector: '.first', version: 2 });
+    await expect(removeCustomRule(audio.origin, customRuleRevision(first)!)).rejects.toThrow(
+      'Connector changed',
+    );
+    expect(await loadCustomRules()).toEqual([stored]);
+    const retry = await saveCustomRule(choice[1]!, customRuleRevision(stored));
+    expect(retry).toMatchObject({ titleSelector: '.second', version: 3 });
+  });
+
+  it('detects a delete and identical recreation even when the displayed revision returns to v1', async () => {
+    const old = await saveCustomRule(audio, null);
+    await removeCustomRule(old.origin, customRuleRevision(old)!);
+    const replacement = await saveCustomRule(audio, null);
+    expect(old.version).toBe(replacement.version);
+    await expect(saveCustomRule(audio, customRuleRevision(old))).rejects.toThrow(
+      'Connector changed',
+    );
+    expect(await loadCustomRules()).toEqual([replacement]);
+  });
+
+  it('accepts a legacy exact snapshot, and refuses mutation without a shared browser lock', async () => {
+    const legacy = { ...audio };
+    store.set('custom-video:v1', [legacy]);
+    const upgraded = await saveCustomRule(audio, customRuleRevision(legacy));
+    expect(upgraded).toMatchObject({ version: 2, writeRevision: expect.any(String) });
+    vi.stubGlobal('navigator', {});
+    await expect(saveCustomRule(audio, customRuleRevision(upgraded))).rejects.toThrow(
+      'shared storage locking',
+    );
+    expect(await loadCustomRules()).toEqual([upgraded]);
   });
 });

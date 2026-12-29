@@ -67,6 +67,10 @@ if learning_draft_recovery or learning_delete_review or library_private_delete_r
     options.set_capability("unhandledPromptBehavior", "ignore")
 if export_heartbeat or article_attention or custom_audio or blocklist_pending or private_capture or pdf_visibility or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or journal_progress_intent or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_removal or toast_gestures:
     options.set_capability("webSocketUrl", True)
+legacy_bfcache = (os.environ.get("E2_JOURNEY") == "video-bfcache" and
+                  os.environ.get("EXPECT_LEGACY_DOCUMENT_IDENTITY") == "1")
+if legacy_bfcache:
+    options.set_capability("webSocketUrl", True)
 if os.environ.get("FIREFOX_BINARY"):
     options.binary_location = os.environ["FIREFOX_BINARY"]
 playback_journey = toast_gestures or os.environ.get("E2_JOURNEY") in ("video-bfcache", "video-background-restart")
@@ -288,7 +292,7 @@ with (protected_test_audio() if custom_audio else nullcontext()), webdriver.Fire
         result = run(driver, wait, navigate, decide_native_host_prompt)
         write_installed_policy_receipt("exact-firefox-zip-local-custom-audio", **result)
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} custom-audio: "
-              "native deny/allow, invalid and stale preview blocked, exact-page wizard, "
+              "native deny/allow, competing edit kept, stale draft preserved and freshly previewed, "
               "real playback, Journal-only observation, query rejection and native revoke")
         raise SystemExit(0)
 
@@ -560,6 +564,9 @@ with (protected_test_audio() if custom_audio else nullcontext()), webdriver.Fire
                 if not archive:
                     navigate("/options.html#history")
                 opt=driver.current_window_handle
+                # The silent fixture requires a foreground player. Polling its ledger
+                # must not repeatedly activate the extension options tab.
+                probe = MainRealm(driver, "/options.html#history") if legacy_bfcache else None
                 driver.switch_to.new_window("tab")
                 target=driver.current_window_handle
                 native=FirefoxPlaybackNative(driver, ADDON)
@@ -637,23 +644,28 @@ with (protected_test_audio() if custom_audio else nullcontext()), webdriver.Fire
                             **(package_proof or {})}
 
                 def snapshot():
+                    collect = """
+                      (done)=>{
+                        const op=indexedDB.open('omniscrobbler-ledger');
+                        op.onerror=()=>done(null);
+                        op.onsuccess=()=>{
+                          const db=op.result, tx=db.transaction(['events','sessions','meta','queue','receipts']);
+                          const events=tx.objectStore('events').getAll();
+                          const sessions=tx.objectStore('sessions').getAll();
+                          const arb=tx.objectStore('meta').get('cs-109:arbitration');
+                          const q=tx.objectStore('queue').count(), r=tx.objectStore('receipts').count();
+                          tx.oncomplete=()=>{db.close();done({
+                            events:events.result,sessions:sessions.result,arb:arb.result??null,q:q.result,r:r.result
+                          });};
+                          tx.onabort=()=>{db.close();done(null);};
+                        };
+                      }
+                    """
+                    if probe is not None:
+                        return json.loads(probe.evaluate("new Promise(" + collect + ").then(JSON.stringify)"))
                     driver.switch_to.window(opt)
                     try:
-                        return driver.execute_async_script("""
-                          const done=arguments[arguments.length-1], op=indexedDB.open('omniscrobbler-ledger');
-                          op.onerror=()=>done(null);
-                          op.onsuccess=()=>{
-                            const db=op.result, tx=db.transaction(['events','sessions','meta','queue','receipts']);
-                            const events=tx.objectStore('events').getAll();
-                            const sessions=tx.objectStore('sessions').getAll();
-                            const arb=tx.objectStore('meta').get('cs-109:arbitration');
-                            const q=tx.objectStore('queue').count(), r=tx.objectStore('receipts').count();
-                            tx.oncomplete=()=>{db.close();done({
-                              events:events.result,sessions:sessions.result,arb:arb.result??null,q:q.result,r:r.result
-                            });};
-                            tx.onabort=()=>{db.close();done(null);};
-                          };
-                        """)
+                        return driver.execute_async_script("(" + collect + ")(arguments[0])")
                     finally:
                         driver.switch_to.window(target)
 
@@ -1085,6 +1097,8 @@ with (protected_test_audio() if custom_audio else nullcontext()), webdriver.Fire
                             native.finish_trace()
                         except Exception:
                             pass
+                    if probe is not None:
+                        probe.close()
                     server.shutdown()
 
     if os.environ.get("E2_JOURNEY") in ("reader-focus", "reader-rendered"):

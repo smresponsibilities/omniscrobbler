@@ -14,6 +14,8 @@ export interface CustomVideoRule {
   chapterSelector?: string;
   /** Saved connector revision; every save of the same origin increments it. */
   version?: number;
+  /** Changes on every save, including a delete followed by recreation at version one. */
+  writeRevision?: string;
 }
 
 export function customOrigin(raw: string): string | undefined {
@@ -47,6 +49,8 @@ export function validCustomRule(raw: unknown): raw is CustomVideoRule {
     (value.path.endsWith('/*')
       ? !value.path.slice(0, -2).includes('*')
       : !value.path.includes('*')) &&
+    (value.writeRevision === undefined ||
+      (typeof value.writeRevision === 'string' && /^[a-f0-9-]{36}$/.test(value.writeRevision))) &&
     (value.version === undefined ||
       (Number.isSafeInteger(value.version) && value.version >= 1 && value.version <= 1_000_000)) &&
     (value.kind === undefined ||
