@@ -35,7 +35,7 @@ const {
     unregisterContentScripts: vi.fn(async () => undefined),
     getRegisteredContentScripts: vi.fn(async () => [currentScript('*://a.example/*')]),
     getAllPermissions: vi.fn(async () => ({ origins: ['*://a.example/*', '*://b.example/*'] })),
-    executeScript: vi.fn(async () => []),
+    executeScript: vi.fn(async (): Promise<{ frameId: number; error?: unknown }[]> => []),
     getTab: vi.fn(
       async (
         _tabId: number,
@@ -99,7 +99,7 @@ beforeEach(() => {
   unregisterContentScripts.mockClear();
   getRegisteredContentScripts.mockReset().mockResolvedValue([currentScript('*://a.example/*')]);
   getAllPermissions.mockClear();
-  executeScript.mockClear();
+  executeScript.mockReset().mockResolvedValue([]);
   getTab.mockReset();
   queryTabs.mockReset().mockResolvedValue([]);
 });
@@ -162,6 +162,48 @@ describe('recover already open documents after extension replacement', () => {
     await restoreOpenSiteDocuments([scope]);
     expect(queryTabs.mock.calls).toEqual([[{ url: [scope] }], [{ url: [scope] }]]);
     expect(executeScript).not.toHaveBeenCalled();
+  });
+
+  it('abandons a scheduled zero-match recheck if the original grant disappears', async () => {
+    queryTabs.mockImplementationOnce(async () => {
+      store.set('grants', []);
+      return [];
+    });
+    await restoreOpenSiteDocuments([scope]);
+    expect(queryTabs).toHaveBeenCalledExactlyOnceWith({ url: [scope] });
+    expect(executeScript).not.toHaveBeenCalled();
+  });
+
+  it('outputs only fixed native result and rejection categories, never raw errors or URLs', async () => {
+    queryTabs.mockResolvedValue([{ id: 1, url: href }]);
+    executeScript
+      .mockRejectedValueOnce(new Error('Missing host permission for private.example/token=secret'))
+      .mockResolvedValueOnce([{ frameId: 0, error: 'private.example/token=secret' }])
+      .mockResolvedValueOnce([{ frameId: 0 }])
+      .mockRejectedValueOnce(new Error('unexpected raw path /secret'))
+      .mockResolvedValueOnce([]);
+    const diagnostics = vi.fn<(event: CustomEvent<string>) => void>();
+    vi.stubGlobal('document', { dispatchEvent: diagnostics });
+    vi.stubGlobal('location', new URL('moz-extension://loopback-fixture/options.html'));
+    try {
+      for (let i = 0; i < 5; i++) await restoreOpenSiteDocuments([scope]);
+      const outcomes = diagnostics.mock.calls.map(([event]) => event.detail);
+      expect(outcomes.filter((item) => /^injection-(?!attempt)/.test(item))).toEqual([
+        'injection-host-permission',
+        'injection-result-error',
+        'injection-resolved',
+        'injection-rejected',
+        'injection-empty-result',
+      ]);
+      expect(outcomes.join(' ')).not.toMatch(/secret|\.example/);
+      expect(queryTabs).toHaveBeenCalledTimes(5);
+      vi.stubGlobal('location', new URL('https://unrelated.example/options.html'));
+      diagnostics.mockClear();
+      await restoreOpenSiteDocuments([scope]);
+      expect(diagnostics).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('does not reattach when browser consent changes while reading the current tab', async () => {

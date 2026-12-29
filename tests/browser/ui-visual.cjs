@@ -6,6 +6,7 @@ const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 const { PNG } = require('pngjs');
+const { applyReviewedPair, review } = require('./ui-visual-review.cjs');
 
 const tabs = [
   ['sites', 'Tracked sites'],
@@ -111,17 +112,28 @@ async function main() {
   assert.equal(names.length, 34);
   assert.deepEqual(candidates, names);
   const results = [];
+  assert(
+    Object.keys(review.screens).every((name) => names.includes(name)),
+    'Missing reviewed screen',
+  );
   for (const name of names) {
     const left = PNG.sync.read(await fs.readFile(path.join(baselineDir, name)));
     const right = PNG.sync.read(await fs.readFile(path.join(candidateDir, name)));
     if (left.width !== right.width || left.height !== right.height) {
-      results.push({
-        name,
-        status: 'FAIL',
-        reason: 'dimensions-changed',
-        base: [left.width, left.height],
-        candidate: [right.width, right.height],
-      });
+      results.push(
+        applyReviewedPair(
+          {
+            name,
+            status: 'FAIL',
+            reason: 'dimensions-changed',
+            base: [left.width, left.height],
+            candidate: [right.width, right.height],
+          },
+          left,
+          right,
+          process.env.VISUAL_BASE_SHA,
+        ),
+      );
       continue;
     }
     const diff = new PNG({ width: left.width, height: left.height });
@@ -130,7 +142,19 @@ async function main() {
       includeAA: false,
     });
     const ratio = count / (left.width * left.height);
-    results.push({ name, count, ratio, status: ratio <= maxRatio ? 'PASS' : 'FAIL' });
+    results.push(
+      applyReviewedPair(
+        {
+          name,
+          count,
+          ratio,
+          status: ratio <= maxRatio ? 'PASS' : 'FAIL',
+        },
+        left,
+        right,
+        process.env.VISUAL_BASE_SHA,
+      ),
+    );
     if (count) await fs.writeFile(path.join(diffDir, name), PNG.sync.write(diff));
   }
   const report = {

@@ -271,22 +271,88 @@ export async function isTrackingAllowed(href: string): Promise<boolean> {
   }
 }
 
+type OpenTabOutcome =
+  | 'attempt'
+  | 'no-scopes'
+  | 'query-empty'
+  | 'query-results'
+  | 'query-unavailable'
+  | 'recheck'
+  | 'scope-no-longer-authorized'
+  | 'tab-out-of-scope'
+  | 'tab-matched'
+  | 'tab-unstable'
+  | 'injection-attempt'
+  | 'injection-resolved'
+  | 'injection-empty-result'
+  | 'injection-result-error'
+  | 'injection-host-permission'
+  | 'injection-rejected';
+
+function noteOpenTabOutcome(outcome: OpenTabOutcome): void {
+  // Only the extension settings document can observe the fixed outcome. Do not
+  // expose it to external pages, store it, or attach any tab or exception data.
+  if (
+    typeof document !== 'undefined' &&
+    (globalThis.location?.protocol === 'moz-extension:' ||
+      globalThis.location?.protocol === 'chrome-extension:')
+  ) {
+    document.dispatchEvent(new CustomEvent('omniscrobbler-open-tab-outcome', { detail: outcome }));
+  }
+}
+
+function noteOpenTabFailure(error: unknown): void {
+  const message = error instanceof Error ? error.message : '';
+  noteOpenTabOutcome(
+    /(?:missing host permission|cannot access (?:the )?(?:page|contents of))/i.test(message)
+      ? 'injection-host-permission'
+      : 'injection-rejected',
+  );
+}
+
 /** Restore an already approved, unchanged document after an explicit enable or extension update. */
 export async function restoreOpenSiteDocuments(origins: readonly string[]): Promise<void> {
+  noteOpenTabOutcome('attempt');
   const scopes = [...new Set(origins.map(permissionPattern).filter(Boolean))];
-  if (!scopes.length || !browser.tabs?.query || !browser.tabs.get) return;
+  if (!scopes.length || !browser.tabs?.query || !browser.tabs.get) {
+    noteOpenTabOutcome(!scopes.length ? 'no-scopes' : 'query-unavailable');
+    return;
+  }
   try {
-    let tabs = await browser.tabs.query({ url: scopes });
+    let activeScopes = scopes;
+    let tabs = await browser.tabs.query({ url: activeScopes });
+    noteOpenTabOutcome(tabs.length ? 'query-results' : 'query-empty');
     if (!tabs.length) {
-      // The first scoped query may have no visible documents yet. Never enumerate all
-      // browsing tabs or use a broader host pattern to compensate for a missing result.
-      tabs = await browser.tabs.query({ url: scopes });
+      // Firefox may not expose a just-granted tab in the first native query. Use
+      // the async native registration/grant check before one bounded recheck of
+      // the still-authorized subset, never widening the scope or retrying an injection.
+      const authorized = new Set(await authorizedRegisteredSites());
+      activeScopes = scopes.filter((scope) => authorized.has(scope));
+      if (!activeScopes.length) {
+        noteOpenTabOutcome('scope-no-longer-authorized');
+        return;
+      }
+      noteOpenTabOutcome('recheck');
+      tabs = await browser.tabs.query({ url: activeScopes });
+      noteOpenTabOutcome(tabs.length ? 'query-results' : 'query-empty');
     }
     await Promise.all(
       tabs.map(async (tab) => {
         const { id, url } = tab;
-        if (id === undefined || !url || !scopes.some((site) => matchesSite(site, url))) return;
-        if (!(await isTrackingAllowed(url))) return;
+        if (
+          id === undefined ||
+          !url ||
+          tab.incognito ||
+          !activeScopes.some((site) => matchesSite(site, url))
+        ) {
+          noteOpenTabOutcome('tab-out-of-scope');
+          return;
+        }
+        noteOpenTabOutcome('tab-matched');
+        if (!(await isTrackingAllowed(url))) {
+          noteOpenTabOutcome('scope-no-longer-authorized');
+          return;
+        }
         const current = await browser.tabs.get(id).catch(() => undefined);
         if (
           !current ||
@@ -295,17 +361,32 @@ export async function restoreOpenSiteDocuments(origins: readonly string[]): Prom
           current.discarded ||
           current.incognito ||
           (current.pendingUrl !== undefined && current.pendingUrl !== url)
-        )
+        ) {
+          noteOpenTabOutcome('tab-unstable');
           return;
-        if (!(await isTrackingAllowed(url))) return;
-        // A suspended frame must not hold up another tab or the consent operation.
+        }
+        if (!(await isTrackingAllowed(url))) {
+          noteOpenTabOutcome('scope-no-longer-authorized');
+          return;
+        }
+        // A suspended frame must not hold up other tabs or the consent operation.
         // Both the native host grant and the content/worker gates still apply.
+        noteOpenTabOutcome('injection-attempt');
         void browser.scripting
           .executeScript({ target: { tabId: id }, files: [CONTENT_SCRIPT_PATH] })
-          .catch(() => {});
+          .then((results) => {
+            noteOpenTabOutcome(
+              !results?.length
+                ? 'injection-empty-result'
+                : results.some((row) => 'error' in row && row.error != null)
+                  ? 'injection-result-error'
+                  : 'injection-resolved',
+            );
+          }, noteOpenTabFailure);
       }),
     );
   } catch {
+    noteOpenTabOutcome('query-unavailable');
     // Currently unavailable tabs still gain their normal document_idle script on load.
   }
 }

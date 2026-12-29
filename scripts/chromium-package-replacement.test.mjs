@@ -13,8 +13,7 @@ function workerHarness({ reuseHandle = true } = {}) {
   let reloadCount = 0;
   const openRealm = (extensionId = id) => {
     realm = createContext({
-      chrome: { runtime: { id: extensionId, reload: () => reloadCount++ } },
-      setTimeout: (callback) => callback(),
+      chrome: { runtime: { id: extensionId } },
     });
   };
   const newHandle = (workerUrl = url) => ({
@@ -37,6 +36,9 @@ function workerHarness({ reuseHandle = true } = {}) {
       return reuseHandle ? worker : newHandle();
     },
     reloadCount: () => reloadCount,
+    clickReload: async () => {
+      reloadCount++;
+    },
     newHandle,
   };
 }
@@ -50,7 +52,7 @@ for (const reuseHandle of [true, false]) {
       const h = workerHarness({ reuseHandle });
       const proof = createReloadProbe(url, id);
       await proof.arm(h.worker);
-      await proof.invoke(h.worker);
+      await proof.invoke(h.worker, h.clickReload);
       assert.equal(h.reloadCount(), 1);
       assert.equal(await proof.observe([h.worker]), false);
       const after = h.openRealm();
@@ -65,7 +67,7 @@ test('a context restart before the explicit reload cannot satisfy the old-worker
   const proof = createReloadProbe(url, id);
   await proof.arm(h.worker);
   h.openRealm();
-  await assert.rejects(() => proof.invoke(h.worker), /same marked old runtime/);
+  await assert.rejects(() => proof.invoke(h.worker, h.clickReload), /same marked old runtime/);
   assert.equal(h.reloadCount(), 0);
 });
 
@@ -73,7 +75,7 @@ test('absent, unrelated, ambiguous or differently owned worker cannot satisfy re
   const h = workerHarness();
   const proof = createReloadProbe(url, id);
   await proof.arm(h.worker);
-  await proof.invoke(h.worker);
+  await proof.invoke(h.worker, h.clickReload);
   assert.equal(await proof.observe([]), false);
   assert.equal(await proof.observe([h.newHandle('https://example.test/site-worker.js')]), false);
   await assert.rejects(() => proof.observe([h.worker, h.newHandle()]), /Ambiguous/);
@@ -85,7 +87,7 @@ test('only documented execution-context transitions can retry without a failed r
   const h = workerHarness();
   const proof = createReloadProbe(url, id);
   await proof.arm(h.worker);
-  await proof.invoke(h.worker);
+  await proof.invoke(h.worker, h.clickReload);
   const error = (message) => ({
     url: () => url,
     evaluate: async () => {
@@ -101,10 +103,11 @@ test('one optional wake for a dormant worker is not execution-context proof', as
   const h = workerHarness();
   const proof = createReloadProbe(url, id);
   await proof.arm(h.worker);
-  await proof.invoke(h.worker);
+  await proof.invoke(h.worker, h.clickReload);
   let wakes = 0;
   const observe = replacement.replacementObservation(proof, url, async () => {
     wakes++;
+    return 'answered';
   });
   assert.equal(await observe([h.worker]), false);
   assert.equal(wakes, 0);
@@ -115,11 +118,51 @@ test('one optional wake for a dormant worker is not execution-context proof', as
   assert.equal(await observe([h.openRealm()]), true);
 });
 
+test('retries transient wakes at most three times, without marking replacement', async () => {
+  const proof = { observe: async () => false };
+  let time = 0;
+  let wakes = 0;
+  const observe = replacement.replacementObservation(
+    proof,
+    url,
+    async () => {
+      wakes++;
+      return 'extension-loading';
+    },
+    () => time,
+  );
+  assert.equal(await observe([]), false);
+  assert.equal(await observe([]), false);
+  assert.equal(wakes, 1);
+  time += 250;
+  assert.equal(await observe([]), false);
+  time += 250;
+  assert.equal(await observe([]), false);
+  time += 250;
+  assert.equal(await observe([]), false);
+  assert.equal(wakes, 3);
+});
+
+test('wake classification is fixed and unknown browser or identity errors stay fatal', () => {
+  const category = replacement.classifyWakeFailure;
+  assert.equal(
+    category(new Error('page.goto: net::ERR_BLOCKED_BY_CLIENT at secret')),
+    'extension-loading',
+  );
+  assert.equal(
+    category(new Error('Could not establish connection. Receiving end does not exist')),
+    'runtime-receiver-missing',
+  );
+  assert.equal(category(new Error('Execution context was destroyed')), 'context-replaced');
+  assert.equal(category(new Error('Wrong extension identity at wake')), null);
+  assert.equal(category(new Error('Page closed')), null);
+});
+
 test('never wakes or accepts ambiguous replacement workers', async () => {
   const h = workerHarness();
   const proof = createReloadProbe(url, id);
   await proof.arm(h.worker);
-  await proof.invoke(h.worker);
+  await proof.invoke(h.worker, h.clickReload);
   const observe = replacement.replacementObservation(proof, url, async () =>
     assert.fail('unexpected wake'),
   );
@@ -160,7 +203,8 @@ test('passive Chrome DevTools witness is scoped to the exact extension worker ac
   cdp.emit('Target.targetCreated', {
     targetInfo: { type: 'service_worker', url, targetId: 'new-target' },
   });
-  witness.markWake();
+  witness.markWake('extension-loading');
+  witness.markLoadError();
   assert.deepEqual(sent, [
     'Target.setDiscoverTargets',
     'ServiceWorker.enable',
@@ -175,5 +219,73 @@ test('passive Chrome DevTools witness is scoped to the exact extension worker ac
       { version: 'new', state: 'activated', running: 'starting', afterInvocation: true },
     ],
     wakeRequested: true,
+    wakeOutcomes: ['extension-loading'],
+    loadError: true,
   });
+});
+
+test('developer reload verifies the exact visible extension before clicking once', async () => {
+  let activeURL;
+  let shownId = id;
+  let switched = false;
+  let reloads = 0;
+  let loadError;
+  let reportLoadError;
+  const visible = { waitFor: async () => {} };
+  const page = {
+    goto: async (url) => {
+      activeURL = url;
+    },
+    url: () => activeURL,
+    evaluate: async () => loadError === true,
+    locator: (selector) => {
+      if (selector === 'extensions-toolbar #devMode') {
+        return {
+          ...visible,
+          getAttribute: async () => null,
+          click: async () => {
+            switched = true;
+          },
+        };
+      }
+      assert.equal(selector, 'extensions-detail-view');
+      assert.equal(switched, true);
+      return {
+        locator: (child) => {
+          assert.equal(child, '#dev-reload-button');
+          return {
+            ...visible,
+            click: async () => {
+              reloads++;
+            },
+          };
+        },
+        evaluate: async (callback) => {
+          return callback({
+            data: { id: shownId },
+            addEventListener: (event) => {
+              assert.equal(event, 'load-error');
+              reportLoadError = () => {
+                loadError = true;
+              };
+            },
+          });
+        },
+      };
+    },
+  };
+  const { click, loadFailed } = await replacement.prepareDeveloperReload(
+    { newPage: async () => page },
+    id,
+  );
+  assert.equal(reloads, 0);
+  shownId = 'pppppppppppppppppppppppppppppppp';
+  await assert.rejects(click, /Wrong extension detail/);
+  assert.equal(reloads, 0);
+  shownId = id;
+  await click();
+  assert.equal(reloads, 1);
+  assert.equal(await loadFailed(), false);
+  reportLoadError();
+  assert.equal(await loadFailed(), true);
 });

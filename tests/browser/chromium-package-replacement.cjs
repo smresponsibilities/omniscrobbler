@@ -6,9 +6,12 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { promisify } = require('node:util');
+const { performance } = require('node:perf_hooks');
 const { finishWithoutMasking, removeFixtureProfile } = require('./ui-run-lifecycle.cjs');
 
 const scope = 'http://127.0.0.1/*';
+const runPython = promisify(execFile);
+const stageTool = path.join(__dirname, 'chromium-zip-stage.py');
 const title = 'Exact Chromium replacement fixture';
 
 async function playbackFixture(mediaFile) {
@@ -53,11 +56,10 @@ async function playbackFixture(mediaFile) {
 
 async function stage(archive, stamp, sha, directory) {
   assert(archive && stamp && /^[0-9a-f]{40}$/.test(sha ?? ''), 'Exact package inputs are required');
-  const { stdout } = await promisify(execFile)(
-    'python3',
-    [path.join(__dirname, 'chromium-zip-stage.py'), archive, stamp, sha, directory],
-    { timeout: 15_000, maxBuffer: 4096 },
-  );
+  const { stdout } = await runPython('python3', [stageTool, archive, stamp, sha, directory], {
+    timeout: 15_000,
+    maxBuffer: 4096,
+  });
   return JSON.parse(stdout);
 }
 
@@ -122,19 +124,19 @@ function createReloadProbe(workerUrl, extensionId) {
       phase = 'armed';
     },
 
-    async invoke(worker) {
+    async invoke(worker, clickReload) {
       assert.equal(phase, 'armed');
       assert.equal(worker.url(), workerUrl);
       assert.equal(
-        await worker.evaluate(({ key, marker, extensionId }) => {
-          if (chrome.runtime.id !== extensionId || globalThis[key] !== marker) return false;
-          // Send the evaluation acknowledgement before the browser destroys this realm.
-          setTimeout(() => chrome.runtime.reload(), 100);
-          return true;
-        }, proof),
+        await worker.evaluate(
+          ({ key, marker, extensionId }) =>
+            chrome.runtime.id === extensionId && globalThis[key] === marker,
+          proof,
+        ),
         true,
-        'Native reload must be invoked from the same marked old runtime',
+        'Native reload must still have the same marked old runtime',
       );
+      await clickReload();
       phase = 'invoked';
     },
 
@@ -171,18 +173,113 @@ function createReloadProbe(workerUrl, extensionId) {
   };
 }
 
-// A reload can leave no worker at all until a runtime event. Wake once, and only
-// in that observed state; neither an extension page nor a wake response proves replacement.
-function replacementObservation(probe, workerUrl, wake) {
-  let woke = false;
+// Exercise the visible native unpacked reload rather than asking the outgoing
+// package to call runtime.reload() from the worker that will be unloaded.
+async function prepareDeveloperReload(context, id) {
+  assert.match(id, /^[a-p]{32}$/, 'Require the exact fixture extension ID');
+  const page = await context.newPage();
+  await page.goto('chrome://extensions/');
+  const developerMode = page.locator('extensions-toolbar #devMode');
+  await developerMode.waitFor({ state: 'visible' });
+  if ((await developerMode.getAttribute('checked')) === null) await developerMode.click();
+
+  await page.goto('chrome://extensions/?id=' + id);
+  const detail = page.locator('extensions-detail-view');
+  const button = detail.locator('#dev-reload-button');
+  await button.waitFor({ state: 'visible' });
+  async function assertExactDetail() {
+    assert.equal(new URL(page.url()).searchParams.get('id'), id);
+    assert.equal(await detail.evaluate((item) => item.data?.id), id, 'Wrong extension detail');
+  }
+  await assertExactDetail();
+  await detail.evaluate((item) => {
+    item.addEventListener(
+      'load-error',
+      () => {
+        // Chromium's native developer reload emits this event on load failure.
+        // Do not retain the event detail (it may contain absolute paths).
+        globalThis.__omniReloadLoadError = true;
+      },
+      { once: true },
+    );
+  });
+  return {
+    click: async () => {
+      await assertExactDetail();
+      await button.click();
+    },
+    loadFailed: async () => page.evaluate(() => globalThis.__omniReloadLoadError === true),
+  };
+}
+
+// A transient unavailable extension may need a second wake, never a second reload.
+const wakeRetries = new Set([
+  'extension-loading',
+  'runtime-receiver-missing',
+  'context-replaced',
+  'wake-timeout',
+]);
+
+function replacementObservation(probe, workerUrl, wake, now = () => performance.now()) {
+  let attempts = 0;
+  let retryAt = 0;
+  let answered = false;
   return async (workers) => {
     if (await probe.observe(workers)) return true;
-    if (!woke && !workers.some((worker) => worker.url() === workerUrl)) {
-      woke = true;
-      await wake();
-    }
+    if (
+      answered ||
+      attempts === 3 ||
+      now() < retryAt ||
+      workers.some((worker) => worker.url() === workerUrl)
+    )
+      return false;
+    attempts++;
+    const result = await wake();
+    assert(result === 'answered' || wakeRetries.has(result), 'Unknown Chromium wake result');
+    answered = result === 'answered';
+    retryAt = now() + 250;
     return false;
   };
+}
+
+function classifyWakeFailure(error) {
+  const message = error instanceof Error ? error.message : '';
+  if (/net::ERR_(?:BLOCKED_BY_CLIENT|ABORTED)\b/.test(message)) return 'extension-loading';
+  if (/Could not establish connection\. Receiving end does not exist/i.test(message))
+    return 'runtime-receiver-missing';
+  if (/(?:Execution context was destroyed|Extension context invalidated)/i.test(message))
+    return 'context-replaced';
+  if (/^OMNI_WAKE_TIMEOUT$/.test(message) || error?.name === 'TimeoutError') return 'wake-timeout';
+  return null;
+}
+
+async function wakeOptions(context, optionsUrl, id) {
+  const page = await context.newPage();
+  try {
+    await page.goto(optionsUrl, { waitUntil: 'domcontentloaded', timeout: 2500 });
+    const result = await page.evaluate(async (expectedId) => {
+      if (globalThis.chrome?.runtime?.id !== expectedId) return 'identity-mismatch';
+      let timer;
+      try {
+        return await Promise.race([
+          chrome.runtime.sendMessage({ type: 'triage-list' }).then(() => 'answered'),
+          new Promise((resolve) => {
+            timer = setTimeout(() => resolve('wake-timeout'), 1500);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }, id);
+    assert(result !== 'identity-mismatch', 'Wrong extension identity at wake');
+    return result;
+  } catch (error) {
+    const transient = classifyWakeFailure(error);
+    if (!transient) throw error;
+    return transient;
+  } finally {
+    await page.close();
+  }
 }
 
 // Navigation on the original Options page can destroy its CDP session during reload.
@@ -192,7 +289,8 @@ function collectWorkerTransitions(cdp, workerUrl) {
   const targets = new Set();
   let old = null;
   let reloadInvoked = false;
-  let wakeRequested = false;
+  const wakeOutcomes = [];
+  let loadError = false;
   const remember = (array, item) => {
     if (array.length === 64) array.shift();
     array.push(item);
@@ -228,11 +326,21 @@ function collectWorkerTransitions(cdp, workerUrl) {
       old = { versions: [...new Set(versions.map((row) => row.version))], targets: [...targets] };
       reloadInvoked = true;
     },
-    markWake() {
-      wakeRequested = true;
+    markWake(outcome) {
+      wakeOutcomes.push(outcome);
+    },
+    markLoadError() {
+      loadError = true;
     },
     snapshot() {
-      return { old, currentTargets: [...targets], versions: [...versions], wakeRequested };
+      return {
+        old,
+        currentTargets: [...targets],
+        versions: [...versions],
+        wakeRequested: wakeOutcomes.length > 0,
+        wakeOutcomes: [...wakeOutcomes],
+        loadError,
+      };
     },
   };
 }
@@ -328,6 +436,7 @@ async function runChromiumPackageReplacement({
       return state.events.length ? state : false;
     });
     const first = requireOne(firstState);
+    const reloadUI = await prepareDeveloperReload(app.ctx, id);
     const oldWorker = app.worker;
     const reload = createReloadProbe(oldWorker.url(), id);
     await reload.arm(oldWorker);
@@ -337,31 +446,37 @@ async function runChromiumPackageReplacement({
     await transitions.start();
     const browserProduct = (await evidenceSession.send('Browser.getVersion')).product;
     assert.match(browserProduct, /^(?:Chrome|Chromium|HeadlessChrome)\/[0-9]+(?:\.[0-9]+){3}$/);
-    // Keep the registered unpacked path stable. Never uninstall, regrant, or
-    // open a new profile as a substitute for the existing installation.
-    await fs.rename(extension, path.join(root, 'previous'));
-    await fs.rename(next, extension);
-    transitions.markInvocation();
-    await reload.invoke(oldWorker);
-    let wakePage;
     const observe = replacementObservation(reload, oldWorker.url(), async () => {
-      transitions.markWake();
-      wakePage = await app.ctx.newPage();
-      await wakePage.goto(app.url + '/options.html#history', {
-        waitUntil: 'domcontentloaded',
-        timeout: 5000,
-      });
-      await wakePage.evaluate(async (expectedId) => {
-        if (chrome.runtime.id !== expectedId) throw new Error('Wrong extension identity at wake');
-        await chrome.runtime.sendMessage({ type: 'triage-list' });
-      }, id);
+      const outcome = await wakeOptions(app.ctx, app.url + '/options.html#history', id);
+      transitions.markWake(outcome);
+      return outcome;
     });
+    async function requireNoLoadError() {
+      if (await reloadUI.loadFailed()) {
+        transitions.markLoadError();
+        assert.fail('Chrome developer reload rejected the staged extension payload');
+      }
+    }
     try {
+      await reload.invoke(oldWorker, async () => {
+        // Fixture directories have already passed exact ZIP and member verification.
+        // The registered extension path never disappears, and still determines its ID.
+        await runPython('python3', [stageTool, '--exchange', extension, next], {
+          timeout: 5000,
+          maxBuffer: 4096,
+        });
+        transitions.markInvocation();
+        await reloadUI.click();
+      });
       await until(
         'native reload replaced the marked worker execution context',
-        () => observe(app.ctx.serviceWorkers()),
+        async () => {
+          await requireNoLoadError();
+          return observe(app.ctx.serviceWorkers());
+        },
         20_000,
       );
+      await requireNoLoadError();
     } catch (error) {
       // Exact package/browser proof for failure triage, not an alternate acceptance path.
       await fs.writeFile(
@@ -375,7 +490,7 @@ async function runChromiumPackageReplacement({
       );
       throw error;
     }
-    const reviewed = wakePage ?? (await app.ctx.newPage());
+    const reviewed = await app.ctx.newPage();
     await reviewed.goto(app.url + '/options.html#history');
     const runtime = await verifyServedBuild(reviewed, e.E2_BUILD_STAMP);
     assert.equal(runtime.digest, candidate.memberDigest);
@@ -439,6 +554,7 @@ async function runChromiumPackageReplacement({
       sameDurableOccurrence: true,
       workerReplaced: true,
       workerReplacementMethod: 'same-extension-id-and-fresh-worker-realm',
+      reloadTrigger: 'chrome-extensions-details-developer-reload',
       workerTransitions: transitions.snapshot(),
       freshProgress: true,
       revoked: true,
@@ -461,8 +577,10 @@ async function runChromiumPackageReplacement({
 }
 
 module.exports = {
+  classifyWakeFailure,
   collectWorkerTransitions,
   createReloadProbe,
+  prepareDeveloperReload,
   replacementObservation,
   runChromiumPackageReplacement,
 };

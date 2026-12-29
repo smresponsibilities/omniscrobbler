@@ -1,4 +1,5 @@
 """Stage a bounded, exact Chromium release archive for a disposable developer reload."""
+import ctypes
 import hashlib
 import json
 import re
@@ -53,7 +54,26 @@ def stage(archive, stamp, expected, target):
             "members": len(files), "extensionVersion": stamp["version"]}
 
 
+def exchange(previous, candidate):
+    """Atomically exchange disposable sibling directories without an unregistered path gap."""
+    assert previous.parent == candidate.parent and previous != candidate
+    assert previous.name == "extension" and candidate.name == "next"
+    assert not previous.parent.is_symlink()
+    assert all(path.is_dir() and not path.is_symlink() and (path / "manifest.json").is_file()
+               and not (path / "manifest.json").is_symlink() for path in (previous, candidate))
+    operation = ctypes.CDLL(None, use_errno=True).renameat2
+    operation.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    operation.restype = ctypes.c_int
+    # AT_FDCWD, RENAME_EXCHANGE. Linux-only runner above this helper.
+    if operation(-100, bytes(previous), -100, bytes(candidate), 2):
+        raise OSError(ctypes.get_errno(), "Could not atomically exchange exact package directories")
+
+
 if __name__ == "__main__":
-    archive, stamp, expected, dest = sys.argv[1:]
     assert sys.flags.optimize == 0, "Do not disable package validation"
-    print(json.dumps(stage(Path(archive), json.loads(Path(stamp).read_text()), expected, Path(dest))))
+    if sys.argv[1] == "--exchange":
+        previous, candidate = sys.argv[2:]
+        exchange(Path(previous), Path(candidate))
+    else:
+        archive, stamp, expected, dest = sys.argv[1:]
+        print(json.dumps(stage(Path(archive), json.loads(Path(stamp).read_text()), expected, Path(dest))))

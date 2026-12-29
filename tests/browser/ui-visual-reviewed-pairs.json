@@ -1,0 +1,162 @@
+{
+  "schema": 1,
+  "baseSha": "8fe151e1ca0899e506669f928a937eef005f5be5",
+  "reviewedCandidateSha": "3c82b2d546894cd11278bc43cdd2f0c78a79ef35",
+  "source": "https://github.com/smresponsibilities/omniscrobbler/actions/runs/52479931389/artifacts/18127511448",
+  "screens": {
+    "dark-1280-history.png": {
+      "why": "Manual entry and aligned filters; dark desktop notice and empty state remain visible.",
+      "base": {
+        "size": [1280, 900],
+        "rgbaSha256": "4cbae08d49ce9cb163e53f09bdb7bf692e4d7e3881b0a84bf9efe9a7113ddc1b"
+      },
+      "candidate": {
+        "size": [1280, 900],
+        "rgbaSha256": "b68593dc97b7a5a73389652a9c2723f61e95caff7633b438c42a19a607514fc7"
+      }
+    },
+    "dark-1280-preferences.png": {
+      "why": "Local History cleanup disclosure and verify-before-restore copy; dark desktop export buttons remain visible.",
+      "base": {
+        "size": [1280, 1953],
+        "rgbaSha256": "b7a69ea39951f8c3f0f7198dc88c1b3ddfd5bdad2800a61d5858db3608a0e7b5"
+      },
+      "candidate": {
+        "size": [1280, 2034],
+        "rgbaSha256": "9e465dd4a5166fc82c8347475d4c05d00d5c3549c9c8f0652940bdcff16de7d5"
+      }
+    },
+    "dark-1280-sites.png": {
+      "why": "First-use CTA and explicit site scope; dark desktop catalog precedes advanced controls.",
+      "base": {
+        "size": [1280, 1006],
+        "rgbaSha256": "b421daeeb61ec36b04cba55918fa3b545aa546502928bddcedbd7c8f02a6b462"
+      },
+      "candidate": {
+        "size": [1280, 1168],
+        "rgbaSha256": "1cace83c448d9fd4ec7750f42336877fab4c85b51815845a7dc5e709f79eeafb"
+      }
+    },
+    "dark-360-history.png": {
+      "why": "Manual entry and compact paired filters; dark narrow notice and imports stay readable.",
+      "base": {
+        "size": [360, 900],
+        "rgbaSha256": "0765eb8aba9ff34a6239ef914d37fc46a30971f5afc23ec6e5f7139440312205"
+      },
+      "candidate": {
+        "size": [360, 900],
+        "rgbaSha256": "efc2a7a2adb0d9b40cbb66951c45121c719d5546ccf44c066024cc771f4de0fc"
+      }
+    },
+    "dark-360-preferences.png": {
+      "why": "Local History cleanup disclosure and wrapped backup preview copy; dark narrow file pickers remain visible.",
+      "base": {
+        "size": [360, 2541],
+        "rgbaSha256": "f8fbd0c9ba0e0d542f96d3f1e9302246a32d58d79bc1dcc8efe622fcf93f9223"
+      },
+      "candidate": {
+        "size": [360, 2678],
+        "rgbaSha256": "cc9bd31cba6f4facf57344202efa59121159fa91290b5708d735b461e16cbae1"
+      }
+    },
+    "dark-360-sites.png": {
+      "why": "First-use CTA, labeled address and stacked catalog counts; dark narrow buttons do not clip.",
+      "base": {
+        "size": [360, 1339],
+        "rgbaSha256": "bb71fd4c42a76417a48493419e79bb282e9b936682496a5855b84a05a1bf52f0"
+      },
+      "candidate": {
+        "size": [360, 1567],
+        "rgbaSha256": "a7ae21771dcfd44ff641f355da4d3c55ce341397ad6af80ddd52e4d286049411"
+      }
+    },
+    "dark-popup.png": {
+      "why": "Only the dark start-tracking paragraph changes; popup dimensions and actions are identical.",
+      "base": {
+        "size": [376, 600],
+        "rgbaSha256": "069273040d8c53fa5a8305e4eb4dc258340b671880bb1a6b30b70496a0644b0d"
+      },
+      "candidate": {
+        "size": [376, 600],
+        "rgbaSha256": "c3fd78e782a34dadf64ab9e24d0d86656c9807477142103e462cddc92500cdbc"
+      }
+    },
+    "light-1280-history.png": {
+      "why": "Manual entry and aligned filters; light desktop dates/status remain labeled.",
+      "base": {
+        "size": [1280, 900],
+        "rgbaSha256": "8292e2b09d32b11f6d4cfa081c9a51d924ea1acbb018edf43c6fbb16a511d666"
+      },
+      "candidate": {
+        "size": [1280, 900],
+        "rgbaSha256": "2d07553757d0d22d750bda42e708c159d2ce2f69e033c0ed0c13b2173f5c20ca"
+      }
+    },
+    "light-1280-preferences.png": {
+      "why": "Local History cleanup disclosure and verify-before-restore copy; light desktop backup controls stay aligned.",
+      "base": {
+        "size": [1280, 1953],
+        "rgbaSha256": "1995d9bed887913229141bbc11bef9e4dbf10355c03edc26c8d3865638d8449c"
+      },
+      "candidate": {
+        "size": [1280, 2034],
+        "rgbaSha256": "5220122c6ee253d6e1d525b11edbcda4362f066b274a78a2def8a854079fdddc"
+      }
+    },
+    "light-1280-sites.png": {
+      "why": "First-use CTA and explicit site scope; light desktop catalog precedes advanced controls.",
+      "base": {
+        "size": [1280, 1006],
+        "rgbaSha256": "7d266d3397d853bcd0e1410ac29936e2417b1d207ea748aafa747f402e3261ef"
+      },
+      "candidate": {
+        "size": [1280, 1168],
+        "rgbaSha256": "834385d3549e2ac27e73f8cdf8970b48758d0ac5ecc796b45d160e1c05661287"
+      }
+    },
+    "light-360-history.png": {
+      "why": "Manual entry and compact paired filters; light narrow date/type/status controls are not clipped.",
+      "base": {
+        "size": [360, 900],
+        "rgbaSha256": "cc44065e96a2ed75e23be5d176c21476f035a493a7a5677e85644a4d55ae560e"
+      },
+      "candidate": {
+        "size": [360, 900],
+        "rgbaSha256": "20ae965e3d78b25105ae9ba1de6ab27ba28af66a9be9e32c1b9562f419e99906"
+      }
+    },
+    "light-360-preferences.png": {
+      "why": "Local History cleanup disclosure and wrapped backup preview copy; light narrow pickers and backup action are visible.",
+      "base": {
+        "size": [360, 2541],
+        "rgbaSha256": "0eda95e7391a322f1f395fb1a32894b88d1674e41b9ba9b9d679b8e0423375c1"
+      },
+      "candidate": {
+        "size": [360, 2678],
+        "rgbaSha256": "46d0213e67c6cdd6bbe20e57a91eabe707f2891c5c9936a65a1bb30e0ed0e6ad"
+      }
+    },
+    "light-360-sites.png": {
+      "why": "First-use CTA, labeled address and stacked catalog counts; light narrow buttons do not clip.",
+      "base": {
+        "size": [360, 1339],
+        "rgbaSha256": "bae0da1408032fddfd800b5c68546a1ddcb4a9fe65e0103d6ddc1ce56567f42c"
+      },
+      "candidate": {
+        "size": [360, 1567],
+        "rgbaSha256": "92718e83824c24427ec781edf6e951968b54e369cbe33207a425129f3c476d80"
+      }
+    },
+    "light-popup.png": {
+      "why": "Only the light start-tracking paragraph changes; popup dimensions and actions are identical.",
+      "base": {
+        "size": [376, 600],
+        "rgbaSha256": "9395102368f252f639bb40e4cb96232e218713f1ef16a1f6be92cf9e47d2b824"
+      },
+      "candidate": {
+        "size": [376, 600],
+        "rgbaSha256": "eaa1d72ea8896c7fd242aa6be54c7f26e56999f0a5e409076d797bdb1b2cea19"
+      }
+    }
+  }
+}

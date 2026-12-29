@@ -21,6 +21,10 @@ from firefox_bidi import MainRealm
 from firefox_bfcache_proof import wait_for_capture
 from firefox_package_proof import verify_archive, verify_served_package
 from firefox_playback_native import FirefoxPlaybackNative
+from firefox_open_tab_diagnostics import (
+    read_open_tab_outcomes, sanitized_driver_tail, stock_firefox_driver_log,
+    watch_open_tab_outcomes,
+)
 
 ADDON = "omniscrobbler@shivammahajan.com"
 SOURCE = Path(__file__).with_name("manga-release-state.cjs").read_text().strip()
@@ -130,9 +134,12 @@ if sites_first_use_reflow:
 if custom_audio:
     from firefox_custom_audio import protected_test_audio
 
-with (protected_test_audio() if custom_audio else nullcontext()), webdriver.Firefox(
+with stock_firefox_driver_log(legacy_bfcache) as driver_log, (
+    protected_test_audio() if custom_audio else nullcontext()
+), webdriver.Firefox(
     options=options,
-    service=Service(executable_path=driver_binary, service_args=["--allow-system-access"]),
+    service=Service(executable_path=driver_binary, service_args=["--allow-system-access"],
+                    log_output=driver_log),
 ) as driver:
     wait = WebDriverWait(driver, 20)
     if archive:
@@ -198,7 +205,7 @@ with (protected_test_audio() if custom_audio else nullcontext()), webdriver.Fire
         finally:
             driver.set_context("content")
 
-    def decide_native_host_prompt(pattern, allow, custom_form=False):
+    def decide_native_host_prompt(pattern, allow, custom_form=False, observe_grant_page=None):
         """Drive the real Firefox doorhanger with WebDriver key input, not a profile pregrant."""
         if custom_form:
             assert driver.current_url == base + "/options.html#sites"
@@ -209,6 +216,8 @@ with (protected_test_audio() if custom_audio else nullcontext()), webdriver.Fire
             caption = "Allow " + pattern
             trigger = wait.until(lambda d: next((e for e in d.find_elements(By.TAG_NAME, "button")
                 if e.get_attribute("textContent").strip() == caption and e.is_enabled()), False))
+        if observe_grant_page is not None:
+            observe_grant_page()
         trigger.send_keys(Keys.ENTER)
         driver.set_context("chrome")
         try:
@@ -567,10 +576,16 @@ with (protected_test_audio() if custom_audio else nullcontext()), webdriver.Fire
                 # The silent fixture requires a foreground player. Polling its ledger
                 # must not repeatedly activate the extension options tab.
                 probe = MainRealm(driver, "/options.html#history") if legacy_bfcache else None
+                grant_diagnostics = {}
                 driver.switch_to.new_window("tab")
                 target=driver.current_window_handle
                 native=FirefoxPlaybackNative(driver, ADDON)
                 trace_active=False
+
+                def observe_grant_page():
+                    realm = MainRealm(driver, "#sites")
+                    grant_diagnostics["realm"] = realm
+                    watch_open_tab_outcomes(realm)
 
                 def diagnose_playback_failure():
                     page=driver.execute_script("""
@@ -635,9 +650,19 @@ with (protected_test_audio() if custom_audio else nullcontext()), webdriver.Fire
                             """,origin)
                     finally:
                         driver.switch_to.window(target)
+                    open_tab = None
+                    grant_probe = grant_diagnostics.get("realm")
+                    if grant_probe is not None:
+                        try:
+                            open_tab = read_open_tab_outcomes(grant_probe)
+                        except Exception:
+                            # A late or unavailable BiDi transcript cannot hide native evidence.
+                            pass
                     return {"schema":1, "status":"FAIL", "scope":"disposable-loopback-only",
                             "browserVersion":driver.capabilities["browserVersion"], "video":page,
                             "site":scope, "activity":native.finish_trace() if trace_active else None,
+                            "openTabOutcomes":open_tab,
+                            "driverFailureTail":sanitized_driver_tail(Path(driver_log)) if driver_log else None,
                             "postFailureIsolatedProbe":isolated_probe,
                             "installedScriptParse":native.parse_installed_content_script(),
                             "backgroundPresent":bool(native.background()["context"]),
@@ -689,11 +714,17 @@ with (protected_test_audio() if custom_audio else nullcontext()), webdriver.Fire
                     assert before_grant and not before_grant['events'] and not before_grant['sessions']
                     assert not before_grant['arb'] and before_grant['q']==before_grant['r']==0
                     same_initial=driver.execute_script("return window.fixture.marker")
-                    decide_native_host_prompt("http://127.0.0.1/*", allow=True)
+                    decide_native_host_prompt("http://127.0.0.1/*", allow=True,
+                                              observe_grant_page=observe_grant_page if legacy_bfcache else None)
                     driver.switch_to.window(target)
                     assert driver.execute_script("return window.fixture.marker")==same_initial
                     play()
                     first=wait_for_capture(wait.until,snapshot,1,"first-play-on-open-tab")
+                    grant_probe = grant_diagnostics.get("realm")
+                    open_tab = read_open_tab_outcomes(grant_probe) if grant_probe is not None else None
+                    if open_tab is not None:
+                        assert open_tab["attempt"] >= 1 and open_tab["tab-matched"] >= 1
+                        assert open_tab["injection-attempt"] >= 1
                     first_marker=driver.execute_script("return window.fixture.marker")
                     a=first['arb']['sessions'][0]['observation']['documentId']
                     a_document=next(row for row in first['sessions'] if row['occurrenceId']==first['events'][0]['id']).get('nativeVideoDocument')
@@ -1067,6 +1098,7 @@ with (protected_test_audio() if custom_audio else nullcontext()), webdriver.Fire
                             "documentIdentity": "legacy-attested" if expect_legacy else "native",
                             "nativeAllow":True, "noCaptureBeforeConsent":True,
                             "sameDocumentAfterConsent": True, "actualBackRestored": True,
+                            "openTabOutcomes":open_tab,
                             "actualForwardRestored": True, "originalOccurrenceRetained": True,
                             "deletedOccurrenceStayedDeleted": True,
                             "nativeHostRevoked": True, "noCaptureAfterRevocation": True,
@@ -1099,6 +1131,8 @@ with (protected_test_audio() if custom_audio else nullcontext()), webdriver.Fire
                             pass
                     if probe is not None:
                         probe.close()
+                    if "realm" in grant_diagnostics:
+                        grant_diagnostics["realm"].close()
                     server.shutdown()
 
     if os.environ.get("E2_JOURNEY") in ("reader-focus", "reader-rendered"):

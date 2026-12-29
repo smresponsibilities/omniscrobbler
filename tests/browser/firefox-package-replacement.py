@@ -261,8 +261,10 @@ def run(root):
             expected_grants=[PATTERN]
             if VERSIONED:
                 new_view(driver,"#journal")
+                # This is still the immutable predecessor UI (only its manifest
+                # version changed), not the candidate's renamed/tagged panel.
                 panel=wait.until(lambda d:d.find_element(By.XPATH,
-                    "//details[@data-longform-activity]/summary[starts-with(normalize-space(),'Audio, podcasts')]"))
+                    "//summary[normalize-space()='Podcasts, audiobook parts and articles · local pilot']"))
                 panel.send_keys(Keys.ENTER)
                 field=wait.until(lambda d:d.find_element(By.XPATH,
                     "//label[starts-with(normalize-space(),'Podcast feed URL')]/input"))
