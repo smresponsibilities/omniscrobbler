@@ -10,8 +10,19 @@ export interface CustomVideoRule {
   path: string;
   titleSelector: string;
   playerSelector: string;
-  kind?: 'movie' | 'manga' | 'novel' | 'audio' | 'podcast' | 'audiobook' | 'article' | 'pdf';
+  kind?:
+    | 'movie'
+    | 'manga'
+    | 'novel'
+    | 'audio'
+    | 'audio-shadow'
+    | 'podcast'
+    | 'audiobook'
+    | 'article'
+    | 'pdf';
   chapterSelector?: string;
+  /** Optional single open shadow host on an exact local-only audio page. */
+  shadowHostSelector?: string;
   /** Saved connector revision; every save of the same origin increments it. */
   version?: number;
   /** Changes on every save, including a delete followed by recreation at version one. */
@@ -58,6 +69,7 @@ export function validCustomRule(raw: unknown): raw is CustomVideoRule {
       value.kind === 'manga' ||
       value.kind === 'novel' ||
       value.kind === 'audio' ||
+      value.kind === 'audio-shadow' ||
       value.kind === 'podcast' ||
       value.kind === 'audiobook' ||
       value.kind === 'article' ||
@@ -69,6 +81,13 @@ export function validCustomRule(raw: unknown): raw is CustomVideoRule {
         value.chapterSelector.trim().length > 0 &&
         value.chapterSelector.length <= 300
       : value.chapterSelector === undefined) &&
+    // The new kind makes older builds fail closed rather than silently applying
+    // these shadow-relative selectors to the light DOM after a downgrade.
+    (value.kind === 'audio-shadow'
+      ? typeof value.shadowHostSelector === 'string' &&
+        value.shadowHostSelector.trim().length > 0 &&
+        value.shadowHostSelector.length <= 300
+      : value.shadowHostSelector === undefined) &&
     [value.titleSelector, value.playerSelector].every(
       (selector) =>
         typeof selector === 'string' && selector.trim().length > 0 && selector.length <= 300,
@@ -122,6 +141,7 @@ export function customSelectorsValid(
     doc.querySelectorAll(rule.titleSelector);
     doc.querySelectorAll(rule.playerSelector);
     if (rule.chapterSelector) doc.querySelectorAll(rule.chapterSelector);
+    if (rule.shadowHostSelector) doc.querySelectorAll(rule.shadowHostSelector);
     return true;
   } catch {
     return false;
@@ -195,11 +215,12 @@ export function explicitCustomChapter(value: string): number | undefined {
   return Number.isFinite(number) && number > 0 && number <= 100000 ? number : undefined;
 }
 
-type LongformKind = 'audio' | 'podcast' | 'audiobook' | 'article' | 'pdf';
-export type LongformCategory = Exclude<LongformKind, 'pdf'>;
+type LongformKind = 'audio' | 'audio-shadow' | 'podcast' | 'audiobook' | 'article' | 'pdf';
+export type LongformCategory = Exclude<LongformKind, 'pdf' | 'audio-shadow'>;
 export function isLongformKind(kind: unknown): kind is LongformKind {
   return (
     kind === 'audio' ||
+    kind === 'audio-shadow' ||
     kind === 'podcast' ||
     kind === 'audiobook' ||
     kind === 'article' ||
@@ -208,12 +229,13 @@ export function isLongformKind(kind: unknown): kind is LongformKind {
 }
 export function longformCategory(id: string): LongformCategory | undefined {
   const kind = id.startsWith('custom-') ? id.slice(7) : undefined;
-  return isLongformKind(kind) && kind !== 'pdf' ? kind : undefined;
+  return isLongformKind(kind) && kind !== 'pdf' && kind !== 'audio-shadow' ? kind : undefined;
 }
 export function isLongformConnector(id: string): boolean {
   return longformCategory(id) !== undefined || id === 'custom-pdf';
 }
 export function customConnectorId(rule: CustomVideoRule): string {
+  if (rule.kind === 'audio-shadow') return 'custom-audio';
   if (isLongformKind(rule.kind)) return 'custom-' + rule.kind;
   return rule.kind === 'manga' || rule.kind === 'novel' ? 'custom-reader' : 'custom-video';
 }
@@ -303,8 +325,16 @@ export function readCustomLongform(
   if (!isLongformKind(rule.kind) || !matchingCustomRule(url, [rule]) || !Number.isSafeInteger(now))
     return null;
   try {
-    const titles = doc.querySelectorAll(rule.titleSelector);
-    const surfaces = doc.querySelectorAll(rule.playerSelector);
+    let root: Document | ShadowRoot = doc;
+    if (rule.kind === 'audio-shadow') {
+      if (!rule.shadowHostSelector) return null;
+      const hosts = doc.querySelectorAll(rule.shadowHostSelector);
+      const host = hosts[0];
+      if (hosts.length !== 1 || !host?.isConnected || host.shadowRoot?.mode !== 'open') return null;
+      root = host.shadowRoot;
+    }
+    const titles = root.querySelectorAll(rule.titleSelector);
+    const surfaces = root.querySelectorAll(rule.playerSelector);
     const title = titles[0]?.textContent?.trim();
     const surface = surfaces[0] as HTMLElement | undefined;
     if (titles.length !== 1 || surfaces.length !== 1 || !title || title.length > 500 || !surface)
@@ -345,7 +375,7 @@ export function readCustomLongform(
     if (surface.tagName !== 'AUDIO') return null;
     const audio = surface as HTMLAudioElement;
     // Do not infer general audio capture from detached players, EME or opaque media sources.
-    if (rule.kind === 'audio') {
+    if (rule.kind === 'audio' || rule.kind === 'audio-shadow') {
       if (!audio.isConnected || audio.mediaKeys !== null) return null;
       const source = new URL(audio.currentSrc);
       if (!['http:', 'https:'].includes(source.protocol) || source.username || source.password)

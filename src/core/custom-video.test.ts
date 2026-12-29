@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   customRules,
+  customSelectorsValid,
   explicitCustomChapter,
   readCustomReader,
+  readCustomLongform,
   customCaptureMatches,
   matchingCustomRule,
   readCustomVideo,
@@ -115,5 +117,92 @@ describe('custom reader boundaries', () => {
       progress: 0,
     });
     expect(readCustomReader(readerFixture(false, 2), url, readerRule, 1000)).toBeNull();
+  });
+});
+
+describe('explicit local audio in one open shadow root', () => {
+  const scoped = {
+    ...rule,
+    kind: 'audio-shadow',
+    playerSelector: 'audio',
+    shadowHostSelector: '#audio-host',
+  } as const;
+  const url = scoped.origin + scoped.path;
+  function documentFor({
+    mode = 'open',
+    hosts = 1,
+    connected = true,
+    mediaKeys = null as object | null,
+    currentSrc = 'https://audio.example/item.ogg',
+    focus = true,
+  } = {}): Document {
+    const surface = {
+      tagName: 'AUDIO',
+      isConnected: true,
+      mediaKeys,
+      currentSrc,
+      duration: 90,
+      currentTime: 45,
+      paused: false,
+      seeking: false,
+      ended: false,
+      muted: false,
+      volume: 1,
+      readyState: 4,
+    };
+    const shadowRoot = {
+      mode,
+      querySelectorAll: (selector: string) =>
+        selector === 'h1' ? [{ textContent: 'Selected track' }] : [surface],
+    };
+    return {
+      hidden: false,
+      hasFocus: () => focus,
+      querySelectorAll: (selector: string) =>
+        selector === '#audio-host'
+          ? Array.from({ length: hosts }, () => ({ isConnected: connected, shadowRoot }))
+          : selector === 'h1'
+            ? [{ textContent: 'Unrelated page title' }]
+            : [surface],
+    } as unknown as Document;
+  }
+
+  it('reads only the explicit host and retains the separate native audio route', () => {
+    expect(customSelectorsValid(documentFor(), scoped)).toBe(true);
+    expect(readCustomLongform(documentFor(), url, scoped, 1000)).toMatchObject({
+      connectorId: 'custom-audio',
+      rawTitle: 'Selected track',
+      progress: 0.5,
+      paused: false,
+    });
+    expect(
+      readCustomLongform(
+        documentFor(),
+        url,
+        { ...scoped, kind: 'audio', shadowHostSelector: undefined },
+        1000,
+      ),
+    ).toMatchObject({ rawTitle: 'Unrelated page title' });
+    expect(() => customRules([{ ...scoped, shadowHostSelector: undefined }])).toThrow();
+    expect(() => customRules([{ ...scoped, kind: 'audio' }])).toThrow();
+    expect(() => customRules([{ ...scoped, kind: 'movie' }])).toThrow();
+    expect(() => customRules([{ ...scoped, shadowHostSelector: 'x'.repeat(301) }])).toThrow();
+  });
+
+  it('never falls back to an unrelated DOM element, closed/ambiguous root or protected source', () => {
+    for (const options of [
+      { mode: 'closed' },
+      { hosts: 0 },
+      { hosts: 2 },
+      { connected: false },
+      { mediaKeys: {} },
+      { currentSrc: 'blob:https://audio.example/fixture' },
+      { currentSrc: 'https://account:private@audio.example/item' },
+    ]) {
+      expect(readCustomLongform(documentFor(options), url, scoped, 1000)).toBeNull();
+    }
+    expect(readCustomLongform(documentFor(), url + '?preview=1', scoped, 1000)).toBeNull();
+    expect(readCustomLongform(documentFor(), url + '#play', scoped, 1000)).toBeNull();
+    expect(readCustomLongform(documentFor({ focus: false }), url, scoped, 1000)?.paused).toBe(true);
   });
 });

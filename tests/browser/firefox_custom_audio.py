@@ -94,10 +94,20 @@ class Fixture(BaseHTTPRequestHandler):
         if self.path == '/tone.wav':
             data, kind = self.server.wave_bytes, 'audio/wav'
         elif self.path.split('?', 1)[0] == PATH:
-            data = f"""<!doctype html><title>{TITLE}</title><h1 class="draft saved">{TITLE}</h1>
-            <audio src="/tone.wav" controls preload="auto"></audio>
-            <button id="play" onclick="document.querySelector('audio').play()">Play tone</button>
-            <script>window.originalFixture = crypto.randomUUID()</script>""".encode()
+            root = """document.querySelector('#audio-host').attachShadow({mode:'open'})""" if self.server.shadow else "document.body"
+            data = f"""<!doctype html><title>{TITLE}</title>
+            <template id="fixture"><h1 class="draft saved">{TITLE}</h1>
+              <audio src="/tone.wav" controls preload="auto"></audio>
+            </template>
+            <div id="audio-host" class="fixture-host"></div><div id="closed-host"></div>
+            <button id="play" onclick="window.fixtureAudio().play()">Play tone</button>
+            <script>
+              const surface = {root};
+              surface.append(document.querySelector('#fixture').content.cloneNode(true));
+              document.querySelector('#closed-host').attachShadow({{mode:'closed'}});
+              window.fixtureAudio = () => surface.querySelector('audio');
+              window.originalFixture = crypto.randomUUID();
+            </script>""".encode()
             kind = 'text/html; charset=utf-8'
         else:
             self.send_error(404)
@@ -119,14 +129,15 @@ class Fixture(BaseHTTPRequestHandler):
 def run(driver, wait, navigate, grant):
     with ExitStack() as cleanup, ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
         server.wave_bytes = tone()
+        server.shadow = os.environ.get("E2_AUDIO_SHADOW") == "1"
         Thread(target=server.serve_forever, daemon=True).start()
         try:
-            return observe(driver, wait, navigate, grant, f'http://127.0.0.1:{server.server_port}', cleanup)
+            return observe(driver, wait, navigate, grant, f'http://127.0.0.1:{server.server_port}', cleanup, server.shadow)
         finally:
             server.shutdown()
 
 
-def observe(driver, wait, navigate, grant, origin, cleanup):
+def observe(driver, wait, navigate, grant, origin, cleanup, shadow):
     driver.switch_to.new_window('tab')
     player = driver.current_window_handle
     driver.get(origin + PATH)
@@ -135,9 +146,9 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
 
     def play():
         driver.switch_to.window(player)
-        wait.until(lambda d: d.execute_script("return document.querySelector('audio').readyState >= 3"))
+        wait.until(lambda d: d.execute_script("return window.fixtureAudio().readyState >= 3"))
         driver.find_element(By.ID, 'play').send_keys(Keys.ENTER)
-        wait.until(lambda d: d.execute_script("return !document.querySelector('audio').paused"))
+        wait.until(lambda d: d.execute_script("return !window.fixtureAudio().paused"))
         driver.execute_script("window.dispatchEvent(new Event('scroll'))")
 
     def read_snapshot():
@@ -196,6 +207,28 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
     wait.until(lambda _: 'Preview needs one title and a loaded HTML audio player' in wizard.text)
     assert not save.is_enabled(), 'A non-audio selector cannot authorize a rule'
     field('Video, audio or reading-content CSS selector', 'audio')
+    if shadow:
+        # Both missing authorization targets fail closed; do not search all shadow hosts
+        # or fall back to a light-DOM decoy.
+        field('Open shadow host CSS selector', '#closed-host')
+        preview.send_keys(Keys.ENTER)
+        wait.until(lambda _: 'Preview needs one title and a loaded HTML audio player' in wizard.text)
+        assert not save.is_enabled()
+        driver.switch_to.window(player)
+        driver.execute_script('''
+            const decoy=document.createElement('div');
+            decoy.className='fixture-host'; decoy.id='ambiguous-host';
+            document.body.append(decoy);
+        ''')
+        driver.switch_to.window(settings)
+        field('Open shadow host CSS selector', '.fixture-host')
+        preview.send_keys(Keys.ENTER)
+        wait.until(lambda _: 'Preview needs one title and a loaded HTML audio player' in wizard.text)
+        assert not save.is_enabled()
+        driver.switch_to.window(player)
+        driver.execute_script("document.querySelector('#ambiguous-host').remove()")
+        driver.switch_to.window(settings)
+        field('Open shadow host CSS selector', '#audio-host')
     preview.send_keys(Keys.ENTER)
     wait.until(lambda _: save.is_enabled() and TITLE in wizard.text)
     field('Title CSS selector', '.missing-review-title')
@@ -251,7 +284,7 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
         rows = wait.until(lambda _: (items if (items := read_snapshot()) and items[0]['position'] > 0 else False))
     except TimeoutException as error:
         error.add_note(str(driver.execute_script("""
-          const player=document.querySelector('audio');return {
+          const player=window.fixtureAudio();return {
             focused:document.hasFocus(),seconds:player.currentTime,
             ready:player.readyState,paused:player.paused,eme:player.mediaKeys!==null
           };
@@ -271,7 +304,7 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
 
     driver.get(origin + PATH + '?token=synthetic-no-capture')
     play()
-    wait.until(lambda d: d.execute_script("return document.querySelector('audio').currentTime > 3"))
+    wait.until(lambda d: d.execute_script("return window.fixtureAudio().currentTime > 3"))
     assert [r['id'] for r in read_snapshot()] == [rows[0]['id']]
 
     driver.switch_to.window(settings)
@@ -285,7 +318,7 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
     retained = read_snapshot()
     driver.get(origin + PATH)
     play()
-    wait.until(lambda d: d.execute_script("return document.querySelector('audio').currentTime > 3"))
+    wait.until(lambda d: d.execute_script("return window.fixtureAudio().currentTime > 3"))
     assert read_snapshot() == retained
     navigate('/options.html#journal')
     journal = wait.until(lambda d: next(iter(d.find_elements(
@@ -296,4 +329,5 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
             "observedLocalAudioRows": 1, "queryDenied": True, "nativeRevoke": True,
             "concurrentEditPreserved": True, "staleDraftRetained": True, "freshPreviewRetry": True,
             "invalidPlayerBlocksSave": True, "stalePreviewBlocksSave": True,
-            "ordinaryHistoryRows": 0, "musicDeliveryRows": 0}
+            "ordinaryHistoryRows": 0, "musicDeliveryRows": 0,
+            "explicitOpenShadowRoot": shadow, "closedAndAmbiguousHostRejected": shadow}
