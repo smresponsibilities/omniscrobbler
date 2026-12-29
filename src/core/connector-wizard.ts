@@ -136,6 +136,7 @@ export function connectorFixture(rule: CustomVideoRule, preview: ConnectorPrevie
           titleSelector: rule.titleSelector,
           playerSelector: rule.playerSelector,
           ...(rule.chapterSelector ? { chapterSelector: rule.chapterSelector } : {}),
+          ...(rule.shadowHostSelector ? { shadowHostSelector: rule.shadowHostSelector } : {}),
         },
         sample: {
           rawTitle: preview.rawTitle,

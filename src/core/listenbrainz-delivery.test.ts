@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { listenPayload, submitOutcome, tokenAccount } from './listenbrainz-delivery';
+import {
+  listenPayload,
+  rateLimitDelay,
+  submitOutcome,
+  tokenAccount,
+} from './listenbrainz-delivery';
 const row = {
   id: 'id',
   videoId: 'abcdefghijk',
@@ -19,6 +24,18 @@ describe('ListenBrainz explicit delivery contract', () => {
     });
     expect(() => listenPayload({ ...row, observedSeconds: 49 })).toThrow();
     expect(() => listenPayload({ ...row, listenedAt: Date.now() + 10000 })).toThrow();
+  });
+  it.each([
+    [200, {}, undefined],
+    [200, { 'X-RateLimit-Remaining': '4', 'X-RateLimit-Reset-In': '100' }, undefined],
+    [200, { 'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset-In': '30' }, 30000],
+    [429, {}, 60000],
+    [429, { 'X-RateLimit-Reset-In': '0' }, 1000],
+    [429, { 'X-RateLimit-Reset-In': 'bad-token', 'Retry-After': '45' }, 45000],
+    [429, { 'X-RateLimit-Reset-In': '15', 'Retry-After': '45' }, 45000],
+    [429, { 'X-RateLimit-Reset-In': '999999999' }, 86400000],
+  ] as const)('reads relative provider budget conservatively (%i %j)', (status, headers, delay) => {
+    expect(rateLimitDelay({ status, headers: new Headers(headers) })).toBe(delay);
   });
   it('binds validated account and requires explicit acceptance', () => {
     expect(tokenAccount({ valid: true, user_name: 'alice' })).toBe('alice');

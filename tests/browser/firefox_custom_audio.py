@@ -94,10 +94,20 @@ class Fixture(BaseHTTPRequestHandler):
         if self.path == '/tone.wav':
             data, kind = self.server.wave_bytes, 'audio/wav'
         elif self.path.split('?', 1)[0] == PATH:
-            data = f"""<!doctype html><title>{TITLE}</title><h1 class="draft saved">{TITLE}</h1>
-            <audio src="/tone.wav" controls preload="auto"></audio>
-            <button id="play" onclick="document.querySelector('audio').play()">Play tone</button>
-            <script>window.originalFixture = crypto.randomUUID()</script>""".encode()
+            root = """document.querySelector('#audio-host').attachShadow({mode:'open'})""" if self.server.shadow else "document.body"
+            data = f"""<!doctype html><title>{TITLE}</title>
+            <template id="fixture"><h1 class="draft saved">{TITLE}</h1>
+              <audio src="/tone.wav" controls preload="auto"></audio>
+            </template>
+            <div id="audio-host" class="fixture-host"></div><div id="closed-host"></div>
+            <button id="play" onclick="window.fixtureAudio().play()">Play tone</button>
+            <script>
+              const surface = {root};
+              surface.append(document.querySelector('#fixture').content.cloneNode(true));
+              document.querySelector('#closed-host').attachShadow({{mode:'closed'}});
+              window.fixtureAudio = () => surface.querySelector('audio');
+              window.originalFixture = crypto.randomUUID();
+            </script>""".encode()
             kind = 'text/html; charset=utf-8'
         else:
             self.send_error(404)
@@ -119,14 +129,17 @@ class Fixture(BaseHTTPRequestHandler):
 def run(driver, wait, navigate, grant):
     with ExitStack() as cleanup, ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
         server.wave_bytes = tone()
+        server.shadow = os.environ.get("E2_AUDIO_SHADOW") == "1"
+        category = os.environ.get("E2_AUDIO_CATEGORY", "audio")
+        assert category in ("audio", "podcast"), "Use only an allowed audio fixture kind"
         Thread(target=server.serve_forever, daemon=True).start()
         try:
-            return observe(driver, wait, navigate, grant, f'http://127.0.0.1:{server.server_port}', cleanup)
+            return observe(driver, wait, navigate, grant, f'http://127.0.0.1:{server.server_port}', cleanup, server.shadow, category)
         finally:
             server.shutdown()
 
 
-def observe(driver, wait, navigate, grant, origin, cleanup):
+def observe(driver, wait, navigate, grant, origin, cleanup, shadow, category):
     driver.switch_to.new_window('tab')
     player = driver.current_window_handle
     driver.get(origin + PATH)
@@ -135,9 +148,9 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
 
     def play():
         driver.switch_to.window(player)
-        wait.until(lambda d: d.execute_script("return document.querySelector('audio').readyState >= 3"))
+        wait.until(lambda d: d.execute_script("return window.fixtureAudio().readyState >= 3"))
         driver.find_element(By.ID, 'play').send_keys(Keys.ENTER)
-        wait.until(lambda d: d.execute_script("return !document.querySelector('audio').paused"))
+        wait.until(lambda d: d.execute_script("return !window.fixtureAudio().paused"))
         driver.execute_script("window.dispatchEvent(new Event('scroll'))")
 
     def read_snapshot():
@@ -187,7 +200,7 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
     field('Site origin', origin)
     field('Page path pattern', PATH)
     field('Title CSS selector', 'h1')
-    Select(wizard.find_element(By.TAG_NAME, 'select')).select_by_value('audio')
+    Select(wizard.find_element(By.TAG_NAME, 'select')).select_by_value(category)
     preview = wizard.find_element(By.XPATH, ".//button[normalize-space()='Preview on open tab']")
     save = wizard.find_element(By.XPATH, ".//button[normalize-space()='Save custom connector']")
     assert not save.is_enabled(), 'Audio rules must be previewed before the Save control can act'
@@ -196,6 +209,28 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
     wait.until(lambda _: 'Preview needs one title and a loaded HTML audio player' in wizard.text)
     assert not save.is_enabled(), 'A non-audio selector cannot authorize a rule'
     field('Video, audio or reading-content CSS selector', 'audio')
+    if shadow:
+        # Both missing authorization targets fail closed; do not search all shadow hosts
+        # or fall back to a light-DOM decoy.
+        field('Open shadow host CSS selector', '#closed-host')
+        preview.send_keys(Keys.ENTER)
+        wait.until(lambda _: 'Preview needs one title and a loaded HTML audio player' in wizard.text)
+        assert not save.is_enabled()
+        driver.switch_to.window(player)
+        driver.execute_script('''
+            const decoy=document.createElement('div');
+            decoy.className='fixture-host'; decoy.id='ambiguous-host';
+            document.body.append(decoy);
+        ''')
+        driver.switch_to.window(settings)
+        field('Open shadow host CSS selector', '.fixture-host')
+        preview.send_keys(Keys.ENTER)
+        wait.until(lambda _: 'Preview needs one title and a loaded HTML audio player' in wizard.text)
+        assert not save.is_enabled()
+        driver.switch_to.window(player)
+        driver.execute_script("document.querySelector('#ambiguous-host').remove()")
+        driver.switch_to.window(settings)
+        field('Open shadow host CSS selector', '#audio-host')
     preview.send_keys(Keys.ENTER)
     wait.until(lambda _: save.is_enabled() and TITLE in wizard.text)
     field('Title CSS selector', '.missing-review-title')
@@ -234,8 +269,21 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
         driver.close()
         driver.switch_to.window(settings)
 
+    # WebDriver tab switch completes before Gecko necessarily restores document
+    # focus. Keep a real keyboard Save, but first prove its destination is ready.
+    wait.until(lambda d: d.execute_script("return document.hasFocus()"))
+    save = wizard.find_element(By.XPATH, ".//button[normalize-space()='Save custom connector']")
+    wait.until(lambda _: save.is_enabled())
     save.send_keys(Keys.ENTER)
-    wait.until(lambda _: 'Connector changed in another tab' in wizard.text)
+    try:
+        wait.until(lambda _: 'Connector changed in another tab' in wizard.text)
+    except TimeoutException as error:
+        failure = driver.execute_script('return {focused:document.hasFocus(), disabled:arguments[0].disabled}', save)
+        failure['savedVersionTwoShown'] = 'version 2' in wizard.text
+        failure['savedVersionThreeShown'] = 'version 3' in wizard.text
+        failure['lostPreviewMessage'] = 'Preview on open tab' in wizard.text
+        error.add_note(str(failure))
+        raise
     assert not save.is_enabled(), 'A conflict must invalidate the old preview'
     assert wizard.find_element(By.XPATH, ".//label[contains(.,'Title CSS selector')]//input").get_attribute('value') == 'h1.draft'
     assert 'h1.saved' in wizard.text
@@ -251,7 +299,7 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
         rows = wait.until(lambda _: (items if (items := read_snapshot()) and items[0]['position'] > 0 else False))
     except TimeoutException as error:
         error.add_note(str(driver.execute_script("""
-          const player=document.querySelector('audio');return {
+          const player=window.fixtureAudio();return {
             focused:document.hasFocus(),seconds:player.currentTime,
             ready:player.readyState,paused:player.paused,eme:player.mediaKeys!==null
           };
@@ -266,12 +314,49 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
           }));
         """)))
         raise
-    assert len(rows) == 1 and rows[0]['category'] == 'audio' and rows[0]['url'] == origin + PATH, rows
+    assert len(rows) == 1 and rows[0]['category'] == category and rows[0]['url'] == origin + PATH, rows
     assert rows[0]['title'] == TITLE and rows[0]['position'] > 0, rows
+
+    same_document_query_denied = False
+    same_document_resume_single = False
+    same_document_omitted_gap = False
+    if os.environ.get("E2_AUDIO_LIVE_ROUTE") == "1":
+        # Emulate an in-place SPA transition without stopping the real player.
+        excluded_start = driver.execute_script("""
+          history.pushState(null, '', '?token=synthetic-no-capture');
+          return window.fixtureAudio().currentTime;
+        """)
+        assert driver.execute_script("return window.originalFixture") == marker
+        excluded = read_snapshot()
+        wait.until(lambda d: d.execute_script("""
+          return (
+            location.search === '?token=synthetic-no-capture' &&
+            !window.fixtureAudio().paused &&
+            window.fixtureAudio().currentTime > arguments[0] + 5
+          );
+        """, excluded_start))
+        assert read_snapshot() == excluded, 'Unapproved same-document query changed Journal'
+        same_document_query_denied = True
+        excluded_middle = (excluded_start + driver.execute_script(
+            "return window.fixtureAudio().currentTime"
+        )) / 2
+
+        driver.execute_script("history.back()")
+        wait.until(lambda d: d.execute_script("return location.search === ''"))
+        assert driver.execute_script("return window.originalFixture") == marker
+        resumed = wait.until(lambda _: (
+            fresh if (fresh := read_snapshot()) and fresh[0]['position'] > excluded[0]['position'] else False
+        ))
+        assert len(resumed) == 1 and resumed[0]['id'] == rows[0]['id'], resumed
+        assert not any(start <= excluded_middle <= end for start, end in resumed[0]['intervals']), (
+            'Playback outside the approved exact page was credited on return'
+        )
+        same_document_resume_single = True
+        same_document_omitted_gap = True
 
     driver.get(origin + PATH + '?token=synthetic-no-capture')
     play()
-    wait.until(lambda d: d.execute_script("return document.querySelector('audio').currentTime > 3"))
+    wait.until(lambda d: d.execute_script("return window.fixtureAudio().currentTime > 3"))
     assert [r['id'] for r in read_snapshot()] == [rows[0]['id']]
 
     driver.switch_to.window(settings)
@@ -285,15 +370,19 @@ def observe(driver, wait, navigate, grant, origin, cleanup):
     retained = read_snapshot()
     driver.get(origin + PATH)
     play()
-    wait.until(lambda d: d.execute_script("return document.querySelector('audio').currentTime > 3"))
+    wait.until(lambda d: d.execute_script("return window.fixtureAudio().currentTime > 3"))
     assert read_snapshot() == retained
     navigate('/options.html#journal')
     journal = wait.until(lambda d: next(iter(d.find_elements(
         By.XPATH, "//summary[starts-with(normalize-space(),'Audio, podcasts')]")), False))
     journal.send_keys(Keys.ENTER)
-    wait.until(lambda _: TITLE + ' · audio' in journal.find_element(By.XPATH, '..').text)
+    wait.until(lambda _: TITLE + ' · ' + category in journal.find_element(By.XPATH, '..').text)
     return {"nativeDenyThenAllow": True, "explicitAudioWizard": True, "sameDocumentAfterSave": True,
             "observedLocalAudioRows": 1, "queryDenied": True, "nativeRevoke": True,
             "concurrentEditPreserved": True, "staleDraftRetained": True, "freshPreviewRetry": True,
             "invalidPlayerBlocksSave": True, "stalePreviewBlocksSave": True,
-            "ordinaryHistoryRows": 0, "musicDeliveryRows": 0}
+            "ordinaryHistoryRows": 0, "musicDeliveryRows": 0,
+            "sameDocumentQueryDenied": same_document_query_denied,
+            "sameDocumentResumeSingle": same_document_resume_single,
+            "sameDocumentOmittedGap": same_document_omitted_gap,
+            "journalCategory": category, "explicitOpenShadowRoot": shadow, "closedAndAmbiguousHostRejected": shadow}

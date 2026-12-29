@@ -24,6 +24,7 @@ export function customRuleRevision(rule: CustomVideoRule | undefined): string | 
     rule.kind,
     rule.chapterSelector,
     rule.version,
+    ...(rule.shadowHostSelector === undefined ? [] : [rule.shadowHostSelector]),
   ]);
 }
 

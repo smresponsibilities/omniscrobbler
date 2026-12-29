@@ -55,6 +55,7 @@ vi.mock('./site-registration', () => ({
   reconcileSiteRegistrations: reconcile,
   isTrackingAllowed: allowed,
   logRegisteredSites: async () => {},
+  recoverMangaDexReader: async () => {},
 }));
 vi.mock('./community-connector-repository', () => ({ purgeCommunityRepository: async () => {} }));
 vi.mock('../backends', () => ({ connectedBackends: async () => [] }));
@@ -349,6 +350,59 @@ describe('DEF-016 background message and permission boundary', () => {
     expect(heartbeat).toHaveBeenCalledTimes(2);
   });
 
+  it('interrupts only the affected long-form tab on an in-place route change and return', async () => {
+    ledgerFixture.enabled = true;
+    const audio = { ...state, connectorId: 'custom-podcast' };
+    const tab = { ...sender.tab, windowId: 2, active: true, audible: true };
+    const author = { ...sender, tab, documentId: 'still-open-document', frameId: 0 };
+    ledgerFixture.tab.mockResolvedValue(tab);
+    ledgerFixture.window.mockResolvedValue({ id: 2, focused: true, tabs: [tab] });
+    get.mockImplementation(async (key) =>
+      key === 'custom-video:v1'
+        ? [
+            {
+              origin: 'https://example.com',
+              path: '/watch',
+              titleSelector: 'h1',
+              playerSelector: 'audio',
+              kind: 'podcast',
+            },
+          ]
+        : undefined,
+    );
+    type LocalDeps = {
+      canCapture: () => Promise<boolean>;
+      longformOwner: string;
+      longformAttentionInterruptedAt: number;
+    };
+    const watch = () => receive({ type: 'heartbeat', state: audio }, author);
+    const update = ledgerFixture.updated.mock.calls[0]![0];
+    let before: string | undefined;
+    const transition = Date.now() + 1000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(transition);
+    try {
+      heartbeat.mockImplementationOnce(async (_media, rawDeps) => {
+        const deps = rawDeps as LocalDeps;
+        before = deps.longformOwner;
+        expect(await deps.canCapture()).toBe(true);
+        update(99, { url: 'https://unrelated.example/' }, { ...tab, id: 99 });
+        expect(await deps.canCapture()).toBe(true);
+        update(tab.id, { url: audio.url + '?not-approved=1' }, tab);
+        update(tab.id, { url: audio.url }, tab);
+        expect(await deps.canCapture()).toBe(false);
+        return [];
+      });
+      await watch();
+      await watch();
+      expect(heartbeat.mock.calls[1]?.[1]).toMatchObject({
+        longformOwner: before,
+        longformAttentionInterruptedAt: transition,
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('binds chapter admission to the actual browser window, current reader route and focus events', async () => {
     ledgerFixture.enabled = true;
     const reading: MediaState = {
@@ -491,6 +545,19 @@ describe('DEF-016 background message and permission boundary', () => {
     expect(heartbeat.mock.calls[0]?.[1]).toMatchObject({
       arbitration: { nativeVideoDocument: 'official-native-id' },
     });
+  });
+
+  it('does not treat a music connector on a non-music origin as ordinary viewing', async () => {
+    ledgerFixture.enabled = true;
+    await receive(
+      { type: 'heartbeat', state: { ...state, connectorId: 'youtube-music' } },
+      {
+        ...sender,
+        documentId: 'ordinary-page',
+      },
+    );
+    expect(ledgerFixture.observe).not.toHaveBeenCalled();
+    expect(heartbeat).not.toHaveBeenCalled();
   });
 
   it('rejects a stale native document rather than capturing without arbitration', async () => {
