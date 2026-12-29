@@ -287,3 +287,46 @@ test('regrant distinguishes a new native choice from Chromium reusing prior appr
     ),
   );
 });
+
+test('tracked-site regrant requires the exact fresh Revoke row with either disclosure state', async () => {
+  const pattern = 'http://127.0.0.1/*';
+  for (const initial of [true, false]) {
+    let expanded = initial;
+    let clicks = 0;
+    let exactRow = true;
+    const toggle = {
+      waitFor: async ({ state }) => assert.equal(state, 'visible'),
+      getAttribute: async (key) => {
+        assert.equal(key, 'aria-expanded');
+        return String(expanded);
+      },
+      click: async () => {
+        clicks++;
+        expanded = !expanded;
+      },
+    };
+    const row = {
+      waitFor: async ({ state }) => {
+        assert.equal(state, 'visible');
+        assert(expanded && exactRow);
+      },
+    };
+    const page = {
+      getByRole(role, opts) {
+        assert.equal(role, 'button');
+        if (opts.name instanceof RegExp) {
+          assert(opts.name.test((expanded ? 'Hide' : 'Manage') + ' tracked sites (1)'));
+          assert(!opts.name.test('Manage tracked sites (2)'));
+          return toggle;
+        }
+        assert.deepEqual(opts, { name: 'Revoke ' + pattern, exact: true });
+        return row;
+      },
+    };
+    assert.equal(await consent.exactTrackedSiteControl(page, pattern), row);
+    assert.equal(clicks, Number(!initial));
+    exactRow = false;
+    await assert.rejects(consent.exactTrackedSiteControl(page, pattern));
+    assert.equal(clicks, Number(!initial));
+  }
+});

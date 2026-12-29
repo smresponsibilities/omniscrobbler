@@ -231,6 +231,20 @@ async function regrantAfterRevoke({ page, button, scope, consent, verifyActive }
   }
 }
 
+// Revoke can leave the disclosure open when its last row temporarily disappears.
+async function exactTrackedSiteControl(page, scope) {
+  assert.equal(scope, 'http://127.0.0.1/*');
+  const toggle = page.getByRole('button', { name: /^(Manage|Hide) tracked sites \(1\)$/ });
+  await toggle.waitFor({ state: 'visible' });
+  const open = await toggle.getAttribute('aria-expanded');
+  assert(['true', 'false'].includes(open), 'Tracked-site disclosure lost its semantic state');
+  if (open === 'false') await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  const revoke = page.getByRole('button', { name: 'Revoke ' + scope, exact: true });
+  await revoke.waitFor({ state: 'visible' });
+  return revoke;
+}
+
 async function runNativeScript(executable, mode, args, signal) {
   let output;
   try {
@@ -358,6 +372,7 @@ async function prepareNativeConsent(profile) {
 }
 
 module.exports = {
+  exactTrackedSiteControl,
   NativeConsentError,
   proveRegrant,
   regrantAfterRevoke,

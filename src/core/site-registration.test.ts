@@ -558,13 +558,31 @@ describe('exact audio fallback consent', () => {
   it('clears the exact fallback at native revoke, without touching another origin or Journal', async () => {
     store.set('custom-video:v1', [base, otherFallback]);
     store.set('longform:v1', [{ id: 'kept-observation' }]);
+    store.set('grants', [other]);
     await reconcileSiteRegistrations([scope]);
+    getRegisteredContentScripts.mockResolvedValue([currentScript(other)]);
     expect(store.get('custom-video:v1')).toEqual([otherFallback]);
     expect(store.get('longform:v1')).toEqual([{ id: 'kept-observation' }]);
     expect(await isTrackingAllowed(origin + '/episode', true)).toBe(false);
+
+    // Chrome may restore the native grant without displaying a prompt. That alone
+    // must not add tracking intent, restore the script, or resurrect the rule.
+    store.set('grants', [scope, other]);
+    expect(await reconcileSiteRegistrations()).toEqual({ restored: [], total: 1 });
+    expect(store.get('trackedSiteIntent')).toEqual([other]);
+    expect(registerContentScripts).not.toHaveBeenCalled();
+    expect(await isTrackingAllowed(origin + '/episode', true)).toBe(false);
+    expect(store.get('custom-video:v1')).toEqual([otherFallback]);
+
+    const restored = currentScript(scope, { persistAcrossSessions: true, runAt: 'document_idle' });
+    registerContentScripts.mockImplementationOnce(async () => {
+      getRegisteredContentScripts.mockResolvedValue([currentScript(other), restored]);
+    });
     await registerSite(scope);
+    expect(registerContentScripts).toHaveBeenCalledExactlyOnceWith([restored]);
     expect(store.get('custom-video:v1')).toEqual([otherFallback]);
     expect(await isTrackingAllowed(origin + '/episode', true)).toBe(true);
+    expect(store.get('longform:v1')).toEqual([{ id: 'kept-observation' }]);
   });
 
   it('clears missing grants at worker startup and preserves other custom rules on manual reset', async () => {
