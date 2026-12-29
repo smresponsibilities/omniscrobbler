@@ -5,6 +5,10 @@ import { visiblePdfPage } from './pdf-page-evidence';
 import { renderedReaderProgress } from '../connectors/generic-reading';
 
 export const CUSTOM_VIDEO_KEY = 'custom-video:v1';
+type OpenAudioKind = 'audio-shadow' | 'podcast-shadow';
+export function usesOpenAudioRoot(kind: unknown): kind is OpenAudioKind {
+  return kind === 'audio-shadow' || kind === 'podcast-shadow';
+}
 export interface CustomVideoRule {
   origin: string;
   path: string;
@@ -15,7 +19,7 @@ export interface CustomVideoRule {
     | 'manga'
     | 'novel'
     | 'audio'
-    | 'audio-shadow'
+    | OpenAudioKind
     | 'podcast'
     | 'audiobook'
     | 'article'
@@ -69,7 +73,7 @@ export function validCustomRule(raw: unknown): raw is CustomVideoRule {
       value.kind === 'manga' ||
       value.kind === 'novel' ||
       value.kind === 'audio' ||
-      value.kind === 'audio-shadow' ||
+      usesOpenAudioRoot(value.kind) ||
       value.kind === 'podcast' ||
       value.kind === 'audiobook' ||
       value.kind === 'article' ||
@@ -83,7 +87,7 @@ export function validCustomRule(raw: unknown): raw is CustomVideoRule {
       : value.chapterSelector === undefined) &&
     // The new kind makes older builds fail closed rather than silently applying
     // these shadow-relative selectors to the light DOM after a downgrade.
-    (value.kind === 'audio-shadow'
+    (usesOpenAudioRoot(value.kind)
       ? typeof value.shadowHostSelector === 'string' &&
         value.shadowHostSelector.trim().length > 0 &&
         value.shadowHostSelector.length <= 300
@@ -215,12 +219,12 @@ export function explicitCustomChapter(value: string): number | undefined {
   return Number.isFinite(number) && number > 0 && number <= 100000 ? number : undefined;
 }
 
-type LongformKind = 'audio' | 'audio-shadow' | 'podcast' | 'audiobook' | 'article' | 'pdf';
-export type LongformCategory = Exclude<LongformKind, 'pdf' | 'audio-shadow'>;
+type LongformKind = 'audio' | OpenAudioKind | 'podcast' | 'audiobook' | 'article' | 'pdf';
+export type LongformCategory = Exclude<LongformKind, 'pdf' | OpenAudioKind>;
 export function isLongformKind(kind: unknown): kind is LongformKind {
   return (
     kind === 'audio' ||
-    kind === 'audio-shadow' ||
+    usesOpenAudioRoot(kind) ||
     kind === 'podcast' ||
     kind === 'audiobook' ||
     kind === 'article' ||
@@ -229,13 +233,14 @@ export function isLongformKind(kind: unknown): kind is LongformKind {
 }
 export function longformCategory(id: string): LongformCategory | undefined {
   const kind = id.startsWith('custom-') ? id.slice(7) : undefined;
-  return isLongformKind(kind) && kind !== 'pdf' && kind !== 'audio-shadow' ? kind : undefined;
+  return isLongformKind(kind) && kind !== 'pdf' && !usesOpenAudioRoot(kind) ? kind : undefined;
 }
 export function isLongformConnector(id: string): boolean {
   return longformCategory(id) !== undefined || id === 'custom-pdf';
 }
 export function customConnectorId(rule: CustomVideoRule): string {
   if (rule.kind === 'audio-shadow') return 'custom-audio';
+  if (rule.kind === 'podcast-shadow') return 'custom-podcast';
   if (isLongformKind(rule.kind)) return 'custom-' + rule.kind;
   return rule.kind === 'manga' || rule.kind === 'novel' ? 'custom-reader' : 'custom-video';
 }
@@ -326,7 +331,7 @@ export function readCustomLongform(
     return null;
   try {
     let root: Document | ShadowRoot = doc;
-    if (rule.kind === 'audio-shadow') {
+    if (usesOpenAudioRoot(rule.kind)) {
       if (!rule.shadowHostSelector) return null;
       const hosts = doc.querySelectorAll(rule.shadowHostSelector);
       const host = hosts[0];
@@ -375,7 +380,7 @@ export function readCustomLongform(
     if (surface.tagName !== 'AUDIO') return null;
     const audio = surface as HTMLAudioElement;
     // Do not infer general audio capture from detached players, EME or opaque media sources.
-    if (rule.kind === 'audio' || rule.kind === 'audio-shadow') {
+    if (rule.kind === 'audio' || usesOpenAudioRoot(rule.kind)) {
       if (!audio.isConnected || audio.mediaKeys !== null) return null;
       const source = new URL(audio.currentSrc);
       if (!['http:', 'https:'].includes(source.protocol) || source.username || source.password)

@@ -49,7 +49,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/CustomVideoWizard.svelte": {
-      "source": "35bea538abce5e47c899c823c4d8210cae8c7f76",
+      "source": "5e3491327dccad3e2c323c273b2d1b0e4c380266",
       "journeys": ["custom-wizard-preview-guard", "firefox:article-fence", "firefox:custom-audio"],
       "status": "partial"
     },

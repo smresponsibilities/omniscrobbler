@@ -139,6 +139,9 @@ export default defineBackground(() => {
   // a cold worker start as an unobserved interval, too.
   let windowAttention = { at: Date.now() };
   const tabAttention = new Map<number, { at: number }>();
+  // A same-document URL change can leave and return to an approved page between
+  // heartbeats. Store only the tab-local interruption, never the unapproved URL.
+  const routeAttention = new Map<number, { at: number }>();
   browser.windows?.onFocusChanged?.addListener(() => (windowAttention = { at: Date.now() }));
   browser.tabs?.onActivated?.addListener(({ windowId }) => {
     tabAttention.set(windowId, { at: Date.now() });
@@ -146,13 +149,17 @@ export default defineBackground(() => {
   browser.windows?.onRemoved?.addListener((windowId) => {
     tabAttention.delete(windowId);
   });
-  const foregroundAttention = (windowId: number | undefined) => {
+  const foregroundAttention = (windowId: number | undefined, tabId?: number) => {
     const window = windowAttention;
     const tab = tabAttention.get(windowId ?? -1);
+    const route = routeAttention.get(tabId ?? -1);
     return {
-      interruptedAt: Math.max(window.at, tab?.at ?? 0),
+      interruptedAt: Math.max(window.at, tab?.at ?? 0, route?.at ?? 0),
       // References distinguish two native changes within the same wall-clock millisecond.
-      unchanged: () => window === windowAttention && tab === tabAttention.get(windowId ?? -1),
+      unchanged: () =>
+        window === windowAttention &&
+        tab === tabAttention.get(windowId ?? -1) &&
+        route === routeAttention.get(tabId ?? -1),
     };
   };
   const readerAttentionAt = (windowId: number | undefined) =>
@@ -166,9 +173,14 @@ export default defineBackground(() => {
       }).catch(() => {});
     }
   };
-  browser.tabs?.onRemoved?.addListener(forgetDocument);
+  browser.tabs?.onRemoved?.addListener((tabId) => {
+    routeAttention.delete(tabId);
+    forgetDocument(tabId);
+  });
   browser.tabs?.onUpdated?.addListener((tabId, change, tab) => {
     if (tab.incognito) return;
+    if (change.url !== undefined || change.status === 'loading')
+      routeAttention.set(tabId, { at: Date.now() });
     if (change.status === 'loading') forgetDocument(tabId);
     const href = change.url ?? (change.status === 'complete' ? tab.url : undefined);
     if (href) void recoverMangaDexReader(tabId, href);
@@ -309,7 +321,7 @@ export default defineBackground(() => {
       const stillThisDocument = () => tabId === undefined || documents.get(tabId) === document;
       const sourceWindow = sender.tab?.windowId;
       const longformAttention = isLongformConnector(state.connectorId)
-        ? foregroundAttention(sourceWindow)
+        ? foregroundAttention(sourceWindow, tabId)
         : undefined;
       const wantsReceipt =
         (message as { receiptVersion?: unknown }).receiptVersion === HEARTBEAT_RECEIPT_VERSION;
@@ -364,7 +376,10 @@ export default defineBackground(() => {
                 return false;
               const current = await currentSourceTab();
               return Boolean(
-                current && (sample.paused || (await inForeground(current))) && stillThisDocument(),
+                current &&
+                (sample.paused || (await inForeground(current))) &&
+                longformAttention.unchanged() &&
+                stillThisDocument(),
               );
             },
           });

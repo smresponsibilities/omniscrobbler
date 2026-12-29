@@ -189,6 +189,22 @@ describe('explicit local audio in one open shadow root', () => {
     expect(() => customRules([{ ...scoped, shadowHostSelector: 'x'.repeat(301) }])).toThrow();
   });
 
+  it('keeps explicitly selected podcasts separate from general audio and refuses non-exact pages', () => {
+    const podcast = { ...scoped, kind: 'podcast-shadow' } as const;
+    expect(customRules([podcast])).toEqual([podcast]);
+    const state = readCustomLongform(documentFor(), url, podcast, 1000);
+    expect(state).toMatchObject({ connectorId: 'custom-podcast', progress: 0.5 });
+    expect(customCaptureMatches(state!, podcast)).toBe(true);
+    expect(customCaptureMatches(state!, scoped)).toBe(false);
+    expect(customCaptureMatches(state!)).toBe(false);
+    expect(() => customRules([{ ...podcast, shadowHostSelector: undefined }])).toThrow();
+    expect(() => customRules([{ ...podcast, path: '/episode/*' }])).toThrow();
+    expect(readCustomLongform(documentFor(), url + '?q=other', podcast, 1000)).toBeNull();
+    expect(readCustomLongform(documentFor({ mode: 'closed' }), url, podcast, 1000)).toBeNull();
+    expect(readCustomLongform(documentFor({ mediaKeys: {} }), url, podcast, 1000)).toBeNull();
+    expect(readCustomLongform(documentFor({ hosts: 2 }), url, podcast, 1000)).toBeNull();
+  });
+
   it('never falls back to an unrelated DOM element, closed/ambiguous root or protected source', () => {
     for (const options of [
       { mode: 'closed' },

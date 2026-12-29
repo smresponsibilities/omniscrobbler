@@ -9,6 +9,7 @@ import {
   isLongformKind,
   matchingCustomRule,
   validCustomRule,
+  usesOpenAudioRoot,
   type CustomVideoRule,
 } from '../../core/custom-video';
 import {
@@ -29,7 +30,10 @@ let url = $state('');
 let prefix = $state('/watch');
 let title = $state('h1');
 let player = $state('video');
-type EditableKind = Exclude<NonNullable<CustomVideoRule['kind']>, 'audio-shadow'>;
+type EditableKind = Exclude<
+  NonNullable<CustomVideoRule['kind']>,
+  'audio-shadow' | 'podcast-shadow'
+>;
 let kind = $state<EditableKind>('movie');
 let chapter = $state('.chapter-number');
 let shadowHost = $state('');
@@ -46,10 +50,12 @@ const rule = $derived<CustomVideoRule>({
   path: prefix.trim(),
   titleSelector: title.trim(),
   playerSelector: player.trim(),
-  kind: kind === 'audio' && shadowHost.trim() ? 'audio-shadow' : kind,
+  kind: (kind === 'audio' || kind === 'podcast') && shadowHost.trim() ? `${kind}-shadow` : kind,
   version,
   ...(kind === 'manga' || kind === 'novel' ? { chapterSelector: chapter.trim() } : {}),
-  ...(kind === 'audio' && shadowHost.trim() ? { shadowHostSelector: shadowHost.trim() } : {}),
+  ...((kind === 'audio' || kind === 'podcast') && shadowHost.trim()
+    ? { shadowHostSelector: shadowHost.trim() }
+    : {}),
 });
 const fingerprint = $derived(JSON.stringify(rule));
 onMount(async () => {
@@ -69,7 +75,12 @@ function edit(item: CustomVideoRule) {
   prefix = item.path;
   title = item.titleSelector;
   player = item.playerSelector;
-  kind = item.kind === 'audio-shadow' ? 'audio' : (item.kind ?? 'movie');
+  kind =
+    item.kind === 'audio-shadow'
+      ? 'audio'
+      : item.kind === 'podcast-shadow'
+        ? 'podcast'
+        : (item.kind ?? 'movie');
   chapter = item.chapterSelector ?? '.chapter-number';
   shadowHost = item.shadowHostSelector ?? '';
   version = item.version ?? 1;
@@ -124,16 +135,23 @@ async function preview() {
               path.startsWith(config.path.endsWith('/') ? config.path : config.path + '/'));
         if (location.origin !== config.origin || !pathAllowed) return null;
         if (
-          ['audio', 'audio-shadow', 'podcast', 'audiobook', 'article', 'pdf'].includes(
-            config.kind ?? '',
-          ) &&
+          [
+            'audio',
+            'audio-shadow',
+            'podcast',
+            'podcast-shadow',
+            'audiobook',
+            'article',
+            'pdf',
+          ].includes(config.kind ?? '') &&
           (path !== config.path || location.search || location.hash)
         )
           return null;
         // This function runs in the authorized tab, so it cannot close over imported
         // helpers. Mirror the capture reader: one explicitly selected open root only.
         let root: Document | ShadowRoot = document;
-        if (config.kind === 'audio-shadow') {
+        const needsOpenRoot = config.kind === 'audio-shadow' || config.kind === 'podcast-shadow';
+        if (needsOpenRoot) {
           if (!config.shadowHostSelector) return null;
           const hosts = document.querySelectorAll(config.shadowHostSelector);
           const host = hosts[0];
@@ -174,7 +192,7 @@ async function preview() {
             visibilityProperty: true,
             contentVisibilityAuto: true,
           }) !== false;
-        const localAudio = config.kind === 'audio' || config.kind === 'audio-shadow';
+        const localAudio = config.kind === 'audio' || needsOpenRoot;
         const audioSource =
           found instanceof HTMLAudioElement && localAudio && found.currentSrc
             ? URL.parse(found.currentSrc)
@@ -235,9 +253,11 @@ async function preview() {
         : false)
     ) {
       error =
-        current.kind === 'audio' || current.kind === 'audio-shadow'
+        current.kind === 'audio' || usesOpenAudioRoot(current.kind)
           ? 'Preview needs one title and a loaded HTML audio player with a regular HTTP(S) source.'
-          : 'Preview failed: require one title and the selected media surface.';
+          : current.kind === 'podcast' || current.kind === 'audiobook'
+            ? 'Preview needs one title and a loaded HTML audio player.'
+            : 'Preview failed: require one title and the selected media surface.';
       return;
     }
     const cleanup = await effectiveRuleSnapshot();
@@ -407,7 +427,7 @@ async function remove(item: CustomVideoRule) {
       excluded. Audio must use an HTML audio element. Only foreground observations are stored,
       locally in Journal.
     </p>{/if}
-  {#if kind === 'audio'}
+  {#if kind === 'audio' || kind === 'podcast'}
     <label class="field">
       Open shadow host CSS selector (optional)
       <input
@@ -420,7 +440,7 @@ async function remove(item: CustomVideoRule) {
     <p class="muted">
       Enter one open shadow host if it contains both the title and audio player. Leave it blank for
       regular page elements. Closed roots, detached players and protected media are not used. Audio
-      is recorded only during live foreground playback on this exact page.
+      or podcast progress is recorded only during live foreground playback on this exact page.
     </p>
   {/if}
   {#if kind === 'pdf'}<p class="muted">
