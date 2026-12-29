@@ -1,161 +1,381 @@
 {
   "schema": 1,
-  "baseSha": "8fe151e1ca0899e506669f928a937eef005f5be5",
-  "reviewedCandidateSha": "3c82b2d546894cd11278bc43cdd2f0c78a79ef35",
-  "source": "https://github.com/smresponsibilities/omniscrobbler/actions/runs/52479931389/artifacts/18127511448",
+  "baseSha": "64be5e5cf197a5b8f6df5675200a5d792a8139f3",
+  "reviewedCandidateSha": "d25aa210e91530582e8f7cd1eaaab1a1d0449257",
+  "source": "https://github.com/smresponsibilities/omniscrobbler/actions/runs/52589108247/artifacts/18173253756",
   "screens": {
+    "dark-1280-accounts.png": {
+      "why": "Dark 1280px: No Accounts markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [1280, 1290],
+        "rgbaSha256": "03af06a359509fa6925069889981fcf14b4f59c46b91c91fcf1f092a9419f507"
+      },
+      "candidate": {
+        "size": [1280, 1233],
+        "rgbaSha256": "d753327cc4ac5107aa0eb8bbcbcb136f42fc0b2ecdfd246c8185bdfc5087b7b4"
+      }
+    },
     "dark-1280-history.png": {
-      "why": "Manual entry and aligned filters; dark desktop notice and empty state remain visible.",
+      "why": "Dark 1280px: CS-116 History layout and empty state, CS-117 palette tokens and the shared 1240px width.",
       "base": {
         "size": [1280, 900],
-        "rgbaSha256": "4cbae08d49ce9cb163e53f09bdb7bf692e4d7e3881b0a84bf9efe9a7113ddc1b"
+        "rgbaSha256": "b68593dc97b7a5a73389652a9c2723f61e95caff7633b438c42a19a607514fc7"
       },
       "candidate": {
         "size": [1280, 900],
-        "rgbaSha256": "b68593dc97b7a5a73389652a9c2723f61e95caff7633b438c42a19a607514fc7"
+        "rgbaSha256": "c7e31fb8915fdd1853f11ff80811c28dd907c4f9ec19c6483dd489406c1292c7"
+      }
+    },
+    "dark-1280-journal.png": {
+      "why": "Dark 1280px: No Journal markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [1280, 1898],
+        "rgbaSha256": "d025cef65144c06c2b8d518e92324a6fd128a4d80096818631b49734ddbb4bad"
+      },
+      "candidate": {
+        "size": [1280, 1824],
+        "rgbaSha256": "96143ab9b84c41a31a7d1aca6c56467c0eac6759af2956a1f3b9c52cea6bca22"
+      }
+    },
+    "dark-1280-learning.png": {
+      "why": "Dark 1280px: No Learning markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [1280, 900],
+        "rgbaSha256": "3f4f8587f1f2d5c94baabb5e49d82eef9964f6b4f6c02533989c402d237769f5"
+      },
+      "candidate": {
+        "size": [1280, 900],
+        "rgbaSha256": "43ff5d797e70ee91fd2c1d68f170b4080eff20378fc843f42844ed705486690f"
+      }
+    },
+    "dark-1280-library.png": {
+      "why": "Dark 1280px: No Library markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [1280, 900],
+        "rgbaSha256": "faf3bc0045cf1718b38f9a98e135fb44c1c746a8ba18edf21a8c9e220d321aa1"
+      },
+      "candidate": {
+        "size": [1280, 900],
+        "rgbaSha256": "e4656d0a68678d65d79bd7a2c2b78407a7e7c080638e4bfd4a0b0f9f34f2c00a"
       }
     },
     "dark-1280-preferences.png": {
-      "why": "Local History cleanup disclosure and verify-before-restore copy; dark desktop export buttons remain visible.",
+      "why": "Dark 1280px: CS-117 palette choice and the CS-116 opt-in thumbnail and site icon toggle, plus the shared 1240px width.",
       "base": {
-        "size": [1280, 1953],
-        "rgbaSha256": "b7a69ea39951f8c3f0f7198dc88c1b3ddfd5bdad2800a61d5858db3608a0e7b5"
-      },
-      "candidate": {
         "size": [1280, 2034],
         "rgbaSha256": "9e465dd4a5166fc82c8347475d4c05d00d5c3549c9c8f0652940bdcff16de7d5"
+      },
+      "candidate": {
+        "size": [1280, 2096],
+        "rgbaSha256": "5ac2adcabadc18ae76d94304ffb58bc9ed263b7c0eb3c16e5528978d2c54ebd0"
       }
     },
     "dark-1280-sites.png": {
-      "why": "First-use CTA and explicit site scope; dark desktop catalog precedes advanced controls.",
+      "why": "Dark 1280px: CS-115 three-pane Sites layout with glyph and brand site icons, CS-117 palette tokens and the shared 1240px width.",
       "base": {
-        "size": [1280, 1006],
-        "rgbaSha256": "b421daeeb61ec36b04cba55918fa3b545aa546502928bddcedbd7c8f02a6b462"
-      },
-      "candidate": {
         "size": [1280, 1168],
         "rgbaSha256": "1cace83c448d9fd4ec7750f42336877fab4c85b51815845a7dc5e709f79eeafb"
+      },
+      "candidate": {
+        "size": [1280, 900],
+        "rgbaSha256": "1235339bf7dae6d927d56eee3e6aecca56d7f3884b974c832a4d745278e19383"
+      }
+    },
+    "dark-1280-stats.png": {
+      "why": "Dark 1280px: No Stats markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [1280, 900],
+        "rgbaSha256": "8b18dd15a88ef324189f0b7e218e46d094745f088a47c5a67a232817d6588869"
+      },
+      "candidate": {
+        "size": [1280, 900],
+        "rgbaSha256": "2a5c647b5e41874171a789ccac21f9a1526644ff23255205492ff35ba49f5f2a"
+      }
+    },
+    "dark-360-accounts.png": {
+      "why": "Dark 360px: No Accounts markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [360, 1925],
+        "rgbaSha256": "1f96fbb832f238f45317e87dd1aa2c98505ef62eb2b4dba691f8abe41b777587"
+      },
+      "candidate": {
+        "size": [360, 1925],
+        "rgbaSha256": "8590fb12dafce4746102bee4553d9860a798a64d0f0fb07e4c050e91766a792f"
       }
     },
     "dark-360-history.png": {
-      "why": "Manual entry and compact paired filters; dark narrow notice and imports stay readable.",
+      "why": "Dark 360px: CS-116 History layout and empty state, CS-117 palette tokens and the shared 1240px width.",
       "base": {
         "size": [360, 900],
-        "rgbaSha256": "0765eb8aba9ff34a6239ef914d37fc46a30971f5afc23ec6e5f7139440312205"
+        "rgbaSha256": "efc2a7a2adb0d9b40cbb66951c45121c719d5546ccf44c066024cc771f4de0fc"
       },
       "candidate": {
         "size": [360, 900],
-        "rgbaSha256": "efc2a7a2adb0d9b40cbb66951c45121c719d5546ccf44c066024cc771f4de0fc"
+        "rgbaSha256": "97c2c2cfb0ebcd3f667f114dfe7579a8c3e024e1315dc79a5f5f92edf8dc4658"
+      }
+    },
+    "dark-360-journal.png": {
+      "why": "Dark 360px: No Journal markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [360, 2273],
+        "rgbaSha256": "fd6299b7af7157eab147babde122cbda3b5a2480635e81d1f7f11731b060f749"
+      },
+      "candidate": {
+        "size": [360, 2273],
+        "rgbaSha256": "cb8acf936aab09623de4a4e6f917cb66278c7402bedbf1e0d81c4b5296a284fe"
+      }
+    },
+    "dark-360-learning.png": {
+      "why": "Dark 360px: No Learning markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [360, 900],
+        "rgbaSha256": "3e896327a2aabbfe9f21cef64e515ed58f942ee3f499cd01a9cb4491ba937395"
+      },
+      "candidate": {
+        "size": [360, 900],
+        "rgbaSha256": "79b270fa50014365d858961ba96e7db90edbe15eb31dbec5c1d2e8dff0043ec9"
+      }
+    },
+    "dark-360-library.png": {
+      "why": "Dark 360px: No Library markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [360, 1022],
+        "rgbaSha256": "150a29ec6418bdea098d9b339c5cbe88f30cf0810676f5e28dd6aef3e4c0a607"
+      },
+      "candidate": {
+        "size": [360, 1022],
+        "rgbaSha256": "dfd8e7d1f01db73ca442cf4f5cadca151d638a232f961a7beaff3e64bbb3fc94"
       }
     },
     "dark-360-preferences.png": {
-      "why": "Local History cleanup disclosure and wrapped backup preview copy; dark narrow file pickers remain visible.",
+      "why": "Dark 360px: CS-117 palette choice and the CS-116 opt-in thumbnail and site icon toggle, plus the shared 1240px width.",
       "base": {
-        "size": [360, 2541],
-        "rgbaSha256": "f8fbd0c9ba0e0d542f96d3f1e9302246a32d58d79bc1dcc8efe622fcf93f9223"
-      },
-      "candidate": {
         "size": [360, 2678],
         "rgbaSha256": "cc9bd31cba6f4facf57344202efa59121159fa91290b5708d735b461e16cbae1"
+      },
+      "candidate": {
+        "size": [360, 3280],
+        "rgbaSha256": "f828853130e9d5ad697ddc7b416b0806203d5b50402a3dea686b12129a4d48c8"
       }
     },
     "dark-360-sites.png": {
-      "why": "First-use CTA, labeled address and stacked catalog counts; dark narrow buttons do not clip.",
+      "why": "Dark 360px: CS-115 three-pane Sites layout with glyph and brand site icons, CS-117 palette tokens and the shared 1240px width.",
       "base": {
-        "size": [360, 1339],
-        "rgbaSha256": "bb71fd4c42a76417a48493419e79bb282e9b936682496a5855b84a05a1bf52f0"
-      },
-      "candidate": {
         "size": [360, 1567],
         "rgbaSha256": "a7ae21771dcfd44ff641f355da4d3c55ce341397ad6af80ddd52e4d286049411"
+      },
+      "candidate": {
+        "size": [360, 1467],
+        "rgbaSha256": "afa21674f45b8ae513f0bc01cac45ad1441f37d7d7370232b8841904a953b913"
+      }
+    },
+    "dark-360-stats.png": {
+      "why": "Dark 360px: No Stats markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [360, 900],
+        "rgbaSha256": "a8b2bce982d041da3eecf01f84229f0eab92f04a40874bf864cdfc990092b336"
+      },
+      "candidate": {
+        "size": [360, 900],
+        "rgbaSha256": "deaf0b96100b8097c1a0734abab81fb7400e208e7d6ed835f5620319e11736f3"
       }
     },
     "dark-popup.png": {
-      "why": "Only the dark start-tracking paragraph changes; popup dimensions and actions are identical.",
+      "why": "Dark popup: CS-116 site art replaces the coloured History squares; CS-117 palette tokens.",
       "base": {
         "size": [376, 600],
-        "rgbaSha256": "069273040d8c53fa5a8305e4eb4dc258340b671880bb1a6b30b70496a0644b0d"
+        "rgbaSha256": "c3fd78e782a34dadf64ab9e24d0d86656c9807477142103e462cddc92500cdbc"
       },
       "candidate": {
         "size": [376, 600],
-        "rgbaSha256": "c3fd78e782a34dadf64ab9e24d0d86656c9807477142103e462cddc92500cdbc"
+        "rgbaSha256": "3c2dd938b1306fc8051834466c493641544a636410fe317f68478a7647024ff5"
+      }
+    },
+    "light-1280-accounts.png": {
+      "why": "Light 1280px: No Accounts markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [1280, 1290],
+        "rgbaSha256": "220a2b7a56bbfc30a1635ccc9d75b52a78f78e95dc9785465520529e95929da2"
+      },
+      "candidate": {
+        "size": [1280, 1233],
+        "rgbaSha256": "7d6db450cc1614113aa55019e3b99237158125c7b25d79f15830b7033f7e57f8"
       }
     },
     "light-1280-history.png": {
-      "why": "Manual entry and aligned filters; light desktop dates/status remain labeled.",
+      "why": "Light 1280px: CS-116 History layout and empty state, CS-117 palette tokens and the shared 1240px width.",
       "base": {
         "size": [1280, 900],
-        "rgbaSha256": "8292e2b09d32b11f6d4cfa081c9a51d924ea1acbb018edf43c6fbb16a511d666"
+        "rgbaSha256": "91686cc0e0329d65d71e4a98e2a416e8dfc63679ef9f00b77cc378440986fb7f"
       },
       "candidate": {
         "size": [1280, 900],
-        "rgbaSha256": "2d07553757d0d22d750bda42e708c159d2ce2f69e033c0ed0c13b2173f5c20ca"
+        "rgbaSha256": "8f6fcd25da339d731cb0b3463790cae89d8b4c7b2cd6da6a1ba6364f9923a789"
+      }
+    },
+    "light-1280-journal.png": {
+      "why": "Light 1280px: No Journal markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [1280, 1898],
+        "rgbaSha256": "f42f692c640f16a15c3ed072522eca7d39ec4b5d0028a7447cc01c0b234e05b0"
+      },
+      "candidate": {
+        "size": [1280, 1824],
+        "rgbaSha256": "2ae166b6573d3c9044d73e89d821745fdf95bf79b9ec93fbad734e20e70b3153"
+      }
+    },
+    "light-1280-learning.png": {
+      "why": "Light 1280px: No Learning markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [1280, 900],
+        "rgbaSha256": "10bad37f4b4d29804664bb30af383fa38b7a6d6f3718689d5735fec95ca5dc3d"
+      },
+      "candidate": {
+        "size": [1280, 900],
+        "rgbaSha256": "137a6ab0e00754ca6b4bf6034060d6c886cc74209ba8e2aea24aca22d066b70d"
+      }
+    },
+    "light-1280-library.png": {
+      "why": "Light 1280px: No Library markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [1280, 900],
+        "rgbaSha256": "9a2ac273d97a69f61064f59cb2f1afab74a8753b869fdceb6d76e44b6e447ab3"
+      },
+      "candidate": {
+        "size": [1280, 900],
+        "rgbaSha256": "9acd85b84ce4cf0d48283beebd3fa5d73c643879d0b62651128aea888ca0ac1c"
       }
     },
     "light-1280-preferences.png": {
-      "why": "Local History cleanup disclosure and verify-before-restore copy; light desktop backup controls stay aligned.",
+      "why": "Light 1280px: CS-117 palette choice and the CS-116 opt-in thumbnail and site icon toggle, plus the shared 1240px width.",
       "base": {
-        "size": [1280, 1953],
-        "rgbaSha256": "1995d9bed887913229141bbc11bef9e4dbf10355c03edc26c8d3865638d8449c"
-      },
-      "candidate": {
         "size": [1280, 2034],
         "rgbaSha256": "5220122c6ee253d6e1d525b11edbcda4362f066b274a78a2def8a854079fdddc"
+      },
+      "candidate": {
+        "size": [1280, 2096],
+        "rgbaSha256": "106ae90a010382429c7d775b91dbd6102ebfe90dc559b87dd890a8b0c27d1b45"
       }
     },
     "light-1280-sites.png": {
-      "why": "First-use CTA and explicit site scope; light desktop catalog precedes advanced controls.",
+      "why": "Light 1280px: CS-115 three-pane Sites layout with glyph and brand site icons, CS-117 palette tokens and the shared 1240px width.",
       "base": {
-        "size": [1280, 1006],
-        "rgbaSha256": "7d266d3397d853bcd0e1410ac29936e2417b1d207ea748aafa747f402e3261ef"
-      },
-      "candidate": {
         "size": [1280, 1168],
         "rgbaSha256": "834385d3549e2ac27e73f8cdf8970b48758d0ac5ecc796b45d160e1c05661287"
+      },
+      "candidate": {
+        "size": [1280, 900],
+        "rgbaSha256": "9057524a6f5a3e40098a9f9fa033425237c5c16dc8e5c03b871497663ecd713c"
+      }
+    },
+    "light-1280-stats.png": {
+      "why": "Light 1280px: No Stats markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [1280, 900],
+        "rgbaSha256": "9484ab5b6ebd66628929299a7456bb9a7196d34cd2a187d9882676815335f53e"
+      },
+      "candidate": {
+        "size": [1280, 900],
+        "rgbaSha256": "c935c677fd638d40683cc6cc2e0baed78339354fb1106bbc9347dbbae412612d"
+      }
+    },
+    "light-360-accounts.png": {
+      "why": "Light 360px: No Accounts markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [360, 1925],
+        "rgbaSha256": "7f0fdc36e93e4b361b1cf47a6d36487fb0ed6dc7f4814f31307f7b6ff12e1a5b"
+      },
+      "candidate": {
+        "size": [360, 1925],
+        "rgbaSha256": "fbef43803b258d79231f174d42f41c922969206331e38fdb6abe6cab077ce870"
       }
     },
     "light-360-history.png": {
-      "why": "Manual entry and compact paired filters; light narrow date/type/status controls are not clipped.",
+      "why": "Light 360px: CS-116 History layout and empty state, CS-117 palette tokens and the shared 1240px width.",
       "base": {
         "size": [360, 900],
-        "rgbaSha256": "cc44065e96a2ed75e23be5d176c21476f035a493a7a5677e85644a4d55ae560e"
+        "rgbaSha256": "20ae965e3d78b25105ae9ba1de6ab27ba28af66a9be9e32c1b9562f419e99906"
       },
       "candidate": {
         "size": [360, 900],
-        "rgbaSha256": "20ae965e3d78b25105ae9ba1de6ab27ba28af66a9be9e32c1b9562f419e99906"
+        "rgbaSha256": "2ef425558136316ec290f5a0b0c00caab95bebd0d6bdd35dbf970a14b72ae36a"
+      }
+    },
+    "light-360-journal.png": {
+      "why": "Light 360px: No Journal markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [360, 2273],
+        "rgbaSha256": "04dd8be30e0b26c20488ab719f6dfa61e1950e19840711d94264ecc8079acb16"
+      },
+      "candidate": {
+        "size": [360, 2273],
+        "rgbaSha256": "39c4afa805d036317566e3725ce14e9c3fa904434272731a5e7bfb66d4c990d6"
+      }
+    },
+    "light-360-learning.png": {
+      "why": "Light 360px: No Learning markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [360, 900],
+        "rgbaSha256": "d1b0ef9ba527ad94989023400a71b61f8e624db905430f83c490394a0d824b90"
+      },
+      "candidate": {
+        "size": [360, 900],
+        "rgbaSha256": "42afb1723b2101624e06e2353fd57751d06decbe2b2815ab344b53065462eb01"
+      }
+    },
+    "light-360-library.png": {
+      "why": "Light 360px: No Library markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [360, 1022],
+        "rgbaSha256": "04e9b9cf2dfb9be02d5a00ece5b4a6bc58c3d22ebacc78d5a561132cce0364f3"
+      },
+      "candidate": {
+        "size": [360, 1022],
+        "rgbaSha256": "27aa796ea1d07cd389d7a0a58783a9e9bc4187dae4a1057b84449d5b834174d0"
       }
     },
     "light-360-preferences.png": {
-      "why": "Local History cleanup disclosure and wrapped backup preview copy; light narrow pickers and backup action are visible.",
+      "why": "Light 360px: CS-117 palette choice and the CS-116 opt-in thumbnail and site icon toggle, plus the shared 1240px width.",
       "base": {
-        "size": [360, 2541],
-        "rgbaSha256": "0eda95e7391a322f1f395fb1a32894b88d1674e41b9ba9b9d679b8e0423375c1"
-      },
-      "candidate": {
         "size": [360, 2678],
         "rgbaSha256": "46d0213e67c6cdd6bbe20e57a91eabe707f2891c5c9936a65a1bb30e0ed0e6ad"
+      },
+      "candidate": {
+        "size": [360, 3280],
+        "rgbaSha256": "7bcda5fc9b45c115ed172027eb669462259eef3fc9f2566bb7536fbcebc38866"
       }
     },
     "light-360-sites.png": {
-      "why": "First-use CTA, labeled address and stacked catalog counts; light narrow buttons do not clip.",
+      "why": "Light 360px: CS-115 three-pane Sites layout with glyph and brand site icons, CS-117 palette tokens and the shared 1240px width.",
       "base": {
-        "size": [360, 1339],
-        "rgbaSha256": "bae0da1408032fddfd800b5c68546a1ddcb4a9fe65e0103d6ddc1ce56567f42c"
-      },
-      "candidate": {
         "size": [360, 1567],
         "rgbaSha256": "92718e83824c24427ec781edf6e951968b54e369cbe33207a425129f3c476d80"
+      },
+      "candidate": {
+        "size": [360, 1467],
+        "rgbaSha256": "425d40f58127afea76fa6aeff56698c952828f55e00cbd25f3549697e535a344"
+      }
+    },
+    "light-360-stats.png": {
+      "why": "Light 360px: No Stats markup change; CS-117 palette tokens, ambient glow and the shared 1240px width.",
+      "base": {
+        "size": [360, 900],
+        "rgbaSha256": "22d20d4be98dfe73de393590c9d041ee3797d49c3871a12314ef749894569dc1"
+      },
+      "candidate": {
+        "size": [360, 900],
+        "rgbaSha256": "082f5b3be481be2aca40b95cf70622f8af5aaae5b38da00aa0a1f133c910438e"
       }
     },
     "light-popup.png": {
-      "why": "Only the light start-tracking paragraph changes; popup dimensions and actions are identical.",
+      "why": "Light popup: CS-116 site art replaces the coloured History squares; CS-117 palette tokens.",
       "base": {
         "size": [376, 600],
-        "rgbaSha256": "9395102368f252f639bb40e4cb96232e218713f1ef16a1f6be92cf9e47d2b824"
+        "rgbaSha256": "eaa1d72ea8896c7fd242aa6be54c7f26e56999f0a5e409076d797bdb1b2cea19"
       },
       "candidate": {
         "size": [376, 600],
-        "rgbaSha256": "eaa1d72ea8896c7fd242aa6be54c7f26e56999f0a5e409076d797bdb1b2cea19"
+        "rgbaSha256": "eb4b8a00905fa121a4620efb1ee9015372fd5761441b4f2712d10551e506c8b8"
       }
     }
   }

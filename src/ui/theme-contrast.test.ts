@@ -72,6 +72,15 @@ describe('palette contrast', () => {
       expect(css).toContain(`:root[data-palette='${palette}']:not([data-theme='dark']) {`);
   });
 
+  it('switches themes without a transition under reduced motion', () => {
+    // A 0.01ms transition still leaves one frame where a button keeps the old theme's
+    // background under the new theme's text colour, which fails contrast mid-switch.
+    const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
+    const block = reduced.slice(0, reduced.indexOf('}'));
+    expect(block).toMatch(/transition:\s*none\s*!important/);
+    expect(block).not.toMatch(/transition-duration/);
+  });
+
   it('turns the ambient glow and grain off under forced colours', () => {
     const forced = css.slice(css.lastIndexOf('@media (forced-colors: active)'));
     expect(forced).toMatch(/body::before\s*\{[^}]*display:\s*none/);
