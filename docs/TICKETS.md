@@ -2163,3 +2163,17 @@ permanent CI, independent verification, and an authorized merge.
   muted text, links and primary-button text meet WCAG AA 4.5:1 on their backgrounds; the
   Preferences tab renders the three palette choices as one labelled radio group; `pnpm test`,
   `pnpm check` and `pnpm lint` pass.
+
+### CS-119 — Make the glow and grain canvas render byte-identically for visual review
+
+- [ ] **Depends on:** CS-117 · **Est:** 3
+- **Goal:** The PR visual comparison approves exact image bytes, but identical builds rendered
+  `dark-360-stats.png` two ways on hosted Chromium: four pixels on the anti-aliased corners of
+  the nav pills differed by one colour step. The fixed-attachment glow gradients and the
+  `mix-blend-mode: overlay` grain on `body::before` are the likely source.
+- **Files:** `src/ui/theme.css`, `tests/browser/ui-visual-reviewed-pairs.json`.
+- **Do:** Find which of `background-attachment: fixed`, the overlay blend or the grain layer
+  causes the jitter, and paint the canvas without it while keeping the look. Re-record the
+  reviewed pairs from a fresh CI artifact.
+- **Acceptance:** Three consecutive PR visual regression runs of one commit produce identical
+  candidate digests for all 34 screens.
