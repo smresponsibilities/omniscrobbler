@@ -49,7 +49,7 @@ function manifest(target: StoreTarget) {
           browser_specific_settings: {
             gecko: {
               id: 'omniscrobbler@shivammahajan.com',
-              strict_min_version: '140.0',
+              strict_min_version: '153.0',
               data_collection_permissions: {
                 required: ['none'],
                 optional: [
@@ -255,7 +255,7 @@ describe('CS-103 manifest and permission audit', () => {
 
   it.each([
     {},
-    { gecko: { id: 'wrong@invalid', strict_min_version: '140.0' } },
+    { gecko: { id: 'wrong@invalid', strict_min_version: '153.0' } },
     {
       gecko: {
         id: 'omniscrobbler@shivammahajan.com',
@@ -267,6 +267,23 @@ describe('CS-103 manifest and permission audit', () => {
     const result = implementation().auditManifest('firefox', {
       ...manifest('firefox'),
       browser_specific_settings: settings,
+    });
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: 'gecko' }));
+  });
+  it.each([
+    ['140.0', '142.0'],
+    ['152.0', '142.0'],
+    ['153.0', '153.0'],
+  ])('rejects desktop/Android support floor drift (%s / %s)', (desktop, android) => {
+    const baseline = manifest('firefox');
+    expect(baseline.browser_specific_settings).toBeDefined();
+    const settings = baseline.browser_specific_settings!;
+    const result = implementation().auditManifest('firefox', {
+      ...baseline,
+      browser_specific_settings: {
+        gecko: { ...settings.gecko, strict_min_version: desktop },
+        gecko_android: { ...settings.gecko_android, strict_min_version: android },
+      },
     });
     expect(result.issues).toContainEqual(expect.objectContaining({ code: 'gecko' }));
   });

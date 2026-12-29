@@ -16,7 +16,7 @@ certify its successor.
 
 | Order | Minimum release evidence | Remaining boundary |
 | --- | --- | --- |
-| R0.1 | Exact packaged first use, current consent, capture, durable local History and restore on the claimed browsers. | Stock Firefox 140 native navigation, Firefox process recovery, and browser-signed upgrade are separate from a local ZIP replacement. |
+| R0.1 | Exact packaged first use, current consent, capture, durable local History and restore on the claimed browsers. | Stock Firefox 153 ESR native navigation, Firefox process recovery, and browser-signed upgrade are separate from a local ZIP replacement. |
 | R0.2 | Current hosted Linux and signed Windows browser acceptance, reproducible packages, reviewed visual comparisons. | Byte-identical Windows payload passed in E after D's interrupted session. Visual budget is still red, not silently rebased. |
 | R0.3 | Separate local-stub delivery controls and approved read-only representative public sources. | An untested live site or real connected account is not certified by fixtures. |
 | R0.4 | Reviewer-source reproducibility, store signing, listings and exact hosted store install. | No store publishing or real provider send is authorized by the development checks. |
@@ -50,7 +50,7 @@ Revoke with no post-revocation capture; cross-tab History clearing with syntheti
 claims; alternate resume after another tab deletes a History source; and Library retirement
 after a cross-tab History clear. Back/Forward
 uses the modern browser's native document identity and does not certify the separate stock
-Firefox 140 compatibility gate.
+Firefox 153 ESR floor gate.
 
 On [exact `898157c` Firefox 161](https://github.com/smresponsibilities/omniscrobbler/actions/runs/52240790769/job/161551518664),
 the single exact-install step hit its five-minute cap while entering Library link review.
@@ -293,8 +293,8 @@ content and background guards. The installed first-use playback test plays the s
 fixture before Allow (zero durable activity), verifies capture on the same document after
 Allow, then navigates to a new page that still requires native registered-script startup.
 The Firefox navigation fixture also revokes the real host through Settings, plays a new
-eligible page, and requires unchanged History and no new checkpoint or delivery. Stock
-Firefox 140 is not certified until that exact fixture passes all three consent boundaries.
+eligible page, and requires unchanged History and no new checkpoint or delivery. The stock
+Firefox 153 ESR floor is not certified until the exact fixture passes these consent boundaries.
 
 The installed podcast fixture exposed a Firefox permission bug on a non-default feed port:
 native Allow acknowledged the port-bearing pattern, but fetch was still blocked. Request the
@@ -1047,15 +1047,17 @@ frame, navigation during the check, or failed reply cannot authorize capture.
 The fallback does not override a native ID or grant site access.
 
 The fallback lab on Firefox 162 disables the sender ID in a separate build.
-That is not stock compatibility evidence. Hosted Firefox acceptance separately
-installs the exact production ZIP on
-[Mozilla Firefox 140.0 ESR](https://archive.mozilla.org/pub/firefox/releases/140.0esr/),
-checks its Mozilla-pinned browser archive checksum and the installed extension's
-served member bytes, and runs the legacy identity journey in a loopback-only
-network namespace. Only a passing `stock-140-bfcache.json` receipt certifies that
-specific browser and package. Firefox's newer native-ID path, Chromium, and
-live-site playback are separate evidence. No manifest permissions or minimum
-versions changed.
+That is not stock compatibility evidence. The desktop minimum is Firefox 153.0;
+the Android manifest minimum remains 142.0 and is not certified by desktop tests.
+Mozilla identifies 140.17.0 as the [final, out-of-support ESR 140 build](https://firefox-admin-docs.mozilla.org/release-notes/#firefox-158).
+The older failing stock-140 receipts are historical, not certification for the new floor.
+The hosted acceptance lane installs the exact production ZIP on
+[Mozilla Firefox 153.0 ESR](https://archive.mozilla.org/pub/firefox/releases/153.0esr/),
+checks the published browser archive checksum and the installed extension's served
+member bytes, and runs the native-ID journey in a loopback-only network namespace.
+Only a passing `stock-153-bfcache.json` receipt certifies this browser and package.
+The runtime fallback remains fail-closed; no manifest permissions changed.
+Neither lane certifies signed store installation, Chromium, or live-site playback.
 
 `E2_JOURNEY=video-bfcache` uses a real Firefox native host Allow, generated silent
 loopback video, and actual browser Back and Forward. Old behavior leaves the

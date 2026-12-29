@@ -86,6 +86,8 @@ explicitly checks it. A separate opt-in airing watch polls only confirmed IDs, a
 
 ## Install from source
 
+The desktop Firefox build requires Firefox 153.0 or newer (including ESR 153).
+
 Prerequisites: Node.js 20 or newer and pnpm 10 (`corepack enable` is the easiest way to get
 the version pinned in `package.json`).
 

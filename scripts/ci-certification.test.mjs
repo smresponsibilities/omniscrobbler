@@ -36,7 +36,7 @@ const fixture = () => {
     'Real Windows GSMTC fixture and Journal import',
     'macOS Music recorder contract tests',
     'Audit installed production Firefox screens',
-    'Exact Firefox ZIP on stock Firefox 140.0 ESR',
+    'Exact Firefox ZIP on stock Firefox 153.0 ESR',
     'Exact Firefox ZIP consent, capture and privacy',
     'Exact Firefox ZIP Journal, Library, Learning, Sites and History',
   ].map((name) => ({ name, status: 'completed', conclusion: 'success' }));
@@ -148,7 +148,7 @@ test('a successful Linux UI job cannot replace exact Chromium package-reload evi
 
 test('modern Firefox consent and local-data evidence cannot replace one another or stock Firefox', () => {
   for (const step of [
-    'Exact Firefox ZIP on stock Firefox 140.0 ESR',
+    'Exact Firefox ZIP on stock Firefox 153.0 ESR',
     'Exact Firefox ZIP consent, capture and privacy',
     'Exact Firefox ZIP Journal, Library, Learning, Sites and History',
   ]) {
@@ -159,6 +159,17 @@ test('modern Firefox consent and local-data evidence cannot replace one another 
   assert(
     evidenceNames('Hosted extension acceptance', sha).includes('hosted-firefox-exact-flows-' + sha),
   );
+});
+
+test('an old Firefox floor step cannot substitute for Firefox 153 ESR proof', () => {
+  const { runs, jobs } = fixture();
+  const firefox = jobs['6:1'].find((row) => row.name === 'Production Firefox UI / Ubuntu');
+  const step = firefox.steps.find(
+    (row) => row.name === 'Exact Firefox ZIP on stock Firefox 153.0 ESR',
+  );
+  assert.equal(verdict(sha, runs, jobs).status, 'PASS');
+  step.name = 'Exact Firefox ZIP on stock Firefox 140.0 ESR';
+  assert.equal(verdict(sha, runs, jobs).status, 'FAIL');
 });
 
 test('collector uses exact SHA and attempts, does not expose token or response body', async () => {

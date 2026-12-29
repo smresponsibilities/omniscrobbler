@@ -89,7 +89,7 @@ export function auditManifest(target: StoreTarget, value: unknown): AuditResult 
     const consent = object(gecko.data_collection_permissions);
     if (
       gecko.id !== 'omniscrobbler@shivammahajan.com' ||
-      gecko.strict_min_version !== '140.0' ||
+      gecko.strict_min_version !== '153.0' ||
       object(settings.gecko_android).strict_min_version !== '142.0' ||
       !sameSet(consent.required, ['none']) ||
       !sameSet(consent.optional, OPTIONAL_DATA)

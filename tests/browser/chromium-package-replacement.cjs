@@ -494,7 +494,11 @@ async function runChromiumPackageReplacement({
     await reviewed.goto(app.url + '/options.html#history');
     const runtime = await verifyServedBuild(reviewed, e.E2_BUILD_STAMP);
     assert.equal(runtime.digest, candidate.memberDigest);
-    await reviewed.getByText(title, { exact: true }).first().waitFor();
+    const historyRow = reviewed.getByRole('listitem').filter({
+      has: reviewed.getByRole('button', { name: 'Delete ' + title, exact: true }),
+    });
+    await historyRow.waitFor({ state: 'visible' });
+    await historyRow.getByText(title, { exact: true }).waitFor({ state: 'visible' });
     const postReload = requireOne(await snapshot(reviewed), first.id);
     await until(
       'reconciled exact existing consent',

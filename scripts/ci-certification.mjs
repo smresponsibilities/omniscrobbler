@@ -52,7 +52,7 @@ const nativeSteps = {
   ],
   'Production Firefox UI / Ubuntu': [
     'Audit installed production Firefox screens',
-    'Exact Firefox ZIP on stock Firefox 140.0 ESR',
+    'Exact Firefox ZIP on stock Firefox 153.0 ESR',
   ],
   'Exact installed Firefox consent and local data / Ubuntu': [
     'Exact Firefox ZIP consent, capture and privacy',

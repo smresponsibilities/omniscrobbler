@@ -748,16 +748,16 @@ jobs:
             echo "Firefox package replacement exited $replacement_status; temporary version upgrade exited $version_upgrade_status; backup interchange exited $interchange_status; portable media exited $portable_status; legacy recovery exited $legacy_status; History civil date exited $date_status; cross-tab blocklist exited $blocklist_status; Library private edits exited $library_status; blocked History account recovery exited $account_status; Continue after upgrade exited $continue_status; Stats read-state exited $stats_status; saved matches review exited $matches_status." >&2
             exit 1
           fi
-      - name: Exact Firefox ZIP on stock Firefox 140.0 ESR
+      - name: Exact Firefox ZIP on stock Firefox 153.0 ESR
         if: ${{ !cancelled() }}
         timeout-minutes: 4
         run: |
           set -euo pipefail
           sha="$(git rev-parse HEAD)"
           evidence="$GITHUB_WORKSPACE/.output/omni-test/evidence/firefox-ui"
-          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-140.XXXXXXXX")"
+          work="$(mktemp -d "$RUNNER_TEMP/omni-firefox-153.XXXXXXXX")"
           mkdir -p "$evidence" "$work/home" "$work/tmp"
-          namespace="omni-firefox-140-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          namespace="omni-firefox-153-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           trap 'sudo ip netns delete "$namespace" 2>/dev/null || true; rm -rf -- "$work"' EXIT
           export GECKODRIVER="${GECKOWEBDRIVER:-/usr/local/share/gecko_driver}/geckodriver"
           test -x "$GECKODRIVER"
@@ -767,8 +767,8 @@ jobs:
           node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/extension.zip"
 
           # Immutable official en-US Linux x64 archive and Mozilla's published SHA512SUMS entry.
-          archive_url='https://archive.mozilla.org/pub/firefox/releases/140.0esr/linux-x86_64/en-US/firefox-140.0esr.tar.xz'
-          archive_sha='2fcc6f719973360d72fd93d8038d86e399dc51f2d473380aa42eb9ff61e61275f6379ed5d4b02ebd7f1a5e55d43853d1d4259ac5cb8afafc7aa102ea758350dd'
+          archive_url='https://archive.mozilla.org/pub/firefox/releases/153.0esr/linux-x86_64/en-US/firefox-153.0esr.tar.xz'
+          archive_sha='eea6a3ca2fdd93ae8f2a7e21c8792372faccb8591588cc983aacdebb34b0735f8d26eff54b6a6185dce9160add27052bef05a6a635ec286f184579d75cbcd6db'
           curl --fail --silent --show-error --proto '=https' --connect-timeout 12 --max-time 60 \
             --output "$work/browser.tar.xz" "$archive_url"
           printf '%s  %s\n' "$archive_sha" "$work/browser.tar.xz" | sha512sum --check --strict
@@ -776,7 +776,7 @@ jobs:
           test -x "$work/firefox/firefox"
           test "$(id -u)" -ne 0
 
-          # The historical binary never runs on a networked interface or with root/browser credentials.
+          # The pinned browser never runs on a networked interface or with root/browser credentials.
           sudo ip netns add "$namespace"
           sudo ip -n "$namespace" link set lo up
           test "$(sudo ip -n "$namespace" -o link show | wc -l)" -eq 1
@@ -787,21 +787,23 @@ jobs:
             FIREFOX_BINARY="$work/firefox/firefox" GECKODRIVER="$GECKODRIVER" \
             PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
             MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true \
-            E2_JOURNEY=video-bfcache EXPECT_LEGACY_DOCUMENT_IDENTITY=1 \
-            E2_EXPECTED_FIREFOX_VERSION=140.0 E2_RELEASE_SOURCE_SHA="$sha" \
+            E2_JOURNEY=video-bfcache \
+            E2_EXPECTED_FIREFOX_VERSION=153.0 E2_RELEASE_SOURCE_SHA="$sha" \
             E2_BUILD_STAMP="$GITHUB_WORKSPACE/.output/omni-test/firefox.json" \
             E2_FIREFOX_RELEASE_ARCHIVE="$work/extension.zip" \
-            E2_FIREFOX_RELEASE_REPORT="$evidence/stock-140-bfcache.json" \
+            E2_FIREFOX_RELEASE_REPORT="$evidence/stock-153-bfcache.json" \
             "$RUNNER_TEMP/omni-ui-python/bin/python" tests/browser/manga-release-firefox.py
           jq -e --arg sha "$sha" --arg archive "$archive_sha" --arg url "$archive_url" \
-            'if .sha == $sha and .status == "PASS" and .browserVersion == "140.0" and
-                .documentIdentity == "legacy-attested" and .noCaptureBeforeConsent == true and
-                .sameDocumentAfterConsent == true and .nativeHostRevoked == true and
+            'if .sha == $sha and .status == "PASS" and .browserVersion == "153.0" and
+                .documentIdentity == "native" and .nativeAllow == true and .noCaptureBeforeConsent == true and
+                .sameDocumentAfterConsent == true and .actualBackRestored == true and .actualForwardRestored == true and
+                .originalOccurrenceRetained == true and .deletedOccurrenceStayedDeleted == true and
+                .nativeHostRevoked == true and
                 .noCaptureAfterRevocation == true and .queueRows == 0 and .deliveryReceipts == 0
              then . + {browserArchiveSha512: $archive, browserArchive: $url, network: "loopback-only"}
-             else error("Missing stock Firefox legacy-identity evidence") end' \
-            "$evidence/stock-140-bfcache.json" > "$work/receipt.json"
-          mv -T "$work/receipt.json" "$evidence/stock-140-bfcache.json"
+             else error("Missing stock Firefox 153 native-identity evidence") end' \
+            "$evidence/stock-153-bfcache.json" > "$work/receipt.json"
+          mv -T "$work/receipt.json" "$evidence/stock-153-bfcache.json"
       - name: Confirm Firefox acceptance left the exact checkout unchanged
         if: ${{ !cancelled() }}
         run: pnpm lab verify firefox --expected "$(git rev-parse HEAD)"
