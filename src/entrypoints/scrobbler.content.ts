@@ -11,8 +11,14 @@ import {
   selectedPlayerIsPictureInPicture,
 } from '../core/playback-route';
 import { browser } from 'wxt/browser';
-import { FALLBACK_AUDIO_ID, FALLBACK_AUDIO_KIND } from '../core/fallback-audio';
-import { pickConnector, type DocumentLike } from '../connectors';
+import { createFallbackNavigation } from '../core/fallback-navigation';
+import { isLocalFallbackKind, isLocalFallbackConnector } from '../core/fallback-audio';
+import {
+  isStructuredFallbackKind,
+  STRUCTURED_VIDEO_KIND,
+  withStructuredFallback,
+} from '../core/structured-local-fallback';
+import { genericReading, genericVideo, pickConnector, type DocumentLike } from '../connectors';
 import { pageGlobals } from '../connectors/cms-globals';
 import { getExtraction } from '../core/extractors/provenance';
 import { HEARTBEAT_RECEIPT_VERSION, parseHeartbeatReceipt } from '../core/heartbeat-receipt';
@@ -375,23 +381,48 @@ export default defineContentScript({
     attachment.onDispose(() => document.removeEventListener('click', onReplayClick, true));
     let route = location.href;
     let generation = 0;
+    let parked = false;
+    const fallbackNavigation = createFallbackNavigation(route, () => {
+      if (
+        !attachment.disposed &&
+        !parked &&
+        custom.some((rule) => rule.origin === location.origin && isLocalFallbackKind(rule.kind))
+      )
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const noteRoute = (entryChanged = false) => {
+      const href = location.href;
+      fallbackNavigation.observe(href, entryChanged);
+      if (href === route) return;
+      route = href;
+      generation++;
+      replayRequested = false;
+      hideNotice();
+      latestAdmittedOccurrence = null;
+      latestMediaKey = null;
+    };
+    const nativeNavigation = (window as Window & { navigation?: EventTarget }).navigation;
+    const onNativeHistoryEntry = () => noteRoute(true);
+    const onFallbackHistory = () => noteRoute();
+    nativeNavigation?.addEventListener?.('currententrychange', onNativeHistoryEntry);
+    window.addEventListener('popstate', onFallbackHistory);
+    window.addEventListener('hashchange', onFallbackHistory);
+    attachment.onDispose(() => {
+      fallbackNavigation.dispose();
+      nativeNavigation?.removeEventListener?.('currententrychange', onNativeHistoryEntry);
+      window.removeEventListener('popstate', onFallbackHistory);
+      window.removeEventListener('hashchange', onFallbackHistory);
+    });
     const playbackRoute = createPlaybackRouteGuard();
     let fallbackRevision: string | undefined;
     const connector = createDynamicConnector(() => {
       fallbackRevision = undefined;
-      if (location.href !== route) {
-        route = location.href;
-        generation++;
-        replayRequested = false;
-        hideNotice();
-        latestAdmittedOccurrence = null;
-        latestMediaKey = null;
-      }
+      noteRoute();
       if (!access.allowed) return null;
       if (musicOrigin(location.href) && !musicEnabled) return null;
       if (customInvalid) return null;
       const rule = matchingCustomRule(location.href, custom);
-      if (rule && rule.kind !== FALLBACK_AUDIO_KIND)
+      if (rule && !isLocalFallbackKind(rule.kind))
         return {
           id: customConnectorId(rule),
           kind: customMediaKind(rule),
@@ -409,17 +440,23 @@ export default defineContentScript({
         undefined,
         pageGlobals(),
       );
-      if (builtIn || rule?.kind !== FALLBACK_AUDIO_KIND || !rule.writeRevision) return builtIn;
-      fallbackRevision = rule.writeRevision;
-      return {
-        id: FALLBACK_AUDIO_ID,
-        kind: 'movie',
-        matches: [],
-        read: () => readCustomLongform(document, location.href, rule, Date.now()),
+      if (!rule || !isLocalFallbackKind(rule.kind) || !rule.writeRevision) return builtIn;
+      const readFallback = () => {
+        const state = readCustomLongform(document, location.href, rule, Date.now());
+        if (state) fallbackRevision = rule.writeRevision;
+        return state;
       };
+      if (isStructuredFallbackKind(rule.kind))
+        return withStructuredFallback(
+          builtIn,
+          rule.kind === STRUCTURED_VIDEO_KIND ? genericVideo : genericReading,
+          readFallback,
+        );
+      return (
+        builtIn ?? { id: customConnectorId(rule), kind: 'movie', matches: [], read: readFallback }
+      );
     });
     const captureDocumentNonce = createDocumentNonce();
-    let parked = false;
     const onWitness: Parameters<typeof browser.runtime.onMessage.addListener>[0] = (
       message,
       sender,
@@ -441,6 +478,12 @@ export default defineContentScript({
       immediate: true,
       send: (state) => {
         if (parked || !playbackRoute.accept(state)) return;
+        const isFallback = isLocalFallbackConnector(state.connectorId);
+        const fallbackNavigationEpoch = isFallback
+          ? fallbackNavigation.sample(state.url)
+          : undefined;
+        if (isFallback && (fallbackNavigationEpoch === undefined || state.url !== location.href))
+          return;
         const explicitReplay = replayRequested && !state.paused && state.progress <= 0.1;
         if (explicitReplay) {
           replayGeneration++;
@@ -650,7 +693,7 @@ export default defineContentScript({
             receiptVersion: HEARTBEAT_RECEIPT_VERSION,
             captureDocumentNonce,
             state,
-            ...(state.connectorId === FALLBACK_AUDIO_ID ? { fallbackRevision } : {}),
+            ...(isFallback ? { fallbackRevision, fallbackNavigationEpoch } : {}),
             ...(extraction ? { extraction } : {}),
             ...(selectedPlayerIsPictureInPicture(state, document.pictureInPictureElement)
               ? { pip: true }
@@ -744,6 +787,7 @@ export default defineContentScript({
       if (event.persisted) {
         // Already-sent responses belong to the activation we are leaving.
         parked = true;
+        fallbackNavigation.suspend();
         generation++;
         hideNotice();
         return;
@@ -753,6 +797,7 @@ export default defineContentScript({
     const resumeCachedPage = (event: PageTransitionEvent) => {
       if (event.persisted) {
         parked = false;
+        fallbackNavigation.resume(location.href);
         document.dispatchEvent(new Event('visibilitychange'));
       }
     };

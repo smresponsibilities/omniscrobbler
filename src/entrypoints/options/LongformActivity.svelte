@@ -66,11 +66,11 @@ function exportRows() {
 </script>
 
 <details class="card" data-longform-activity>
-  <summary>Audio, podcasts, audiobook parts and articles · local pilot</summary>
+  <summary>Audio, podcasts, audiobook parts, articles and videos · local pilot</summary>
   <p class="muted">
-    Configure an exact page with the custom connector wizard in Sites. Audio requires foreground
-    audible playback; articles require foreground content dwell. These are local observations, not
-    verified reading or whole-book completion. No provider delivery.
+    Configure an exact page with the custom connector wizard in Sites. Audio and video require
+    foreground audible playback; articles require foreground content dwell. These are local
+    observations, not verified reading or whole-book completion. No provider delivery.
   </p>
   {#if note}<p role="status">{note}</p>{/if}
   <p>{rows.length} observed items</p>

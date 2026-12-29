@@ -1,3 +1,17 @@
+import {
+  isStructuredFallbackKind,
+  STRUCTURED_READING_ID,
+  STRUCTURED_VIDEO_ID,
+} from './structured-local-fallback';
+
+export function isLocalFallbackKind(kind: unknown): boolean {
+  return kind === FALLBACK_AUDIO_KIND || isStructuredFallbackKind(kind);
+}
+
+export function isLocalFallbackConnector(id: string): boolean {
+  return id === FALLBACK_AUDIO_ID || id === STRUCTURED_READING_ID || id === STRUCTURED_VIDEO_ID;
+}
+
 export const CUSTOM_VIDEO_KEY = 'custom-video:v1';
 export const FALLBACK_AUDIO_KIND = 'audio-fallback' as const;
 export const FALLBACK_AUDIO_ID = 'local-audio-fallback';

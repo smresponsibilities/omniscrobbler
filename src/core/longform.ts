@@ -1,12 +1,7 @@
 import type { MediaState } from '../types';
 import { recordPdfObservation } from './pdf-page-evidence';
 import { get, set, update, withStorageLock } from './storage';
-import {
-  isLongformConnector,
-  isLongformKind,
-  longformCategory,
-  type LongformCategory,
-} from './custom-video';
+import { isLongformConnector, longformCategory, type LongformCategory } from './custom-video';
 
 export const LONGFORM_KEY = 'longform:v1';
 export interface LongformRecord {
@@ -61,11 +56,11 @@ export function longformStep(
     url.href.length > 2000
   )
     return prior;
-  const audio = category !== 'article';
-  if (!audio && (state.duration !== undefined || state.position !== undefined || state.live))
+  const timedMedia = category !== 'article';
+  if (!timedMedia && (state.duration !== undefined || state.position !== undefined || state.live))
     return prior;
   if (
-    audio &&
+    timedMedia &&
     (typeof state.duration !== 'number' ||
       !Number.isFinite(state.duration) ||
       state.duration < 30 ||
@@ -76,8 +71,8 @@ export function longformStep(
       state.position > state.duration)
   )
     return prior;
-  const position = audio ? state.position! : 0;
-  const progress = audio ? position / state.duration! : state.progress;
+  const position = timedMedia ? state.position! : 0;
+  const progress = timedMedia ? position / state.duration! : state.progress;
   if (prior && state.capturedAt <= prior.updatedAt) return prior;
   const same =
     prior &&
@@ -121,7 +116,7 @@ export function longformStep(
     (attentionInterruptedAt === undefined || attentionInterruptedAt < prior.updatedAt);
   const intervals = prior.intervals.map(([a, b]): [number, number] => [a, b]);
   if (
-    audio &&
+    timedMedia &&
     continuous &&
     position > prior.position &&
     position - prior.position <= (elapsed / 1000) * 1.25 + 1
@@ -135,7 +130,7 @@ export function longformStep(
   }
   const bounded = merged.length <= 512 ? merged : prior.intervals;
   const observed = bounded.reduce((sum, [a, b]) => sum + b - a, 0);
-  const dwellMs = Math.min(86400000, prior.dwellMs + (!audio && continuous ? elapsed : 0));
+  const dwellMs = Math.min(86400000, prior.dwellMs + (!timedMedia && continuous ? elapsed : 0));
   return {
     ...prior,
     owner,
@@ -147,7 +142,7 @@ export function longformStep(
     dwellMs,
     qualified:
       prior.qualified ||
-      (audio
+      (timedMedia
         ? observed >= state.duration! * 0.9
         : !state.paused && dwellMs >= 60000 && progress >= 0.9),
   };
@@ -162,8 +157,7 @@ function read(raw: unknown): LongformRecord[] {
       (row) =>
         !row ||
         typeof row.id !== 'string' ||
-        !isLongformKind(row.category) ||
-        !['audio', 'podcast', 'audiobook', 'article'].includes(row.category) ||
+        !['audio', 'podcast', 'audiobook', 'article', 'video'].includes(row.category) ||
         typeof row.title !== 'string' ||
         typeof row.url !== 'string' ||
         !Array.isArray(row.intervals) ||
