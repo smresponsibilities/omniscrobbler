@@ -1898,7 +1898,7 @@ async function nativeImportJourney() {
 }
 
 // A profile pregrant is intentionally not a native consent-dialog result.
-async function withPopupSiteGrant(callback) {
+async function withPopupSiteGrant(callback, extensionDir = extension) {
   const native = process.platform === 'win32';
   const profileRoot = native ? process.env.RUNNER_TEMP : os.tmpdir();
   assert(profileRoot, 'Require the disposable runner profile root');
@@ -1912,7 +1912,7 @@ async function withPopupSiteGrant(callback) {
       );
       const { prepareNativeConsent } = require('./windows-native-consent.cjs');
       const nativeConsent = await prepareNativeConsent(dir);
-      app = await start(dir, null, nativeConsent);
+      app = await start(dir, null, nativeConsent, extensionDir);
       return await callback(app, { kind: 'native', choose: nativeConsent.choose });
     }
     app = await start(dir);
@@ -1926,6 +1926,29 @@ async function withPopupSiteGrant(callback) {
     ['context', () => app?.ctx.close()],
     ['profile', () => removeFixtureProfile(dir)],
   ]);
+}
+
+async function nativeAudioFallbackJourney() {
+  assert.equal(process.platform, 'win32');
+  assert.equal(process.env.GITHUB_ACTIONS, 'true');
+  const {
+    E2_EVIDENCE_DIR: evidence,
+    E2_BUILD_STAMP: stampPath,
+    E2_CAPTURE_PACKAGE_DIR: packageDir,
+    E2_CAPTURE_PACKAGE_PROOF: packageProof,
+    GITHUB_SHA: expectedSha,
+  } = process.env;
+  assert(evidence && stampPath && packageDir && packageProof && expectedSha);
+  const pack = JSON.parse(await fs.readFile(packageProof, 'utf8'));
+  const stamp = JSON.parse(await fs.readFile(stampPath, 'utf8'));
+  const { assertPackageProof, runAudioFallback } = require('./chromium-audio-fallback.cjs');
+  assertPackageProof(pack, stamp, expectedSha);
+  await fs.mkdir(evidence, { recursive: true });
+  await withPopupSiteGrant(
+    (app, consent) =>
+      runAudioFallback({ app, consent, verify: verifyServedBuild, until, pack, evidence }),
+    path.resolve(packageDir),
+  );
 }
 
 async function nativePopupJourney() {
@@ -2056,7 +2079,8 @@ async function run() {
   if (journey === 'windows-native-popup') {
     assert(uiExecutionLane(journey, process.platform).nativeConsent);
     await nativePopupJourney();
-  } else if (journey === 'manga-spa') await readerSpaJourney();
+  } else if (journey === 'windows-native-audio-fallback') await nativeAudioFallbackJourney();
+  else if (journey === 'manga-spa') await readerSpaJourney();
   else if (journey === 'native-import') await nativeImportJourney();
   else if (journey === 'manga-release-review' || journey === 'episode-conflict')
     await uiJourney(journey);

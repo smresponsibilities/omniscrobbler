@@ -1,0 +1,69 @@
+name: Installed Chromium audio fallback
+
+on:
+  push:
+    branches: [feat/reviewed-local-audio-fallback]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chromium-audio-fallback-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-audio-fallback:
+    name: Exact ZIP / signed Windows Chrome / local-only fallback
+    runs-on: windows-2025
+    timeout-minutes: 14
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: pnpm install --frozen-lockfile
+      - name: Validate the native consent and synthetic fixture contracts
+        run: |
+          node --test scripts/windows-native-consent.test.mjs tests/browser/chromium-audio-fallback.test.cjs
+      - name: Stage a verified ZIP from this exact branch SHA
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          pnpm lab build chrome --expected "$GITHUB_SHA"
+          pnpm lab verify chrome --expected "$GITHUB_SHA"
+          work="$RUNNER_TEMP/omni85-fallback"
+          evidence=".output/omni-test/evidence/windows-audio-fallback"
+          mkdir -p "$work" "$evidence"
+          node scripts/release-verify.mjs --pack chrome .output/chrome-mv3 "$work/chrome.zip"
+          python -B tests/browser/chromium-zip-stage.py "$work/chrome.zip"             .output/omni-test/chrome.json "$GITHUB_SHA" "$work/unpacked" > "$evidence/package.json"
+      - name: Use the existing signed Chrome and native Windows permission UI
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/omni85-playwright" --ignore-scripts --no-audit --no-fund playwright@1.59.0
+          export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP,"omni85-playwright","node_modules")')"
+          export E2_CAPTURE_PACKAGE_DIR="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP,"omni85-fallback","unpacked")')"
+          export E2_EVIDENCE_DIR=".output/omni-test/evidence/windows-audio-fallback"
+          export E2_CAPTURE_PACKAGE_PROOF="$E2_EVIDENCE_DIR/package.json"
+          export E2_BUILD_STAMP=".output/omni-test/chrome.json"
+          E2_JOURNEY=windows-native-audio-fallback node tests/browser/e2-chromium.cjs
+          test -s "$E2_EVIDENCE_DIR/windows-audio-fallback.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-native-audio-fallback-${{ github.sha }}
+          path: |
+            .output/omni-test/chrome.json
+            .output/omni-test/evidence/windows-audio-fallback/
+          if-no-files-found: warn
