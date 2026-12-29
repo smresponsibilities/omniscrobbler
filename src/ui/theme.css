@@ -285,28 +285,29 @@
 }
 
 body {
+  position: relative;
+  min-height: 100vh;
   margin: 0;
   background:
     radial-gradient(40rem 26rem at 8% -6%, var(--glow-1), transparent 70%),
     radial-gradient(44rem 30rem at 92% 4%, var(--glow-2), transparent 72%),
     radial-gradient(48rem 24rem at 60% 104%, var(--glow-3), transparent 70%), var(--bg);
-  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font);
   font-size: 0.875rem;
   line-height: 1.45;
 }
 
-/* Fine grain over the glows to stop banding; z-index -1 keeps it on the canvas, under panels. */
+/* Fine grain over the glows to stop banding; z-index -1 keeps it on the canvas, under panels.
+ * It scrolls with the page and is not blended, so nothing here gets its own GPU layer. */
 body::before {
   content: '';
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
   background-image: var(--noise);
   opacity: var(--grain);
-  mix-blend-mode: overlay;
 }
 
 h1,

@@ -81,6 +81,16 @@ describe('palette contrast', () => {
     expect(block).not.toMatch(/transition-duration/);
   });
 
+  it('paints the glow and grain in the page instead of separately composited layers', () => {
+    // Fixed backgrounds and blend modes put the canvas on its own GPU layers, and the
+    // anti-aliased panel corners above them then vary by a colour step between identical
+    // renders, which breaks byte-exact visual review (CS-119).
+    expect(css).not.toMatch(/background-attachment:\s*fixed/);
+    expect(css).not.toMatch(/mix-blend-mode/);
+    const grain = css.slice(css.indexOf('body::before {'));
+    expect(grain.slice(0, grain.indexOf('}'))).not.toMatch(/position:\s*fixed/);
+  });
+
   it('turns the ambient glow and grain off under forced colours', () => {
     const forced = css.slice(css.lastIndexOf('@media (forced-colors: active)'));
     expect(forced).toMatch(/body::before\s*\{[^}]*display:\s*none/);
