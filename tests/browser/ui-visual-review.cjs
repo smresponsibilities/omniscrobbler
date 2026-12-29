@@ -25,8 +25,20 @@ function applyReviewedPair(result, baseline, candidate, baseSha, reviewed = revi
   assert.equal(reviewed.schema, 1);
   const pair = reviewed.screens[result.name];
   assert(typeof pair.why === 'string' && pair.why.length > 0, 'Unexplained reviewed image pair');
-  // A changed base or a single changed pixel on either side invalidates this
-  // specific review, even when the normal percentage budget would pass.
+  // After a reviewed change lands, the formerly approved candidate can
+  // become the new baseline. Only its exact bytes on BOTH sides qualify.
+  if (
+    reviewed.baseSha !== baseSha &&
+    /^[a-f0-9]{40}$/.test(baseSha ?? '') &&
+    result.status === 'PASS' &&
+    result.count === 0 &&
+    result.ratio === 0 &&
+    samePicture(baseline, pair.candidate) &&
+    samePicture(candidate, pair.candidate)
+  ) {
+    return { ...result, disposition: 'exact-reviewed-candidate-on-both-sides', review: pair.why };
+  }
+  // Otherwise the original reviewed pair is still exact and bound to its base.
   if (
     reviewed.baseSha !== baseSha ||
     !samePicture(baseline, pair.base) ||
