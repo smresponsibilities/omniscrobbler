@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { regrantAfterRevoke } = require('./windows-native-consent.cjs');
 const {
   startStructuredJournalFixture,
   assertStructuredJournalReceipt,
@@ -228,7 +229,18 @@ async function runStructuredJournal({
     const retained = await read();
     assert.equal(retained.rows.length, 2);
     assert.deepEqual(retained.rules, []);
-    await grant('allow');
+    await settings.bringToFront();
+    await address.fill(scope);
+    const regranted = await regrantAfterRevoke({
+      page: settings,
+      button: add,
+      scope,
+      consent,
+      verifyActive: async () => {
+        await assertAuth(true);
+        await manage.waitFor();
+      },
+    });
     await player.bringToFront();
     await scroll(1000);
     await player.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1200)));
@@ -259,6 +271,8 @@ async function runStructuredJournal({
       videoGapNotCredited: true,
       articleGapNotCredited: true,
       revokedRuleRemoved: true,
+      siteRegrant: regranted.decision,
+      siteRegrantRoute: regranted.route,
       regrantDidNotRestoreRule: true,
       journalRows: 2,
       ordinaryHistoryRows: 0,

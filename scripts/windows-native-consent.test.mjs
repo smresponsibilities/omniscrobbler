@@ -208,3 +208,82 @@ test('duplicate title diagnostics report same-dialog structure without exporting
     { stage: 'picker-discovery', ...counts },
   );
 });
+
+test('regrant distinguishes a new native choice from Chromium reusing prior approval', async () => {
+  const witnessed = { clicks: 1, additions: 1, exactScope: true, granted: true };
+  const binarySha256 = '7'.repeat(64);
+  const noPrompt = {
+    stage: 'prompt-discovery',
+    foregroundOwner: true,
+    ambiguous: false,
+    title: 0,
+    scope: 0,
+    allow: 0,
+    deny: 0,
+    titleWindows: 0,
+    titleHeadings: 0,
+    foreignTitles: 0,
+    controlsBound: 0,
+  };
+  const absent = (patch = {}) => {
+    throw new consent.NativeConsentError('allow', { ...noPrompt, ...patch });
+  };
+  assert.deepEqual(
+    await consent.proveRegrant(
+      async () => ({ ...good, binarySha256 }),
+      async () => witnessed,
+    ),
+    { decision: 'allow', route: 'native-uia-invoke' },
+  );
+  assert.deepEqual(
+    await consent.proveRegrant(
+      () => absent(),
+      async () => witnessed,
+    ),
+    { decision: 'allow', route: 'browser-reused-previous-choice' },
+  );
+  for (const patch of [
+    { clicks: 0 },
+    { clicks: 2 },
+    { additions: 0 },
+    { additions: 2 },
+    { exactScope: false },
+    { granted: false },
+  ]) {
+    await assert.rejects(
+      consent.proveRegrant(
+        () => absent(),
+        async () => ({ ...witnessed, ...patch }),
+      ),
+    );
+  }
+  for (const patch of [
+    { foregroundOwner: false },
+    { ambiguous: true },
+    { titleWindows: 1 },
+    { controlsBound: 1 },
+    { title: undefined },
+    { stage: 'prompt-action' },
+  ]) {
+    await assert.rejects(
+      consent.proveRegrant(
+        () => absent(patch),
+        async () => witnessed,
+      ),
+    );
+  }
+  await assert.rejects(
+    consent.proveRegrant(
+      async () => ({ ...good, binarySha256, action: 'pregrant' }),
+      async () => witnessed,
+    ),
+  );
+  await assert.rejects(
+    consent.proveRegrant(
+      () => {
+        throw new Error('Unexpected browser error');
+      },
+      async () => witnessed,
+    ),
+  );
+});

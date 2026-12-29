@@ -2035,26 +2035,23 @@ async function nativeStructuredJournalJourney() {
     E2_CAPTURE_PACKAGE_PROOF: packageProof,
   } = process.env;
   assert(evidence && stamp && media && packageDir && packageProof && process.env.GITHUB_SHA);
-  const runner = process.env.RUNNER_TEMP;
-  assert(runner, 'Require the disposable signed native profile root');
-  const dir = await fs.mkdtemp(path.join(runner, 'omni-structured-journal-'));
-  let app;
-  return finishWithoutMasking(async () => {
-    const pack = JSON.parse(await fs.readFile(packageProof, 'utf8'));
-    const built = JSON.parse(await fs.readFile(stamp, 'utf8'));
-    assert.equal(built.target, 'chrome');
-    assert.equal(pack.sha, process.env.GITHUB_SHA);
-    assert.deepEqual(
-      [pack.sha, pack.memberDigest, pack.members],
-      [built.sha, built.digest, built.files.length],
-    );
-    const { prepareNativeConsent } = require('./windows-native-consent.cjs');
-    const native = await prepareNativeConsent(dir);
-    app = await start(dir, null, native, path.resolve(packageDir));
+  const pack = JSON.parse(await fs.readFile(packageProof, 'utf8'));
+  const built = JSON.parse(await fs.readFile(stamp, 'utf8'));
+  assert.equal(built.target, 'chrome');
+  assert.equal(pack.sha, process.env.GITHUB_SHA);
+  assert.deepEqual(
+    [pack.sha, pack.memberDigest, pack.members],
+    [built.sha, built.digest, built.files.length],
+  );
+
+  // Reuse the same fresh allowlisted runner profile and native picker as the
+  // installed audio and popup journeys. The independent PS guard stays strict.
+  return withPopupSiteGrant(async (app, consent) => {
+    assert.equal(consent.kind, 'native');
     await fs.mkdir(evidence, { recursive: true });
     return require('./chromium-structured-journal.cjs').runStructuredJournal({
       app,
-      consent: native,
+      consent,
       verify: verifyServedBuild,
       snapshot,
       until,
@@ -2062,10 +2059,7 @@ async function nativeStructuredJournalJourney() {
       evidence,
       media,
     });
-  }, [
-    ['context', () => app?.ctx.close()],
-    ['profile', () => removeFixtureProfile(dir)],
-  ]);
+  }, path.resolve(packageDir));
 }
 
 async function captureHistoryJourney(publicDemo) {
