@@ -3,7 +3,7 @@ const { createServer } = require('node:http');
 const { once } = require('node:events');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { regrantAfterRevoke } = require('./windows-native-consent.cjs');
+const { exactTrackedSiteControl, regrantAfterRevoke } = require('./windows-native-consent.cjs');
 
 const title = 'Local fallback fixture';
 const item = '/reviewed-audio';
@@ -331,8 +331,7 @@ async function runAudioFallback({ app, consent, verify, until, pack, evidence })
     await advance(3);
     assert.deepEqual((await localOnly()).rows, excluded);
     await settings.bringToFront();
-    await manage.click();
-    await settings.getByRole('button', { name: 'Revoke ' + scope, exact: true }).click();
+    await (await exactTrackedSiteControl(settings, scope)).click();
     await checkSite(inactive);
     assert.deepEqual((await localOnly()).kinds, []);
     await player.goto(fixture.url);
@@ -348,7 +347,7 @@ async function runAudioFallback({ app, consent, verify, until, pack, evidence })
       consent,
       verifyActive: async () => {
         await checkSite(active);
-        await manage.waitFor();
+        await exactTrackedSiteControl(settings, scope);
       },
     });
     await play();

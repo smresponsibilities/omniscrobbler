@@ -1,11 +1,13 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { regrantAfterRevoke } = require('./windows-native-consent.cjs');
+const { exactTrackedSiteControl, regrantAfterRevoke } = require('./windows-native-consent.cjs');
 const {
   startStructuredJournalFixture,
   assertStructuredJournalReceipt,
 } = require('./structured-journal-fixture.cjs');
+
+const { installResumeWitness } = require('./chromium-structured-resume-witness.cjs');
 
 const scope = 'http://127.0.0.1/*';
 
@@ -166,33 +168,79 @@ async function runStructuredJournal({
     await pause();
 
     await choose('structured-video-fallback', fixture.videoPath, fixture.videoTitle);
-    await play();
-    await advance(1);
-    const first = await until('reviewed native video reaches Journal', () => readRow('video'));
-    assert.equal(first.title, fixture.videoTitle);
-    assert.equal(first.url, fixture.origin + fixture.videoPath);
-    assert.equal(await player.evaluate(() => window.fixtureWitness), witness);
-    const position = await player.evaluate(() => {
-      history.pushState(null, '', '?fixture=excluded');
-      return document.querySelector('#media').currentTime;
+    const approvedVideo = fixture.origin + fixture.videoPath;
+    const resumeWitness = await settings.evaluateHandle(installResumeWitness, {
+      tabId,
+      approved: approvedVideo,
     });
-    const excluded = await readRow('video');
-    await advance(3);
-    assert.deepEqual(await readRow('video'), excluded);
-    const middle =
-      (position + (await player.evaluate(() => document.querySelector('#media').currentTime))) / 2;
-    await player.evaluate(() => history.back());
-    await until(
-      'the same video document returns to the approved URL',
-      async () => (await getHref()) === fixture.origin + fixture.videoPath,
-    );
-    await advance(1);
-    const recovered = await until('one same video Journal row resumed', async () => {
-      const row = await readRow('video');
-      return row?.position > excluded.position && row;
-    });
-    assert.equal(recovered.id, first.id);
-    assert(!recovered.intervals.some(([start, end]) => start <= middle && middle <= end));
+    let first;
+    try {
+      await play();
+      await advance(1);
+      first = await until('reviewed native video reaches Journal', () => readRow('video'));
+      assert.equal(first.title, fixture.videoTitle);
+      assert.equal(first.url, approvedVideo);
+      assert.equal(await player.evaluate(() => window.fixtureWitness), witness);
+      await resumeWitness.evaluate((value) => value.mark('excluded'));
+      const position = await player.evaluate(() => {
+        history.pushState(null, '', '?fixture=excluded');
+        return document.querySelector('#media').currentTime;
+      });
+      const excluded = await readRow('video');
+      await advance(3);
+      assert.deepEqual(await readRow('video'), excluded);
+      const middle =
+        (position + (await player.evaluate(() => document.querySelector('#media').currentTime))) /
+        2;
+      await resumeWitness.evaluate((value) => value.mark('returning'));
+      await player.evaluate(() => history.back());
+      await until(
+        'the same video document returns to the approved URL',
+        async () => (await getHref()) === approvedVideo,
+      );
+      assert.equal(await player.evaluate(() => window.fixtureWitness), witness);
+      await advance(1);
+      const recovered = await until('one same video Journal row resumed', async () => {
+        const row = await readRow('video');
+        return row?.position > excluded.position && row;
+      });
+      assert.equal(recovered.id, first.id);
+      assert(!recovered.intervals.some(([start, end]) => start <= middle && middle <= end));
+    } catch (error) {
+      const [browser, document, stored] = await Promise.all([
+        resumeWitness.evaluate((value) => value.read()).catch(() => null),
+        player
+          .evaluate((expected) => {
+            const media = document.querySelector('#media');
+            return {
+              sameFixtureInstance: window.fixtureWitness === expected,
+              paused: media?.paused === true,
+              ended: media?.ended === true,
+              visible: document.visibilityState === 'visible',
+              focused: document.hasFocus(),
+              ready: media?.readyState >= 3,
+            };
+          }, witness)
+          .catch(() => null),
+        readRow('video').catch(() => null),
+      ]);
+      const row = stored && {
+        sameOccurrence: stored.id === first?.id,
+        sameWriter: stored.owner === first?.owner,
+        positionAdvanced: typeof first?.position === 'number' && stored.position > first.position,
+      };
+      await fs
+        .writeFile(
+          path.join(evidence, 'windows-structured-resume-boundary.json'),
+          JSON.stringify({ schema: 1, sha: pack.sha, browser, document, row }, null, 2) + '\n',
+          { flag: 'wx' },
+        )
+        .catch(() => {});
+      throw error;
+    } finally {
+      await resumeWitness.evaluate((value) => value.dispose()).catch(() => {});
+      await resumeWitness.dispose().catch(() => {});
+    }
 
     await player.goto(fixture.origin + fixture.articlePath);
     await choose('structured-reading-fallback', fixture.articlePath, fixture.articleTitle, true);
@@ -223,8 +271,7 @@ async function runStructuredJournal({
     assert.equal(resumed.dwellMs, skipped.dwellMs);
 
     await settings.bringToFront();
-    await manage.click();
-    await settings.getByRole('button', { name: 'Revoke ' + scope, exact: true }).click();
+    await (await exactTrackedSiteControl(settings, scope)).click();
     await assertAuth(false);
     const retained = await read();
     assert.equal(retained.rows.length, 2);
@@ -238,7 +285,7 @@ async function runStructuredJournal({
       consent,
       verifyActive: async () => {
         await assertAuth(true);
-        await manage.waitFor();
+        await exactTrackedSiteControl(settings, scope);
       },
     });
     await player.bringToFront();
