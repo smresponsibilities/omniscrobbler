@@ -35,7 +35,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Validate the native consent and synthetic fixture contracts
         run: |
-          node --test scripts/windows-native-consent.test.mjs tests/browser/chromium-audio-fallback.test.cjs
+          node --test scripts/release-entry-path.test.mjs scripts/windows-native-consent.test.mjs tests/browser/chromium-audio-fallback.test.cjs
       - name: Stage a verified ZIP from this exact branch SHA
         run: |
           set -euo pipefail
