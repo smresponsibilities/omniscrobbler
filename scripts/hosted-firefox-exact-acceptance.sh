@@ -28,6 +28,9 @@ export FIREFOX_BINARY="${FIREFOX_BINARY:-$(command -v firefox)}"
 export E2_EXPECTED_FIREFOX_VERSION="$("$FIREFOX_BINARY" --version | sed -n 's/^Mozilla Firefox \([0-9.]*\).*$/\1/p')"
 test -x "$GECKODRIVER"
 test -n "$E2_EXPECTED_FIREFOX_VERSION"
+if [[ "$1" == consent ]]; then
+  "${E2_PYTHON:-$RUNNER_TEMP/omni-ui-python/bin/python}" -B tests/browser/firefox_lookup_policy_test.py
+fi
 pnpm lab verify firefox --expected "$candidate"
 node scripts/release-verify.mjs --pack firefox .output/firefox-mv3 "$work/candidate.zip"
 export MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 SE_AVOID_STATS=true

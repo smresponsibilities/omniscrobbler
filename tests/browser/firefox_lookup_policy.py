@@ -5,9 +5,10 @@ import os
 from threading import Event, Thread
 from time import monotonic
 
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support.ui import Select
+from selenium.webdriver.support.ui import Select, WebDriverWait
 
 FIRST = "api.trakt.tv:443"
 SECOND = "api.simkl.com:443"
@@ -16,6 +17,11 @@ TITLE = "Synthetic pending catalog fixture"
 HOSTS = []
 FIRST_HELD_AT = []
 RELEASE_FIRST = Event()
+CATALOG_GRANTS = {
+    "origins": ["https://api.trakt.tv/*", "https://api.simkl.com/*"],
+    "data_collection": ["authenticationInfo", "websiteActivity", "websiteContent"],
+}
+READBACK_STATES = {"pending-hosts", "pending-data", "pending-both", "pending-combined"}
 
 
 def configure_proxy(options, direct_hosts=""):
@@ -51,38 +57,80 @@ def configure_proxy(options, direct_hosts=""):
 def closed_proxy_accounts(driver, addon):
     driver.set_context("chrome")
     try:
-        assert driver.execute_async_script("""
-          const done=arguments[arguments.length-1], id=arguments[0];
+        seeded = driver.execute_async_script("""
+          const done=arguments[arguments.length-1], [id,grants]=arguments;
           (async()=>{
             const {ExtensionPermissions}=ChromeUtils.importESModule('resource://gre/modules/ExtensionPermissions.sys.mjs');
             const {ExtensionParent}=ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
             const e=ExtensionParent.GlobalManager.getExtension(id);
-            if(!e?.temporarilyInstalled) return false;
-            await ExtensionPermissions.add(id,{permissions:[],
-              origins:['https://api.trakt.tv/*','https://api.simkl.com/*'],
-              data_collection:['authenticationInfo','websiteActivity','websiteContent']},e);
-            return true;
-          })().then(done,()=>done(false));
-        """, addon) is True
+            if(!e?.temporarilyInstalled) return 'not-a-temporary-install';
+            await ExtensionPermissions.add(id,{permissions:[],...grants},e);
+            return 'ok';
+          })().then(done,()=>done('grant-rejected'));
+        """, addon, CATALOG_GRANTS)
     finally:
         driver.set_context("content")
-    assert driver.execute_async_script("""
-      const done=arguments[arguments.length-1], now=Date.now();
+    if seeded != "ok":
+        stage = seeded if seeded in ("not-a-temporary-install", "grant-rejected") else "unexpected-result"
+        raise AssertionError(f"Closed-proxy temporary grant failed: {stage}")
 
-      (async()=>{
-        if(!(await browser.permissions.contains({
-          origins:['https://api.trakt.tv/*','https://api.simkl.com/*'],
-          data_collection:['authenticationInfo','websiteActivity','websiteContent']
-        })))return false;
-        await browser.storage.local.set({
-          'backends:trakt':{accessToken:'closed-proxy-fixture-not-a-token',accountId:'test-first',
-            expiresAt:now+3600000},
-          'backends:simkl':{accessToken:'closed-proxy-fixture-not-a-token',accountId:'test-second',
-            expiresAt:now+3600000},
-        });
-        return true;
-      })().then(done,()=>done(false));
-    """) is True
+    pending = None
+
+    def seed_when_visible(d):
+        nonlocal pending
+        outcome = d.execute_async_script("""
+          const done=arguments[arguments.length-1], [id,grants]=arguments;
+          (async()=>{
+            if (typeof browser === 'undefined' || browser.runtime?.id !== id) return 'wrong-extension-context';
+            try {
+              const granted = await browser.permissions.contains(grants);
+              if (typeof granted !== 'boolean') return 'readback-rejected';
+              if (!granted) {
+                const [hosts, data] = await Promise.all([
+                  browser.permissions.contains({origins:grants.origins}),
+                  browser.permissions.contains({data_collection:grants.data_collection}),
+                ]);
+                if (typeof hosts !== 'boolean' || typeof data !== 'boolean') return 'readback-rejected';
+                if (!hosts && !data) return 'pending-both';
+                if (!hosts) return 'pending-hosts';
+                if (!data) return 'pending-data';
+                return 'pending-combined';
+              }
+            } catch {
+              return 'readback-rejected';
+            }
+            const now=Date.now();
+            try {
+              await browser.storage.local.set({
+                'backends:trakt':{accessToken:'closed-proxy-fixture-not-a-token',accountId:'test-first',
+                  expiresAt:now+3600000},
+                'backends:simkl':{accessToken:'closed-proxy-fixture-not-a-token',accountId:'test-second',
+                  expiresAt:now+3600000},
+              });
+            } catch {
+              return 'storage-rejected';
+            }
+            return 'ok';
+          })().then(done,()=>done('unexpected-result'));
+        """, addon, CATALOG_GRANTS)
+        if outcome == "ok":
+            return True
+        if isinstance(outcome, str) and outcome in READBACK_STATES:
+            pending = outcome
+            return False
+        stage = outcome if outcome in ("wrong-extension-context", "readback-rejected", "storage-rejected") else "unexpected-result"
+        raise AssertionError(f"Closed-proxy fixture setup failed: {stage}")
+
+    # Grant once. Read back until both granted scopes are visible to the installed
+    # page; do not retry a native error or write accounts before combined consent.
+    try:
+        WebDriverWait(driver, 2, poll_frequency=0.1).until(seed_when_visible)
+    except TimeoutException:
+        if pending is None:
+            raise
+        raise AssertionError(f"Closed-proxy granted scope was not visible: {pending}") from None
+    if pending is not None:
+        print(f"Closed-proxy fixture readback recovered: {pending}")
 
 
 def run(driver, wait, navigate, addon):
