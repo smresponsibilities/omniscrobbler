@@ -279,7 +279,10 @@ async function runAudioFallback({ app, consent, verify, until, pack, evidence })
     const wizard = settings.locator('details').filter({ has: summary });
     await wizard.getByLabel('Site origin', { exact: true }).fill(fixture.origin);
     await wizard.getByLabel('Page path pattern', { exact: true }).fill(item);
-    await wizard.getByLabel('Media type', { exact: true }).selectOption('audio-fallback');
+    // getByLabel includes descendant <option> text from this wrapping label.
+    const media = wizard.getByRole('combobox', { name: 'Media type', exact: true });
+    await media.selectOption({ value: 'audio-fallback', label: 'Audio fallback (Journal only)' });
+    assert.equal(await media.inputValue(), 'audio-fallback');
     const preview = wizard.getByRole('button', { name: 'Preview on open tab', exact: true });
     const save = wizard.getByRole('button', { name: 'Save custom connector', exact: true });
     assert(await save.isDisabled());
