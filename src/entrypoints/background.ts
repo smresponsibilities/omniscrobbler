@@ -6,7 +6,7 @@ import { tickAiringWatches } from '../core/airing-watch';
 import { tickChapterWatches } from '../core/chapter-watch';
 import { revokeBackgroundMusic, tickBackgroundMusic } from '../core/music-background';
 import { expirePlaylistCache } from '../core/playlist-cache';
-import { musicOrigin, musicSample } from '../core/music-observation';
+import { isMusicRoute, musicSample } from '../core/music-observation';
 import {
   customCaptureMatches,
   isLongformConnector,
@@ -370,7 +370,7 @@ export default defineBackground(() => {
           });
         }
         if (
-          musicOrigin(state.url) &&
+          isMusicRoute(state) &&
           ((await get('settings'))?.musicCapture !== true || !musicSample(state))
         )
           return [];
@@ -496,7 +496,7 @@ export default defineBackground(() => {
           stillThisDocument() &&
           (await isTrackingAllowed(state.url)) &&
           customCaptureMatches(state, matchingCustomRule(state.url, await loadCustomRules())) &&
-          (!musicOrigin(state.url) || (await get('settings'))?.musicCapture === true) &&
+          (!isMusicRoute(state) || (await get('settings'))?.musicCapture === true) &&
           (await playbackStillAuthorized()) &&
           stillThisDocument();
         const events = await handleHeartbeat(state, {

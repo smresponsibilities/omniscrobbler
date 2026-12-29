@@ -493,6 +493,19 @@ describe('DEF-016 background message and permission boundary', () => {
     });
   });
 
+  it('does not treat a music connector on a non-music origin as ordinary viewing', async () => {
+    ledgerFixture.enabled = true;
+    await receive(
+      { type: 'heartbeat', state: { ...state, connectorId: 'youtube-music' } },
+      {
+        ...sender,
+        documentId: 'ordinary-page',
+      },
+    );
+    expect(ledgerFixture.observe).not.toHaveBeenCalled();
+    expect(heartbeat).not.toHaveBeenCalled();
+  });
+
   it('rejects a stale native document rather than capturing without arbitration', async () => {
     ledgerFixture.enabled = true;
     ledgerFixture.tab.mockResolvedValue(sender.tab);

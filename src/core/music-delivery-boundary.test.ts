@@ -191,6 +191,65 @@ describe('explicit music provider durable boundary', () => {
     expect(await listLastfmReceipts()).toEqual([expect.objectContaining({ outcome: 'uncertain' })]);
   });
 
+  it('holds a different listen before account validation or a receipt until the rate limit expires', async () => {
+    const next = { ...observed, id: 'separate-listen' };
+    storage.set(MUSIC_KEY, { version: 1, sessions: {}, listens: [observed, next] });
+    let sent = 0;
+    let now = 1800000000000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const network = vi.fn(async (url: string | URL, init?: RequestInit) => {
+        expect(new URL(url).host).toBe('api.listenbrainz.org');
+        if (init?.method !== 'POST') return json({ valid: true, user_name: 'alice' });
+        if (++sent === 1)
+          return new Response(JSON.stringify({ status: 'error' }), {
+            status: 429,
+            headers: { 'Content-Type': 'application/json', 'X-RateLimit-Reset-In': '30' },
+          });
+        return json({ status: 'ok' });
+      });
+      vi.stubGlobal('fetch', network);
+      expect(await submitObservedListen(observed.id, 'alice', token)).toBe('rejected');
+      await expect(submitObservedListen(next.id, 'alice', token)).rejects.toThrow(
+        'ListenBrainz is rate-limiting requests',
+      );
+      expect(sent).toBe(1);
+      expect(network).toHaveBeenCalledTimes(2);
+      expect(await listMusicReceipts()).toEqual([
+        expect.objectContaining({ id: observed.id, outcome: 'rejected' }),
+      ]);
+      now += 30000;
+      expect(await submitObservedListen(next.id, 'alice', token)).toBe('accepted');
+      expect(sent).toBe(2);
+      await expect(submitObservedListen(observed.id, 'alice', token)).rejects.toThrow(
+        'already has a delivery attempt',
+      );
+      expect(sent).toBe(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('does not claim or POST when token validation consumes the remaining quota', async () => {
+    const network = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ valid: true, user_name: 'alice' }), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-RateLimit-Remaining': '0',
+            'X-RateLimit-Reset-In': '20',
+          },
+        }),
+    );
+    vi.stubGlobal('fetch', network);
+    await expect(submitObservedListen(observed.id, 'alice', token)).rejects.toThrow(
+      'ListenBrainz is rate-limiting requests',
+    );
+    expect(network).toHaveBeenCalledOnce();
+    expect(await listMusicReceipts()).toEqual([]);
+  });
+
   it('retains uncertain outcomes after lost acknowledgements, with no replay', async () => {
     const network = mockNetwork({ lost: true });
     vi.stubGlobal('fetch', network);

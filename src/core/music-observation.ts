@@ -9,6 +9,11 @@ export function musicOrigin(url: string): boolean {
   }
 }
 
+/** A music claim never falls through to the ordinary video/reading destination pipeline. */
+export function isMusicRoute(state: Pick<MediaState, 'connectorId' | 'url'>): boolean {
+  return state.connectorId === 'youtube-music' || musicOrigin(state.url);
+}
+
 export function musicId(url: string): string | undefined {
   if (!musicOrigin(url)) return undefined;
   const parsed = new URL(url);

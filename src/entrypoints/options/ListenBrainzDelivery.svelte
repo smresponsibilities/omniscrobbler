@@ -7,6 +7,7 @@ import { requestDataConsent } from '../../core/data-consent';
 import {
   LISTENBRAINZ_ORIGIN,
   MUSIC_RECEIPTS_KEY,
+  ListenBrainzRateLimitError,
   listMusicReceipts,
   submitObservedListen,
   validateListenBrainz,
@@ -73,8 +74,11 @@ async function validate() {
   try {
     account = await validateListenBrainz(token.trim());
     note = 'Validated account: ' + account;
-  } catch {
-    note = 'Validation failed. Check token and permissions.';
+  } catch (error) {
+    note =
+      error instanceof ListenBrainzRateLimitError
+        ? error.message
+        : 'Validation failed. Check token and permissions.';
   } finally {
     busy = false;
   }
@@ -103,8 +107,11 @@ async function presence() {
       result === 'accepted'
         ? 'Now Playing accepted; no completed listen submitted.'
         : 'Presence outcome uncertain; no replay scheduled.';
-  } catch {
-    note = 'Unable to publish presence. Check playback, account and permission.';
+  } catch (error) {
+    note =
+      error instanceof ListenBrainzRateLimitError
+        ? error.message
+        : 'Unable to publish presence. Check playback, account and permission.';
   } finally {
     busy = false;
   }
@@ -133,8 +140,11 @@ async function send() {
           ? 'Request rejected. No retry is scheduled.'
           : 'Outcome uncertain. Check your provider history; do not resend blindly.';
     await refresh();
-  } catch {
-    note = 'Unable to submit. Check permissions, account and receipts.';
+  } catch (error) {
+    note =
+      error instanceof ListenBrainzRateLimitError
+        ? error.message
+        : 'Unable to submit. Check permissions, account and receipts.';
     await refresh();
   } finally {
     busy = false;

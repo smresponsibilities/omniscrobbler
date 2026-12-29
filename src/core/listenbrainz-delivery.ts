@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import { consentFetch, hasDataConsent } from './data-consent';
-import { get, update, withStorageLock } from './storage';
+import { get, set, update, withStorageLock } from './storage';
 import { currentMusic, listObservedListens, requireObservedListen } from './music-capture';
 import type { MusicSample } from './music-observation';
 import type { ObservedListen } from './music-observation';
@@ -8,6 +8,45 @@ import type { ObservedListen } from './music-observation';
 export const LISTENBRAINZ_ORIGIN = 'https://api.listenbrainz.org/*';
 export const MUSIC_RECEIPTS_KEY = 'music-receipts:listenbrainz:v1';
 const ROOT = 'https://api.listenbrainz.org/1/';
+const RATE_LIMIT_KEY = 'listenbrainz-rate-limit:v1';
+export class ListenBrainzRateLimitError extends Error {
+  constructor() {
+    super('ListenBrainz is rate-limiting requests. Wait before trying again.');
+    this.name = 'ListenBrainzRateLimitError';
+  }
+}
+
+/** ListenBrainz reports a relative reset in seconds. Do not use the server's wall clock. */
+export function rateLimitDelay(response: Pick<Response, 'status' | 'headers'>): number | undefined {
+  if (response.status !== 429 && response.headers.get('X-RateLimit-Remaining') !== '0')
+    return undefined;
+  const seconds = ['X-RateLimit-Reset-In', 'Retry-After']
+    .map((field) => response.headers.get(field)?.trim())
+    .filter((raw): raw is string => raw !== undefined && /^\d{1,9}$/.test(raw))
+    .map(Number);
+  // A missing/malformed budget is not permission to immediately attempt another request.
+  return 1000 * (seconds.length ? Math.min(86400, Math.max(1, ...seconds)) : 60);
+}
+
+async function listenBrainzRequest<T>(work: () => Promise<T>): Promise<T> {
+  if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
+    throw new Error('Cross-context submission lock unavailable.');
+  return withStorageLock(RATE_LIMIT_KEY, async () => {
+    const until = await get(RATE_LIMIT_KEY);
+    if (
+      until !== undefined &&
+      (typeof until !== 'number' || !Number.isSafeInteger(until) || until < 0)
+    )
+      throw new Error('ListenBrainz rate-limit state is unavailable.');
+    if (typeof until === 'number' && Date.now() < until) throw new ListenBrainzRateLimitError();
+    return work();
+  });
+}
+
+async function recordRateLimit(response: Pick<Response, 'status' | 'headers'>): Promise<void> {
+  const delay = rateLimitDelay(response);
+  if (delay !== undefined) await set(RATE_LIMIT_KEY, Date.now() + delay);
+}
 export interface ListenReceipt {
   id: string;
   account: string;
@@ -96,14 +135,18 @@ function headers(token: string): Headers {
   return new Headers({ Authorization: 'Token ' + token, 'Content-Type': 'application/json' });
 }
 export async function validateListenBrainz(token: string): Promise<string> {
-  await access();
-  const result = await consentFetch('tracker').json(
-    ROOT + 'validate-token',
-    { headers: headers(token), credentials: 'omit', redirect: 'error' },
-    true,
-  );
-  if (!result.response.ok) throw new Error('Token validation failed.');
-  return tokenAccount(result.body);
+  return listenBrainzRequest(async () => {
+    await access();
+    const result = await consentFetch('tracker').json(
+      ROOT + 'validate-token',
+      { headers: headers(token), credentials: 'omit', redirect: 'error' },
+      true,
+    );
+    await recordRateLimit(result.response);
+    if (result.response.status === 429) throw new ListenBrainzRateLimitError();
+    if (!result.response.ok) throw new Error('Token validation failed.');
+    return tokenAccount(result.body);
+  });
 }
 /** Authorized caller only. Claim before dispatch; never resend a previously attempted occurrence. */
 export async function submitObservedListen(
@@ -124,44 +167,48 @@ export async function submitObservedListen(
     const account = await validateListenBrainz(token);
     if (account !== expectedAccount) throw new Error('Account changed. Validate and review again.');
     await access();
-    // Reserve before dispatch. If the worker/page dies, the durable uncertain marker survives.
-    signal?.throwIfAborted();
-    await beforeDispatch?.();
-    await requireObservedListen(row);
-    await update(MUSIC_RECEIPTS_KEY, (raw) => {
-      const receipts = receiptRows(raw);
-      if (receipts.some((item) => item.id === id))
-        throw new Error(
-          'This listen already has a delivery attempt. No automatic or repeated submission.',
-        );
-      if (receipts.length >= 5000) throw new Error('Music receipt limit reached.');
-      return [...receipts, { id, account, outcome: 'uncertain', at: Date.now() }];
-    });
-    let outcome: ListenReceipt['outcome'] = 'uncertain';
-    try {
-      await access();
+    await listenBrainzRequest(async () => {
+      // Check the shared deadline before claiming: a different listen can be reviewed later.
+      // Reserve before dispatch. If the worker/page dies, the durable uncertain marker survives.
       signal?.throwIfAborted();
       await beforeDispatch?.();
       await requireObservedListen(row);
-      signal?.throwIfAborted();
-      const { response, body } = await consentFetch('tracker').json(ROOT + 'submit-listens', {
-        method: 'POST',
-        signal,
-        headers: headers(token),
-        credentials: 'omit',
-        redirect: 'error',
-        body: JSON.stringify(payload),
+      await update(MUSIC_RECEIPTS_KEY, (raw) => {
+        const receipts = receiptRows(raw);
+        if (receipts.some((item) => item.id === id))
+          throw new Error(
+            'This listen already has a delivery attempt. No automatic or repeated submission.',
+          );
+        if (receipts.length >= 5000) throw new Error('Music receipt limit reached.');
+        return [...receipts, { id, account, outcome: 'uncertain', at: Date.now() }];
       });
-      outcome = submitOutcome(response.status, body);
-    } catch {
-      /* The claim remains uncertain. No replay on timeout, abort or lost acknowledgement. */
-    }
-    await update(MUSIC_RECEIPTS_KEY, (raw) =>
-      receiptRows(raw).map((item) =>
-        item.id === id && item.account === account ? { ...item, outcome } : item,
-      ),
-    );
-    settled = outcome;
+      let outcome: ListenReceipt['outcome'] = 'uncertain';
+      try {
+        await access();
+        signal?.throwIfAborted();
+        await beforeDispatch?.();
+        await requireObservedListen(row);
+        signal?.throwIfAborted();
+        const { response, body } = await consentFetch('tracker').json(ROOT + 'submit-listens', {
+          method: 'POST',
+          signal,
+          headers: headers(token),
+          credentials: 'omit',
+          redirect: 'error',
+          body: JSON.stringify(payload),
+        });
+        outcome = submitOutcome(response.status, body);
+        await recordRateLimit(response);
+      } catch {
+        /* The claim remains uncertain. No replay on timeout, abort or lost acknowledgement. */
+      }
+      await update(MUSIC_RECEIPTS_KEY, (raw) =>
+        receiptRows(raw).map((item) =>
+          item.id === id && item.account === account ? { ...item, outcome } : item,
+        ),
+      );
+      settled = outcome;
+    });
   });
   return settled;
 }
@@ -201,36 +248,39 @@ export async function publishNowPlaying(
       current.duration !== expected.duration
     )
       throw new Error('Playback changed or is no longer observable.');
-    const now = Date.now();
-    await update(PRESENCE_KEY, (raw) => {
-      const prior = raw as { at?: unknown } | undefined;
-      if (prior && (typeof prior.at !== 'number' || now < prior.at || now - prior.at < 60000))
-        throw new Error('Wait before another presence attempt.');
-      return { at: now };
-    });
-    try {
-      await access();
-      const fresh = await currentMusic();
-      if (
-        !fresh ||
-        fresh.videoId !== current.videoId ||
-        fresh.title !== current.title ||
-        fresh.artist !== current.artist ||
-        fresh.duration !== current.duration
-      )
-        return;
-      const { response, body } = await consentFetch('tracker').json(ROOT + 'submit-listens', {
-        method: 'POST',
-        headers: headers(token),
-        body: JSON.stringify(nowPlayingPayload(fresh)),
-        credentials: 'omit',
-        redirect: 'error',
+    await listenBrainzRequest(async () => {
+      const now = Date.now();
+      await update(PRESENCE_KEY, (raw) => {
+        const prior = raw as { at?: unknown } | undefined;
+        if (prior && (typeof prior.at !== 'number' || now < prior.at || now - prior.at < 60000))
+          throw new Error('Wait before another presence attempt.');
+        return { at: now };
       });
-      if (response.status === 200 && (body as { status?: unknown } | null)?.status === 'ok')
-        result = 'accepted';
-    } catch {
-      /* Never replay presence automatically. */
-    }
+      try {
+        await access();
+        const fresh = await currentMusic();
+        if (
+          !fresh ||
+          fresh.videoId !== current.videoId ||
+          fresh.title !== current.title ||
+          fresh.artist !== current.artist ||
+          fresh.duration !== current.duration
+        )
+          return;
+        const { response, body } = await consentFetch('tracker').json(ROOT + 'submit-listens', {
+          method: 'POST',
+          headers: headers(token),
+          body: JSON.stringify(nowPlayingPayload(fresh)),
+          credentials: 'omit',
+          redirect: 'error',
+        });
+        if (response.status === 200 && (body as { status?: unknown } | null)?.status === 'ok')
+          result = 'accepted';
+        await recordRateLimit(response);
+      } catch {
+        /* Never replay presence automatically. */
+      }
+    });
   });
   return result;
 }
