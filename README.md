@@ -155,7 +155,7 @@ Playnite cumulative game-library snapshots can be imported with a preview and ex
 
 Optional Library reminder alerts use an explicitly saved local date, including dates chosen from an on-demand AniList lookup. The browser shows at most one count-only notification per chosen day, not background release discovery.
 
-Optional local YouTube Music pilot uses explicit site access, exact track identity and observed audible playback. It is disabled by default and never enters movie/anime delivery. ListenBrainz and Last.fm support explicit single-listen submissions and separately authorized temporary automatic sessions.
+Optional local YouTube Music pilot uses explicit site access, exact track identity and observed audible playback. It is disabled by default and never enters movie/anime delivery. Last.fm, and ListenBrainz on Firefox only, support explicit single-listen submissions and separately authorized temporary automatic sessions.
 
 User-owned YouTube playlist videos CSV exports can populate a reviewable lesson link list without an API key. Local music history has an independent export and clear action.
 
@@ -175,7 +175,7 @@ Opt-in MangaDex chapter watches query the selected public manga UUID and transla
 
 Learning supports explicitly selected public Vimeo watch/player URLs alongside YouTube, with provider-scoped identities and local-only routing. Private/unlisted access tokens are not supported.
 
-ListenBrainz delivery requires explicit authorization per observed listen or temporary automatic session. A user-entered token validates the account and authorizes submission of the selected artist, track and original listening timestamp to ListenBrainz. Credentials remain in the open view unless a separate background session is explicitly authorized; that session uses browser-session memory, not persistent local storage. Local account/outcome/timestamp/occurrence receipts prevent repeated submissions and are retained independently of cleared observed history; no automatic retries.
+ListenBrainz delivery is available on Firefox only: installed Chromium drops the identifying header required by ListenBrainz. Chromium still supports local capture and imports. Firefox delivery requires explicit authorization per observed listen or temporary automatic session. A user-entered token validates the account and authorizes submission of the selected artist, track and original listening timestamp to ListenBrainz. Credentials remain in the open view unless a separate background session is explicitly authorized; that session uses browser-session memory, not persistent local storage. Local account/outcome/timestamp/occurrence receipts prevent repeated submissions and are retained independently of cleared observed history; no automatic retries.
 
 Explicit Last.fm delivery uses the user's registered API application key and secret, Last.fm hosted authorization and a transient session key. Credentials remain in the open view unless a separate background session is explicitly authorized. Only authorized observed artist, track, original timestamp and duration are submitted, either individually or within an explicitly enabled temporary session. Separate durable account/outcome/occurrence receipts are retained to prevent replay. Background delivery requires separate browser-session authorization.
 

@@ -1981,12 +1981,19 @@ async function uiJourney(focused) {
         verifyServedBuild,
         lane.fixtureConsent ? withPopupSiteGrant : undefined,
       );
-      if (identification)
-        assert.equal(
-          identification.status,
-          'PASS',
-          'ListenBrainz identifying header was not delivered in both installed Chromium contexts',
+      if (identification) {
+        // Keep the raw header verdict independent of the installed product gate
+        // proved by music-unauthorized-actions above. No provider is contacted.
+        const proof = {
+          ...identification,
+          listenBrainzDeliveryEnabled: false,
+          installedAccountActionsAbsent: true,
+        };
+        await fs.writeFile(
+          path.join(evidence, 'listenbrainz-identification.json'),
+          JSON.stringify(proof, null, 2) + '\n',
         );
+      }
     }
   }, [
     ['context', () => app?.ctx.close()],

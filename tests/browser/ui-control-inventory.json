@@ -174,7 +174,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/ListenBrainzDelivery.svelte": {
-      "source": "f6d82d483c6d3d81a1df1f44a628874098d564e3",
+      "source": "80d381881bea3ee2b952434150f85a19d69d931a",
       "journeys": ["music-unauthorized-actions"],
       "status": "partial"
     },

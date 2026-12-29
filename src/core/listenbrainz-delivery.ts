@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import { consentFetch, hasDataConsent } from './data-consent';
+import { requireListenBrainzDelivery } from './listenbrainz-capability';
 import { get, set, update, withStorageLock } from './storage';
 import { currentMusic, listObservedListens, requireObservedListen } from './music-capture';
 import type { MusicSample } from './music-observation';
@@ -37,15 +38,30 @@ async function waitForRequestSlot(signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted();
   const next = await get(REQUEST_SLOT_KEY);
   if (next === undefined) return;
+  const initialWall = Date.now();
   if (
     typeof next !== 'number' ||
     !Number.isSafeInteger(next) ||
     next < 0 ||
-    next - Date.now() > RESERVED_MS
+    next - initialWall > RESERVED_MS
   )
     throw new Error('ListenBrainz request pacing state is unavailable.');
-  const wait = next - Date.now();
-  if (wait > 0) {
+
+  // Timers may wake before a wall-clock deadline. Recheck, and also enforce
+  // the initially observed delay on a monotonic clock before sending anything.
+  const initialDelay = Math.max(0, next - initialWall);
+  const started = performance.now();
+  let lastWall = initialWall;
+  for (;;) {
+    signal?.throwIfAborted();
+    const wall = Date.now();
+    const elapsed = performance.now() - started;
+    if (wall < lastWall) throw new Error('ListenBrainz request clock moved backwards.');
+    const wait = Math.max(next - wall, initialDelay - elapsed);
+    if (wait <= 0) return;
+    if (elapsed >= initialDelay + RESERVATION_WINDOW_MS)
+      throw new Error('ListenBrainz request clock did not reach the pacing deadline.');
+    lastWall = wall;
     await new Promise<void>((resolve, reject) => {
       if (signal?.aborted) {
         reject(signal.reason);
@@ -59,12 +75,10 @@ async function waitForRequestSlot(signal?: AbortSignal): Promise<void> {
       const timer = setTimeout(() => {
         signal?.removeEventListener('abort', stop);
         resolve();
-      }, wait);
+      }, Math.ceil(wait));
       signal?.addEventListener('abort', stop, { once: true });
     });
   }
-  signal?.throwIfAborted();
-  if (Date.now() < next) throw new Error('ListenBrainz request clock moved backwards.');
 }
 
 /** One shared reservation per GET or POST, before dispatch even if the caller later closes. */
@@ -72,6 +86,7 @@ async function listenBrainzRequest<T>(
   work: (pacedFetch: Transport) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
+  requireListenBrainzDelivery();
   if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
     throw new Error('Cross-context submission lock unavailable.');
   return withStorageLock(RATE_LIMIT_KEY, async () => {
@@ -242,6 +257,7 @@ export async function submitObservedListen(
   signal?: AbortSignal,
   beforeDispatch?: () => Promise<void>,
 ): Promise<ListenReceipt['outcome']> {
+  requireListenBrainzDelivery();
   if (typeof navigator === 'undefined' || !navigator.locks?.request)
     throw new Error('Cross-context submission lock unavailable.');
   let settled: ListenReceipt['outcome'] = 'uncertain';
@@ -321,6 +337,7 @@ export async function publishNowPlaying(
   account: string,
   token: string,
 ): Promise<'accepted' | 'uncertain'> {
+  requireListenBrainzDelivery();
   if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
     throw new Error('Cross-context locking unavailable.');
   let result: 'accepted' | 'uncertain' = 'uncertain';

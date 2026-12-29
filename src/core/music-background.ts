@@ -1,6 +1,10 @@
 import { browser } from 'wxt/browser';
 import { get, withStorageLock } from './storage';
 import { hasDataConsent } from './data-consent';
+import {
+  requireListenBrainzDelivery,
+  supportsListenBrainzDelivery,
+} from './listenbrainz-capability';
 import { listObservedListens } from './music-capture';
 import {
   LISTENBRAINZ_ORIGIN,
@@ -56,6 +60,7 @@ async function stopping(provider: MusicProvider): Promise<boolean> {
   return (await area().get(stopKey(provider)))[stopKey(provider)] === true;
 }
 async function allowed(provider: MusicProvider): Promise<boolean> {
+  if (provider === 'listenbrainz' && !supportsListenBrainzDelivery()) return false;
   const origin = provider === 'listenbrainz' ? LISTENBRAINZ_ORIGIN : LASTFM_ORIGIN;
   return (
     (await get('settings'))?.musicCapture === true &&
@@ -72,6 +77,7 @@ export async function withForegroundMusic<T>(
   provider: MusicProvider,
   work: () => Promise<T>,
 ): Promise<T> {
+  if (provider === 'listenbrainz') requireListenBrainzDelivery();
   const storage = area();
   return navigator.locks.request(
     'omni:music-mode:' + provider,

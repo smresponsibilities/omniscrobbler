@@ -93,6 +93,7 @@ function mockNetwork(options: { lost?: boolean; account?: string } = {}) {
   });
 }
 beforeEach(() => {
+  vi.stubEnv('BROWSER', 'firefox');
   storage.clear();
   permission.allowed = true;
   consent.allowed = true;
@@ -113,7 +114,10 @@ beforeEach(() => {
     },
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 describe('explicit music provider durable boundary', () => {
   it('serializes concurrent submissions and writes at most once for each provider', async () => {
     const network = mockNetwork();
@@ -411,6 +415,84 @@ describe('explicit music provider durable boundary', () => {
     vi.stubGlobal('navigator', {});
     await expect(validateListenBrainz(token)).rejects.toThrow('Cross-context submission lock');
     expect(network).not.toHaveBeenCalled();
+  });
+
+  it('rechecks an early pacing timer wake instead of dispatching or discarding a valid review', async () => {
+    const now = 1800000000000;
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const deadline = now + 1000;
+    storage.set('listenbrainz-request-slot:v1', deadline);
+    const normalClock = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => {
+      const time = normalClock();
+      return time === deadline ? time - 1 : time;
+    });
+    const network = mockNetwork();
+    vi.stubGlobal('fetch', network);
+    const pending = validateListenBrainz(token).then(
+      (name) => ({ name }),
+      (error: Error) => ({ rejected: error.message }),
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(network).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(pending).resolves.toEqual({ name: 'alice' });
+      expect(network).toHaveBeenCalledOnce();
+    } finally {
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('still refuses a real backwards pacing clock before any connection', async () => {
+    const now = 1800000000000;
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const deadline = now + 1000;
+    storage.set('listenbrainz-request-slot:v1', deadline);
+    const normalClock = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => {
+      const time = normalClock();
+      return time === deadline ? now - 1 : time;
+    });
+    const network = mockNetwork();
+    vi.stubGlobal('fetch', network);
+    const pending = validateListenBrainz(token).then(
+      () => 'dispatched',
+      (error: Error) => error.message,
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(pending).resolves.toContain('clock moved backwards');
+      expect(network).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('blocks Chromium ListenBrainz validation, completion and presence before any credential traffic', async () => {
+    vi.stubEnv('BROWSER', 'chrome');
+    const network = mockNetwork();
+    vi.stubGlobal('fetch', network);
+    const sample = {
+      videoId: observed.videoId,
+      artist: observed.artist,
+      title: observed.title,
+      duration: observed.duration,
+      paused: false,
+      position: 50,
+      at: Date.now(),
+    };
+    await expect(validateListenBrainz(token)).rejects.toThrow('Firefox');
+    await expect(submitObservedListen(observed.id, 'alice', token)).rejects.toThrow('Firefox');
+    await expect(publishNowPlaying(sample, 'alice', token)).rejects.toThrow('Firefox');
+    expect(network).not.toHaveBeenCalled();
+    expect(await listMusicReceipts()).toEqual([]);
+    expect(storage.get('listenbrainz-request-slot:v1')).toBeUndefined();
+    expect(storage.get(MUSIC_KEY)).toEqual({ version: 1, sessions: {}, listens: [observed] });
   });
 
   it('holds a different listen before account validation or a receipt until the rate limit expires', async () => {
