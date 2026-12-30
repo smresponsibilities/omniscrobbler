@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaState } from '../types';
+import { longformStep, type LongformRecord } from './longform';
 
 type Listener = (message: unknown, sender: unknown, respond: (value: unknown) => void) => unknown;
 
@@ -398,6 +399,134 @@ describe('DEF-016 background message and permission boundary', () => {
         longformOwner: before,
         longformAttentionInterruptedAt: transition,
       });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('resumes the same native structured document after Chromium loading updates without crediting the excluded gap', async () => {
+    const revision = '12345678-1234-4123-8123-123456789abc';
+    const newerRevision = '12345678-1234-4123-8123-123456789def';
+    const at = Date.now() + 100;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(at);
+    const nativeDocument = 'fixture-browser-document';
+    const tab = { ...sender.tab, windowId: 2, active: true, audible: true, incognito: false };
+    let ruleRevision = revision;
+    const position = (value: number, elapsed: number) => ({
+      ...state,
+      connectorId: 'local-structured-video',
+      position: value,
+      progress: value / 100,
+      capturedAt: at + elapsed,
+    });
+    const watch = (
+      message: MediaState,
+      epoch: number,
+      source = tab,
+      documentId = nativeDocument,
+      sentRevision = ruleRevision,
+    ) =>
+      Promise.resolve(
+        receive(
+          {
+            type: 'heartbeat',
+            state: message,
+            fallbackRevision: sentRevision,
+            fallbackNavigationEpoch: epoch,
+          },
+          {
+            ...sender,
+            tab: source,
+            frameId: 0,
+            documentId,
+            documentLifecycle: 'active',
+          },
+        ),
+      );
+    const update = ledgerFixture.updated.mock.calls[0]![0];
+    const updateRoute = (source: typeof tab) => {
+      ledgerFixture.tab.mockResolvedValue(source);
+      ledgerFixture.window.mockResolvedValue({ id: 2, focused: true, tabs: [source] });
+      update(source.id, { url: source.url, status: 'loading' }, source);
+      update(source.id, { status: 'complete' }, source);
+    };
+    get.mockImplementation(async (key) =>
+      key === 'custom-video:v1'
+        ? [
+            {
+              origin: 'https://example.com',
+              path: '/watch',
+              titleSelector: 'script[type="application/ld+json"]',
+              playerSelector: 'video[controls]',
+              kind: 'structured-video-fallback',
+              writeRevision: ruleRevision,
+            },
+          ]
+        : undefined,
+    );
+    type Writer = {
+      longformOwner: string;
+      longformAttentionInterruptedAt: number;
+      canCapture: () => Promise<boolean>;
+    };
+    const writers: Writer[] = [];
+    let row: LongformRecord | undefined;
+    heartbeat.mockImplementation(async (rawState, rawDeps) => {
+      const sample = rawState as MediaState;
+      const writer = rawDeps as Writer;
+      expect(await writer.canCapture()).toBe(true);
+      writers.push(writer);
+      row = longformStep(row, sample, writer.longformOwner, writer.longformAttentionInterruptedAt);
+      return [];
+    });
+    try {
+      updateRoute(tab);
+      await watch(position(5, 10), 0);
+      const first = row!;
+      expect(first.position).toBe(5);
+      expect(first.owner).not.toContain(nativeDocument);
+
+      clock.mockReturnValue(at + 500);
+      const excluded = { ...tab, url: state.url + '?fixture=excluded' };
+      updateRoute(excluded);
+      await watch({ ...position(6, 750), url: excluded.url }, 1, excluded);
+      expect(writers).toHaveLength(1);
+      expect(await writers[0]!.canCapture()).toBe(false);
+      expect(row).toEqual(first);
+
+      clock.mockReturnValue(at + 4000);
+      updateRoute(tab);
+      await watch(position(9, 4200), 2);
+      expect(writers).toHaveLength(2);
+      expect(await writers[0]!.canCapture()).toBe(false);
+      expect(row).toMatchObject({ id: first.id, owner: first.owner, position: 9, intervals: [] });
+
+      clock.mockReturnValue(at + 5600);
+      await watch(position(10, 5600), 2);
+      expect(row?.intervals).toEqual([[9, 10]]);
+      const previous = row;
+
+      // Same URL in a different tab keeps the prior writer through the existing
+      // ownership cooldown; its claimed generation cannot reuse the old owner.
+      const otherTab = { ...tab, id: 88 };
+      updateRoute(otherTab);
+      await watch(position(11, 6000), 0, otherTab);
+      expect(writers.at(-1)!.longformOwner).not.toBe(first.owner);
+      expect(row).toEqual(previous);
+
+      // A true replacement of this tab's document (same URL) is also a new owner.
+      updateRoute(tab);
+      await watch(position(12, 6100), 0, tab, 'replacement-document');
+      expect(writers.at(-1)!.longformOwner).not.toBe(first.owner);
+      expect(row).toEqual(previous);
+
+      const length = writers.length;
+      ruleRevision = newerRevision;
+      await watch(position(13, 6300), 0, tab, 'replacement-document', revision);
+      expect(writers).toHaveLength(length);
+      await watch(position(13, 6400), 0, tab, 'replacement-document');
+      expect(writers.at(-1)!.longformOwner).not.toBe(first.owner);
+      expect(row).toEqual(previous);
     } finally {
       clock.mockRestore();
     }

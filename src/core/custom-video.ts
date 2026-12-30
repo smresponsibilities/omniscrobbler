@@ -10,7 +10,18 @@ import {
   FALLBACK_AUDIO_PLAYER,
   FALLBACK_AUDIO_TITLE,
   inspectFallbackAudio,
+  isLocalFallbackKind,
+  isLocalFallbackConnector,
 } from './fallback-audio';
+
+import {
+  inspectStructuredLocalFallback,
+  isStructuredFallbackKind,
+  STRUCTURED_READING_KIND,
+  STRUCTURED_VIDEO_KIND,
+  STRUCTURED_READING_ID,
+  STRUCTURED_VIDEO_ID,
+} from './structured-local-fallback';
 
 export { CUSTOM_VIDEO_KEY } from './fallback-audio';
 type OpenAudioKind = 'audio-shadow' | 'podcast-shadow';
@@ -28,6 +39,8 @@ export interface CustomVideoRule {
     | 'novel'
     | 'audio'
     | typeof FALLBACK_AUDIO_KIND
+    | typeof STRUCTURED_READING_KIND
+    | typeof STRUCTURED_VIDEO_KIND
     | OpenAudioKind
     | 'podcast'
     | 'audiobook'
@@ -82,11 +95,15 @@ export function validCustomRule(raw: unknown): raw is CustomVideoRule {
       value.kind === 'manga' ||
       value.kind === 'novel' ||
       value.kind === 'audio' ||
-      (value.kind === FALLBACK_AUDIO_KIND &&
-        value.titleSelector === FALLBACK_AUDIO_TITLE &&
-        value.playerSelector === FALLBACK_AUDIO_PLAYER &&
+      (isLocalFallbackKind(value.kind) &&
         !catalogSiteForUrl(value.origin + value.path) &&
-        value.origin.length + value.path.length <= 2000) ||
+        value.origin.length + value.path.length <= 2000 &&
+        (value.kind === FALLBACK_AUDIO_KIND
+          ? value.titleSelector === FALLBACK_AUDIO_TITLE &&
+            value.playerSelector === FALLBACK_AUDIO_PLAYER
+          : value.titleSelector === 'script[type="application/ld+json"]' &&
+            value.playerSelector ===
+              (value.kind === STRUCTURED_READING_KIND ? 'article' : 'video[controls]'))) ||
       usesOpenAudioRoot(value.kind) ||
       value.kind === 'podcast' ||
       value.kind === 'audiobook' ||
@@ -236,19 +253,18 @@ export function explicitCustomChapter(value: string): number | undefined {
 type LongformKind =
   | 'audio'
   | typeof FALLBACK_AUDIO_KIND
+  | typeof STRUCTURED_READING_KIND
+  | typeof STRUCTURED_VIDEO_KIND
   | OpenAudioKind
   | 'podcast'
   | 'audiobook'
   | 'article'
   | 'pdf';
-export type LongformCategory = Exclude<
-  LongformKind,
-  'pdf' | OpenAudioKind | typeof FALLBACK_AUDIO_KIND
->;
+export type LongformCategory = 'audio' | 'podcast' | 'audiobook' | 'article' | 'video';
 export function isLongformKind(kind: unknown): kind is LongformKind {
   return (
     kind === 'audio' ||
-    kind === FALLBACK_AUDIO_KIND ||
+    isLocalFallbackKind(kind) ||
     usesOpenAudioRoot(kind) ||
     kind === 'podcast' ||
     kind === 'audiobook' ||
@@ -258,11 +274,10 @@ export function isLongformKind(kind: unknown): kind is LongformKind {
 }
 export function longformCategory(id: string): LongformCategory | undefined {
   if (id === FALLBACK_AUDIO_ID) return 'audio';
+  if (id === STRUCTURED_READING_ID) return 'article';
+  if (id === STRUCTURED_VIDEO_ID) return 'video';
   const kind = id.startsWith('custom-') ? id.slice(7) : undefined;
-  return isLongformKind(kind) &&
-    kind !== 'pdf' &&
-    kind !== FALLBACK_AUDIO_KIND &&
-    !usesOpenAudioRoot(kind)
+  return kind === 'audio' || kind === 'podcast' || kind === 'audiobook' || kind === 'article'
     ? kind
     : undefined;
 }
@@ -271,6 +286,8 @@ export function isLongformConnector(id: string): boolean {
 }
 export function customConnectorId(rule: CustomVideoRule): string {
   if (rule.kind === FALLBACK_AUDIO_KIND) return FALLBACK_AUDIO_ID;
+  if (rule.kind === STRUCTURED_READING_KIND) return STRUCTURED_READING_ID;
+  if (rule.kind === STRUCTURED_VIDEO_KIND) return STRUCTURED_VIDEO_ID;
   if (rule.kind === 'audio-shadow') return 'custom-audio';
   if (rule.kind === 'podcast-shadow') return 'custom-podcast';
   if (isLongformKind(rule.kind)) return 'custom-' + rule.kind;
@@ -285,15 +302,17 @@ export function customCaptureMatches(
   rule?: CustomVideoRule,
   fallbackRevision?: unknown,
 ): boolean {
-  if (state.connectorId === FALLBACK_AUDIO_ID)
+  if (isLocalFallbackConnector(state.connectorId))
     return (
-      rule?.kind === FALLBACK_AUDIO_KIND &&
+      !!rule &&
+      isLocalFallbackKind(rule.kind) &&
+      customConnectorId(rule) === state.connectorId &&
       typeof rule.writeRevision === 'string' &&
       rule.writeRevision === fallbackRevision &&
       !!matchingCustomRule(state.url, [rule]) &&
       state.kind === 'movie'
     );
-  if (!rule || rule.kind === FALLBACK_AUDIO_KIND)
+  if (!rule || isLocalFallbackKind(rule.kind))
     return (
       state.connectorId !== 'custom-video' &&
       state.connectorId !== 'custom-reader' &&
@@ -386,6 +405,33 @@ export function readCustomLongform(
         capturedAt: now,
       }
     );
+  }
+  if (isStructuredFallbackKind(rule.kind)) {
+    if (!rule.writeRevision) return null;
+    const evidence = inspectStructuredLocalFallback(rule.origin, rule.path, rule.kind, doc);
+    if (!evidence) return null;
+    const base = {
+      connectorId: customConnectorId(rule),
+      kind: 'movie' as const,
+      url,
+      rawTitle: evidence.rawTitle,
+      capturedAt: now,
+    };
+    if (rule.kind === STRUCTURED_VIDEO_KIND) {
+      return evidence.duration === undefined || evidence.position === undefined
+        ? null
+        : {
+            ...base,
+            duration: evidence.duration,
+            position: evidence.position,
+            progress: evidence.position / evidence.duration,
+            paused: evidence.paused,
+          };
+    }
+    const article = doc.querySelector<HTMLElement>('article');
+    if (!article || !doc.defaultView) return null;
+    const { progress, visible } = renderedReaderProgress(article, doc.defaultView);
+    return { ...base, progress, paused: evidence.paused || !visible };
   }
   try {
     let root: Document | ShadowRoot = doc;

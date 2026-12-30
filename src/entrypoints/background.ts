@@ -1,3 +1,4 @@
+import { createFallbackEpochFence } from '../core/fallback-navigation';
 import { validStartTitleReviewToken } from '../core/start-title-review';
 import { requestStartReview } from '../core/history';
 import { deliverDigest } from '../core/digest';
@@ -13,7 +14,8 @@ import {
   matchingCustomRule,
 } from '../core/custom-video';
 import { loadCustomRules } from '../core/custom-video-store';
-import { FALLBACK_AUDIO_ID } from '../core/fallback-audio';
+import { isLocalFallbackConnector } from '../core/fallback-audio';
+import { STRUCTURED_READING_ID, STRUCTURED_VIDEO_ID } from '../core/structured-local-fallback';
 import { blockTitle } from '../core/blocklist';
 import { sourceMediaKey } from '../core/media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../core/ledger/runtime';
@@ -124,8 +126,26 @@ async function triage() {
 export default defineBackground(() => {
   const documents = new Map<
     number,
-    { epoch: string; sourceId?: string; beganAt: number; witness?: Promise<boolean> }
+    {
+      epoch: string;
+      sourceId?: string;
+      beganAt: number;
+      witness?: Promise<boolean>;
+      fallbackEpoch: ReturnType<typeof createFallbackEpochFence>;
+    }
   >();
+  // Chromium may report loading for an in-place history traversal. Invalidating
+  // outstanding work is correct, but that notification alone does not imply a
+  // different writer. Keep just one opaque writer per live tab/native document.
+  const structuredWriters = new Map<number, { nativeDocument: string; opaqueOwner: string }>();
+  function structuredWriter(tabId: number, nativeDocument: string): string {
+    let existing = structuredWriters.get(tabId);
+    if (existing?.nativeDocument !== nativeDocument) {
+      existing = { nativeDocument, opaqueOwner: crypto.randomUUID() };
+      structuredWriters.set(tabId, existing);
+    }
+    return existing.opaqueOwner;
+  }
   async function matchesActiveFrame(tabId: number, nonce: string): Promise<boolean> {
     try {
       return (
@@ -176,6 +196,7 @@ export default defineBackground(() => {
   };
   browser.tabs?.onRemoved?.addListener((tabId) => {
     routeAttention.delete(tabId);
+    structuredWriters.delete(tabId);
     forgetDocument(tabId);
   });
   browser.tabs?.onUpdated?.addListener((tabId, change, tab) => {
@@ -314,6 +335,7 @@ export default defineBackground(() => {
               epoch: crypto.randomUUID(),
               sourceId,
               beganAt: observedAt,
+              fallbackEpoch: createFallbackEpochFence(),
               // First claim for this activation must match the browser's current top
               // frame. Concurrent heartbeats share this check instead of bypassing it.
               witness: legacyNonce ? matchesActiveFrame(tabId, legacyNonce) : undefined,
@@ -337,7 +359,7 @@ export default defineBackground(() => {
         if (!stillThisDocument()) return [];
         if (usesLedger()) await applicationLedger();
         if (
-          !(await isTrackingAllowed(state.url, state.connectorId === FALLBACK_AUDIO_ID)) ||
+          !(await isTrackingAllowed(state.url, isLocalFallbackConnector(state.connectorId))) ||
           !(await currentPlaybackRoute()) ||
           !(await capturePolicyAllows(state))
         )
@@ -348,11 +370,25 @@ export default defineBackground(() => {
         if (longformAttention) {
           if (tabId === undefined || documentId === undefined || sourceWindow === undefined)
             return [];
+          const navigationEpoch = (message as { fallbackNavigationEpoch?: unknown })
+            .fallbackNavigationEpoch;
+          const localFallback = isLocalFallbackConnector(state.connectorId);
+          // A previously loaded audio-only content script may lack this added epoch,
+          // but still must pass its original native URL, permission and revision fences.
+          const requiresFallbackEpoch =
+            localFallback &&
+            (state.connectorId !== 'local-audio-fallback' || navigationEpoch !== undefined);
+          const fallbackEpoch = requiresFallbackEpoch
+            ? document?.fallbackEpoch.accept(navigationEpoch, observedAt)
+            : undefined;
+          if (requiresFallbackEpoch && !fallbackEpoch) return [];
           const currentSourceTab = async () => {
             const tab = await browser.tabs.get(tabId).catch(() => undefined);
             return tab?.url === state.url && stillThisDocument() ? tab : undefined;
           };
-          const requiresAudio = !['custom-article', 'custom-pdf'].includes(state.connectorId);
+          const requiresAudio = !['custom-article', 'custom-pdf', STRUCTURED_READING_ID].includes(
+            state.connectorId,
+          );
           const inForeground = async (tab: Parameters<typeof tabHasBrowserFocus>[0]) =>
             tab?.windowId === sourceWindow &&
             (!requiresAudio || tabIsAudible(tab)) &&
@@ -362,18 +398,34 @@ export default defineBackground(() => {
           if (!tab) return [];
           const sample =
             state.paused || !(await inForeground(tab)) ? { ...state, paused: true } : state;
+          if (
+            !stillThisDocument() ||
+            !longformAttention.unchanged() ||
+            (fallbackEpoch && !fallbackEpoch.unchanged())
+          )
+            return [];
+          const writer =
+            (state.connectorId === STRUCTURED_VIDEO_ID ||
+              state.connectorId === STRUCTURED_READING_ID) &&
+            sender.frameId === 0 &&
+            nativeDocument !== undefined
+              ? structuredWriter(tabId, nativeDocument)
+              : documentId;
           return handleHeartbeat(sample, {
             longformOwner:
-              documentId +
-              ':' +
-              tabId +
-              (state.connectorId === FALLBACK_AUDIO_ID ? ':' + custom?.writeRevision : ''),
-            longformAttentionInterruptedAt: longformAttention.interruptedAt,
+              writer + ':' + tabId + (localFallback ? ':' + custom?.writeRevision : ''),
+            longformAttentionInterruptedAt: Math.max(
+              longformAttention.interruptedAt,
+              fallbackEpoch?.interruptedAt ?? 0,
+            ),
             onNowPlaying: publishNowPlaying,
             canCapture: async () => {
               if (
                 !stillThisDocument() ||
-                !(await isTrackingAllowed(sample.url, sample.connectorId === FALLBACK_AUDIO_ID)) ||
+                !(await isTrackingAllowed(
+                  sample.url,
+                  isLocalFallbackConnector(sample.connectorId),
+                )) ||
                 !customCaptureMatches(
                   sample,
                   matchingCustomRule(sample.url, await loadCustomRules()),
@@ -386,6 +438,7 @@ export default defineBackground(() => {
                 current &&
                 (sample.paused || (await inForeground(current))) &&
                 longformAttention.unchanged() &&
+                (fallbackEpoch?.unchanged() ?? true) &&
                 stillThisDocument(),
               );
             },

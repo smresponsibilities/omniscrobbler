@@ -1,5 +1,5 @@
 import { get, update } from './storage';
-import { FALLBACK_AUDIO_KIND } from './fallback-audio';
+import { isLocalFallbackKind } from './fallback-audio';
 import { withExactTrackingAccess } from './site-registration';
 import {
   CUSTOM_VIDEO_KEY,
@@ -54,14 +54,14 @@ export async function saveCustomRule(
       const rules = customRules(raw);
       const previous = rules.find((item) => item.origin === draft.origin);
       if (customRuleRevision(previous) !== revision) throw new CustomRuleConflict();
-      if (draft.kind === FALLBACK_AUDIO_KIND && previous && previous.kind !== FALLBACK_AUDIO_KIND)
-        throw new Error('An audio fallback cannot replace a saved custom connector.');
+      if (isLocalFallbackKind(draft.kind) && previous && !isLocalFallbackKind(previous.kind))
+        throw new Error('A fallback cannot replace a saved custom connector.');
       if (!previous && rules.length >= 50) throw new Error('At most 50 custom connectors.');
       saved = { ...draft, version: (previous ? (previous.version ?? 1) : 0) + 1, writeRevision };
       if (!validCustomRule(saved)) throw new Error('Connector version limit reached.');
       return [...rules.filter((item) => item.origin !== draft.origin), saved];
     });
-  if (draft.kind === FALLBACK_AUDIO_KIND)
+  if (isLocalFallbackKind(draft.kind))
     await withExactTrackingAccess(draft.origin + draft.path, write);
   else await write();
   if (!saved) throw new Error('Unable to save custom connector.');

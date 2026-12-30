@@ -2024,6 +2024,44 @@ async function uiJourney(focused) {
   ]);
 }
 
+async function nativeStructuredJournalJourney() {
+  assert.equal(process.platform, 'win32');
+  assert.equal(process.env.GITHUB_ACTIONS, 'true');
+  const {
+    E2_EVIDENCE_DIR: evidence,
+    E2_BUILD_STAMP: stamp,
+    E2_STRUCTURED_MEDIA: media,
+    E2_CAPTURE_PACKAGE_DIR: packageDir,
+    E2_CAPTURE_PACKAGE_PROOF: packageProof,
+  } = process.env;
+  assert(evidence && stamp && media && packageDir && packageProof && process.env.GITHUB_SHA);
+  const pack = JSON.parse(await fs.readFile(packageProof, 'utf8'));
+  const built = JSON.parse(await fs.readFile(stamp, 'utf8'));
+  assert.equal(built.target, 'chrome');
+  assert.equal(pack.sha, process.env.GITHUB_SHA);
+  assert.deepEqual(
+    [pack.sha, pack.memberDigest, pack.members],
+    [built.sha, built.digest, built.files.length],
+  );
+
+  // Reuse the same fresh allowlisted runner profile and native picker as the
+  // installed audio and popup journeys. The independent PS guard stays strict.
+  return withPopupSiteGrant(async (app, consent) => {
+    assert.equal(consent.kind, 'native');
+    await fs.mkdir(evidence, { recursive: true });
+    return require('./chromium-structured-journal.cjs').runStructuredJournal({
+      app,
+      consent,
+      verify: verifyServedBuild,
+      snapshot,
+      until,
+      pack,
+      evidence,
+      media,
+    });
+  }, path.resolve(packageDir));
+}
+
 async function captureHistoryJourney(publicDemo) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'omni-capture-history-'));
   let app;
@@ -2094,6 +2132,7 @@ async function run() {
       until,
     });
   else if (journey === 'capture-history') return captureHistoryJourney(null);
+  else if (journey === 'windows-structured-journal') await nativeStructuredJournalJourney();
   else if (journey === 'public-video' || journey === 'public-mdn-video') {
     const { publicDemos } = require('./capture-history-public.cjs');
     return captureHistoryJourney(publicDemos[journey === 'public-video' ? 'w3c' : 'mozilla']);

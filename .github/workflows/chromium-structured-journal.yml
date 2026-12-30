@@ -1,0 +1,111 @@
+name: Installed Chromium structured Journal
+
+on:
+  push:
+    branches: [feat/structured-journal-fallback]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chromium-structured-journal-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  fixture:
+    name: Generate and verify synthetic video and audio
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Create a deterministic local WebM
+        run: |
+          set -euo pipefail
+          command -v ffmpeg || { sudo apt-get update; sudo apt-get install -y --no-install-recommends ffmpeg; }
+          mkdir -p "$RUNNER_TEMP/omni-structured-fixture"
+          cd "$RUNNER_TEMP/omni-structured-fixture"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=424x240:r=12 \
+            -f lavfi -i sine=frequency=440:sample_rate=16000 -t 55 \
+            -c:v libvpx-vp9 -deadline realtime -b:v 110k -c:a libopus -b:a 24k fixture.webm
+          ffprobe -v error -show_streams -show_format -of json fixture.webm | python3 -c '
+          import json, sys
+          probe = json.load(sys.stdin)
+          assert [(s["codec_type"], s["codec_name"]) for s in probe["streams"]] == [("video", "vp9"), ("audio", "opus")]
+          assert 55 <= float(probe["format"]["duration"]) < 56
+          '
+          sha256sum fixture.webm > fixture.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: structured-fixture-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/omni-structured-fixture/fixture.webm
+            ${{ runner.temp }}/omni-structured-fixture/fixture.sha256
+          if-no-files-found: error
+
+  windows-structured-journal:
+    name: Exact ZIP / signed Windows Chrome / video and reading Journal
+    needs: fixture
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: structured-fixture-${{ github.sha }}
+          path: ${{ runner.temp }}/omni-structured-fixture
+      - run: pnpm install --frozen-lockfile
+      - name: Validate the synthetic fixtures and native consent contracts
+        run: |
+          node --test scripts/release-entry-path.test.mjs scripts/windows-native-consent.test.mjs tests/browser/structured-journal-fixture.test.cjs tests/browser/chromium-structured-resume-witness.test.cjs
+      - name: Stage the exact verified ZIP where the signed native picker permits it
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          (cd "$RUNNER_TEMP/omni-structured-fixture"; sha256sum --check --strict fixture.sha256)
+          pnpm lab build chrome --expected "$GITHUB_SHA"
+          pnpm lab verify chrome --expected "$GITHUB_SHA"
+          work="$RUNNER_TEMP/omni-structured-fixture"
+          evidence=".output/omni-test/evidence/windows-structured-journal"
+          mkdir -p "$evidence"
+          built=".output/chrome-mv3"
+          saved=".output/omni86-build-before-zip-staging"
+          test -d "$built"
+          test ! -e "$saved"
+          node scripts/release-verify.mjs --pack chrome "$built" "$work/chrome.zip"
+          mv "$built" "$saved"
+          python -B tests/browser/chromium-zip-stage.py "$work/chrome.zip" .output/omni-test/chrome.json "$GITHUB_SHA" "$built" > "$evidence/package.json"
+          pnpm lab verify chrome --expected "$GITHUB_SHA"
+      - name: Prove the real native Deny, Allow, Journal, SPA and revoke journey
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/omni86-playwright" --ignore-scripts --no-audit --no-fund playwright@1.59.0
+          export NODE_PATH="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP,"omni86-playwright","node_modules")')"
+          export E2_CAPTURE_PACKAGE_DIR="$(node -p 'require("node:path").resolve(".output/chrome-mv3")')"
+          export E2_STRUCTURED_MEDIA="$(node -p 'require("node:path").join(process.env.RUNNER_TEMP,"omni-structured-fixture","fixture.webm")')"
+          export E2_EVIDENCE_DIR=".output/omni-test/evidence/windows-structured-journal"
+          export E2_CAPTURE_PACKAGE_PROOF="$E2_EVIDENCE_DIR/package.json"
+          export E2_BUILD_STAMP=".output/omni-test/chrome.json"
+          E2_JOURNEY=windows-structured-journal node tests/browser/e2-chromium.cjs
+          test -s "$E2_EVIDENCE_DIR/windows-structured-journal.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-structured-journal-${{ github.sha }}
+          path: |
+            .output/omni-test/chrome.json
+            .output/omni-test/evidence/windows-structured-journal/
+          if-no-files-found: warn

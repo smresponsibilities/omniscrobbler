@@ -8,7 +8,14 @@ import {
   FALLBACK_AUDIO_PLAYER,
   FALLBACK_AUDIO_TITLE,
   inspectFallbackAudio,
+  isLocalFallbackKind,
 } from '../../core/fallback-audio';
+import {
+  inspectStructuredLocalFallback,
+  isStructuredFallbackKind,
+  STRUCTURED_READING_KIND,
+  STRUCTURED_VIDEO_KIND,
+} from '../../core/structured-local-fallback';
 import {
   customOrigin,
   customSelectorsValid,
@@ -54,8 +61,20 @@ let previewSample = $state<ConnectorPreview | null>(null);
 const rule = $derived<CustomVideoRule>({
   origin: customOrigin(url.trim()) ?? '',
   path: prefix.trim(),
-  titleSelector: kind === FALLBACK_AUDIO_KIND ? FALLBACK_AUDIO_TITLE : title.trim(),
-  playerSelector: kind === FALLBACK_AUDIO_KIND ? FALLBACK_AUDIO_PLAYER : player.trim(),
+  titleSelector:
+    kind === FALLBACK_AUDIO_KIND
+      ? FALLBACK_AUDIO_TITLE
+      : isStructuredFallbackKind(kind)
+        ? 'script[type="application/ld+json"]'
+        : title.trim(),
+  playerSelector:
+    kind === FALLBACK_AUDIO_KIND
+      ? FALLBACK_AUDIO_PLAYER
+      : kind === STRUCTURED_READING_KIND
+        ? 'article'
+        : kind === STRUCTURED_VIDEO_KIND
+          ? 'video[controls]'
+          : player.trim(),
   kind: (kind === 'audio' || kind === 'podcast') && shadowHost.trim() ? `${kind}-shadow` : kind,
   version,
   ...(kind === 'manga' || kind === 'novel' ? { chapterSelector: chapter.trim() } : {}),
@@ -104,15 +123,14 @@ async function preview() {
   previewSample = null;
   error = '';
   note = '';
-  if (current.kind === FALLBACK_AUDIO_KIND && existing && existing.kind !== FALLBACK_AUDIO_KIND) {
-    error = 'Audio fallback does not replace your existing custom connector.';
+  if (isLocalFallbackKind(current.kind) && existing && !isLocalFallbackKind(existing.kind)) {
+    error = 'A local fallback does not replace your existing custom connector.';
     return;
   }
   if (!validCustomRule(current) || !customSelectorsValid(document, current)) {
-    error =
-      current.kind === FALLBACK_AUDIO_KIND
-        ? 'Use the exact item path of an enabled site without a dedicated connector.'
-        : 'Enter an exact HTTP(S) origin, a literal path or one trailing /* pattern, and valid CSS selectors. YouTube uses its dedicated connector.';
+    error = isLocalFallbackKind(current.kind)
+      ? 'Use the exact item path of an enabled site without a dedicated connector.'
+      : 'Enter an exact HTTP(S) origin, a literal path or one trailing /* pattern, and valid CSS selectors. YouTube uses its dedicated connector.';
     return;
   }
   busy = true;
@@ -129,15 +147,34 @@ async function preview() {
       tabs.length !== 1 ||
       tabs[0]?.id === undefined ||
       !tabs[0].url ||
-      !(await isTrackingAllowed(tabs[0].url, current.kind === FALLBACK_AUDIO_KIND))
+      !(await isTrackingAllowed(tabs[0].url, isLocalFallbackKind(current.kind)))
     ) {
-      error =
-        current.kind === FALLBACK_AUDIO_KIND
-          ? 'Enable this exact HTTP(S) site in Tracked sites, then open exactly one matching page.'
-          : 'Enable the site in Tracked sites, then open exactly one matching page.';
+      error = isLocalFallbackKind(current.kind)
+        ? 'Enable this exact HTTP(S) site in Tracked sites, then open exactly one matching page.'
+        : 'Enable the site in Tracked sites, then open exactly one matching page.';
       return;
     }
-    if (current.kind === FALLBACK_AUDIO_KIND) {
+    if (isStructuredFallbackKind(current.kind)) {
+      const [result] = await browser.scripting.executeScript({
+        target: { tabId: tabs[0].id },
+        args: [current.origin, current.path, current.kind],
+        func: inspectStructuredLocalFallback,
+      });
+      if (key !== fingerprint) return;
+      const found = result?.result;
+      if (!found) {
+        error =
+          'Preview needs one visible media surface and matching Schema.org metadata for this exact page.';
+        return;
+      }
+      previewKey = key;
+      previewRevision = revision;
+      previewSample = { rawTitle: found.rawTitle, cleanedTitle: found.rawTitle };
+      note =
+        'Preview passed. An existing connector still takes precedence; observations stay in Journal.';
+      return;
+    }
+    if (isLocalFallbackKind(current.kind)) {
       const [result] = await browser.scripting.executeScript({
         target: { tabId: tabs[0].id },
         args: [current.origin, current.path],
@@ -325,7 +362,7 @@ async function save() {
   busy = true;
   error = '';
   try {
-    if (!(await isTrackingAllowed(current.origin, current.kind === FALLBACK_AUDIO_KIND))) {
+    if (!(await isTrackingAllowed(current.origin, isLocalFallbackKind(current.kind)))) {
       previewKey = '';
       previewSample = null;
       note = '';
@@ -404,8 +441,9 @@ async function remove(item: CustomVideoRule) {
     chapter-content selector. Test on one open matching tab, review the cleaned title and chapter or
     episode, then save a versioned local connector and export a safe fixture. One rule per exact
     origin. Patterns that match no open page are refused. Custom captures remain local; no
-    downloaded scripts, remote metadata requests or automatic provider deliveries. A matching rule
-    replaces ordinary detection even when the selectors fail.
+    downloaded scripts, remote metadata requests or automatic provider deliveries. A manual selector
+    rule replaces ordinary detection even when its selectors fail. A fallback never takes precedence
+    over an existing result.
   </p>
   <label class="field"
     >Site origin <input
@@ -427,7 +465,7 @@ async function remove(item: CustomVideoRule) {
     Use a literal path or prefix such as /watch, or one trailing wildcard such as /watch/*. Longform
     kinds use the exact item path.
   </p>
-  {#if kind !== FALLBACK_AUDIO_KIND}<label class="field"
+  {#if !isLocalFallbackKind(kind)}<label class="field"
       >Title CSS selector <input
         bind:value={title}
         disabled={busy || !ready}
@@ -440,6 +478,8 @@ async function remove(item: CustomVideoRule) {
         value="novel">Novel chapter</option
       ><option value="audio">Audio (local only)</option><option value={FALLBACK_AUDIO_KIND}
         >Audio fallback (Journal only)</option
+      ><option value={STRUCTURED_READING_KIND}>Structured reading fallback (Journal only)</option
+      ><option value={STRUCTURED_VIDEO_KIND}>Structured video fallback (Journal only)</option
       ><option value="podcast">Podcast episode</option><option value="audiobook"
         >Audiobook part</option
       ><option value="article">Article</option><option value="pdf">Web PDF viewer</option></select
@@ -452,7 +492,7 @@ async function remove(item: CustomVideoRule) {
         maxlength="300"
       /></label
     >{/if}
-  {#if kind !== FALLBACK_AUDIO_KIND}<label class="field"
+  {#if !isLocalFallbackKind(kind)}<label class="field"
       >Video, audio or reading-content CSS selector <input
         bind:value={player}
         disabled={busy || !ready}
@@ -464,6 +504,11 @@ async function remove(item: CustomVideoRule) {
       Uses the single visible native audio control and heading on this exact page after you preview
       and save. It never overrides a built-in or saved custom connector, does not use private tabs,
       and never sends playback to a provider. Revoking the tracked site removes this rule.
+    </p>{/if}
+  {#if isStructuredFallbackKind(kind)}<p class="muted">
+      Uses one visible article or native video and exact-page Schema.org metadata. Preview this page
+      before saving; working built-in connectors and saved custom connectors still take precedence.
+      Observations stay in Journal. Revoking the site removes this rule.
     </p>{/if}
   {#if isLongformKind(kind)}<p class="muted">
       Use the exact individual item path, not a prefix. URLs with query strings or fragments are
@@ -503,7 +548,7 @@ async function remove(item: CustomVideoRule) {
   </div>
   {#if previewSample}
     <p>
-      {kind === FALLBACK_AUDIO_KIND ? 'Page title:' : 'Cleaned title:'}
+      {isLocalFallbackKind(kind) ? 'Page title:' : 'Cleaned title:'}
       <strong>{previewSample.cleanedTitle}</strong>
       {#if previewSample.chapter !== undefined}
         · Chapter {previewSample.chapter}
@@ -521,7 +566,12 @@ async function remove(item: CustomVideoRule) {
   {#each rows as item (item.origin)}
     <p>
       {item.origin}{item.path}
-      {#if item.kind === FALLBACK_AUDIO_KIND}· Audio fallback{:else}· {item.titleSelector} ·
+      {#if isLocalFallbackKind(item.kind)}· {item.kind === FALLBACK_AUDIO_KIND
+          ? 'Audio fallback'
+          : item.kind === STRUCTURED_READING_KIND
+            ? 'Structured reading fallback'
+            : 'Structured video fallback'}{:else}· {item.titleSelector}
+        ·
         {item.playerSelector}{/if}
       {#if item.shadowHostSelector}
         · Open root: {item.shadowHostSelector}{/if}

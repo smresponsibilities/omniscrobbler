@@ -41,6 +41,7 @@ registration_drift = os.environ.get("E2_JOURNEY") == "video-registration-drift"
 article_attention = os.environ.get("E2_JOURNEY") == "article-attention"
 fallback_audio = os.environ.get("E2_JOURNEY") == "audio-fallback"
 custom_audio = fallback_audio or os.environ.get("E2_JOURNEY") == "custom-audio"
+structured_journal = os.environ.get("E2_JOURNEY") == "structured-journal"
 blocklist_pending = os.environ.get("E2_JOURNEY") == "blocklist-pending"
 private_capture = os.environ.get("E2_JOURNEY") == "private-capture"
 pdf_visibility = os.environ.get("E2_JOURNEY") == "pdf-visibility"
@@ -70,7 +71,7 @@ history_edit_review = os.environ.get("E2_JOURNEY") == "history-edit-review"
 queued_history_edit = os.environ.get("E2_JOURNEY") == "queued-history-edit"
 if learning_draft_recovery or learning_delete_review or library_private_delete_review or pdf_visibility or music_clear_review or journal_session_review or journal_relationship_review or journal_work_form or journal_progress_intent or journal_progress_removal:
     options.set_capability("unhandledPromptBehavior", "ignore")
-if export_heartbeat or article_attention or custom_audio or blocklist_pending or private_capture or pdf_visibility or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or journal_progress_intent or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_removal or toast_gestures:
+if export_heartbeat or article_attention or custom_audio or structured_journal or blocklist_pending or private_capture or pdf_visibility or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or journal_progress_intent or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_removal or toast_gestures:
     options.set_capability("webSocketUrl", True)
 legacy_bfcache = (os.environ.get("E2_JOURNEY") == "video-bfcache" and
                   os.environ.get("EXPECT_LEGACY_DOCUMENT_IDENTITY") == "1")
@@ -99,7 +100,7 @@ package_proof = None
 if archive:
     assert (playback_journey or manual_history_journey or manual_history_draft or history_clear_journey or single_history_delete or alternate_resume_journey or site_scope_journey
             or history_civil_date_journey or blocklist_cross_tab or thresholds_cross_tab or site_policy_cross_tab or library_private_edit or library_history_retire
-            or stats_read_journey or saved_matches_cross_tab or custom_audio or private_capture or pdf_visibility or cleanup_rule_review or debug_log_privacy or music_clear_review or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or journal_progress_intent or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_removal or history_edit_review or queued_history_edit)
+            or stats_read_journey or saved_matches_cross_tab or custom_audio or structured_journal or private_capture or pdf_visibility or cleanup_rule_review or debug_log_privacy or music_clear_review or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or journal_progress_intent or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_removal or history_edit_review or queued_history_edit)
     assert not (os.environ.get("EXPECT_NO_PLAYBACK_DOCUMENT")
                 or os.environ.get("EXPECT_OLD_VIDEO_BFCACHE")
                 or os.environ.get("EXPECT_OLD_UNFENCED_CLEAR"))
@@ -112,7 +113,7 @@ for scheme in ("http", "ssl"):
     options.set_preference("network.proxy." + scheme, "127.0.0.1")
     options.set_preference("network.proxy." + scheme + "_port", 1)
 options.set_preference("network.proxy.no_proxies_on",
-                       "127.0.0.1,localhost" if playback_journey or export_heartbeat or registration_drift or article_attention or custom_audio or blocklist_pending or private_capture or pdf_visibility or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered", "video-bfcache") else "")
+                       "127.0.0.1,localhost" if playback_journey or export_heartbeat or registration_drift or article_attention or custom_audio or structured_journal or blocklist_pending or private_capture or pdf_visibility or os.environ.get("E2_JOURNEY") in ("video-route", "video-permission", "video-rendered", "video-focus", "video-local-completion", "video-registration", "article-fence", "reader-focus", "reader-rendered", "video-bfcache") else "")
 
 if cleanup_rule_review or debug_log_privacy or manual_history_draft or lookup_policy or completion_policy or now_playing_policy or confirmation_policy or confirmation_review or cancel_review or journal_edition_review or journal_activity_undo or journal_bulk_review or journal_session_review or journal_relationship_review or journal_work_form or sites_first_use_reflow or learning_draft_recovery or learning_delete_review or library_private_delete_review or library_link_review or journal_progress_intent or journal_progress_removal:
     from firefox_lookup_policy import configure_proxy
@@ -132,11 +133,11 @@ if sites_first_use_reflow:
     os.environ.setdefault("MOZ_HEADLESS_WIDTH", "1920")
     os.environ.setdefault("MOZ_HEADLESS_HEIGHT", "1800")
 
-if custom_audio:
+if custom_audio or structured_journal:
     from firefox_custom_audio import protected_test_audio
 
 with stock_firefox_driver_log(legacy_bfcache) as driver_log, (
-    protected_test_audio() if custom_audio else nullcontext()
+    protected_test_audio() if custom_audio or structured_journal else nullcontext()
 ), webdriver.Firefox(
     options=options,
     service=Service(executable_path=driver_binary, service_args=["--allow-system-access"],
@@ -295,6 +296,14 @@ with stock_firefox_driver_log(legacy_bfcache) as driver_log, (
         print(f"PASS installed Firefox {driver.capabilities['browserVersion']} alternate-resume-cross-tab: "
               "matching-kind checkpoint only; real other-tab deletion retired a loaded source and timestamp, "
               "kept the explicit sanitized mapping, and did not navigate or request host access")
+        raise SystemExit(0)
+
+    if structured_journal:
+        from firefox_structured_journal import run
+        result = run(driver, wait, navigate, decide_native_host_prompt)
+        write_installed_policy_receipt("exact-firefox-zip-local-structured-fallback", **result)
+        print(f"PASS installed Firefox {driver.capabilities['browserVersion']} structured-journal: "
+              "revised video and reading controls, real local Journal entries, clean SPA gaps and revoke")
         raise SystemExit(0)
 
     if custom_audio:

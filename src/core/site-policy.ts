@@ -133,6 +133,8 @@ export function allowedCandidates<T extends Pick<Backend, 'id'>>(
       'custom-reader',
       'custom-audio',
       'local-audio-fallback',
+      'local-structured-reading',
+      'local-structured-video',
       'custom-podcast',
       'custom-audiobook',
       'custom-article',

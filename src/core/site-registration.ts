@@ -1,6 +1,6 @@
 import { browser, type Browser } from 'wxt/browser';
 import { get, set, update, withStorageLock } from './storage';
-import { CUSTOM_VIDEO_KEY, FALLBACK_AUDIO_KIND } from './fallback-audio';
+import { CUSTOM_VIDEO_KEY, isLocalFallbackKind } from './fallback-audio';
 import { matchesSite, originPattern, permissionPattern } from './site-pattern';
 
 export const CONTENT_SCRIPT_PATH = '/content-scripts/scrobbler.js' as const;
@@ -243,7 +243,7 @@ async function discardFallbackAudio(patterns: string[]): Promise<void> {
   await update(CUSTOM_VIDEO_KEY, (raw) => {
     if (!Array.isArray(raw)) return raw;
     const kept = raw.filter((candidate) => {
-      if (candidate?.kind !== FALLBACK_AUDIO_KIND || typeof candidate?.origin !== 'string')
+      if (!isLocalFallbackKind(candidate?.kind) || typeof candidate?.origin !== 'string')
         return true;
       try {
         return !patterns.includes(originPattern(candidate.origin));
@@ -259,7 +259,7 @@ async function discardFallbackAudio(patterns: string[]): Promise<void> {
 export function withExactTrackingAccess<T>(href: string, write: () => Promise<T>): Promise<T> {
   return withStorageLock(LOCK, async () => {
     if (!(await isTrackingAllowed(href, true)))
-      throw new Error('Exact tracked site access is required for an audio fallback.');
+      throw new Error('Exact tracked site access is required for a local fallback.');
     return write();
   });
 }
