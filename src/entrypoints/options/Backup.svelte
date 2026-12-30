@@ -452,7 +452,64 @@ async function clearDebugLogs() {
 </script>
 
 <section class="card">
-  <h2>Backup</h2>
+  <div class="backup-heading">
+    <h2>Backup</h2>
+    <details class="portable-media">
+      <summary>Portable media exports</summary>
+      <details>
+        <summary>Letterboxd film export</summary>
+        <p class="muted">
+          Export local completed film entries only, with watch dates in this device's time zone.
+          Ratings, reviews and rewatch flags are not inferred. Check title matches and dates on
+          Letterboxd before confirming: it may combine entries for the same film on the same date.
+        </p>
+        <button class="ghost" disabled={letterboxdBusy} onclick={prepareLetterboxd}>
+          Prepare Letterboxd CSV files
+        </button>
+        {#if letterboxdNote}<p role="status">{letterboxdNote}</p>{/if}
+        {#each letterboxdParts as part (part.filename)}
+          <button
+            class="ghost"
+            onclick={() => download(new Blob([part.content], { type: 'text/csv' }), part.filename)}
+          >
+            Download {part.filename}
+          </button>
+        {/each}
+      </details>
+
+      <details>
+        <summary>MyAnimeList and Goodreads local export previews</summary>
+        <p class="muted">
+          MyAnimeList files use reviewed IDs and only consecutive confirmed units starting at one,
+          not estimated or total progress. Goodreads uses books with one known edition ISBN, your
+          saved shelf, and a finished date only when logged for that edition. Review files before
+          any import.
+        </p>
+        <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('anime')}
+          >Prepare anime XML</button
+        >
+        <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('manga')}
+          >Prepare manga XML</button
+        >
+        <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('books')}
+          >Prepare book CSV</button
+        >
+        {#if trackerNote}<p role="status">{trackerNote}</p>{/if}
+        {#if trackerFile}
+          <button
+            class="ghost"
+            onclick={() => {
+              if (trackerFile)
+                download(
+                  new Blob([trackerFile.content], { type: trackerFile.mime }),
+                  trackerFile.filename,
+                );
+            }}>Download {trackerFile.filename}</button
+          >
+        {/if}
+      </details>
+    </details>
+  </div>
   <p class="muted">JSON and CSV history exports contain no credentials or settings.</p>
   <p class="muted">
     Choosing a backup file does not restore History until you confirm. Imports merge by ID and never
@@ -466,62 +523,6 @@ async function clearDebugLogs() {
     For backup restoration, select the chain manifest and every numbered part. The manifest fixes
     their order; verify the files before merging anything into History.
   </p>
-
-  <details class="portable-media">
-    <summary>Portable media exports</summary>
-    <details>
-      <summary>Letterboxd film export</summary>
-      <p class="muted">
-        Export local completed film entries only, with watch dates in this device's time zone.
-        Ratings, reviews and rewatch flags are not inferred. Check title matches and dates on
-        Letterboxd before confirming: it may combine entries for the same film on the same date.
-      </p>
-      <button class="ghost" disabled={letterboxdBusy} onclick={prepareLetterboxd}>
-        Prepare Letterboxd CSV files
-      </button>
-      {#if letterboxdNote}<p role="status">{letterboxdNote}</p>{/if}
-      {#each letterboxdParts as part (part.filename)}
-        <button
-          class="ghost"
-          onclick={() => download(new Blob([part.content], { type: 'text/csv' }), part.filename)}
-        >
-          Download {part.filename}
-        </button>
-      {/each}
-    </details>
-
-    <details>
-      <summary>MyAnimeList and Goodreads local export previews</summary>
-      <p class="muted">
-        MyAnimeList files use reviewed IDs and only consecutive confirmed units starting at one, not
-        estimated or total progress. Goodreads uses books with one known edition ISBN, your saved
-        shelf, and a finished date only when logged for that edition. Review files before any
-        import.
-      </p>
-      <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('anime')}
-        >Prepare anime XML</button
-      >
-      <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('manga')}
-        >Prepare manga XML</button
-      >
-      <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('books')}
-        >Prepare book CSV</button
-      >
-      {#if trackerNote}<p role="status">{trackerNote}</p>{/if}
-      {#if trackerFile}
-        <button
-          class="ghost"
-          onclick={() => {
-            if (trackerFile)
-              download(
-                new Blob([trackerFile.content], { type: trackerFile.mime }),
-                trackerFile.filename,
-              );
-          }}>Download {trackerFile.filename}</button
-        >
-      {/if}
-    </details>
-  </details>
 
   <div class="actions">
     <button class="primary" disabled={busy} onclick={() => startExport('backup')}>
@@ -705,8 +706,25 @@ async function clearDebugLogs() {
 </section>
 
 <style>
-.portable-media {
-  margin-block: 0.5rem;
+.backup-heading {
+  position: relative;
+}
+
+.portable-media > summary {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  cursor: pointer;
+}
+
+.portable-media[open] {
+  margin-block-start: 0.5rem;
+}
+
+@media (max-width: 300px) {
+  .portable-media > summary {
+    position: static;
+  }
 }
 
 .portable-media > details {

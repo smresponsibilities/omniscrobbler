@@ -155,8 +155,8 @@ async function clear() {
       Nothing is uploaded. Maloja may adjust listens that share the same second during import.
     </p>
     <button class="danger" disabled={busy} onclick={clear}>Clear observed music…</button>
+    <MalojaDelivery {rows} />
   {/if}
-  <MalojaDelivery {rows} />
 </section>
 
 <ListenBrainzDelivery {rows} />
