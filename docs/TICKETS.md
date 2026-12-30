@@ -1427,11 +1427,11 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
 
 #### Later phases
 
-- [ ] E3 / CS-099: Capability-typed destination SDK, shared conformance suite and first compatible self-hosted target. Implementation automated gates passed; PR #30 awaits post-cleanup verification and merge. Preserve account-scoped receipts, migration preview and resumable projection requirements.
+- [x] E3 / CS-099: Capability-typed destination SDK, shared conformance suite and first compatible self-hosted target. On master at `ff54347`. Preserve account-scoped receipts, migration preview and resumable projection requirements.
   - Exact implementation HEAD `95c8999b2c8c4ee3cee26b47b1afad7fed819d50`: [Permanent CI](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47373529504) passed Prettier, Oxlint (0 errors, 3 warnings), type checking (0 errors/warnings), 1,196/1,196 unit and conformance tests across 84 files, Chromium and Firefox production builds, application HTML-sink inspection and web-ext lint (0 errors/notices, 1 existing bundled Svelte innerHTML warning). [Independent verification](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47373529461) independently passed all 1,196 tests and type checking. [Browser journeys](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47373529860) passed Chromium 5/5, including interruption and late-response races, and Firefox 2/2. [Trakt probe](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47373529483) passed 3/3.
   - Ryot CE native GraphQL source pin: `v10.5.5` / `b42a77098289515a0f05647fc4d9577d5f82efcd`; `supportsIdempotencyKey: false`. Live Ryot CE instance acceptance, including actual movie and episode history readback without a Pro key, is an explicit manual E4 release gate, not certified by these tests. Retain all existing E4 manual release gates, including live provider acceptance, representative live sites, native permission prompts, AMO source-package validation, and the existing bundled Svelte warning. Post-cleanup exact-head CI and authorized squash merge remain required; no release or live provider write is claimed.
   - [Detailed SDK evidence](research/CS-099_DESTINATION_SDK.md).
-- [ ] E3 / CS-100: Cross-provider backfill and ID-graph migration. Required implementation automated gates passed; PR #31 awaits post-cleanup verification and merge.
+- [x] E3 / CS-100: Cross-provider backfill and ID-graph migration. On master at `c41639b`.
   - Exact implementation HEAD `751e394627b2f14bbc5efc9ab82520db5e4bbeea`: [Permanent CI](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47386080737) passed Prettier, Oxlint (0 errors, 3 existing warnings), type checking (0 errors/warnings), 1,238/1,238 tests across 85 files, Chromium and Firefox production builds, HTML-sink inspection and web-ext lint (0 errors/notices, 1 existing bundled Svelte innerHTML warning). [Independent verification](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47386080662) passed all 1,196 baseline and 42 backfill acceptance tests. [Real-browser journeys](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47386080698) passed Chromium 5/5, including E2-04 actual MV3 interruption after POST, uncertain receipt and no replay, and Firefox 2/2, including authoritative ledger initialization and history reload. [Trakt probe](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47386080759) passed 3/3.
   - Chromium regression on `3ac1edef`: content-script registration rejected the bundle as not UTF-8 encoded. The fix removes the U+FFFF sentinel (a Unicode noncharacter that can be emitted literally by bundlers) from the backfill key ranges. `src/core/ledger/backfill-records.ts:10–14,25–27` uses inclusive prefix lower bounds and exclusive prefix-increment upper bounds (`:` to `;`), not an ASCII suffix cap. Every suffix, including arbitrary Unicode, sorts within these bounds; neighboring prefixes remain excluded. `src/core/ledger/ledger.ts:311,872` uses these helpers for occurrence-specific archive and whole-backfill metadata deletion. The exact-head Chromium rerun passed all five journeys. The prior failing log is consistent with literal noncharacter emission; no failed bundle byte artifact was retained to independently prove the byte sequence.
   - The v1 native store names, key paths and indexes are unchanged; versioned logical meta records persist run epochs, checkpoints, account ownership, pacing fences and archived account receipts. The normal queue/SDK remains the only delivery owner. External ledger revision drift conservatively blocks execution and requires a fresh confirmed preview. The 42 acceptance tests exercise fake-indexeddb, not actual MV3 backfill-run interruption or long-running multi-context contention; those remain integration obligations, alongside live provider acceptance (including Ryot CE), native permission prompts and store packaging. No UI activation, live provider writes or release certification is claimed. Post-cleanup exact-head CI and squash merge of PR #31 remain required.
@@ -1439,7 +1439,7 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
 - [ ] E4: Local product polish, manual entry, course pilot, private graph and safe export.
   Include streaming/segmented portable archives above 25,000 records and unbounded statistics,
   with bounded memory, consistent snapshots and explicit progress/error reporting.
-- [ ] E4 / CS-101: Unbounded cursor-streamed exports and analytics. Required implementation automated gates passed; PR #32 awaits post-cleanup verification and merge.
+- [x] E4 / CS-101: Unbounded cursor-streamed exports and analytics. On master at `c61ad2e`.
   - Exact certified implementation HEAD `24dd30e5dc4a45506f46c65e5d775f003ca16e8e`: [Permanent CI](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47417016805) passed Prettier, Oxlint (0 errors, 3 existing warnings), type checking (0 errors/warnings), 1,282/1,282 tests across 86 files, Chromium and Firefox production builds, HTML-sink inspection and web-ext lint (0 errors/notices, 1 existing bundled Svelte innerHTML warning). [Independent verification](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47417016855) passed all 1,238 baseline and 44 CS-101 acceptance cases. [Real-browser journeys](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47417016978) passed Chromium 6/6 (25,006 exported records) and Firefox 3/3 (25,002 exported records), including real JSON downloads, cancellation without publication, query/fragment scrubbing and exact Stats totals and top-title counts after seeding 25,001 additional occurrences in native IndexedDB. [Trakt probe](https://github.com/smresponsibilities/OmniScrobbler/actions/runs/47417016918) passed 3/3.
   - Source boundary inspection found no literal Unicode noncharacters or escaped noncharacter sentinels in analytics.ts, local-stage.ts, backup-parts.ts or backup.ts. The reader uses compound array upper keys and the existing Unicode-safe archive prefix bounds; no U+FFFF sentinel is introduced. The import limits remain 64 MiB per file, 25,000 records and the 8 MiB legacy retained-history budget. The only change to backup.ts from Slice 1 is exporting its existing portableEvent function; import validation and inert idempotent merge behavior remain unchanged. Production Backup and Stats consumers use cursor streaming, while bounded compatibility helpers remain for legacy callers/tests.
   - Follow-up verification remains required for forced-process-termination scratch database reclamation and large multipart download/restore. The new native-browser journeys certify single-file JSON download above the former record cap, not arbitrary-size multipart recovery or full browser/provider parity. Keep the manual E4 gates, including native permission prompts, representative live sites, live provider acceptance (including Ryot CE), AMO source package validation and the existing bundled Svelte innerHTML warning. CS-102 and CS-103 remain separate pending tickets. Post-cleanup exact-head CI and authorized squash merge of PR #32 remain required; no release or live provider writes are certified.
@@ -1449,7 +1449,7 @@ CS-092b verification: [full CI (758 tests)](https://github.com/smresponsibilitie
   - The native occurrence-wide uncertain retry bypass is closed (`queue.ts:910–935`); manual retry is receipt-scoped, with durable single-shot claim and duplicate-risk acknowledgement. Static boundary audit verified `background.ts:216–232` gates diagnostic reads and all triage mutations through `trustedUi`, and `message-boundary.ts:61–88` checks extension identity, origin, permitted page and frame/tab provenance. The pre-dispatch account revalidation in `retry.ts:112–115` on e43487c8 is now at `retry.ts:117–120` after formatting. Source scans of retry.ts, records.ts, DiagnosticPanel.svelte and TriagePanel.svelte found zero UTF-8 noncharacters, zero escaped noncharacter sentinels and zero new innerHTML or Svelte `{@html}` sinks. No new web-ext lint warning was introduced.
   - Remaining scope: browser.storage and IndexedDB do not share an atomic transaction; local configuration is rechecked before dispatch but this is not a cross-store atomic guarantee. Live inspector evidence covers capture-stage decisions, not comprehensive destination-stage instrumentation or every unmatched/permission-denied path. Firefox certifies live inspector, local Confirm/Dismiss and blocked Retry Once, not live provider delivery; Chromium certifies explicit single retry using the isolated loopback transport. Trakt uses mocked transport, not live credentials. Native permission prompts, representative live sites, live-provider acceptance (including Ryot CE), AMO source-package validation and CS-101 forced-termination scratch reclamation/multipart restore remain manual or follow-up gates. PR #33 still requires post-cleanup exact-head CI and authorized squash merge; CS-103 remains separate and no release is certified.
   - [Detailed inspector and triage evidence](research/CS-102_INSPECTOR_UNCERTAIN_TRIAGE.md).
-- [ ] E4 / CS-103: Reproducible store builds, AMO reviewer source package and permission/privacy audit. All automated implementation gates passed; PR #34 awaits exact cleanup-head CI and authorized squash merge.
+- [x] E4 / CS-103: Reproducible store builds, AMO reviewer source package and permission/privacy audit. On master at `04bfb6c`. Manual E4 gates below remain open.
   - Exact certified implementation HEAD `70231783f8be1be73c446ec56417aacdbded086f`: [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47437982396), [permanent release audit](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47437982448), [independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47437982428), [browser journeys](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47437982423), [Trakt Accounts](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47437982398). All five workflows passed. Permanent CI passed Prettier, Oxlint (0 errors, 3 existing warnings), type checking (0 errors/warnings), 1,395/1,395 tests across 88 files, Chrome and Firefox builds, application HTML-sink inspection and web-ext lint (0 errors/notices, 1 existing Svelte compiler warning). Independent verification separately passed 1,329/1,329 existing tests and 66/66 CS-103 acceptance tests. Chromium 7/7, Firefox 4/4 and Trakt Accounts 3/3 passed.
   - Chrome unsigned SHA-256: `75473122a7b65a862b98b811382d8d3f357edc7710c9385a818ecb14890d1372`; Firefox unsigned SHA-256: `df154edb86205826cd42b9aa86a650cbe2e259c9881e6f7b8bba71829730b2a4`; AMO source SHA-256: `0e0eec241988bec8b350d7ae83aef07e151896e14c0f53c4bbb1883c70093ef1`. Both independent clean rebuilds match; extracted AMO source rebuild produces the same Firefox bytes and hash. Extracted ZIP round-trip, zero source-map/dev/test/noncharacter leakage checks, manifest/disclosure audits and both Svelte compiler provenance checks passed. Both release reports exited 0 with zero issues.
   - [Detailed evidence and remaining Manual E4 gates](research/CS-103_STORE_BUILDS_PRIVACY_AUDIT.md). Retain native permission/consent prompts, dated representative live sites, live provider acceptance including Ryot CE, owner AMO identity/store setup and disclosure/reviewer review of the existing Svelte warning, and CS-101 forced-termination scratch reclamation/large multipart restore follow-up. No release or tag is authorized by automated certification.
@@ -1466,7 +1466,7 @@ permanent CI, independent verification, and an authorized merge.
 
 ### CS-104 — Crash-safe scratch reclamation, multipart restore and destination diagnostics
 
-- [ ] **Depends on:** CS-101, CS-102, CS-103.
+- [x] **Depends on:** CS-101, CS-102, CS-103.
 - **Files:** `src/core/hardening/`, `src/core/export/local-stage.ts`,
   `src/core/export/backup-parts.ts`, ledger startup, SDK destination producers,
   inspector and DiagnosticPanel, both E2 browser harnesses.
@@ -1479,13 +1479,13 @@ permanent CI, independent verification, and an authorized merge.
   Certify real loopback Retry Once and Reading, Anime, Ryot CE and KOSync parity on
   Chromium and Firefox. Preserve all 1,395 baseline tests and 14 browser journeys.
 
-- **Status:** Automated implementation certified; draft PR #35 awaits post-cleanup CI and authorized squash merge. Native OS process-kill reclamation remains manual.
+- **Status:** Automated implementation certified; on master at `9d73b71`. Native OS process-kill reclamation remains manual.
 - Exact certified implementation HEAD `8676324e04389c8c9f4c3c09e3fce813df1d6a15`: [Permanent CI](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096601), [independent verification](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096586), [release audit](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096481), [real-browser journeys](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096477), [Trakt Accounts](https://github.com/smresponsibilities/omniscrobbler/actions/runs/47446096590). All five workflows passed. Permanent CI verified Prettier, Oxlint (0 errors, 3 existing warnings), type checking (0 errors/warnings), 1,425/1,425 tests across 89 files, both production builds, and web-ext lint (0 errors/notices, 1 existing reviewed compiler warning). Independent verification separately certified 1,395 baseline and 30 CS-104 tests (8 scratch, 12 archive, 10 diagnostics). Source diff inspection against the base found no added application HTML sink or literal or escaped noncharacter sentinel.
 - Chromium 9/9 and Firefox 6/6 logged journey groups, including both browsers' Hardcover, AniList, KOSync, Ryot CE, Webhook, live single retry and multipart restore; Trakt Accounts 3/3. See [exact browser matrix and residual boundaries](research/CS-104_HARDENING_PARITY.md#automated-certification-2026-12-05). Manual E4 remains independent.
 
 ### CS-105 — Local ID graph and offline fuzzy resolution
 
-- [ ] **Depends on:** CS-104, CS-102.
+- [x] **Depends on:** CS-104, CS-102.
 - **Contract:** IndexedDB normalized title/alias/year/unit index across all 11 existing ID
   namespaces, bounded deterministic LRU and Unicode-safe exclusive successor bounds.
   Normalize tokens and score using trigram/Jaro-Winkler similarity with stable tie ordering.
@@ -1502,7 +1502,7 @@ permanent CI, independent verification, and an authorized merge.
 
 ### CS-106 — Live-site adapter canary and extractor fallback
 
-- [ ] **Depends on:** CS-105, CS-109.
+- [x] **Depends on:** CS-105, CS-109.
 - **Contract:** Deterministic structured metadata (MediaSession, JSON-LD, OpenGraph),
   versioned DOM selectors, then sanitized URL/document title fallback. Validate identity
   and confidence at every tier; record tier evidence locally. Weekly/manual Playwright
@@ -1518,7 +1518,7 @@ permanent CI, independent verification, and an authorized merge.
 
 ### CS-107 — Zero-knowledge multi-device ledger synchronization
 
-- [ ] **Depends on:** CS-108, CS-104, CS-099.
+- [x] **Depends on:** CS-108, CS-104, CS-099.
 - **Contract:** Client-side PBKDF2-SHA256 with versioned calibrated work factor or audited
   Argon2id, AES-256-GCM per chunk with unique random 96-bit nonce and authenticated
   version/rotation metadata. Deterministic append-only CRDT/HLC deltas for occurrences,
@@ -1537,7 +1537,7 @@ permanent CI, independent verification, and an authorized merge.
 
 ### CS-108 — Incremental two-way reconciliation and durable rate scheduling
 
-- [ ] **Depends on:** CS-106, CS-105, CS-104.
+- [x] **Depends on:** CS-106, CS-105, CS-104.
 - **Contract:** Per-provider/account high-water cursors with pagination and overlap
   deduplication; classify local-ahead, remote-ahead and divergent progress/timestamps.
   Merge only strictly monotonic advances; route destructive/divergent changes to triage.
@@ -1553,7 +1553,7 @@ permanent CI, independent verification, and an authorized merge.
 
 ### CS-109 — Cross-tab session arbitration and fingerprinting
 
-- [ ] **Depends on:** CS-105, CS-104.
+- [x] **Depends on:** CS-105, CS-104.
 - **Contract:** Background-owned arbitration among active watch/read tabs, including
   Picture-in-Picture. Ignore muted ads, previews and idle tabs without cancelling the
   primary session. Canonical media identity plus durable progress/time windows resume
@@ -1569,7 +1569,7 @@ permanent CI, independent verification, and an authorized merge.
 
 ### CS-110 — Supply-chain provenance, SBOM and store preflight
 
-- [ ] **Depends on:** CS-107, CS-103.
+- [x] **Depends on:** CS-107, CS-103.
 - **Contract:** SLSA build provenance via GitHub attestation and deterministic CycloneDX
   SBOM for certified Chrome/Firefox ZIPs and AMO reviewer archive; keep byte-for-byte
   rebuild parity. Frozen lockfile, high/critical audit and reviewed license allowlist
@@ -1979,3 +1979,201 @@ permanent CI, independent verification, and an authorized merge.
 
 - [x] **Acceptance:** On a browser without a native sender document ID, real Back resumes the original local occurrence instead of duplicating it. A new activation must prove its random ID through the current top frame, and stale frames or navigation during proof cannot authorize it. Do not change the manifest or override a native ID.
 - **Verification:** Worker and content-boundary regressions, plus the installed Firefox Back/Forward journey in a lab-only build with missing sender identity. The exact package independently verifies the native path. Stock Firefox versions without the API remain an acceptance gate.
+
+## Collaborator backlog (opened 2026-12-11)
+
+> **ID clash:** the collaborator tickets below took CS-111 to CS-118 on the
+> `feat/cs-115-sites-shelf` branch before master assigned CS-111 to CS-113 to other work.
+> In this section the IDs refer to the collaborator tickets; renumber them when merging if
+> the owner prefers.
+
+### CS-111 — Open the options page in a full tab
+
+- [x] **Depends on:** nothing · **Est:** 2
+- **Goal:** The options page was declared as an embedded `options_ui` without `open_in_tab`, so
+  Chrome and Arc rendered it inside a ~400 px dialog on the extensions page. Tabs wrapped onto two
+  rows and the history filters stacked, although `App.svelte` already switches to a side rail and
+  a one-row filter bar at 760 px and wider. Opening it in its own tab is the whole fix.
+- **Files:** `src/entrypoints/options/index.html`,
+  `src/entrypoints/options/options-page.test.ts`.
+- **Do:** Add `<meta name="manifest.open_in_tab" content="true" />` next to the existing
+  `manifest.type` tag. The history-as-table layout first proposed here moves to CS-112, where it
+  belongs with the rest of the visual decisions.
+- **Acceptance:** `options-page.test.ts` asserts the page is `options_ui` with `open_in_tab`;
+  the built Chrome and Firefox manifests both contain `"options_ui": {"open_in_tab": true, ...}`;
+  `pnpm test`, `pnpm check` and `pnpm lint` pass.
+
+### CS-112 — Visual design pass on popup and options (design first)
+
+- [ ] **Depends on:** CS-111 · **Est:** 30
+- **Goal:** Reduce clutter and strengthen hierarchy across the popup and options surfaces,
+  building on the CS-089 Anodized Cover-Tint direction rather than replacing it.
+- **Files:** `docs/UI_CRAFT_GUIDE.md`, `docs/design-journey/`, `src/ui/theme.css`,
+  `src/entrypoints/popup/*`, `src/entrypoints/options/*`.
+- **Do:** Before any code, record the specific complaints (spacing, type scale, competing
+  accents, warning banners that sit above content, raw match patterns shown to users) and two or
+  three mockups in `docs/design-journey/`, checked against `UI_CRAFT_GUIDE.md`. Include the
+  history-as-table layout deferred from CS-111 (title, source, when, status, actions). The collaborator
+  and owner pick one direction; only then write the implementation tickets it implies.
+- **Acceptance:** A design-journey entry with the chosen direction and its rationale is merged,
+  and follow-up implementation tickets with testable acceptance bullets are appended here. No
+  production UI code changes under this ticket.
+
+### CS-113 — Reconcile the consolidated audit with what has merged
+
+- [ ] **Depends on:** nothing · **Est:** 6
+- **Goal:** `docs/research/CONSOLIDATED_EXTENSION_AUDIT.md` still labels DEF-001 through DEF-028
+  "accepted implementation backlog, not shipped fixes", and `ARCHITECTURE.md`,
+  `DESKTOP_SCROBBLER.md` and `PLAN.md` repeat that "all follow-up IDs remain open". PRs #22–#29
+  and the CS-098–CS-110 commits closed most of them.
+- **Files:** `docs/research/CONSOLIDATED_EXTENSION_AUDIT.md`, `docs/ARCHITECTURE.md`,
+  `docs/DESKTOP_SCROBBLER.md`, `docs/PLAN.md`, `HUMAN-GATES.md`.
+- **Do:** For each DEF, record the merged commit or PR that closed it, or state what remains and
+  who owns it (code, or a manual owner gate). Update the header banners in the other docs to
+  point at the reconciled status instead of saying everything is open. Do not change code.
+- **Acceptance:** Every DEF-001–DEF-028 has a status line with a commit hash, a PR number, or an
+  explicit open reason; no doc banner claims all follow-ups are open; `pnpm lint` passes.
+
+### CS-114 — Opt-in "track every site" mode (needs owner decision)
+
+- [ ] **Depends on:** owner approval of the product-rule change · **Est:** 20
+- **Goal:** Let a user choose, explicitly, to have the extension watch every site they visit
+  instead of granting origins one at a time.
+- **Blocker:** AGENTS.md section 2 forbids holding broad `<all_urls>` access by default, and
+  ARCHITECTURE.md section 10 calls an actually-granted `<all_urls>` a bug. A user-initiated grant
+  is arguably "not by default", but the architecture text must be amended by the owner first.
+- **Files:** `AGENTS.md`, `docs/ARCHITECTURE.md` sections 4 and 10, `PRIVACY.md`, `README.md`,
+  `src/core/site-toggle.ts`, `src/core/site-registration.ts`, `src/core/blocklist.ts`,
+  `src/connectors/index.ts`, `src/entrypoints/options/Sites.svelte`, matching tests.
+- **Do:** One switch in Sites requests `*://*/*` through `permissions.request` (already a subset
+  of the declared optional pattern, so no manifest change) and registers the content script for
+  all origins. In this mode, use video connectors and named site connectors only; do not run the
+  generic reading detector on arbitrary pages, since it treats any page with three paragraphs as
+  a novel. Ship a default exclusion list (mail, banking, search, localhost) on top of the
+  existing blocklist. Turning the switch off unregisters the script and removes the permission.
+- **Acceptance:** Fresh install still holds zero host permissions; enabling the mode shows the
+  browser's all-sites prompt and denial leaves state unchanged; a plain article page produces no
+  event in this mode; a page with a qualifying video produces one; excluded and blocklisted
+  origins never receive the content script; disabling removes the permission and the
+  registration; privacy docs describe the mode.
+
+### CS-115 — Redesign the Sites tab as a "site shelf"
+
+- [ ] **Depends on:** CS-111 · **Est:** 24
+- **Status:** Direction B (three-pane control room) picked by the collaborator and built;
+  awaiting owner review. Views pane, site list and detail pane fold from three columns to one
+  using a container query. Prototypes and built screenshots are in `docs/design-journey/`.
+- **Goal:** The Sites tab is the first screen a new user sees, and today it is a flat 182-row list
+  of toggles with raw match patterns (`*://*.youtube.com/*`), connector jargon badges (`site`,
+  `generic`), loud red Revoke buttons and a category chip row that wraps. It sits in an 860 px
+  column on a wide tab, leaving most of the screen empty. The two-second job of this view is:
+  which sites am I tracking, are they working, and how do I add one.
+- **Files:** `src/entrypoints/options/Sites.svelte`, `src/entrypoints/options/App.svelte`,
+  `src/ui/theme.css`, `src/ui/connector-groups.ts`, `src/ui/cover-tint.ts`,
+  `docs/design-journey/`, matching `*.test.ts` files.
+- **Design direction (proposal, to be confirmed by the prototype step):**
+  - **Your shelf.** Tracked sites become tiles in a responsive grid, not table rows. Each tile has
+    a monogram plate tinted with the existing `coverPalette` (same metaphor as the popup hero),
+    the bare domain in IBM Plex Mono (`youtube.com`, never the match pattern), and one status line
+    with a health dot: emerald "Last scrobble 12m ago", amber "Visited, nothing caught yet"
+    (today's "never read", which usually means a broken connector), slate "Not visited yet".
+    Pause and Remove move into a quiet overflow menu on the tile; nothing is red until the user
+    confirms a removal.
+  - **Add a site as a command bar.** One input that accepts a URL or a name, autocompletes
+    against the catalog and previews the result before granting: "YouTube: dedicated connector"
+    or "example.com: basic video and reading detection".
+  - **Discover.** The 182-site catalog becomes a browsable section under the shelf: a sticky
+    search plus a segmented category control with counts in a recessed well (no wrapping), and a
+    dense grid of small tiles with a toggle each. Replace the `site` / `generic` badges with plain
+    support levels ("Full support", "Basic detection"); show match patterns only in a tooltip.
+    Per-category "Enable all" moves behind a confirmation that says how many permission prompts
+    it will cause.
+  - **Use the width.** Let this tab grow to ~1200 px with the grid adding columns, and give
+    the empty shelf an inviting first-run state pointing at the command bar and the catalog.
+- **Do:** Follow `docs/UI_CRAFT_GUIDE.md` section 3: prototype three structurally distinct
+  directions (the shelf above plus two alternatives) in one HTML file under
+  `docs/design-journey/`, screenshot them in Chrome, and pick one with the owner before writing
+  Svelte. Then implement the chosen direction with the existing theme tokens; no new
+  dependencies, fonts already in use only.
+- **Acceptance:** A design-journey entry with the three prototypes, screenshots and the chosen
+  direction exists. In the built page: no raw match pattern is visible without hovering; tracked
+  sites show bare domains and one of the three health states derived from existing `lastRead`
+  data; revoking still removes the host permission and the content-script registration; the
+  category control never wraps at 1280 px and stays usable at 400 px; every control is keyboard
+  reachable with a visible focus ring; existing Sites and site-toggle tests stay green and new
+  tests cover the domain formatting and health-state mapping; `pnpm test`, `pnpm check` and
+  `pnpm lint` pass.
+
+### CS-116 — History artwork: site badges and opt-in video thumbnails
+
+- [ ] **Depends on:** CS-112 · **Est:** 8
+- **Goal:** History rows show a tinted gradient square that says nothing about the item. Show
+  where it came from and, when the user allows it, what it was.
+- **Files:** `src/entrypoints/options/History.svelte`, `src/ui/cover-tint.ts`,
+  `src/entrypoints/options/Preferences.svelte`, matching `*.test.ts` files.
+- **Do:** Default: a locally drawn site badge (brand-tinted square with a generic play or page
+  glyph, no bundled logos) over the existing cover tint, plus a progress bar on the thumbnail.
+  Opt-in only: a Preferences switch "Show video thumbnails" that, for YouTube watch URLs, loads
+  `https://i.ytimg.com/vi/<id>/mqdefault.jpg`. The switch text names the destination, because
+  loading the image tells that site which video is in the history (AGENTS.md section 2: no
+  silent metadata disclosure). Off by default; nothing is fetched while it is off.
+- **Acceptance:** With the switch off, rendering History makes no network request and every row
+  has a site badge; with it on, YouTube rows render the thumbnail URL built from the video ID
+  and other rows keep the badge; a failed image falls back to the badge; tests cover video ID
+  extraction from `watch?v=`, `youtu.be/` and `/shorts/` URLs.
+- **Status:** Built on `feat/cs-115-sites-shelf` at the collaborator's request; awaiting owner
+  review. Two deviations need sign-off. (1) Bundled marks for YouTube, Netflix, Twitch and
+  Spotify, drawn locally as SVG paths, because the collaborator asked for real icons; every
+  other site gets a category line icon. (2) The one opt-in, "Show video thumbnails and site
+  icons", also loads `https://<host>/favicon.ico` for history rows and tracked sites (never for
+  untracked catalog rows). History asks once with "Show thumbnails" / "Not now"; Preferences
+  holds the switch. History also gained summary tiles, a thumbnail row for unfinished items,
+  day-grouped rows and a resume chip. Before release, `PRIVACY.md` must name i.ytimg.com and
+  site favicons as opt-in image destinations.
+
+### CS-118 — Reliable site icons without guessing `/favicon.ico`
+
+- [ ] **Depends on:** CS-116 · **Est:** 5
+- **Goal:** `/favicon.ico` is missing or answers with HTML on single-page sites (MangaDex,
+  Crunchyroll, Webtoons checked 2026-12-29), so those rows fall back to the category icon.
+- **Do:** Pick one, owner's call. (a) The content script, already running on tracked sites,
+  records the page's declared `link[rel~="icon"]` URL with the capture, and History loads that
+  URL under the CS-116 opt-in. Works in Firefox too. (b) Chrome's `favicon` permission and
+  `/_favicon/?pageUrl=` serve the browser's own cache with no network request, but this adds a
+  permission the release audit pins (`src/core/release/manifest.ts`) and has no Firefox
+  equivalent.
+- **Acceptance:** A MangaDex history row shows the MangaDex icon with the opt-in on; with it off
+  nothing remote loads; a missing icon still falls back to the category glyph.
+
+### CS-117 — Selectable colour palettes with ambient glow and grain
+
+- [ ] **Depends on:** CS-112 · **Est:** 6
+- **Goal:** The collaborator wants the UI less flat and wants a choice of palettes. Ship the
+  three CS-112 directions as a user setting, with Midnight Plum (the CS-089 identity, deepened)
+  as the default so nobody's look changes without asking.
+- **Files:** `src/ui/theme.css`, `src/ui/appearance.ts`, `src/entrypoints/options/Preferences.svelte`,
+  `tests/browser/ui-control-inventory.json`, matching `*.test.ts` files.
+- **Do:** Add a `colorPalette` setting (`plum`, `aurora`, `ember`) applied as `data-palette` on
+  the root next to the existing `data-theme`. Each palette has a dark and a light token set.
+  Paint soft colour glows and a fine SVG grain on the page canvas behind the panels, never on
+  them, and drop both under `forced-colors`. Preferences gets a radio group of palette cards
+  that saves on selection. Popup and options both follow the setting.
+- **Acceptance:** An unset or invalid palette falls back to Plum and leaves no `data-palette`
+  attribute; Aurora and Ember set it; in all six palette and mode combinations body text,
+  muted text, links and primary-button text meet WCAG AA 4.5:1 on their backgrounds; the
+  Preferences tab renders the three palette choices as one labelled radio group; `pnpm test`,
+  `pnpm check` and `pnpm lint` pass.
+
+### CS-119 — Make the glow and grain canvas render byte-identically for visual review
+
+- [ ] **Depends on:** CS-117 · **Est:** 3
+- **Goal:** The PR visual comparison approves exact image bytes, but identical builds rendered
+  `dark-360-stats.png` two ways on hosted Chromium: four pixels on the anti-aliased corners of
+  the nav pills differed by one colour step. The fixed-attachment glow gradients and the
+  `mix-blend-mode: overlay` grain on `body::before` are the likely source.
+- **Files:** `src/ui/theme.css`, `tests/browser/ui-visual-reviewed-pairs.json`.
+- **Do:** Find which of `background-attachment: fixed`, the overlay blend or the grain layer
+  causes the jitter, and paint the canvas without it while keeping the look. Re-record the
+  reviewed pairs from a fresh CI artifact.
+- **Acceptance:** Three consecutive PR visual regression runs of one commit produce identical
+  candidate digests for all 34 screens.

@@ -106,16 +106,15 @@ onMount(() => {
 .page {
   min-height: 100vh;
   padding: 1.25rem 1rem 3rem;
-  background: var(--bg);
 }
 
 .page-head {
-  max-width: 860px;
+  max-width: 1240px;
   margin: 0 auto 1rem;
 }
 
 .shell {
-  max-width: 860px;
+  max-width: 1240px;
   margin: 0 auto;
 }
 

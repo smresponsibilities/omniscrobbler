@@ -23,7 +23,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/App.svelte": {
-      "source": "333dbacecc0ce34e801e416819b14e6813676c53",
+      "source": "3909a3b4b11cbad6966665cd039d99098ab4a7ee",
       "journeys": ["navigation-keyboard-reload-back"],
       "status": "partial"
     },
@@ -94,7 +94,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/History.svelte": {
-      "source": "eb21ee860a0cadc9ff09b06ff5086612d525dd13",
+      "source": "028ac8fe993b855f82ea97aee0425a08b2e90f6b",
       "journeys": [
         "history-pagination-filters",
         "history-edit-persist-cancel",
@@ -260,7 +260,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Preferences.svelte": {
-      "source": "5ba01de3b2f940f3a8a31778e6f7bb4812acb786",
+      "source": "eaab4df16691b96c3c732222f85ddf0c9cbb0160",
       "journeys": [
         "preferences-save-reload",
         "preferences-disclosure-keyboard",
@@ -302,7 +302,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Sites.svelte": {
-      "source": "2019e01bc89dbb6302c3564db605f4e1cd44a257",
+      "source": "0fc7fbd698fe21c98743d52fde925814313d4c2d",
       "journeys": [
         "narrow-site-onboarding-history-link",
         "sites-search",
@@ -378,7 +378,7 @@
       "status": "partial"
     },
     "src/entrypoints/popup/PopupView.svelte": {
-      "source": "c14ee79e3709675cde845db3de289b9a74d7824b",
+      "source": "b3dc5e78613d1e3bd0f7eaa9262b4cf2bb89dcb1",
       "journeys": [
         "popup-diagnostic-navigation",
         "popup-active-tab-handoff",
@@ -391,6 +391,21 @@
     "src/ui/DiagnosticPanel.svelte": {
       "source": "540f4a934c88d5d205a852aeab4f026333b5b1b7",
       "journeys": ["popup-diagnostic-navigation"],
+      "status": "partial"
+    },
+    "src/ui/Glyph.svelte": {
+      "source": "012abc535e8c504a834556df07c048ecf100774a",
+      "journeys": ["sites-search"],
+      "status": "partial"
+    },
+    "src/ui/MediaThumb.svelte": {
+      "source": "4fef93215e0bf495e480fe3974abbd57a6e2d70d",
+      "journeys": ["history-pagination-filters"],
+      "status": "partial"
+    },
+    "src/ui/SiteArt.svelte": {
+      "source": "b69af94766eadddcd967cc985c0f0db9bc1a6f17",
+      "journeys": ["sites-search", "history-pagination-filters"],
       "status": "partial"
     },
     "src/ui/TriagePanel.svelte": {

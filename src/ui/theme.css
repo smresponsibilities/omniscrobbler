@@ -12,17 +12,17 @@
 :root {
   color-scheme: dark;
 
-  --bg: #0b090d;
-  --surface: #141013;
-  --surface-2: #1e171b;
+  --bg: #121015;
+  --surface: #1a161c;
+  --surface-2: #241e26;
   --border: rgba(255, 210, 222, 0.12);
-  --text: #f6eaed;
-  --muted: #a6959b;
+  --text: #f5ecef;
+  --muted: #a99ba2;
   --pill-bg: #f2d5da;
   --pill-ink: #2a1419;
-  --accent: #f2d5da;
-  --accent-soft: rgba(242, 213, 218, 0.14);
-  --accent-text: #2a1419;
+  --accent: #f0a6ba;
+  --accent-soft: rgba(240, 166, 186, 0.14);
+  --accent-text: #2b0f18;
   --ok: #34d399;
   --ok-soft: rgba(52, 211, 153, 0.14);
   --warn: #f5b971;
@@ -36,6 +36,13 @@
   --radius-sm: 7px;
   --gap: 0.75rem;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 18px 40px -16px rgba(0, 0, 0, 0.55);
+
+  /* Ambient light painted on the page canvas, behind the panels. */
+  --glow-1: rgba(214, 92, 140, 0.34);
+  --glow-2: rgba(120, 80, 200, 0.26);
+  --glow-3: rgba(240, 150, 110, 0.16);
+  --grain: 0.06;
+  --noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 
   --font: 'Space Grotesk', 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-serif: 'Instrument Serif', Georgia, 'Times New Roman', serif;
@@ -67,6 +74,11 @@
   --specular: inset 0 1px 0 rgba(255, 255, 255, 0.7);
 
   --shadow: 0 1px 2px rgba(28, 22, 24, 0.06), 0 18px 40px -16px rgba(28, 22, 24, 0.18);
+
+  --glow-1: rgba(190, 70, 110, 0.1);
+  --glow-2: rgba(120, 80, 200, 0.07);
+  --glow-3: rgba(230, 140, 90, 0.06);
+  --grain: 0.035;
 }
 
 @media (prefers-color-scheme: light) {
@@ -94,8 +106,178 @@
     --specular: inset 0 1px 0 rgba(255, 255, 255, 0.7);
 
     --shadow: 0 1px 2px rgba(28, 22, 24, 0.06), 0 18px 40px -16px rgba(28, 22, 24, 0.18);
+
+    --glow-1: rgba(190, 70, 110, 0.1);
+    --glow-2: rgba(120, 80, 200, 0.07);
+    --glow-3: rgba(230, 140, 90, 0.06);
+    --grain: 0.035;
+
+    --glow-1: rgba(190, 70, 110, 0.1);
+    --glow-2: rgba(120, 80, 200, 0.07);
+    --glow-3: rgba(230, 140, 90, 0.06);
+    --grain: 0.035;
   }
 }
+/* ---------- alternative palettes (CS-117); Midnight Plum above is the default ---------- */
+
+:root[data-palette='aurora'] {
+  --bg: #0f1215;
+  --surface: #161a1f;
+  --surface-2: #1d2329;
+  --border: rgba(220, 240, 255, 0.09);
+  --text: #e9f1f4;
+  --muted: #93a3ab;
+  --pill-bg: #5fe0c8;
+  --pill-ink: #052620;
+  --accent: #5fe0c8;
+  --accent-soft: rgba(95, 224, 200, 0.13);
+  --accent-text: #052620;
+  --ok: #7ee08f;
+  --ok-soft: rgba(126, 224, 143, 0.14);
+  --warn: #f2c46b;
+  --warn-soft: rgba(242, 196, 107, 0.14);
+  --danger: #ff7d86;
+  --danger-soft: rgba(255, 125, 134, 0.14);
+  --glow-1: rgba(40, 200, 180, 0.3);
+  --glow-2: rgba(80, 110, 240, 0.28);
+  --glow-3: rgba(170, 90, 230, 0.18);
+  --grain: 0.05;
+}
+
+:root[data-palette='ember'] {
+  --bg: #141210;
+  --surface: #1c1916;
+  --surface-2: #25211d;
+  --border: rgba(255, 236, 210, 0.1);
+  --text: #f4ece2;
+  --muted: #ab9e8e;
+  --pill-bg: #f5a845;
+  --pill-ink: #2a1703;
+  --accent: #f5a845;
+  --accent-soft: rgba(245, 168, 69, 0.14);
+  --accent-text: #2a1703;
+  --ok: #9bd26e;
+  --ok-soft: rgba(155, 210, 110, 0.14);
+  --warn: #f0d06a;
+  --warn-soft: rgba(240, 208, 106, 0.14);
+  --danger: #f07a62;
+  --danger-soft: rgba(240, 122, 98, 0.14);
+  --glow-1: rgba(230, 130, 40, 0.28);
+  --glow-2: rgba(200, 70, 50, 0.2);
+  --glow-3: rgba(240, 200, 120, 0.12);
+  --grain: 0.08;
+}
+
+:root[data-palette='aurora'][data-theme='light'] {
+  --color-scheme: light;
+  --bg: #eef3f4;
+  --surface: #f8fbfb;
+  --surface-2: #e2eaec;
+  --border: rgba(15, 30, 35, 0.12);
+  --text: #10191c;
+  --muted: #4f6168;
+  --pill-bg: #0d4f47;
+  --pill-ink: #f0fbf9;
+  --accent: #0b6e62;
+  --accent-soft: rgba(11, 110, 98, 0.1);
+  --accent-text: #f0fbf9;
+  --ok: #137a54;
+  --ok-soft: rgba(19, 122, 84, 0.1);
+  --warn: #895006;
+  --warn-soft: rgba(154, 93, 8, 0.12);
+  --danger: #be1e3a;
+  --danger-soft: rgba(190, 30, 58, 0.1);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --shadow: 0 1px 2px rgba(16, 25, 28, 0.06), 0 18px 40px -16px rgba(16, 25, 28, 0.18);
+  --glow-1: rgba(20, 160, 140, 0.1);
+  --glow-2: rgba(70, 100, 220, 0.08);
+  --glow-3: rgba(150, 80, 210, 0.05);
+  --grain: 0.035;
+}
+
+:root[data-palette='ember'][data-theme='light'] {
+  --color-scheme: light;
+  --bg: #f6f1ea;
+  --surface: #fcf9f4;
+  --surface-2: #ece4d8;
+  --border: rgba(40, 28, 15, 0.12);
+  --text: #1f1810;
+  --muted: #6b5d4d;
+  --pill-bg: #7a4306;
+  --pill-ink: #fff8ef;
+  --accent: #94520a;
+  --accent-soft: rgba(148, 82, 10, 0.1);
+  --accent-text: #fff8ef;
+  --ok: #2f6b14;
+  --ok-soft: rgba(47, 107, 20, 0.1);
+  --warn: #7d5300;
+  --warn-soft: rgba(125, 83, 0, 0.12);
+  --danger: #b3321b;
+  --danger-soft: rgba(179, 50, 27, 0.1);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --shadow: 0 1px 2px rgba(31, 24, 16, 0.06), 0 18px 40px -16px rgba(31, 24, 16, 0.18);
+  --glow-1: rgba(220, 130, 40, 0.1);
+  --glow-2: rgba(190, 70, 50, 0.06);
+  --glow-3: rgba(230, 190, 110, 0.06);
+  --grain: 0.045;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-palette='aurora']:not([data-theme='dark']) {
+    --color-scheme: light;
+    --bg: #eef3f4;
+    --surface: #f8fbfb;
+    --surface-2: #e2eaec;
+    --border: rgba(15, 30, 35, 0.12);
+    --text: #10191c;
+    --muted: #4f6168;
+    --pill-bg: #0d4f47;
+    --pill-ink: #f0fbf9;
+    --accent: #0b6e62;
+    --accent-soft: rgba(11, 110, 98, 0.1);
+    --accent-text: #f0fbf9;
+    --ok: #137a54;
+    --ok-soft: rgba(19, 122, 84, 0.1);
+    --warn: #895006;
+    --warn-soft: rgba(154, 93, 8, 0.12);
+    --danger: #be1e3a;
+    --danger-soft: rgba(190, 30, 58, 0.1);
+    --specular: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    --shadow: 0 1px 2px rgba(16, 25, 28, 0.06), 0 18px 40px -16px rgba(16, 25, 28, 0.18);
+    --glow-1: rgba(20, 160, 140, 0.1);
+    --glow-2: rgba(70, 100, 220, 0.08);
+    --glow-3: rgba(150, 80, 210, 0.05);
+    --grain: 0.035;
+  }
+
+  :root[data-palette='ember']:not([data-theme='dark']) {
+    --color-scheme: light;
+    --bg: #f6f1ea;
+    --surface: #fcf9f4;
+    --surface-2: #ece4d8;
+    --border: rgba(40, 28, 15, 0.12);
+    --text: #1f1810;
+    --muted: #6b5d4d;
+    --pill-bg: #7a4306;
+    --pill-ink: #fff8ef;
+    --accent: #94520a;
+    --accent-soft: rgba(148, 82, 10, 0.1);
+    --accent-text: #fff8ef;
+    --ok: #2f6b14;
+    --ok-soft: rgba(47, 107, 20, 0.1);
+    --warn: #7d5300;
+    --warn-soft: rgba(125, 83, 0, 0.12);
+    --danger: #b3321b;
+    --danger-soft: rgba(179, 50, 27, 0.1);
+    --specular: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    --shadow: 0 1px 2px rgba(31, 24, 16, 0.06), 0 18px 40px -16px rgba(31, 24, 16, 0.18);
+    --glow-1: rgba(220, 130, 40, 0.1);
+    --glow-2: rgba(190, 70, 50, 0.06);
+    --glow-3: rgba(230, 190, 110, 0.06);
+    --grain: 0.045;
+  }
+}
+
 *,
 *::before,
 *::after {
@@ -103,12 +285,29 @@
 }
 
 body {
+  position: relative;
+  min-height: 100vh;
   margin: 0;
-  background: var(--bg);
+  background:
+    radial-gradient(40rem 26rem at 8% -6%, var(--glow-1), transparent 70%),
+    radial-gradient(44rem 30rem at 92% 4%, var(--glow-2), transparent 72%),
+    radial-gradient(48rem 24rem at 60% 104%, var(--glow-3), transparent 70%), var(--bg);
   color: var(--text);
   font-family: var(--font);
   font-size: 0.875rem;
   line-height: 1.45;
+}
+
+/* Fine grain over the glows to stop banding; z-index -1 keeps it on the canvas, under panels.
+ * It scrolls with the page and is not blended, so nothing here gets its own GPU layer. */
+body::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--noise);
+  opacity: var(--grain);
 }
 
 h1,
@@ -146,7 +345,8 @@ code {
 /* ---------- primitives ---------- */
 
 .card {
-  background: var(--surface);
+  /* A touch of the canvas glow shows through, so panels feel lit rather than pasted on. */
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: var(--gap);
@@ -357,7 +557,7 @@ label.field {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
   }
 }
 
@@ -411,5 +611,16 @@ label.field {
 
   .split {
     flex-wrap: wrap;
+  }
+}
+
+/* Decoration yields to the user's forced palette. */
+@media (forced-colors: active) {
+  body {
+    background: Canvas;
+  }
+
+  body::before {
+    display: none;
   }
 }

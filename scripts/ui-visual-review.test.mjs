@@ -97,12 +97,12 @@ test('unreviewed comparisons retain the original 0.5% pass and fail decisions', 
   }
 });
 
-test('actual reviewed manifest has only the fourteen specifically reviewed variants', () => {
-  assert.equal(Object.keys(review.screens).length, 14);
+test('actual reviewed manifest covers every captured variant of the redesign', () => {
+  assert.equal(Object.keys(review.screens).length, 34);
   for (const [name, pair] of Object.entries(review.screens)) {
     assert.match(
       name,
-      /^(?:dark|light)-(?:popup|(?:1280|360)-(?:history|sites|preferences))\.png$/,
+      /^(?:dark|light)-(?:popup|(?:1280|360)-(?:sites|history|library|learning|journal|stats|accounts|preferences))\.png$/,
     );
     for (const layer of ['base', 'candidate']) {
       assert.match(pair[layer].rgbaSha256, /^[0-9a-f]{64}$/);

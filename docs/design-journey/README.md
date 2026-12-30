@@ -62,3 +62,43 @@ chunk files, about 1.4 MB of JSONL under `92f34266-...\.system_generated\logs\`)
 out of the repository. They contain the full conversation including model and user
 identifiers; the documents above plus `docs/UI_CRAFT_GUIDE.md` and
 `docs/implementation_plan.md` carry the design reasoning without the noise.
+
+## CS-115 Sites tab (added 2026-12-28)
+
+These files are new work for CS-115, not Antigravity copies.
+
+1. **Concepts.** `sites-concepts.html` holds three structurally distinct directions for the
+   Sites tab on the real theme tokens: A, a site shelf; B, a three-pane control room; C,
+   category posters. Open it with `#a`, `#b` or `#c` to render one concept.
+   `sites-concept-a.png`, `sites-concept-b.png` and `sites-concept-c.png` are the headless
+   Chrome renders, and `sites-concepts.png` shows all three.
+2. **Pick.** The collaborator picked B, the control room. The owner confirms it in the PR review.
+3. **Built.** `sites-b-built-1280.png` (dark), `sites-b-built-1280-light.png`,
+   `sites-b-built-catalog.png` and `sites-b-built-400.png` are screenshots of the built
+   extension in headless Edge. The tracked sites in them come from stubbed permission answers,
+   because a headless browser cannot answer the permission prompt.
+
+## CS-112 theme directions (added 2026-12-28)
+
+`theme-concepts.html` shows three palette and texture directions, each on a redesigned History
+and Journal tab: A, Midnight Plum (today's rose identity, deepened); B, Aurora Graphite (teal on
+graphite); C, Ember Ink (amber on warm charcoal). All three use a dark grey base instead of
+near-black, lighter raised surfaces for depth, one accent, and a fine grain over soft colour
+glows behind the panels, never on them. `theme-concept-a.png`, `theme-concept-b.png` and
+`theme-concept-c.png` are the headless Chrome renders. CS-112 asks to build on the CS-089
+direction, so B and C need the owner's agreement to a rebrand.
+
+## CS-117 palettes (added 2026-12-28)
+
+The three directions shipped as a Preferences setting, with Midnight Plum as the default.
+`palette-*.png` are screenshots of the built extension in headless Edge: each palette on the
+Sites tab in dark mode, Aurora and Ember in light mode, and the palette picker in Preferences.
+
+## CS-116 history artwork and site icons (added 2026-12-29)
+
+`cs116-*.png` are screenshots of the built extension in headless Edge with seeded sample
+history. `history-off` is the first visit: bundled marks and category icons only, plus the
+one-time "Show thumbnails" offer. `history-on`, `-on-light` and `-on-400` show YouTube stills
+after opting in; MangaDex and Crunchyroll fall back to the category icon because their
+`/favicon.ico` is missing (CS-118). `sites-icons-catalog` shows the category icons in the site
+views and the per-site marks; `prefs-artwork` shows the opt-in switch.
