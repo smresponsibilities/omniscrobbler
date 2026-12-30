@@ -20,6 +20,7 @@ import { backupFilenameStem } from '../../core/export/backup-filename';
 import { exportBackupParts } from '../../core/export/backup-parts';
 import { LocalExportStage, type StagedPart } from '../../core/export/local-stage';
 import type { StreamFormat } from '../../core/export/streaming-contract';
+import PortableVault from './PortableVault.svelte';
 
 let status = $state('');
 let error = $state('');
@@ -523,6 +524,8 @@ async function clearDebugLogs() {
     For backup restoration, select the chain manifest and every numbered part. The manifest fixes
     their order; verify the files before merging anything into History.
   </p>
+
+  <PortableVault />
 
   <div class="actions">
     <button class="primary" disabled={busy} onclick={() => startExport('backup')}>

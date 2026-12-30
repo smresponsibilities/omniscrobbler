@@ -786,6 +786,8 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       const choices = await select.locator('option').allTextContents();
       assert(choices.some((value) => value.includes('CI fixture book')));
       await screen('journal-populated', true);
+      const analytics = await disclosure(/^Self-reported session totals$/);
+      await analytics.getByText('No sessions logged.', { exact: true }).waitFor();
     });
     await check('journal-cross-media-path', async () => {
       await go(...tabs[4]);
@@ -862,6 +864,31 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       await tracker.getByRole('button', { name: 'Roll back import', exact: true }).click();
       await tracker.getByText('Import rolled back.', { exact: true }).waitFor();
       assert.equal(await select.getByRole('option', { name: /CI MAL import anime/ }).count(), 0);
+    });
+    await check('goodreads-preview-dedup-undo', async () => {
+      await go(...tabs[4]);
+      await disclosure(/^Import or restore journal data$/);
+      const panel = await disclosure(/^Import Goodreads book CSV$/);
+      const input = panel.getByLabel('Goodreads book CSV');
+      const file = {
+        name: 'fixture-goodreads.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(
+          'Title,Author,ISBN13,Exclusive Shelf\r\nCI Goodreads fixture,Fixture author,9780306406157,read\r\n',
+        ),
+      };
+      await input.setInputFiles(file);
+      await panel.getByText('1 new books · 0 skipped', { exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Import reviewed books' }).press('Enter');
+      await panel.getByRole('status').filter({ hasText: '1 books imported locally.' }).waitFor();
+      await input.setInputFiles(file);
+      await panel.getByText('0 new books · 1 skipped', { exact: true }).waitFor();
+      page.once('dialog', (dialog) => void dialog.accept());
+      await panel.getByRole('button', { name: 'Undo last Goodreads import' }).press('Enter');
+      await panel.getByRole('status').filter({ hasText: 'Goodreads import undone.' }).waitFor();
+      await input.setInputFiles(file);
+      await panel.getByText('1 new books · 0 skipped', { exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Discard Goodreads preview' }).press('Enter');
     });
     await check('work-resume-bookmark-lifecycle', async () => {
       await go(...tabs[4]);
@@ -2229,6 +2256,52 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
           else await chrome.storage.local.remove(key);
         }, before);
       }
+    });
+    await check('portable-vault-local-review', async () => {
+      await go(...tabs[7]);
+      const panel = await disclosure(/^Encrypted history vault · local file$/);
+      const pass = 'synthetic-strong-vault-passphrase';
+      const field = panel.getByLabel('Vault passphrase');
+      await field.fill(pass);
+      const result = page.waitForEvent('download');
+      await panel
+        .getByRole('button', { name: 'Download encrypted history vault', exact: true })
+        .press('Enter');
+      const download = await result;
+      assert.equal(download.suggestedFilename(), 'omniscrobbler-history-vault.json');
+      const content = await fs.readFile(await download.path());
+      assert(!content.includes(pass) && !content.includes('CI single-file backup occurrence'));
+      const doc = JSON.parse(content.toString('utf8'));
+      assert.equal(doc.version, 1);
+      assert.equal(doc.envelope.iterations, 600000);
+      assert.equal(await field.inputValue(), '');
+      await panel.getByLabel('Pick a local history vault').setInputFiles({
+        name: 'fixture-local-vault.json',
+        mimeType: 'application/json',
+        buffer: content,
+      });
+      await field.fill('deliberately wrong fixture vault key');
+      await panel
+        .getByRole('button', { name: 'Unlock vault and preview', exact: true })
+        .press('Enter');
+      await panel.getByRole('alert').filter({ hasText: 'Could not open the vault.' }).waitFor();
+      assert.equal(
+        await panel.getByRole('button', { name: 'Restore reviewed vault entries' }).count(),
+        0,
+      );
+      await field.fill(pass);
+      await panel
+        .getByRole('button', { name: 'Unlock vault and preview', exact: true })
+        .press('Enter');
+      await panel
+        .getByRole('status')
+        .filter({ hasText: /^0 new; [1-9]/ })
+        .waitFor();
+      assert(
+        await panel.getByRole('button', { name: 'Restore reviewed vault entries' }).isDisabled(),
+      );
+      await panel.getByRole('button', { name: 'Discard vault preview' }).press('Enter');
+      await panel.getByRole('status').filter({ hasText: 'Vault preview discarded.' }).waitFor();
     });
     await check('history-clear-confirmation', async () => {
       await go(...tabs[1]);

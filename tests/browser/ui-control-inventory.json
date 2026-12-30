@@ -33,7 +33,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Backup.svelte": {
-      "source": "af466592a2733b32a1c85984bc36fbb44c2112fa",
+      "source": "c261e12854ce27d95de04e539d11986785f4990d",
       "journeys": [
         "corrupt-backup-preserves-history",
         "single-file-backup-review",
@@ -41,7 +41,8 @@
         "firefox:multipart-backup-download",
         "firefox:multipart-backup-rollback",
         "letterboxd-local-film-download",
-        "portable-books-local-download"
+        "portable-books-local-download",
+        "portable-vault-local-review"
       ],
       "status": "partial"
     },
@@ -90,6 +91,11 @@
       "journeys": ["journal-and-game-invalid-imports"],
       "status": "partial"
     },
+    "src/entrypoints/options/GoodreadsImport.svelte": {
+      "source": "fb3597e8aac4ced8998eb71a0307f52cf85f48ad",
+      "journeys": ["goodreads-preview-dedup-undo"],
+      "status": "partial"
+    },
     "src/entrypoints/options/HardcoverConnect.svelte": {
       "source": "35cb729a232511fb9a71a286e824e08c685ed9fe",
       "journeys": ["provider-forms-local-validation"],
@@ -120,7 +126,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Journal.svelte": {
-      "source": "122d9eb65d53ebcfd7d69ed5f522f930e7247e45",
+      "source": "9562766d7cd5f04c9eac9d4e5ca54159cb74f176",
       "journeys": [
         "journal-create-reload",
         "audiobook-chapter-progress",
@@ -131,7 +137,8 @@
         "firefox:journal-relationship-review",
         "firefox:journal-session-review",
         "firefox:journal-work-form",
-        "journal-cross-media-path"
+        "journal-cross-media-path",
+        "goodreads-preview-dedup-undo"
       ],
       "status": "partial"
     },
@@ -269,6 +276,11 @@
         "podcast-progress-export",
         "podcast-progress-edit"
       ],
+      "status": "partial"
+    },
+    "src/entrypoints/options/PortableVault.svelte": {
+      "source": "3cb23739cbaf9d6a0d9bef9c578a3570a4eea645",
+      "journeys": ["portable-vault-local-review"],
       "status": "partial"
     },
     "src/entrypoints/options/Preferences.svelte": {
