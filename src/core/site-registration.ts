@@ -1,5 +1,6 @@
 import { browser, type Browser } from 'wxt/browser';
 import { get, set, update, withStorageLock } from './storage';
+import { CUSTOM_VIDEO_KEY, FALLBACK_AUDIO_KIND } from './fallback-audio';
 import { matchesSite, originPattern, permissionPattern } from './site-pattern';
 
 export const CONTENT_SCRIPT_PATH = '/content-scripts/scrobbler.js' as const;
@@ -208,6 +209,7 @@ export async function unregisterSite(origin: string): Promise<void> {
   await withStorageLock(LOCK, async () => {
     const remaining = (await intent()).filter((item) => item !== pattern);
     await set(INTENT, remaining);
+    await discardFallbackAudio([pattern]);
     await pruneSessions([pattern], remaining);
     try {
       if (
@@ -236,11 +238,38 @@ async function pruneSessions(patterns: string[], stillAllowed: string[]): Promis
   );
 }
 
-export async function isTrackingAllowed(href: string): Promise<boolean> {
+async function discardFallbackAudio(patterns: string[]): Promise<void> {
+  if (!patterns.length) return;
+  await update(CUSTOM_VIDEO_KEY, (raw) => {
+    if (!Array.isArray(raw)) return raw;
+    const kept = raw.filter((candidate) => {
+      if (candidate?.kind !== FALLBACK_AUDIO_KIND || typeof candidate?.origin !== 'string')
+        return true;
+      try {
+        return !patterns.includes(originPattern(candidate.origin));
+      } catch {
+        return true;
+      }
+    });
+    return kept.length === raw.length ? raw : kept;
+  });
+}
+
+/** Serialize explicit fallback consent with registration writes and native revocation cleanup. */
+export function withExactTrackingAccess<T>(href: string, write: () => Promise<T>): Promise<T> {
+  return withStorageLock(LOCK, async () => {
+    if (!(await isTrackingAllowed(href, true)))
+      throw new Error('Exact tracked site access is required for an audio fallback.');
+    return write();
+  });
+}
+
+export async function isTrackingAllowed(href: string, exact = false): Promise<boolean> {
   try {
     const pattern = originPattern(href);
     const matching = (await intent()).filter(
-      (site) => !pendingRevocations.has(site) && matchesSite(site, href),
+      (site) =>
+        (!exact || site === pattern) && !pendingRevocations.has(site) && matchesSite(site, href),
     );
     if (!matching.length) return false;
 
@@ -440,6 +469,7 @@ export async function reconcileSiteRegistrations(
     await set(INTENT, effective);
     for (const pattern of observedRevocations) pendingRevocations.delete(pattern);
     const revoked = desired.filter((pattern) => !effective.includes(pattern));
+    await discardFallbackAudio([...new Set([...revoked, ...observedRevocations])]);
     // Stop durable progress first, independently of optional script cleanup.
     await pruneSessions(revoked, effective);
     const recovery = [...new Set([...(await sitesNeedingAccess()), ...revoked])].filter(

@@ -126,15 +126,18 @@ class Fixture(BaseHTTPRequestHandler):
         pass
 
 
-def run(driver, wait, navigate, grant):
+def run(driver, wait, navigate, grant, *, fallback=False):
     with ExitStack() as cleanup, ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
         server.wave_bytes = tone()
-        server.shadow = os.environ.get("E2_AUDIO_SHADOW") == "1"
+        server.shadow = not fallback and os.environ.get("E2_AUDIO_SHADOW") == "1"
         category = os.environ.get("E2_AUDIO_CATEGORY", "audio")
         assert category in ("audio", "podcast"), "Use only an allowed audio fixture kind"
         Thread(target=server.serve_forever, daemon=True).start()
         try:
-            return observe(driver, wait, navigate, grant, f'http://127.0.0.1:{server.server_port}', cleanup, server.shadow, category)
+            origin = f'http://127.0.0.1:{server.server_port}'
+            if fallback:
+                return observe_fallback(driver, wait, navigate, grant, origin, cleanup)
+            return observe(driver, wait, navigate, grant, origin, cleanup, server.shadow, category)
         finally:
             server.shutdown()
 
@@ -386,3 +389,173 @@ def observe(driver, wait, navigate, grant, origin, cleanup, shadow, category):
             "sameDocumentResumeSingle": same_document_resume_single,
             "sameDocumentOmittedGap": same_document_omitted_gap,
             "journalCategory": category, "explicitOpenShadowRoot": shadow, "closedAndAmbiguousHostRejected": shadow}
+
+
+def observe_fallback(driver, wait, navigate, grant, origin, cleanup):
+    driver.switch_to.new_window('tab')
+    player = driver.current_window_handle
+    driver.get(origin + PATH)
+    marker = driver.execute_script("return window.originalFixture")
+
+    def play():
+        driver.switch_to.window(player)
+        wait.until(lambda d: d.execute_script("return window.fixtureAudio().readyState >= 3"))
+        driver.find_element(By.ID, 'play').send_keys(Keys.ENTER)
+        wait.until(lambda d: d.execute_script("return !window.fixtureAudio().paused"))
+        driver.execute_script("window.dispatchEvent(new Event('scroll'))")
+
+    def advance(seconds):
+        start = driver.execute_script("return window.fixtureAudio().currentTime")
+        wait.until(lambda d: d.execute_script(
+            "return !window.fixtureAudio().paused && window.fixtureAudio().currentTime > arguments[0]",
+            start + seconds))
+        driver.execute_script("window.dispatchEvent(new Event('scroll'))")
+
+    def snapshot():
+        result = json.loads(probe.evaluate("""
+            Promise.all([
+                browser.storage.local.get(['longform:v1','music-capture:v1','history','queue','custom-video:v1']),
+                indexedDB.databases().then(dbs => !dbs.some(d => d.name === 'omniscrobbler-ledger')
+                    ? [0,0,0] : new Promise((resolve, reject) => {
+                        const request = indexedDB.open('omniscrobbler-ledger');
+                        request.onerror = () => reject(request.error);
+                        request.onsuccess = () => {
+                            const db = request.result;
+                            const tx = db.transaction(['events','queue','receipts']);
+                            const counts = ['events','queue','receipts'].map(name => tx.objectStore(name).count());
+                            tx.oncomplete = () => { db.close(); resolve(counts.map(c => c.result)); };
+                            tx.onabort = () => { db.close(); reject(tx.error); };
+                        };
+                    })),
+            ]).then(([storage, ledger]) => JSON.stringify({
+                rows: storage['longform:v1'] ?? [], rules: storage['custom-video:v1'] ?? [],
+                music: storage['music-capture:v1'] ?? null, history: storage.history ?? [],
+                queue: storage.queue ?? [], ledger,
+            }));
+        """))
+        assert result['ledger'] == [0, 0, 0] and result['history'] == [] and result['queue'] == []
+        assert not result['music']
+        return result
+
+    grant(SCOPE, allow=False)
+    navigate('/options.html#sites')
+    settings = driver.current_window_handle
+    probe = MainRealm(driver, '#sites')
+    cleanup.callback(probe.close)
+    assert snapshot()['rows'] == []
+    grant(SCOPE, allow=True)
+    play()
+    advance(2)
+    assert snapshot()['rows'] == [] and snapshot()['rules'] == []
+    driver.execute_script("window.fixtureAudio().pause();window.fixtureAudio().currentTime=0")
+    driver.switch_to.window(settings)
+    summary = driver.find_element(By.XPATH,
+        "//summary[normalize-space()='Custom video / reader connector wizard']")
+    summary.send_keys(Keys.ENTER)
+    wizard = summary.find_element(By.XPATH, '..')
+
+    def button(label):
+        return wizard.find_element(By.XPATH, f".//button[normalize-space()='{label}']")
+
+    def field(label, value):
+        node = wizard.find_element(By.XPATH, f".//label[contains(normalize-space(.),'{label}')]//input")
+        node.send_keys(Keys.CONTROL, 'a')
+        node.send_keys(value)
+
+    def choose(kind):
+        Select(wizard.find_element(By.TAG_NAME, 'select')).select_by_value(kind)
+
+    field('Site origin', origin)
+    field('Page path pattern', PATH)
+    choose('audio')
+    field('Video, audio or reading-content CSS selector', 'audio')
+    button('Preview on open tab').send_keys(Keys.ENTER)
+    wait.until(lambda _: button('Save custom connector').is_enabled())
+    button('Save custom connector').send_keys(Keys.ENTER)
+    wait.until(lambda _: 'Local-only connector saved' in wizard.text)
+
+    choose('audio-fallback')
+    button('Preview on open tab').send_keys(Keys.ENTER)
+    wait.until(lambda _: 'does not replace your existing custom connector' in wizard.text)
+    assert not button('Save custom connector').is_enabled()
+    assert snapshot()['rules'][0]['kind'] == 'audio'
+    button('Remove connector').send_keys(Keys.ENTER)
+    wait.until(lambda _: 'Connector removed' in wizard.text)
+
+    driver.switch_to.window(player)
+    driver.execute_script("document.body.append(Object.assign(document.createElement('audio'),{id:'decoy'}))")
+    driver.switch_to.window(settings)
+    button('Preview on open tab').send_keys(Keys.ENTER)
+    wait.until(lambda _: 'Audio fallback needs one heading' in wizard.text)
+    assert not button('Save custom connector').is_enabled()
+    driver.switch_to.window(player)
+    driver.execute_script("document.querySelector('#decoy').remove()")
+    driver.switch_to.window(settings)
+    button('Preview on open tab').send_keys(Keys.ENTER)
+    wait.until(lambda _: button('Save custom connector').is_enabled() and 'Page title:' in wizard.text)
+    button('Save custom connector').send_keys(Keys.ENTER)
+    wait.until(lambda _: 'Local-only connector saved' in wizard.text)
+    assert snapshot()['rules'][0]['kind'] == 'audio-fallback'
+
+    driver.switch_to.window(player)
+    driver.execute_script('''
+        const reader=document.createElement('div');
+        reader.id='built-in-reader-claim';
+        for (let i=0; i<3; i++) reader.append(document.createElement('p'));
+        document.body.append(reader);
+    ''')
+    play()
+    advance(2)
+    assert snapshot()['rows'] == [], 'Fallback must not outrank the built-in reading connector'
+    driver.execute_script("document.querySelector('#built-in-reader-claim').remove()")
+    advance(1)
+    try:
+        rows = wait.until(lambda _: (r if (r := snapshot()['rows']) and r[0]['position'] > 0 else False))
+    except TimeoutException as error:
+        error.add_note(str(driver.execute_script("""
+            const audio=window.fixtureAudio();return {
+                visible:audio.checkVisibility({contentVisibilityAuto:true,opacityProperty:true,visibilityProperty:true}),
+                controls:audio.controls, paused:audio.paused, focused:document.hasFocus(),
+                singlePlayer:document.querySelectorAll('audio,video').length===1,
+                seconds:audio.currentTime, ready:audio.readyState, nativeSource:audio.srcObject===null,
+            };
+        """)))
+        raise
+    assert len(rows) == 1 and rows[0]['title'] == TITLE and rows[0]['category'] == 'audio'
+    assert rows[0]['url'] == origin + PATH
+    assert driver.execute_script("return window.originalFixture") == marker
+    driver.execute_script("history.pushState(null, '', '?synthetic=excluded')")
+    excluded = snapshot()['rows']
+    advance(3)
+    assert snapshot()['rows'] == excluded
+
+    driver.switch_to.window(settings)
+    driver.find_element(By.XPATH, "//button[starts-with(normalize-space(),'Manage tracked sites')]").click()
+    driver.find_element(By.XPATH, f"//button[@aria-label='Revoke {SCOPE}']").click()
+    wait.until(lambda d: d.execute_async_script("""
+        const [pattern,done]=arguments;
+        browser.permissions.contains({origins:[pattern]}).then(value=>done(!value));
+    """, SCOPE) and snapshot()['rules'] == [])
+
+    driver.switch_to.window(player)
+    driver.get(origin + PATH)
+    play()
+    advance(2)
+    assert snapshot()['rows'] == excluded
+    grant(SCOPE, allow=True)
+    assert snapshot()['rules'] == []
+    driver.switch_to.window(player)
+    advance(2)
+    assert snapshot()['rows'] == excluded, 'Regrant must not restore fallback consent'
+    navigate('/options.html#journal')
+    journal = wait.until(lambda d: next(iter(d.find_elements(
+        By.XPATH, "//summary[starts-with(normalize-space(),'Audio, podcasts')]")), False))
+    journal.send_keys(Keys.ENTER)
+    wait.until(lambda _: TITLE + ' · audio' in journal.find_element(By.XPATH, '..').text)
+    return {"nativeDenyThenAllow": True, "absentBeforeFallbackOptIn": True,
+            "existingCustomRuleNotOverridden": True, "builtInConnectorNotOverridden": True,
+            "ambiguousPreviewDenied": True,
+            "exactPageFallbackReviewedAndSaved": True, "sameOpenDocumentCaptured": True,
+            "pausedOnUnapprovedQuery": True, "observedLocalAudioRows": 1,
+            "nativeRevokeErasedFallbackRule": True, "regrantDidNotAuthorizeFallback": True,
+            "ordinaryHistoryRows": 0, "musicDeliveryRows": 0}

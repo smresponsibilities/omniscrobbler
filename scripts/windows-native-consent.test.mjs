@@ -208,3 +208,125 @@ test('duplicate title diagnostics report same-dialog structure without exporting
     { stage: 'picker-discovery', ...counts },
   );
 });
+
+test('regrant distinguishes a new native choice from Chromium reusing prior approval', async () => {
+  const witnessed = { clicks: 1, additions: 1, exactScope: true, granted: true };
+  const binarySha256 = '7'.repeat(64);
+  const noPrompt = {
+    stage: 'prompt-discovery',
+    foregroundOwner: true,
+    ambiguous: false,
+    title: 0,
+    scope: 0,
+    allow: 0,
+    deny: 0,
+    titleWindows: 0,
+    titleHeadings: 0,
+    foreignTitles: 0,
+    controlsBound: 0,
+  };
+  const absent = (patch = {}) => {
+    throw new consent.NativeConsentError('allow', { ...noPrompt, ...patch });
+  };
+  assert.deepEqual(
+    await consent.proveRegrant(
+      async () => ({ ...good, binarySha256 }),
+      async () => witnessed,
+    ),
+    { decision: 'allow', route: 'native-uia-invoke' },
+  );
+  assert.deepEqual(
+    await consent.proveRegrant(
+      () => absent(),
+      async () => witnessed,
+    ),
+    { decision: 'allow', route: 'browser-reused-previous-choice' },
+  );
+  for (const patch of [
+    { clicks: 0 },
+    { clicks: 2 },
+    { additions: 0 },
+    { additions: 2 },
+    { exactScope: false },
+    { granted: false },
+  ]) {
+    await assert.rejects(
+      consent.proveRegrant(
+        () => absent(),
+        async () => ({ ...witnessed, ...patch }),
+      ),
+    );
+  }
+  for (const patch of [
+    { foregroundOwner: false },
+    { ambiguous: true },
+    { titleWindows: 1 },
+    { controlsBound: 1 },
+    { title: undefined },
+    { stage: 'prompt-action' },
+  ]) {
+    await assert.rejects(
+      consent.proveRegrant(
+        () => absent(patch),
+        async () => witnessed,
+      ),
+    );
+  }
+  await assert.rejects(
+    consent.proveRegrant(
+      async () => ({ ...good, binarySha256, action: 'pregrant' }),
+      async () => witnessed,
+    ),
+  );
+  await assert.rejects(
+    consent.proveRegrant(
+      () => {
+        throw new Error('Unexpected browser error');
+      },
+      async () => witnessed,
+    ),
+  );
+});
+
+test('tracked-site regrant requires the exact fresh Revoke row with either disclosure state', async () => {
+  const pattern = 'http://127.0.0.1/*';
+  for (const initial of [true, false]) {
+    let expanded = initial;
+    let clicks = 0;
+    let exactRow = true;
+    const toggle = {
+      waitFor: async ({ state }) => assert.equal(state, 'visible'),
+      getAttribute: async (key) => {
+        assert.equal(key, 'aria-expanded');
+        return String(expanded);
+      },
+      click: async () => {
+        clicks++;
+        expanded = !expanded;
+      },
+    };
+    const row = {
+      waitFor: async ({ state }) => {
+        assert.equal(state, 'visible');
+        assert(expanded && exactRow);
+      },
+    };
+    const page = {
+      getByRole(role, opts) {
+        assert.equal(role, 'button');
+        if (opts.name instanceof RegExp) {
+          assert(opts.name.test((expanded ? 'Hide' : 'Manage') + ' tracked sites (1)'));
+          assert(!opts.name.test('Manage tracked sites (2)'));
+          return toggle;
+        }
+        assert.deepEqual(opts, { name: 'Revoke ' + pattern, exact: true });
+        return row;
+      },
+    };
+    assert.equal(await consent.exactTrackedSiteControl(page, pattern), row);
+    assert.equal(clicks, Number(!initial));
+    exactRow = false;
+    await assert.rejects(consent.exactTrackedSiteControl(page, pattern));
+    assert.equal(clicks, Number(!initial));
+  }
+});

@@ -11,6 +11,7 @@ import {
   selectedPlayerIsPictureInPicture,
 } from '../core/playback-route';
 import { browser } from 'wxt/browser';
+import { FALLBACK_AUDIO_ID, FALLBACK_AUDIO_KIND } from '../core/fallback-audio';
 import { pickConnector, type DocumentLike } from '../connectors';
 import { pageGlobals } from '../connectors/cms-globals';
 import { getExtraction } from '../core/extractors/provenance';
@@ -375,7 +376,9 @@ export default defineContentScript({
     let route = location.href;
     let generation = 0;
     const playbackRoute = createPlaybackRouteGuard();
+    let fallbackRevision: string | undefined;
     const connector = createDynamicConnector(() => {
+      fallbackRevision = undefined;
       if (location.href !== route) {
         route = location.href;
         generation++;
@@ -388,7 +391,7 @@ export default defineContentScript({
       if (musicOrigin(location.href) && !musicEnabled) return null;
       if (customInvalid) return null;
       const rule = matchingCustomRule(location.href, custom);
-      if (rule)
+      if (rule && rule.kind !== FALLBACK_AUDIO_KIND)
         return {
           id: customConnectorId(rule),
           kind: customMediaKind(rule),
@@ -400,12 +403,20 @@ export default defineContentScript({
                 ? readCustomReader(document, location.href, rule, Date.now())
                 : readCustomVideo(document, location.href, rule, Date.now()),
         };
-      return pickConnector(
+      const builtIn = pickConnector(
         location.href,
         document as unknown as DocumentLike,
         undefined,
         pageGlobals(),
       );
+      if (builtIn || rule?.kind !== FALLBACK_AUDIO_KIND || !rule.writeRevision) return builtIn;
+      fallbackRevision = rule.writeRevision;
+      return {
+        id: FALLBACK_AUDIO_ID,
+        kind: 'movie',
+        matches: [],
+        read: () => readCustomLongform(document, location.href, rule, Date.now()),
+      };
     });
     const captureDocumentNonce = createDocumentNonce();
     let parked = false;
@@ -639,6 +650,7 @@ export default defineContentScript({
             receiptVersion: HEARTBEAT_RECEIPT_VERSION,
             captureDocumentNonce,
             state,
+            ...(state.connectorId === FALLBACK_AUDIO_ID ? { fallbackRevision } : {}),
             ...(extraction ? { extraction } : {}),
             ...(selectedPlayerIsPictureInPicture(state, document.pictureInPictureElement)
               ? { pip: true }

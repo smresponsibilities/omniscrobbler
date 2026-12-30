@@ -8,7 +8,8 @@ import {
   mkdtempSync,
   rmSync,
 } from 'node:fs';
-import { join, resolve, relative } from 'node:path';
+import { join, resolve } from 'node:path';
+import { releaseEntryPath } from './release-entry-path.mjs';
 import { tmpdir } from 'node:os';
 import { SourceMap } from 'node:module';
 import ts from 'typescript';
@@ -42,7 +43,7 @@ function entries(directory, base = directory) {
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Non-regular file: ' + file);
     return [
       {
-        path: relative(base, file),
+        path: releaseEntryPath(base, file),
         bytes: readFileSync(file),
         mode: stat.mode,
         modifiedAt: stat.mtimeMs,

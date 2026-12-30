@@ -58,9 +58,11 @@ test('the installed Firefox map is unique, component-bound, and never substitute
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/CustomVideoWizard.svelte'), [
     'firefox:article-fence',
     'firefox:custom-audio',
+    'firefox:audio-fallback',
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/LongformActivity.svelte'), [
     'firefox:custom-audio',
+    'firefox:audio-fallback',
   ]);
   assert.deepEqual(firefoxJourneyReferences('src/entrypoints/options/Sites.svelte'), [
     'firefox:custom-site-scope',
@@ -137,4 +139,18 @@ test('the audio control accepts only its own completed Firefox executable receip
   ]) {
     assert.equal(classifyReceipt(result, fixture), null);
   }
+});
+
+test('the last-resort audio gate requires its distinct installed Firefox receipt', () => {
+  const fixture = firefoxControlJourneys.find(({ name }) => name === 'audio-fallback');
+  assert.deepEqual(fixture.env, { E2_JOURNEY: 'audio-fallback' });
+  const output = 'PASS installed Firefox 162.0.2 audio-fallback: exact reviewed page only';
+  assert.equal(classifyReceipt({ status: 0, stdout: output }, fixture)?.browserVersion, '162.0.2');
+  assert.equal(
+    classifyReceipt(
+      { status: 0, stdout: output.replace('audio-fallback:', 'custom-audio:') },
+      fixture,
+    ),
+    null,
+  );
 });

@@ -13,6 +13,7 @@ import {
   matchingCustomRule,
 } from '../core/custom-video';
 import { loadCustomRules } from '../core/custom-video-store';
+import { FALLBACK_AUDIO_ID } from '../core/fallback-audio';
 import { blockTitle } from '../core/blocklist';
 import { sourceMediaKey } from '../core/media-identity';
 import { applicationLedger, applicationLedgerDatabase, usesLedger } from '../core/ledger/runtime';
@@ -336,13 +337,14 @@ export default defineBackground(() => {
         if (!stillThisDocument()) return [];
         if (usesLedger()) await applicationLedger();
         if (
-          !(await isTrackingAllowed(state.url)) ||
+          !(await isTrackingAllowed(state.url, state.connectorId === FALLBACK_AUDIO_ID)) ||
           !(await currentPlaybackRoute()) ||
           !(await capturePolicyAllows(state))
         )
           return [];
+        const fallbackRevision = (message as { fallbackRevision?: unknown }).fallbackRevision;
         const custom = matchingCustomRule(state.url, await loadCustomRules());
-        if (!customCaptureMatches(state, custom)) return [];
+        if (!customCaptureMatches(state, custom, fallbackRevision)) return [];
         if (longformAttention) {
           if (tabId === undefined || documentId === undefined || sourceWindow === undefined)
             return [];
@@ -361,16 +363,21 @@ export default defineBackground(() => {
           const sample =
             state.paused || !(await inForeground(tab)) ? { ...state, paused: true } : state;
           return handleHeartbeat(sample, {
-            longformOwner: documentId + ':' + tabId,
+            longformOwner:
+              documentId +
+              ':' +
+              tabId +
+              (state.connectorId === FALLBACK_AUDIO_ID ? ':' + custom?.writeRevision : ''),
             longformAttentionInterruptedAt: longformAttention.interruptedAt,
             onNowPlaying: publishNowPlaying,
             canCapture: async () => {
               if (
                 !stillThisDocument() ||
-                !(await isTrackingAllowed(sample.url)) ||
+                !(await isTrackingAllowed(sample.url, sample.connectorId === FALLBACK_AUDIO_ID)) ||
                 !customCaptureMatches(
                   sample,
                   matchingCustomRule(sample.url, await loadCustomRules()),
+                  fallbackRevision,
                 )
               )
                 return false;

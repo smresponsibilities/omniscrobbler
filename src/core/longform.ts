@@ -163,7 +163,7 @@ function read(raw: unknown): LongformRecord[] {
         !row ||
         typeof row.id !== 'string' ||
         !isLongformKind(row.category) ||
-        row.category === 'pdf' ||
+        !['audio', 'podcast', 'audiobook', 'article'].includes(row.category) ||
         typeof row.title !== 'string' ||
         typeof row.url !== 'string' ||
         !Array.isArray(row.intervals) ||
@@ -202,7 +202,7 @@ export async function routeLongform(
       (row) =>
         row.url === state.url &&
         row.title === state.rawTitle &&
-        'custom-' + row.category === state.connectorId &&
+        row.category === longformCategory(state.connectorId) &&
         row.duration === state.duration,
     );
     const next = longformStep(prior, state, owner, attentionInterruptedAt);

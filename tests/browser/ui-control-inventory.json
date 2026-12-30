@@ -49,8 +49,13 @@
       "status": "partial"
     },
     "src/entrypoints/options/CustomVideoWizard.svelte": {
-      "source": "5e3491327dccad3e2c323c273b2d1b0e4c380266",
-      "journeys": ["custom-wizard-preview-guard", "firefox:article-fence", "firefox:custom-audio"],
+      "source": "25b54a2d29bb81f66d6c2317ce9cfe68a7e6a5d2",
+      "journeys": [
+        "custom-wizard-preview-guard",
+        "firefox:article-fence",
+        "firefox:custom-audio",
+        "firefox:audio-fallback"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/DigestPreferences.svelte": {
@@ -185,7 +190,12 @@
     },
     "src/entrypoints/options/LongformActivity.svelte": {
       "source": "abe3aea8934ab21689d397dd3a2262fb3a1bcf8a",
-      "journeys": ["observation-empty-keyboard", "podcast-feed-tracking", "firefox:custom-audio"],
+      "journeys": [
+        "observation-empty-keyboard",
+        "podcast-feed-tracking",
+        "firefox:custom-audio",
+        "firefox:audio-fallback"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/ManualHistoryForm.svelte": {
