@@ -33,14 +33,15 @@
       "status": "partial"
     },
     "src/entrypoints/options/Backup.svelte": {
-      "source": "11a08c4d6c1fffedc5c37db5f869613017a0f35c",
+      "source": "1bd23b161b28c7bcdd329f52809a155dd1e06e86",
       "journeys": [
         "corrupt-backup-preserves-history",
         "single-file-backup-review",
         "firefox:debug-log-privacy",
         "firefox:multipart-backup-download",
         "firefox:multipart-backup-rollback",
-        "letterboxd-local-film-download"
+        "letterboxd-local-film-download",
+        "portable-books-local-download"
       ],
       "status": "partial"
     },
@@ -119,7 +120,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Journal.svelte": {
-      "source": "ab3580c6af22cc4b21d4bcc712d3dd539564ba20",
+      "source": "ad292a7524eefae41a78ad744529c94eae8a8abd",
       "journeys": [
         "journal-create-reload",
         "audiobook-chapter-progress",

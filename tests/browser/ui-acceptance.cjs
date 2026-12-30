@@ -808,6 +808,9 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       const graph = await disclosure(/^Explore cross-media relationships$/);
       await graph.getByText(/CI fixture book · music/).waitFor();
       await graph
+        .getByText('1 direct · 0 two-link · 1 other categories', { exact: true })
+        .waitFor();
+      await graph
         .getByText('CI cross-media film → related-to → CI fixture book', { exact: true })
         .waitFor();
       await page.getByRole('button', { name: 'Unlink', exact: true }).press('Enter');
@@ -2149,6 +2152,66 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       assert(text.startsWith('Title,Year,WatchedDate,Rating10,Rewatch,Tags,Review\r\n'));
       assert(text.includes('CI single-file backup occurrence'));
       assert(!text.includes('CI fractional chapter') && !text.includes('https://example.test/'));
+    });
+    await check('portable-books-local-download', async () => {
+      await go(...tabs[7]);
+      const before = await page.evaluate(async () => {
+        const key = 'journal:v1';
+        const stored = await chrome.storage.local.get(key);
+        await chrome.storage.local.set({
+          [key]: {
+            version: 1,
+            edges: [],
+            occurrences: [],
+            works: [
+              {
+                id: 'ci-book',
+                category: 'book',
+                title: 'CI book edition',
+                creator: 'Fixture author',
+                edition: 'private edition text',
+                note: 'private Journal note',
+                status: 'finished',
+              },
+            ],
+            editions: [
+              {
+                id: 'ci-edition',
+                workId: 'ci-book',
+                label: 'Print',
+                format: 'print',
+                isbn: '9780306406157',
+              },
+            ],
+          },
+        });
+        return stored;
+      });
+      try {
+        const panel = await disclosure(/^MyAnimeList and Goodreads local export previews$/);
+        await panel.getByRole('button', { name: 'Prepare book CSV', exact: true }).press('Enter');
+        await panel
+          .getByRole('status')
+          .filter({ hasText: /1 rows ready/ })
+          .waitFor();
+        const event = page.waitForEvent('download');
+        await panel
+          .getByRole('button', { name: 'Download goodreads-journal-books.csv', exact: true })
+          .press('Enter');
+        const download = await event;
+        assert.equal(download.suggestedFilename(), 'goodreads-journal-books.csv');
+        const content = await fs.readFile(await download.path(), 'utf8');
+        assert.equal(
+          content,
+          'Title,Author,ISBN13,Exclusive Shelf,Date Read\r\nCI book edition,Fixture author,9780306406157,read,\r\n',
+        );
+      } finally {
+        await page.evaluate(async (stored) => {
+          const key = 'journal:v1';
+          if (Object.hasOwn(stored, key)) await chrome.storage.local.set(stored);
+          else await chrome.storage.local.remove(key);
+        }, before);
+      }
     });
     await check('history-clear-confirmation', async () => {
       await go(...tabs[1]);

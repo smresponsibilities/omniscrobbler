@@ -45,3 +45,20 @@ export function mediaPaths(data: Pick<Journal, 'works' | 'edges'>, rootId: strin
   }
   return result;
 }
+
+/** Summarize the same explicitly shown shortest paths, not all events or an inferred interest. */
+export function summarizeMediaPaths(paths: readonly MediaPath[]) {
+  const categories = new Map<Work['category'], number>();
+  let direct = 0;
+  for (const path of paths) {
+    if (path.steps.length === 1) direct++;
+    categories.set(path.work.category, (categories.get(path.work.category) ?? 0) + 1);
+  }
+  return {
+    direct,
+    twoSteps: paths.length - direct,
+    categories: [...categories.entries()].sort(([left], [right]) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    ),
+  };
+}

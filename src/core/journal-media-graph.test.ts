@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { mediaPaths } from './journal-media-graph';
+import { mediaPaths, summarizeMediaPaths } from './journal-media-graph';
 import type { Category, Edge, Work } from './journal';
 const w = (id: string, category: Category, title = id): Work => ({
   id,
@@ -59,4 +59,16 @@ it('recomputes after a relationship is removed and favors a direct saved route',
     mediaPaths({ works, edges: from.edges.slice(0, 2) }, 'a')[0]?.steps.map((s) => s.edge.id),
   ).toEqual(['1', '2']);
   expect(mediaPaths({ works, edges: [] }, 'a')).toEqual([]);
+});
+
+it('reports direct and two-link reach and only the categories of distinct linked works', () => {
+  const edges = [e('2', 'a', 'b'), e('3', 'b', 'c'), e('1', 'd', 'a'), e('5', 'b', 'a')];
+  expect(summarizeMediaPaths(mediaPaths({ works, edges }, 'a'))).toEqual({
+    direct: 1,
+    twoSteps: 1,
+    categories: [
+      ['film', 1],
+      ['podcast', 1],
+    ],
+  });
 });

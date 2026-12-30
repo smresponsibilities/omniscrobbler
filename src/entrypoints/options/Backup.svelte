@@ -14,6 +14,8 @@ import {
   type LetterboxdPart,
 } from '../../core/letterboxd-export';
 import { exportHistory } from '../../core/export/streaming';
+import { readJournal } from '../../core/journal';
+import { exportGoodreads, exportMalProgress } from '../../core/tracker-portable-export';
 import { backupFilenameStem } from '../../core/export/backup-filename';
 import { exportBackupParts } from '../../core/export/backup-parts';
 import { LocalExportStage, type StagedPart } from '../../core/export/local-stage';
@@ -39,6 +41,33 @@ let confirmFileButton = $state<HTMLButtonElement>();
 let letterboxdBusy = $state(false);
 let letterboxdParts = $state.raw<LetterboxdPart[]>([]);
 let letterboxdNote = $state('');
+let trackerBusy = $state(false);
+let trackerNote = $state('');
+let trackerFile = $state.raw<{ content: string; filename: string; mime: string }>();
+async function prepareTracker(kind: 'anime' | 'manga' | 'books') {
+  if (trackerBusy || disposed) return;
+  trackerBusy = true;
+  trackerNote = '';
+  trackerFile = undefined;
+  try {
+    const result =
+      kind === 'books'
+        ? exportGoodreads(await readJournal())
+        : exportMalProgress(await historySnapshot(await applicationLedger()), kind);
+    if (disposed) return;
+    trackerNote =
+      result.total +
+      ' rows ready; ' +
+      result.skipped +
+      ' candidate rows omitted. Nothing uploaded.';
+    if (result.total)
+      trackerFile = { ...result, mime: kind === 'books' ? 'text/csv' : 'application/xml' };
+  } catch {
+    if (!disposed) trackerNote = 'Could not prepare the reviewed rows. No file was created.';
+  } finally {
+    if (!disposed) trackerBusy = false;
+  }
+}
 
 async function prepareLetterboxd() {
   if (letterboxdBusy || disposed) return;
@@ -457,6 +486,37 @@ async function clearDebugLogs() {
         Download {part.filename}
       </button>
     {/each}
+  </details>
+
+  <details>
+    <summary>MyAnimeList and Goodreads local export previews</summary>
+    <p class="muted">
+      MyAnimeList files use reviewed IDs and only consecutive confirmed units starting at one, not
+      estimated or total progress. Goodreads uses books with one known edition ISBN, your saved
+      shelf, and a finished date only when logged for that edition. Review files before any import.
+    </p>
+    <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('anime')}
+      >Prepare anime XML</button
+    >
+    <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('manga')}
+      >Prepare manga XML</button
+    >
+    <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('books')}
+      >Prepare book CSV</button
+    >
+    {#if trackerNote}<p role="status">{trackerNote}</p>{/if}
+    {#if trackerFile}
+      <button
+        class="ghost"
+        onclick={() => {
+          if (trackerFile)
+            download(
+              new Blob([trackerFile.content], { type: trackerFile.mime }),
+              trackerFile.filename,
+            );
+        }}>Download {trackerFile.filename}</button
+      >
+    {/if}
   </details>
 
   <div class="actions">

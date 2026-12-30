@@ -1,6 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
-import { mediaPaths } from '../../core/journal-media-graph';
+import { mediaPaths, summarizeMediaPaths } from '../../core/journal-media-graph';
 import MusicImport from './MusicImport.svelte';
 import GameImport from './GameImport.svelte';
 import GameSessions from './GameSessions.svelte';
@@ -80,6 +80,7 @@ let data = $state<Journal>({ version: 1, works: [], occurrences: [], edges: [] }
 let selected = $state('');
 let mediaGraphExpanded = $state(false);
 const crossMedia = $derived(mediaGraphExpanded ? mediaPaths(data, selected) : []);
+const crossMediaSummary = $derived(summarizeMediaPaths(crossMedia));
 let title = $state('');
 let editing = $state('');
 let workEditConflict = $state(false);
@@ -1039,6 +1040,15 @@ function download(format: 'json' | 'jsonl') {
         {:else}
           <p>
             {crossMedia.length} connected works{crossMedia.length > 30 ? ' (first 30 shown)' : ''}
+          </p>
+          <p>
+            {crossMediaSummary.direct} direct · {crossMediaSummary.twoSteps} two-link ·
+            {crossMediaSummary.categories.length} other categories
+          </p>
+          <p class="muted">
+            {crossMediaSummary.categories
+              .map(([category, count]) => category + ' (' + count + ')')
+              .join(' · ')}
           </p>
           <ol>
             {#each crossMedia.slice(0, 30) as path (path.work.id)}
