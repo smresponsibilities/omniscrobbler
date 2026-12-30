@@ -467,56 +467,60 @@ async function clearDebugLogs() {
     their order; verify the files before merging anything into History.
   </p>
 
-  <details>
-    <summary>Letterboxd film export</summary>
-    <p class="muted">
-      Export local completed film entries only, with watch dates in this device's time zone.
-      Ratings, reviews and rewatch flags are not inferred. Check title matches and dates on
-      Letterboxd before confirming: it may combine entries for the same film on the same date.
-    </p>
-    <button class="ghost" disabled={letterboxdBusy} onclick={prepareLetterboxd}>
-      Prepare Letterboxd CSV files
-    </button>
-    {#if letterboxdNote}<p role="status">{letterboxdNote}</p>{/if}
-    {#each letterboxdParts as part (part.filename)}
-      <button
-        class="ghost"
-        onclick={() => download(new Blob([part.content], { type: 'text/csv' }), part.filename)}
-      >
-        Download {part.filename}
+  <details class="portable-media">
+    <summary>Portable media exports</summary>
+    <details>
+      <summary>Letterboxd film export</summary>
+      <p class="muted">
+        Export local completed film entries only, with watch dates in this device's time zone.
+        Ratings, reviews and rewatch flags are not inferred. Check title matches and dates on
+        Letterboxd before confirming: it may combine entries for the same film on the same date.
+      </p>
+      <button class="ghost" disabled={letterboxdBusy} onclick={prepareLetterboxd}>
+        Prepare Letterboxd CSV files
       </button>
-    {/each}
-  </details>
+      {#if letterboxdNote}<p role="status">{letterboxdNote}</p>{/if}
+      {#each letterboxdParts as part (part.filename)}
+        <button
+          class="ghost"
+          onclick={() => download(new Blob([part.content], { type: 'text/csv' }), part.filename)}
+        >
+          Download {part.filename}
+        </button>
+      {/each}
+    </details>
 
-  <details>
-    <summary>MyAnimeList and Goodreads local export previews</summary>
-    <p class="muted">
-      MyAnimeList files use reviewed IDs and only consecutive confirmed units starting at one, not
-      estimated or total progress. Goodreads uses books with one known edition ISBN, your saved
-      shelf, and a finished date only when logged for that edition. Review files before any import.
-    </p>
-    <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('anime')}
-      >Prepare anime XML</button
-    >
-    <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('manga')}
-      >Prepare manga XML</button
-    >
-    <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('books')}
-      >Prepare book CSV</button
-    >
-    {#if trackerNote}<p role="status">{trackerNote}</p>{/if}
-    {#if trackerFile}
-      <button
-        class="ghost"
-        onclick={() => {
-          if (trackerFile)
-            download(
-              new Blob([trackerFile.content], { type: trackerFile.mime }),
-              trackerFile.filename,
-            );
-        }}>Download {trackerFile.filename}</button
+    <details>
+      <summary>MyAnimeList and Goodreads local export previews</summary>
+      <p class="muted">
+        MyAnimeList files use reviewed IDs and only consecutive confirmed units starting at one, not
+        estimated or total progress. Goodreads uses books with one known edition ISBN, your saved
+        shelf, and a finished date only when logged for that edition. Review files before any
+        import.
+      </p>
+      <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('anime')}
+        >Prepare anime XML</button
       >
-    {/if}
+      <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('manga')}
+        >Prepare manga XML</button
+      >
+      <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('books')}
+        >Prepare book CSV</button
+      >
+      {#if trackerNote}<p role="status">{trackerNote}</p>{/if}
+      {#if trackerFile}
+        <button
+          class="ghost"
+          onclick={() => {
+            if (trackerFile)
+              download(
+                new Blob([trackerFile.content], { type: trackerFile.mime }),
+                trackerFile.filename,
+              );
+          }}>Download {trackerFile.filename}</button
+        >
+      {/if}
+    </details>
   </details>
 
   <div class="actions">
@@ -701,6 +705,14 @@ async function clearDebugLogs() {
 </section>
 
 <style>
+.portable-media {
+  margin-block: 0.5rem;
+}
+
+.portable-media > details {
+  margin: 0.5rem 0 0 1rem;
+}
+
 p {
   margin: 0.4rem 0 0;
 }

@@ -156,11 +156,11 @@ async function clear() {
     </p>
     <button class="danger" disabled={busy} onclick={clear}>Clear observed music…</button>
   {/if}
+  <MalojaDelivery {rows} />
 </section>
 
 <ListenBrainzDelivery {rows} />
 <LastfmDelivery {rows} />
-<MalojaDelivery {rows} />
 
 <style>
 p {

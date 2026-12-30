@@ -790,28 +790,43 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
     await check('journal-cross-media-path', async () => {
       await go(...tabs[4]);
       const title = page.getByLabel('Title', { exact: true });
-      const category = page.getByLabel('Category', { exact: true });
-      const target = page.getByLabel('Related work', { exact: true });
+      const category = page.getByRole('combobox', { name: 'Category', exact: true });
+      const target = page.getByRole('combobox', { name: 'Related work', exact: true });
+      const add = page.getByRole('button', { name: 'Add work', exact: true });
+      const works = page.getByRole('combobox', { name: 'Select work', exact: true });
+      await title.fill('CI cross-media book');
+      await category.selectOption('book');
+      await add.press('Enter');
+      await works
+        .getByRole('option', { name: 'CI cross-media book · book', exact: true })
+        .waitFor({ state: 'attached' });
       await title.fill('CI cross-media film');
       await category.selectOption('film');
-      await page.getByRole('button', { name: 'Add work', exact: true }).press('Enter');
-      const works = page.getByRole('combobox', { name: 'Select work' });
+      await add.press('Enter');
       await works
         .getByRole('option', { name: /CI cross-media film/ })
         .waitFor({ state: 'attached' });
       await works.selectOption(
         await works.getByRole('option', { name: /CI cross-media film/ }).getAttribute('value'),
       );
-      await target.getByRole('option', { name: /CI fixture book/ }).waitFor({ state: 'attached' });
-      await target.selectOption({ label: 'CI fixture book' });
+      await target
+        .getByRole('option', { name: /CI cross-media book/ })
+        .waitFor({ state: 'attached' });
+      await target.selectOption({ label: 'CI cross-media book' });
       await page.getByRole('button', { name: 'Link works', exact: true }).press('Enter');
       const graph = await disclosure(/^Explore cross-media relationships$/);
-      await graph.getByText(/CI fixture book · music/).waitFor();
+      await graph.getByText(/CI cross-media book · book/).waitFor();
       await graph
         .getByText('1 direct · 0 two-link · 1 other categories', { exact: true })
         .waitFor();
       await graph
-        .getByText('CI cross-media film → related-to → CI fixture book', { exact: true })
+        .getByText('CI cross-media film → related-to → CI cross-media book', { exact: true })
+        .waitFor();
+      await page.reload();
+      await works.selectOption({ label: 'CI cross-media film · film' });
+      await disclosure(/^Explore cross-media relationships$/);
+      await graph
+        .getByText('CI cross-media film → related-to → CI cross-media book', { exact: true })
         .waitFor();
       await page.getByRole('button', { name: 'Unlink', exact: true }).press('Enter');
       await graph
@@ -2132,6 +2147,7 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
     });
     await check('letterboxd-local-film-download', async () => {
       await go(...tabs[7]);
+      await disclosure(/^Portable media exports$/);
       const panel = await disclosure(/^Letterboxd film export$/);
       await panel
         .getByRole('button', { name: 'Prepare Letterboxd CSV files', exact: true })
@@ -2188,6 +2204,7 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
         return stored;
       });
       try {
+        await disclosure(/^Portable media exports$/);
         const panel = await disclosure(/^MyAnimeList and Goodreads local export previews$/);
         await panel.getByRole('button', { name: 'Prepare book CSV', exact: true }).press('Enter');
         await panel

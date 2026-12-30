@@ -634,7 +634,7 @@ function download(format: 'json' | 'jsonl') {
       /></label
     >
     <label class="field"
-      >Category <select bind:value={category} disabled={busy || !!editing}
+      >Category <select aria-label="Category" bind:value={category} disabled={busy || !!editing}
         >{#each CATEGORIES as item (item)}<option value={item}>{item}</option>{/each}</select
       ></label
     >
@@ -978,7 +978,7 @@ function download(format: 'json' | 'jsonl') {
 
       <h2>Relationships</h2>
       <label class="field"
-        >Related work <select bind:value={target} disabled={busy}
+        >Related work <select aria-label="Related work" bind:value={target} disabled={busy}
           ><option value="">Choose a work</option
           >{#each data.works.filter((item) => item.id !== selected) as item (item.id)}<option
               value={item.id}>{item.title}</option

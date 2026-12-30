@@ -116,7 +116,7 @@ async function send() {
 </script>
 
 <details
-  class="card"
+  class="maloja-disclosure"
   ontoggle={(event) => {
     opened = event.currentTarget.open;
     if (opened) void refresh();
@@ -217,3 +217,9 @@ async function send() {
   {/if}
   {#if message}<p role="status">{message}</p>{/if}
 </details>
+
+<style>
+.maloja-disclosure > summary {
+  cursor: pointer;
+}
+</style>
