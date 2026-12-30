@@ -80,9 +80,15 @@ def run(driver, wait, navigate):
         return wait.until(lambda d: d.find_element(By.XPATH, article(title)
                            + f"//button[normalize-space()={json.dumps(label, ensure_ascii=False)}]"))
 
+    def ready_button(title, label):
+        return wait.until(
+            lambda _: (element if (element := button(title, label)).is_enabled()
+                       and element.is_displayed() else False),
+            f"Expected enabled, visible native control: {label}",
+        )
+
     def press(title, label):
-        element = wait.until(lambda _: (e if (e := button(title, label)).is_enabled() and e.is_displayed() else False))
-        element.send_keys(Keys.ENTER)
+        ready_button(title, label).send_keys(Keys.ENTER)
 
     def conflict(text):
         wait.until(lambda d: any(text in e.text for e in d.find_elements(By.CSS_SELECTOR, "[role=alert]")))
@@ -118,7 +124,8 @@ def run(driver, wait, navigate):
               if(!window.reviewFixtureOriginal)
                 window.reviewFixtureOriginal=IDBDatabase.prototype.transaction;
               IDBDatabase.prototype.transaction=function(stores,mode,...rest){
-                if(Array.isArray(stores) && ['events','queue','receipts','meta']
+                // Ledger first reads the review; a stale occurrence must never reach a write.
+                if(['readonly','readwrite'].includes(mode) && Array.isArray(stores) && ['events','queue','receipts','meta']
                    .every(name=>stores.includes(name))) window.reviewFixtureQueued=true;
                 return window.reviewFixtureOriginal.call(this,stores,mode,...rest);
               };
@@ -133,9 +140,14 @@ def run(driver, wait, navigate):
             raise
 
     def overlap(event_id, title, updated, label):
-        wait.until(lambda d: label in button(title, label).text)
+        # A committed preceding edit does not mean the popup finished refreshing.
+        # Holding an events writer while waiting for that refresh stalls the UI
+        # before the action under test. Require the real control to settle first.
+        assert label == ready_button(title, label).text
         writer, popup_realm = hold_writer(event_id, updated)
         try:
+            assert popup_realm.evaluate("window.reviewFixtureQueued") is False
+            assert writer.evaluate("!window.reviewFixture.committed") is True
             press(title, label)
             wait.until(lambda _: popup_realm.evaluate("window.reviewFixtureQueued"))
             assert writer.evaluate("!window.reviewFixture.committed") is True
@@ -186,6 +198,14 @@ def run(driver, wait, navigate):
     assert captured["season"] == 1 and captured["episode"] == 6 and captured.get("chapter") is None, captured
     assert fresh_map["events"]["unit-review"]["reviewTitle"]=="New unit context"
 
+    # The raw ledger must hold the original unreviewed release, and the popup
+    # must be out of the preceding unit-edit form before starting this race.
+    release_before = state()["events"]["release-review"]
+    assert release_before == before["events"]["release-review"]
+    assert release_before["state"]["chapter"] == 4
+    assert release_before["releaseReview"] == "unreviewed"
+    wait.until(lambda d: not d.find_elements(By.XPATH, article(UNIT) + "//input[@type='number']"))
+    assert "Possible alternate release of chapter 4" in driver.find_element(By.XPATH, article(RELEASE)).text
     # Occurrence-only decisions never inherit an earlier release's stale authorization.
     overlap("release-review", RELEASE, "New release context", "Keep this occurrence local")
     conflict("This release changed or is no longer waiting for review")
