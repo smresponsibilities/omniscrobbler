@@ -33,13 +33,14 @@
       "status": "partial"
     },
     "src/entrypoints/options/Backup.svelte": {
-      "source": "6a523f8593bb1defd112fe1d48a920cea290b5df",
+      "source": "11a08c4d6c1fffedc5c37db5f869613017a0f35c",
       "journeys": [
         "corrupt-backup-preserves-history",
         "single-file-backup-review",
         "firefox:debug-log-privacy",
         "firefox:multipart-backup-download",
-        "firefox:multipart-backup-rollback"
+        "firefox:multipart-backup-rollback",
+        "letterboxd-local-film-download"
       ],
       "status": "partial"
     },
@@ -118,7 +119,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Journal.svelte": {
-      "source": "4d1cb47e9aa02b921248efb465acfd015e94361a",
+      "source": "ab3580c6af22cc4b21d4bcc712d3dd539564ba20",
       "journeys": [
         "journal-create-reload",
         "audiobook-chapter-progress",
@@ -128,7 +129,8 @@
         "firefox:journal-edition-review",
         "firefox:journal-relationship-review",
         "firefox:journal-session-review",
-        "firefox:journal-work-form"
+        "firefox:journal-work-form",
+        "journal-cross-media-path"
       ],
       "status": "partial"
     },
@@ -198,6 +200,11 @@
       ],
       "status": "partial"
     },
+    "src/entrypoints/options/MalojaDelivery.svelte": {
+      "source": "04e1129b804f76e1e5b8a220db5df968de2b2668",
+      "journeys": ["maloja-review-without-permission"],
+      "status": "partial"
+    },
     "src/entrypoints/options/ManualHistoryForm.svelte": {
       "source": "4c89208d8d3bf96da91177df859f68675755fde6",
       "journeys": ["firefox:manual-history", "firefox:manual-history-draft"],
@@ -209,8 +216,12 @@
       "status": "partial"
     },
     "src/entrypoints/options/MusicCapture.svelte": {
-      "source": "3f8e12958cbcee4353ab2c6cc7821a34e4301204",
-      "journeys": ["observation-empty-keyboard", "firefox:music-clear-review"],
+      "source": "81a6a55441502abb3427a0352679798fcc979873",
+      "journeys": [
+        "observation-empty-keyboard",
+        "firefox:music-clear-review",
+        "maloja-review-without-permission"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/MusicImport.svelte": {

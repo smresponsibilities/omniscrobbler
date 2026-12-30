@@ -119,3 +119,7 @@ Optional YouTube playlist discovery cache stores one public playlist ID and up t
 Opt-in web PDF page observation supports an exact permitted query-free viewer page and a user-selected container with complete numbered page elements. Only current page number, total, title, URL and bounded foreground observation time are stored locally, not document contents or reading completion. Independent deletion; no provider delivery or native browser PDF viewer support.
 
 Native media observation pilot: explicit single-app Windows GSMTC and Linux MPRIS source-only recorders, bounded local JSONL, preview/deduplicated import and independent deletion. No automatic provider writes or completion inference. Actual OS runtime and standalone desktop certification remain open; see docs/NATIVE_MEDIA_PILOT.md.
+
+### Portable exports and manual Maloja delivery
+
+The local Letterboxd export does not contact Letterboxd. Maloja file export stays local. If you separately review a music listen and choose to send it to your own Maloja instance, the extension sends the selected artist, track name, listen time, duration and a user-entered API key only to the approved instance. The key is not persisted by the extension. Destination consent, a pending/success/rejected local attempt record, and no automatic replay keep this separate from existing delivery and capture. The exported files are private unless you choose to share or import them.

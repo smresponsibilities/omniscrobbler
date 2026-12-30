@@ -3,7 +3,16 @@ import { MAX_IMPORT_BYTES, reviewBackupFile, type BackupFileReview } from '../..
 import { createHardeningEngine } from '../../core/hardening/engine';
 import { SCRATCH_TTL } from '../../core/hardening/scratch';
 import type { ArchiveManifest, RestorePreview } from '../../core/hardening/hardening-contract';
-import { applicationLedgerDatabase } from '../../core/ledger/runtime';
+import {
+  applicationLedger,
+  applicationLedgerDatabase,
+  historySnapshot,
+} from '../../core/ledger/runtime';
+import {
+  letterboxdFiles,
+  letterboxdHistory,
+  type LetterboxdPart,
+} from '../../core/letterboxd-export';
 import { exportHistory } from '../../core/export/streaming';
 import { backupFilenameStem } from '../../core/export/backup-filename';
 import { exportBackupParts } from '../../core/export/backup-parts';
@@ -27,6 +36,33 @@ let previewButton = $state<HTMLButtonElement>();
 let singleFilePreview = $state.raw<BackupFileReview>();
 let fileInput = $state<HTMLInputElement>();
 let confirmFileButton = $state<HTMLButtonElement>();
+let letterboxdBusy = $state(false);
+let letterboxdParts = $state.raw<LetterboxdPart[]>([]);
+let letterboxdNote = $state('');
+
+async function prepareLetterboxd() {
+  if (letterboxdBusy || disposed) return;
+  letterboxdBusy = true;
+  letterboxdNote = '';
+  letterboxdParts = [];
+  try {
+    const rows = await historySnapshot(await applicationLedger());
+    if (disposed) return;
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const films = letterboxdHistory(rows, timezone);
+    if (!films.length) {
+      letterboxdNote = 'No completed films are available to export.';
+      return;
+    }
+    letterboxdParts = letterboxdFiles(films);
+    letterboxdNote =
+      films.length + ' film entries in ' + letterboxdParts.length + ' files. Nothing uploaded.';
+  } catch {
+    if (!disposed) letterboxdNote = 'Could not prepare the Letterboxd files. No file was created.';
+  } finally {
+    if (!disposed) letterboxdBusy = false;
+  }
+}
 
 function takeRestorePreview() {
   const current = restorePreview;
@@ -401,6 +437,27 @@ async function clearDebugLogs() {
     For backup restoration, select the chain manifest and every numbered part. The manifest fixes
     their order; verify the files before merging anything into History.
   </p>
+
+  <details>
+    <summary>Letterboxd film export</summary>
+    <p class="muted">
+      Export local completed film entries only, with watch dates in this device's time zone.
+      Ratings, reviews and rewatch flags are not inferred. Check title matches and dates on
+      Letterboxd before confirming: it may combine entries for the same film on the same date.
+    </p>
+    <button class="ghost" disabled={letterboxdBusy} onclick={prepareLetterboxd}>
+      Prepare Letterboxd CSV files
+    </button>
+    {#if letterboxdNote}<p role="status">{letterboxdNote}</p>{/if}
+    {#each letterboxdParts as part (part.filename)}
+      <button
+        class="ghost"
+        onclick={() => download(new Blob([part.content], { type: 'text/csv' }), part.filename)}
+      >
+        Download {part.filename}
+      </button>
+    {/each}
+  </details>
 
   <div class="actions">
     <button class="primary" disabled={busy} onclick={() => startExport('backup')}>

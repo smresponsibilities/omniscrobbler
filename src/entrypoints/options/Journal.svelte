@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import { mediaPaths } from '../../core/journal-media-graph';
 import MusicImport from './MusicImport.svelte';
 import GameImport from './GameImport.svelte';
 import GameSessions from './GameSessions.svelte';
@@ -77,6 +78,8 @@ import { addCatalogAudiobook, searchConnectedBooks } from '../../core/audiobook-
 import type { ResolvedMedia } from '../../types';
 let data = $state<Journal>({ version: 1, works: [], occurrences: [], edges: [] });
 let selected = $state('');
+let mediaGraphExpanded = $state(false);
+const crossMedia = $derived(mediaGraphExpanded ? mediaPaths(data, selected) : []);
 let title = $state('');
 let editing = $state('');
 let workEditConflict = $state(false);
@@ -1026,6 +1029,35 @@ function download(format: 'json' | 'jsonl') {
           >
         </div>
       {/each}
+      <details ontoggle={(event) => (mediaGraphExpanded = event.currentTarget.open)}>
+        <summary>Explore cross-media relationships</summary>
+        <p class="muted">
+          Uses your saved links only, up to two steps. Nothing is inferred or sent.
+        </p>
+        {#if crossMedia.length === 0}
+          <p>No different-media works connected within two saved links.</p>
+        {:else}
+          <p>
+            {crossMedia.length} connected works{crossMedia.length > 30 ? ' (first 30 shown)' : ''}
+          </p>
+          <ol>
+            {#each crossMedia.slice(0, 30) as path (path.work.id)}
+              <li>
+                <strong>{path.work.title} · {path.work.category}</strong>
+                <ol>
+                  {#each path.steps as step (step.edge.id)}
+                    <li>
+                      {step.forward ? step.from.title : step.to.title} → {step.edge.relation} → {step.forward
+                        ? step.to.title
+                        : step.from.title}
+                    </li>
+                  {/each}
+                </ol>
+              </li>
+            {/each}
+          </ol>
+        {/if}
+      </details>
       <button class="danger" disabled={busy} onclick={removeWorkAction}>Delete work</button>
       {#if lastAddedWork}
         <div class="split">

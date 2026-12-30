@@ -2,6 +2,7 @@
 import { onMount } from 'svelte';
 import ListenBrainzDelivery from './ListenBrainzDelivery.svelte';
 import LastfmDelivery from './LastfmDelivery.svelte';
+import MalojaDelivery from './MalojaDelivery.svelte';
 import { get, update, onLocalChange } from '../../core/storage';
 import {
   listObservedListens,
@@ -11,6 +12,7 @@ import {
 } from '../../core/music-capture';
 import { enableSites } from '../../core/site-toggle';
 import type { ObservedListen } from '../../core/music-observation';
+import { malojaMusicFile } from '../../core/maloja-export';
 let enabled = $state(false);
 let rows = $state<ObservedListen[]>([]);
 let busy = $state(true);
@@ -61,18 +63,36 @@ async function toggle() {
     busy = false;
   }
 }
-function download() {
-  const url = URL.createObjectURL(
-    new Blob(
-      [JSON.stringify({ version: 1, provenance: 'observed-local-music', listens: rows }, null, 2)],
-      { type: 'application/json' },
-    ),
-  );
+function downloadMusicFile(name: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'omniscrobbler-observed-music.json';
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function download() {
+  downloadMusicFile(
+    'omniscrobbler-observed-music.json',
+    JSON.stringify({ version: 1, provenance: 'observed-local-music', listens: rows }, null, 2),
+  );
+}
+async function downloadMaloja() {
+  if (busy) return;
+  busy = true;
+  error = '';
+  notice = '';
+  try {
+    const latest = await listObservedListens();
+    if (disposed) return;
+    const file = malojaMusicFile(latest);
+    downloadMusicFile(file.filename, file.content);
+    notice = 'Maloja export downloaded. No listens were sent.';
+  } catch {
+    if (!disposed) error = 'Could not export observed music for Maloja. No file was created.';
+  } finally {
+    busy = false;
+  }
 }
 async function clear() {
   if (busy || !rows.length) return;
@@ -127,12 +147,20 @@ async function clear() {
   {/each}
   {#if rows.length > limit}<button class="ghost" onclick={() => (limit += 20)}>Show more</button
     >{/if}
-  {#if rows.length}<button disabled={busy} onclick={download}>Export observed music JSON</button
-    ><button class="danger" disabled={busy} onclick={clear}>Clear observed music…</button>{/if}
+  {#if rows.length}
+    <button disabled={busy} onclick={download}>Export observed music JSON</button>
+    <button disabled={busy} onclick={downloadMaloja}>Download Maloja import file</button>
+    <p class="muted">
+      The Maloja file includes the track names, artists and listening times in observed music.
+      Nothing is uploaded. Maloja may adjust listens that share the same second during import.
+    </p>
+    <button class="danger" disabled={busy} onclick={clear}>Clear observed music…</button>
+  {/if}
 </section>
 
 <ListenBrainzDelivery {rows} />
 <LastfmDelivery {rows} />
+<MalojaDelivery {rows} />
 
 <style>
 p {
