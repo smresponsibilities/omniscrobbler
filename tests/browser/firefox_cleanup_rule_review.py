@@ -149,6 +149,15 @@ def run(driver, wait, navigate):
     assert persisted["rules"][0]["replacement"]==local_draft[2]
     assert persisted["rules"][1]["source"]=="newbeta" and not persisted["rules"][1]["enabled"]
 
+    # Disabling an add-on can discard its content browsing contexts. Keep
+    # Marionette anchored to a browser-owned tab instead of the extension
+    # document that is about to be unloaded.
+    driver.switch_to.new_window("tab")
+    driver.get("about:blank")
+    restart_anchor = driver.current_window_handle
+    assert restart_anchor not in (older, peer)
+    assert driver.current_url == "about:blank"
+
     driver.set_context("chrome")
     try:
         assert driver.execute_async_script("""
@@ -163,7 +172,10 @@ def run(driver, wait, navigate):
         """,ADDON_ID)==[True,True]
     finally:
         driver.set_context("content")
-    page("restart")
+    assert driver.current_window_handle == restart_anchor
+    assert driver.current_url == "about:blank"
+    reopened = page("restart")
+    assert reopened not in (older, peer, restart_anchor)
     assert stored()==persisted
     assert not toggle(B).is_selected()
     assert driver.execute_async_script("""
