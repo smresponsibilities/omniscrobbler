@@ -25,10 +25,16 @@ function applyReviewedPair(result, baseline, candidate, baseSha, reviewed = revi
   assert.equal(reviewed.schema, 1);
   const pair = reviewed.screens[result.name];
   assert(typeof pair.why === 'string' && pair.why.length > 0, 'Unexplained reviewed image pair');
+  const pinnedBase = pair.baseSha ?? reviewed.baseSha;
+  if (pair.baseSha !== undefined) {
+    assert.match(pair.baseSha, /^[a-f0-9]{40}$/, 'Invalid scoped comparison baseline');
+    // A scoped re-review never approves a failed normal visual comparison.
+    if (result.status !== 'PASS') return result;
+  }
   // After a reviewed change lands, the formerly approved candidate can
   // become the new baseline. Only its exact bytes on BOTH sides qualify.
   if (
-    reviewed.baseSha !== baseSha &&
+    pinnedBase !== baseSha &&
     /^[a-f0-9]{40}$/.test(baseSha ?? '') &&
     result.status === 'PASS' &&
     result.count === 0 &&
@@ -40,7 +46,7 @@ function applyReviewedPair(result, baseline, candidate, baseSha, reviewed = revi
   }
   // Otherwise the original reviewed pair is still exact and bound to its base.
   if (
-    reviewed.baseSha !== baseSha ||
+    pinnedBase !== baseSha ||
     !samePicture(baseline, pair.base) ||
     !samePicture(candidate, pair.candidate)
   ) {

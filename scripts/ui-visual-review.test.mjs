@@ -111,3 +111,29 @@ test('actual reviewed manifest has only the fourteen specifically reviewed varia
     assert.notEqual(pair.base.rgbaSha256, pair.candidate.rgbaSha256);
   }
 });
+
+test('scoped exact re-reviews require a passing comparison and their own SHA', () => {
+  const base = 'a'.repeat(40);
+  const normal = { name: row.name, status: 'PASS', count: 1, ratio: 0.0001 };
+  const sameSize = { ...baseline, data: Buffer.from([254, 255, 255, 255]) };
+  const scope = {
+    ...checked,
+    screens: {
+      [row.name]: {
+        ...checked.screens[row.name],
+        baseSha: base,
+        candidate: imageSignature(sameSize),
+      },
+    },
+  };
+  assert.equal(applyReviewedPair(normal, baseline, sameSize, base, scope).status, 'PASS');
+  assert.equal(
+    applyReviewedPair(normal, baseline, sameSize, checked.baseSha, scope).status,
+    'FAIL',
+  );
+  assert.equal(
+    applyReviewedPair({ ...normal, status: 'FAIL' }, baseline, sameSize, base, scope).status,
+    'FAIL',
+  );
+  assert.equal(applyReviewedPair(normal, baseline, candidate, base, scope).status, 'FAIL');
+});

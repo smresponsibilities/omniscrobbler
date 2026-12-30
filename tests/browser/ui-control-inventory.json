@@ -33,7 +33,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Backup.svelte": {
-      "source": "d586b3932bfea7152357c57aac1c2171555b1567",
+      "source": "af466592a2733b32a1c85984bc36fbb44c2112fa",
       "journeys": [
         "corrupt-backup-preserves-history",
         "single-file-backup-review",
@@ -217,7 +217,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/MusicCapture.svelte": {
-      "source": "f91ac2b2ed3a428f76df71b284427bc5af9dfe9b",
+      "source": "686ddffd9d3507583d5c1865ec7f387c96dfada5",
       "journeys": [
         "observation-empty-keyboard",
         "firefox:music-clear-review",
