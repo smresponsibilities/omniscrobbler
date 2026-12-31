@@ -21,10 +21,19 @@ def run(driver, wait, navigate):
     navigate("/options.html#journal")
     journal = driver.current_window_handle
     original_tabs = set(driver.window_handles)
-    title = wait.until(lambda d: d.find_element(By.XPATH, "//label[starts-with(normalize-space(),'Title')]/input"))
+    create_form = "//form[button[@type='submit' and normalize-space()='Add work']]"
+
+    def ready_create_field(d, selector):
+        for item in d.find_elements(By.XPATH, create_form + selector):
+            if item.is_displayed() and item.is_enabled():
+                return item
+        return False
+
+    title = wait.until(lambda d: ready_create_field(d, "//label[starts-with(normalize-space(),'Title')]/input"))
     title.send_keys(WORK)
-    Select(driver.find_element(By.XPATH, "//label[starts-with(normalize-space(),'Category')]/select")).select_by_value("series")
-    control("button", "Add work").send_keys(Keys.ENTER)
+    category = wait.until(lambda d: ready_create_field(d, "//select[@aria-label='Category']"))
+    Select(category).select_by_value("series")
+    wait.until(lambda d: ready_create_field(d, "/button[@type='submit']")).send_keys(Keys.ENTER)
     work_id = wait.until(lambda d: d.find_element(By.XPATH,
         f"//select[@aria-label='Select work']/option[starts-with(normalize-space(),'{WORK}')]")).get_attribute("value")
     assert driver.execute_async_script("""
