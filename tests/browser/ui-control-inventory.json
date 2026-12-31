@@ -126,7 +126,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Journal.svelte": {
-      "source": "9562766d7cd5f04c9eac9d4e5ca54159cb74f176",
+      "source": "99e412deece53597121cadc0ed47f960eb33b4be",
       "journeys": [
         "journal-create-reload",
         "audiobook-chapter-progress",
@@ -138,7 +138,8 @@
         "firefox:journal-session-review",
         "firefox:journal-work-form",
         "journal-cross-media-path",
-        "goodreads-preview-dedup-undo"
+        "goodreads-preview-dedup-undo",
+        "letterboxd-preview-dedup-undo"
       ],
       "status": "partial"
     },
@@ -171,6 +172,11 @@
         "firefox:learning-delete-review",
         "firefox:learning-draft-recovery"
       ],
+      "status": "partial"
+    },
+    "src/entrypoints/options/LetterboxdImport.svelte": {
+      "source": "40b5cf6a27d337dcb53e2980474a80e7dd992186",
+      "journeys": ["letterboxd-preview-dedup-undo"],
       "status": "partial"
     },
     "src/entrypoints/options/Library.svelte": {

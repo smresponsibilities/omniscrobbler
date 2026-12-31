@@ -13,6 +13,7 @@ import PdfObservations from './PdfObservations.svelte';
 import WorkResume from './WorkResume.svelte';
 import JournalRestore from './JournalRestore.svelte';
 import TrackerImport from './TrackerImport.svelte';
+import LetterboxdImport from './LetterboxdImport.svelte';
 import GoodreadsImport from './GoodreadsImport.svelte';
 import {
   addWorkReversible,
@@ -1127,6 +1128,7 @@ function download(format: 'json' | 'jsonl') {
 <JournalRestore onrestored={refresh}>
   <TrackerImport onrestored={refresh} />
   <GoodreadsImport onrestored={refresh} />
+  <LetterboxdImport onrestored={refresh} />
 </JournalRestore>
 <LongformActivity />
 <PdfBookmarks />
