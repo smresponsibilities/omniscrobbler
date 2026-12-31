@@ -16,14 +16,15 @@
       }
     },
     "dark-1280-preferences.png": {
-      "why": "Local History cleanup disclosure and verify-before-restore copy; dark desktop export buttons remain visible.",
+      "why": "Inline collapsed Portable media exports beside Backup; desktop dark layouts retain the exact height and fit.",
+      "baseSha": "ab9f305bd146d361bef728091d6670ede7f2b3d2",
       "base": {
-        "size": [1280, 1953],
-        "rgbaSha256": "b7a69ea39951f8c3f0f7198dc88c1b3ddfd5bdad2800a61d5858db3608a0e7b5"
+        "size": [1280, 2034],
+        "rgbaSha256": "9e465dd4a5166fc82c8347475d4c05d00d5c3549c9c8f0652940bdcff16de7d5"
       },
       "candidate": {
         "size": [1280, 2034],
-        "rgbaSha256": "9e465dd4a5166fc82c8347475d4c05d00d5c3549c9c8f0652940bdcff16de7d5"
+        "rgbaSha256": "0fdbf363bb595eaf6c3a4c6f96b87e641169b6bccac7ff26d1d6af6e7e6fa33d"
       }
     },
     "dark-1280-sites.png": {
@@ -49,14 +50,15 @@
       }
     },
     "dark-360-preferences.png": {
-      "why": "Local History cleanup disclosure and wrapped backup preview copy; dark narrow file pickers remain visible.",
+      "why": "Inline collapsed Portable media exports beside Backup; narrow dark layouts retain the exact height and fit.",
+      "baseSha": "ab9f305bd146d361bef728091d6670ede7f2b3d2",
       "base": {
-        "size": [360, 2541],
-        "rgbaSha256": "f8fbd0c9ba0e0d542f96d3f1e9302246a32d58d79bc1dcc8efe622fcf93f9223"
+        "size": [360, 2678],
+        "rgbaSha256": "cc9bd31cba6f4facf57344202efa59121159fa91290b5708d735b461e16cbae1"
       },
       "candidate": {
         "size": [360, 2678],
-        "rgbaSha256": "cc9bd31cba6f4facf57344202efa59121159fa91290b5708d735b461e16cbae1"
+        "rgbaSha256": "23ecfb1c812e909ae4a8c5a90d9bad1721a1aa2035672e44eae01e3b8fb40da7"
       }
     },
     "dark-360-sites.png": {
@@ -93,14 +95,15 @@
       }
     },
     "light-1280-preferences.png": {
-      "why": "Local History cleanup disclosure and verify-before-restore copy; light desktop backup controls stay aligned.",
+      "why": "Inline collapsed Portable media exports beside Backup; desktop light layouts retain the exact height and fit.",
+      "baseSha": "ab9f305bd146d361bef728091d6670ede7f2b3d2",
       "base": {
-        "size": [1280, 1953],
-        "rgbaSha256": "1995d9bed887913229141bbc11bef9e4dbf10355c03edc26c8d3865638d8449c"
+        "size": [1280, 2034],
+        "rgbaSha256": "5220122c6ee253d6e1d525b11edbcda4362f066b274a78a2def8a854079fdddc"
       },
       "candidate": {
         "size": [1280, 2034],
-        "rgbaSha256": "5220122c6ee253d6e1d525b11edbcda4362f066b274a78a2def8a854079fdddc"
+        "rgbaSha256": "244368688cb32f8cb043edf4c45d28258725cb9f75502945a958b05e67c4004d"
       }
     },
     "light-1280-sites.png": {
@@ -126,14 +129,15 @@
       }
     },
     "light-360-preferences.png": {
-      "why": "Local History cleanup disclosure and wrapped backup preview copy; light narrow pickers and backup action are visible.",
+      "why": "Inline collapsed Portable media exports beside Backup; narrow light layouts retain the exact height and fit.",
+      "baseSha": "ab9f305bd146d361bef728091d6670ede7f2b3d2",
       "base": {
-        "size": [360, 2541],
-        "rgbaSha256": "0eda95e7391a322f1f395fb1a32894b88d1674e41b9ba9b9d679b8e0423375c1"
+        "size": [360, 2678],
+        "rgbaSha256": "46d0213e67c6cdd6bbe20e57a91eabe707f2891c5c9936a65a1bb30e0ed0e6ad"
       },
       "candidate": {
         "size": [360, 2678],
-        "rgbaSha256": "46d0213e67c6cdd6bbe20e57a91eabe707f2891c5c9936a65a1bb30e0ed0e6ad"
+        "rgbaSha256": "448b732835c7414f25e16527ae09f1fc168421174935da7ef9f4d2d9b54d2e71"
       }
     },
     "light-360-sites.png": {

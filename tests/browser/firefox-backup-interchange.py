@@ -19,7 +19,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 from firefox_package_proof import ADDON_ID, verify_archive, verify_served_package
 
-BACKUP = "//section[h2[normalize-space()='Backup']]"
+BACKUP = "//section[./h2[normalize-space()='Backup'] or ./div/h2[normalize-space()='Backup']]"
 TITLES = ["Previous package History fixture", "Candidate package History fixture"]
 QUIET = {"queue": 0, "receipts": 0, "sessions": 0, "grants": []}
 

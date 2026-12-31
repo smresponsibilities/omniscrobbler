@@ -787,6 +787,52 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       assert(choices.some((value) => value.includes('CI fixture book')));
       await screen('journal-populated', true);
     });
+    await check('journal-cross-media-path', async () => {
+      await go(...tabs[4]);
+      const title = page.getByLabel('Title', { exact: true });
+      const category = page.getByRole('combobox', { name: 'Category', exact: true });
+      const target = page.getByRole('combobox', { name: 'Related work', exact: true });
+      const add = page.getByRole('button', { name: 'Add work', exact: true });
+      const works = page.getByRole('combobox', { name: 'Select work', exact: true });
+      await title.fill('CI cross-media book');
+      await category.selectOption('book');
+      await add.press('Enter');
+      await works
+        .getByRole('option', { name: 'CI cross-media book · book', exact: true })
+        .waitFor({ state: 'attached' });
+      await title.fill('CI cross-media film');
+      await category.selectOption('film');
+      await add.press('Enter');
+      await works
+        .getByRole('option', { name: /CI cross-media film/ })
+        .waitFor({ state: 'attached' });
+      await works.selectOption(
+        await works.getByRole('option', { name: /CI cross-media film/ }).getAttribute('value'),
+      );
+      await target
+        .getByRole('option', { name: /CI cross-media book/ })
+        .waitFor({ state: 'attached' });
+      await target.selectOption({ label: 'CI cross-media book' });
+      await page.getByRole('button', { name: 'Link works', exact: true }).press('Enter');
+      const graph = await disclosure(/^Explore cross-media relationships$/);
+      await graph.getByText(/CI cross-media book · book/).waitFor();
+      await graph
+        .getByText('1 direct · 0 two-link · 1 other categories', { exact: true })
+        .waitFor();
+      await graph
+        .getByText('CI cross-media film → related-to → CI cross-media book', { exact: true })
+        .waitFor();
+      await page.reload();
+      await works.selectOption({ label: 'CI cross-media film · film' });
+      await disclosure(/^Explore cross-media relationships$/);
+      await graph
+        .getByText('CI cross-media film → related-to → CI cross-media book', { exact: true })
+        .waitFor();
+      await page.getByRole('button', { name: 'Unlink', exact: true }).press('Enter');
+      await graph
+        .getByText('No different-media works connected within two saved links.', { exact: true })
+        .waitFor();
+    });
     await check('mal-import-preview-rollback', async () => {
       await go(...tabs[4]);
       await disclosure(/^Import or restore journal data$/);
@@ -1743,6 +1789,64 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       );
       await screen('observation-empty-keyboard', true);
     });
+    await check('maloja-review-without-permission', async () => {
+      await go(...tabs[4]);
+      const packet = await page.evaluate(async () => {
+        const key = 'music-capture:v1';
+        const before = await chrome.storage.local.get([key, 'music-receipts:maloja:v1']);
+        if (await chrome.permissions.contains({ origins: ['https://no-consent.invalid/*'] }))
+          throw new Error('Unapproved fixture unexpectedly has host access');
+        const listen = {
+          id: 'ci-maloja',
+          videoId: 'abcdefghijk',
+          title: 'Fixture Music',
+          artist: 'Fixture Artist',
+          listenedAt: 1704067200000,
+          duration: 100,
+          observedSeconds: 60,
+        };
+        await chrome.storage.local.set({ [key]: { version: 1, sessions: {}, listens: [listen] } });
+        return before;
+      });
+      const sent = [];
+      const record = (request) => {
+        if (new URL(request.url()).hostname === 'no-consent.invalid') sent.push(request.method());
+      };
+      page.on('request', record);
+      try {
+        const panel = await disclosure(/^Maloja · one-listen delivery$/);
+        await panel.getByLabel('Maloja server origin').fill('https://no-consent.invalid');
+        await panel.getByLabel('Locally observed music listen').selectOption('ci-maloja');
+        await panel.getByRole('button', { name: 'Review this listen', exact: true }).press('Enter');
+        await panel.getByText(/Destination: https:\/\/no-consent\.invalid\./).waitFor();
+        const token = panel.getByLabel('Maloja API key');
+        await token.fill('mock-key-only');
+        await panel
+          .getByRole('button', { name: 'Send this listen once', exact: true })
+          .press('Enter');
+        await panel
+          .getByRole('status')
+          .filter({ hasText: /Grant browser server access/ })
+          .waitFor();
+        assert.equal(await token.inputValue(), '');
+        assert.deepEqual(sent, []);
+        assert.deepEqual(
+          await page.evaluate(() => chrome.storage.local.get('music-receipts:maloja:v1')),
+          Object.fromEntries(
+            Object.entries(packet).filter(([key]) => key === 'music-receipts:maloja:v1'),
+          ),
+        );
+        await panel.getByRole('button', { name: 'Discard review', exact: true }).press('Enter');
+        assert.equal(await token.count(), 0);
+      } finally {
+        page.removeListener('request', record);
+        await page.evaluate(async (before) => {
+          if (Object.hasOwn(before, 'music-capture:v1'))
+            await chrome.storage.local.set({ 'music-capture:v1': before['music-capture:v1'] });
+          else await chrome.storage.local.remove('music-capture:v1');
+        }, packet);
+      }
+    });
     await check('triage-empty-refresh', async () => {
       await go(...tabs[6]);
       const panel = page.getByRole('region', { name: 'Uncertain delivery triage' });
@@ -2040,6 +2144,91 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
         .filter({ hasText: /0 new; 1 already present/ })
         .waitFor();
       assert.equal(await backup.getByRole('button', { name: 'Restore reviewed file' }).count(), 0);
+    });
+    await check('letterboxd-local-film-download', async () => {
+      await go(...tabs[7]);
+      await disclosure(/^Portable media exports$/);
+      const panel = await disclosure(/^Letterboxd film export$/);
+      await panel
+        .getByRole('button', { name: 'Prepare Letterboxd CSV files', exact: true })
+        .press('Enter');
+      await panel
+        .getByRole('status')
+        .filter({ hasText: /Nothing uploaded\./ })
+        .waitFor();
+      const downloadEvent = page.waitForEvent('download');
+      await panel
+        .getByRole('button', { name: 'Download letterboxd-001.csv', exact: true })
+        .press('Enter');
+      const download = await downloadEvent;
+      assert.equal(download.suggestedFilename(), 'letterboxd-001.csv');
+      const file = await fs.readFile(await download.path());
+      const text = file.toString('utf8');
+      assert(file.length < 1_000_000);
+      assert(text.startsWith('Title,Year,WatchedDate,Rating10,Rewatch,Tags,Review\r\n'));
+      assert(text.includes('CI single-file backup occurrence'));
+      assert(!text.includes('CI fractional chapter') && !text.includes('https://example.test/'));
+    });
+    await check('portable-books-local-download', async () => {
+      await go(...tabs[7]);
+      const before = await page.evaluate(async () => {
+        const key = 'journal:v1';
+        const stored = await chrome.storage.local.get(key);
+        await chrome.storage.local.set({
+          [key]: {
+            version: 1,
+            edges: [],
+            occurrences: [],
+            works: [
+              {
+                id: 'ci-book',
+                category: 'book',
+                title: 'CI book edition',
+                creator: 'Fixture author',
+                edition: 'private edition text',
+                note: 'private Journal note',
+                status: 'finished',
+              },
+            ],
+            editions: [
+              {
+                id: 'ci-edition',
+                workId: 'ci-book',
+                label: 'Print',
+                format: 'print',
+                isbn: '9780306406157',
+              },
+            ],
+          },
+        });
+        return stored;
+      });
+      try {
+        await disclosure(/^Portable media exports$/);
+        const panel = await disclosure(/^MyAnimeList and Goodreads local export previews$/);
+        await panel.getByRole('button', { name: 'Prepare book CSV', exact: true }).press('Enter');
+        await panel
+          .getByRole('status')
+          .filter({ hasText: /1 rows ready/ })
+          .waitFor();
+        const event = page.waitForEvent('download');
+        await panel
+          .getByRole('button', { name: 'Download goodreads-journal-books.csv', exact: true })
+          .press('Enter');
+        const download = await event;
+        assert.equal(download.suggestedFilename(), 'goodreads-journal-books.csv');
+        const content = await fs.readFile(await download.path(), 'utf8');
+        assert.equal(
+          content,
+          'Title,Author,ISBN13,Exclusive Shelf,Date Read\r\nCI book edition,Fixture author,9780306406157,read,\r\n',
+        );
+      } finally {
+        await page.evaluate(async (stored) => {
+          const key = 'journal:v1';
+          if (Object.hasOwn(stored, key)) await chrome.storage.local.set(stored);
+          else await chrome.storage.local.remove(key);
+        }, before);
+      }
     });
     await check('history-clear-confirmation', async () => {
       await go(...tabs[1]);

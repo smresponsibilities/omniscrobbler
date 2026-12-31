@@ -3,8 +3,19 @@ import { MAX_IMPORT_BYTES, reviewBackupFile, type BackupFileReview } from '../..
 import { createHardeningEngine } from '../../core/hardening/engine';
 import { SCRATCH_TTL } from '../../core/hardening/scratch';
 import type { ArchiveManifest, RestorePreview } from '../../core/hardening/hardening-contract';
-import { applicationLedgerDatabase } from '../../core/ledger/runtime';
+import {
+  applicationLedger,
+  applicationLedgerDatabase,
+  historySnapshot,
+} from '../../core/ledger/runtime';
+import {
+  letterboxdFiles,
+  letterboxdHistory,
+  type LetterboxdPart,
+} from '../../core/letterboxd-export';
 import { exportHistory } from '../../core/export/streaming';
+import { readJournal } from '../../core/journal';
+import { exportGoodreads, exportMalProgress } from '../../core/tracker-portable-export';
 import { backupFilenameStem } from '../../core/export/backup-filename';
 import { exportBackupParts } from '../../core/export/backup-parts';
 import { LocalExportStage, type StagedPart } from '../../core/export/local-stage';
@@ -27,6 +38,60 @@ let previewButton = $state<HTMLButtonElement>();
 let singleFilePreview = $state.raw<BackupFileReview>();
 let fileInput = $state<HTMLInputElement>();
 let confirmFileButton = $state<HTMLButtonElement>();
+let letterboxdBusy = $state(false);
+let letterboxdParts = $state.raw<LetterboxdPart[]>([]);
+let letterboxdNote = $state('');
+let trackerBusy = $state(false);
+let trackerNote = $state('');
+let trackerFile = $state.raw<{ content: string; filename: string; mime: string }>();
+async function prepareTracker(kind: 'anime' | 'manga' | 'books') {
+  if (trackerBusy || disposed) return;
+  trackerBusy = true;
+  trackerNote = '';
+  trackerFile = undefined;
+  try {
+    const result =
+      kind === 'books'
+        ? exportGoodreads(await readJournal())
+        : exportMalProgress(await historySnapshot(await applicationLedger()), kind);
+    if (disposed) return;
+    trackerNote =
+      result.total +
+      ' rows ready; ' +
+      result.skipped +
+      ' candidate rows omitted. Nothing uploaded.';
+    if (result.total)
+      trackerFile = { ...result, mime: kind === 'books' ? 'text/csv' : 'application/xml' };
+  } catch {
+    if (!disposed) trackerNote = 'Could not prepare the reviewed rows. No file was created.';
+  } finally {
+    if (!disposed) trackerBusy = false;
+  }
+}
+
+async function prepareLetterboxd() {
+  if (letterboxdBusy || disposed) return;
+  letterboxdBusy = true;
+  letterboxdNote = '';
+  letterboxdParts = [];
+  try {
+    const rows = await historySnapshot(await applicationLedger());
+    if (disposed) return;
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const films = letterboxdHistory(rows, timezone);
+    if (!films.length) {
+      letterboxdNote = 'No completed films are available to export.';
+      return;
+    }
+    letterboxdParts = letterboxdFiles(films);
+    letterboxdNote =
+      films.length + ' film entries in ' + letterboxdParts.length + ' files. Nothing uploaded.';
+  } catch {
+    if (!disposed) letterboxdNote = 'Could not prepare the Letterboxd files. No file was created.';
+  } finally {
+    if (!disposed) letterboxdBusy = false;
+  }
+}
 
 function takeRestorePreview() {
   const current = restorePreview;
@@ -387,7 +452,64 @@ async function clearDebugLogs() {
 </script>
 
 <section class="card">
-  <h2>Backup</h2>
+  <div class="backup-heading">
+    <h2>Backup</h2>
+    <details class="portable-media">
+      <summary>Portable media exports</summary>
+      <details>
+        <summary>Letterboxd film export</summary>
+        <p class="muted">
+          Export local completed film entries only, with watch dates in this device's time zone.
+          Ratings, reviews and rewatch flags are not inferred. Check title matches and dates on
+          Letterboxd before confirming: it may combine entries for the same film on the same date.
+        </p>
+        <button class="ghost" disabled={letterboxdBusy} onclick={prepareLetterboxd}>
+          Prepare Letterboxd CSV files
+        </button>
+        {#if letterboxdNote}<p role="status">{letterboxdNote}</p>{/if}
+        {#each letterboxdParts as part (part.filename)}
+          <button
+            class="ghost"
+            onclick={() => download(new Blob([part.content], { type: 'text/csv' }), part.filename)}
+          >
+            Download {part.filename}
+          </button>
+        {/each}
+      </details>
+
+      <details>
+        <summary>MyAnimeList and Goodreads local export previews</summary>
+        <p class="muted">
+          MyAnimeList files use reviewed IDs and only consecutive confirmed units starting at one,
+          not estimated or total progress. Goodreads uses books with one known edition ISBN, your
+          saved shelf, and a finished date only when logged for that edition. Review files before
+          any import.
+        </p>
+        <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('anime')}
+          >Prepare anime XML</button
+        >
+        <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('manga')}
+          >Prepare manga XML</button
+        >
+        <button class="ghost" disabled={trackerBusy} onclick={() => prepareTracker('books')}
+          >Prepare book CSV</button
+        >
+        {#if trackerNote}<p role="status">{trackerNote}</p>{/if}
+        {#if trackerFile}
+          <button
+            class="ghost"
+            onclick={() => {
+              if (trackerFile)
+                download(
+                  new Blob([trackerFile.content], { type: trackerFile.mime }),
+                  trackerFile.filename,
+                );
+            }}>Download {trackerFile.filename}</button
+          >
+        {/if}
+      </details>
+    </details>
+  </div>
   <p class="muted">JSON and CSV history exports contain no credentials or settings.</p>
   <p class="muted">
     Choosing a backup file does not restore History until you confirm. Imports merge by ID and never
@@ -584,6 +706,31 @@ async function clearDebugLogs() {
 </section>
 
 <style>
+.backup-heading {
+  position: relative;
+}
+
+.portable-media > summary {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  cursor: pointer;
+}
+
+.portable-media[open] {
+  margin-block-start: 0.5rem;
+}
+
+@media (max-width: 300px) {
+  .portable-media > summary {
+    position: static;
+  }
+}
+
+.portable-media > details {
+  margin: 0.5rem 0 0 1rem;
+}
+
 p {
   margin: 0.4rem 0 0;
 }
