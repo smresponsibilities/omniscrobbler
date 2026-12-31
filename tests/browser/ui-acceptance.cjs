@@ -365,6 +365,104 @@ async function runPopupSessionActions(sessionApp, consent, evidence, verifyServe
   }
 }
 
+async function runMalojaLoopback(app, verifyServedBuild) {
+  const received = [];
+  const server = http.createServer((request, response) => {
+    let raw = '';
+    request.setEncoding('utf8');
+    request.on('data', (part) => {
+      raw += part;
+      if (raw.length > 4096) request.destroy();
+    });
+    request.on('end', () => {
+      if (request.method !== 'POST' || request.url !== '/apis/mlj_1/newscrobble') {
+        response.writeHead(400).end();
+        return;
+      }
+      received.push(raw);
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ status: 'success' }));
+    });
+  });
+  let page;
+  return finishWithoutMasking(async () => {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    page = await app.ctx.newPage();
+    page.setDefaultTimeout(15000);
+    await page.goto(app.url + '/options.html#journal');
+    await verifyServedBuild(page);
+    await page.getByRole('heading', { name: 'Private journal · manual pilot' }).waitFor();
+    const listen = {
+      id: 'ci-local-maloja',
+      videoId: 'abcdefghijk',
+      title: 'Loopback Music',
+      artist: 'Loopback Artist',
+      listenedAt: 1704067200000,
+      duration: 100,
+      observedSeconds: 60,
+    };
+    assert.equal(
+      await page.evaluate(async (row) => {
+        const allowed = await chrome.permissions.contains({ origins: ['http://127.0.0.1/*'] });
+        await chrome.storage.local.set({
+          'music-capture:v1': { version: 1, sessions: {}, listens: [row] },
+        });
+        return allowed;
+      }, listen),
+      true,
+      'fixture must have the browser-owned loopback host pregrant',
+    );
+    const panel = page.locator('details.maloja-disclosure');
+    await panel.locator('summary').click();
+    await panel.getByLabel('Maloja server origin').fill(origin);
+    await panel.getByLabel('Locally observed music listen').selectOption(listen.id);
+    await panel.getByRole('button', { name: 'Review this listen', exact: true }).click();
+    await panel.getByLabel('Maloja API key').fill('loopback-fixture-key');
+    assert.equal(received.length, 0, 'review must not send');
+    await panel.getByRole('button', { name: 'Send this listen once', exact: true }).click();
+    await panel.getByRole('status').filter({ hasText: 'Maloja accepted the listen.' }).waitFor();
+    assert.deepEqual(
+      received.map((raw) => JSON.parse(raw)),
+      [
+        {
+          key: 'loopback-fixture-key',
+          artists: ['Loopback Artist'],
+          title: 'Loopback Music',
+          duration: 60,
+          length: 100,
+          time: 1704067200,
+        },
+      ],
+    );
+    const storageKey = 'music-receipts:maloja:v1';
+    const receipts = await page.evaluate(
+      async (key) => (await chrome.storage.local.get(key))[key],
+      storageKey,
+    );
+    assert.equal(receipts.length, 1);
+    const { at, ...receipt } = receipts[0];
+    assert(Number.isFinite(at));
+    assert.deepEqual(receipt, { id: listen.id, outcome: 'accepted' });
+    assert.equal(await panel.getByLabel('Maloja API key').count(), 0);
+    console.log(
+      'PASS installed Chromium Options Maloja send: one localhost request and an accepted receipt',
+    );
+  }, [
+    ['page', () => page?.close()],
+    [
+      'loopback server',
+      async () => {
+        server.closeAllConnections?.();
+        if (server.listening) await new Promise((resolve) => server.close(resolve));
+      },
+    ],
+  ]);
+}
+
 async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
   const evidence = process.env.E2_EVIDENCE_DIR;
   assert(evidence, 'UI evidence directory required');
@@ -778,6 +876,7 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
     await check('journal-create-reload', async () => {
       await go(...tabs[4]);
       await page.getByLabel('Title', { exact: true }).fill('CI fixture book');
+      await page.getByRole('combobox', { name: 'Category', exact: true }).selectOption('book');
       await page.getByRole('button', { name: 'Add work', exact: true }).click();
       await page.getByRole('heading', { name: 'Works', exact: true }).waitFor();
       await page.reload();
@@ -786,6 +885,10 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       const choices = await select.locator('option').allTextContents();
       assert(choices.some((value) => value.includes('CI fixture book')));
       await screen('journal-populated', true);
+      await select.selectOption({ label: 'CI fixture book · book' });
+      await disclosure(/^Explore cross-media relationships$/);
+      const analytics = await disclosure(/^Self-reported session totals$/);
+      await analytics.getByText('No sessions logged.', { exact: true }).waitFor();
     });
     await check('journal-cross-media-path', async () => {
       await go(...tabs[4]);
@@ -862,6 +965,59 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       await tracker.getByRole('button', { name: 'Roll back import', exact: true }).click();
       await tracker.getByText('Import rolled back.', { exact: true }).waitFor();
       assert.equal(await select.getByRole('option', { name: /CI MAL import anime/ }).count(), 0);
+    });
+    await check('goodreads-preview-dedup-undo', async () => {
+      await go(...tabs[4]);
+      await disclosure(/^Import or restore journal data$/);
+      const panel = await disclosure(/^Import Goodreads book CSV$/);
+      const input = panel.getByLabel('Goodreads book CSV');
+      const file = {
+        name: 'fixture-goodreads.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(
+          'Title,Author,ISBN13,Exclusive Shelf\r\nCI Goodreads fixture,Fixture author,9780306406157,read\r\n',
+        ),
+      };
+      await input.setInputFiles(file);
+      await panel.getByText('1 new books · 0 skipped', { exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Import reviewed books' }).press('Enter');
+      await panel.getByRole('status').filter({ hasText: '1 books imported locally.' }).waitFor();
+      await input.setInputFiles(file);
+      await panel.getByText('0 new books · 1 skipped', { exact: true }).waitFor();
+      page.once('dialog', (dialog) => void dialog.accept());
+      await panel.getByRole('button', { name: 'Undo last Goodreads import' }).press('Enter');
+      await panel.getByRole('status').filter({ hasText: 'Goodreads import undone.' }).waitFor();
+      await input.setInputFiles(file);
+      await panel.getByText('1 new books · 0 skipped', { exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Discard Goodreads preview' }).press('Enter');
+    });
+    await check('letterboxd-preview-dedup-undo', async () => {
+      await go(...tabs[4]);
+      await disclosure(/^Import or restore journal data$/);
+      const panel = await disclosure(/^Import Letterboxd film CSV$/);
+      const input = panel.getByLabel('Letterboxd film CSV');
+      const file = {
+        name: 'fixture-letterboxd.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(
+          'Name,Year,Watched Date\r\nCI Letterboxd fixture,2019,2026-12-16\r\nCI Letterboxd second film,2019,2026-12-17\r\n',
+        ),
+      };
+      await input.setInputFiles(file);
+      await panel.getByText('2 new films · 0 skipped', { exact: true }).waitFor();
+      await disclosure(/^Review films and years$/);
+      await panel.getByText('CI Letterboxd fixture · 2019', { exact: true }).waitFor();
+      await panel.getByText('CI Letterboxd second film · 2019', { exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Import reviewed films' }).press('Enter');
+      await panel.getByRole('status').filter({ hasText: '2 films imported locally.' }).waitFor();
+      await input.setInputFiles(file);
+      await panel.getByText('0 new films · 2 skipped', { exact: true }).waitFor();
+      page.once('dialog', (dialog) => void dialog.accept());
+      await panel.getByRole('button', { name: 'Undo last Letterboxd import' }).press('Enter');
+      await panel.getByRole('status').filter({ hasText: 'Letterboxd import undone.' }).waitFor();
+      await input.setInputFiles(file);
+      await panel.getByText('2 new films · 0 skipped', { exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Discard Letterboxd preview' }).press('Enter');
     });
     await check('work-resume-bookmark-lifecycle', async () => {
       await go(...tabs[4]);
@@ -2230,6 +2386,53 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
         }, before);
       }
     });
+    await check('portable-vault-local-review', async () => {
+      await go(...tabs[7]);
+      await disclosure(/^Portable media exports$/);
+      const panel = await disclosure(/^Encrypted history vault · local file$/);
+      const pass = 'synthetic-strong-vault-passphrase';
+      const field = panel.getByLabel('Vault passphrase');
+      await field.fill(pass);
+      const result = page.waitForEvent('download');
+      await panel
+        .getByRole('button', { name: 'Download encrypted history vault', exact: true })
+        .press('Enter');
+      const download = await result;
+      assert.equal(download.suggestedFilename(), 'omniscrobbler-history-vault.json');
+      const content = await fs.readFile(await download.path());
+      assert(!content.includes(pass) && !content.includes('CI single-file backup occurrence'));
+      const doc = JSON.parse(content.toString('utf8'));
+      assert.equal(doc.version, 1);
+      assert.equal(doc.envelope.iterations, 600000);
+      assert.equal(await field.inputValue(), '');
+      await panel.getByLabel('Pick a local history vault').setInputFiles({
+        name: 'fixture-local-vault.json',
+        mimeType: 'application/json',
+        buffer: content,
+      });
+      await field.fill('deliberately wrong fixture vault key');
+      await panel
+        .getByRole('button', { name: 'Unlock vault and preview', exact: true })
+        .press('Enter');
+      await panel.getByRole('alert').filter({ hasText: 'Could not open the vault.' }).waitFor();
+      assert.equal(
+        await panel.getByRole('button', { name: 'Restore reviewed vault entries' }).count(),
+        0,
+      );
+      await field.fill(pass);
+      await panel
+        .getByRole('button', { name: 'Unlock vault and preview', exact: true })
+        .press('Enter');
+      await panel
+        .getByRole('status')
+        .filter({ hasText: /^0 new; [1-9]/ })
+        .waitFor();
+      assert(
+        await panel.getByRole('button', { name: 'Restore reviewed vault entries' }).isDisabled(),
+      );
+      await panel.getByRole('button', { name: 'Discard vault preview' }).press('Enter');
+      await panel.getByRole('status').filter({ hasText: 'Vault preview discarded.' }).waitFor();
+    });
     await check('history-clear-confirmation', async () => {
       await go(...tabs[1]);
       await page.getByRole('button', { name: 'Delete all…', exact: true }).click();
@@ -2306,6 +2509,10 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
         withPopupSiteGrant((sessionApp, consent) =>
           runPopupSessionActions(sessionApp, consent, evidence, verifyServedBuild),
         ),
+      );
+    if (withPopupSiteGrant)
+      await check('maloja-installed-loopback', () =>
+        withPopupSiteGrant((sessionApp) => runMalojaLoopback(sessionApp, verifyServedBuild)),
       );
     await check('audiobook-chapter-progress', async () => {
       await go(...tabs[4]);

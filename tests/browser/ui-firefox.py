@@ -267,6 +267,107 @@ def firefox_permission_revocation():
     return screen("firefox-permission-revocation")
 
 
+
+def firefox_maloja_loopback():
+    """Exercise a real installed Options send, with only a disposable localhost destination."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    received = []
+    category = ["authenticationInfo", "websiteActivity", "websiteContent"]
+    pattern = "http://127.0.0.1/*"
+    listen_key = "music-capture:v1"
+    receipt_key = "music-receipts:maloja:v1"
+    listen_id = "ci-local-maloja"
+    listen = {
+        "id": listen_id, "videoId": "abcdefghijk", "title": "Loopback Music",
+        "artist": "Loopback Artist", "listenedAt": 1704067200000, "duration": 100,
+        "observedSeconds": 60,
+    }
+
+    class Stub(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", 0))
+            if self.path != "/apis/mlj_1/newscrobble" or not 0 < length <= 4096:
+                self.send_error(400)
+                return
+            body = json.loads(self.rfile.read(length))
+            received.append((self.path, body))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"status":"success"}')
+
+        def log_message(self, *_):
+            pass
+
+    def api(code, *args):
+        value = driver.execute_async_script("""
+            const args = Array.from(arguments), done = args.pop();
+            (async () => { """ + code + """ })()
+                .then(value => done({value}), error => done({error:String(error)}));
+        """, *args)
+        assert "error" not in value, value
+        return value["value"]
+
+    go(*TABS[4])
+    before = api("return await browser.storage.local.get(args[0]);", [listen_key, receipt_key])
+    had_origin = api("return await browser.permissions.contains({origins:[args[0]]});", pattern)
+    previous_data = api("return (await browser.permissions.getAll()).data_collection;", [])
+    assert isinstance(previous_data, list), previous_data
+    added_data = [item for item in category if item not in previous_data]
+    with ThreadingHTTPServer(("127.0.0.1", 0), Stub) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            driver.set_context("chrome")
+            try:
+                granted = driver.execute_async_script("""
+                    const [id, origins, data_collection, done] = arguments;
+                    (async () => {
+                        const {ExtensionPermissions} = ChromeUtils.importESModule(
+                            'resource://gre/modules/ExtensionPermissions.sys.mjs');
+                        const extension = WebExtensionPolicy.getByID(id).extension;
+                        await ExtensionPermissions.add(id, {permissions:[],origins,data_collection}, extension);
+                        return true;
+                    })().then(done, error => done({error:String(error)}));
+                """, ADDON, [] if had_origin else [pattern], added_data)
+                assert granted is True, granted
+            finally:
+                driver.set_context("content")
+            wait.until(lambda _: api("return await browser.permissions.contains({origins:[args[0]],"
+                                     "data_collection:args[1]});", pattern, category) is True)
+            api("await browser.storage.local.set({[args[0]]:{version:1,sessions:{},listens:[args[1]]}});"
+                "return true;", listen_key, listen)
+            click_text("Maloja · one-listen delivery", "summary")
+            fill("Maloja server origin", f"http://127.0.0.1:{server.server_port}")
+            Select(field("Locally observed music listen")).select_by_value(listen_id)
+            click_text("Review this listen")
+            fill("Maloja API key", "loopback-fixture-key")
+            assert received == []
+            click_text("Send this listen once")
+            contains_text("Maloja accepted the listen.")
+            assert received == [("/apis/mlj_1/newscrobble", {
+                "key": "loopback-fixture-key", "artists": ["Loopback Artist"],
+                "title": "Loopback Music", "duration": 60, "length": 100, "time": 1704067200,
+            })], "Expected one exact loopback request"
+            receipts = api("return (await browser.storage.local.get(args[0]))[args[0]];", receipt_key)
+            matches = [row for row in receipts if row.get("id") == listen_id]
+            assert len(matches) == 1 and matches[0].get("outcome") == "accepted", matches
+            assert set(matches[0]) == {"id", "at", "outcome"}, "Receipt contained unexpected fields"
+            assert not driver.find_elements(By.CSS_SELECTOR, "details.maloja-disclosure input[type=password]")
+            return {"destination": "loopback-only", "requests": 1, "receipt": "accepted"}
+        finally:
+            server.shutdown()
+            worker.join(timeout=3)
+            api("await browser.storage.local.remove(args[0]);"
+                "await browser.storage.local.set(args[1]); return true;", [listen_key, receipt_key], before)
+            if not had_origin:
+                api("return await browser.permissions.remove({origins:[args[0]]});", pattern)
+            if added_data:
+                api("return await browser.permissions.remove({data_collection:args[0]});", added_data)
+
+
 def firefox_addon_restart():
     driver.get("about:blank")
     driver.set_context("chrome")
@@ -510,6 +611,7 @@ try:
             ("firefox-native-import", firefox_native_import),
             ("firefox-addon-restart", firefox_addon_restart),
             ("firefox-permission-revocation", firefox_permission_revocation),
+            ("firefox-maloja-loopback", firefox_maloja_loopback),
         ):
             check(name, action)
 except Exception as error:
@@ -528,6 +630,6 @@ except Exception as error:
 finally:
     (out / "ui-results.json").write_text(json.dumps(results, indent=2))
     driver.quit()
-assert len(results) == (1 if capture_only or identification_only else 41) and all(
+assert len(results) == (1 if capture_only or identification_only else 42) and all(
     row["status"] == "PASS" for row in results
 ), "Firefox UI failures; inspect evidence"

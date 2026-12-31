@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import { journalSessionTotals } from '../../core/journal-local-analytics';
 import { mediaPaths, summarizeMediaPaths } from '../../core/journal-media-graph';
 import MusicImport from './MusicImport.svelte';
 import GameImport from './GameImport.svelte';
@@ -12,6 +13,8 @@ import PdfObservations from './PdfObservations.svelte';
 import WorkResume from './WorkResume.svelte';
 import JournalRestore from './JournalRestore.svelte';
 import TrackerImport from './TrackerImport.svelte';
+import LetterboxdImport from './LetterboxdImport.svelte';
+import GoodreadsImport from './GoodreadsImport.svelte';
 import {
   addWorkReversible,
   undoWorkAdd,
@@ -78,6 +81,7 @@ import { addCatalogAudiobook, searchConnectedBooks } from '../../core/audiobook-
 import type { ResolvedMedia } from '../../types';
 let data = $state<Journal>({ version: 1, works: [], occurrences: [], edges: [] });
 let selected = $state('');
+const localTotals = $derived(journalSessionTotals(data));
 let mediaGraphExpanded = $state(false);
 const crossMedia = $derived(mediaGraphExpanded ? mediaPaths(data, selected) : []);
 const crossMediaSummary = $derived(summarizeMediaPaths(crossMedia));
@@ -1067,6 +1071,24 @@ function download(format: 'json' | 'jsonl') {
             {/each}
           </ol>
         {/if}
+        <details>
+          <summary>Self-reported session totals</summary>
+          <p class="muted">
+            Minutes are from sessions you entered. Links and automatic observations do not add time.
+          </p>
+          {#if localTotals.length}
+            <ul>
+              {#each localTotals as row (row.category)}
+                <li>
+                  {row.category}: {row.minutes} min · {row.sessions} logged sessions · {row.completedSessions}
+                  marked complete
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p>No sessions logged.</p>
+          {/if}
+        </details>
       </details>
       <button class="danger" disabled={busy} onclick={removeWorkAction}>Delete work</button>
       {#if lastAddedWork}
@@ -1105,6 +1127,8 @@ function download(format: 'json' | 'jsonl') {
 {/if}
 <JournalRestore onrestored={refresh}>
   <TrackerImport onrestored={refresh} />
+  <GoodreadsImport onrestored={refresh} />
+  <LetterboxdImport onrestored={refresh} />
 </JournalRestore>
 <LongformActivity />
 <PdfBookmarks />
