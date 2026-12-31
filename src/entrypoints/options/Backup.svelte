@@ -22,6 +22,7 @@ import { LocalExportStage, type StagedPart } from '../../core/export/local-stage
 import type { StreamFormat } from '../../core/export/streaming-contract';
 import PortableVault from './PortableVault.svelte';
 
+let portableMediaOpen = $state(false);
 let status = $state('');
 let error = $state('');
 let busy = $state(false);
@@ -455,7 +456,10 @@ async function clearDebugLogs() {
 <section class="card">
   <div class="backup-heading">
     <h2>Backup</h2>
-    <details class="portable-media">
+    <details
+      class="portable-media"
+      ontoggle={(event) => (portableMediaOpen = event.currentTarget.open)}
+    >
       <summary>Portable media exports</summary>
       <details>
         <summary>Letterboxd film export</summary>
@@ -509,6 +513,7 @@ async function clearDebugLogs() {
           >
         {/if}
       </details>
+      {#if portableMediaOpen}<PortableVault />{/if}
     </details>
   </div>
   <p class="muted">JSON and CSV history exports contain no credentials or settings.</p>
@@ -524,8 +529,6 @@ async function clearDebugLogs() {
     For backup restoration, select the chain manifest and every numbered part. The manifest fixes
     their order; verify the files before merging anything into History.
   </p>
-
-  <PortableVault />
 
   <div class="actions">
     <button class="primary" disabled={busy} onclick={() => startExport('backup')}>

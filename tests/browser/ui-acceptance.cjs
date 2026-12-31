@@ -884,6 +884,8 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       const choices = await select.locator('option').allTextContents();
       assert(choices.some((value) => value.includes('CI fixture book')));
       await screen('journal-populated', true);
+      await select.selectOption({ label: 'CI fixture book · book' });
+      await disclosure(/^Explore cross-media relationships$/);
       const analytics = await disclosure(/^Self-reported session totals$/);
       await analytics.getByText('No sessions logged.', { exact: true }).waitFor();
     });
@@ -2385,6 +2387,7 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
     });
     await check('portable-vault-local-review', async () => {
       await go(...tabs[7]);
+      await disclosure(/^Portable media exports$/);
       const panel = await disclosure(/^Encrypted history vault · local file$/);
       const pass = 'synthetic-strong-vault-passphrase';
       const field = panel.getByLabel('Vault passphrase');

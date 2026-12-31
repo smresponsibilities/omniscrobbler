@@ -1071,6 +1071,24 @@ function download(format: 'json' | 'jsonl') {
             {/each}
           </ol>
         {/if}
+        <details>
+          <summary>Self-reported session totals</summary>
+          <p class="muted">
+            Minutes are from sessions you entered. Links and automatic observations do not add time.
+          </p>
+          {#if localTotals.length}
+            <ul>
+              {#each localTotals as row (row.category)}
+                <li>
+                  {row.category}: {row.minutes} min · {row.sessions} logged sessions · {row.completedSessions}
+                  marked complete
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p>No sessions logged.</p>
+          {/if}
+        </details>
       </details>
       <button class="danger" disabled={busy} onclick={removeWorkAction}>Delete work</button>
       {#if lastAddedWork}
@@ -1107,24 +1125,6 @@ function download(format: 'json' | 'jsonl') {
     >
   </section>
 {/if}
-<details class="card">
-  <summary>Self-reported session totals</summary>
-  <p class="muted">
-    Minutes are from sessions you entered. Links and automatic observations do not add time.
-  </p>
-  {#if localTotals.length}
-    <ul>
-      {#each localTotals as row (row.category)}
-        <li>
-          {row.category}: {row.minutes} min · {row.sessions} logged sessions · {row.completedSessions}
-          marked complete
-        </li>
-      {/each}
-    </ul>
-  {:else}
-    <p>No sessions logged.</p>
-  {/if}
-</details>
 <JournalRestore onrestored={refresh}>
   <TrackerImport onrestored={refresh} />
   <GoodreadsImport onrestored={refresh} />
