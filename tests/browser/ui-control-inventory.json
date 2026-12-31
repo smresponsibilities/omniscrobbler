@@ -215,8 +215,12 @@
       "status": "partial"
     },
     "src/entrypoints/options/MalojaDelivery.svelte": {
-      "source": "38b35facec7877954101b524fa5ef30f644f2b1c",
-      "journeys": ["maloja-review-without-permission"],
+      "source": "67c12659f4e9178a7995653196cc5acda0bb0e32",
+      "journeys": [
+        "maloja-review-without-permission",
+        "koito-installed-loopback",
+        "firefox:firefox-koito-loopback"
+      ],
       "status": "partial"
     },
     "src/entrypoints/options/ManualHistoryForm.svelte": {

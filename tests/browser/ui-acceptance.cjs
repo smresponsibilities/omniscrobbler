@@ -365,7 +365,10 @@ async function runPopupSessionActions(sessionApp, consent, evidence, verifyServe
   }
 }
 
-async function runMalojaLoopback(app, verifyServedBuild) {
+async function runMalojaLoopback(app, verifyServedBuild, koito = false) {
+  const requestPath = koito ? '/apis/listenbrainz/1/submit-listens' : '/apis/mlj_1/newscrobble';
+  const serverLabel = koito ? 'ListenBrainz-compatible server URL' : 'Maloja server origin';
+  const keyLabel = koito ? 'ListenBrainz-compatible API token' : 'Maloja API key';
   const received = [];
   const server = http.createServer((request, response) => {
     let raw = '';
@@ -375,13 +378,17 @@ async function runMalojaLoopback(app, verifyServedBuild) {
       if (raw.length > 4096) request.destroy();
     });
     request.on('end', () => {
-      if (request.method !== 'POST' || request.url !== '/apis/mlj_1/newscrobble') {
+      if (request.method !== 'POST' || request.url !== requestPath) {
         response.writeHead(400).end();
+        return;
+      }
+      if (koito && request.headers.authorization !== 'Token loopback-fixture-key') {
+        response.writeHead(401).end();
         return;
       }
       received.push(raw);
       response.writeHead(200, { 'Content-Type': 'application/json' });
-      response.end(JSON.stringify({ status: 'success' }));
+      response.end(JSON.stringify({ status: koito ? 'ok' : 'success' }));
     });
   });
   let page;
@@ -397,7 +404,7 @@ async function runMalojaLoopback(app, verifyServedBuild) {
     await verifyServedBuild(page);
     await page.getByRole('heading', { name: 'Private journal · manual pilot' }).waitFor();
     const listen = {
-      id: 'ci-local-maloja',
+      id: koito ? 'ci-local-koito' : 'ci-local-maloja',
       videoId: 'abcdefghijk',
       title: 'Loopback Music',
       artist: 'Loopback Artist',
@@ -418,27 +425,45 @@ async function runMalojaLoopback(app, verifyServedBuild) {
     );
     const panel = page.locator('details.maloja-disclosure');
     await panel.locator('summary').click();
-    await panel.getByLabel('Maloja server origin').fill(origin);
+    if (koito) await panel.getByLabel('Self-hosted destination').selectOption('koito');
+    await panel.getByLabel(serverLabel).fill(origin);
     await panel.getByLabel('Locally observed music listen').selectOption(listen.id);
     await panel.getByRole('button', { name: 'Review this listen', exact: true }).click();
-    await panel.getByLabel('Maloja API key').fill('loopback-fixture-key');
+    await panel.getByLabel(keyLabel).fill('loopback-fixture-key');
     assert.equal(received.length, 0, 'review must not send');
     await panel.getByRole('button', { name: 'Send this listen once', exact: true }).click();
-    await panel.getByRole('status').filter({ hasText: 'Maloja accepted the listen.' }).waitFor();
+    await panel
+      .getByRole('status')
+      .filter({
+        hasText: koito
+          ? 'The ListenBrainz-compatible server accepted the listen.'
+          : 'Maloja accepted the listen.',
+      })
+      .waitFor();
     assert.deepEqual(
       received.map((raw) => JSON.parse(raw)),
       [
-        {
-          key: 'loopback-fixture-key',
-          artists: ['Loopback Artist'],
-          title: 'Loopback Music',
-          duration: 60,
-          length: 100,
-          time: 1704067200,
-        },
+        koito
+          ? {
+              listen_type: 'single',
+              payload: [
+                {
+                  listened_at: 1704067200,
+                  track_metadata: { artist_name: 'Loopback Artist', track_name: 'Loopback Music' },
+                },
+              ],
+            }
+          : {
+              key: 'loopback-fixture-key',
+              artists: ['Loopback Artist'],
+              title: 'Loopback Music',
+              duration: 60,
+              length: 100,
+              time: 1704067200,
+            },
       ],
     );
-    const storageKey = 'music-receipts:maloja:v1';
+    const storageKey = koito ? 'music-receipts:custom-listenbrainz:v1' : 'music-receipts:maloja:v1';
     const receipts = await page.evaluate(
       async (key) => (await chrome.storage.local.get(key))[key],
       storageKey,
@@ -447,9 +472,9 @@ async function runMalojaLoopback(app, verifyServedBuild) {
     const { at, ...receipt } = receipts[0];
     assert(Number.isFinite(at));
     assert.deepEqual(receipt, { id: listen.id, outcome: 'accepted' });
-    assert.equal(await panel.getByLabel('Maloja API key').count(), 0);
+    assert.equal(await panel.getByLabel(keyLabel).count(), 0);
     console.log(
-      'PASS installed Chromium Options Maloja send: one localhost request and an accepted receipt',
+      `PASS installed Chromium Options ${koito ? 'Koito' : 'Maloja'} send: one localhost request and an accepted receipt`,
     );
   }, [
     ['page', () => page?.close()],
@@ -876,7 +901,6 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
     await check('journal-create-reload', async () => {
       await go(...tabs[4]);
       await page.getByLabel('Title', { exact: true }).fill('CI fixture book');
-      await page.getByRole('combobox', { name: 'Category', exact: true }).selectOption('book');
       await page.getByRole('button', { name: 'Add work', exact: true }).click();
       await page.getByRole('heading', { name: 'Works', exact: true }).waitFor();
       await page.reload();
@@ -2513,6 +2537,10 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
     if (withPopupSiteGrant)
       await check('maloja-installed-loopback', () =>
         withPopupSiteGrant((sessionApp) => runMalojaLoopback(sessionApp, verifyServedBuild)),
+      );
+    if (withPopupSiteGrant)
+      await check('koito-installed-loopback', () =>
+        withPopupSiteGrant((sessionApp) => runMalojaLoopback(sessionApp, verifyServedBuild, true)),
       );
     await check('audiobook-chapter-progress', async () => {
       await go(...tabs[4]);

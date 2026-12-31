@@ -1,3 +1,7 @@
+import {
+  customListenBrainzEndpoint,
+  makeApprovedListenRequest,
+} from '../backends/listenbrainz-custom';
 import { browser } from 'wxt/browser';
 import { hasDataConsent, consentFetch } from './data-consent';
 import { endpointBase } from './net';
@@ -7,6 +11,9 @@ import { get, update, withStorageLock } from './storage';
 
 export const MALOJA_RECEIPTS = 'music-receipts:maloja:v1';
 const LOCK = 'maloja-reviewed-submission';
+export type ReviewedMusicProvider = 'maloja' | 'koito' | 'custom';
+const receiptKey = (provider: ReviewedMusicProvider) =>
+  provider === 'maloja' ? MALOJA_RECEIPTS : 'music-receipts:custom-listenbrainz:v1';
 type Outcome = 'uncertain' | 'accepted' | 'rejected';
 export interface MalojaReceipt {
   id: string;
@@ -86,8 +93,8 @@ function receipts(raw: unknown): MalojaReceipt[] {
   return raw;
 }
 
-export async function listMalojaReceipts() {
-  return receipts(await get(MALOJA_RECEIPTS));
+export async function listMalojaReceipts(provider: ReviewedMusicProvider = 'maloja') {
+  return receipts(await get(receiptKey(provider)));
 }
 
 function available(raw: unknown, id: string) {
@@ -104,10 +111,24 @@ export async function sendReviewedMalojaListen(
   token: string,
   signal: AbortSignal,
   stillReviewed: () => boolean,
+  provider: ReviewedMusicProvider = 'maloja',
 ): Promise<Outcome> {
-  const { url, permission } = malojaEndpoint(review.server);
+  const maloja = provider === 'maloja' ? malojaEndpoint(review.server) : undefined;
+  const custom =
+    provider !== 'maloja' ? customListenBrainzEndpoint(review.server, provider) : undefined;
+  const permission = maloja?.permission ?? custom!.permission;
   const row = { ...review.row };
   const data = payload(row, token);
+  const key = receiptKey(provider);
+  const request = () =>
+    custom &&
+    makeApprovedListenRequest(
+      custom,
+      custom.origin,
+      token,
+      { kind: 'audio', artist: row.artist, title: row.title, listenedAtSec: data.time },
+      stillReviewed,
+    );
   if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function')
     throw new Error('Cross-tab submission lock unavailable.');
   const guard = async () => {
@@ -124,21 +145,26 @@ export async function sendReviewedMalojaListen(
   };
   return withStorageLock(LOCK, async () => {
     await guard();
-    available(await get(MALOJA_RECEIPTS), row.id);
-    await update(MALOJA_RECEIPTS, (raw) => [
+    request();
+    available(await get(key), row.id);
+    await update(key, (raw) => [
       ...available(raw, row.id),
       { id: row.id, at: Date.now(), outcome: 'uncertain' },
     ]);
     let outcome: Outcome = 'uncertain';
     try {
       await guard();
-      // The upstream native API reads the key from JSON (never URL, response or receipt).
+      const outbound = request();
+      const bodyText = outbound ? await outbound.text() : JSON.stringify(data);
+      signal.throwIfAborted();
+      if (!stillReviewed()) throw new Error('Review the current server and listen again.');
+      // Maloja reads its key from JSON; ListenBrainz-compatible servers use the Authorization header.
       const { response, body } = await consentFetch('tracker').json(
-        url,
+        outbound?.url ?? maloja!.url,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data),
+          headers: outbound?.headers ?? { 'Content-Type': 'application/json' },
+          body: bodyText,
           credentials: 'omit',
           redirect: 'error',
           referrerPolicy: 'no-referrer',
@@ -149,14 +175,12 @@ export async function sendReviewedMalojaListen(
         [401, 403],
       );
       const status = (body as { status?: unknown } | null)?.status;
-      if (response.ok && status === 'success') outcome = 'accepted';
+      if (response.ok && status === (maloja ? 'success' : 'ok')) outcome = 'accepted';
       if ([401, 403].includes(response.status)) outcome = 'rejected';
     } catch {
       // A lost acknowledgement or revoked permission never triggers an automatic resend.
     }
-    await update(MALOJA_RECEIPTS, (raw) =>
-      receipts(raw).map((r) => (r.id === row.id ? { ...r, outcome } : r)),
-    );
+    await update(key, (raw) => receipts(raw).map((r) => (r.id === row.id ? { ...r, outcome } : r)));
     return outcome;
   });
 }

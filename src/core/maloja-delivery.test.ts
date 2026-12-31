@@ -97,6 +97,31 @@ describe('single explicit self-hosted music delivery, mock transport only', () =
       /mock-token|Jyoti|127\.0\.0\.1|NeverExport/,
     );
   });
+  it('uses exact Koito endpoint and header, without persisting credentials or resending', async () => {
+    fixtures.post.mockResolvedValueOnce({
+      response: { ok: true, status: 200 },
+      body: { status: 'ok' },
+    });
+    const dispatch = () =>
+      sendReviewedMalojaListen(
+        { server: 'http://127.0.0.1:42010', row: listen },
+        token,
+        new AbortController().signal,
+        () => true,
+        'koito',
+      );
+    await expect(dispatch()).resolves.toBe('accepted');
+    const [url, init] = fixtures.post.mock.calls[0]!;
+    expect(url).toBe('http://127.0.0.1:42010/apis/listenbrainz/1/submit-listens');
+    expect(init.headers.get('Authorization')).toBe('Token ' + token);
+    expect(init.body).not.toContain(token);
+    expect(await listMalojaReceipts()).toEqual([]);
+    expect(await listMalojaReceipts('koito')).toEqual([
+      { id: listen.id, outcome: 'accepted', at: expect.any(Number) },
+    ]);
+    await expect(dispatch()).rejects.toThrow(/already attempted/);
+    expect(fixtures.post).toHaveBeenCalledTimes(1);
+  });
   it.each([
     ['host', () => fixtures.allowedHost.mockResolvedValue(false)],
     ['data', () => fixtures.allowedData.mockResolvedValue(false)],
