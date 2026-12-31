@@ -365,6 +365,104 @@ async function runPopupSessionActions(sessionApp, consent, evidence, verifyServe
   }
 }
 
+async function runMalojaLoopback(app, verifyServedBuild) {
+  const received = [];
+  const server = http.createServer((request, response) => {
+    let raw = '';
+    request.setEncoding('utf8');
+    request.on('data', (part) => {
+      raw += part;
+      if (raw.length > 4096) request.destroy();
+    });
+    request.on('end', () => {
+      if (request.method !== 'POST' || request.url !== '/apis/mlj_1/newscrobble') {
+        response.writeHead(400).end();
+        return;
+      }
+      received.push(raw);
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ status: 'success' }));
+    });
+  });
+  let page;
+  return finishWithoutMasking(async () => {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    page = await app.ctx.newPage();
+    page.setDefaultTimeout(15000);
+    await page.goto(app.url + '/options.html#journal');
+    await verifyServedBuild(page);
+    await page.getByRole('heading', { name: 'Private journal · manual pilot' }).waitFor();
+    const listen = {
+      id: 'ci-local-maloja',
+      videoId: 'abcdefghijk',
+      title: 'Loopback Music',
+      artist: 'Loopback Artist',
+      listenedAt: 1704067200000,
+      duration: 100,
+      observedSeconds: 60,
+    };
+    assert.equal(
+      await page.evaluate(async (row) => {
+        const allowed = await chrome.permissions.contains({ origins: ['http://127.0.0.1/*'] });
+        await chrome.storage.local.set({
+          'music-capture:v1': { version: 1, sessions: {}, listens: [row] },
+        });
+        return allowed;
+      }, listen),
+      true,
+      'fixture must have the browser-owned loopback host pregrant',
+    );
+    const panel = page.locator('details.maloja-disclosure');
+    await panel.locator('summary').click();
+    await panel.getByLabel('Maloja server origin').fill(origin);
+    await panel.getByLabel('Locally observed music listen').selectOption(listen.id);
+    await panel.getByRole('button', { name: 'Review this listen', exact: true }).click();
+    await panel.getByLabel('Maloja API key').fill('loopback-fixture-key');
+    assert.equal(received.length, 0, 'review must not send');
+    await panel.getByRole('button', { name: 'Send this listen once', exact: true }).click();
+    await panel.getByRole('status').filter({ hasText: 'Maloja accepted the listen.' }).waitFor();
+    assert.deepEqual(
+      received.map((raw) => JSON.parse(raw)),
+      [
+        {
+          key: 'loopback-fixture-key',
+          artists: ['Loopback Artist'],
+          title: 'Loopback Music',
+          duration: 60,
+          length: 100,
+          time: 1704067200,
+        },
+      ],
+    );
+    const storageKey = 'music-receipts:maloja:v1';
+    const receipts = await page.evaluate(
+      async (key) => (await chrome.storage.local.get(key))[key],
+      storageKey,
+    );
+    assert.equal(receipts.length, 1);
+    const { at, ...receipt } = receipts[0];
+    assert(Number.isFinite(at));
+    assert.deepEqual(receipt, { id: listen.id, outcome: 'accepted' });
+    assert.equal(await panel.getByLabel('Maloja API key').count(), 0);
+    console.log(
+      'PASS installed Chromium Options Maloja send: one localhost request and an accepted receipt',
+    );
+  }, [
+    ['page', () => page?.close()],
+    [
+      'loopback server',
+      async () => {
+        server.closeAllConnections?.();
+        if (server.listening) await new Promise((resolve) => server.close(resolve));
+      },
+    ],
+  ]);
+}
+
 async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
   const evidence = process.env.E2_EVIDENCE_DIR;
   assert(evidence, 'UI evidence directory required');
@@ -2407,6 +2505,10 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
         withPopupSiteGrant((sessionApp, consent) =>
           runPopupSessionActions(sessionApp, consent, evidence, verifyServedBuild),
         ),
+      );
+    if (withPopupSiteGrant)
+      await check('maloja-installed-loopback', () =>
+        withPopupSiteGrant((sessionApp) => runMalojaLoopback(sessionApp, verifyServedBuild)),
       );
     await check('audiobook-chapter-progress', async () => {
       await go(...tabs[4]);
