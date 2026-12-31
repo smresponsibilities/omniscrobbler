@@ -25,7 +25,7 @@ DRIVER = os.environ.get("GECKODRIVER") or shutil.which("geckodriver")
 OLD_ORDER_ONLY = os.environ.get("EXPECT_OLD_MULTIPART_ORDER_FAILURE") == "1"
 REPEATED_DOWNLOAD = os.environ.get("CHECK_REPEATED_BACKUP_DOWNLOAD") == "1"
 KILL_FINAL_TRANSACTION = os.environ.get("CHECK_FINAL_RESTORE_CRASH") == "1"
-SECTION = "//section[h2[normalize-space()='Backup']]"
+SECTION = "//h2[normalize-space()='Backup']/ancestor::section[1]"
 AT = 1740787200000
 assert DRIVER and sys.platform.startswith("linux")
 assert json.loads(APP.joinpath("manifest.json").read_text())["browser_specific_settings"]["gecko"]["id"] == ADDON

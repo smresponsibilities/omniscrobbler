@@ -137,7 +137,7 @@ def multipart_restore_journey():
         driver.find_element(By.XPATH, verify_selector).click()
         def archive_message(prefix):
             def read(d):
-                card = d.find_element(By.XPATH, "//section[h2[normalize-space()='Backup']]")
+                card = d.find_element(By.XPATH, "//h2[normalize-space()='Backup']/ancestor::section[1]")
                 errors = card.find_elements(By.CSS_SELECTOR, "[role='alert']")
                 assert not any(e.is_displayed() for e in errors), [e.text for e in errors]
                 return next(
