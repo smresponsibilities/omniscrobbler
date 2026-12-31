@@ -671,6 +671,6 @@ except Exception as error:
 finally:
     (out / "ui-results.json").write_text(json.dumps(results, indent=2))
     driver.quit()
-assert len(results) == (1 if capture_only or identification_only else 42) and all(
+assert len(results) == (1 if capture_only or identification_only else 44) and all(
     row["status"] == "PASS" for row in results
 ), "Firefox UI failures; inspect evidence"

@@ -901,6 +901,7 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
     await check('journal-create-reload', async () => {
       await go(...tabs[4]);
       await page.getByLabel('Title', { exact: true }).fill('CI fixture book');
+      await page.getByRole('combobox', { name: 'Category', exact: true }).selectOption('book');
       await page.getByRole('button', { name: 'Add work', exact: true }).click();
       await page.getByRole('heading', { name: 'Works', exact: true }).waitFor();
       await page.reload();
