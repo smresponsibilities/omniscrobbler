@@ -268,7 +268,36 @@ def firefox_permission_revocation():
 
 
 
-def firefox_maloja_loopback():
+def firefox_five_format_migration():
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    fixtures = json.loads(
+        (Path(__file__).parent / "fixtures" / "five-format-migration.json").read_text(encoding="utf-8")
+    )
+    go(*TABS[4])
+    click_text("Import or restore journal data", "summary")
+    click_text("Review a migration file", "summary")
+    with TemporaryDirectory() as temp:
+        for source, name, contents in fixtures:
+            file_path = Path(temp) / name
+            file_path.write_text(contents, encoding="utf-8")
+            Select(field("Migration source")).select_by_value(source)
+            field("Migration file").send_keys(str(file_path))
+            contains_text("1 new · 0 skipped")
+            click_text("Import reviewed records")
+            contains_text("1 records imported locally.")
+            field("Migration file").send_keys(str(file_path))
+            contains_text("0 new · 1 skipped")
+            click_text("Undo last migration import")
+            wait.until(lambda d: d.switch_to.alert).accept()
+            contains_text("Migration import undone.")
+            field("Migration file").send_keys(str(file_path))
+            contains_text("1 new · 0 skipped")
+    return {"formats": len(fixtures), "dedup": True, "undo": True}
+
+
+def firefox_maloja_loopback(koito=False):
     """Exercise a real installed Options send, with only a disposable localhost destination."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from threading import Thread
@@ -277,8 +306,9 @@ def firefox_maloja_loopback():
     category = ["authenticationInfo", "websiteActivity", "websiteContent"]
     pattern = "http://127.0.0.1/*"
     listen_key = "music-capture:v1"
-    receipt_key = "music-receipts:maloja:v1"
-    listen_id = "ci-local-maloja"
+    receipt_key = "music-receipts:custom-listenbrainz:v1" if koito else "music-receipts:maloja:v1"
+    api_path = "/apis/listenbrainz/1/submit-listens" if koito else "/apis/mlj_1/newscrobble"
+    listen_id = "ci-local-koito" if koito else "ci-local-maloja"
     listen = {
         "id": listen_id, "videoId": "abcdefghijk", "title": "Loopback Music",
         "artist": "Loopback Artist", "listenedAt": 1704067200000, "duration": 100,
@@ -288,15 +318,18 @@ def firefox_maloja_loopback():
     class Stub(BaseHTTPRequestHandler):
         def do_POST(self):
             length = int(self.headers.get("Content-Length", 0))
-            if self.path != "/apis/mlj_1/newscrobble" or not 0 < length <= 4096:
+            if self.path != api_path or not 0 < length <= 4096:
                 self.send_error(400)
                 return
             body = json.loads(self.rfile.read(length))
+            if koito and self.headers.get('Authorization') != 'Token loopback-fixture-key':
+                self.send_error(401)
+                return
             received.append((self.path, body))
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(b'{"status":"success"}')
+            self.wfile.write(b'{"status":"ok"}' if koito else b'{"status":"success"}')
 
         def log_message(self, *_):
             pass
@@ -340,17 +373,23 @@ def firefox_maloja_loopback():
             api("await browser.storage.local.set({[args[0]]:{version:1,sessions:{},listens:[args[1]]}});"
                 "return true;", listen_key, listen)
             click_text("Maloja · one-listen delivery", "summary")
-            fill("Maloja server origin", f"http://127.0.0.1:{server.server_port}")
+            if koito:
+                Select(field("Self-hosted destination")).select_by_value("koito")
+            fill("ListenBrainz-compatible server URL" if koito else "Maloja server origin", f"http://127.0.0.1:{server.server_port}")
             Select(field("Locally observed music listen")).select_by_value(listen_id)
             click_text("Review this listen")
-            fill("Maloja API key", "loopback-fixture-key")
+            fill("ListenBrainz-compatible API token" if koito else "Maloja API key", "loopback-fixture-key")
             assert received == []
             click_text("Send this listen once")
-            contains_text("Maloja accepted the listen.")
-            assert received == [("/apis/mlj_1/newscrobble", {
+            contains_text("The ListenBrainz-compatible server accepted the listen." if koito else "Maloja accepted the listen.")
+            expected = {"listen_type": "single", "payload": [{
+                "listened_at": 1704067200,
+                "track_metadata": {"artist_name": "Loopback Artist", "track_name": "Loopback Music"},
+            }]} if koito else {
                 "key": "loopback-fixture-key", "artists": ["Loopback Artist"],
                 "title": "Loopback Music", "duration": 60, "length": 100, "time": 1704067200,
-            })], "Expected one exact loopback request"
+            }
+            assert received == [(api_path, expected)], "Expected one exact loopback request"
             receipts = api("return (await browser.storage.local.get(args[0]))[args[0]];", receipt_key)
             matches = [row for row in receipts if row.get("id") == listen_id]
             assert len(matches) == 1 and matches[0].get("outcome") == "accepted", matches
@@ -612,6 +651,8 @@ try:
             ("firefox-addon-restart", firefox_addon_restart),
             ("firefox-permission-revocation", firefox_permission_revocation),
             ("firefox-maloja-loopback", firefox_maloja_loopback),
+            ("firefox-five-format-migration", firefox_five_format_migration),
+            ("firefox-koito-loopback", lambda: firefox_maloja_loopback(koito=True)),
         ):
             check(name, action)
 except Exception as error:
@@ -630,6 +671,6 @@ except Exception as error:
 finally:
     (out / "ui-results.json").write_text(json.dumps(results, indent=2))
     driver.quit()
-assert len(results) == (1 if capture_only or identification_only else 42) and all(
+assert len(results) == (1 if capture_only or identification_only else 44) and all(
     row["status"] == "PASS" for row in results
 ), "Firefox UI failures; inspect evidence"

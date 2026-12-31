@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onDestroy } from 'svelte';
+import { customListenBrainzEndpoint } from '../../backends/listenbrainz-custom';
 import { browser } from 'wxt/browser';
 import { requestDataConsent } from '../../core/data-consent';
 import {
@@ -7,11 +8,13 @@ import {
   malojaEndpoint,
   sendReviewedMalojaListen,
   type MalojaReceipt,
+  type ReviewedMusicProvider,
 } from '../../core/maloja-delivery';
 import type { ObservedListen } from '../../core/music-observation';
 
 let { rows }: { rows: readonly ObservedListen[] } = $props();
-let review = $state.raw<{ server: string; row: ObservedListen }>();
+let provider = $state<ReviewedMusicProvider>('maloja');
+let review = $state.raw<{ server: string; row: ObservedListen; provider: ReviewedMusicProvider }>();
 let receipts = $state<MalojaReceipt[]>([]);
 let selected = $state('');
 let query = $state('');
@@ -46,18 +49,22 @@ function reset() {
 }
 async function refresh() {
   try {
-    const next = await listMalojaReceipts();
-    if (!disposed && opened) receipts = next;
+    const current = provider;
+    const next = await listMalojaReceipts(current);
+    if (!disposed && opened && provider === current) receipts = next;
   } catch {
     if (!disposed && opened) message = 'Could not read Maloja delivery outcomes.';
   }
 }
 function inspect() {
   try {
-    const target = malojaEndpoint(server);
+    const endpoint =
+      provider === 'maloja'
+        ? malojaEndpoint(server).base
+        : customListenBrainzEndpoint(server, provider).apiRoot;
     const row = rows.find((item) => item.id === selected);
     if (!row) throw new Error('Choose a locally observed music listen.');
-    review = { server: target.base, row: { ...row } };
+    review = { server: endpoint, row: { ...row }, provider };
     message = '';
   } catch (error) {
     message = (error as Error).message;
@@ -65,9 +72,12 @@ function inspect() {
 }
 async function allowServer() {
   if (!review) return;
-  const access = await browser.permissions
-    .request({ origins: [malojaEndpoint(review.server).permission] })
-    .catch(() => false);
+  const current = review;
+  const permission =
+    current.provider === 'maloja'
+      ? malojaEndpoint(current.server).permission
+      : customListenBrainzEndpoint(current.server, current.provider).permission;
+  const access = await browser.permissions.request({ origins: [permission] }).catch(() => false);
   if (!disposed && opened)
     message = access ? 'Server access granted. Nothing was sent.' : 'Server access not granted.';
 }
@@ -93,14 +103,19 @@ async function send() {
       token,
       session.signal,
       () => !disposed && opened && review === current && selected === current.row.id,
+      current.provider,
     );
     if (disposed || !opened || review !== current) return;
     review = undefined;
     message =
       outcome === 'accepted'
-        ? 'Maloja accepted the listen.'
+        ? current.provider === 'maloja'
+          ? 'Maloja accepted the listen.'
+          : 'The ListenBrainz-compatible server accepted the listen.'
         : outcome === 'rejected'
-          ? 'Maloja rejected the request. Check the server and API key.'
+          ? current.provider === 'maloja'
+            ? 'Maloja rejected the request. Check the server and API key.'
+            : 'The server rejected the request. Check the server and API token.'
           : 'Delivery could not be confirmed. Check the server before doing anything else.';
   } catch (error) {
     if (!disposed && opened && !session.signal.aborted)
@@ -132,7 +147,28 @@ async function send() {
     is not saved. Use HTTPS away from this device; HTTP is limited to 127.0.0.1.
   </p>
   <label>
-    Maloja server origin
+    Self-hosted destination
+    <select
+      value={provider}
+      disabled={busy}
+      onchange={(event) => {
+        const next = event.currentTarget.value;
+        if (next !== 'maloja' && next !== 'koito' && next !== 'custom') return;
+        provider = next;
+        server = '';
+        selected = '';
+        receipts = [];
+        reset();
+        void refresh();
+      }}
+    >
+      <option value="maloja">Maloja</option>
+      <option value="koito">Koito</option>
+      <option value="custom">Custom ListenBrainz-compatible server</option>
+    </select>
+  </label>
+  <label>
+    {provider === 'maloja' ? 'Maloja server origin' : 'ListenBrainz-compatible server URL'}
     <input
       type="url"
       placeholder="https://music.example.com"
@@ -197,12 +233,8 @@ async function send() {
       >
     {/if}
     <label
-      >Maloja API key <input
-        type="password"
-        bind:value={key}
-        autocomplete="off"
-        disabled={busy}
-      /></label
+      >{provider === 'maloja' ? 'Maloja API key' : 'ListenBrainz-compatible API token'}
+      <input type="password" bind:value={key} autocomplete="off" disabled={busy} /></label
     >
     <button class="primary" disabled={busy || !key.trim()} onclick={send}
       >Send this listen once</button

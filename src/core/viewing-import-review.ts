@@ -8,6 +8,17 @@ export interface ViewingImportReview<Row> {
   readonly rows: readonly Row[];
 }
 
+// Extension storage may reorder the fields of plain activity rows during serialization.
+function snapshot<Row>(rows: readonly Row[]) {
+  return JSON.stringify(
+    rows.map((row) =>
+      Object.fromEntries(
+        Object.entries(row as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)),
+      ),
+    ),
+  );
+}
+
 /** One local review, bound to the exact rows visible to the user and the chosen provider. */
 export function viewedActivityStore<Row>(
   key: ViewingSource,
@@ -23,7 +34,7 @@ export function viewedActivityStore<Row>(
 
   async function review(): Promise<ViewingImportReview<Row>> {
     const rows = read(await get(key));
-    return { key, snapshot: JSON.stringify(rows), rows };
+    return { key, snapshot: snapshot(rows), rows };
   }
 
   async function write(
@@ -37,7 +48,7 @@ export function viewedActivityStore<Row>(
       throw new Error('Cross-context storage locking unavailable. No rows changed.');
     await update(key, (raw) => {
       const current = read(raw);
-      if (JSON.stringify(current) !== reviewed.snapshot)
+      if (snapshot(current) !== reviewed.snapshot)
         throw new Error(
           'Viewing activity changed since this review. No rows changed. Review again.',
         );
@@ -45,16 +56,31 @@ export function viewedActivityStore<Row>(
     });
   }
 
+  async function applyReversible(incoming: readonly Row[], reviewed: ViewingImportReview<Row>) {
+    let added = 0;
+    let after: ViewingImportReview<Row> | undefined;
+    let before: Row[] = [];
+    await write(reviewed, (current) => {
+      const result = merge(current, incoming);
+      before = structuredClone([...current]);
+      added = result.added;
+      after = { key, snapshot: snapshot(result.rows), rows: result.rows };
+      return result.rows;
+    });
+    return {
+      added,
+      undo: async () => {
+        if (!after || !added) throw new Error('No viewing activity was added.');
+        await write(after, () => before);
+      },
+    };
+  }
+
   return {
     review,
+    applyReversible,
     async apply(incoming: readonly Row[], reviewed: ViewingImportReview<Row>): Promise<number> {
-      let added = 0;
-      await write(reviewed, (current) => {
-        const result = merge(current, incoming);
-        added = result.added;
-        return result.rows;
-      });
-      return added;
+      return (await applyReversible(incoming, reviewed)).added;
     },
     clear: (reviewed: ViewingImportReview<Row>) => write(reviewed, () => null),
   };

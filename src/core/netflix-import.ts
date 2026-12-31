@@ -159,4 +159,5 @@ const reviewedActivity = viewedActivityStore(
 
 export const reviewNetflixActivity = reviewedActivity.review;
 export const importNetflixActivity = reviewedActivity.apply;
+export const importNetflixActivityReversible = reviewedActivity.applyReversible;
 export const clearNetflixActivity = reviewedActivity.clear;
