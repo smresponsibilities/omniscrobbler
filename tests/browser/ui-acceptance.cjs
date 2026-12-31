@@ -898,19 +898,22 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       const file = {
         name: 'fixture-letterboxd.csv',
         mimeType: 'text/csv',
-        buffer: Buffer.from('Name,Year,Watched Date\r\nCI Letterboxd fixture,2019,2026-12-16\r\n'),
+        buffer: Buffer.from('Name,Year,Watched Date\r\nCI Letterboxd fixture,2019,2026-12-16\r\nCI Letterboxd second film,2019,2026-12-17\r\n'),
       };
       await input.setInputFiles(file);
-      await panel.getByText('1 new films · 0 skipped', { exact: true }).waitFor();
+      await panel.getByText('2 new films · 0 skipped', { exact: true }).waitFor();
+      await disclosure(/^Review films and years$/);
+      await panel.getByText('CI Letterboxd fixture · 2019', { exact: true }).waitFor();
+      await panel.getByText('CI Letterboxd second film · 2019', { exact: true }).waitFor();
       await panel.getByRole('button', { name: 'Import reviewed films' }).press('Enter');
-      await panel.getByRole('status').filter({ hasText: '1 films imported locally.' }).waitFor();
+      await panel.getByRole('status').filter({ hasText: '2 films imported locally.' }).waitFor();
       await input.setInputFiles(file);
-      await panel.getByText('0 new films · 1 skipped', { exact: true }).waitFor();
+      await panel.getByText('0 new films · 2 skipped', { exact: true }).waitFor();
       page.once('dialog', (dialog) => void dialog.accept());
       await panel.getByRole('button', { name: 'Undo last Letterboxd import' }).press('Enter');
       await panel.getByRole('status').filter({ hasText: 'Letterboxd import undone.' }).waitFor();
       await input.setInputFiles(file);
-      await panel.getByText('1 new films · 0 skipped', { exact: true }).waitFor();
+      await panel.getByText('2 new films · 0 skipped', { exact: true }).waitFor();
       await panel.getByRole('button', { name: 'Discard Letterboxd preview' }).press('Enter');
     });
     await check('work-resume-bookmark-lifecycle', async () => {
