@@ -33,7 +33,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Backup.svelte": {
-      "source": "c261e12854ce27d95de04e539d11986785f4990d",
+      "source": "15ff78f5e73268b1e6e3049a6bdcd03cf470b249",
       "journeys": [
         "corrupt-backup-preserves-history",
         "single-file-backup-review",

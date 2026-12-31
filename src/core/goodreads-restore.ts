@@ -156,7 +156,15 @@ export function undoGoodreads(data: Journal, added: readonly GoodreadsReceipt[])
   const editions = (data.editions ?? []).filter((e) => ids.has(e.workId));
   if (
     editions.length !== added.length ||
-    !added.every((r) => editions.some((e) => JSON.stringify(e) === JSON.stringify(r.edition)))
+    !added.every(({ edition }) =>
+      editions.some(
+        (live) =>
+          Object.keys(live).length === Object.keys(edition).length &&
+          (Object.keys(edition) as (keyof WorkEdition)[]).every(
+            (key) => Object.hasOwn(live, key) && live[key] === edition[key],
+          ),
+      ),
+    )
   )
     throw new Error('An imported edition changed. Nothing was removed.');
   return rollbackTrackerImport(

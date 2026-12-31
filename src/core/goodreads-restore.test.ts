@@ -43,6 +43,9 @@ it('refuses conflicting duplicates and edited or referenced entries on undo with
   const valid = await readGoodreadsFile(csv(book));
   const result = commitGoodreads(empty, valid, reviewGoodreads(empty, valid));
   const { work, edition } = result.added[0]!;
+  const { id, workId, ...otherEditionFields } = edition;
+  const reordered = { ...result.data, editions: [{ ...otherEditionFields, workId, id }] };
+  expect(undoGoodreads(reordered, result.added)).toEqual({ ...empty, editions: [] });
   const newer = { ...result.data, editions: [{ ...edition, label: 'Updated' }] };
   expect(() => undoGoodreads(newer, result.added)).toThrow(/edition changed/);
   const inUse: Journal = {
