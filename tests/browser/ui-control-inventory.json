@@ -126,7 +126,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/Journal.svelte": {
-      "source": "99e412deece53597121cadc0ed47f960eb33b4be",
+      "source": "518d5f813860cb42168aedcd2a9fc5780005130a",
       "journeys": [
         "journal-create-reload",
         "audiobook-chapter-progress",
@@ -175,7 +175,7 @@
       "status": "partial"
     },
     "src/entrypoints/options/LetterboxdImport.svelte": {
-      "source": "40b5cf6a27d337dcb53e2980474a80e7dd992186",
+      "source": "ffe047b388ba533f0faae4ba4662f32d8681335a",
       "journeys": ["letterboxd-preview-dedup-undo"],
       "status": "partial"
     },
