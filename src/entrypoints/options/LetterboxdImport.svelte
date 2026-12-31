@@ -115,7 +115,7 @@ async function undo() {
       <details>
         <summary>Review films and years</summary>
         <ul>
-          {#each preview.add as film (film.year)}
+          {#each preview.add as film}
             <li>{film.title} · {film.year}</li>
           {/each}
         </ul>
