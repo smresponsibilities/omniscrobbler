@@ -1,0 +1,19 @@
+[
+  ["netflix", "activity.csv", "Title,Date\nMigration Netflix,01/01/2024\n"],
+  [
+    "youtube",
+    "takeout.json",
+    "[{\"header\":\"YouTube\",\"title\":\"Watched Migration Youtube\",\"titleUrl\":\"https://www.youtube.com/watch?v=zzzyyyxxx00\",\"time\":\"2024-01-02T12:00:00Z\"}]"
+  ],
+  ["letterboxd", "diary.csv", "Name,Year,Watched Date\nMigration Film,2002,2024-01-03\n"],
+  [
+    "mal",
+    "mal.xml",
+    "<myanimelist><anime><series_animedb_id>994023</series_animedb_id><series_title>Migration Anime</series_title><series_episodes>12</series_episodes><my_watched_episodes>1</my_watched_episodes><my_status>Watching</my_status></anime></myanimelist>"
+  ],
+  [
+    "goodreads",
+    "books.csv",
+    "Title,Author,ISBN,ISBN13,Exclusive Shelf,Date Read\nMigration Goodreads,Fixture Writer,,9780000000002,read,2024/01/04\n"
+  ]
+]

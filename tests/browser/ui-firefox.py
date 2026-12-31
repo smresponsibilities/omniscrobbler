@@ -268,6 +268,35 @@ def firefox_permission_revocation():
 
 
 
+def firefox_five_format_migration():
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    fixtures = json.loads(
+        (Path(__file__).parent / "fixtures" / "five-format-migration.json").read_text(encoding="utf-8")
+    )
+    go(*TABS[4])
+    click_text("Import or restore journal data", "summary")
+    click_text("Review a migration file", "summary")
+    with TemporaryDirectory() as temp:
+        for source, name, contents in fixtures:
+            file_path = Path(temp) / name
+            file_path.write_text(contents, encoding="utf-8")
+            Select(field("Migration source")).select_by_value(source)
+            field("Migration file").send_keys(str(file_path))
+            contains_text("1 new · 0 skipped")
+            click_text("Import reviewed records")
+            contains_text("1 records imported locally.")
+            field("Migration file").send_keys(str(file_path))
+            contains_text("0 new · 1 skipped")
+            click_text("Undo last migration import")
+            wait.until(lambda d: d.switch_to.alert).accept()
+            contains_text("Migration import undone.")
+            field("Migration file").send_keys(str(file_path))
+            contains_text("1 new · 0 skipped")
+    return {"formats": len(fixtures), "dedup": True, "undo": True}
+
+
 def firefox_maloja_loopback(koito=False):
     """Exercise a real installed Options send, with only a disposable localhost destination."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -622,6 +651,7 @@ try:
             ("firefox-addon-restart", firefox_addon_restart),
             ("firefox-permission-revocation", firefox_permission_revocation),
             ("firefox-maloja-loopback", firefox_maloja_loopback),
+            ("firefox-five-format-migration", firefox_five_format_migration),
             ("firefox-koito-loopback", lambda: firefox_maloja_loopback(koito=True)),
         ):
             check(name, action)

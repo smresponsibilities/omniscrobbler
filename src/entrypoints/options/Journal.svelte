@@ -15,6 +15,7 @@ import JournalRestore from './JournalRestore.svelte';
 import TrackerImport from './TrackerImport.svelte';
 import LetterboxdImport from './LetterboxdImport.svelte';
 import GoodreadsImport from './GoodreadsImport.svelte';
+import ImportWizard from './ImportWizard.svelte';
 import {
   addWorkReversible,
   undoWorkAdd,
@@ -1127,6 +1128,7 @@ function download(format: 'json' | 'jsonl') {
 {/if}
 <JournalRestore onrestored={refresh}>
   <TrackerImport onrestored={refresh} />
+  <ImportWizard onrestored={refresh} />
   <GoodreadsImport onrestored={refresh} />
   <LetterboxdImport onrestored={refresh} />
 </JournalRestore>

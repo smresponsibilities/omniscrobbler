@@ -134,4 +134,5 @@ const reviewedActivity = viewedActivityStore(
 
 export const reviewYouTubeActivity = reviewedActivity.review;
 export const importYouTubeActivity = reviewedActivity.apply;
+export const importYouTubeActivityReversible = reviewedActivity.applyReversible;
 export const clearYouTubeActivity = reviewedActivity.clear;

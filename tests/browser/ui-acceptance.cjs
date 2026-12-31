@@ -2542,6 +2542,38 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       await check('koito-installed-loopback', () =>
         withPopupSiteGrant((sessionApp) => runMalojaLoopback(sessionApp, verifyServedBuild, true)),
       );
+    await check('five-format-migration', async () => {
+      await go(...tabs[4]);
+      await disclosure(/^Import or restore journal data$/);
+      const panel = await disclosure(/^Review a migration file$/);
+      const fixtures = JSON.parse(
+        await fs.readFile(path.join(__dirname, 'fixtures', 'five-format-migration.json'), 'utf8'),
+      );
+      const input = panel.getByLabel('Migration file');
+      const review = (name, contents) =>
+        input.setInputFiles({
+          name,
+          mimeType: 'application/octet-stream',
+          buffer: Buffer.from(contents),
+        });
+      for (const [format, name, contents] of fixtures) {
+        await panel.getByLabel('Migration source').selectOption(format);
+        await review(name, contents);
+        await panel.getByText('1 new · 0 skipped', { exact: true }).waitFor();
+        await panel.getByRole('button', { name: 'Import reviewed records' }).press('Enter');
+        await panel
+          .getByRole('status')
+          .filter({ hasText: '1 records imported locally.' })
+          .waitFor();
+        await review(name, contents);
+        await panel.getByText('0 new · 1 skipped', { exact: true }).waitFor();
+        page.once('dialog', (dialog) => void dialog.accept());
+        await panel.getByRole('button', { name: 'Undo last migration import' }).press('Enter');
+        await panel.getByRole('status').filter({ hasText: 'Migration import undone.' }).waitFor();
+        await review(name, contents);
+        await panel.getByText('1 new · 0 skipped', { exact: true }).waitFor();
+      }
+    });
     await check('audiobook-chapter-progress', async () => {
       await go(...tabs[4]);
       const graphql = 'https://api.hardcover.app/v1/graphql';

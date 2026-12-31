@@ -125,8 +125,13 @@
       "journeys": ["retention-empty-preview"],
       "status": "partial"
     },
+    "src/entrypoints/options/ImportWizard.svelte": {
+      "source": "76d41d59128e681295625585d66596fd50d233a2",
+      "journeys": ["five-format-migration"],
+      "status": "partial"
+    },
     "src/entrypoints/options/Journal.svelte": {
-      "source": "518d5f813860cb42168aedcd2a9fc5780005130a",
+      "source": "4bfb58c9b5d89d419f094e78afd45e166595f7d9",
       "journeys": [
         "journal-create-reload",
         "audiobook-chapter-progress",
@@ -139,7 +144,8 @@
         "firefox:journal-work-form",
         "journal-cross-media-path",
         "goodreads-preview-dedup-undo",
-        "letterboxd-preview-dedup-undo"
+        "letterboxd-preview-dedup-undo",
+        "five-format-migration"
       ],
       "status": "partial"
     },
@@ -216,11 +222,7 @@
     },
     "src/entrypoints/options/MalojaDelivery.svelte": {
       "source": "67c12659f4e9178a7995653196cc5acda0bb0e32",
-      "journeys": [
-        "maloja-review-without-permission",
-        "koito-installed-loopback",
-        "firefox:firefox-koito-loopback"
-      ],
+      "journeys": ["maloja-review-without-permission", "koito-installed-loopback"],
       "status": "partial"
     },
     "src/entrypoints/options/ManualHistoryForm.svelte": {
