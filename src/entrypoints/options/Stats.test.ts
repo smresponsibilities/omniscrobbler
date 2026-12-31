@@ -83,15 +83,21 @@ describe('weeklyCounts', () => {
 });
 
 describe('monthlyCounts', () => {
-  it('groups events by month', () => {
-    const monthMs = dayMs * 30;
-    const events = [event('Movie A', now), event('Movie B', now - monthMs)];
+  it('groups events across a UTC calendar month and year boundary', () => {
+    const current = Date.UTC(2027, 0, 31, 7, 27);
+    const previous = Date.UTC(2026, 11, 31, 23, 59);
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(current);
+      const events = [event('Movie A', current), event('Movie B', previous)];
 
-    const result = monthlyCounts(events, 2);
-    expect(result).toHaveLength(2);
-    // Oldest first: last month, this month
-    expect(result[0]?.count).toBe(1);
-    expect(result[1]?.count).toBe(1);
+      expect(monthlyCounts(events, 2)).toEqual([
+        { month: '2026-12', count: 1 },
+        { month: '2027-01', count: 1 },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -18,7 +18,7 @@ ARCHIVE = Path(os.environ['E2_FIREFOX_RELEASE_ARCHIVE']).resolve(strict=True)
 STAMP = json.loads(Path(os.environ['E2_BUILD_STAMP']).read_text())
 PACKAGE = verify_archive(ARCHIVE, STAMP, os.environ['E2_RELEASE_SOURCE_SHA'])
 DRIVER = os.environ.get('GECKODRIVER') or shutil.which('geckodriver')
-SECTION = "//section[h2[normalize-space()='Backup']]"
+SECTION = "//h2[normalize-space()='Backup']/ancestor::section[1]"
 
 
 def open_tab(driver, route):
