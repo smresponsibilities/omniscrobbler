@@ -898,7 +898,9 @@ async function runUi(app, verifyServedBuild, withPopupSiteGrant) {
       const file = {
         name: 'fixture-letterboxd.csv',
         mimeType: 'text/csv',
-        buffer: Buffer.from('Name,Year,Watched Date\r\nCI Letterboxd fixture,2019,2026-12-16\r\nCI Letterboxd second film,2019,2026-12-17\r\n'),
+        buffer: Buffer.from(
+          'Name,Year,Watched Date\r\nCI Letterboxd fixture,2019,2026-12-16\r\nCI Letterboxd second film,2019,2026-12-17\r\n',
+        ),
       };
       await input.setInputFiles(file);
       await panel.getByText('2 new films · 0 skipped', { exact: true }).waitFor();
