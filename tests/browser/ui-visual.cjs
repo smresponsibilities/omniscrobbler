@@ -33,6 +33,10 @@ async function capture(extension, out) {
       args: [
         '--disable-extensions-except=' + extension,
         '--load-extension=' + extension,
+        // Repaint complete compositor tiles rather than reusing a fractional
+        // rounded edge from the previous navigation. Both installed builds use
+        // the same pinned Chromium and the original exact RGBA references.
+        '--disable-partial-raster',
         '--no-proxy-server',
         '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
       ],
@@ -64,10 +68,6 @@ async function capture(extension, out) {
       for (const width of [360, 1280]) {
         await page.setViewportSize({ width, height: 900 });
         for (const [tab, heading] of tabs) {
-          // A fragment change keeps the old document and its sticky sidebar layer.
-          // Capture the desktop History pill from a freshly laid-out document on
-          // BOTH sides, not a repaint left over from the Sites selection.
-          if (width === 1280 && tab === 'history') await page.goto('about:blank');
           await page.goto(url + '/options.html#' + tab);
           await page.getByRole('heading', { name: heading, exact: true }).waitFor();
           if (tab === 'sites') {
