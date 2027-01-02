@@ -69,7 +69,12 @@ if (sbom && (sbom.bomFormat !== 'CycloneDX' || sbom.specVersion !== '1.6'))
 
 console.log(
   JSON.stringify(
-    { version, ready: failures.length === 0 && oauthBlockers.length === 0, failures, oauthBlockers },
+    {
+      version,
+      ready: failures.length === 0 && oauthBlockers.length === 0,
+      failures,
+      oauthBlockers,
+    },
     null,
     2,
   ),

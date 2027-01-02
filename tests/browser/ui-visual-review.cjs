@@ -9,6 +9,34 @@ function imageSignature({ width, height, data }) {
   };
 }
 
+// Pixelmatch intentionally ignores some antialiasing differences. A reviewed
+// screenshot does not: record the raw delta rather than reporting "0 pixels".
+function exactRgbaDelta(baseline, candidate) {
+  if (baseline.width !== candidate.width || baseline.height !== candidate.height) return null;
+  let pixels = 0;
+  let maxChannelDelta = 0;
+  let minX = baseline.width;
+  let minY = baseline.height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let i = 0; i < baseline.data.length; i += 4) {
+    let delta = 0;
+    for (let c = 0; c < 4; c++) {
+      delta = Math.max(delta, Math.abs(baseline.data[i + c] - candidate.data[i + c]));
+    }
+    if (delta === 0) continue;
+    pixels++;
+    maxChannelDelta = Math.max(maxChannelDelta, delta);
+    const x = (i / 4) % baseline.width;
+    const y = Math.floor(i / 4 / baseline.width);
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+  return { pixels, maxChannelDelta, bbox: pixels ? [minX, minY, maxX, maxY] : null };
+}
+
 function samePicture(image, expected) {
   assert(expected && /^[0-9a-f]{64}$/.test(expected.rgbaSha256), 'Invalid reviewed image digest');
   assert(expected.size?.length === 2 && expected.size.every((n) => Number.isInteger(n) && n > 0));
@@ -50,7 +78,14 @@ function applyReviewedPair(result, baseline, candidate, baseSha, reviewed = revi
     !samePicture(baseline, pair.base) ||
     !samePicture(candidate, pair.candidate)
   ) {
-    return { ...result, status: 'FAIL', disposition: 'reviewed-pair-changed' };
+    return {
+      ...result,
+      status: 'FAIL',
+      disposition: 'reviewed-pair-changed',
+      baseSignature: imageSignature(baseline),
+      candidateSignature: imageSignature(candidate),
+      exactDelta: exactRgbaDelta(baseline, candidate),
+    };
   }
   return { ...result, status: 'PASS', disposition: 'exact-reviewed-pair', review: pair.why };
 }
