@@ -162,5 +162,40 @@
         "rgbaSha256": "eaa1d72ea8896c7fd242aa6be54c7f26e56999f0a5e409076d797bdb1b2cea19"
       }
     }
+  },
+  "fullTileHistory": {
+    "method": "chromium-full-tile-v1",
+    "baseSha": "39090d2703ef4f4a8ef61b9bf0296291688cb88b",
+    "source": "https://github.com/smresponsibilities/omniscrobbler/actions/runs/53280719594/artifacts/18459250766",
+    "screens": {
+      "dark-1280-history.png": {
+        "size": [1280, 900],
+        "rgbaSha256": "a7991aa2540e248b1783a6edad6c593807d320846e4ff591d4aa9b019a2c86d0",
+        "pixel": [611, 280],
+        "before": [18, 14, 19, 255],
+        "after": [18, 15, 19, 255]
+      },
+      "dark-360-history.png": {
+        "size": [360, 900],
+        "rgbaSha256": "92186c4bb6169a829c82918e77cbd17bb4b35866a0ee1b05e19d8d3d7b69e6bf",
+        "pixel": [173, 419],
+        "before": [18, 14, 19, 255],
+        "after": [18, 15, 19, 255]
+      },
+      "light-1280-history.png": {
+        "size": [1280, 900],
+        "rgbaSha256": "bfad730f33b4b10780317cf2c35b66cad111ced33c06b861db395df8fd37d35d",
+        "pixel": [611, 280],
+        "before": [236, 233, 229, 255],
+        "after": [237, 234, 230, 255]
+      },
+      "light-360-history.png": {
+        "size": [360, 900],
+        "rgbaSha256": "63e4bd1e1012d30c6ee549fe13904c37840522b2a46dec67e3425201e2aec1cb",
+        "pixel": [173, 419],
+        "before": [236, 233, 229, 255],
+        "after": [237, 234, 230, 255]
+      }
+    }
   }
 }

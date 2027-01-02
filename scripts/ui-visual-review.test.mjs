@@ -149,3 +149,44 @@ test('subthreshold RGBA and alpha differences remain failures with their exact c
   assert.deepEqual(record.exactDelta, { pixels: 2, maxChannelDelta: 20, bbox: [0, 0, 1, 1] });
   assert.deepEqual(record.candidateSignature, imageSignature(current));
 });
+
+test('full tile pins apply only to four History screens and reject single-channel drift', () => {
+  const method = 'chromium-full-tile-v1';
+  const baseSha = review.fullTileHistory.baseSha;
+  assert.equal(review.fullTileHistory.method, method);
+  assert.deepEqual(Object.keys(review.fullTileHistory.screens).sort(), [
+    'dark-1280-history.png',
+    'dark-360-history.png',
+    'light-1280-history.png',
+    'light-360-history.png',
+  ]);
+  const routed = {
+    ...checked,
+    fullTileHistory: {
+      method,
+      baseSha,
+      source: 'fixture',
+      screens: { [row.name]: imageSignature(candidate) },
+    },
+  };
+  const status = { name: row.name, status: 'PASS', count: 0, ratio: 0 };
+  const alt = { ...candidate, data: Buffer.from(candidate.data) };
+  alt.data[0]--;
+  const compare = (a, b, m = method, sha = baseSha) =>
+    applyReviewedPair(status, a, b, sha, routed, m);
+  assert.equal(compare(candidate, candidate).disposition, 'exact-full-tile-reviewed-base');
+  assert.equal(compare(candidate, candidate, method, 'e'.repeat(40)).status, 'PASS');
+  for (const [a, b] of [
+    [alt, candidate],
+    [candidate, alt],
+    [alt, alt],
+  ])
+    assert.equal(compare(a, b).status, 'FAIL');
+  assert.equal(compare(candidate, candidate, 'unknown-method').status, 'FAIL');
+  assert.equal(compare(candidate, candidate, method, 'not-a-sha').status, 'FAIL');
+  assert.equal(
+    applyReviewedPair({ ...status, status: 'FAIL' }, candidate, candidate, baseSha, routed, method)
+      .status,
+    'FAIL',
+  );
+});

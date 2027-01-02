@@ -19,6 +19,7 @@ const tabs = [
   ['preferences', 'Appearance and page notifications'],
 ];
 const maxRatio = 0.005;
+const captureMethod = 'chromium-full-tile-v1';
 
 async function capture(extension, out) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'omni-visual-'));
@@ -136,6 +137,8 @@ async function main() {
           left,
           right,
           process.env.VISUAL_BASE_SHA,
+          review,
+          captureMethod,
         ),
       );
       continue;
@@ -157,12 +160,15 @@ async function main() {
         left,
         right,
         process.env.VISUAL_BASE_SHA,
+        review,
+        captureMethod,
       ),
     );
     if (count) await fs.writeFile(path.join(diffDir, name), PNG.sync.write(diff));
   }
   const report = {
     scope: 'same-run PR-base visual comparison',
+    captureMethod,
     baseSha: process.env.VISUAL_BASE_SHA,
     candidateSha: process.env.VISUAL_CANDIDATE_SHA,
     maxRatio,

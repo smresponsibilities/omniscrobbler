@@ -48,11 +48,52 @@ function samePicture(image, expected) {
   );
 }
 
-function applyReviewedPair(result, baseline, candidate, baseSha, reviewed = review) {
+function applyReviewedPair(
+  result,
+  baseline,
+  candidate,
+  baseSha,
+  reviewed = review,
+  method = 'legacy-partial-raster-v1',
+) {
   if (!Object.hasOwn(reviewed.screens, result.name)) return result;
   assert.equal(reviewed.schema, 1);
   const pair = reviewed.screens[result.name];
   assert(typeof pair.why === 'string' && pair.why.length > 0, 'Unexplained reviewed image pair');
+  const migration = reviewed.fullTileHistory;
+  if (migration?.screens[result.name] && method !== 'legacy-partial-raster-v1') {
+    const signature = migration.screens[result.name];
+    // This is a narrow render-mode migration, not an equal-images exception.
+    // Preserve the old proof and require the approved NEW image on BOTH sides,
+    // including after landing, just like exact-reviewed-candidate-on-both-sides.
+    if (
+      method === 'chromium-full-tile-v1' &&
+      method === migration.method &&
+      /^[a-f0-9]{40}$/.test(baseSha ?? '') &&
+      result.status === 'PASS' &&
+      result.count === 0 &&
+      result.ratio === 0 &&
+      samePicture(baseline, signature) &&
+      samePicture(candidate, signature)
+    ) {
+      return {
+        ...result,
+        disposition:
+          baseSha === migration.baseSha
+            ? 'exact-full-tile-reviewed-base'
+            : 'exact-full-tile-reviewed-candidate-on-both-sides',
+        review: migration.source,
+      };
+    }
+    return {
+      ...result,
+      status: 'FAIL',
+      disposition: 'reviewed-pair-changed',
+      baseSignature: imageSignature(baseline),
+      candidateSignature: imageSignature(candidate),
+      exactDelta: exactRgbaDelta(baseline, candidate),
+    };
+  }
   const pinnedBase = pair.baseSha ?? reviewed.baseSha;
   if (pair.baseSha !== undefined) {
     assert.match(pair.baseSha, /^[a-f0-9]{40}$/, 'Invalid scoped comparison baseline');
