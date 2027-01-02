@@ -19,6 +19,7 @@ const tabs = [
   ['preferences', 'Appearance and page notifications'],
 ];
 const maxRatio = 0.005;
+const captureMethod = 'chromium-full-tile-v1';
 
 async function capture(extension, out) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'omni-visual-'));
@@ -33,6 +34,10 @@ async function capture(extension, out) {
       args: [
         '--disable-extensions-except=' + extension,
         '--load-extension=' + extension,
+        // Repaint complete compositor tiles rather than reusing a fractional
+        // rounded edge from the previous navigation. Both installed builds use
+        // the same pinned Chromium and the original exact RGBA references.
+        '--disable-partial-raster',
         '--no-proxy-server',
         '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
       ],
@@ -132,6 +137,8 @@ async function main() {
           left,
           right,
           process.env.VISUAL_BASE_SHA,
+          review,
+          captureMethod,
         ),
       );
       continue;
@@ -153,12 +160,15 @@ async function main() {
         left,
         right,
         process.env.VISUAL_BASE_SHA,
+        review,
+        captureMethod,
       ),
     );
     if (count) await fs.writeFile(path.join(diffDir, name), PNG.sync.write(diff));
   }
   const report = {
     scope: 'same-run PR-base visual comparison',
+    captureMethod,
     baseSha: process.env.VISUAL_BASE_SHA,
     candidateSha: process.env.VISUAL_CANDIDATE_SHA,
     maxRatio,

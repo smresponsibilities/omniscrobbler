@@ -4,9 +4,13 @@ import { resolve } from 'node:path';
 import { appConfig, requireOAuthClient } from '../app.config.ts';
 
 const args = process.argv.slice(2);
+const rehearsal = args[0] === '--rc';
+if (rehearsal) args.shift();
 if (args.length !== 2 || args[0] !== '--sbom')
-  throw new Error('Usage: node scripts/release-preflight.mjs --sbom PATH');
+  throw new Error('Usage: node scripts/release-preflight.mjs [--rc] --sbom PATH');
 const failures = [];
+const oauthBlockers = [];
+const knownOwnerRegistrations = new Set(['trakt', 'simkl', 'mal']);
 function json(path, label) {
   try {
     return JSON.parse(readFileSync(path, 'utf8'));
@@ -21,7 +25,16 @@ for (const [provider, config] of Object.entries(appConfig.clients)) {
   try {
     requireOAuthClient(config);
   } catch {
-    failures.push(provider + ': public OAuth registration incomplete');
+    const message = provider + ': public OAuth registration incomplete';
+    if (
+      rehearsal &&
+      knownOwnerRegistrations.has(provider) &&
+      config.clientId === 'REPLACE_ME' &&
+      (config.clientSecret === undefined ||
+        (provider === 'trakt' && config.clientSecret === 'REPLACE_ME'))
+    )
+      oauthBlockers.push(message);
+    else failures.push(message);
   }
 }
 for (const browser of ['chrome', 'firefox']) {
@@ -54,5 +67,16 @@ const sbom = json(args[1], 'CycloneDX SBOM');
 if (sbom && (sbom.bomFormat !== 'CycloneDX' || sbom.specVersion !== '1.6'))
   failures.push('CycloneDX 1.6 metadata expected');
 
-console.log(JSON.stringify({ version, ready: failures.length === 0, failures }, null, 2));
+console.log(
+  JSON.stringify(
+    {
+      version,
+      ready: failures.length === 0 && oauthBlockers.length === 0,
+      failures,
+      oauthBlockers,
+    },
+    null,
+    2,
+  ),
+);
 process.exitCode = failures.length ? 1 : 0;

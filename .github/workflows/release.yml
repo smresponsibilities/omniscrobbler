@@ -8,6 +8,7 @@ on:
       - '.github/workflows/release.yml'
       - 'scripts/release-dispatch.mjs'
       - 'scripts/release-dispatch.test.mjs'
+      - 'scripts/release-preflight.mjs'
   workflow_dispatch:
     inputs:
       version:
@@ -62,6 +63,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm release-verify
       - run: node scripts/release-artifact-gate.mjs .output/release-verified "$(git rev-parse HEAD)"
+      - name: Validate official CycloneDX 1.6 schema
+        run: |
+          schema_dir="$RUNNER_TEMP/cyclonedx-1.6"
+          mkdir -p "$schema_dir"
+          for schema in bom-1.6.schema.json spdx.schema.json jsf-0.82.schema.json; do
+            curl --fail --silent --show-error --location --retry 3 "https://raw.githubusercontent.com/CycloneDX/specification/0bd48c88d1b1877c7a3536252e06893850763190/schema/$schema" -o "$schema_dir/$schema"
+          done
+          node scripts/validate-sbom-schema.mjs "$schema_dir" .output/release-verified/sbom.cdx.json
+      - name: Inspect both certified archives and report owner OAuth blockers
+        run: |
+          unzip -q .output/release-verified/omniscrobbler-chrome.zip -d .output/chrome-mv3
+          unzip -q .output/release-verified/omniscrobbler-firefox.zip -d .output/firefox-mv3
+          node scripts/release-preflight.mjs --rc --sbom .output/release-verified/sbom.cdx.json
   master-evidence:
     if: github.event_name != 'pull_request'
     needs: dispatch-contract
